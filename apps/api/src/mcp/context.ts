@@ -697,6 +697,7 @@ const admitMcpMember = async ({
           appGrant: {
             sessionId: session.credential.grantSessionId ?? null,
             grantId: session.credential.grantId ?? null,
+            autoConnectIssuerId: session.credential.autoConnectIssuerId ?? null,
           },
         }
       : {}),

@@ -646,6 +646,7 @@ export const FAILURE_TAGS = [
   "XmlScanError",
   "ZipStreamLengthError",
   "agent_excluded",
+  "auto_connect_issuer_error",
   "company_not_found",
   "court_unrecognized",
   "crawl_delay_unsupported",

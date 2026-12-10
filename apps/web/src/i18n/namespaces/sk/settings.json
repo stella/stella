@@ -628,6 +628,11 @@
       "auditLogsResourceTypePlaceholder": "napr. spis",
       "auditLogsSentenceAccess": "Otvorené: {resource}.",
       "auditLogsSentenceActivity": "Zaznamenaná aktivita pre {resource}.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Účet vytvorený cez automatické pripojenie.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Odobratá dôveryhodná organizácia v Claude pre automatické pripojenie.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Pridaná dôveryhodná organizácia v Claude pre automatické pripojenie.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Člen pridaný cez automatické pripojenie.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude pripojený cez automatické pripojenie.",
       "auditLogsSentenceCancel": "Zrušené: {resource}.",
       "auditLogsSentenceConfirmationShown": "Zobrazené potvrdenie pre {resource}.",
       "auditLogsSentenceCreate": "Vytvorené: {resource}.",
@@ -738,6 +743,21 @@
         "work_obligation": "pracovná povinnosť",
         "workspace_contact": "kontakt spisu",
         "workspace_member": "člen spisu"
+      },
+      "autoConnect": {
+        "add": "Dôverovať",
+        "added": "Organizácii v Claude teraz dôverujete",
+        "addedByOn": "Pridané: {name}, {date}",
+        "addedOn": "Pridané: {date}",
+        "description": "Členovia vašej organizácie v Claude pripoja Claude k aplikácii stella bez prihlasovania. V nastaveniach správcu v Claude zadajte ID tenanta a potom sem vložte URL vydavateľa, ktorú Claude zobrazí.",
+        "issuerLabel": "URL vydavateľa",
+        "listTitle": "Dôveryhodné organizácie v Claude",
+        "removeDescription": "Jej členovia už nepripoja Claude k aplikácii stella bez prihlasovania. Otvorené pripojenia skončia najneskôr do 15 minút.",
+        "removeTitle": "Prestať dôverovať tejto organizácii v Claude?",
+        "removed": "Organizácii v Claude už nedôverujete",
+        "tenantId": "ID tenanta",
+        "title": "Automatické pripojenie Claude",
+        "warning": "Keď organizácii v Claude dôverujete, jej členovia sa do aplikácie stella dostanú bez kontroly SSO a dvojfaktorového overovania. Claude overuje iba to, že patria do vašej organizácie v Claude."
       },
       "billingDrafts": {
         "description": "Navrhujte opisy práce z vybranej aktivity a znalostných súborov kancelárie alebo klienta. Každý používateľ tiež udeľuje súhlas. Po pripojení pravidiel kancelárie sa návrhy kontrolujú podľa nich.",

@@ -15,6 +15,11 @@ export type McpSession = {
          * names none, which no organization's single sign-on covers.
          */
         grantSessionId?: string;
+        /**
+         * The trusted issuer a Claude auto-connect token came through
+         * (`AUTO_CONNECT_ISSUER_CLAIM`). Absent on every other token.
+         */
+        autoConnectIssuerId?: string;
         issuedAt: number;
       }
     /**

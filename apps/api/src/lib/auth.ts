@@ -6,11 +6,7 @@ import {
   getCurrentAdapter,
   tryGetCurrentAuthEndpointContext,
 } from "@better-auth/core/context";
-import type {
-  AuthContext,
-  BetterAuthPlugin,
-  HookEndpointContext,
-} from "better-auth";
+import type { BetterAuthPlugin, HookEndpointContext } from "better-auth";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import type { getSessionFromCtx } from "better-auth/api";
@@ -153,6 +149,8 @@ import {
   createAuthRefusalLogPlugin,
   markAuthRequestRoute,
 } from "@/api/lib/auth/auth-request-observability";
+import { createAutoConnectGrantExtension } from "@/api/lib/auth/auto-connect-grant";
+import { createAutoConnectUserPlugin } from "@/api/lib/auth/auto-connect-user";
 import {
   CLIENT_METADATA_VALIDATION_SCHEMA_PLUGIN,
   recordClientMetadataValidated,
@@ -209,7 +207,10 @@ import {
   createOAuthConsentInfoPlugin,
   getVerifiedOAuthOrigins,
 } from "@/api/lib/auth/oauth-consent-info";
-import { getOAuthGrantIdentityClaims } from "@/api/lib/auth/oauth-grant-identity";
+import {
+  AUTO_CONNECT_ISSUER_CLAIM,
+  getOAuthGrantIdentityClaims,
+} from "@/api/lib/auth/oauth-grant-identity";
 import { withOwnClientDocuments } from "@/api/lib/auth/oauth-own-client-documents";
 import {
   createStellaOAuthProvider,
@@ -326,6 +327,7 @@ import {
   ssoUserCreateFields,
 } from "@/api/lib/auth/sso-sign-in";
 import {
+  organizationGrantRules,
   refuseConsentUnlessTwoFactorAdmits,
   refuseGrantUnlessTwoFactorAdmits,
   TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
@@ -355,6 +357,7 @@ import {
 } from "@/api/lib/confirmation-otp";
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
 import {
+  findAccountByAddress,
   findAccountIdByEmail,
   hasAccountForProvider,
   hasCredentialAccount,
@@ -397,6 +400,7 @@ import {
   sendOrganizationInvitation,
   sendOTPEmail,
 } from "@/api/lib/email/email";
+import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import {
   securityEmailKindForAlert,
   securityEmailOutcomeFromSend,
@@ -1215,23 +1219,18 @@ const EMAIL_OTP_ACCESS_RESET_REVOCATION_FAILED = failureSink({
  * Ends the access an account held before its address was confirmed, whatever
  * endpoint writes the confirmation: before the write, and before any session
  * the confirming sign-in creates. Better Auth's email code sign-in has already
- * removed the linked providers and sessions by then. A failure aborts the
- * confirmation.
+ * removed the linked providers and sessions by then. The account is found
+ * however its stored address is cased. A failure aborts the confirmation.
  */
 const revokeUnprovenCredentials = async (
-  internalAdapter: Pick<AuthContext["internalAdapter"], "findUserByEmail">,
   proof: AddressProof,
 ): Promise<void> => {
-  const found = await internalAdapter.findUserByEmail(proof.email);
-  if (!found || found.user.emailVerified) {
+  const found = await findAccountByAddress(proof.email);
+  if (found === undefined || found.emailVerified) {
     return;
   }
   const revoked = await Result.tryPromise(
-    async () =>
-      await revokeCredentialsForAccessReset(
-        toSafeId<"user">(found.user.id),
-        proof,
-      ),
+    async () => await revokeCredentialsForAccessReset(found.id, proof),
   );
   if (Result.isError(revoked)) {
     observeFailure(revoked.error, {
@@ -2810,10 +2809,7 @@ export const createAuth = (
             await refuseScimEmailChangeOutsideOrganization(user, ctx);
             const proof = await addressProof(user, ctx);
             if (ctx && proof !== undefined) {
-              await revokeUnprovenCredentials(
-                ctx.context.internalAdapter,
-                proof,
-              );
+              await revokeUnprovenCredentials(proof);
             }
             return { data: data.value };
           },
@@ -2872,6 +2868,7 @@ export const createAuth = (
       createMcpWebHandoffPlugin({ service: getWebHandoffService }),
       createSessionSignInsPlugin(sessionSignInStore),
       createAgentUserPlugin(),
+      createAutoConnectUserPlugin(),
       createReviewAccountUserPlugin(reviewConfig),
       createReviewAccountPlugin({
         id: "restricted-monitoring-account",
@@ -3079,6 +3076,7 @@ export const createAuth = (
                   // an opaque token's claims with no grant type.
                   let recorded:
                     { grant: { id: string } | undefined } | undefined;
+                  let autoConnectClaims: Record<string, string> = {};
                   if (
                     input.grantType !== undefined &&
                     input.grantType !== "refresh_token" &&
@@ -3092,11 +3090,35 @@ export const createAuth = (
                       userId: brandPersistedUserId(input.user.id),
                       sessionId: input.sessionId ?? null,
                     };
-                    await refuseSignedAccessTokenUnlessSsoAdmits(grantLookup);
-                    await refuseGrantUnlessTwoFactorAdmits(
-                      grantLookup,
-                      tryGetCurrentAuthEndpointContext()?.request ?? null,
-                    );
+                    // Claude auto-connect is the one grant an organization
+                    // can exempt from these rules, by trusting the issuer;
+                    // its token names that issuer, so each request with it
+                    // is decided against the issuer's trust again.
+                    const rules = organizationGrantRules({
+                      endpoint: input.ctx,
+                      grantType: input.grantType,
+                      organizationId: grantLookup.organizationId,
+                      userId: grantLookup.userId,
+                    });
+                    switch (rules.kind) {
+                      case "enforced":
+                        await refuseSignedAccessTokenUnlessSsoAdmits(
+                          grantLookup,
+                        );
+                        await refuseGrantUnlessTwoFactorAdmits(
+                          grantLookup,
+                          tryGetCurrentAuthEndpointContext()?.request ?? null,
+                        );
+                        break;
+                      case "auto_connect_exempt":
+                        autoConnectClaims = {
+                          [AUTO_CONNECT_ISSUER_CLAIM]: rules.trustedIssuerId,
+                        };
+                        break;
+                      default:
+                        rules satisfies never;
+                        return panic("Unhandled organization grant rules");
+                    }
                     if (input.sessionId !== undefined) {
                       recorded = {
                         grant: await recordOAuthGrantingSession({
@@ -3119,6 +3141,7 @@ export const createAuth = (
                   return {
                     ...claims.value,
                     ...(await getOAuthGrantIdentityClaims(input, recorded)),
+                    ...autoConnectClaims,
                   };
                 },
               },
@@ -3134,6 +3157,22 @@ export const createAuth = (
                 }),
               ),
             },
+            // Claude auto-connect: a Claude organization's identity
+            // assertion for a member, at the token endpoint.
+            createAutoConnectGrantExtension({
+              // Annotated: its body reads the auth instance this
+              // configuration builds, so its type cannot be inferred.
+              createAccount: async (
+                email: NormalizedEmail,
+              ): Promise<SafeId<"user">> =>
+                brandPersistedUserId(
+                  (
+                    await getAuth().api.createAutoConnectUser({
+                      body: { email },
+                    })
+                  ).id,
+                ),
+            }),
           ],
           accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,
           refreshTokenExpiresIn: REFRESH_TOKEN_EXPIRES_IN,
@@ -4056,11 +4095,7 @@ export const resolveCredentialMemberAuthorization = async (
           authentication:
             appGrant === undefined
               ? { kind: "credential" }
-              : {
-                  kind: "app_grant",
-                  sessionId: appGrant.sessionId,
-                  grantId: appGrant.grantId,
-                },
+              : { kind: "app_grant", ...appGrant },
         },
         rootDb,
       ),
@@ -4579,6 +4614,7 @@ const resolveAccessTokenIdentity = async ({
   const appGrant = {
     sessionId: tokenSession.credential.grantSessionId ?? null,
     grantId: tokenSession.credential.grantId ?? null,
+    autoConnectIssuerId: tokenSession.credential.autoConnectIssuerId ?? null,
   };
   // The two-factor refusal is answered by resolveValidateAuth, with its body.
   const authorizationResult = await Result.tryPromise(

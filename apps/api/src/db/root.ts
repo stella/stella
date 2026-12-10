@@ -38,6 +38,7 @@ import {
   AUDIT_RESOURCE_TYPE,
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
+import { resolveAutoConnectMember } from "@/api/lib/db/auto-connect-member";
 import { runTransactionsInCallerContext } from "@/api/lib/db/caller-async-context";
 import {
   discardChatLimitResumeOnTx,
@@ -110,6 +111,13 @@ import {
   rejectOrganizationSsoPendingMember,
 } from "@/api/lib/db/sso-provisioning";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import {
+  findOrganizationTrustedIssuer,
+  readOrganizationAutoConnectSettings,
+  recordAutoConnectTokenIssue,
+  removeOrganizationIssuer,
+  trustOrganizationIssuer,
+} from "@/api/lib/db/trusted-issuers";
 import {
   readSessionTwoFactorAccess,
   twoFactorRefusingOrganization,
@@ -478,6 +486,33 @@ export const resetOrgMemberTwoFactor = async (
 export const recordOrgTwoFactorRefusal = async (
   audit: Parameters<typeof recordTwoFactorRefusalAudit>[1],
 ) => await recordTwoFactorRefusalAudit(rootDb, audit);
+
+/** The auto-connect issuers: deny-stella control-plane rows, owner only. */
+export const readOrgAutoConnectSettings = async (
+  organizationId: Parameters<typeof readOrganizationAutoConnectSettings>[1],
+) => await readOrganizationAutoConnectSettings(rootDb, organizationId);
+
+export const trustOrgAutoConnectIssuer = async (
+  params: Parameters<typeof trustOrganizationIssuer>[1],
+) => await trustOrganizationIssuer(rootDb, params);
+
+export const removeOrgAutoConnectIssuer = async (
+  params: Parameters<typeof removeOrganizationIssuer>[1],
+) => await removeOrganizationIssuer(rootDb, params);
+
+/** The token endpoint resolves an assertion's issuer before any key fetch. */
+export const readOrganizationTrustedIssuer = async (
+  params: Parameters<typeof findOrganizationTrustedIssuer>[1],
+) => await findOrganizationTrustedIssuer(rootDb, params);
+
+export const recordAutoConnectToken = async (
+  params: Parameters<typeof recordAutoConnectTokenIssue>[1],
+) => await recordAutoConnectTokenIssue(rootDb, params);
+
+/** Who an auto-connect assertion signs in, decided on the owner connection. */
+export const resolveAutoConnectOrganizationMember = async (
+  params: Parameters<typeof resolveAutoConnectMember>[1],
+) => await resolveAutoConnectMember(rootDb, params);
 
 export const readOrgSsoSettings = async (
   organizationId: Parameters<typeof readOrganizationSsoSettings>[1],

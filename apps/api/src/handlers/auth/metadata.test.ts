@@ -58,6 +58,7 @@ describe("OAuth authorization server metadata", () => {
         scopes_supported: v.array(v.string()),
         token_endpoint: v.string(),
         token_endpoint_auth_methods_supported: v.array(v.string()),
+        grant_types_supported: v.array(v.string()),
         client_id_metadata_document_supported: v.boolean(),
         agent_auth: v.object({
           skill: v.string(),
@@ -99,6 +100,11 @@ describe("OAuth authorization server metadata", () => {
     // A hosted client that discovers this document must see CIMD advertised;
     // without the flag it falls back to per-user dynamic registration.
     expect(body.client_id_metadata_document_supported).toBe(true);
+    // Claude auto-connect exchanges an identity assertion at the token
+    // endpoint; a client that does not see the grant never tries it.
+    expect(body.grant_types_supported).toContain(
+      "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    );
     expect(body.token_endpoint_auth_methods_supported).toContain("none");
     expect(body.token_endpoint_auth_methods_supported).toContain(
       "client_secret_basic",

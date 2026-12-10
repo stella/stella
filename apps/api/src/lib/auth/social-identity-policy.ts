@@ -4,6 +4,7 @@ import { panic } from "better-result";
 
 import { AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE } from "@stll/auth-model";
 
+import { AUTO_CONNECT_IDENTITY_METHOD } from "@/api/lib/auth/auto-connect-user";
 import { MICROSOFT_CONSUMER_TENANT_ID } from "@/api/lib/auth/microsoft-identity";
 import { isResolvedSsoSignIn } from "@/api/lib/auth/sso-sign-in";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
@@ -123,7 +124,8 @@ export const createSocialIdentityValidation =
       source.method !== "oauth" &&
       source.method !== "sso-oidc" &&
       source.method !== "sso-saml" &&
-      source.method !== "agent-idjag"
+      source.method !== "agent-idjag" &&
+      source.method !== AUTO_CONNECT_IDENTITY_METHOD
     ) {
       return undefined;
     }

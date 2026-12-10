@@ -443,6 +443,20 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/sso/domains/:domainId",
     },
   ],
+  trustOrganizationAutoConnectIssuer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/auto-connect/issuers",
+    },
+  ],
+  removeOrganizationAutoConnectIssuer: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/auto-connect/issuers/:issuerId",
+    },
+  ],
   updateVerificationDecisionModel: [
     {
       type: "handler-route",

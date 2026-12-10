@@ -2,6 +2,9 @@ import readAIAvailability from "@/api/handlers/organization-settings/ai-availabi
 import previewAIConfigDefaults from "@/api/handlers/organization-settings/ai-config/defaults/preview";
 import readAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/get";
 import updateAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/update";
+import readOrganizationAutoConnect from "@/api/handlers/organization-settings/auto-connect/get";
+import createAutoConnectIssuer from "@/api/handlers/organization-settings/auto-connect/issuers/create";
+import deleteAutoConnectIssuer from "@/api/handlers/organization-settings/auto-connect/issuers/delete";
 import {
   deleteBusinessRegistryCredential,
   readBusinessRegistryCredentials,
@@ -105,6 +108,14 @@ export const organizationSettingsRoute = mount(
         "/members/:memberId/reset": { POST: resetMemberTwoFactor },
       },
       { prefix: "/two-factor" },
+    ),
+    routes(
+      {
+        "/": { GET: readOrganizationAutoConnect },
+        "/issuers": { POST: createAutoConnectIssuer },
+        "/issuers/:issuerId": { DELETE: deleteAutoConnectIssuer },
+      },
+      { prefix: "/auto-connect" },
     ),
     routes(
       {

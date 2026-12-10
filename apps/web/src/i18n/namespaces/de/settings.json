@@ -628,6 +628,11 @@
       "auditLogsResourceTypePlaceholder": "z. B. Akte",
       "auditLogsSentenceAccess": "{resource} geöffnet.",
       "auditLogsSentenceActivity": "Aktivität für {resource} aufgezeichnet.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Konto über die automatische Verbindung erstellt.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Vertrauen in Claude-Organisation für die automatische Verbindung entzogen.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Claude-Organisation für die automatische Verbindung als vertrauenswürdig festgelegt.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Mitglied über die automatische Verbindung hinzugefügt.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude über die automatische Verbindung verbunden.",
       "auditLogsSentenceCancel": "{resource} abgebrochen.",
       "auditLogsSentenceConfirmationShown": "Bestätigung für {resource} angezeigt.",
       "auditLogsSentenceCreate": "{resource} erstellt.",
@@ -738,6 +743,21 @@
         "work_obligation": "Arbeitspflicht",
         "workspace_contact": "Kontakt der Akte",
         "workspace_member": "Mitglied der Akte"
+      },
+      "autoConnect": {
+        "add": "Vertrauen",
+        "added": "Claude-Organisation ist jetzt vertrauenswürdig",
+        "addedByOn": "Hinzugefügt von {name} am {date}",
+        "addedOn": "Hinzugefügt am {date}",
+        "description": "Mitglieder Ihrer Claude-Organisation verbinden Claude ohne Anmeldung mit stella. Geben Sie die Tenant-ID in den Admin-Einstellungen von Claude ein und fügen Sie dann hier die Aussteller-URL ein, die Claude anzeigt.",
+        "issuerLabel": "Aussteller-URL",
+        "listTitle": "Vertrauenswürdige Claude-Organisationen",
+        "removeDescription": "Ihre Mitglieder können Claude dann nicht mehr ohne Anmeldung mit stella verbinden. Bestehende Verbindungen enden spätestens nach 15 Minuten.",
+        "removeTitle": "Dieser Claude-Organisation nicht mehr vertrauen?",
+        "removed": "Claude-Organisation ist nicht mehr vertrauenswürdig",
+        "tenantId": "Tenant-ID",
+        "title": "Automatische Verbindung mit Claude",
+        "warning": "Wenn Sie einer Claude-Organisation vertrauen, gelangen ihre Mitglieder ohne die SSO- und Zwei-Faktor-Prüfung von stella in stella. Claude prüft nur, ob sie zu Ihrer Claude-Organisation gehören."
       },
       "billingDrafts": {
         "description": "Abrechnungstexte aus ausgewählten Aktivitäten und Wissensdateien der Kanzlei oder des Mandanten entwerfen. Jeder Nutzer erteilt zusätzlich seine Zustimmung. Entwürfe werden anhand der Richtlinien geprüft, sobald Kanzleirichtlinien hinzugefügt sind.",

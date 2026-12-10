@@ -1925,6 +1925,13 @@
       }
     },
     {
+      "id": "DELETE /v1/organization-settings/auto-connect/issuers/:issuerId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New auto-connect issuer removal route; deletes one issuer row by key with one audit event, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "DELETE /v1/organization-settings/business-registry-credentials",
       "reason": {
         "type": "awaits-write-harness"
@@ -3758,6 +3765,13 @@
       "id": "POST /v1/organization-settings/ai-config",
       "reason": {
         "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/auto-connect/issuers",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New auto-connect issuer route; under the organization lock, counts at most 10 issuer rows and inserts one with one audit event, pending write scaling harness coverage."
       }
     },
     {

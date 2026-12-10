@@ -145,6 +145,10 @@ export const agentDelegation = pgTable(
 export const agentAssertionReplay = pgTable(
   "agent_assertion_replay",
   {
+    /**
+     * The spent assertion's issuer and `jti` as the JSON pair `[iss, jti]`:
+     * a `jti` is unique only within the issuer that minted it.
+     */
     jti: text("jti").primaryKey(),
     expiresAt: timestamptz("expires_at").notNull(),
     createdAt: timestamptz("created_at").defaultNow().notNull(),

@@ -360,6 +360,12 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   removeOrganizationSsoDomain: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  trustOrganizationAutoConnectIssuer: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  removeOrganizationAutoConnectIssuer: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   updateVerificationDecisionModel: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },

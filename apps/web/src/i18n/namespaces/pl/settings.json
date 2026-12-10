@@ -628,6 +628,11 @@
       "auditLogsResourceTypePlaceholder": "np. sprawa",
       "auditLogsSentenceAccess": "Otwarto: {resource}.",
       "auditLogsSentenceActivity": "Zarejestrowano aktywność dla {resource}.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Utworzono konto przez automatyczne połączenie.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Usunięto zaufaną organizację w Claude z automatycznego połączenia.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Dodano zaufaną organizację w Claude do automatycznego połączenia.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Dodano członka przez automatyczne połączenie.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Połączono Claude przez automatyczne połączenie.",
       "auditLogsSentenceCancel": "Anulowano: {resource}.",
       "auditLogsSentenceConfirmationShown": "Wyświetlono potwierdzenie dla {resource}.",
       "auditLogsSentenceCreate": "Utworzono: {resource}.",
@@ -738,6 +743,21 @@
         "work_obligation": "obowiązek pracy",
         "workspace_contact": "kontakt w sprawie",
         "workspace_member": "członek sprawy"
+      },
+      "autoConnect": {
+        "add": "Zaufaj",
+        "added": "Dodano zaufaną organizację w Claude",
+        "addedByOn": "Dodano: {name}, {date}",
+        "addedOn": "Dodano: {date}",
+        "description": "Członkowie Twojej organizacji w Claude łączą Claude z aplikacją stella bez logowania. Wpisz identyfikator dzierżawy w ustawieniach administratora Claude, a następnie wklej tutaj adres URL wystawcy, który pokazuje Claude.",
+        "issuerLabel": "Adres URL wystawcy",
+        "listTitle": "Zaufane organizacje w Claude",
+        "removeDescription": "Jej członkowie nie połączą już Claude z aplikacją stella bez logowania. Otwarte połączenia zakończą się w ciągu 15 minut.",
+        "removeTitle": "Przestać ufać tej organizacji w Claude?",
+        "removed": "Usunięto zaufaną organizację w Claude",
+        "tenantId": "Identyfikator dzierżawy",
+        "title": "Automatyczne połączenie z Claude",
+        "warning": "Jeśli zaufasz organizacji w Claude, jej członkowie wejdą do aplikacji stella bez kontroli SSO i uwierzytelniania dwuskładnikowego. Claude sprawdza tylko, czy należą do Twojej organizacji w Claude."
       },
       "billingDrafts": {
         "description": "Twórz opisy pracy na podstawie wybranych aktywności i plików wiedzy kancelarii lub klienta. Każdy użytkownik wyraża również zgodę. Po dołączeniu wytycznych kancelarii projekty są sprawdzane pod ich kątem.",
