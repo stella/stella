@@ -613,7 +613,9 @@ export const removeErasedCaseLawDecisionTx = async (
       // (`case_law_withdrawal_status`), as they did while the row was erased.
       await removalTx
         .insert(caseLawRemovedDecisions)
-        .values(removed.map(({ id }) => ({ decisionId: id })));
+        .values(removed.map(({ id }) => ({ decisionId: id })))
+        // No target: one needs SELECT, which the ingestion role lacks.
+        .onConflictDoNothing();
     }
     return { value: undefined, written: writtenDecisions(removed) };
   });

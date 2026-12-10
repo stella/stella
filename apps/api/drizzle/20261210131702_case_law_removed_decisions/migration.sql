@@ -1,3 +1,4 @@
+-- requires: 20261209044827_case_law_decision_text_withdrawal
 SET lock_timeout = '1s';--> statement-breakpoint
 SET statement_timeout = '5s';--> statement-breakpoint
 

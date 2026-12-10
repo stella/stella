@@ -793,6 +793,7 @@ const UNKNOWN_DECISION_ID = toSafeId<"caseLawDecision">(
 /** The verdict every reader of a tenant's copy reads, through its one owner. */
 const readCopyVerdict = async () => {
   const read = await readWithdrawnCopies({
+    values: null,
     decisionIds: [DECISION_ID, UNKNOWN_DECISION_ID],
     caseLawDb: createTestCaseLawReader(() => asTestRaw<TestDatabase>(db)),
   });
@@ -931,6 +932,39 @@ test("the withdrawal status lists a removed decision, and only one row for it", 
       .select({ decisionId: caseLawRemovedDecisions.decisionId })
       .from(caseLawRemovedDecisions),
   ).toEqual([{ decisionId: DECISION_ID }]);
+  // The public-law reader sees it through its existing grant on the view.
+  expect(
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL ROLE stella_public_law_reader`);
+      return executedRows(
+        await tx.execute(
+          sql`SELECT decision_id, status FROM case_law_withdrawal_status WHERE decision_id = ${DECISION_ID}::uuid`,
+        ),
+      );
+    }),
+  ).toEqual([{ decision_id: DECISION_ID, status: "withdrawn" }]);
+  // The view reads the record as its owner, past the record's unforced
+  // policies; the removal writes it on the ingestion role.
+  expect(
+    executedRows(
+      await db.execute(sql`
+        SELECT view.relowner = record.relowner AS same_owner,
+          record.relforcerowsecurity AS forced,
+          has_table_privilege('stella_ingestion', 'public.case_law_removed_decisions', 'INSERT') AS ingestion_inserts,
+          has_table_privilege('stella_public_law_reader', 'public.case_law_removed_decisions', 'SELECT') AS reader_selects
+        FROM pg_catalog.pg_class view, pg_catalog.pg_class record
+        WHERE view.oid = 'public.case_law_withdrawal_status'::regclass
+          AND record.oid = 'public.case_law_removed_decisions'::regclass
+      `),
+    ),
+  ).toEqual([
+    {
+      same_owner: true,
+      forced: false,
+      ingestion_inserts: true,
+      reader_selects: false,
+    },
+  ]);
 });
 
 test("a refused removal records nothing", async () => {
