@@ -52,6 +52,10 @@
 // literal. A builder or conflict option held in a stable local is followed;
 // a payload mutated after it is initialised, or built elsewhere and passed in
 // opaquely, is not.
+// A `table-delete` row resolves the table the same way and matches a
+// `.delete(T)` call on any receiver, or a template interpolating `T` right
+// after `DELETE FROM` or `TRUNCATE`. A table spelled in SQL text is a
+// `literal-pattern` row's job.
 
 import { type Context, eslintCompatPlugin } from "@oxlint/plugins";
 
@@ -145,6 +149,10 @@ type TableColumnReadEntry = {
 
 type TableColumnWriteEntry = TableColumnReadEntry;
 
+type OwnedTable = Pick<TableColumnReadEntry, "table" | "modules">;
+
+type TableDeleteEntry = Omit<TableColumnReadEntry, "columns">;
+
 const stringsFrom = (value: unknown): readonly string[] =>
   Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
@@ -165,6 +173,42 @@ const allowedPathsFrom = (entry: object, enforcement: object): string[] => {
   return [...owner, ...allowedPaths];
 };
 
+/** The `table-delete` rows: one owned table each, resolved like a column row's. */
+const tableDeleteEntriesFrom = (
+  entries: readonly unknown[],
+): TableDeleteEntry[] =>
+  entries.flatMap((entry) => {
+    if (typeof entry !== "object" || entry === null) {
+      return [];
+    }
+    const id = Reflect.get(entry, "id");
+    const enforcement = Reflect.get(entry, "enforcement");
+    if (
+      typeof id !== "string" ||
+      typeof enforcement !== "object" ||
+      enforcement === null ||
+      Reflect.get(enforcement, "kind") !== "table-delete"
+    ) {
+      return [];
+    }
+    const table = Reflect.get(enforcement, "table");
+    if (typeof table !== "string") {
+      return [];
+    }
+    const owners = stringsFrom(Reflect.get(entry, "owner"));
+    return [
+      {
+        id,
+        owner: owners.join(", "),
+        paths: allowedPathsFrom(entry, enforcement),
+        modules: stringsFrom(Reflect.get(enforcement, "specifiers")).map(
+          (specifier) => canonicalModuleId(specifier, owners.at(0) ?? ""),
+        ),
+        table,
+      },
+    ];
+  });
+
 type ConfiguredEntries = {
   importEntries: ImportEntry[];
   globalMemberEntries: GlobalMemberEntry[];
@@ -173,6 +217,7 @@ type ConfiguredEntries = {
   literalPatternEntries: LiteralPatternEntry[];
   tableColumnReadEntries: TableColumnReadEntry[];
   tableColumnWriteEntries: TableColumnWriteEntry[];
+  tableDeleteEntries: TableDeleteEntry[];
 };
 
 const configuredEntries = (context: {
@@ -185,6 +230,7 @@ const configuredEntries = (context: {
   const literalPatternEntries: LiteralPatternEntry[] = [];
   const tableColumnReadEntries: TableColumnReadEntry[] = [];
   const tableColumnWriteEntries: TableColumnWriteEntry[] = [];
+  const tableDeleteEntries: TableDeleteEntry[] = [];
   const configured = {
     importEntries,
     globalMemberEntries,
@@ -193,6 +239,7 @@ const configuredEntries = (context: {
     literalPatternEntries,
     tableColumnReadEntries,
     tableColumnWriteEntries,
+    tableDeleteEntries,
   };
   const options = context.options?.[0];
   if (typeof options !== "object" || options === null) {
@@ -202,6 +249,7 @@ const configuredEntries = (context: {
   if (!Array.isArray(entries)) {
     return configured;
   }
+  tableDeleteEntries.push(...tableDeleteEntriesFrom(entries));
 
   for (const entry of entries) {
     if (typeof entry !== "object" || entry === null) {
@@ -526,7 +574,7 @@ const isOwnedTable = ({
   entry,
   value,
   seen = new Set<unknown>(),
-}: TableReadOptions): boolean => {
+}: Omit<TableReadOptions, "entry"> & { entry: OwnedTable }): boolean => {
   const node = unwrapExpression(value);
   if (node === null || seen.has(node)) {
     return false;
@@ -1168,6 +1216,146 @@ const createColumnWriteReporter =
     }
   };
 
+/** SQL text that ends where a deleted or truncated table's name goes. */
+const SQL_DELETE_TARGET =
+  /(?:\bdelete\s+from|\btruncate(?:\s+table)?)(?:\s+only)?\s*$/iu;
+
+const TRUNCATE_LIST_CHAR = /[\w\s.",]/u;
+const TRUNCATE_KEYWORD = /(?:^|\W)truncate\s/u;
+
+/**
+ * SQL text that ends at a later entry of a `TRUNCATE` list, which may carry
+ * its own `ONLY`: the trailing run of names, quotes, dots, commas and spaces
+ * ends in a comma and holds the `truncate` keyword. Linear on purpose.
+ */
+const endsInTruncateList = (text: string): boolean => {
+  let list = text.toLowerCase().trimEnd();
+  if (/\sonly$/u.test(list)) {
+    list = list.slice(0, -"only".length).trimEnd();
+  }
+  if (!list.endsWith(",")) {
+    return false;
+  }
+  let start = list.length;
+  while (start > 0 && TRUNCATE_LIST_CHAR.test(list.charAt(start - 1))) {
+    start -= 1;
+  }
+  return TRUNCATE_KEYWORD.test(list.slice(start));
+};
+
+/** What an interpolation reads as when a template is matched as text. */
+const TEMPLATE_PLACEHOLDER = "x";
+
+/**
+ * The text of each part of a template as its tag receives it: the cooked
+ * value, so an escaped newline reads as a newline, or the raw one when an
+ * invalid escape leaves no cooked value.
+ */
+const templateTexts = (quasis: readonly unknown[]): readonly string[] =>
+  quasis.map((quasi) => {
+    const value: unknown = isAstNode(quasi)
+      ? Reflect.get(quasi, "value")
+      : null;
+    if (typeof value !== "object" || value === null) {
+      return "";
+    }
+    const cooked: unknown = Reflect.get(value, "cooked");
+    if (typeof cooked === "string") {
+      return cooked;
+    }
+    const raw: unknown = Reflect.get(value, "raw");
+    return typeof raw === "string" ? raw : "";
+  });
+
+/**
+ * The tables a node deletes from: `.delete(T)` or `["delete"](T)`, or a
+ * template that interpolates `T` right after `DELETE FROM` or `TRUNCATE`.
+ */
+const deletedTables = (node: unknown): readonly unknown[] => {
+  if (!isAstNode(node)) {
+    return [];
+  }
+  if (node.type === "CallExpression" && Array.isArray(node.arguments)) {
+    const callee = unwrapExpression(node.callee);
+    return isAstNode(callee) &&
+      callee.type === "MemberExpression" &&
+      memberPropertyName(callee) === "delete"
+      ? [node.arguments.at(0)]
+      : [];
+  }
+  if (
+    node.type !== "TemplateLiteral" ||
+    !Array.isArray(node.quasis) ||
+    !Array.isArray(node.expressions)
+  ) {
+    return [];
+  }
+  const expressions: readonly unknown[] = node.expressions;
+  const texts = templateTexts(node.quasis);
+  // Earlier interpolations read as the placeholder.
+  return expressions.filter((_, index) => {
+    const prefix = texts.slice(0, index + 1).join(TEMPLATE_PLACEHOLDER);
+    return SQL_DELETE_TARGET.test(prefix) || endsInTruncateList(prefix);
+  });
+};
+
+/**
+ * The literal patterns a template matches only whole, as a TRUNCATE list that
+ * names the table after an interpolated one does: each interpolation reads as
+ * the placeholder. A pattern one part matches alone is that part's report.
+ */
+const patternsSpanningTemplate = (
+  node: unknown,
+  entries: readonly LiteralPatternEntry[],
+): readonly LiteralPatternEntry[] => {
+  const quasis: unknown =
+    isAstNode(node) && node.type === "TemplateLiteral"
+      ? Reflect.get(node, "quasis")
+      : null;
+  if (!Array.isArray(quasis) || quasis.length < 2) {
+    return [];
+  }
+  const texts = templateTexts(quasis);
+  const whole = texts.join(TEMPLATE_PLACEHOLDER);
+  return entries.filter(
+    ({ pattern }) =>
+      pattern.test(whole) && !texts.some((text) => pattern.test(text)),
+  );
+};
+
+/**
+ * Reports a delete of an owned table. Any receiver's `.delete(T)` counts:
+ * a `Set` or `Map` holding the table object itself would be reported too, a
+ * trade for following every database handle however it is named. A template
+ * is also matched whole against the literal patterns, the SQL spelling.
+ */
+const createTableDeleteReporter =
+  (
+    context: Context,
+    activeEntries: () => readonly TableDeleteEntry[],
+    activePatterns: () => readonly LiteralPatternEntry[],
+  ) =>
+  (node: NonNullable<Parameters<typeof context.report>[0]["node"]>) => {
+    for (const table of deletedTables(node)) {
+      for (const entry of activeEntries()) {
+        if (isOwnedTable({ context, entry, value: table })) {
+          context.report({
+            node,
+            messageId: "unownedUse",
+            data: { id: entry.id, owner: entry.owner },
+          });
+        }
+      }
+    }
+    for (const entry of patternsSpanningTemplate(node, activePatterns())) {
+      context.report({
+        node,
+        messageId: "unownedUse",
+        data: { id: entry.id, owner: entry.owner },
+      });
+    }
+  };
+
 const createColumnReadReporter =
   (context: Context, entries: () => readonly TableColumnReadEntry[]) =>
   (node: NonNullable<Parameters<typeof context.report>[0]["node"]>) => {
@@ -1213,6 +1401,12 @@ export default eslintCompatPlugin({
         let activeLiteralPatterns: readonly LiteralPatternEntry[] = [];
         let activeTableColumnReads: readonly TableColumnReadEntry[] = [];
         let activeTableColumnWrites: readonly TableColumnWriteEntry[] = [];
+        let activeTableDeletes: readonly TableDeleteEntry[] = [];
+        const reportOwnedTableDelete = createTableDeleteReporter(
+          context,
+          () => activeTableDeletes,
+          () => activeLiteralPatterns,
+        );
         const reportOwnedColumnWrite = createColumnWriteReporter(
           context,
           () => activeTableColumnWrites,
@@ -1285,6 +1479,7 @@ export default eslintCompatPlugin({
               literalPatternEntries,
               tableColumnReadEntries,
               tableColumnWriteEntries,
+              tableDeleteEntries,
             } = configured;
             const applies = (entry: { paths: readonly string[] }) =>
               !entry.paths.some((allowedPath) =>
@@ -1296,6 +1491,7 @@ export default eslintCompatPlugin({
             activeLiteralPatterns = literalPatternEntries.filter(applies);
             activeTableColumnReads = tableColumnReadEntries.filter(applies);
             activeTableColumnWrites = tableColumnWriteEntries.filter(applies);
+            activeTableDeletes = tableDeleteEntries.filter(applies);
             activeMemberCalls = memberCallEntries.filter(
               (entry) =>
                 applies(entry) &&
@@ -1313,7 +1509,8 @@ export default eslintCompatPlugin({
               activeFunctionCalls.length > 0 ||
               activeLiteralPatterns.length > 0 ||
               activeTableColumnReads.length > 0 ||
-              activeTableColumnWrites.length > 0
+              activeTableColumnWrites.length > 0 ||
+              activeTableDeletes.length > 0
             );
           },
           ImportDeclaration(node) {
@@ -1327,6 +1524,7 @@ export default eslintCompatPlugin({
           TemplateElement(node) {
             reportOwnedLiteral(node, node.value.cooked ?? node.value.raw);
           },
+          TemplateLiteral: reportOwnedTableDelete,
           // `export { x } from "..."`; a re-export of a local binding has no
           // source and is out of scope.
           ExportNamedDeclaration(node) {
@@ -1360,6 +1558,7 @@ export default eslintCompatPlugin({
           CallExpression(node) {
             reportOwnedColumnRead(node);
             reportOwnedColumnWrite(node);
+            reportOwnedTableDelete(node);
             for (const entry of activeMemberCalls) {
               if (isMemberStep(node.callee, entry.method)) {
                 context.report({

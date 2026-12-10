@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { bigint, integer, pgTable } from "drizzle-orm/pg-core";
@@ -6,6 +8,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { jsonb } from "@/api/db/columns";
 import { createDatabase } from "@/api/db/sql-client";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -121,6 +124,97 @@ describe.skipIf(!enabled)("int8 decoding with PostgreSQL", () => {
       );
       const refused = await rejectionOf(db.select().from(int8Modes));
       expect(String(refused)).toContain("not a safe integer");
+    });
+  });
+});
+
+describe.skipIf(!enabled)("transaction commit effects with PostgreSQL", () => {
+  // createSqlClient installs the scopes, so a dedicated maintenance
+  // connection, a script or a worker's own client gets them as the pools do.
+  const withPlainClient = async (run: (client: SQL) => Promise<void>) => {
+    if (databaseUrl === undefined) {
+      throw new TypeError("DATABASE_URL required");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      await run(openClient({ max: 1 }).sql);
+    });
+  };
+
+  test("a transaction defers its effects until COMMIT and drops them on ROLLBACK", async () => {
+    await withPlainClient(async (client) => {
+      const ran: string[] = [];
+      await client.begin(async (tx) => {
+        await tx`SELECT 1`;
+        afterCommit(() => {
+          ran.push("committed");
+        });
+        expect(ran).toEqual([]);
+      });
+      expect(ran).toEqual(["committed"]);
+      await rejectionOf(
+        client.begin(async (tx) => {
+          await tx`SELECT 1`;
+          afterCommit(() => {
+            ran.push("rolled back");
+          });
+          panic("refused");
+        }),
+      );
+      expect(ran).toEqual(["committed"]);
+    });
+  });
+
+  test("a reserved session and a savepoint open their own scopes", async () => {
+    await withPlainClient(async (client) => {
+      const ran: string[] = [];
+      const session = await client.reserve();
+      try {
+        await session.begin(async (tx) => {
+          await rejectionOf(
+            tx.savepoint(async (savepoint) => {
+              await savepoint`SELECT 1`;
+              afterCommit(() => {
+                ran.push("rolled-back savepoint");
+              });
+              panic("refused");
+            }),
+          );
+          await tx.savepoint(async (savepoint) => {
+            await savepoint`SELECT 1`;
+            afterCommit(() => {
+              ran.push("released savepoint");
+            });
+          });
+          expect(ran).toEqual([]);
+        });
+      } finally {
+        await session.release();
+      }
+      expect(ran).toEqual(["released savepoint"]);
+    });
+  });
+
+  test("drizzle transactions on the client defer their effects too", async () => {
+    await withPlainClient(async (client) => {
+      const db = createDatabase({ client });
+      const ran: string[] = [];
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT 1`);
+        await rejectionOf(
+          tx.transaction(async (nested) => {
+            await nested.execute(sql`SELECT 1`);
+            afterCommit(() => {
+              ran.push("rolled-back savepoint");
+            });
+            panic("refused");
+          }),
+        );
+        afterCommit(() => {
+          ran.push("transaction");
+        });
+        expect(ran).toEqual([]);
+      });
+      expect(ran).toEqual(["transaction"]);
     });
   });
 });

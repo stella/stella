@@ -169,6 +169,7 @@
     "summary": {
       "commentOnParagraph": "{label, select, none {Pridėti komentarą prie pastraipos} other {Pridėti komentarą prie pastraipos {label}}}",
       "commentOnSelection": "Pridėti komentarą prie pažymėto teksto",
+      "deleteNote": "{kind, select, endnote {Ištrinti dokumento išnašą} other {Ištrinti išnašą}}",
       "deleteParagraph": "{label, select, none {Ištrinti pastraipą} other {Ištrinti pastraipą {label}}}",
       "deleteParagraphRange": "Ištrinti pastraipas {first}–{last}",
       "deleteParagraphs": "{count, plural, one {Ištrinti # pastraipą} few {Ištrinti # pastraipas} many {Ištrinti # pastraipos} other {Ištrinti # pastraipų}}",

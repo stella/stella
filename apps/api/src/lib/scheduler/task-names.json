@@ -81,6 +81,7 @@
     "styleSets.reconcilePackageCleanups",
     "templates.cleanDeletionObjects",
     "usage.eraseHostedCustomers",
+    "usage.reconcilePolicySeeds",
     "usage.redactWebhookEvents",
     "workObligations.attentionScout",
     "workObligations.backfillLegacyTasks"

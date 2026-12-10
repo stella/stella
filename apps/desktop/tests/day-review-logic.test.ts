@@ -356,14 +356,14 @@ describe("local matter day review", () => {
           ? "Riverside lease renewal"
           : "Meadow lease review",
       clientName:
-        candidate.id === "a" ? "Northbank Holdings" : "Southbank Holdings",
+        candidate.id === "a" ? "Northbank tenants" : "Southbank tenants",
     }));
     const cases = [
       { title: "Riverside Lease v3.docx", expected: "a" },
       { title: "Re Riverside – break clause comments", expected: "a" },
       { title: "Northbank draft reply", expected: "a" },
       { title: "Ｒｉｖｅｒｓｉｄｅ draft", expected: "a" },
-      { title: "Lease Holdings Re", expected: undefined },
+      { title: "Lease tenants Re", expected: undefined },
       { title: "Riverside Meadow draft", expected: undefined },
       { title: "Riverside Southbank correspondence", expected: undefined },
       { title: "RiversideX Northbanker", expected: undefined },
@@ -614,7 +614,7 @@ describe("window title evidence", () => {
   test("drops the browser and profile a title ends with", () => {
     expect(
       withoutAppSuffix(
-        "Pull requests · stella/stella - Google Chrome – Jan (Osobní)",
+        "Pull requests · stella/stella - Google Chrome – Kancelář (Osobní)",
         "Google Chrome",
       ),
     ).toEqual("Pull requests · stella/stella");
@@ -653,7 +653,7 @@ describe("window title evidence", () => {
       segments: timedSegments([
         window(0, 10, terminal, "host: notes"),
         window(10, 40, terminal, "host: stella"),
-        window(40, 50, chrome, "Merge queue - Google Chrome - Jan"),
+        window(40, 50, chrome, "Merge queue - Google Chrome - Work"),
         window(50, 55, chrome, "Google Chrome"),
       ]),
       candidates,

@@ -129,6 +129,7 @@ test("redaction queues the erase the projection worker applies", async () => {
   expect(before).toEqual([{ desiredAction: "upsert" }]);
 
   const outcome = await redactCaseLawDecision({
+    reason: "takedown",
     decisionId: DECISION_ID,
     scopedDb,
   });
@@ -159,7 +160,11 @@ test("redaction queues the erase the projection worker applies", async () => {
 });
 
 test("redaction records one audit row naming no generation", async () => {
-  await redactCaseLawDecision({ decisionId: DECISION_ID, scopedDb });
+  await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId: DECISION_ID,
+    scopedDb,
+  });
 
   expect(
     await db
@@ -195,6 +200,7 @@ test("redaction of packed payloads tombstones every address it cannot delete", a
   const deleted: string[] = [];
 
   const outcome = await redactCaseLawDecision({
+    reason: "takedown",
     decisionId: DECISION_ID,
     scopedDb,
     deleteCorpus: async (keys, options) =>
@@ -305,6 +311,7 @@ test("redaction erases the decision's publisher files and no other decision's", 
   expect(keysUnder(OTHER_DECISION_ID)).toHaveLength(1);
 
   const outcome = await redactCaseLawDecision({
+    reason: "takedown",
     decisionId: DECISION_ID,
     scopedDb,
   });
@@ -341,6 +348,7 @@ test("redaction as the ingestion role erases doctrine evidence quoted from the d
   );
 
   const outcome = await redactCaseLawDecision({
+    reason: "takedown",
     decisionId: DECISION_ID,
     scopedDb: ingestionDb,
   });
@@ -360,7 +368,11 @@ test("redaction clears the inline raw column a row may still hold", async () => 
     .set({ sourceRaw: "<html>Osobní údaj.</html>" })
     .where(eq(caseLawDecisions.id, DECISION_ID));
 
-  await redactCaseLawDecision({ decisionId: DECISION_ID, scopedDb });
+  await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId: DECISION_ID,
+    scopedDb,
+  });
 
   expect(
     await db
@@ -396,6 +408,7 @@ test("a failed file delete keeps the redaction a retry target", async () => {
   });
 
   const outcome = await redactCaseLawDecision({
+    reason: "takedown",
     decisionId: DECISION_ID,
     scopedDb,
   });

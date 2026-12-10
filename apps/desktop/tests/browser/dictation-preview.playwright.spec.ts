@@ -128,24 +128,24 @@ for (const scheme of ["light", "dark"] as const) {
   }) => {
     await openPanel(page, scheme, {
       stage: "listening",
-      text: "Dear Ms Novak,",
+      text: "Dear Counsel,",
       anchor: "top",
     });
     await expect(card(page)).toBeVisible();
     await expect(card(page)).toContainText("Listening…");
-    await expect(card(page)).toContainText("Dear Ms Novak,");
+    await expect(card(page)).toContainText("Dear Counsel,");
     expect(await textContrast(page)).toBeGreaterThanOrEqual(4.5);
 
     await answer(page, {
       stage: "listening",
-      text: "Dear Ms Novak, thank you for the draft.",
+      text: "Dear Counsel, thank you for the draft.",
       anchor: "top",
     });
     await expect(card(page)).toContainText("thank you for the draft.");
 
     await answer(page, {
       stage: "finishing",
-      text: "Dear Ms Novak, thank you for the draft. We agree.",
+      text: "Dear Counsel, thank you for the draft. We agree.",
       anchor: "top",
     });
     await expect(card(page)).toContainText("Finishing…");

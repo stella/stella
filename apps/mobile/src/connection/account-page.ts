@@ -6,3 +6,10 @@
  */
 export const accountPageUrl = (issuer: string): string =>
   new URL("/settings/account/profile", issuer).href;
+
+/**
+ * The web page where a person sets up two-factor authentication, which an
+ * organization that requires it asks of them before anything else.
+ */
+export const accountSecurityPageUrl = (issuer: string): string =>
+  new URL("/settings/account/security", issuer).href;

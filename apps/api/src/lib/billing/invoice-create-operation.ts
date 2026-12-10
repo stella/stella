@@ -38,7 +38,11 @@ import {
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
 import { resolveInvoicePrefill } from "@/api/lib/billing/invoice-prefill";
-import { latestDate } from "@/api/lib/billing/invoice-prefill.logic";
+import {
+  buyerSnapshotOf,
+  type InvoiceBuyerSnapshot,
+  latestDate,
+} from "@/api/lib/billing/invoice-prefill.logic";
 import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -634,6 +638,23 @@ const resolveCreationDefaults = async (
   });
 };
 
+/**
+ * The buyer a new draft carries: a credit note corrects its original, so it is
+ * addressed to the original's buyer; any other document takes the prefill.
+ */
+const draftBuyer = ({
+  documentType,
+  originalScope,
+  prefill,
+}: {
+  documentType: InvoiceDocumentType;
+  originalScope: InvoiceBuyerSnapshot | null | undefined;
+  prefill: { buyer: InvoiceBuyerSnapshot } | null;
+}): InvoiceBuyerSnapshot | undefined =>
+  documentType === "credit_note" && originalScope
+    ? buyerSnapshotOf(originalScope)
+    : prefill?.buyer;
+
 type CreateDraftInvoiceOptions = {
   actorUserId: SafeId<"user">;
   clientId?: SafeId<"contact">;
@@ -711,7 +732,20 @@ const checkCreation = async (
             id: { eq: originalInvoiceId },
             organizationId: { eq: organizationId },
           },
-          columns: { workspaceId: true, clientId: true, sellerProfileId: true },
+          columns: {
+            workspaceId: true,
+            clientId: true,
+            sellerProfileId: true,
+            buyerName: true,
+            buyerRegistrationId: true,
+            buyerTaxId: true,
+            buyerVatId: true,
+            buyerAddressLine1: true,
+            buyerAddressLine2: true,
+            buyerCity: true,
+            buyerPostalCode: true,
+            buyerCountry: true,
+          },
         });
   const quotaMatters = new Set<SafeId<"workspace">>();
   switch (matterLocks.type) {
@@ -1132,7 +1166,7 @@ export const createDraftInvoice = async (
         documentType === "credit_note"
           ? (originalScope?.sellerProfileId ?? null)
           : (prefill?.seller?.id ?? null),
-      ...prefill?.buyer,
+      ...draftBuyer({ documentType, originalScope, prefill }),
     })
     .returning({
       id: invoices.id,

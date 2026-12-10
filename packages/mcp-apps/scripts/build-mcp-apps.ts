@@ -29,6 +29,7 @@ import {
 } from "./lib/mcp-reader-ui-guard";
 import { resolveMetafilePath } from "./lib/metafile-path";
 import { namespaceMembers } from "./lib/namespace-members";
+import { duplicatePackageCopies } from "./lib/package-copies";
 import {
   READER_FONT_STYLESHEET,
   SHARED_GENERATED_MODULE,
@@ -438,6 +439,16 @@ const analyseMcpApp = async (directory: McpAppDirectory) => {
   if (developmentInputs.length > 0) {
     panic(
       `MCP app ${app} includes React development modules: ${developmentInputs.join(", ")}`,
+    );
+  }
+  const duplicateCopies = [
+    ...duplicatePackageCopies(Object.keys(metafile.inputs)),
+  ];
+  if (duplicateCopies.length > 0) {
+    panic(
+      `MCP app ${app} bundles more than one copy of a package; pin one version in the root resolutions: ${duplicateCopies
+        .map(([name, copies]) => `${name} (${copies.join(", ")})`)
+        .join("; ")}`,
     );
   }
   const messageParserInputs = Object.keys(metafile.inputs).filter((file) =>

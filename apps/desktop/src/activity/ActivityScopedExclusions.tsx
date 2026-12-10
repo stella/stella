@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
+import { useSettingChanges } from "../shared/use-setting-changes";
 import { calendarDate } from "./activity-logic";
 import type {
   ActivityAppExclusion,
@@ -58,7 +59,10 @@ export const ActivityScopedExclusions = ({
   const keywordId = useId();
   const [pickedApp, setPickedApp] = useState<ActivityAppExclusion>();
   const [words, setWords] = useState("");
-  const [pending, setPending] = useState(false);
+  const { act } = useSettingChanges<
+    readonly ActivityScopedExclusion[],
+    `rule:${string}`
+  >(rules);
   const currentApp = apps.find(
     ({ identifier }) => identifier === pickedApp?.identifier,
   );
@@ -70,17 +74,25 @@ export const ActivityScopedExclusions = ({
   const keyword = words.trim();
   const change = (rule: ActivityScopedExclusion, enabled: boolean) => {
     setPickedApp(app);
-    setPending(true);
-    onSetRule(
-      rule,
-      enabled,
-      () => {
-        setPending(false);
-        if (enabled) {
-          setWords("");
-        }
-      },
-      () => setPending(false),
+    void act(
+      `rule:${JSON.stringify([rule.app.identifier, rule.keyword])}`,
+      async () =>
+        await new Promise<boolean>((resolve) => {
+          onSetRule(
+            rule,
+            enabled,
+            () => {
+              if (enabled) {
+                // Only the words just added: the user may be typing more.
+                setWords((current) =>
+                  current.trim() === rule.keyword ? "" : current,
+                );
+              }
+              resolve(true);
+            },
+            () => resolve(false),
+          );
+        }),
     );
   };
   if (app === undefined && rules.length === 0) {
@@ -109,12 +121,7 @@ export const ActivityScopedExclusions = ({
                 </ListItemDescription>
               </ListItemContent>
               <ListItemActions>
-                <Button
-                  disabled={pending}
-                  disabledReason={t("savingCapturePreference")}
-                  onClick={() => change(rule, false)}
-                  variant="ghost"
-                >
+                <Button onClick={() => change(rule, false)} variant="ghost">
                   {t("scopedExclusionRemove")}
                 </Button>
               </ListItemActions>
@@ -127,7 +134,7 @@ export const ActivityScopedExclusions = ({
           density="compact"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!pending && keyword !== "") {
+            if (keyword !== "") {
               change({ app, keyword }, true);
             }
           }}
@@ -136,7 +143,6 @@ export const ActivityScopedExclusions = ({
             <div className="flex min-w-32 grow basis-32 flex-col gap-1">
               <Label htmlFor={pickerId}>{settings("app")}</Label>
               <Select
-                disabled={pending}
                 onValueChange={(identifier) =>
                   setPickedApp(
                     choices.find((choice) => choice.identifier === identifier),
@@ -161,7 +167,6 @@ export const ActivityScopedExclusions = ({
               <Input
                 autoCapitalize="off"
                 autoComplete="off"
-                disabled={pending}
                 id={keywordId}
                 onChange={(event) => {
                   setPickedApp(app);
@@ -174,12 +179,8 @@ export const ActivityScopedExclusions = ({
           </div>
           <div>
             <Button
-              disabled={pending || keyword === ""}
-              disabledReason={t(
-                pending
-                  ? "savingCapturePreference"
-                  : "scopedExclusionKeywordRequired",
-              )}
+              disabled={keyword === ""}
+              disabledReason={t("scopedExclusionKeywordRequired")}
               type="submit"
               variant="outline"
             >

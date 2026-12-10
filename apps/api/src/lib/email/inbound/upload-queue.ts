@@ -16,7 +16,6 @@ import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import {
   brandPersistedEntityId,
@@ -141,16 +140,15 @@ export const initUploadedMailCorrespondenceWorker = ({
     async (job) => {
       await processUploadedMailJob({ data: job.data, database: db });
     },
-    { connection: workerConnection },
+    {
+      errorLog: { event: "uploaded_mail_correspondence.worker_error" },
+      connection: workerConnection,
+    },
   );
 
   worker.on("failed", (job, error) => {
     reportUploadedMailJobFailure({ job, error });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("uploaded_mail_correspondence.worker_error"),
-  );
 
   return {
     queues: [UPLOADED_MAIL_QUEUE_NAME] as const,

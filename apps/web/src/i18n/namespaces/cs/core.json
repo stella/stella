@@ -877,6 +877,11 @@
       "continueWithSso": "Pokračovat přes SSO",
       "signInRequiredDescription": "Tato organizace vyžaduje přihlášení přes svého poskytovatele identity. Vaše relace v ostatních organizacích zůstávají aktivní.",
       "signInRequiredTitle": "Vyžadováno přihlášení přes SSO"
+    },
+    "twoFactor": {
+      "setUp": "Nastavit dvoufaktorové ověřování",
+      "setupRequiredDescription": "Tato organizace vyžaduje dvoufaktorové ověřování. Pro pokračování si nastavte ověřovací aplikaci. Vašich ostatních organizací se to netýká.",
+      "setupRequiredTitle": "Vyžadováno dvoufaktorové ověřování"
     }
   },
   "success": {

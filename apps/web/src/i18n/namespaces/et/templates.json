@@ -169,6 +169,7 @@
     "summary": {
       "commentOnParagraph": "{label, select, none {Lisa kommentaar lõigule} other {Lisa kommentaar lõigule {label}}}",
       "commentOnSelection": "Lisa kommentaar valitud tekstile",
+      "deleteNote": "{kind, select, endnote {Kustuta lõpumärkus} other {Kustuta allmärkus}}",
       "deleteParagraph": "{label, select, none {Kustuta lõik} other {Kustuta lõik {label}}}",
       "deleteParagraphRange": "Kustuta lõigud {first}–{last}",
       "deleteParagraphs": "{count, plural, one {Kustuta # lõik} other {Kustuta # lõiku}}",

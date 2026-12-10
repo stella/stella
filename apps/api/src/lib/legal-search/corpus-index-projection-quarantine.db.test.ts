@@ -2479,6 +2479,7 @@ describe("a canonical erasure of a state that names a stalled copy", () => {
       });
 
       const outcome = await redactCaseLawDecision({
+        reason: "takedown",
         decisionId: erased,
         scopedDb,
       });
@@ -2553,6 +2554,7 @@ describe("a decision over the cap", () => {
     for (const decision of both) {
       // db-await-in-loop: each redaction fences and erases one decision
       const outcome = await redactCaseLawDecision({
+        reason: "takedown",
         decisionId: decision,
         scopedDb,
       });

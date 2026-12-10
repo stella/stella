@@ -639,6 +639,7 @@ export const TAGGED_FAILURE_REASON = {
   UsCitationOccurrenceOverflowError: "tagged_failure",
   UsCitationWorkBudgetError: "tagged_failure",
   UsageLimitExceededError: "tagged_failure",
+  UsagePolicySeedConfigError: "tagged_failure",
   VatRateCurrencyError: "request_validation",
   VatRateMalformedError: "upstream_unavailable",
   VatRateNotPublishedError: "conflict",

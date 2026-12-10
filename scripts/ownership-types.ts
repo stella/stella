@@ -70,6 +70,13 @@ export type OwnershipEnforcement =
       readonly table: string;
       readonly columns: readonly string[];
       readonly allowed: readonly AllowedFile[];
+    }
+  | {
+      // A query-builder `.delete(T)` of the table: removing its rows.
+      readonly kind: "table-delete";
+      readonly specifiers: readonly string[];
+      readonly table: string;
+      readonly allowed: readonly AllowedFile[];
     };
 
 export type OwnershipEntry = {

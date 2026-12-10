@@ -190,6 +190,9 @@ const enforcementCell = (enforcement: OwnershipEnforcement): string => {
       );
       return `write \`${columns.join("`, `")}\` in an insert, update or conflict set`;
     }
+    case "table-delete": {
+      return `delete rows of \`${enforcement.table}\``;
+    }
     case "status-set": {
       return "lifecycle updates, conflict sets and visible SQL assignments; lint errors plus measured per-file backlog and shrink-only ratchet";
     }
@@ -222,6 +225,10 @@ export const renderOwnershipDocument = (
   entries: readonly OwnershipEntry[],
 ): string => `${DOC_INTRO}\n${renderOwnershipTable(entries)}`;
 
+/** A table cell's text: a pipe, even inside code, would end the cell. */
+const tableCell = (text: string): string =>
+  text.replaceAll("|", () => String.raw`\|`);
+
 const renderOwnershipTable = (entries: readonly OwnershipEntry[]): string => {
   const rows = entries
     .toSorted((a, b) => {
@@ -232,7 +239,14 @@ const renderOwnershipTable = (entries: readonly OwnershipEntry[]): string => {
     })
     .map(
       ({ id, capability, owner, summary, enforcement }) =>
-        `| \`${id}\` — ${capability} | ${owner.map((entryPath) => `\`${entryPath}\``).join(", ")} | ${enforcementCell(enforcement)}${allowedCell(enforcement)} | ${typeof summary === "function" ? summary() : summary} |`,
+        `| ${[
+          `\`${id}\` — ${capability}`,
+          owner.map((entryPath) => `\`${entryPath}\``).join(", "),
+          `${enforcementCell(enforcement)}${allowedCell(enforcement)}`,
+          typeof summary === "function" ? summary() : summary,
+        ]
+          .map(tableCell)
+          .join(" | ")} |`,
     );
   return `| Capability | Owner | Enforcement | Summary |
 | --- | --- | --- | --- |

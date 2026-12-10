@@ -399,15 +399,15 @@ test("custom words start empty; an idea asks for the word and adding it stores t
   expect(field.getAttribute("placeholder")).toBe(setup.words.examples.firm);
   expect(sentCommands(native)).not.toContain("dictation_set_custom_words");
 
-  fireEvent.change(field, { target: { value: "Novák & Partners" } });
+  fireEvent.change(field, { target: { value: "Nájem & služby" } });
   fireEvent.submit(field.closest("form") ?? field);
   await waitFor(() => {
     expect(native.calls).toContainEqual({
-      args: { words: [{ word: "Novák & Partners", misheard: [] }] },
+      args: { words: [{ word: "Nájem & služby", misheard: [] }] },
       command: "dictation_set_custom_words",
     });
   });
-  await view.findByText("Novák & Partners");
+  await view.findByText("Nájem & služby");
 });
 
 test("the last screen ends the step with Continue; there is nothing to skip", async () => {

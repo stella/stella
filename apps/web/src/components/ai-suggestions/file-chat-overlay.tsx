@@ -379,6 +379,7 @@ const normalizeQueuedOperation = (
     case "deleteTableColumn":
     case "mergeTableCells":
     case "splitTableCell":
+    case "deleteNote":
       return operation;
     default:
       operation satisfies never;

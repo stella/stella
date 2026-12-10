@@ -755,7 +755,9 @@
     "outdated": "A szerver olyan formában válaszolt, amelyet az alkalmazás ezen verziója nem ért. Frissítse az alkalmazást, vagy a szervert, ha Ön üzemelteti.",
     "refused": "A szerver elutasította a kérést (hibakód: {status}).",
     "server": "Hiba történt a szerveren (hibakód: {status}). Próbálja újra egy kis idő múlva.",
-    "session": "A bejelentkezése lejárt. Jelentkezzen be újra."
+    "session": "A bejelentkezése lejárt. Jelentkezzen be újra.",
+    "twoFactor": "Ez a szervezet kétlépcsős hitelesítést ír elő. Állítson be egy hitelesítő alkalmazást a fiókbiztonságban, majd próbálja újra.",
+    "twoFactorSetUp": "Kétlépcsős hitelesítés beállítása"
   },
   "mailbox": {
     "back": "Vissza az üzenetekhez",

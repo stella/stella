@@ -39,6 +39,12 @@ import { createRedisClient as relativeClient } from "../../apps/api/src/lib/redi
 import { createRootRunActor } from "../../apps/api/src/lib/root-scoped-db.ts";
 // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a deep relative import of an owned package source file is rejected
 import { countryCodeFromAlpha3 } from "../../packages/country-codes/src/alpha3.ts";
+// oxlint-disable-next-line confine-owner/confine-owner -- fixture proves the full language list stays out of pickers
+import { LANGUAGES } from "@stll/locales";
+// Accepted: the short list of shipped languages is what a picker offers, from
+// the same package through its subpath.
+// expect-clean: confine-owner/confine-owner
+import { UI_LANGUAGES } from "@stll/locales/languages";
 
 // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a raw audit change selection is confined to its projection owner
 export const rawAuditSelection = { changes: auditLogs.changes };
@@ -166,6 +172,8 @@ void runChat;
 void toolDefinition;
 void relativeClient;
 void countryCodeFromAlpha3;
+void LANGUAGES;
+void UI_LANGUAGES;
 void loadGateDefaults;
 void createRootSafeDb;
 void createRootRunActor;

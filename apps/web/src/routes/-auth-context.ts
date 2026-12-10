@@ -4,9 +4,11 @@ import { panic, Result } from "better-result";
 
 import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 
+import { twoFactorRequirementOptions } from "@/lib/account/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
-import { ensureRouteQueryData } from "@/lib/react-query";
+import { detached } from "@/lib/detached";
+import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
 import { interruptedPathOf } from "@/lib/redirect";
 
 export const loadAuthContext = async (queryClient: QueryClient) => {
@@ -41,6 +43,11 @@ type ProfessionalUseGuardArgs = {
   authContext?: AuthContext;
   queryClient: QueryClient;
   location: { hash: string; pathname: string; searchStr: string };
+  /**
+   * The navigation enters the signed-in frame, whose guard reads the
+   * organization's two-factor requirement: start that read beside this one.
+   */
+  entersSignedInFrame?: boolean;
 };
 
 /**
@@ -52,11 +59,29 @@ export const requireProfessionalUseForSignedInRoute = async ({
   authContext: suppliedAuthContext,
   queryClient,
   location,
+  entersSignedInFrame = false,
 }: ProfessionalUseGuardArgs): Promise<AuthContext> => {
   const authContext =
     suppliedAuthContext ?? (await loadAuthContext(queryClient));
   if (!authContext.session || location.pathname === "/auth/professional-use") {
     return authContext;
+  }
+  const { activeOrganizationId, userId } = authContext.session;
+  if (entersSignedInFrame && activeOrganizationId) {
+    // One request wave with the statement read, not a round after it. The
+    // frame's guard awaits this same query and reports its failure; when a
+    // redirect stops the navigation first, nothing waits on the answer.
+    detached(
+      prefetchRouteQuery(
+        queryClient,
+        twoFactorRequirementOptions({
+          userId,
+          organizationId: activeOrganizationId,
+        }),
+        () => undefined,
+      ),
+      "signed-in-frame.two-factor-requirement-prefetch",
+    );
   }
 
   const professionalUse = await ensureRouteQueryData(

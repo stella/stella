@@ -94,6 +94,7 @@ macro_rules! with_stella_commands {
       transcribe_history::transcribe_history_delete => "transcribe_history_delete",
       transcribe_history::transcribe_history_get_retention => "transcribe_history_get_retention",
       transcribe_history::transcribe_history_set_retention => "transcribe_history_set_retention",
+      transcribe_window::transcribe_close_answer => "transcribe_close_answer",
       dictation::dictation_get_microphones => "dictation_get_microphones",
       dictation::dictation_set_microphone => "dictation_set_microphone",
       dictation_microphone::dictation_test_microphone_start => "dictation_test_microphone_start",

@@ -14,6 +14,7 @@ import {
   DEFINES_TERMS_MAX,
   PROVISION_ABSENCE_STATUSES,
   PROVISION_STATUS,
+  PROVISION_UNCOVERED_DATE_REASONS,
   USES_TERMS_MAX,
 } from "../legal-search/legislation-provision-vocabulary";
 import {
@@ -159,16 +160,30 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
         }),
       ),
       ...PROVISION_ABSENCE_STATUSES.map((status) =>
-        projectionBranch(
-          v.strictObject({
-            ...provisionEntrySubject,
-            url: v.optional(v.nullable(publicUrl())),
-            source_url: v.optional(publicUrl()),
-            ...provisionCitation,
-            message: v.string(),
-            status: v.literal(status),
-          }),
-        ),
+        status === PROVISION_STATUS.uncoveredDate
+          ? projectionBranch(
+              v.strictObject({
+                ...provisionEntrySubject,
+                url: v.optional(v.nullable(publicUrl())),
+                source_url: v.optional(publicUrl()),
+                ...provisionCitation,
+                message: v.string(),
+                // Whether the work has no text on the date, or its
+                // publisher dates leave that undecided.
+                reason: v.picklist(PROVISION_UNCOVERED_DATE_REASONS),
+                status: v.literal(status),
+              }),
+            )
+          : projectionBranch(
+              v.strictObject({
+                ...provisionEntrySubject,
+                url: v.optional(v.nullable(publicUrl())),
+                source_url: v.optional(publicUrl()),
+                ...provisionCitation,
+                message: v.string(),
+                status: v.literal(status),
+              }),
+            ),
       ),
       // An entry the input schema refused. It carries its position and its
       // issues rather than the subject fields, because the subject is what

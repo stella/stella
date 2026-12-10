@@ -237,6 +237,7 @@ export const buildPreview = (
     case "deleteTableColumn":
     case "mergeTableCells":
     case "splitTableCell":
+    case "deleteNote":
       return {
         type: "commentOnBlock",
         anchor: blockText.slice(0, PREVIEW_ANCHOR_CHARS),

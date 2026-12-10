@@ -617,6 +617,7 @@ export const FAILURE_TAGS = [
   "UsCitationOccurrenceOverflowError",
   "UsCitationWorkBudgetError",
   "UsageLimitExceededError",
+  "UsagePolicySeedConfigError",
   "VatRateCurrencyError",
   "VatRateMalformedError",
   "VatRateNotPublishedError",

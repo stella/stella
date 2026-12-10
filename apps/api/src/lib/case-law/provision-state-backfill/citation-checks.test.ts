@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { getTableConfig } from "drizzle-orm/pg-core";
 
 import { caseLawProvisionCitations } from "@/api/db/schema";
-import { READ_COMMITTED_BEGIN } from "@/api/lib/db/read-committed-unit";
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 
 import { PROVISION_CITATION_CHECK_STEP } from "./citation-checks";
 import type { ProvisionBackfillSession } from "./step";

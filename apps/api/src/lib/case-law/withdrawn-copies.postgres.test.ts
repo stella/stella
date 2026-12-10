@@ -141,6 +141,7 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
     expect(before.marker(null, inline)).toBeNull();
     for (const decisionId of [inline, standalone]) {
       const redacted = await redactCaseLawDecision({
+        reason: "takedown",
         decisionId,
         scopedDb,
         sweepRaw: async () => ({ type: "swept", legacy: "none" }),

@@ -15,6 +15,7 @@ import entry13 from "./requests.sweepReceipts.hourly";
 import entry14 from "./sharepoint.syncPoll.everyFiveMinutes";
 import entry15 from "./softLaw.sync.daily";
 import entry16 from "./usage.eraseHostedCustomers.minute";
+import entry17 from "./usage.reconcilePolicySeeds.hourly";
 
 export default {
   "agentSkills.cleanOriginalObjects.oneMinute": entry0,
@@ -34,4 +35,5 @@ export default {
   "sharepoint.syncPoll.everyFiveMinutes": entry14,
   "softLaw.sync.daily": entry15,
   "usage.eraseHostedCustomers.minute": entry16,
+  "usage.reconcilePolicySeeds.hourly": entry17,
 } as const;
