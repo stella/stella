@@ -281,12 +281,19 @@ export class TestProcessSupervisor {
   }
 
   async run({ command, cwd, env, identity, mode }: RunProcessOptions) {
+    // A process that never started wrote no JUnit report.
+    const notStarted = {
+      exitCode: TIMEOUT_EXIT_CODE,
+      junitPath: undefined,
+      usage: undefined,
+      output: "",
+    };
     if (this.signal.aborted) {
-      return { exitCode: TIMEOUT_EXIT_CODE, usage: undefined, output: "" };
+      return notStarted;
     }
     const readBytes = await this.memoryReader;
     if (this.stopped()) {
-      return { exitCode: TIMEOUT_EXIT_CODE, usage: undefined, output: "" };
+      return notStarted;
     }
     const id = ++this.sequence;
     const logPath = path.join(this.options.directory, `${id}.log`);
@@ -436,6 +443,7 @@ export class TestProcessSupervisor {
       const result = {
         exitCode:
           this.failure === null ? childExitStatus(child) : TIMEOUT_EXIT_CODE,
+        junitPath,
         usage: child.resourceUsage(),
         output: `${outputState.truncated ? `${TRUNCATED_BATCH_OUTPUT}\n` : ""}${parts.join("").trimEnd()}`,
       };

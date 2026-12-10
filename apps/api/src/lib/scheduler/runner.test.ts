@@ -15,6 +15,7 @@ import {
   BackfillFailedError,
   BackfillHeldError,
   createScriptBackfillRuntime,
+  onSuppliedSlot,
 } from "@/api/db/backfill-runtime";
 import type { SchedulerSchedule } from "@/api/db/schema";
 import { schedulerJobRuns, schedulerJobs } from "@/api/db/schema";
@@ -308,8 +309,10 @@ test.each(["expression", "provision"] as const)(
           observeStatus: () => undefined,
           createRuntime: (options) => ({
             ...createScriptBackfillRuntime({
-              ...options,
-              slot: { tryAcquire: async () => true, release: () => {} },
+              ...onSuppliedSlot(options, {
+                tryAcquire: async () => true,
+                release: () => {},
+              }),
             }),
             step: async () => {
               throw failure;
@@ -365,8 +368,10 @@ test("a genuine expression hold keeps success semantics and omits an absent held
   const task = createLegislationExpressionIdBackfill({
     createRuntime: (options) => ({
       ...createScriptBackfillRuntime({
-        ...options,
-        slot: { tryAcquire: async () => true, release: () => {} },
+        ...onSuppliedSlot(options, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
       }),
       step: async () => {
         throw new BackfillHeldError({

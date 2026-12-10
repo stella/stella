@@ -8,6 +8,7 @@ import {
   oauthClient,
   oauthConsent,
   organization,
+  organizationTrustedIssuer,
   user,
 } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -98,6 +99,7 @@ export const prepareEntityReadScalingTables = async (db: GatedTestDb) =>
     organization,
     user,
     member,
+    organizationTrustedIssuer,
     workspaces,
     properties,
     entities,

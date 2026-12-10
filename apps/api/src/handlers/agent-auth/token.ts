@@ -1,9 +1,9 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
   AGENT_AUTH_CLAIM_GRANT_TYPE,
-  AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+  JWT_BEARER_GRANT_TYPE,
 } from "@/api/agent-auth/constants";
 import { PRAGMA_NO_CACHE } from "@/api/http/cache";
 import {
@@ -24,6 +24,7 @@ import {
   createSafePublicHandler,
   safePublicHandlerResponseSchemasWithStatusText,
 } from "@/api/lib/api-handlers";
+import { ORGANIZATION_GRANT_REFUSALS } from "@/api/lib/auth/organization-grant-guard";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { safePublicHandlerErrorResponseSchema } from "@/api/lib/search/public-error-response";
@@ -56,7 +57,7 @@ const config = {
       claim_token: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
     }),
     v.object({
-      grant_type: v.literal(AGENT_AUTH_JWT_BEARER_GRANT_TYPE),
+      grant_type: v.literal(JWT_BEARER_GRANT_TYPE),
       assertion: v.pipe(v.string(), v.minLength(1), v.maxLength(8192)),
     }),
   ]),
@@ -77,16 +78,41 @@ const ERROR_STATUS_BY_CODE: Record<AgentTokenErrorCode, 400 | 403> = {
   access_denied: 403,
   invalid_grant: 400,
   token_mint_failed: 400,
+  two_factor_setup_required: 403,
+  ai_client_access_not_allowed: 403,
+};
+
+/**
+ * The human-readable message: an organization refusal says what to do next
+ * (set up two-factor, ask an owner or admin); every other code echoes
+ * itself.
+ */
+const messageOf = (code: AgentTokenErrorCode): string => {
+  switch (code) {
+    case "two_factor_setup_required":
+    case "ai_client_access_not_allowed":
+      return ORGANIZATION_GRANT_REFUSALS[code];
+    case "authorization_pending":
+    case "slow_down":
+    case "expired_token":
+    case "access_denied":
+    case "invalid_grant":
+    case "token_mint_failed":
+      return code;
+    default:
+      code satisfies never;
+      return panic("Unhandled agent token error");
+  }
 };
 
 const toHandlerError = (code: AgentTokenErrorCode): HandlerError =>
   // `error` carries the machine-readable OAuth error code agents branch on
   // (safeErrorBody surfaces it only from HandlerError.error); `message` is the
-  // human-readable echo.
+  // human-readable echo, or the next step of an organization refusal.
   new HandlerError({
     status: ERROR_STATUS_BY_CODE[code],
     error: code,
-    message: code,
+    message: messageOf(code),
   });
 
 const toTokenResult = (
@@ -143,7 +169,7 @@ const agentTokenHandler = createSafePublicHandler(
     set.headers["pragma"] = PRAGMA_NO_CACHE;
 
     const result =
-      body.grant_type === AGENT_AUTH_JWT_BEARER_GRANT_TYPE
+      body.grant_type === JWT_BEARER_GRANT_TYPE
         ? await exchangeJwtBearer(body.assertion)
         : toTokenResult(await pollClaimGrant(body.claim_token));
 

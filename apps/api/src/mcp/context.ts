@@ -1,5 +1,9 @@
 import { panic, Result } from "better-result";
 
+import {
+  AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} from "@stll/api-contract/ai-client-access";
 import type { getLawTextBlock, searchConsolidatedLegislation } from "@stll/boe";
 import type { runEntityCheck } from "@stll/business-registries/entity-checks";
 import {
@@ -69,15 +73,19 @@ import {
   resolveCredentialMemberAdmission,
 } from "@/api/lib/auth";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import { mcpCredentialAiClientLookup } from "@/api/lib/auth/ai-client-connection";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { checkDemoAccountOperation } from "@/api/lib/auth/demo-account";
 import type { ResolveCredentialMemberAuthorization } from "@/api/lib/auth/member-authorization";
 import type { AdmittedMcpSession } from "@/api/lib/auth/oauth-grant-admission";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
+import {
+  recordAiClientRefusal,
+  recordTwoFactorRefusal,
+} from "@/api/lib/auth/organization-refusal-audit";
 import { checkReviewAccountOrganization } from "@/api/lib/auth/review-account";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
-import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import type { createTimeEntryHandler } from "@/api/lib/billing/time-entry-insert";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -100,6 +108,7 @@ import type {
   readBrowserSiteNotes,
   saveBrowserSiteNotes,
 } from "@/api/lib/chat/browser-site-notes/store";
+import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
@@ -697,9 +706,13 @@ const admitMcpMember = async ({
           appGrant: {
             sessionId: session.credential.grantSessionId ?? null,
             grantId: session.credential.grantId ?? null,
+            autoConnectIssuerId: session.credential.autoConnectIssuerId ?? null,
           },
         }
       : {}),
+    // Read in the same statement: an AI assistant's request costs no query
+    // more than any other.
+    aiClient: mcpCredentialAiClientLookup(session.credential),
   });
   if (!authorization || authorization.userDeleted) {
     return Result.err(
@@ -722,6 +735,25 @@ const admitMcpMember = async ({
       new McpOrganizationAccessError({
         message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
         refusal: "two_factor_setup_required",
+      }),
+    );
+  }
+  // An AI assistant, by app or by key, of a member the organization does
+  // not allow to connect one; stella's own apps and agent runs are never
+  // asked (`mcpCredentialAiClientLookup`).
+  if (aiClientRefuses(authorization.aiClientAccess)) {
+    await recordAiClientRefusal({
+      organizationId,
+      userId,
+      surface: "mcp",
+      credential: refusedMcpCredentialOf(session.credential),
+      request,
+      server: null,
+    });
+    return Result.err(
+      new McpOrganizationAccessError({
+        message: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+        refusal: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
       }),
     );
   }

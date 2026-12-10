@@ -29,13 +29,18 @@ export const DEFAULT_ORGANIZATION_TWO_FACTOR_REQUIREMENT =
  * - `sso_covered`: the organization's own identity provider signed the
  *   caller in, so the provider's sign-in stands in for this app's second
  *   factor;
- * - `setup_required`: the organization requires two-factor and neither
- *   holds; the member reaches nothing in the organization until it is set up.
+ * - `auto_connect`: the caller's token came from Claude auto-connect through
+ *   an issuer the organization still trusts, whose members its
+ *   administrators let in without this requirement;
+ * - `setup_required`: the organization requires two-factor and none of
+ *   these holds; the member reaches nothing in the organization until it is
+ *   set up.
  */
 export const TWO_FACTOR_ACCESS_STATUS = {
   notRequired: "not_required",
   enrolled: "enrolled",
   ssoCovered: "sso_covered",
+  autoConnect: "auto_connect",
   setupRequired: "setup_required",
 } as const;
 export type TwoFactorAccessStatus =

@@ -27,6 +27,7 @@ export const HANDOFF_AUTH_ENDPOINT_POLICY = {
   "/api-key/get": "refused",
   "/api-key/list": "refused",
   "/api-key/update": "refused",
+  "/auto-connect/create-user": "ordinary",
   "/callback/:id": "step-up-method",
   "/change-email": "refused",
   "/change-password": "refused",

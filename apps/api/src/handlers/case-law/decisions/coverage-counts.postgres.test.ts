@@ -8,7 +8,10 @@ import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import {
   caseLawCoverageSummaries,
   caseLawDecisions,
@@ -260,9 +263,11 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
               storedAnswerReadable: storedCoverageAnswerReadable,
               createRuntime: (options) =>
                 createScriptBackfillRuntime({
-                  ...options,
+                  ...onSuppliedSlot(options, {
+                    tryAcquire: async () => true,
+                    release: () => {},
+                  }),
                   readVerdict: async () => ({ kind: "normal", signals: [] }),
-                  slot: { tryAcquire: async () => true, release: () => {} },
                 }),
               compute: async (readDb) => {
                 const rows = await readDb(

@@ -7,6 +7,9 @@ import {
 } from "better-auth/api";
 import { describe, expect, test } from "bun:test";
 
+import { sanitizeQueryErrorText } from "@stll/errors";
+
+import { JWT_BEARER_GRANT_TYPE } from "@/api/agent-auth/constants";
 import { describeAuthRefusal } from "@/api/lib/auth/auth-refusal-log";
 
 describe("auth refusal log", () => {
@@ -37,6 +40,35 @@ describe("auth refusal log", () => {
         "oauth.grant_family": "none",
       },
     });
+  });
+
+  test("names a refused assertion grant by a label the log output keeps", () => {
+    const refusal = describeAuthRefusal({
+      path: "/oauth2/token",
+      returned: new APIError("BAD_REQUEST", {
+        error: "invalid_grant",
+        error_description: "The assertion is not valid for this server.",
+      }),
+      body: {
+        grant_type: JWT_BEARER_GRANT_TYPE,
+        assertion: "header.payload.signature",
+        client_id: "client",
+      },
+      oauthObservation: { reason: "assertion_replayed" },
+    });
+
+    expect(refusal).toMatchObject({
+      type: "refused",
+      attributes: {
+        "oauth.grant_type": "jwt-bearer",
+        "oauth.refusal_reason": "assertion_replayed",
+      },
+    });
+    // The URN itself would not survive: its `params:` reads as a label.
+    expect(sanitizeQueryErrorText(JWT_BEARER_GRANT_TYPE)).not.toBe(
+      JWT_BEARER_GRANT_TYPE,
+    );
+    expect(sanitizeQueryErrorText("jwt-bearer")).toBe("jwt-bearer");
   });
 
   test("keeps every logged value bounded", () => {

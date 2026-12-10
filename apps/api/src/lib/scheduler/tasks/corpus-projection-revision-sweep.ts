@@ -218,6 +218,7 @@ const runSweepCorpusProjectionRevisions = async (
   const contended = new Error("Corpus projection revision sweep contended");
   const yielded = new Error("Corpus projection revision sweep yielded");
   const runtime = createRuntime({
+    slotPriority: { kind: "backfill" },
     db,
     name: SCHEDULER_BACKFILL_IDS.projectionRevisions,
     tableName: "corpus_index_projection_revisions",

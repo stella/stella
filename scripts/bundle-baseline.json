@@ -16,11 +16,11 @@
   "vendor-tanstack-server-fn": 0,
   "wasm-vendor": 0,
   "mcpApps": {
-    "document-upload": 529206,
-    "file-comparison": 528782,
-    "case-law-results": 862759,
-    "decision-reader": 744590,
-    "citation-graph": 545434,
-    "statute-timeline": 603512
+    "document-upload": 533295,
+    "file-comparison": 530856,
+    "case-law-results": 888641,
+    "decision-reader": 756758,
+    "citation-graph": 552351,
+    "statute-timeline": 610210
   }
 }

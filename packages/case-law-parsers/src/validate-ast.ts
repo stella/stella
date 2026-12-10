@@ -25,6 +25,11 @@ import { panic } from "better-result";
 import { inlineStyleDeclaresProperty } from "@stll/case-law-parsers/inline-style";
 import { markupResidueIn } from "@stll/case-law-parsers/markup-residue";
 import type { MarkupResidue } from "@stll/case-law-parsers/markup-residue";
+// parser-output-unchanged: publisher breaks go through the shared break owner, which yields the text or DOM the hand-written copy did.
+import {
+  PUBLISHER_BREAK,
+  replacePublisherBreaks,
+} from "@stll/case-law-parsers/publisher-cell-text";
 import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
@@ -488,7 +493,7 @@ export const validateAst = (
     // .text() drops it outright, gluing adjacent words ("wraz<br/>z" →
     // "wrazz") and producing phantom MISSING_WORDS reports against a
     // correct AST. Make it a space before extracting reference text.
-    $("br").replaceWith(" ");
+    replacePublisherBreaks($.root(), PUBLISHER_BREAK.SPACE);
     // The paragraphs of a table cell are read as the cell's text, and the
     // same gluing applies at their boundaries ("U. H.</p><p>doručovací").
     $("td :is(p, li, div), th :is(p, li, div)").after(" ");

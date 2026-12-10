@@ -777,9 +777,10 @@ export const measureScheduledJobRun = async ({
       createCaseLawCoverageRefreshTask({
         storedAnswerReadable: storedCoverageAnswerReadable,
         compute: computeCaseLawCoverageAnswer,
-        // The measured run reads every part: a run its own time budget cut
-        // short on a slow machine would measure less work than the code does.
-        readBudget: () => new AbortController().signal,
+        // The measured run reads every part: a run its own deadline cut short
+        // on a slow machine would measure less work than the code does, so
+        // its clock stands still.
+        clock: () => 0,
         createRuntime: (options) =>
           createScriptBackfillRuntime({
             ...options,

@@ -3,9 +3,19 @@ import { isLoopbackRedirectUri } from "@/components/oauth-consent/oauth-destinat
 import { queryViewError } from "@/lib/query-view.logic";
 import type { QueryView } from "@/lib/query-view.logic";
 
+/**
+ * Whether the organization refuses to let this member connect the app. The
+ * page explains it instead of offering Allow; the server refuses it anyway.
+ */
+export const isConsentAiClientRefused = (
+  clientInfo: { aiClientAccess: "allowed" | "not_allowed" } | null | undefined,
+): boolean => clientInfo?.aiClientAccess === "not_allowed";
+
 type ConsentAllowOptions<TSession, TError> = {
   clientInfoLoaded: boolean;
   clientInfoFailed: boolean;
+  /** The organization does not let this member connect the app. */
+  aiClientRefused: boolean;
   session: QueryView<TSession, TError>;
 };
 
@@ -17,10 +27,12 @@ type ConsentAllowOptions<TSession, TError> = {
 export const isConsentAllowDisabled = <TSession, TError>({
   clientInfoLoaded,
   clientInfoFailed,
+  aiClientRefused,
   session,
 }: ConsentAllowOptions<TSession, TError>): boolean =>
   clientInfoFailed ||
   !clientInfoLoaded ||
+  aiClientRefused ||
   queryViewError(session) !== undefined;
 
 type ConsentCompletionOptions = {

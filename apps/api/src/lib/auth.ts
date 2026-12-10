@@ -6,11 +6,7 @@ import {
   getCurrentAdapter,
   tryGetCurrentAuthEndpointContext,
 } from "@better-auth/core/context";
-import type {
-  AuthContext,
-  BetterAuthPlugin,
-  HookEndpointContext,
-} from "better-auth";
+import type { BetterAuthPlugin, HookEndpointContext } from "better-auth";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import type { getSessionFromCtx } from "better-auth/api";
@@ -31,6 +27,10 @@ import {
 import { panic, Result } from "better-result";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 
+import {
+  AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} from "@stll/api-contract/ai-client-access";
 import { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "@stll/api-contract/billing-money";
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
@@ -67,6 +67,7 @@ import {
 import {
   bindOwnerSyntheticSessionAuthorityReader,
   bindOwnerSyntheticSessionAuthorizer,
+  endOrgMemberAiClientsAfterRoleChange,
   isPartnerOAuthClient,
   provisionOrgSsoMemberByProviderRecord,
   recordSecurityEmailDispatch,
@@ -100,6 +101,7 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createAuditRecorder,
+  recordAuditGroups,
 } from "@/api/lib/audit-log";
 import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import {
@@ -128,6 +130,11 @@ import { addressProof } from "@/api/lib/auth/address-proof";
 import type { AddressProof } from "@/api/lib/auth/address-proof";
 import { createAgentUserPlugin } from "@/api/lib/auth/agent-auth-user";
 import {
+  getAiClientPolicyExemptClientIds,
+  getDeploymentVerifiedOAuthOrigins,
+  oauthClientAiClientLookup,
+} from "@/api/lib/auth/ai-client-connection";
+import {
   admitApiAccessTokenRoute,
   authenticateApiAccessToken,
   readAccessTokenBearer,
@@ -153,6 +160,8 @@ import {
   createAuthRefusalLogPlugin,
   markAuthRequestRoute,
 } from "@/api/lib/auth/auth-request-observability";
+import { createAutoConnectGrantExtension } from "@/api/lib/auth/auto-connect-grant";
+import { createAutoConnectUserPlugin } from "@/api/lib/auth/auto-connect-user";
 import {
   CLIENT_METADATA_VALIDATION_SCHEMA_PLUGIN,
   recordClientMetadataValidated,
@@ -205,19 +214,30 @@ import type {
 import { createMemberInvitationSectionsPlugin } from "@/api/lib/auth/member-invitation-sections";
 import { sendNewDeviceNotice } from "@/api/lib/auth/new-device-notice";
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
+import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
 import {
-  createOAuthConsentInfoPlugin,
-  getVerifiedOAuthOrigins,
-} from "@/api/lib/auth/oauth-consent-info";
-import { getOAuthGrantIdentityClaims } from "@/api/lib/auth/oauth-grant-identity";
+  AUTO_CONNECT_ISSUER_CLAIM,
+  getOAuthGrantIdentityClaims,
+} from "@/api/lib/auth/oauth-grant-identity";
 import { withOwnClientDocuments } from "@/api/lib/auth/oauth-own-client-documents";
 import {
   createStellaOAuthProvider,
   OAUTH_DISABLED_PATHS,
 } from "@/api/lib/auth/oauth-registration-policy";
 import { currentOrganizationCreationTransaction } from "@/api/lib/auth/organization-creation-transaction";
+import {
+  ENFORCED_GRANT_RULES,
+  organizationGrantRules,
+  refuseConsentUnlessOrganizationAdmits,
+  refuseGrantUnlessOrganizationAdmits,
+  TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+} from "@/api/lib/auth/organization-grant-guard";
 import { requireOrganizationLogo } from "@/api/lib/auth/organization-logo-hooks";
 import { withBatchedOrganizationMemberships } from "@/api/lib/auth/organization-membership-adapter";
+import {
+  recordAiClientRefusal,
+  recordTwoFactorRefusal,
+} from "@/api/lib/auth/organization-refusal-audit";
 import {
   beforeOrganizationSlugCreation,
   beforeOrganizationSlugUpdate,
@@ -325,12 +345,6 @@ import {
   ssoSessionProvenance,
   ssoUserCreateFields,
 } from "@/api/lib/auth/sso-sign-in";
-import {
-  refuseConsentUnlessTwoFactorAdmits,
-  refuseGrantUnlessTwoFactorAdmits,
-  TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
-} from "@/api/lib/auth/two-factor-grant-guard";
-import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
 import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
 import { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
@@ -355,6 +369,7 @@ import {
 } from "@/api/lib/confirmation-otp";
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
 import {
+  findAccountByAddress,
   findAccountIdByEmail,
   hasAccountForProvider,
   hasCredentialAccount,
@@ -364,9 +379,15 @@ import {
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import {
+  aiClientAccessColumn,
+  aiClientAccessOf,
+  aiClientRefuses,
+} from "@/api/lib/db/ai-client-access";
+import {
   resolveWorkspaceMemberAccess,
   resolveWorkspaceMemberAuthority,
 } from "@/api/lib/db/member-authority";
+import type { OrganizationRefusal } from "@/api/lib/db/organization-refusal-audit";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   liveSessionAdapterWhere,
@@ -385,7 +406,6 @@ import {
   twoFactorRefuses,
 } from "@/api/lib/db/two-factor-access";
 import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
-import type { TwoFactorRefusal } from "@/api/lib/db/two-factor-policy";
 import { getDemoAccountOtpOverride } from "@/api/lib/demo-account-otp";
 import { DEV_INSPECTOR_ORIGINS, frontendOrigins } from "@/api/lib/dev-origins";
 import { stashDevOtp } from "@/api/lib/dev-otp-store";
@@ -397,6 +417,7 @@ import {
   sendOrganizationInvitation,
   sendOTPEmail,
 } from "@/api/lib/email/email";
+import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import {
   securityEmailKindForAlert,
   securityEmailOutcomeFromSend,
@@ -1215,23 +1236,18 @@ const EMAIL_OTP_ACCESS_RESET_REVOCATION_FAILED = failureSink({
  * Ends the access an account held before its address was confirmed, whatever
  * endpoint writes the confirmation: before the write, and before any session
  * the confirming sign-in creates. Better Auth's email code sign-in has already
- * removed the linked providers and sessions by then. A failure aborts the
- * confirmation.
+ * removed the linked providers and sessions by then. The account is found
+ * however its stored address is cased. A failure aborts the confirmation.
  */
 const revokeUnprovenCredentials = async (
-  internalAdapter: Pick<AuthContext["internalAdapter"], "findUserByEmail">,
   proof: AddressProof,
 ): Promise<void> => {
-  const found = await internalAdapter.findUserByEmail(proof.email);
-  if (!found || found.user.emailVerified) {
+  const found = await findAccountByAddress(proof.email);
+  if (found === undefined || found.emailVerified) {
     return;
   }
   const revoked = await Result.tryPromise(
-    async () =>
-      await revokeCredentialsForAccessReset(
-        toSafeId<"user">(found.user.id),
-        proof,
-      ),
+    async () => await revokeCredentialsForAccessReset(found.id, proof),
   );
   if (Result.isError(revoked)) {
     observeFailure(revoked.error, {
@@ -1958,13 +1974,17 @@ export const createAuth = (
         // its own connection, and every request with the token is decided
         // again, so this check only keeps a refused grant from being minted.
         if (grant !== undefined && grant.organizationId !== null) {
-          await refuseGrantUnlessTwoFactorAdmits(
+          await refuseGrantUnlessOrganizationAdmits(
             {
               organizationId: grant.organizationId,
               userId: grant.userId,
               sessionId: grant.sessionId,
+              clientId: grant.clientId,
             },
             tryGetCurrentAuthEndpointContext()?.request ?? null,
+            // A stored token: auto-connect answers only a signed access
+            // token, which writes no row.
+            ENFORCED_GRANT_RULES,
           );
         }
         return await rootDb.transaction(async (tx) => {
@@ -2366,6 +2386,22 @@ export const createAuth = (
         user: updatedUser,
         organization: org,
       }) {
+        // A role that leaves the member refused by the organization's AI
+        // assistant policy (an admin demoted to a member nobody allowed)
+        // ends their assistants' connections, as disallowing them would.
+        const roleChangeEndpoint = tryGetCurrentAuthEndpointContext();
+        await endOrgMemberAiClientsAfterRoleChange({
+          organizationId: brandPersistedOrganizationId(org.id),
+          memberId: updatedMember.id,
+          previousRole,
+          exemptClientIds: getAiClientPolicyExemptClientIds(),
+          recordAuditEvent: roleChangeAuditRecorder({
+            organizationId: brandPersistedOrganizationId(org.id),
+            actorUserId: roleChangeEndpoint?.context.session?.user.id,
+            changedUserId: brandPersistedUserId(updatedMember.userId),
+            request: roleChangeEndpoint?.request,
+          }),
+        });
         const event = organizationRoleElevationAlertEvent({
           organizationName: org.name,
           previousRole,
@@ -2810,10 +2846,7 @@ export const createAuth = (
             await refuseScimEmailChangeOutsideOrganization(user, ctx);
             const proof = await addressProof(user, ctx);
             if (ctx && proof !== undefined) {
-              await revokeUnprovenCredentials(
-                ctx.context.internalAdapter,
-                proof,
-              );
+              await revokeUnprovenCredentials(proof);
             }
             return { data: data.value };
           },
@@ -2872,6 +2905,7 @@ export const createAuth = (
       createMcpWebHandoffPlugin({ service: getWebHandoffService }),
       createSessionSignInsPlugin(sessionSignInStore),
       createAgentUserPlugin(),
+      createAutoConnectUserPlugin(),
       createReviewAccountUserPlugin(reviewConfig),
       createReviewAccountPlugin({
         id: "restricted-monitoring-account",
@@ -3079,6 +3113,7 @@ export const createAuth = (
                   // an opaque token's claims with no grant type.
                   let recorded:
                     { grant: { id: string } | undefined } | undefined;
+                  let autoConnectClaims: Record<string, string> = {};
                   if (
                     input.grantType !== undefined &&
                     input.grantType !== "refresh_token" &&
@@ -3092,10 +3127,37 @@ export const createAuth = (
                       userId: brandPersistedUserId(input.user.id),
                       sessionId: input.sessionId ?? null,
                     };
-                    await refuseSignedAccessTokenUnlessSsoAdmits(grantLookup);
-                    await refuseGrantUnlessTwoFactorAdmits(
-                      grantLookup,
+                    // Claude auto-connect is the one grant an organization
+                    // can exempt from its SSO and two-factor rules, by
+                    // trusting the issuer; its token names that issuer, so
+                    // each request with it is decided against the issuer's
+                    // trust again. Who may connect an AI assistant has no
+                    // exemption.
+                    const rules = organizationGrantRules({
+                      endpoint: input.ctx,
+                      grantType: input.grantType,
+                      organizationId: grantLookup.organizationId,
+                      userId: grantLookup.userId,
+                    });
+                    switch (rules.kind) {
+                      case "enforced":
+                        await refuseSignedAccessTokenUnlessSsoAdmits(
+                          grantLookup,
+                        );
+                        break;
+                      case "auto_connect_exempt":
+                        autoConnectClaims = {
+                          [AUTO_CONNECT_ISSUER_CLAIM]: rules.trustedIssuerId,
+                        };
+                        break;
+                      default:
+                        rules satisfies never;
+                        return panic("Unhandled organization grant rules");
+                    }
+                    await refuseGrantUnlessOrganizationAdmits(
+                      { ...grantLookup, clientId: input.client.clientId },
                       tryGetCurrentAuthEndpointContext()?.request ?? null,
+                      rules,
                     );
                     if (input.sessionId !== undefined) {
                       recorded = {
@@ -3119,6 +3181,7 @@ export const createAuth = (
                   return {
                     ...claims.value,
                     ...(await getOAuthGrantIdentityClaims(input, recorded)),
+                    ...autoConnectClaims,
                   };
                 },
               },
@@ -3134,6 +3197,22 @@ export const createAuth = (
                 }),
               ),
             },
+            // Claude auto-connect: a Claude organization's identity
+            // assertion for a member, at the token endpoint.
+            createAutoConnectGrantExtension({
+              // Annotated: its body reads the auth instance this
+              // configuration builds, so its type cannot be inferred.
+              createAccount: async (
+                email: NormalizedEmail,
+              ): Promise<SafeId<"user">> =>
+                brandPersistedUserId(
+                  (
+                    await getAuth().api.createAutoConnectUser({
+                      body: { email },
+                    })
+                  ).id,
+                ),
+            }),
           ],
           accessTokenExpiresIn: ACCESS_TOKEN_EXPIRES_IN_SECONDS,
           refreshTokenExpiresIn: REFRESH_TOKEN_EXPIRES_IN,
@@ -3209,7 +3288,7 @@ export const createAuth = (
                 sessionId: session.id,
               };
               await refuseConsentUnlessSsoAdmits(consentLookup);
-              await refuseConsentUnlessTwoFactorAdmits(
+              await refuseConsentUnlessOrganizationAdmits(
                 consentLookup,
                 tryGetCurrentAuthEndpointContext()?.request ?? null,
               );
@@ -3265,10 +3344,7 @@ export const createAuth = (
             enabled: rateLimitEnabled,
             frameworkApi: requestBudgetFrameworkApi,
           },
-          verifiedOrigins: getVerifiedOAuthOrigins([
-            env.FRONTEND_URL,
-            getAuthIssuerUrl(),
-          ]),
+          verifiedOrigins: getDeploymentVerifiedOAuthOrigins(),
           partnerResource: {
             url: getMcpResourceUrl(),
             isPartnerClient: isPartnerOAuthClient,
@@ -3643,6 +3719,7 @@ const getSessionAndMemberAuthorization = async ({
             professionalUse: authorization.professionalUse,
             ssoAccess: authorization.ssoAccess,
             twoFactorAccess: authorization.twoFactorAccess,
+            aiClientAccess: authorization.aiClientAccess,
           };
         })
       : Result.ok(null);
@@ -3715,13 +3792,76 @@ export const TWO_FACTOR_SETUP_REJECTION_BODY = {
   message: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
 } as const;
 
+/**
+ * Records what a member's role change ended: by the administrator who made
+ * it, from their request; a change no signed-in request made (provisioning)
+ * is the server's, with the changed member accountable.
+ */
+const roleChangeAuditRecorder = ({
+  organizationId,
+  actorUserId,
+  changedUserId,
+  request,
+}: {
+  organizationId: SafeId<"organization">;
+  actorUserId: string | undefined;
+  changedUserId: SafeId<"user">;
+  request: Request | undefined;
+}): AuditRecorder => {
+  if (actorUserId !== undefined && request !== undefined) {
+    return createAuditRecorder({
+      organizationId,
+      workspaceId: null,
+      userId: brandPersistedUserId(actorUserId),
+      request,
+      server: null,
+    });
+  }
+  // A session's change made without an HTTP request (a server-side call)
+  // still names the administrator; only a change with no session at all is
+  // the service's.
+  const actor =
+    actorUserId === undefined ? null : brandPersistedUserId(actorUserId);
+  return async (tx, events) => {
+    await recordAuditGroups({
+      tx,
+      groups: [
+        {
+          bindings: {
+            organizationId,
+            workspaceId: null,
+            userId: actor ?? changedUserId,
+            execution: {
+              performer:
+                actor === null
+                  ? {
+                      type: "service",
+                      id: "organization_role_change",
+                      name: null,
+                    }
+                  : { type: "user", id: actor },
+              trigger: { type: "direct" },
+            },
+          },
+          events: Array.isArray(events) ? events : [events],
+        },
+      ],
+    });
+  };
+};
+
+export const AI_CLIENT_ACCESS_REJECTION_BODY = {
+  code: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  message: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} as const;
+
 const refusedCredentialOf = ({
   execution,
   grantedScopes,
 }: {
   execution: AuditExecutionContext | undefined;
   grantedScopes: readonly string[] | undefined;
-}): TwoFactorRefusal["credential"] => {
+}): OrganizationRefusal["credential"] => {
   if (execution !== undefined) {
     return "server";
   }
@@ -3739,7 +3879,8 @@ type ValidateAuthRefusal =
       body?:
         | typeof PROFESSIONAL_USE_REJECTION_BODY
         | typeof SSO_SIGN_IN_REJECTION_BODY
-        | typeof TWO_FACTOR_SETUP_REJECTION_BODY;
+        | typeof TWO_FACTOR_SETUP_REJECTION_BODY
+        | typeof AI_CLIENT_ACCESS_REJECTION_BODY;
     }
   | { statusCode: 500; cause: unknown };
 
@@ -3874,6 +4015,7 @@ export const resolveMemberAuthorization = async (
     userId,
     workspaceId,
     authentication,
+    aiClient = "not_ai_client",
   }: MemberAuthorizationLookup,
   db: MemberAuthorizationDb,
 ): Promise<MemberAuthorization | null> => {
@@ -3888,6 +4030,7 @@ export const resolveMemberAuthorization = async (
         ...professionalUseColumns,
         ssoAccess: ssoAccessColumn(authentication),
         twoFactorAccess: twoFactorAccessColumn(authentication),
+        aiClientAccess: aiClientAccessColumn(aiClient),
       })
       .from(member)
       .innerJoin(authUser, eq(authUser.id, member.userId))
@@ -3917,6 +4060,7 @@ export const resolveMemberAuthorization = async (
           professionalUse: professionalUseStateOf(row),
           ssoAccess: ssoAccessOf(row.ssoAccess),
           twoFactorAccess: twoFactorAccessOf(row.twoFactorAccess),
+          aiClientAccess: aiClientAccessOf(row.aiClientAccess),
         }
       : null;
   }
@@ -3933,6 +4077,7 @@ export const resolveMemberAuthorization = async (
       ...professionalUseColumns,
       ssoAccess: ssoAccessColumn(authentication),
       twoFactorAccess: twoFactorAccessColumn(authentication),
+      aiClientAccess: aiClientAccessColumn(aiClient),
     })
     .from(member)
     .innerJoin(authUser, eq(authUser.id, member.userId))
@@ -3968,6 +4113,7 @@ export const resolveMemberAuthorization = async (
     professionalUse: professionalUseStateOf(row),
     ssoAccess: ssoAccessOf(row.ssoAccess),
     twoFactorAccess: twoFactorAccessOf(row.twoFactorAccess),
+    aiClientAccess: aiClientAccessOf(row.aiClientAccess),
   };
   if (row.workspaceId === null || row.workspaceStatus === null) {
     return {
@@ -4056,11 +4202,7 @@ export const resolveCredentialMemberAuthorization = async (
           authentication:
             appGrant === undefined
               ? { kind: "credential" }
-              : {
-                  kind: "app_grant",
-                  sessionId: appGrant.sessionId,
-                  grantId: appGrant.grantId,
-                },
+              : { kind: "app_grant", ...appGrant },
         },
         rootDb,
       ),
@@ -4465,6 +4607,7 @@ export type ResolvedIdentity = {
     | "professionalUse"
     | "ssoAccess"
     | "twoFactorAccess"
+    | "aiClientAccess"
   >;
 };
 
@@ -4579,6 +4722,7 @@ const resolveAccessTokenIdentity = async ({
   const appGrant = {
     sessionId: tokenSession.credential.grantSessionId ?? null,
     grantId: tokenSession.credential.grantId ?? null,
+    autoConnectIssuerId: tokenSession.credential.autoConnectIssuerId ?? null,
   };
   // The two-factor refusal is answered by resolveValidateAuth, with its body.
   const authorizationResult = await Result.tryPromise(
@@ -4588,6 +4732,8 @@ const resolveAccessTokenIdentity = async ({
         organizationId,
         workspaceId: initialWorkspaceId ?? undefined,
         appGrant,
+        // Answered by resolveValidateAuth, with its body.
+        aiClient: oauthClientAiClientLookup(tokenSession.clientId),
       }),
   );
   if (Result.isError(authorizationResult)) {
@@ -4650,8 +4796,12 @@ const resolveAccessTokenIdentity = async ({
             organizationId,
             workspaceId: undefined,
             appGrant,
+            aiClient: oauthClientAiClientLookup(tokenSession.clientId),
           });
-          return current?.memberId === tokenSession.memberId;
+          return (
+            current?.memberId === tokenSession.memberId &&
+            !aiClientRefuses(current.aiClientAccess)
+          );
         },
       },
       organizationId,
@@ -4670,6 +4820,56 @@ type ResolveValidateAuthOptions = {
    * member's own request (the server sending a message they queued).
    */
   execution?: AuditExecutionContext;
+};
+
+/**
+ * The organization's refusals of a member it otherwise admits, recorded
+ * once per window: two-factor, which admits a member only once they have
+ * set it up or through its own identity provider (session and app token
+ * alike; the account's other organizations are unaffected, and the account
+ * security endpoints that set it up are not organization routes), and an
+ * app's token when the app is an AI assistant the organization does not
+ * allow this member to connect (a browser session is never one).
+ */
+const organizationMemberRefusal = async ({
+  authorization,
+  organizationId,
+  userId,
+  credential,
+  request,
+  server,
+}: {
+  authorization: Pick<
+    MemberAuthorization,
+    "twoFactorAccess" | "aiClientAccess"
+  >;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  credential: OrganizationRefusal["credential"];
+  request: Request;
+  server: ResolveRequestMemberOptions["server"];
+}): Promise<
+  | typeof TWO_FACTOR_SETUP_REJECTION_BODY
+  | typeof AI_CLIENT_ACCESS_REJECTION_BODY
+  | null
+> => {
+  const refusal = {
+    organizationId,
+    userId,
+    surface: "route",
+    credential,
+    request,
+    server,
+  } as const;
+  if (twoFactorRefuses(authorization.twoFactorAccess)) {
+    await recordTwoFactorRefusal(refusal);
+    return TWO_FACTOR_SETUP_REJECTION_BODY;
+  }
+  if (aiClientRefuses(authorization.aiClientAccess)) {
+    await recordAiClientRefusal(refusal);
+    return AI_CLIENT_ACCESS_REJECTION_BODY;
+  }
+  return null;
 };
 
 /**
@@ -4730,23 +4930,16 @@ export const resolveValidateAuth = async ({
       authorization.ssoAccess.status satisfies never;
       return panic("Unhandled SSO access state");
   }
-  // An organization that requires two-factor admits a member only once they
-  // have set it up, or through its own identity provider. Session and app
-  // token alike; the account's other organizations are unaffected, and the
-  // account security endpoints that set it up are not organization routes.
-  if (twoFactorRefuses(authorization.twoFactorAccess)) {
-    await recordTwoFactorRefusal({
-      organizationId: activeOrganizationId,
-      userId,
-      surface: "route",
-      credential: refusedCredentialOf({ execution, grantedScopes }),
-      request,
-      server,
-    });
-    return rejectValidateAuth({
-      statusCode: 403,
-      body: TWO_FACTOR_SETUP_REJECTION_BODY,
-    });
+  const memberRefusal = await organizationMemberRefusal({
+    authorization,
+    organizationId: activeOrganizationId,
+    userId,
+    credential: refusedCredentialOf({ execution, grantedScopes }),
+    request,
+    server,
+  });
+  if (memberRefusal !== null) {
+    return rejectValidateAuth({ statusCode: 403, body: memberRefusal });
   }
   const { role } = authorization;
   const memberRole = sessionMemberRole(role, authorization.billingAccess);

@@ -6,6 +6,7 @@ import {
 import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
 
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
+import { AI_CLIENT_ACCESS_NOT_EVALUATED } from "@/api/lib/db/ai-client-access";
 import { SSO_ACCESS_STATUS } from "@/api/lib/db/sso-access";
 
 /**
@@ -34,4 +35,5 @@ export const PLAIN_MEMBER_FACTS = {
   },
   ssoAccess: { status: SSO_ACCESS_STATUS.notRequired },
   twoFactorAccess: { status: TWO_FACTOR_ACCESS_STATUS.notRequired },
+  aiClientAccess: { status: AI_CLIENT_ACCESS_NOT_EVALUATED },
 } as const;

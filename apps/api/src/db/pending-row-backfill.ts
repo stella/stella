@@ -735,6 +735,7 @@ export const createPendingRowBackfill = (
       // plans the first page at it), so the runtime starts there and never
       // grows past it: the size it records and logs is the size that runs.
       const runtime = createBackfillRuntime({
+        slotPriority: { kind: "backfill" },
         name: checkpointName,
         tableName,
         initialSize: batchSize,

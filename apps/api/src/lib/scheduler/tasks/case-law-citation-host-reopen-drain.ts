@@ -90,6 +90,7 @@ export const createCaseLawCitationHostReopenDrainTask =
     const maxStepsPerRun = RUN_BUDGET_MS / healthConfig.minSleepMs;
     const courtWeightEntries = await loadCitationCourtWeightEntries();
     const runtime = createRuntime({
+      slotPriority: { kind: "backfill" },
       db,
       name: SCHEDULER_BACKFILL_IDS.citationHostReopens,
       tableName: "case_law_citations",
