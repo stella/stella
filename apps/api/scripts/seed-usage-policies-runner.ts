@@ -34,7 +34,9 @@ export const runSeedReport = async ({
   const fd = openSync(resultsPath, "wx", 0o600);
   let seeds: UsagePolicySeed[] = [];
   const result = await Result.tryPromise(async () => {
-    seeds = parseSeeds(input, freeTier).unwrap();
+    seeds = parseSeeds(input, freeTier).unwrap(
+      "Usage policy seeds are misconfigured",
+    );
     return await seedPolicies({ db: await openDb(), seeds, mode });
   });
   const report = result.isOk()
