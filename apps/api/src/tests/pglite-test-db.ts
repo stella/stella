@@ -61,6 +61,7 @@ import {
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
+  installPgliteCaseLawVisibilityRevisionFence,
   installPgliteChatMessageRevisionsRls,
   installPgliteChatRunLogRls,
   installPgliteChatSecretRls,
@@ -1104,6 +1105,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawObservationFence(db);
   await installPgliteCaseLawParsedSourceInvalidation(db);
   await installPgliteCaseLawContentChangedAt(db);
+  await installPgliteCaseLawVisibilityRevisionFence(db);
   await installPgliteCitationIdentifierMatchKey(db);
   await installPgliteCaseLawSitemapChanges(db);
   await installPgliteCaseLawRankingSignalChanges(db);

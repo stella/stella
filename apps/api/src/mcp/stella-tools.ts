@@ -1689,6 +1689,7 @@ const handleSearchCaseLawTool: TypedMcpToolHandler<SearchCaseLawData> = async ({
   }
   const { continuation_token: continuationToken, ...searchArgs } =
     parsed.output;
+  // A call admitted before a visibility change commits may finish under its revision.
   // Public-law dispatches acquire revision authority in V2, once granted.
   const { caseLawVisibilityRevision } = context;
   const observer = actionRequestObserver(

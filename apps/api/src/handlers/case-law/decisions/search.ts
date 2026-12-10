@@ -715,6 +715,7 @@ export const searchDecisionsHandler = async ({
     if (Result.isError(servingTarget)) {
       return await run(signal);
     }
+    // Earlier admissions may finish. Later revisions cannot join their search.
     return await searchCoalescedCaseLawPhrasing(
       async (ownRun) =>
         await caseLawSearchCoalescer.search({

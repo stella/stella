@@ -38,7 +38,10 @@ import {
   type PublicReadContinuationLimits,
 } from "@/api/lib/legal-search/public-read-continuation";
 import { createContinuationStore } from "@/api/lib/legal-search/public-read-continuation-store";
-import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
+import {
+  PUBLIC_READ_TIMEOUT_HINT,
+  publicReadTimeoutError,
+} from "@/api/lib/legal-search/public-read-timeout";
 import {
   runOutsidePublicReadScope,
   runWithPublicReadScope,
@@ -116,7 +119,7 @@ const runningMessage = (
     ? `Nothing has failed, but the server is at capacity and this ${toolName} call is not running now. Call ${toolName} again after retryAfterMs with the same arguments plus continuation_token.`
     : `Nothing has failed. This ${toolName} call is still ${phase === "queued" ? "queued" : "running"} and the results are not complete. Call ${toolName} again after retryAfterMs with the same arguments plus continuation_token. Do not report the search as empty or finished.`;
 
-type ContinuableToolName = "search_case_law" | "search_legislation";
+type ContinuableToolName = "search" | "search_case_law" | "search_legislation";
 
 /** The tools whose calls answer through the continuation. */
 export const CONTINUABLE_PUBLIC_READ_TOOLS: ReadonlySet<string> = new Set([
@@ -399,6 +402,7 @@ const continuationExpiredResult = (toolName: ContinuableToolName) =>
 
 /** How each tool's caller narrows a read that keeps running out of time. */
 const NARROWING_BY_TOOL = {
+  search: "narrow the query",
   search_case_law:
     "use fewer queries or a narrower court, date range or provision filter",
   search_legislation: "narrow the query or its filters",
@@ -425,7 +429,10 @@ const publicReadTimedOutResult = (
       return structuredErrorResult({
         code: TIMEOUT_ERROR_CODE,
         message: `This ${toolName} call ran out of time before it finished. ${nothingReturned}`,
-        hint: `Call ${toolName} once more with the same arguments and without continuation_token: the server runs it one more time. If that also runs out of time, ${NARROWING_BY_TOOL[toolName]}.`,
+        hint:
+          toolName === "search"
+            ? PUBLIC_READ_TIMEOUT_HINT
+            : `Call ${toolName} once more with the same arguments and without continuation_token: the server runs it one more time. If that also runs out of time, ${NARROWING_BY_TOOL[toolName]}.`,
         retryable: true,
       });
     case "closed":
@@ -467,6 +474,9 @@ type RunContinuablePublicReadOptions<TArgs, TData, P> = {
   continuation: ToolContinuation<TArgs, TData, P>;
   args: TArgs;
   continuationToken: string | undefined;
+  /** Reattach only to work matching the caller's current arguments and scope. */
+  resumeMatchingArgs?: boolean;
+  responseWaitMs?: number;
   /** Authority version embedded in the work ID and checked by token resolution. */
   visibilityRevision?: string;
   context: Pick<
@@ -648,6 +658,8 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
   continuation,
   args,
   continuationToken,
+  resumeMatchingArgs = false,
+  responseWaitMs = PUBLIC_READ_RESPONSE_DEADLINE_MS,
   visibilityRevision,
   context,
   execute,
@@ -661,7 +673,7 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
       : canonicalCorpusJson([context.organizationId, visibilityRevision]);
   const callerWorkId = continuationWorkId(toolName, scope, args);
   let workArgs = args;
-  let via: "call" | "token" = "call";
+  let via: "call" | "token" = resumeMatchingArgs ? "token" : "call";
   if (continuationToken !== undefined) {
     const resolved = await continuation.resolveToken(continuationToken, scope);
     if (resolved.status === "resolved") {
@@ -678,8 +690,7 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
   const outcome = await continuation.attach({
     via,
     responseDeadlineMs: Math.min(
-      context.testDependencies?.publicReadResponseDeadlineMs ??
-        PUBLIC_READ_RESPONSE_DEADLINE_MS,
+      context.testDependencies?.publicReadResponseDeadlineMs ?? responseWaitMs,
       Math.max(
         0,
         (remainingRequestBudgetMs() ?? Number.POSITIVE_INFINITY) -

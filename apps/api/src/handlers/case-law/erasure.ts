@@ -22,7 +22,6 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attachment-erasure";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { bumpCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import {
   lockCaseLawDecisionRows,
   lockCaseLawRemovalSources,
@@ -796,16 +795,12 @@ const fenceRedactionTx = async (
       })(),
     );
   }
-  const fenced = await Promise.all(pendingFenceResults);
-  if (decisions.some(({ redactedAt }) => redactedAt === null)) {
-    await bumpCaseLawVisibilityRevisionTx(tx);
-  }
   return {
     type: "fenced",
     canonicalId,
     claimDecisionId,
     recovery,
-    decisions: fenced,
+    decisions: await Promise.all(pendingFenceResults),
   };
 };
 

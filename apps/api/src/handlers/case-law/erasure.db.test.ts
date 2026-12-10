@@ -164,6 +164,20 @@ test("redaction queues the erase the projection worker applies", async () => {
   ).toEqual([{ contentHash: null, fulltext: null }]);
 });
 
+test("clearing an unmarked decision's payload advances visibility only at commit", async () => {
+  const revision = await scopedDb(readCaseLawVisibilityRevisionTx);
+  await scopedDb(async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ fulltext: null, contentHash: null })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(revision);
+  });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (BigInt(revision) + 1n).toString(),
+  );
+});
+
 test("redaction records one audit row naming no generation", async () => {
   await redactCaseLawDecision({
     reason: "takedown",

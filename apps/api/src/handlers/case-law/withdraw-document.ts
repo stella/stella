@@ -22,7 +22,6 @@ import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { bumpCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -319,9 +318,6 @@ const markTextWithdrawn = async <Refused>(
     }
     await recordMark?.(tx, { joined: row.previous !== null, since });
     const pointers = await selectCorpusPointers(tx, decisionId);
-    if (row.previous === null) {
-      await bumpCaseLawVisibilityRevisionTx(tx);
-    }
     return pointers === undefined
       ? { type: "missing" }
       : { type: "marked", pointers, since };

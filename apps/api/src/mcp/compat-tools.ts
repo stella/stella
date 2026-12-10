@@ -488,6 +488,7 @@ const handleCompatSearchTool: McpToolHandler<
     ...(await resolveCompatCorpusScope(context)),
     cursors: position.corpus,
     query,
+    retryNonce: position.retryNonce,
   });
   if (corpus.type === "failed") {
     return corpus.result;
@@ -500,6 +501,7 @@ const handleCompatSearchTool: McpToolHandler<
       nextCursor: encodeCompatSearchCursor({
         matter: matter.nextCursor ?? null,
         corpus: position.corpus,
+        retryNonce: corpus.retryNonce,
       }),
       results: matter.results,
     };

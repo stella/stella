@@ -81,7 +81,6 @@ import {
   writeDecisionResolution,
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
-import { bumpCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import {
   lockCaseLawDecisionRows,
   lockCaseLawFallbackIdentities,
@@ -491,43 +490,36 @@ const deleteErasedDecisionTx = async ({
   // The derived rows, the identities and the row go in one resolution write:
   // the owner sees the holder leave, so citations of it are answered again
   // among the decisions that remain and its old identifiers queue as arrivals.
-  const resolution = await writeDecisionResolution(
-    tx,
-    [decisionId],
-    async (removalTx) => {
-      await removeCaseLawDerivedRowsTx(removalTx, decisionId);
+  await writeDecisionResolution(tx, [decisionId], async (removalTx) => {
+    await removeCaseLawDerivedRowsTx(removalTx, decisionId);
+    await removalTx
+      .delete(caseLawDecisionSourceIdentities)
+      .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId));
+    await removalTx
+      .delete(caseLawDecisionFallbackIdentities)
+      .where(eq(caseLawDecisionFallbackIdentities.decisionId, decisionId));
+    const removed = await removalTx
+      .delete(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, decisionId))
+      .returning({ id: caseLawDecisions.id });
+    if (removed.length > 0) {
+      // Copies that name the decision read it as withdrawn from here on
+      // (`case_law_withdrawal_status`), as they did while the row was erased.
       await removalTx
-        .delete(caseLawDecisionSourceIdentities)
-        .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId));
-      await removalTx
-        .delete(caseLawDecisionFallbackIdentities)
-        .where(eq(caseLawDecisionFallbackIdentities.decisionId, decisionId));
-      const removed = await removalTx
-        .delete(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, decisionId))
-        .returning({ id: caseLawDecisions.id });
-      if (removed.length > 0) {
-        // Copies that name the decision read it as withdrawn from here on
-        // (`case_law_withdrawal_status`), as they did while the row was erased.
-        await removalTx
-          .insert(caseLawRemovedDecisions)
-          .values(removed.map(({ id }) => ({ decisionId: id })))
-          // No target: one needs SELECT, which the ingestion role lacks.
-          .onConflictDoNothing();
-        // The trail keeps the erasure's rows, and records the removal beside
-        // them: the run and the erasure it relied on.
-        await recordCaseLawDecisionRemovalAuditEvent(removalTx, {
-          decisionId,
-          runId,
-          erasureJobId,
-        });
-      }
-      return { value: removed.length > 0, written: writtenDecisions(removed) };
-    },
-  );
-  if (resolution.value) {
-    await bumpCaseLawVisibilityRevisionTx(tx);
-  }
+        .insert(caseLawRemovedDecisions)
+        .values(removed.map(({ id }) => ({ decisionId: id })))
+        // No target: one needs SELECT, which the ingestion role lacks.
+        .onConflictDoNothing();
+      // The trail keeps the erasure's rows, and records the removal beside
+      // them: the run and the erasure it relied on.
+      await recordCaseLawDecisionRemovalAuditEvent(removalTx, {
+        decisionId,
+        runId,
+        erasureJobId,
+      });
+    }
+    return { value: undefined, written: writtenDecisions(removed) };
+  });
 };
 
 export const removeErasedCaseLawDecisionTx = async (

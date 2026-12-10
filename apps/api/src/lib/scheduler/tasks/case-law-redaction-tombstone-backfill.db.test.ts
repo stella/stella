@@ -18,6 +18,7 @@ import {
   schedulerJobs,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
@@ -182,7 +183,11 @@ if (!databaseUrl || !runPostgresTests) {
         task: BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
       });
 
+      const revision = BigInt(await readCaseLawVisibilityRevisionTx(db));
       await runTask();
+      expect(BigInt(await readCaseLawVisibilityRevisionTx(db))).toBeGreaterThan(
+        revision,
+      );
 
       await db.execute(sql`
         ALTER TABLE "case_law_decisions"

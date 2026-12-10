@@ -59,6 +59,7 @@ import {
 import { RELEASE_SCRIPT } from "@/api/lib/rate-limit/concurrency-lease";
 import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
+import { createCompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import type { McpMode } from "@/api/mcp/constants";
 import { MCP_ERROR_CODES } from "@/api/mcp/error-codes";
 import { createLegislationContinuation } from "@/api/mcp/legislation-tools";
@@ -221,6 +222,9 @@ const createContext = (): AuthorizedMcpRequestContext => {
       readCaseLawCourtNames: async () => await Promise.resolve([]),
       searchDecisionsHandler: asTestRaw(scanUnreachableIndex),
       searchLegislationHandler: asTestRaw(scanUnreachableIndex),
+      compatCorpusContinuation: createCompatCorpusContinuation({
+        store: createFakeContinuationStore().store,
+      }),
       caseLawSearchContinuation: createCaseLawContinuation({
         store: createFakeContinuationStore().store,
       }),

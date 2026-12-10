@@ -23,6 +23,7 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import {
+  createCompatCorpusContinuation,
   readCompatStatute,
   resolveCompatCorpusScope,
 } from "@/api/mcp/compat-corpus";
@@ -36,6 +37,7 @@ import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -216,6 +218,9 @@ const createContext = ({
     safeDb,
     scopedDb,
     testDependencies: {
+      compatCorpusContinuation: createCompatCorpusContinuation({
+        store: createFakeContinuationStore().store,
+      }),
       anonymizeTextFields: asTestRaw(anonymizeTextFieldsMock),
       getSearchReader: asTestRaw(searchProvider),
       loadAnonymizationAllowlistCanonicalsByWorkspace: asTestRaw(

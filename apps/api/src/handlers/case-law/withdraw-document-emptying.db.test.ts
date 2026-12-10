@@ -213,6 +213,9 @@ test("corpus pointers moved between the mark and the emptying are kept", async (
       );
     }),
   ).toEqual({ type: "withdrawn" });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
 });
 
 test("a withdrawal with nothing between its steps empties the row", async () => {

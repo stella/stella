@@ -161,6 +161,7 @@ import { windowBoundText } from "@/api/mcp/bound-text-window";
 import { CITATION_READ_DETAILS } from "@/api/mcp/case-law-citations-input";
 import { decisionTextVersion } from "@/api/mcp/case-law-decision-read";
 import { CASE_LAW_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/case-law-search-input";
+import { createCompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import { COMPAT_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/compat-shared";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
@@ -1382,6 +1383,11 @@ const createContext = ({
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     testDependencies: {
       ...testDependencies,
+      compatCorpusContinuation:
+        testDependencies.compatCorpusContinuation ??
+        createCompatCorpusContinuation({
+          store: createFakeContinuationStore().store,
+        }),
       anonymizeTextFields: anonymizeTextFieldsMock,
       getSearchReader: () => ({
         search: searchProviderSearchMock,
@@ -4834,32 +4840,98 @@ describe("OpenAI-compatible MCP tools", () => {
         expect(slotsAtCorpusRead).toBe(1);
       });
 
-      test("answers cut short with a cursor that runs the same page again", async () => {
-        searchDecisionsHandlerMock.mockImplementation(
-          async ({ body: { query } }: { body: { query: string } }) =>
-            answered(query),
-        );
-        const first = await compatSearch(compatContext(0), {
-          query: "náhrada",
-        });
-        expect(first.isError).not.toBe(true);
-        const page = asTestRaw<CompatPage>(parseToolPayload(first));
-        expect(page.results).toEqual([]);
-        expect(page.paginationOutcome).toEqual(
-          SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-        );
-        expect(page.nextCursor).not.toBeNull();
+      for (const caseLawVisibilityRevision of [undefined, "42"]) {
+        test(`collects a 26-second corpus search using its retry cursor (revision ${caseLawVisibilityRevision})`, async () => {
+          const { store, hasAnyFinished } = createFakeContinuationStore();
+          const deadlineStarted = Promise.withResolvers<number>();
+          const deadlinePassed = Promise.withResolvers<undefined>();
+          const searchStarted = Promise.withResolvers<undefined>();
+          const searchFinished = Promise.withResolvers<undefined>();
+          let now = 0;
+          const owner = createCompatCorpusContinuation({
+            store,
+            ownerId: "compat-owner",
+            clock: {
+              now: () => now,
+              sleep: async (ms) => {
+                deadlineStarted.resolve(ms);
+                await deadlinePassed.promise;
+              },
+            },
+          });
+          const collector = createCompatCorpusContinuation({
+            store,
+            ownerId: "compat-collector",
+            ...RESPONSE_DEADLINE.never.continuation,
+          });
+          const contextWith = (compatCorpusContinuation: typeof owner) => ({
+            ...createContext({
+              testDependencies: { compatCorpusContinuation },
+            }),
+            caseLawVisibilityRevision,
+          });
+          searchDecisionsHandlerMock.mockImplementation(async () => {
+            searchStarted.resolve(undefined);
+            await searchFinished.promise;
+            return answered("slow");
+          });
+          const first = compatSearch(contextWith(owner), { query: "náhrada" });
+          let cursor: string;
+          try {
+            await searchStarted.promise;
+            expect(await deadlineStarted.promise).toBe(25_000);
+            now = 25_000;
+            deadlinePassed.resolve(undefined);
+            const page = asTestRaw<CompatPage>(parseToolPayload(await first));
+            expect(page.results).toEqual([]);
+            expect(page.paginationOutcome).toEqual(
+              SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+            );
+            cursor = page.nextCursor ?? panic("Expected a next cursor");
+          } finally {
+            now = 26_000;
+            searchFinished.resolve(undefined);
+          }
+          await waitFor(() => (hasAnyFinished() ? true : undefined), {
+            description: "the detached search stores its completed page",
+          });
+          const initialCalls = searchDecisionsHandlerMock.mock.calls.length;
+          expect(initialCalls).toBeGreaterThan(0);
+          const retry = { query: "náhrada", cursor };
+          const second = await compatSearch(contextWith(collector), retry);
+          const page = asTestRaw<CompatPage>(parseToolPayload(second));
+          expect(page.results.map(({ id }) => id)).toContain(
+            "decision:dec-slow",
+          );
+          expect(page.nextCursor).toBeNull();
+          expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(
+            initialCalls,
+          );
 
-        expect(searchDecisionsHandlerMock).not.toHaveBeenCalled();
-        const second = await compatSearch(compatContext(), {
-          query: "náhrada",
-          cursor: page.nextCursor ?? panic("Expected a next cursor"),
+          searchDecisionsHandlerMock.mockResolvedValue(answered("current"));
+          const fresh = await compatSearch(contextWith(collector), {
+            query: retry.query,
+          });
+          expect(
+            asTestRaw<CompatPage>(parseToolPayload(fresh)).results,
+          ).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ id: "decision:dec-current" }),
+            ]),
+          );
+          if (caseLawVisibilityRevision !== undefined) {
+            const updated = await compatSearch(
+              { ...contextWith(collector), caseLawVisibilityRevision: "43" },
+              retry,
+            );
+            const updatedIds = asTestRaw<CompatPage>(
+              parseToolPayload(updated),
+            ).results.map(({ id }) => id);
+            expect(updatedIds).toContain("decision:dec-current");
+            expect(updatedIds).not.toContain("decision:dec-slow");
+          }
         });
-        expect(second.isError).not.toBe(true);
-        expect(
-          asTestRaw<CompatPage>(parseToolPayload(second)).results.length,
-        ).toBeGreaterThan(0);
-      });
+      }
     });
 
     test("the response deadline stays under the search budget", () => {
