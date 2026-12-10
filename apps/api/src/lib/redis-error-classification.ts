@@ -21,6 +21,9 @@ import {
  * Valkey stays reviewable, and a pure predicate is not such a thing.
  * `redis-client.ts` re-exports both predicates, so existing callers are
  * unaffected.
+ *
+ * It also holds how long a queue worker waits after an error reply
+ * (`redisReplyBackoffMs`), so the worker and its error log read one ladder.
  */
 
 // Bun's experimental BullMQ Redis adapter intermittently fails to parse a reply
