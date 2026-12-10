@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { Result, TaggedError } from "better-result";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { printError } from "@stll/errors";
@@ -65,10 +65,12 @@ const parseMeasurement = ({
   if (!positiveFinite(peakMb)) {
     reject(`Invalid peak RSS for ${file}`);
   }
-  if (value["exitCode"] !== 0) {
-    reject(`Failed test measurement: ${file}`);
+  const exitCode = value["exitCode"];
+  if (typeof exitCode !== "number" || !Number.isSafeInteger(exitCode)) {
+    reject(`Invalid exit code for ${file}`);
   }
-  return { file, row: { peakMb, baselineMb, source } };
+  // A failed test's peak says nothing about the passing run it plans for.
+  return { file, passed: exitCode === 0, row: { peakMb, baselineMb, source } };
 };
 
 const parseShard = (value: unknown, receipt: string): TestRssShard => {
@@ -104,8 +106,7 @@ const parseReceipt = ({
   if (
     !isRecord(payload) ||
     payload["version"] !== TEST_RSS_RECEIPT_VERSION ||
-    !Array.isArray(payload["measurements"]) ||
-    payload["measurements"].length === 0
+    !Array.isArray(payload["measurements"])
   ) {
     reject(`Invalid measurement receipt: ${receipt}`);
   }
@@ -130,9 +131,10 @@ const parseReceipt = ({
   ) {
     reject(`Mixed measurement environments: ${receipt}`);
   }
-  if (payload["measurements"].length !== plannedFiles) {
+  const measuredFiles = payload["measurements"].length;
+  if (measuredFiles > plannedFiles) {
     reject(
-      `Incomplete shard ${shard.index}/${shard.count} in ${receipt}: measured ${payload["measurements"].length} of ${plannedFiles} files`,
+      `Shard ${shard.index}/${shard.count} in ${receipt} measured ${measuredFiles} files but planned ${plannedFiles}`,
     );
   }
   return {
@@ -142,21 +144,38 @@ const parseReceipt = ({
     shard,
     baselineMb,
     measurements: payload["measurements"],
+    // A shard stopped early still measured the files it reached.
+    incomplete:
+      measuredFiles < plannedFiles
+        ? `${shard.index}/${shard.count} measured ${measuredFiles} of ${plannedFiles} files`
+        : undefined,
   };
 };
 
-type ChangeReportOptions = {
+type RowPlanOptions = {
   files: readonly string[];
   measured: ReadonlyMap<string, TestRssFile>;
-  previousPeaks: Readonly<Record<string, number>>;
+  failed: ReadonlyMap<string, TestRssFile>;
+  previousFiles: Readonly<Record<string, TestRssFile>>;
 };
 
-const changeReport = ({
+/**
+ * The row each current file takes, and what changed. A passing measurement
+ * replaces the previous row. A failed one never lowers it: its peak only
+ * bounds the passing run from below (a test stopped at its deadline ran out
+ * of time, not out of memory), so it replaces the previous row only when
+ * higher. With neither, the previous row is kept.
+ */
+const planRows = ({
   files,
   measured,
-  previousPeaks,
-}: ChangeReportOptions) => {
+  failed,
+  previousFiles,
+}: RowPlanOptions) => {
+  const rows: (readonly [string, TestRssFile])[] = [];
   const newFiles: string[] = [];
+  const keptFiles: string[] = [];
+  const raisedFiles: string[] = [];
   const unmeasuredFiles: string[] = [];
   let biggestRelativeChange:
     | {
@@ -168,18 +187,32 @@ const changeReport = ({
     | undefined;
   for (const file of files) {
     const row = measured.get(file);
+    const previousRow = previousFiles[file];
+    if (previousRow !== undefined && !positiveFinite(previousRow.peakMb)) {
+      reject(`Invalid previous peak RSS for ${file}`);
+    }
     if (row === undefined) {
-      unmeasuredFiles.push(file);
+      const failedRow = failed.get(file);
+      if (previousRow === undefined) {
+        unmeasuredFiles.push(file);
+      } else if (
+        failedRow !== undefined &&
+        failedRow.peakMb > previousRow.peakMb
+      ) {
+        raisedFiles.push(file);
+        rows.push([file, failedRow]);
+      } else {
+        keptFiles.push(file);
+        rows.push([file, previousRow]);
+      }
       continue;
     }
-    const previousPeakMb = previousPeaks[file];
-    if (previousPeakMb === undefined) {
+    rows.push([file, row]);
+    if (previousRow === undefined) {
       newFiles.push(file);
       continue;
     }
-    if (!positiveFinite(previousPeakMb)) {
-      reject(`Invalid previous peak RSS for ${file}`);
-    }
+    const previousPeakMb = previousRow.peakMb;
     const relativeChange = (row.peakMb - previousPeakMb) / previousPeakMb;
     if (
       biggestRelativeChange === undefined ||
@@ -193,33 +226,53 @@ const changeReport = ({
       };
     }
   }
-  return { newFiles, unmeasuredFiles, biggestRelativeChange };
+  return {
+    rows,
+    changes: {
+      newFiles,
+      keptFiles,
+      raisedFiles,
+      unmeasuredFiles,
+      biggestRelativeChange,
+    },
+  };
 };
 
 type RefreshTestPeakRssOptions = {
   artifactDirectory: string;
   apiRoot: string;
-  previousPeaks?: Readonly<Record<string, number>>;
+  /** The committed table, whose rows a file without a new passing peak keeps. */
+  previous?: Pick<TestRssTable, "measuredAt" | "files">;
 };
 
 /**
- * Receipts replace the table only when they cover every shard of one run and
- * every file each shard owned. The current tree usually moved on since that
- * run: files deleted since are dropped, files added since stay unmeasured and
- * keep the planner's conservative weight until the next run.
+ * Every receipt of one run refreshes the files it measured passing. A file
+ * whose test failed, or that a stopped or missing shard never reached, keeps
+ * its previous row (a failed peak above it replaces it), and the report names
+ * it, so one failure does not discard the run. Such a table keeps the
+ * previous `measuredAt`, since some rows are that old, so the stale-profile
+ * warning still fires until a run measures them. The current tree usually
+ * moved on since that run: files deleted since are dropped, files added since
+ * stay unmeasured and keep the planner's conservative weight until the next
+ * run. A run with no receipt or no passing measurement writes nothing.
  */
 export const refreshTestPeakRss = ({
   artifactDirectory,
   apiRoot,
-  previousPeaks = {},
+  previous,
 }: RefreshTestPeakRssOptions) => {
   const files = listApiTestPaths(apiRoot);
   if (files.length === 0) {
     reject("API test census is empty");
   }
+  const previousFiles = previous?.files ?? {};
   const current = new Set(files);
   const measured = new Map<string, TestRssFile>();
-  const removedFiles: string[] = [];
+  const failed = new Map<string, TestRssFile>();
+  const incompleteShards: string[] = [];
+  const removedFiles = new Set(
+    Object.keys(previousFiles).filter((file) => !current.has(file)),
+  );
   const seen = new Set<string>();
   const shardIndexes = new Set<number>();
   let shardCount: number | undefined;
@@ -227,12 +280,15 @@ export const refreshTestPeakRss = ({
   let runId: string | undefined;
   let baselineMb = 0;
   let measuredAt: string | undefined;
-  const receipts = [
-    ...new Bun.Glob("**/*.json").scanSync({
-      cwd: artifactDirectory,
-      onlyFiles: true,
-    }),
-  ].toSorted();
+  // A run whose measure jobs uploaded nothing leaves no artifact directory.
+  const receipts = existsSync(artifactDirectory)
+    ? [
+        ...new Bun.Glob("**/*.json").scanSync({
+          cwd: artifactDirectory,
+          onlyFiles: true,
+        }),
+      ].toSorted()
+    : [];
   if (receipts.length === 0) {
     reject("No JSON measurement receipts found");
   }
@@ -266,8 +322,11 @@ export const refreshTestPeakRss = ({
     ) {
       measuredAt = shard.measuredAt;
     }
+    if (shard.incomplete !== undefined) {
+      incompleteShards.push(shard.incomplete);
+    }
     for (const value of shard.measurements) {
-      const { file, row } = parseMeasurement({
+      const { file, passed, row } = parseMeasurement({
         value,
         receipt,
         baselineMb: shard.baselineMb,
@@ -277,10 +336,10 @@ export const refreshTestPeakRss = ({
         reject(`Duplicate test measurement: ${file}`);
       }
       seen.add(file);
-      if (current.has(file)) {
-        measured.set(file, row);
+      if (!current.has(file)) {
+        removedFiles.add(file);
       } else {
-        removedFiles.push(file);
+        (passed ? measured : failed).set(file, row);
       }
     }
   }
@@ -291,31 +350,39 @@ export const refreshTestPeakRss = ({
   ) {
     return reject("No validated measurement receipt");
   }
-  const missingShards = Array.from(
-    { length: shardCount },
-    (_, index) => index + 1,
-  ).filter((index) => !shardIndexes.has(index));
-  if (missingShards.length > 0) {
-    reject(
-      `Incomplete measurement run: missing shard ${missingShards.map((index) => `${index}/${shardCount}`).join(", ")}`,
-    );
+  for (let index = 1; index <= shardCount; index += 1) {
+    if (!shardIndexes.has(index)) {
+      incompleteShards.push(`${index}/${shardCount} sent no receipt`);
+    }
   }
+  if (measured.size === 0) {
+    return reject("No passing measurement: the table keeps its rows");
+  }
+  const { rows, changes } = planRows({
+    files,
+    measured,
+    failed,
+    previousFiles,
+  });
   const table = {
     environment,
-    measuredAt,
-    baselineMb,
-    files: Object.fromEntries(
-      files.flatMap((file) => {
-        const row = measured.get(file);
-        return row === undefined ? [] : [[file, row] as const];
-      }),
-    ),
+    measuredAt:
+      changes.keptFiles.length > 0 &&
+      previous !== undefined &&
+      Date.parse(previous.measuredAt) < Date.parse(measuredAt)
+        ? previous.measuredAt
+        : measuredAt,
+    // The table baseline bounds every row's, kept rows included.
+    baselineMb: Math.max(baselineMb, ...rows.map(([, row]) => row.baselineMb)),
+    files: Object.fromEntries(rows),
   } as const satisfies TestRssTable;
   return {
     content: `${JSON.stringify(table, null, 2)}\n`,
     changes: {
-      ...changeReport({ files, measured, previousPeaks }),
-      removedFiles: removedFiles.toSorted(),
+      ...changes,
+      failedFiles: [...failed.keys()].toSorted(),
+      incompleteShards: incompleteShards.toSorted(),
+      removedFiles: [...removedFiles].toSorted(),
     },
   };
 };
@@ -326,15 +393,10 @@ if (import.meta.main) {
     if (!artifactDirectory || !outputJson || extra.length > 0) {
       reject("Usage: refresh-test-peak-rss.ts <artifact-dir> <output-json>");
     }
-    const previousPeaks = Object.fromEntries(
-      Object.entries(measuredTestRssTable().files).map(
-        ([file, row]) => [file, row.peakMb] as const,
-      ),
-    );
     const refreshed = refreshTestPeakRss({
       artifactDirectory,
       apiRoot: path.resolve(import.meta.dir, ".."),
-      previousPeaks,
+      previous: measuredTestRssTable(),
     });
     writeFileSync(outputJson, refreshed.content);
     console.log(JSON.stringify(refreshed.changes, null, 2));
