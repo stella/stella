@@ -11,6 +11,7 @@ import type {
   SkillProposalReviewRefusal,
 } from "./agent-skills";
 import type { AIFailureCode } from "./ai-errors";
+import type { AutoConnectSettingsRefusalCode } from "./auto-connect";
 import type { InvoiceIssueBlockerCode } from "./billing";
 import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money";
 import type { BrowserControlErrorCode } from "./browser-control";
@@ -168,6 +169,7 @@ export type DomainApiRefusalCode =
   | TimeReturnRefusal
   | TimeSubmitRefusal
   | TwoFactorSettingsRefusalCode
+  | AutoConnectSettingsRefusalCode
   | VerificationScopeRefusal
   | ValueOf<typeof BROWSER_DOWNLOAD_REFUSAL_CODE>
   | ValueOf<typeof BROWSER_SITE_GRANT_REFUSAL_CODE>

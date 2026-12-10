@@ -35,6 +35,16 @@ export const AUDIT_ACTION_PROJECTIONS = {
     "settings.organization.auditLogsSentenceTwoFactorAccessRefused",
   [AUDIT_ACTION.TWO_FACTOR_RESET]:
     "settings.organization.auditLogsSentenceTwoFactorReset",
+  [AUDIT_ACTION.AUTO_CONNECT_ISSUER_TRUSTED]:
+    "settings.organization.auditLogsSentenceAutoConnectIssuerTrusted",
+  [AUDIT_ACTION.AUTO_CONNECT_ISSUER_REMOVED]:
+    "settings.organization.auditLogsSentenceAutoConnectIssuerRemoved",
+  [AUDIT_ACTION.AUTO_CONNECT_TOKEN_ISSUED]:
+    "settings.organization.auditLogsSentenceAutoConnectTokenIssued",
+  [AUDIT_ACTION.AUTO_CONNECT_ACCOUNT_CREATED]:
+    "settings.organization.auditLogsSentenceAutoConnectAccountCreated",
+  [AUDIT_ACTION.AUTO_CONNECT_MEMBER_ACTIVATED]:
+    "settings.organization.auditLogsSentenceAutoConnectMemberActivated",
   [AUDIT_ACTION.LOCAL_RUN_NETWORK_POLICY_REFUSED]:
     "settings.organization.auditLogsSentenceNetworkPolicyRefused",
 } as const satisfies Record<AuditAction, TranslationKey>;

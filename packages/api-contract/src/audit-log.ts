@@ -18,6 +18,16 @@ export const AUDIT_ACTION = {
   TWO_FACTOR_ACCESS_REFUSED: "two_factor.access_refused",
   /** An administrator removed a member's two-factor so they can set it up again. */
   TWO_FACTOR_RESET: "two_factor.reset",
+  /** An administrator trusted a Claude organization's issuer for auto-connect. */
+  AUTO_CONNECT_ISSUER_TRUSTED: "auto_connect.issuer_trusted",
+  /** An administrator stopped trusting an auto-connect issuer. */
+  AUTO_CONNECT_ISSUER_REMOVED: "auto_connect.issuer_removed",
+  /** Claude connected a member through a trusted issuer: a token was issued. */
+  AUTO_CONNECT_TOKEN_ISSUED: "auto_connect.token_issued",
+  /** A trusted issuer's assertion created the account of a new member. */
+  AUTO_CONNECT_ACCOUNT_CREATED: "auto_connect.account_created",
+  /** A trusted issuer's assertion made someone a member of the organization. */
+  AUTO_CONNECT_MEMBER_ACTIVATED: "auto_connect.member_activated",
   /**
    * A chat turn on a member's computer was refused because its harness could
    * not keep to the organization's network policy.

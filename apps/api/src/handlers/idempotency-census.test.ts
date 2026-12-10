@@ -200,6 +200,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/organization-settings/auto-connect/issuers/:issuerId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/organization-settings/business-registry-credentials": {
     type: "non-replay",
     reason: "current-state",
@@ -959,6 +963,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/organization-settings/two-factor/members/:memberId/reset": {
     type: "non-replay",
     reason: "credential",
+  },
+  "POST /v1/organization-settings/auto-connect/issuers": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/organization-settings/sso/saml/parse-metadata": {
     type: "non-replay",

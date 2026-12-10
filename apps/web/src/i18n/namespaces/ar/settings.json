@@ -628,6 +628,11 @@
       "auditLogsResourceTypePlaceholder": "مثال: ملف قانوني",
       "auditLogsSentenceAccess": "تم فتح {resource}.",
       "auditLogsSentenceActivity": "تم تسجيل نشاط لـ {resource}.",
+      "auditLogsSentenceAutoConnectAccountCreated": "تم إنشاء حساب عبر الاتصال التلقائي.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "تم إيقاف الوثوق بمؤسسة Claude للاتصال التلقائي.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "تم الوثوق بمؤسسة Claude للاتصال التلقائي.",
+      "auditLogsSentenceAutoConnectMemberActivated": "تمت إضافة عضو عبر الاتصال التلقائي.",
+      "auditLogsSentenceAutoConnectTokenIssued": "تم ربط Claude عبر الاتصال التلقائي.",
       "auditLogsSentenceCancel": "تم إلغاء {resource}.",
       "auditLogsSentenceConfirmationShown": "تم عرض التأكيد لـ {resource}.",
       "auditLogsSentenceCreate": "تم إنشاء {resource}.",
@@ -738,6 +743,21 @@
         "work_obligation": "التزام العمل",
         "workspace_contact": "جهة اتصال الملف القانوني",
         "workspace_member": "عضو الملف القانوني"
+      },
+      "autoConnect": {
+        "add": "الوثوق",
+        "added": "أصبحت مؤسسة Claude موثوقة",
+        "addedByOn": "أضافها {name} في {date}",
+        "addedOn": "أُضيفت في {date}",
+        "description": "يربط أعضاء مؤسستك في Claude تطبيق Claude بـ stella دون تسجيل الدخول. أدخل معرّف المستأجر في إعدادات المسؤول في Claude، ثم الصق هنا عنوان URL للجهة المُصدِرة الذي يعرضه Claude.",
+        "issuerLabel": "عنوان URL للجهة المُصدِرة",
+        "listTitle": "مؤسسات Claude الموثوقة",
+        "removeDescription": "لن يتمكن أعضاؤها بعد الآن من ربط Claude بـ stella دون تسجيل الدخول. تنتهي الاتصالات المفتوحة خلال 15 دقيقة.",
+        "removeTitle": "هل تريد إيقاف الوثوق بمؤسسة Claude هذه؟",
+        "removed": "لم تعد مؤسسة Claude موثوقة",
+        "tenantId": "معرّف المستأجر",
+        "title": "الاتصال التلقائي بـ Claude",
+        "warning": "عند الوثوق بمؤسسة في Claude، يدخل أعضاؤها إلى stella دون عمليات التحقق من SSO والمصادقة الثنائية في stella. يتحقق Claude فقط من انتمائهم إلى مؤسستك في Claude."
       },
       "billingDrafts": {
         "description": "أنشئ أوصاف العمل من الأنشطة المحددة وملفات المعرفة الخاصة بالمكتب أو العميل. يمنح كل مستخدم موافقته أيضًا. تُراجَع المسودات وفق الإرشادات بمجرد إرفاق إرشادات المكتب.",

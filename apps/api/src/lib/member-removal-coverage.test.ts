@@ -303,6 +303,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Who registered the organization's SSO provider; the provider belongs to the organization, the attribution grants no membership or authority, and account deletion clears it.",
   "organization_sso_domain.created_by":
     "Who added the organization's SSO domain verification record; the domain belongs to the organization, the attribution grants no membership or authority, and account deletion clears it.",
+  "organization_trusted_issuer.created_by":
+    "Who added the organization's trusted Claude issuer; the issuer belongs to the organization, the attribution grants no membership or authority, and account deletion clears it.",
   "organization_sso_pending_member.user_id":
     "Pending SSO access request isolated from organization membership; holds no workspace authority and cascades on user deletion.",
   "scim_connection_binding.decommission_cursor_user_id":
