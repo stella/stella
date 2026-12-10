@@ -5,15 +5,12 @@
  * entries, the write-owner lint confines writes to their columns, and the
  * projection's change trigger reads the `projection` entries.
  *
- * A key is a Drizzle column of the table, so renaming or dropping one fails
- * to compile here. `read` says which part of the value matters: the value,
- * one JSON field of it, or only whether it is set.
+ * A key is a Drizzle column name of the table; the resolution write, which
+ * reads the table, holds every one to it, so renaming or dropping a column
+ * fails to compile there. This module imports nothing, so the lint loads the
+ * list without the schema. `read` says which part of the value matters: the
+ * value, one JSON field of it, or only whether it is set.
  */
-import type { caseLawDecisions } from "@/api/db/schema";
-
-/** A column of `case_law_decisions`, by its Drizzle name. */
-export type CaseLawDecisionColumn = keyof typeof caseLawDecisions.$inferSelect;
-
 const CASE_LAW_DECISION_INPUT_PURPOSES = [
   /** Resolution reads it on the decision a citation may resolve to. */
   "resolution-holder",
@@ -36,8 +33,8 @@ type CaseLawDecisionInputRead =
   | { kind: "json-field"; field: string }
   | { kind: "presence" };
 
-export type CaseLawDecisionInput = {
-  column: CaseLawDecisionColumn;
+type CaseLawDecisionInputEntry = {
+  column: string;
   read: CaseLawDecisionInputRead;
   purposes: readonly CaseLawDecisionInputPurpose[];
 };
@@ -67,7 +64,10 @@ export const CASE_LAW_DECISION_INPUTS = [
   { column: "country", read: VALUE, purposes: HOLDER_AND_CITING },
   { column: "language", read: VALUE, purposes: HOLDER_AND_CITING },
   { column: "decisionDate", read: VALUE, purposes: HOLDER_AND_CITING },
-] as const satisfies readonly CaseLawDecisionInput[];
+] as const satisfies readonly CaseLawDecisionInputEntry[];
+
+/** One listed input, its column one of the listed names. */
+export type CaseLawDecisionInput = (typeof CASE_LAW_DECISION_INPUTS)[number];
 
 type ResolutionInput<Input> = Input extends {
   purposes: readonly (infer Purpose)[];
@@ -83,7 +83,7 @@ export const CASE_LAW_DECISION_RESOLUTION_WRITE_EXTRA_COLUMNS = [
   "id",
   /** Read through the identifier retypes. */
   "parserVersion",
-] as const satisfies readonly CaseLawDecisionColumn[];
+] as const;
 
 /** Columns only `writeDecisionResolution` writes. */
 export type CaseLawDecisionResolutionColumn =
@@ -94,6 +94,7 @@ export type CaseLawDecisionResolutionColumn =
 export const caseLawDecisionInputsFor = (
   purpose: CaseLawDecisionInputPurpose,
 ): readonly CaseLawDecisionInput[] =>
-  CASE_LAW_DECISION_INPUTS.filter((input: CaseLawDecisionInput) =>
-    input.purposes.includes(purpose),
-  );
+  CASE_LAW_DECISION_INPUTS.filter((input) => {
+    const purposes: readonly CaseLawDecisionInputPurpose[] = input.purposes;
+    return purposes.includes(purpose);
+  });

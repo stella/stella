@@ -34,6 +34,7 @@ import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier
 import {
   type CaseLawDecisionInput,
   caseLawDecisionInputsFor,
+  type CaseLawDecisionResolutionColumn,
 } from "@/api/db/case-law-decision-trigger-inputs";
 import { stellaIngestion } from "@/api/db/rls";
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
@@ -104,6 +105,14 @@ export type DecisionResolutionState =
       country: string;
       decisionDate: string | null;
     };
+
+// Every listed column is one of the table's, so renaming or dropping one
+// fails to compile here, where the table is read.
+true satisfies
+  | CaseLawDecisionInput["column"]
+  | CaseLawDecisionResolutionColumn extends keyof typeof caseLawDecisions.$inferSelect
+  ? true
+  : never;
 
 const HOLDER_INPUTS = caseLawDecisionInputsFor("resolution-holder");
 const CITING_INPUTS = caseLawDecisionInputsFor("resolution-citing");
