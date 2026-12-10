@@ -5,7 +5,7 @@ import type { AresCompany } from "./types.js";
 
 const company: AresCompany = {
   ico: "99000008",
-  name: "Example a.s.",
+  name: "Hřebenář a.s.",
   legalForm: "121",
   address: {
     street: "Example Street",

@@ -90,7 +90,7 @@ describe("lookupByIco optional VR enrichment", () => {
           zaznamy: [
             {
               ico: "99000008",
-              obchodniJmeno: "Example a.s.",
+              obchodniJmeno: "Hřebenář a.s.",
               primarniZaznam: true,
             },
           ],
@@ -114,7 +114,7 @@ describe("lookupByIco optional VR enrichment", () => {
 
     expect(result).toMatchObject({
       ico: "99000008",
-      name: "Example a.s.",
+      name: "Hřebenář a.s.",
       vrEnrichmentStatus: "unavailable",
     });
     expect(observedError).toBeInstanceOf(AresRequestError);
@@ -270,7 +270,7 @@ describe("lookupByIco optional VR enrichment", () => {
           zaznamy: [
             {
               ico: "99000008",
-              obchodniJmeno: "Example a.s.",
+              obchodniJmeno: "Hřebenář a.s.",
               primarniZaznam: true,
             },
           ],
@@ -370,7 +370,7 @@ describe("searchByName limit clamping", () => {
     const ctx = captureSearchRequest();
     restore = ctx.restore;
 
-    await searchByName("Example", { observer: "unobserved" });
+    await searchByName("Hřebenář", { observer: "unobserved" });
     expect(ctx.captured.pocet).toBe(50);
   });
 
@@ -378,7 +378,7 @@ describe("searchByName limit clamping", () => {
     const ctx = captureSearchRequest();
     restore = ctx.restore;
 
-    await searchByName("Example", { observer: "unobserved", limit: 3 });
+    await searchByName("Hřebenář", { observer: "unobserved", limit: 3 });
     expect(ctx.captured.pocet).toBe(3);
   });
 
@@ -386,7 +386,7 @@ describe("searchByName limit clamping", () => {
     const ctx = captureSearchRequest();
     restore = ctx.restore;
 
-    await searchByName("Example", { observer: "unobserved", limit: 5000 });
+    await searchByName("Hřebenář", { observer: "unobserved", limit: 5000 });
     expect(ctx.captured.pocet).toBe(100);
   });
 
@@ -394,7 +394,7 @@ describe("searchByName limit clamping", () => {
     const ctx = captureSearchRequest();
     restore = ctx.restore;
 
-    await searchByName("Example", { observer: "unobserved", limit: 0 });
+    await searchByName("Hřebenář", { observer: "unobserved", limit: 0 });
     expect(ctx.captured.pocet).toBe(1);
   });
 
@@ -403,7 +403,7 @@ describe("searchByName limit clamping", () => {
     restore = ctx.restore;
     const controller = new AbortController();
 
-    const search = searchByName("Example", {
+    const search = searchByName("Hřebenář", {
       observer: "unobserved",
       signal: controller.signal,
     });

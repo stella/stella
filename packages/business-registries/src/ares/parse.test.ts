@@ -32,7 +32,7 @@ describe("enrichWithVr", () => {
   ])("expands court %s without changing the file reference", (court, name) => {
     const company = parseResRecord({
       ico: "99000008",
-      obchodniJmeno: "Example a.s.",
+      obchodniJmeno: "Hřebenář a.s.",
       primarniZaznam: true,
     });
     const vr = {
