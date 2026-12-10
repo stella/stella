@@ -89,7 +89,11 @@ const fixture = () => {
   const receipt = (name: string, payload: unknown) =>
     writeFileSync(path.join(artifactDirectory, name), JSON.stringify(payload));
   const refresh = (previousTable?: ReturnType<typeof previous>) =>
-    refreshTestPeakRss({ artifactDirectory, apiRoot, previous: previousTable });
+    refreshTestPeakRss({
+      artifactDirectory,
+      apiRoot,
+      ...(previousTable === undefined ? {} : { previous: previousTable }),
+    });
   const clean = () => rmSync(directory, { recursive: true, force: true });
   return { artifactDirectory, apiRoot, receipt, refresh, clean };
 };
