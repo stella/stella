@@ -35,7 +35,6 @@ import {
   type UsCitationDiagnostics,
   type UsCitationOccurrence,
 } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
-import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { refreshCorpusS3 } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -441,11 +440,7 @@ const sampled = (
   )
 ).flat();
 const sampledKeys = sampled.length;
-const { ingestionDb } = await openCaseLawReadOnlySession();
-const rows = await ingestionDb(
-  async (tx) =>
-    await readCitationProbeRows(tx, [...sampled, ...RECHECK_TARGETS]),
-);
+const rows = await readCitationProbeRows([...sampled, ...RECHECK_TARGETS]);
 const byId = new Map<string, (typeof rows)[number]>(
   rows.map((row) => [row.id, row]),
 );

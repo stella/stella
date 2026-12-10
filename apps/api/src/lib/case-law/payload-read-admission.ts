@@ -10,6 +10,10 @@ import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingest
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 
 import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
+import {
+  caseLawPayloadDenial,
+  type CaseLawPayloadOwner,
+} from "@/api/lib/case-law/payload-read-authority";
 import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
 import {
   readCorpusAst,
@@ -22,53 +26,16 @@ import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombst
 import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { LIMITS } from "@/api/lib/limits";
 
-/** Payload authority from the row that selected the stored address. */
-const payloadOwner: unique symbol = Symbol("case law payload owner");
-
-type CaseLawPayloadGeneration = {
-  readonly decisionId: string;
-  readonly generation: string;
-};
-
-export type CaseLawPayloadOwner = CaseLawPayloadGeneration & {
-  readonly [payloadOwner]: "admitted" | "denied";
-};
+export {
+  caseLawPayloadOwnerFromRow,
+  caseLawPayloadOwnerFromSelection,
+} from "@/api/lib/case-law/payload-read-authority";
+export type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-authority";
 
 export type CaseLawPayloadRawReader = (
   key: string,
   owner: CaseLawPayloadOwner,
 ) => Promise<Uint8Array | null>;
-
-type CaseLawPayloadRow = CaseLawPayloadGeneration & {
-  readonly redactedAt: Date | string | null;
-  readonly textWithdrawnAt: Date | string | null;
-};
-
-/** Issue authority from the visibility columns selected beside the address. */
-export const caseLawPayloadOwnerFromRow = ({
-  decisionId,
-  generation,
-  redactedAt,
-  textWithdrawnAt,
-}: CaseLawPayloadRow): CaseLawPayloadOwner => ({
-  decisionId,
-  generation,
-  [payloadOwner]:
-    redactedAt === null && textWithdrawnAt === null ? "admitted" : "denied",
-});
-
-/**
- * Issue authority for a pointer selected by a text-visibility predicate, or
- * under an existing source ownership fence that proved the exact address.
- */
-export const caseLawPayloadOwnerFromSelection = ({
-  decisionId,
-  generation,
-}: CaseLawPayloadGeneration): CaseLawPayloadOwner => ({
-  decisionId,
-  generation,
-  [payloadOwner]: "admitted",
-});
 
 type TombstoneOverride = { readTombstones?: CorpusTombstoneReader };
 
@@ -108,11 +75,9 @@ export const readAdmittedCaseLawPayload = async <T>(
   owner: CaseLawPayloadOwner,
   read: (readers: AdmittedPayloadReaders) => Promise<T>,
 ): Promise<T> => {
-  if (owner[payloadOwner] !== "admitted") {
-    throw new CaseLawPayloadDeniedError({
-      message: "The case-law payload generation is unavailable",
-      decisionId: owner.decisionId,
-    });
+  const denial = caseLawPayloadDenial(owner);
+  if (denial !== null) {
+    throw denial;
   }
   return await read(admittedReaders());
 };
@@ -165,16 +130,14 @@ export const readAdmittedCaseLawStoredRaw = async (
   owner: CaseLawPayloadOwner,
   ...args: Parameters<typeof readStoredRawFromS3>
 ): ReturnType<StoredRawResultReader> => {
-  if (owner[payloadOwner] !== "admitted") {
+  const denial = caseLawPayloadDenial(owner);
+  if (denial !== null) {
     const [key] = args;
     return Result.err(
       new StoredRawReadError({
         message: "Stored case-law payload is unavailable",
         key,
-        cause: new CaseLawPayloadDeniedError({
-          message: "The case-law payload generation is unavailable",
-          decisionId: owner.decisionId,
-        }),
+        cause: denial,
         permanent: true,
       }),
     );
@@ -211,8 +174,9 @@ export const bindAdmittedCaseLawEnvelopeObjects = ({
             decodeSourceRawEnvelopeObjects(new TextDecoder().decode(envelope)),
           ).map(({ location }) => location),
         );
+        const denial = caseLawPayloadDenial(owner);
         if (
-          owner[payloadOwner] !== "admitted" ||
+          denial !== null ||
           !locations.has(key) ||
           key.startsWith(PACKED_LOCATION_PREFIX)
         ) {
@@ -220,10 +184,12 @@ export const bindAdmittedCaseLawEnvelopeObjects = ({
             new StoredRawReadError({
               message: "Could not read the case-law envelope object",
               key,
-              cause: new CaseLawPayloadDeniedError({
-                message: "The object is outside the admitted raw envelope",
-                decisionId: owner.decisionId,
-              }),
+              cause:
+                denial ??
+                new CaseLawPayloadDeniedError({
+                  message: "The object is outside the admitted raw envelope",
+                  decisionId: owner.decisionId,
+                }),
               permanent: true,
             }),
           );
