@@ -695,6 +695,10 @@ export const ENUM_COLUMN_ROLES = {
   organization_two_factor_policy: {
     requirement: ATTRIBUTE,
   },
+  // Either mode may follow the other at any time.
+  organization_ai_client_policy: {
+    mode: ATTRIBUTE,
+  },
   organization_settings: {
     ai_billing_drafts_mode: ATTRIBUTE,
     desktop_ai_actions: ATTRIBUTE,

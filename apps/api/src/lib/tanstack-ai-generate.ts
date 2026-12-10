@@ -3197,11 +3197,11 @@ export const mergeGenerationOptions = ({
   });
   // Caller temperature overrides only apply where the task builder
   // itself emitted a temperature. Builder omission is always
-  // deliberate — the model rejects, deprecates, or ignores sampling
-  // overrides (`MODEL_TEMPERATURE_POLICIES`), the id is uncatalogued, or the
-  // task runs a thinking/reasoning mode that is incompatible with
-  // temperature (Anthropic extended thinking rejects it even on
-  // models that accept temperature otherwise). The suppression is
+  // deliberate — the provider's endpoint takes no temperature
+  // (`PROVIDER_SAMPLING_FIELDS`), the model rejects, deprecates, or ignores
+  // sampling overrides (`MODEL_TEMPERATURE_POLICIES`), the id is
+  // uncatalogued, or the task runs a thinking/reasoning mode that is
+  // incompatible with temperature. The suppression is
   // logged so a caller's explicit setting never disappears without a
   // trace.
   const builderEmittedTemperature = "temperature" in model.modelOptions;

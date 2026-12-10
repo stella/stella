@@ -137,6 +137,7 @@ if (!databaseUrl || !enabled) {
               professionalUse: authorization.professionalUse,
               ssoAccess: authorization.ssoAccess,
               twoFactorAccess: authorization.twoFactorAccess,
+              aiClientAccess: authorization.aiClientAccess,
             },
           },
           initialWorkspaceId: null,

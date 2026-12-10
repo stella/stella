@@ -288,6 +288,14 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemberBillingAccess: {
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
+  // An owner or admin chooses who may connect AI assistants, or allows one
+  // member; the organization's AI assistant settings refresh.
+  updateOrganizationAiClientPolicy: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  updateMemberAiClientAccess: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   // The team's billing codes, offered in every matter beside its own.
   createTeamBillingCode: {
     resources: [RESOURCE_TYPE.BILLING_CODE],
@@ -322,6 +330,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // An administrator turns the decision model on or off for verification
   // verdicts; the organization's AI configuration read shows the switch.
   saveOrganizationSsoPolicy: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  // An administrator requires two-factor of every member or stops
+  // requiring it; the organization's two-factor settings read shows it.
+  saveOrganizationTwoFactorPolicy: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  // An administrator removes the two-factor of a member who lost their
+  // authenticator; the settings read lists who has it set up.
+  resetOrganizationMemberTwoFactor: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   registerOidcSsoProvider: {

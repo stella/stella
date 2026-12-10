@@ -2,6 +2,7 @@ import type {
   AIProvider,
   BYOKModelIdByProvider,
   BYOKProvider,
+  ProviderAcceptingSamplingField,
   ReasoningEffort,
   TanStackDeploymentAIProvider,
   TemperaturePolicy,
@@ -84,7 +85,7 @@ export type ModelMode =
       temperaturePolicy: "omit";
     };
 
-type ProviderModelMode<TProvider extends AIProvider> =
+type ProviderModelModeShape<TProvider extends AIProvider> =
   TProvider extends "google"
     ? Extract<ModelMode, { type: "google-thinking" }>
     : TProvider extends "anthropic"
@@ -92,6 +93,18 @@ type ProviderModelMode<TProvider extends AIProvider> =
       : TProvider extends "openai" | "openrouter"
         ? Extract<ModelMode, { type: "provider-default" | "reasoning-effort" }>
         : Extract<ModelMode, { type: "provider-default" }>;
+
+/**
+ * A provider's modes, where a provider whose endpoint takes no `temperature`
+ * (`PROVIDER_SAMPLING_FIELDS`) may only omit it.
+ */
+type ProviderModelMode<TProvider extends AIProvider> =
+  TProvider extends Exclude<
+    BYOKProvider,
+    ProviderAcceptingSamplingField<"temperature">
+  >
+    ? ProviderModelModeShape<TProvider> & { temperaturePolicy: "omit" }
+    : ProviderModelModeShape<TProvider>;
 
 export type ModelDefaultCandidate<TProvider extends AIProvider = AIProvider> = {
   modelId: TProvider extends BYOKProvider

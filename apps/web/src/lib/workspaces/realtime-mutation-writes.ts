@@ -313,6 +313,20 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/members/:memberId/billing",
     },
   ],
+  updateOrganizationAiClientPolicy: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/ai-clients/policy",
+    },
+  ],
+  updateMemberAiClientAccess: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/ai-clients/members/:memberId",
+    },
+  ],
   createTeamBillingCode: [
     { type: "handler-route", method: "PUT", route: "/firm-billing-codes" },
   ],
@@ -357,6 +371,20 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "PUT",
       route: "/organization-settings/sso/policy",
+    },
+  ],
+  saveOrganizationTwoFactorPolicy: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/two-factor/policy",
+    },
+  ],
+  resetOrganizationMemberTwoFactor: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/two-factor/members/:memberId/reset",
     },
   ],
   registerOidcSsoProvider: [

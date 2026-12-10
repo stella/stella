@@ -665,6 +665,8 @@
   "loads.refused": "Your server refused the request (error {status}).",
   "loads.server": "Your server ran into a problem (error {status}). Try again in a moment.",
   "loads.session": "Your sign-in has expired. Sign in again.",
+  "loads.twoFactor": "This organization requires two-factor authentication. Set up an authenticator app in your account security, then try again.",
+  "loads.twoFactorSetUp": "Set up two-factor authentication",
   "mailbox.back": "Back to messages",
   "mailbox.messages": "Messages",
   "mailbox.noMatches": "No message matches “{query}”.",

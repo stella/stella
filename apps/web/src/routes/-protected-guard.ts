@@ -2,8 +2,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 import { panic } from "better-result";
 
+import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
+
 import { isInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
+import { twoFactorRequirementOptions } from "@/lib/account/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
 import { stashDesktopAccountLink } from "@/lib/desktop-bridge";
@@ -11,6 +14,7 @@ import { detached } from "@/lib/detached";
 import { notificationsOptions } from "@/lib/notification-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import {
+  ensureRouteQueryData,
   prefetchNonCriticalInfiniteQuery,
   prefetchRouteQuery,
 } from "@/lib/react-query";
@@ -24,6 +28,9 @@ import {
 
 // The signed-in routes' guard, apart from the signed-in frame so a route can
 // run it without loading the frame.
+
+/** Where a member sets up two-factor; the one page a held member reaches. */
+const TWO_FACTOR_SETUP_PATH = "/settings/account/security";
 
 type ProtectedRouteArgs = {
   context: { queryClient: QueryClient };
@@ -64,11 +71,34 @@ export const loadProtectedContext = async ({
   const activeOrganizationId = authContext.session.activeOrganizationId;
   const userId = authContext.session.userId;
 
-  await requireProfessionalUseForSignedInRoute({
-    authContext,
-    queryClient: context.queryClient,
-    location,
-  });
+  // Read alongside the professional-use state, in the same request wave.
+  const [twoFactorRequirement] = await Promise.all([
+    ensureRouteQueryData(
+      context.queryClient,
+      twoFactorRequirementOptions({
+        userId,
+        organizationId: activeOrganizationId,
+      }),
+    ),
+    requireProfessionalUseForSignedInRoute({
+      authContext,
+      queryClient: context.queryClient,
+      location,
+    }),
+  ]);
+  // An organization that requires two-factor holds the member on account
+  // security until it is set up; its other pages would only be refused.
+  const heldForTwoFactorSetup =
+    twoFactorRequirement.status === TWO_FACTOR_ACCESS_STATUS.setupRequired;
+  if (heldForTwoFactorSetup && location.pathname !== TWO_FACTOR_SETUP_PATH) {
+    redirect({
+      to: TWO_FACTOR_SETUP_PATH,
+      search: {},
+      replace: true,
+      throw: true,
+    });
+    return panic("TanStack Router did not throw the two-factor redirect.");
+  }
 
   // Start optional shell data immediately. The loader settles the role before
   // chrome mounts, while child loaders fetch their independent data in parallel.
@@ -104,14 +134,17 @@ export const loadProtectedContext = async ({
     );
   }
 
-  startSignedInShellRequests({
-    queryClient: context.queryClient,
-    organizationId: activeOrganizationId,
-    userId,
-  });
+  // A held member's organization data would only be refused.
+  if (!heldForTwoFactorSetup) {
+    startSignedInShellRequests({
+      queryClient: context.queryClient,
+      organizationId: activeOrganizationId,
+      userId,
+    });
+  }
   // Prefetched here so the bell's first page joins the shell's request wave
   // instead of chaining a new sequential round after hydration.
-  if (isInboxPreviewEnabled()) {
+  if (isInboxPreviewEnabled() && !heldForTwoFactorSetup) {
     detached(
       prefetchNonCriticalInfiniteQuery(
         context.queryClient,

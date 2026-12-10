@@ -25,6 +25,7 @@ import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 
 import { notifySsoSignInRequired } from "./sso-sign-in-required";
+import { notifyTwoFactorSetupRequired } from "./two-factor-setup-required";
 
 type UserErrorToastOptions = Omit<
   Parameters<typeof stellaToast.add>[0],
@@ -182,6 +183,7 @@ export const notifyUserError = <Cause>(
   if (
     notifyStepUp(error) ||
     notifySsoSignInRequired(error) ||
+    notifyTwoFactorSetupRequired(error) ||
     notifySessionExpired(error)
   ) {
     if (toastId !== undefined) {
