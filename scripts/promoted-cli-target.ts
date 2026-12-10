@@ -32,6 +32,12 @@ const RELEASE_PAGE_SIZE = 100;
  * counted covers any read that finishes in seconds.
  */
 const RELEASE_PAGES_GROWN_DURING_READ = 1;
+/**
+ * The page bound when a first response names a next page but no last one:
+ * GitHub may omit `last` when it cannot count the listing, so the read follows
+ * `next` up to this many pages (10,000 releases) and fails closed beyond it.
+ */
+const RELEASE_PAGES_WITHOUT_STATED_LAST = 100;
 
 /**
  * The page number a GitHub `Link` header names for `rel`, or null when it
@@ -85,7 +91,8 @@ const readPromotion = async ({
   try {
     // Every stable release counts, however many package releases sit between
     // them, so the read covers the whole listing. Its bound is the page count
-    // the first response states, never a fixed budget the listing outgrows.
+    // the first response states; only a response that states none falls back
+    // to a fixed ceiling.
     let pageBound = 1;
     for (let page = 1; page <= pageBound; page += 1) {
       const response = await fetchImpl(
@@ -135,8 +142,11 @@ const readPromotion = async ({
       }
       const link = response.headers.get("link");
       if (page === 1) {
+        const lastPage = linkedPage(link, "last");
         pageBound =
-          (linkedPage(link, "last") ?? 1) + RELEASE_PAGES_GROWN_DURING_READ;
+          lastPage === null
+            ? RELEASE_PAGES_WITHOUT_STATED_LAST
+            : lastPage + RELEASE_PAGES_GROWN_DURING_READ;
       }
       if (linkedPage(link, "next") === null) {
         return selectPromotedRelease(Object.fromEntries(manifest));
@@ -145,7 +155,7 @@ const readPromotion = async ({
     return {
       status: "invalid" as const,
       message:
-        "The release listing still names a next page past the count its first page stated; check the Releases API pagination.",
+        "The release listing still names a next page past its page bound (the count its first page stated, or the fixed ceiling when it stated none); check the Releases API pagination.",
     };
   } catch (error) {
     return {

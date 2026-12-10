@@ -264,7 +264,7 @@ describe("promoted CLI publication", () => {
     ).toBe(true);
   });
 
-  test("pages release history as far as its Link header states, and no further", async () => {
+  test("pages release history as far as its Link header states, or up to a fixed ceiling when it states no last page", async () => {
     let requests = 0;
     const older = Array.from({ length: 100 }, (_, index) =>
       releaseEntry(NOW - 1000 - index, `v1.0.${index}`),
@@ -304,6 +304,33 @@ describe("promoted CLI publication", () => {
     });
     expect(endless.failed).toBe(true);
     expect(requests).toBe(11);
+    // A first page that names a next page but no last one keeps following
+    // next until the listing ends.
+    requests = 0;
+    const uncounted = await runJourney({
+      promotionFetch: async () => {
+        requests += 1;
+        return requests < 5
+          ? Response.json(older, {
+              headers: { link: pageLink("next", requests + 1) },
+            })
+          : Response.json([releaseEntry(NOW - 1, "v2.0.0")]);
+      },
+    });
+    expect(uncounted.reads).toContain("show v2.0.0:packages/cli/package.json");
+    expect(requests).toBe(5);
+    // Without a stated last page, an endless next chain still fails closed.
+    requests = 0;
+    const uncountedEndless = await runJourney({
+      promotionFetch: async () => {
+        requests += 1;
+        return Response.json(older, {
+          headers: { link: pageLink("next", requests + 1) },
+        });
+      },
+    });
+    expect(uncountedEndless.failed).toBe(true);
+    expect(requests).toBe(100);
   });
 });
 
