@@ -288,6 +288,14 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemberBillingAccess: {
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
+  // An owner or admin chooses who may connect AI assistants, or allows one
+  // member; the organization's AI assistant settings refresh.
+  updateOrganizationAiClientPolicy: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  updateMemberAiClientAccess: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   // The team's billing codes, offered in every matter beside its own.
   createTeamBillingCode: {
     resources: [RESOURCE_TYPE.BILLING_CODE],

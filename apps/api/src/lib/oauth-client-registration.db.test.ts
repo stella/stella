@@ -182,6 +182,7 @@ describe("OAuth dynamic client registration", () => {
       client: { type: "unverified", name: "Example connector" },
       redirectTargets: ["connector.example"],
       clientIdHost: null,
+      aiClientAccess: "allowed",
     });
   });
 

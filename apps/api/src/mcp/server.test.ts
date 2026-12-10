@@ -901,6 +901,7 @@ describe("handleMcpHttpRequest", () => {
               professionalUse: { status: "required" },
               ssoAccess: { status: "not_evaluated" },
               twoFactorAccess: { status: "not_required" },
+              aiClientAccess: { status: "not_evaluated" },
             }) satisfies NonNullable<
               Awaited<ReturnType<ResolveCredentialMemberAuthorization>>
             >,
@@ -958,6 +959,7 @@ describe("handleMcpHttpRequest", () => {
               professionalUse: { status: "required" },
               ssoAccess: { status: "not_evaluated" },
               twoFactorAccess: { status: "not_required" },
+              aiClientAccess: { status: "not_evaluated" },
             }) satisfies NonNullable<
               Awaited<ReturnType<ResolveCredentialMemberAuthorization>>
             >,
@@ -1038,6 +1040,7 @@ describe("handleMcpHttpRequest", () => {
               professionalUse: { status: "required" },
               ssoAccess: { status: "not_evaluated" },
               twoFactorAccess: { status: "not_required" },
+              aiClientAccess: { status: "not_evaluated" },
             }) satisfies NonNullable<
               Awaited<ReturnType<ResolveCredentialMemberAuthorization>>
             >,

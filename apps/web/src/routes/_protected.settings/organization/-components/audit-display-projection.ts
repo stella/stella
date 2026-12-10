@@ -45,6 +45,12 @@ export const AUDIT_ACTION_PROJECTIONS = {
     "settings.organization.auditLogsSentenceAutoConnectAccountCreated",
   [AUDIT_ACTION.AUTO_CONNECT_MEMBER_ACTIVATED]:
     "settings.organization.auditLogsSentenceAutoConnectMemberActivated",
+  [AUDIT_ACTION.AI_CLIENT_POLICY_CHANGED]:
+    "settings.organization.auditLogsSentenceAiClientPolicyChanged",
+  [AUDIT_ACTION.AI_CLIENT_MEMBER_ACCESS_CHANGED]:
+    "settings.organization.auditLogsSentenceAiClientMemberAccessChanged",
+  [AUDIT_ACTION.AI_CLIENT_ACCESS_REFUSED]:
+    "settings.organization.auditLogsSentenceAiClientAccessRefused",
   [AUDIT_ACTION.LOCAL_RUN_NETWORK_POLICY_REFUSED]:
     "settings.organization.auditLogsSentenceNetworkPolicyRefused",
 } as const satisfies Record<AuditAction, TranslationKey>;

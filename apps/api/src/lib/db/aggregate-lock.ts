@@ -3617,19 +3617,21 @@ export const lockLibraryUsageItemsUsedBy = async (
     FOR UPDATE`);
 };
 
-export const lockTwoFactorRefusalAudit = async (
+export const lockOrganizationRefusalAudit = async (
   tx: ExecuteTransaction,
   {
+    policy,
     organizationId,
     userId,
     surface,
   }: {
+    policy: string;
     organizationId: SafeId<"organization">;
     userId: SafeId<"user">;
     surface: string;
   },
 ): Promise<void> => {
-  const identity = `two-factor-refusal-audit:${organizationId}:${userId}:${surface}`;
+  const identity = `organization-refusal-audit:${policy}:${organizationId}:${userId}:${surface}`;
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
   );

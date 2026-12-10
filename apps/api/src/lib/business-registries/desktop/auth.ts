@@ -251,7 +251,9 @@ export const createDesktopCredentialAuthorizers = ({
       return Result.err(rejectKey(API_KEY_REFUSAL_REASON.expired));
     }
     const member = await Result.tryPromise({
-      try: async () => await resolveMember(identity),
+      // The stella desktop app's own credential, never an AI assistant.
+      try: async () =>
+        await resolveMember({ ...identity, aiClient: "not_ai_client" }),
       catch: () =>
         new HandlerError({
           status: 503,

@@ -35,6 +35,8 @@ import {
   getAgentRedirectUri,
   getAuthEndpointUrl,
 } from "@/api/lib/auth/auth-paths";
+import { organizationGrantRefusalOf } from "@/api/lib/auth/organization-grant-guard";
+import type { OrganizationGrantRefusal } from "@/api/lib/auth/organization-grant-guard";
 import { reserveRegistration } from "@/api/lib/auth/registration-budget";
 import { signBetterAuthSessionCookie } from "@/api/lib/auth/signing-keys";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -220,7 +222,10 @@ export type AgentTokenErrorCode =
   | "expired_token"
   | "access_denied"
   | "invalid_grant"
-  | "token_mint_failed";
+  | "token_mint_failed"
+  // The organization refused the agent's member: its two-factor
+  // requirement, or its AI assistant policy. Each names the next step.
+  | OrganizationGrantRefusal;
 
 export class AgentTokenError extends Error {
   readonly code: AgentTokenErrorCode;
@@ -230,6 +235,27 @@ export class AgentTokenError extends Error {
     this.name = "AgentTokenError";
   }
 }
+
+/**
+ * The agent's answer to a code exchange at the token endpoint. An
+ * organization refusal (two-factor, AI assistant policy) names itself, and
+ * the handler its next step; any other failure is a mint failure.
+ */
+const agentTokenResultOf = (
+  result: Result<unknown, { cause: unknown }>,
+): Result<TokenResponseShape, AgentTokenError> => {
+  if (Result.isError(result)) {
+    return Result.err(
+      new AgentTokenError(
+        organizationGrantRefusalOf(result.error.cause) ?? "token_mint_failed",
+      ),
+    );
+  }
+  if (!isTokenResponse(result.value)) {
+    return Result.err(new AgentTokenError("token_mint_failed"));
+  }
+  return Result.ok(reshapeTokenResponse(result.value));
+};
 
 /**
  * Exchange a stored authorization code for an MCP-audience JWT using the
@@ -261,10 +287,7 @@ export const exchangeAuthorizationCode = async ({
       }),
   );
 
-  if (Result.isError(result) || !isTokenResponse(result.value)) {
-    return Result.err(new AgentTokenError("token_mint_failed"));
-  }
-  return Result.ok(reshapeTokenResponse(result.value));
+  return agentTokenResultOf(result);
 };
 
 /**
@@ -863,10 +886,7 @@ const exchangeClaimedCode = async (
       }),
   );
 
-  if (Result.isError(result) || !isTokenResponse(result.value)) {
-    return Result.err(new AgentTokenError("token_mint_failed"));
-  }
-  return Result.ok(reshapeTokenResponse(result.value));
+  return agentTokenResultOf(result);
 };
 
 const toRegistrationType = (value: string): AgentRegistrationType => {

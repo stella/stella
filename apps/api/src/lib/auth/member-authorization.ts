@@ -1,6 +1,10 @@
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { UserProfessionalUseState } from "@/api/lib/auth/professional-use";
 import type { SafeId } from "@/api/lib/branded-types";
+import type {
+  AiClientAccess,
+  AiClientLookup,
+} from "@/api/lib/db/ai-client-access";
 import type { SsoAccess } from "@/api/lib/db/sso-access";
 import type { TwoFactorAccess } from "@/api/lib/db/two-factor-access";
 
@@ -41,13 +45,29 @@ export type MemberAuthorizationLookup = {
   userId: SafeId<"user">;
   workspaceId?: SafeId<"workspace"> | undefined;
   authentication: MemberAuthentication;
+  /**
+   * Whether the caller is an AI assistant the organization's policy decides
+   * (`aiClientAccess`). A credential boundary must state it
+   * ({@link CredentialMemberAuthorizationLookup}); left out, the lookup is
+   * a browser session's, which is never one, and reads `not_evaluated` at
+   * no cost.
+   */
+  aiClient?: AiClientLookup | undefined;
 };
 
-/** The lookup a credential boundary makes; see {@link MemberAuthentication}. */
+/**
+ * The lookup a credential boundary makes; see {@link MemberAuthentication}.
+ * Every credential states whether it is an AI assistant, so no new
+ * credential path is exempt from the organization's policy by leaving it
+ * out: `not_ai_client` is right only for stella's own surfaces (a
+ * first-party app, a desktop or phone action, work the server or a stella
+ * agent run started).
+ */
 export type CredentialMemberAuthorizationLookup = Omit<
   MemberAuthorizationLookup,
-  "authentication"
+  "authentication" | "aiClient"
 > & {
+  aiClient: AiClientLookup;
   /** Present for an app's token: what it names about the grant behind it. */
   appGrant?: AppGrantAuthentication | undefined;
 };
@@ -81,6 +101,12 @@ export type MemberAuthorization = {
    * the same statement: `setup_required` refuses this organization only.
    */
   twoFactorAccess: TwoFactorAccess;
+  /**
+   * The organization's AI assistant policy against this caller, read in the
+   * same statement when the lookup is made for an assistant:
+   * `not_allowed` refuses that assistant this organization only.
+   */
+  aiClientAccess: AiClientAccess;
 };
 
 export type ResolveCredentialMemberAuthorization = (

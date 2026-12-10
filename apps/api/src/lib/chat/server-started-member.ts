@@ -123,6 +123,8 @@ export const resolveServerStartedMember = async ({
       organizationId,
       userId,
       workspaceId: undefined,
+      // Work the server started for the member, not an assistant.
+      aiClient: "not_ai_client",
     });
     if (
       authorization === null ||
@@ -162,6 +164,7 @@ export const resolveServerStartedMember = async ({
               organizationId,
               userId,
               workspaceId: undefined,
+              aiClient: "not_ai_client",
             })
           )?.memberId === memberId,
       },

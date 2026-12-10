@@ -1,4 +1,7 @@
 import readAIAvailability from "@/api/handlers/organization-settings/ai-availability/get";
+import readOrganizationAiClients from "@/api/handlers/organization-settings/ai-clients/get";
+import updateMemberAiClientAccess from "@/api/handlers/organization-settings/ai-clients/members/update";
+import updateOrganizationAiClientPolicy from "@/api/handlers/organization-settings/ai-clients/update-policy";
 import previewAIConfigDefaults from "@/api/handlers/organization-settings/ai-config/defaults/preview";
 import readAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/get";
 import updateAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/update";
@@ -100,6 +103,14 @@ export const organizationSettingsRoute = mount(
         prefix: "/verification-decision-model",
         deployment: { type: "flag", flag: "FEATURE_LEGAL_LISTS" },
       },
+    ),
+    routes(
+      {
+        "/": { GET: readOrganizationAiClients },
+        "/policy": { PUT: updateOrganizationAiClientPolicy },
+        "/members/:memberId": { PUT: updateMemberAiClientAccess },
+      },
+      { prefix: "/ai-clients" },
     ),
     routes(
       {

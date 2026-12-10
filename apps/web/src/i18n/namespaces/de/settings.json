@@ -274,6 +274,8 @@
       "tokenHelp": "Verfügbare Platzhalter: '{'SEQ'}' (Laufnummer), '{'YYYY'}' (Jahr), '{'YY'}' (zweistelliges Jahr), '{'MM'}' (Monat)"
     },
     "members": {
+      "aiClientAccess": "{memberName} erlauben, KI-Assistenten zu verbinden",
+      "aiClients": "KI-Assistenten",
       "billingAccess": "Zugriff auf Abrechnungsdaten",
       "billingAccessDescription": "Ermöglicht die Ansicht von Sätzen, Beträgen und Rechnungen in Akten, auf die dieses Mitglied Zugriff hat. Eigentümer und Administratoren haben diesen Zugriff immer.",
       "billingAccessIncludedInRole": "In Rolle enthalten",
@@ -576,6 +578,17 @@
     "organization": {
       "activeMembers": "Aktive Mitglieder",
       "ai": "KI-Konfiguration",
+      "aiClientsAllMembers": "Alle Mitglieder",
+      "aiClientsAllMembersHint": "Mitglieder, denen Sie es in der Spalte KI-Assistenten der Tabelle oben erlauben, behalten ihre Verbindungen, wenn Sie den Zugriff beschränken.",
+      "aiClientsAllowedMembers": "Nur Mitglieder, denen Sie es erlauben",
+      "aiClientsAllowedMembersHint": "Erlauben Sie es Mitgliedern in der Spalte KI-Assistenten der Tabelle oben. Mitglieder ohne Erlaubnis verlieren die KI-Assistenten, die sie verbunden haben.",
+      "aiClientsDisconnected": "{count, plural, one {# Verbindung eines KI-Assistenten getrennt.} other {# Verbindungen von KI-Assistenten getrennt.}}",
+      "aiClientsLimitConfirm": "Zugriff beschränken",
+      "aiClientsLimitDescription": "{count, plural, =0 {Kein Mitglied verliert eine Verbindung eines KI-Assistenten.} one {# Mitglied ohne Erlaubnis verliert die KI-Assistenten, die es verbunden hat.} other {# Mitglieder ohne Erlaubnis verlieren die KI-Assistenten, die sie verbunden haben.}} Neue Mitglieder haben keine Erlaubnis, bis Sie sie erteilen.",
+      "aiClientsLimitGoBack": "Zurück und Mitgliedern erlauben",
+      "aiClientsLimitTitle": "Beschränken, wer KI-Assistenten verbinden darf?",
+      "aiClientsPolicy": "Wer KI-Assistenten verbinden darf",
+      "aiClientsPolicyDescription": "Legen Sie fest, wer KI-Assistenten mit den Daten dieser Organisation verbinden darf: Claude, ChatGPT, Claude Code, Codex, die stella CLI und API-Schlüssel. Die eigenen Apps von stella sind nicht betroffen. Eigentümer und Administratoren dürfen das immer.",
       "aiDescription": "Legen Sie fest, wie KI in dieser Organisation arbeitet.",
       "anonymization": {
         "addPlaceholder": "Immer zu maskierender Begriff (z. B. Teamname)",
@@ -628,6 +641,9 @@
       "auditLogsResourceTypePlaceholder": "z. B. Akte",
       "auditLogsSentenceAccess": "{resource} geöffnet.",
       "auditLogsSentenceActivity": "Aktivität für {resource} aufgezeichnet.",
+      "auditLogsSentenceAiClientAccessRefused": "Einen KI-Assistenten blockiert, den das Mitglied nicht verbinden darf.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Geändert, ob ein Mitglied KI-Assistenten verbinden darf.",
+      "auditLogsSentenceAiClientPolicyChanged": "Geändert, wer KI-Assistenten verbinden darf.",
       "auditLogsSentenceAutoConnectAccountCreated": "Konto über die automatische Verbindung erstellt.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Vertrauen in Claude-Organisation für die automatische Verbindung entzogen.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude-Organisation für die automatische Verbindung als vertrauenswürdig festgelegt.",

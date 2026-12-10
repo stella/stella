@@ -274,6 +274,8 @@
       "tokenHelp": "Jetons disponibles : '{'SEQ'}' (séquence), '{'YYYY'}' (année), '{'YY'}' (année à 2 chiffres), '{'MM'}' (mois)"
     },
     "members": {
+      "aiClientAccess": "Autoriser {memberName} à connecter des assistants IA",
+      "aiClients": "Assistants IA",
       "billingAccess": "Accès aux données de facturation",
       "billingAccessDescription": "Permet de consulter les taux, montants et factures des dossiers auxquels ce membre a accès. Les propriétaires et administrateurs ont toujours cet accès.",
       "billingAccessIncludedInRole": "Inclus dans le rôle",
@@ -576,6 +578,17 @@
     "organization": {
       "activeMembers": "Membres actifs",
       "ai": "Configuration de l’IA",
+      "aiClientsAllMembers": "Tous les membres",
+      "aiClientsAllMembersHint": "Les membres que vous autorisez dans la colonne Assistants IA du tableau ci-dessus gardent leurs connexions lorsque vous limitez l’accès.",
+      "aiClientsAllowedMembers": "Seulement les membres que vous autorisez",
+      "aiClientsAllowedMembersHint": "Autorisez les membres dans la colonne Assistants IA du tableau ci-dessus. Les membres non autorisés perdent les assistants IA qu’ils ont connectés.",
+      "aiClientsDisconnected": "{count, plural, one {# connexion d’assistant IA déconnectée.} other {# connexions d’assistants IA déconnectées.} many {# connexions d’assistants IA déconnectées.}}",
+      "aiClientsLimitConfirm": "Limiter l’accès",
+      "aiClientsLimitDescription": "{count, plural, =0 {Aucun membre ne perd de connexion d’assistant IA.} one {# membre non autorisé perd les assistants IA qu’il a connectés.} many {# membres non autorisés perdent les assistants IA qu’ils ont connectés.} other {# membres non autorisés perdent les assistants IA qu’ils ont connectés.}} Les nouveaux membres ne sont pas autorisés tant que vous ne les autorisez pas.",
+      "aiClientsLimitGoBack": "Revenir et autoriser des membres",
+      "aiClientsLimitTitle": "Limiter qui peut connecter des assistants IA ?",
+      "aiClientsPolicy": "Qui peut connecter des assistants IA",
+      "aiClientsPolicyDescription": "Choisissez qui peut connecter des assistants IA aux données de cette organisation : Claude, ChatGPT, Claude Code, Codex, la CLI stella et les clés d’API. Les applications de stella ne sont pas concernées. Les propriétaires et les administrateurs le peuvent toujours.",
       "aiDescription": "Choisissez comment l’IA fonctionne dans cette organisation.",
       "anonymization": {
         "addPlaceholder": "Terme à toujours masquer (ex. nom de l’équipe)",
@@ -628,6 +641,9 @@
       "auditLogsResourceTypePlaceholder": "p. ex. dossier",
       "auditLogsSentenceAccess": "{resource} ouvert.",
       "auditLogsSentenceActivity": "Activité enregistrée pour {resource}.",
+      "auditLogsSentenceAiClientAccessRefused": "Assistant IA bloqué que le membre n’est pas autorisé à connecter.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Modification de l’autorisation d’un membre à connecter des assistants IA.",
+      "auditLogsSentenceAiClientPolicyChanged": "Modification de qui peut connecter des assistants IA.",
       "auditLogsSentenceAutoConnectAccountCreated": "Compte créé via la connexion automatique.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Organisation Claude retirée de la connexion automatique.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Organisation Claude approuvée pour la connexion automatique.",
