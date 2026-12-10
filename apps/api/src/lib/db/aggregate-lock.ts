@@ -209,39 +209,112 @@ export const querySearchHistoryCountryRepairBatch = async ({
   );
 };
 
-type PendingRowRepairPickOptions = {
-  /** The repaired relation, quoted. */
+/**
+ * How a pending-row walk reads its windows; there is no other way to pick
+ * pending rows, so a pick that scans for them cannot be written.
+ *
+ * `window` reads the next rows of `pageIndex` in id order, whatever they
+ * hold: the whole table through its primary key, or the range of one value
+ * of the index's leading column (`prefix`, `source_id` of one source). The
+ * value is read as a set, so the order keeps the column and the page index
+ * alone serves it; an equality lets the planner drop the column from the
+ * order and walk the whole primary key.
+ * `pendingIndex` reads the next rows of a partial index whose predicate is
+ * the repair's own pending predicate, so it holds only rows still to write;
+ * the query-plan registry checks the two predicates are one.
+ *
+ * Either way a statement reads at most one window, however few rows are
+ * owed: a pick that reads on until it finds a batch of owed rows reads the
+ * whole table once few are left.
+ */
+export type PendingRowPick =
+  | {
+      kind: "window";
+      pageIndex: string;
+      /**
+       * `query` selects the column's one value (at most one row, with no
+       * parameter): the keyset bound is an id, so it orders one range only.
+       */
+      prefix?: { column: string; query: string };
+    }
+  | { kind: "pendingIndex"; pageIndex: string };
+
+/** Where a window starts: the first row, after `$2`, or at `$2`. */
+export type PendingRowWindowBound = "first" | "after" | "from";
+
+type PendingRowPickOptions = {
+  /** The walked relation, schema-qualified. */
   relation: string;
   /** The repair's pending predicate over that relation. */
   pending: string;
-  /** Continue after the id bound as `$2`. */
-  after: boolean;
-  /**
-   * Columns fixed to one value by `pending` that lead the page index, read
-   * before `id` in the page's order so the page index alone yields it
-   * (`["source_id"]` for one source's `(source_id, id)` range).
-   */
-  leading?: readonly string[];
+  /** The rows this pass owes: `pending`, narrowed by a watermark. */
+  owed: string;
+  pick: PendingRowPick;
+  bound: PendingRowWindowBound;
 };
 
 /**
- * A pending-row repair's pick (the citation match key, the ÚOHS decision
- * instance): up to `$1` pending rows in id order, locked through the batch's
- * update, passing over any a writer holds so one busy row never stalls the
- * walk. The repair returns for the rows it passed over.
+ * One window of a pick, unlocked: the next `$1` rows from the bound (`$2`),
+ * each with whether this pass owes it.
  */
-export const pendingRowRepairPickSql = ({
+export const pendingRowWindowSql = ({
   relation,
   pending,
-  after,
-  leading = [],
-}: PendingRowRepairPickOptions): string =>
-  `SELECT id
-      FROM ${relation}
-     WHERE ${pending}${after ? "\n       AND id > $2::uuid" : ""}
-     ORDER BY ${[...leading, "id"].join(", ")}
-     LIMIT $1
-       FOR UPDATE SKIP LOCKED`;
+  owed,
+  pick,
+  bound,
+}: PendingRowPickOptions): string => {
+  const scope: string[] = [];
+  if (pick.kind === "pendingIndex") {
+    scope.push(`(${pending})`);
+  } else if (pick.prefix !== undefined) {
+    scope.push(`${pick.prefix.column} = ANY (ARRAY(${pick.prefix.query}))`);
+  }
+  if (bound !== "first") {
+    scope.push(`id ${bound === "after" ? ">" : ">="} $2::uuid`);
+  }
+  const order =
+    pick.kind === "window" && pick.prefix !== undefined
+      ? `${pick.prefix.column}, id`
+      : "id";
+  return `SELECT id, (${owed}) AS pending
+      FROM ${relation}${scope.length === 0 ? "" : `\n     WHERE ${scope.join("\n       AND ")}`}
+     ORDER BY ${order}
+     LIMIT $1`;
+};
+
+/**
+ * A pending-row walk's pick, as three CTEs for the batch's own statement:
+ * `pending_window`, one window (`pendingRowWindowSql`); `pending_picked`,
+ * its owed rows by key, locked through the batch's update and checked again
+ * once locked; the lock is the update's own (no key change), so an insert
+ * that references a picked row does not wait for it. With `skipLocked`, an
+ * owed row a writer holds is passed over and the first such is
+ * `pending_passed`; the walk comes back for it. Without it, the pick waits.
+ */
+export const pendingRowPickSql = ({
+  skipLocked,
+  ...options
+}: PendingRowPickOptions & { skipLocked: boolean }): string =>
+  `pending_window AS MATERIALIZED (
+    ${pendingRowWindowSql(options)}
+  ),
+  pending_picked AS MATERIALIZED (
+    SELECT id
+      FROM ${options.relation}
+     WHERE id IN (SELECT id FROM pending_window WHERE pending)
+       AND ${options.owed}
+     ORDER BY id
+       FOR NO KEY UPDATE${skipLocked ? " SKIP LOCKED" : ""}
+  ),
+  pending_passed AS (
+    SELECT id
+      FROM pending_window
+     WHERE pending
+       AND id NOT IN (SELECT id FROM pending_picked)
+     ORDER BY id
+     LIMIT 1
+  )`;
 
 /**
  * The decision retirement repair's pick: up to `$1` aliased decisions that
@@ -3201,44 +3274,70 @@ export const lockCaseLawDecisionRows = async ({
 };
 
 /**
- * Lock a staged upload reservation for the insert that claims it, while it is
- * still active and names exactly these addresses. The cleanup worker claims
- * with `SKIP LOCKED`, so it cannot reclaim the pack before that insert
- * commits; false when the reservation already lapsed to cleanup, or when
- * cleanup holds it to lapse it now. Never waits: this is the reservation
- * lock taken before decision rows (`CASE_LAW_CORPUS_LOCK_ORDER`).
+ * Lock staged upload reservations for the inserts that claim them, those
+ * still active and naming exactly their claim's decision and addresses. The
+ * cleanup worker claims with `SKIP LOCKED`, so it cannot reclaim a pack
+ * before those inserts commit. Left out: a reservation that already lapsed
+ * to cleanup, or that cleanup holds to lapse it now. One statement for any
+ * number of claims, and it never waits: this is the reservation lock taken
+ * before decision rows (`CASE_LAW_CORPUS_LOCK_ORDER`).
  */
-export const lockActiveCaseLawCorpusUploadIntent = async ({
+export const lockActiveCaseLawCorpusUploadIntents = async ({
   tx,
   intents,
-  intentId,
-  decisionId,
-  keys,
+  claims,
 }: {
   tx: Pick<Transaction, "select">;
   /** The reservation table, passed in like the other case-law tables locked here. */
   intents: typeof caseLawCorpusUploadIntents;
-  intentId: SafeId<"caseLawCorpusUploadIntent">;
-  decisionId: SafeId<"caseLawDecision">;
-  keys: { textKey: string; sectionsKey: string; astKey: string };
-}): Promise<boolean> =>
-  (
-    await tx
-      .select({ id: intents.id })
-      .from(intents)
-      .where(
-        and(
-          eq(intents.id, intentId),
-          eq(intents.decisionId, decisionId),
-          eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
-          eq(intents.textS3Key, keys.textKey),
-          eq(intents.normalizedS3Key, keys.sectionsKey),
-          eq(intents.astS3Key, keys.astKey),
-        ),
-      )
-      .for("update", { skipLocked: true })
-      .limit(1)
-  ).length > 0;
+  claims: readonly {
+    intentId: SafeId<"caseLawCorpusUploadIntent">;
+    decisionId: SafeId<"caseLawDecision">;
+    keys: { textKey: string; sectionsKey: string; astKey: string };
+  }[];
+}): Promise<ReadonlySet<SafeId<"caseLawCorpusUploadIntent">>> => {
+  if (claims.length === 0) {
+    return new Set();
+  }
+  const byIntent = new Map(claims.map((claim) => [claim.intentId, claim]));
+  if (byIntent.size !== claims.length) {
+    panic("Two staged claims name one reservation");
+  }
+  const locked = await tx
+    .select({
+      id: intents.id,
+      decisionId: intents.decisionId,
+      textKey: intents.textS3Key,
+      sectionsKey: intents.normalizedS3Key,
+      astKey: intents.astS3Key,
+    })
+    .from(intents)
+    .where(
+      and(
+        inArray(intents.id, [...byIntent.keys()]),
+        eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
+      ),
+    )
+    .for("update", { skipLocked: true })
+    // SAFETY: the primary key matches at most one row per claim.
+    .limit(byIntent.size);
+  // A reservation's decision and addresses never change after the stage
+  // wrote them, and its id is never reused: one that differs from its claim
+  // is a claim built wrong. Refused, which rolls back every lock taken here.
+  for (const row of locked) {
+    const claim = byIntent.get(row.id);
+    if (
+      claim === undefined ||
+      row.decisionId !== claim.decisionId ||
+      row.textKey !== claim.keys.textKey ||
+      row.sectionsKey !== claim.keys.sectionsKey ||
+      row.astKey !== claim.keys.astKey
+    ) {
+      panic("A staged claim names other addresses than its reservation");
+    }
+  }
+  return new Set(locked.map(({ id }) => id));
+};
 
 /**
  * Read a source's redistribution policy under a share lock on its row, so a

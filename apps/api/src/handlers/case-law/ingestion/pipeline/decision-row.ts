@@ -1,8 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
-import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-route";
-
 import {
   CASE_LAW_DECISIONS_SLUG_UIDX,
   CASE_LAW_DECISIONS_SOURCE_DOCUMENT_IDX,
@@ -11,7 +9,6 @@ import {
 } from "@/api/db/online-unique-indexes";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
-  CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisionFallbackIdentities,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -20,7 +17,7 @@ import type { Transaction } from "@/api/db/types";
 import { refreshHostDecisionIdentifiersTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
-  createCaseLawDecisionSlugCandidate,
+  caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
 import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
@@ -56,6 +53,7 @@ import {
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import { settledDecisionColumns } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import { DECISION_ROW_WRITE_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { DecisionRowWriteStatus } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
@@ -84,17 +82,12 @@ import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   cancelCaseLawCorpusUploadIntents,
-  claimStagedCaseLawCorpusUploadTx,
-  settleClaimedCaseLawCorpusUploadTx,
+  claimStagedCaseLawCorpusUploadsTx,
+  settleClaimedCaseLawCorpusUploadsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  corpusMirrorColumns,
-  corpusPayloadDisposition,
-  TRIMMED_CORPUS_PAYLOAD_COLUMNS,
-} from "@/api/lib/legal-search/corpus-storage";
 import { markListingOnly } from "@/api/lib/legal-search/ingestion-normalization";
 import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
@@ -113,21 +106,14 @@ import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 const settledInsertColumns = (
   write: DecisionRowWrite,
   { staged, mode, projectedAtInsert }: StagedCorpusClaim,
-) => ({
-  ...(corpusPayloadDisposition({ mode, written: staged.written }) === "trim"
-    ? TRIMMED_CORPUS_PAYLOAD_COLUMNS
-    : {}),
-  ...corpusMirrorColumns({
-    status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+) =>
+  settledDecisionColumns({
     written: staged.written,
     fulltextBytes: staged.fulltextBytes,
-  }),
-  ...parsedGenerationProofColumns(write),
-  // A new subject's first reconciliation moves it from 0 to 1
-  // (`reconcileProjectionPlan`); starting there leaves that reconciliation
-  // nothing to write back to the row.
-  ...(projectedAtInsert ? { projectionEpoch: 1n } : {}),
-});
+    mode,
+    proof: parsedGenerationProofColumns(write),
+    projectedAtInsert,
+  });
 
 /**
  * Claim this insert's staged reservation while it is still active, so the
@@ -144,11 +130,15 @@ const claimStagedCorpusTx = async (
   if (claim === undefined) {
     return;
   }
-  claim.settledAtInsert = await claimStagedCaseLawCorpusUploadTx(tx, {
-    decisionId: write.decisionId,
-    intentId: claim.staged.intentId,
-    written: claim.staged.written,
-  });
+  claim.settledAtInsert = (
+    await claimStagedCaseLawCorpusUploadsTx(tx, [
+      {
+        decisionId: write.decisionId,
+        intentId: claim.staged.intentId,
+        written: claim.staged.written,
+      },
+    ])
+  ).has(claim.staged.intentId);
   claim.projectedAtInsert = claim.settledAtInsert && projectionLock !== null;
 };
 
@@ -190,11 +180,13 @@ const insertNewDecisionRowTx = async (
   const insertedId = await insertDecisionRowTx(tx, write, slugLadder);
   const claim = write.stagedCorpus;
   if (claim?.settledAtInsert === true) {
-    await settleClaimedCaseLawCorpusUploadTx(tx, {
-      decisionId: insertedId,
-      intentId: claim.staged.intentId,
-      written: claim.staged.written,
-    });
+    await settleClaimedCaseLawCorpusUploadsTx(tx, [
+      {
+        decisionId: insertedId,
+        intentId: claim.staged.intentId,
+        written: claim.staged.written,
+      },
+    ]);
   }
   return insertedId;
 };
@@ -857,18 +849,17 @@ export const writeDecisionRowWithSlug = async (
     storageIdentity,
     result,
   } = write;
-  const slugIdentity = persistedSourceDocumentId
-    ? `${sourceId}\u0000document\u0000${persistedSourceDocumentId}`
-    : `${sourceId}\u0000case\u0000${JSON.stringify(decisionFallbackState({ storage: storageIdentity }).columns)}`;
-  const baseSlug = createCaseLawDecisionSlug(result.caseNumber);
-  const slugLadder: DecisionSlugLadder = (attempt) =>
-    attempt === 0
-      ? baseSlug
-      : createCaseLawDecisionSlugCandidate({
-          baseSlug,
-          identity: slugIdentity,
-          attempt,
-        });
+  const slugLadder: DecisionSlugLadder = caseLawDecisionSlugLadder({
+    sourceId,
+    caseNumber: result.caseNumber,
+    identity: persistedSourceDocumentId
+      ? { type: "document", sourceDocumentId: persistedSourceDocumentId }
+      : {
+          type: "fallback",
+          columns: decisionFallbackState({ storage: storageIdentity }).columns,
+        },
+  });
+  const baseSlug = slugLadder(0);
 
   const rowWrite = await Result.tryPromise({
     try: async () =>

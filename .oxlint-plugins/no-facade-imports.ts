@@ -41,6 +41,7 @@ const ALLOWED_LEAF_IMPORTS = new Set([
   "@/api/db/organization-settings-constants",
   "@/api/db/online-migration-connection",
   "@/api/db/online-unique-indexes",
+  "@/api/db/pending-row-backfill",
   "@/api/db/rls",
   "@/api/db/root",
   "@/api/db/registration-budget-schema",

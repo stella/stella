@@ -26,6 +26,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import type { CaseLawJudgeDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { OwnCollectionPart } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import type { SettledDecisionProof } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import type {
   DecisionInputProvenance,
   OwnWithdrawalEnd,
@@ -162,7 +163,7 @@ export const parsedGenerationProofColumns = ({
   result,
   shape: { incomingCarriesDocument, preservesExistingDetail },
   rawArtifact: { sourceRawS3Key, s3UploadFailed },
-}: DecisionRowWrite) => {
+}: DecisionRowWrite): SettledDecisionProof | null => {
   if (
     !incomingCarriesDocument ||
     preservesExistingDetail ||

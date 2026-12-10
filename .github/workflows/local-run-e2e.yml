@@ -144,7 +144,7 @@ jobs:
     name: Chats on the member's computer
     needs: stand-in
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 54
     permissions:
       contents: read
       packages: read
@@ -238,7 +238,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Playwright Chromium
-        timeout-minutes: 6
+        timeout-minutes: 10
         if: steps.e2e-stack.outcome == 'success'
         uses: ./.github/actions/setup-playwright
 

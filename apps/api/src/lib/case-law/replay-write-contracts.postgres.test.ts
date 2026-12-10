@@ -176,22 +176,18 @@ if (!databaseUrl || !enabled) {
                 decisionId,
                 judges: oldJudges,
               });
-              await recordCorpusPackRefsTx(
-                tx,
-                decisionId,
-                packedPayload(oldPacks),
-              );
+              await recordCorpusPackRefsTx(tx, [
+                { decisionId, written: packedPayload(oldPacks) },
+              ]);
             });
             await db.transaction(async (tx) => {
               await replaceDecisionJudges(tx, {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(
-                tx,
-                decisionId,
-                packedPayload(newPacks),
-              );
+              await recordCorpusPackRefsTx(tx, [
+                { decisionId, written: packedPayload(newPacks) },
+              ]);
             });
             const differential = { judges: await judges(), refs: await refs() };
             const unchanged = await versions();
@@ -200,11 +196,9 @@ if (!databaseUrl || !enabled) {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(
-                tx,
-                decisionId,
-                packedPayload(newPacks),
-              );
+              await recordCorpusPackRefsTx(tx, [
+                { decisionId, written: packedPayload(newPacks) },
+              ]);
             });
             expect(await versions()).toEqual(unchanged);
             await db
@@ -218,11 +212,9 @@ if (!databaseUrl || !enabled) {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(
-                tx,
-                decisionId,
-                packedPayload(newPacks),
-              );
+              await recordCorpusPackRefsTx(tx, [
+                { decisionId, written: packedPayload(newPacks) },
+              ]);
             });
             expect({ judges: await judges(), refs: await refs() }).toEqual(
               differential,

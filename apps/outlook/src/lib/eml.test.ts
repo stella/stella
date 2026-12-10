@@ -4,12 +4,13 @@ import { buildEmlFile } from "@/lib/eml";
 import type { AttachmentDownloadResult, MailSnapshot } from "@/types";
 
 const baseSnapshot: MailSnapshot = {
-  attachments: [],
+  attachments: { items: [], status: "available" },
   bcc: [{ email: "blind@example.net", name: "Blind Recipient" }],
   bodyHtml: '<p>Please review the <a href="https://example.com">draft</a>.</p>',
   bodyText: "Please review the attached draft before Friday.",
   cc: [{ email: "partner@firm.example", name: "Partner" }],
   conversationId: "conv-1",
+  fileSupport: { source: "rebuilt", status: "available" },
   from: { email: "client@example.com", name: "Jane Client" },
   internetMessageId: "<msg-1@example.com>",
   itemInstanceKey: "item-instance-1",

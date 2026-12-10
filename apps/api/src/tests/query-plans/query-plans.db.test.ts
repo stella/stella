@@ -61,7 +61,10 @@ import {
 
 import { HIGH_VOLUME_TABLES } from "../../db/high-volume-tables";
 import { ONLINE_MIGRATION_REPAIRS } from "../../db/online-migrations";
-import { isPendingRowRepair } from "../../db/pending-row-backfill";
+import {
+  isPendingRowRepair,
+  OWN_PICK_CORPUS_WALKS,
+} from "../../db/pending-row-backfill";
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
 
 const DB_TEST_TIMEOUT_MS = 120_000;
@@ -321,9 +324,19 @@ const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
 test("every pending-row walk on a high-volume table names its page index", () => {
   expect(HIGH_VOLUME_WALKS.length).toBeGreaterThan(0);
   expect(
-    HIGH_VOLUME_WALKS.filter(({ walk }) => !("pageIndex" in walk)).map(
+    HIGH_VOLUME_WALKS.filter(({ pageIndex }) => pageIndex === null).map(
       ({ name }) => name,
     ),
+  ).toEqual([]);
+});
+
+const ownPickWalks = new Set<string>(OWN_PICK_CORPUS_WALKS);
+
+test("every pending-row walk on a high-volume table picks through PendingRowPick", () => {
+  expect(
+    HIGH_VOLUME_WALKS.filter(
+      ({ name, pick }) => pick === null && !ownPickWalks.has(name),
+    ).map(({ name }) => name),
   ).toEqual([]);
 });
 
@@ -332,11 +345,8 @@ test("every pending-row walk on a high-volume table names its page index", () =>
  * starts at, and the completion probe a migrate run or drain runs before it.
  */
 const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
-  ({ name, tableName, walk, firstPage, probe }) => {
-    const pageIndex =
-      "pageIndex" in walk
-        ? walk.pageIndex
-        : panic(`${name} declares no page index`);
+  ({ name, tableName, pageIndex: declared, firstPage, probe }) => {
+    const pageIndex = declared ?? panic(`${name} declares no page index`);
     return [
       {
         read: `${name} first page`,
@@ -423,6 +433,53 @@ for (const { read: name, tableName, pageIndex, statement } of WALK_READS) {
     );
   });
 }
+
+const PENDING_INDEX_PICKS = PENDING_ROW_WALKS.flatMap(
+  ({ name, tableName, pending, pick }) =>
+    pick?.kind === "pendingIndex"
+      ? [{ name, tableName, pending, index: pick.pageIndex }]
+      : [],
+);
+
+/**
+ * A pick that walks a pending index reads only that index's rows, so the
+ * index must hold exactly the repair's pending rows: its predicate is the
+ * repair's own, as PostgreSQL prints both.
+ */
+test("every pending-index pick walks an index of exactly its pending rows", async () => {
+  expect(PENDING_INDEX_PICKS.length).toBeGreaterThan(0);
+  const scratch = "pending_index_pick_scratch_idx";
+  for (const { name, tableName, pending, index } of PENDING_INDEX_PICKS) {
+    // db-await-in-loop: one scratch index per pick, built and dropped in turn
+    await db.execute(
+      sql.raw(
+        `CREATE INDEX ${scratch} ON public.${tableName} (id) WHERE ${pending}`,
+      ),
+    );
+    try {
+      const printed = new Map(
+        executedRows(
+          // db-await-in-loop: the predicates of this pick's two indexes
+          await db.execute(sql`
+            SELECT built.relname AS name,
+                   pg_get_expr(pg_index.indpred, pg_index.indrelid) AS predicate
+              FROM pg_index
+              JOIN pg_class AS built ON built.oid = pg_index.indexrelid
+             WHERE built.relname IN (${index}, ${scratch})`),
+        ).flatMap((row) =>
+          isRecord(row) && typeof row["name"] === "string"
+            ? [[row["name"], row["predicate"]] as const]
+            : [],
+        ),
+      );
+      expect(printed.get(scratch), name).toBeString();
+      expect(printed.get(index), name).toBe(printed.get(scratch));
+    } finally {
+      // db-await-in-loop: the scratch index goes before the next pick's
+      await db.execute(sql.raw(`DROP INDEX ${scratch}`));
+    }
+  }
+});
 
 test("outstanding-document probe is an index-only LIMIT 1 lookup", async () => {
   const entry =

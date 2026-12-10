@@ -123,6 +123,8 @@ type ScenarioOptions = {
   args: string[];
   existing?: Record<string, string>;
   boundSeconds?: number;
+  // The waits between attempts; one more attempt than waits.
+  pausesSeconds?: string;
   prepare?: (paths: { root: string; destination: string }) => Promise<void>;
 };
 
@@ -160,6 +162,7 @@ const runScenario = async ({
   args,
   existing,
   boundSeconds = BOUND_SECONDS,
+  pausesSeconds = "0 0",
   prepare,
 }: ScenarioOptions) => {
   const root = await realpath(
@@ -203,7 +206,7 @@ const runScenario = async ({
       GITHUB_RUN_ID: "4242",
       GITHUB_REPOSITORY: "example/repo",
       ARTIFACT_DOWNLOAD_ATTEMPT_SECONDS: String(boundSeconds),
-      ARTIFACT_DOWNLOAD_RETRY_PAUSE_SECONDS: "0",
+      ARTIFACT_DOWNLOAD_RETRY_PAUSES_SECONDS: pausesSeconds,
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -268,23 +271,56 @@ test("a stalled first attempt is stopped at the bound and the retry's files alon
   expect(result.leftovers).toEqual([]);
 });
 
-test("two stalled attempts fail with one error naming the artifact, both outcomes and the run", async () => {
+test("two stalled attempts are retried, and the third attempt's files reach the destination", async () => {
   const result = await runScenario({
-    responses: [HANG, HANG],
+    responses: [HANG, HANG, write({ "index.html": "third" })],
+    args: ["--name", "e2e-web-build"],
+    boundSeconds: RETRY_BOUND_SECONDS,
+  });
+  expect(result.exitCode).toBe(0);
+  expect(result.calls).toHaveLength(3);
+  expect(result.files).toEqual({ "index.html": "third" });
+  expect(result.stderr).toContain(
+    "Artifact download attempt 2 for artifact 'e2e-web-build' timed out",
+  );
+  expect(result.stdout).toContain("(attempt 3)");
+  expect(result.stalledRunning).toEqual([]);
+  expect(result.leftovers).toEqual([]);
+});
+
+test("every stalled attempt fails with one error naming the artifact, each outcome and the run", async () => {
+  const result = await runScenario({
+    responses: [HANG, HANG, HANG],
     args: ["--name", "e2e-web-build"],
     boundSeconds: RETRY_BOUND_SECONDS,
   });
   expect(result.exitCode).toBe(1);
-  expect(result.calls).toHaveLength(2);
+  expect(result.calls).toHaveLength(3);
   expect(errorLines(result.stdout + result.stderr)).toHaveLength(1);
   const [error] = errorLines(result.stdout);
-  expect(error).toStartWith(
-    `::error::Artifact download failed for artifact 'e2e-web-build' in run 4242 of example/repo: attempt 1 timed out after ${String(RETRY_BOUND_SECONDS)} s`,
-  );
-  expect(error).toContain(
-    `; attempt 2 timed out after ${String(RETRY_BOUND_SECONDS)} s`,
+  expect(error).toBe(
+    `::error::Artifact download failed for artifact 'e2e-web-build' in run 4242 of example/repo: ${[
+      1, 2, 3,
+    ]
+      .map(
+        (attempt) =>
+          `attempt ${String(attempt)} timed out after ${String(RETRY_BOUND_SECONDS)} s (no stderr output)`,
+      )
+      .join("; ")}`,
   );
   expect(existsSync(result.destination)).toBe(false);
+});
+
+test("the attempts follow the configured waits: none configured means one attempt", async () => {
+  const result = await runScenario({
+    responses: [HANG, write({ "index.html": "unused" })],
+    args: ["--name", "e2e-web-build"],
+    boundSeconds: RETRY_BOUND_SECONDS,
+    pausesSeconds: "",
+  });
+  expect(result.exitCode).toBe(1);
+  expect(result.calls).toHaveLength(1);
+  expect(result.stderr).not.toContain("retrying in");
 });
 
 test("the download names this run, its repository and the artifact selector", async () => {
@@ -366,7 +402,7 @@ test("a stopped attempt leaves no partial file in an existing destination", asyn
 
 test("stopped attempts that never complete leave no file behind", async () => {
   const result = await runScenario({
-    responses: [list("playwright-blob-1"), HANG, HANG],
+    responses: [list("playwright-blob-1"), HANG, HANG, HANG],
     args: ["--pattern", "playwright-blob-*", "--merge"],
     existing: { "unrelated.txt": "kept" },
     boundSeconds: RETRY_BOUND_SECONDS,

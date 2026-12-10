@@ -112,6 +112,7 @@
     "scripts/check-published-versions.test.ts": ["**"],
     "scripts/check-pushed-secrets.test.ts": ["**"],
     "scripts/check-pushed-signatures.test.ts": ["**"],
+    "scripts/check-railway-template-draft.test.ts": ["**"],
     "scripts/check-registrations.test.ts": ["**"],
     "scripts/check-release-candidate.test.ts": [
       ".github/workflows/deploy-staging.yml",
@@ -423,7 +424,7 @@
     "scripts/publisher-fetch.test.ts": ["**"],
     "scripts/pull-base-images.test.sh": ["**"],
     "scripts/query-perf-scope.test.ts": ["**"],
-    "scripts/railway-dockerfile-cache-mounts.test.ts": ["**"],
+    "scripts/railway-dockerfile-builds.test.ts": ["**"],
     "scripts/raised-timeout-census.test.ts": ["**"],
     "scripts/ratchet-allowances-prune-workflow.test.ts": ["**"],
     "scripts/ratchet-derived-totals.test.ts": ["**"],

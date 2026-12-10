@@ -21,13 +21,18 @@ Create these services in one Railway project:
 - `gotenberg`: image service using `gotenberg/gotenberg:8`, no public domain.
 - Storage bucket, for example `stella-files`.
 
-Point the `api` service config file at `railway/api.railway.json`. Point the
-`web` service config file at `railway/web.railway.json`,
-`file-derivative-worker` at `railway/file-derivative-worker.railway.json`, and
-`Postgres` at `railway/postgres.railway.json`. All four services use the
-repository root as Docker build context. Railway calls this
-[config as code](https://docs.railway.com/config-as-code); custom config files
-are selected in each service's settings.
+Each repository-built service's build and deploy settings live in a file under
+`railway/`: `railway/api.railway.json` for `api`, `railway/web.railway.json`
+for `web`, `railway/file-derivative-worker.railway.json` for
+`file-derivative-worker`, and `railway/postgres.railway.json` for `Postgres`.
+All four services use the repository root as Docker build context. Where a
+service cannot select a custom config file, set those values on the service in
+its settings instead: the Dockerfile path, start command, pre-deploy command,
+healthcheck path, draining seconds, restart policy and volume mount. Services
+that already point at a config file keep it. The files stay the source of
+truth: `check:railway-template-draft` compares the template's healthcheck
+path, pre-deploy and start commands, draining seconds and restart policy with
+them.
 
 The repository root must not contain a `railway.json` or `railway.toml` file.
 Railway auto-discovers a config file at the repository root and applies it to
@@ -178,10 +183,13 @@ service variables into the Docker build, so set them before the first deploy:
 ```bash
 PUBLIC_API_URL=https://${{api.RAILWAY_PUBLIC_DOMAIN}}
 PUBLIC_APP_URL=https://${{web.RAILWAY_PUBLIC_DOMAIN}}
+S3_BUCKET=${{stella-files.BUCKET}}
+S3_ENDPOINT=${{stella-files.ENDPOINT}}
 ```
 
 `PUBLIC_API_URL` maps to `VITE_API_URL`; `PUBLIC_APP_URL` maps to
-`VITE_PUBLIC_APP_URL`. Because these values are baked into the web build,
+`VITE_PUBLIC_APP_URL`; `S3_BUCKET` and `S3_ENDPOINT` map to the documents
+bucket and endpoint the browser transfers files with. Because these values are baked into the web build,
 changing domains requires redeploying `web`.
 
 The web Dockerfile supplies the Railway self-host defaults for
@@ -229,11 +237,13 @@ publishing. Check these items before the first publish:
 
 - `web` source points at the public GitHub repository on the intended branch.
 - `api` source points at the same repository and branch.
-- `api` config path is `/railway/api.railway.json`.
-- `web` config path is `/railway/web.railway.json`.
+- `api`, `web` and `file-derivative-worker` carry the settings of their files
+  under `railway/`; the API's pre-deploy command runs the bundled migration and
+  its healthcheck path is `/ready`.
 - `Postgres` source points at the same repository and branch; it builds
-  `docker/postgres/Dockerfile`, uses `/railway/postgres.railway.json`, and has a
-  persistent volume at `/var/lib/postgresql`.
+  `docker/postgres/Dockerfile` with the settings of
+  `railway/postgres.railway.json`, and has a persistent volume at
+  `/var/lib/postgresql`.
 - Postgres initializes the demoted owner login and `stella` role before the API
   migrations and readiness check.
 - No `railway.json` or `railway.toml` exists at the repository root, so Railway
@@ -258,6 +268,16 @@ remain:
 ```bash
 bun run check:railway-template-draft -- --template <template-id>
 ```
+
+The check compares the template with the manifest and the files under
+`railway/`: prompts and variable defaults, no variables, services or buckets
+beyond the manifest's, builds and repository sources, the deploy settings
+named above, the Postgres volume mount, and public domains only on `api` and
+`web` with no TCP proxy. A failure to read the template is retried briefly and
+reported as a read failure, not as drift. A published template is
+public, so `--code <template-code>` reads it without a Railway token;
+`.github/workflows/railway-template-source.yml` runs it against the published
+`stella` template on its schedule.
 
 ## Template Source Drift Guard
 
@@ -385,7 +405,7 @@ an application owner login before deploying the API. The initdb role cannot
 be demoted in place. Back up the database and stop the API during this cutover.
 
 1. Change the Postgres service to build `docker/postgres/Dockerfile` from this
-   repository, using `railway/postgres.railway.json`. Keep the **existing volume
+   repository, with the settings of `railway/postgres.railway.json`. Keep the **existing volume
    mount and `PGDATA` unchanged**: changing the data path can initialize a
    different, empty cluster. The fresh-template paths above apply to new volumes.
    Keep `POSTGRES_USER=postgres` until the command below finishes, and redeploy
