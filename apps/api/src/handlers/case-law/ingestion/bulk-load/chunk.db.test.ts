@@ -8,6 +8,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
   caseLawCorpusUploadIntents,
@@ -390,6 +391,33 @@ test("a replayed chunk, or one whose payloads did not land, commits nothing, and
   expect(refusalOf(await load(await decoded(2, 4)))).toBe("loaded");
   expect(await storedDocuments()).toHaveLength(4);
   expect(await ledger()).toEqual({ nextRecord: 4, inserted: 4, excepted: 0 });
+});
+
+test("a reservation cleanup takes after its pack landed aborts the chunk whole, and the next preparation loads it", async () => {
+  const chunk = await decoded(0, 3);
+  const taken = chunk.decisions.at(1) ?? expect.unreachable();
+  // The pack lands; then cleanup takes one of its reservations before the gate.
+  const cleanedUp: typeof putCorpusPacks = async () => {
+    await db
+      .update(caseLawCorpusUploadIntents)
+      .set({
+        status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+        nextCleanupAt: sql`now()`,
+      })
+      .where(eq(caseLawCorpusUploadIntents.decisionId, taken.decisionId));
+    return Result.ok(undefined);
+  };
+  const outcome = await load(chunk, cleanedUp);
+  expect(outcome.isErr() ? outcome.error.refusal : "loaded").toEqual({
+    type: "payloads-unstaged",
+    decisions: 1,
+  });
+  expect(await storedDocuments()).toEqual([]);
+  expect(await ledger()).toEqual({ nextRecord: 0, inserted: 0, excepted: 0 });
+  expect(await db.select().from(caseLawBulkLoadExceptions)).toHaveLength(0);
+
+  expect(refusalOf(await load(await decoded(0, 3)))).toBe("loaded");
+  expect(await ledger()).toEqual({ nextRecord: 3, inserted: 3, excepted: 0 });
 });
 
 test("a decision an online write stored while the chunk was staged is an exception, not a failure", async () => {

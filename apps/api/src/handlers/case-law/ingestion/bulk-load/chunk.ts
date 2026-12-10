@@ -39,6 +39,7 @@ import { parseProofOf } from "@/api/handlers/case-law/ingestion/pipeline/decisio
 import {
   type SettledDecisionRow,
   writeSettledDecisions,
+  type WriteSettledDecisionsResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import {
   allocateSourceObservationOrder,
@@ -480,6 +481,42 @@ const rowOf = (
 };
 
 /**
+ * The settled writer's declines as the chunk's exceptions. A reservation
+ * cleanup took is no fact about the record: it refuses the chunk whole
+ * (`payloads-unstaged`), and the next attempt stages the payload again.
+ */
+const declinedExceptions = (
+  byId: ReadonlyMap<SafeId<"caseLawDecision">, PreparedBulkDecision>,
+  declined: WriteSettledDecisionsResult["declined"],
+): Result<BulkLoadDecisionException[], BulkLoadRefusedError> => {
+  const lapsed = declined.filter(
+    ({ reason }) => reason === "reservation-lapsed",
+  ).length;
+  if (lapsed > 0) {
+    return Result.err(
+      refused(
+        { type: "payloads-unstaged", decisions: lapsed },
+        `${lapsed} of the chunk's upload reservations lapsed before its write`,
+      ),
+    );
+  }
+  return Result.ok(
+    declined.map(({ decisionId, reason }) => {
+      const decision =
+        byId.get(decisionId) ?? panic("A declined row is the chunk's");
+      return {
+        line: decision.line,
+        sourceDocumentId: decision.record.sourceDocumentId,
+        kind:
+          reason === "reservation-lapsed"
+            ? panic("A lapsed reservation refuses its chunk")
+            : reason,
+      };
+    }),
+  );
+};
+
+/**
  * Load one prepared chunk of a shard the ledger opened.
  *
  * Outside the graph: the read-only pre-check, so only decisions nothing
@@ -493,7 +530,12 @@ const rowOf = (
  * source's projection lock, the whole-generation check, the pre-check again
  * (what it now holds off is an exception), the settled insert with its
  * dependents, and the ledger move with every exception. Any refusal aborts
- * the transaction whole: nothing of the chunk commits but all of it.
+ * the transaction whole: nothing of the chunk commits but all of it. A
+ * reservation cleanup took before the write is `payloads-unstaged` too.
+ *
+ * A refused chunk's reservations stay active until their lease ends, under
+ * the decision ids its preparation drew: the next attempt prepares the
+ * chunk again from its shard, never reloads the same prepared chunk.
  */
 export const loadBulkChunk = async ({
   scopedDb,
@@ -639,17 +681,13 @@ export const loadBulkChunk = async ({
               ),
             ...(signal === undefined ? {} : { signal }),
           });
-          const exceptions: BulkLoadDecisionException[] = [
+          const declined = declinedExceptions(byId, written.declined);
+          if (declined.isErr()) {
+            return abortTransaction(declined.error);
+          }
+          const exceptions = [
             ...inside.value.exceptions,
-            ...written.declined.map(({ decisionId, reason }) => {
-              const decision =
-                byId.get(decisionId) ?? panic("A declined row is the chunk's");
-              return {
-                line: decision.line,
-                sourceDocumentId: decision.record.sourceDocumentId,
-                kind: reason,
-              };
-            }),
+            ...declined.value,
           ].toSorted((left, right) => left.line - right.line);
           const progress = await recordBulkLoadChunkTx(tx, {
             key,
