@@ -403,7 +403,7 @@ describe.skipIf(!enabled)("queue failure records over Valkey", () => {
       // that window ends.
       await withTimeout(async () => await secondStarted.promise, {
         label: "handed-over job",
-        timeoutMs: HANDOVER_DEADLINE_MS, // timeout under test
+        timeoutMs: HANDOVER_DEADLINE_MS, // timeout: the handover must land well inside the 4 s window
       });
       expect(errors.map((error) => error.message)).toEqual(
         Array.from(
