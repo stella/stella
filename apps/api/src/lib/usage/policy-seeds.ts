@@ -159,7 +159,7 @@ export const parseSeeds = (
   freeTier: FreeTierSeeding,
 ): Result<UsagePolicySeed[], UsagePolicySeedConfigError> => {
   const json = Result.try({
-    try: () => JSON.parse(input) as unknown,
+    try: (): unknown => JSON.parse(input),
     catch: () =>
       new UsagePolicySeedConfigError({
         message: "STELLA_USAGE_POLICY_SEEDS is not valid JSON",

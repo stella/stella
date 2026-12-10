@@ -28,7 +28,7 @@ export const RECONCILE_USAGE_POLICY_SEEDS_TASK =
  * being skipped in silence.
  */
 export const usagePolicySeedsConfigured = (input: string): boolean => {
-  const parsed = Result.try(() => JSON.parse(input) as unknown);
+  const parsed = Result.try((): unknown => JSON.parse(input));
   return (
     parsed.isErr() || !Array.isArray(parsed.value) || parsed.value.length > 0
   );

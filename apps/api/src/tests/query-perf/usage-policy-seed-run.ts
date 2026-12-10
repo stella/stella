@@ -90,8 +90,15 @@ export const measureUsagePolicySeedHistory = async (
     // db-await-in-loop: each history size reseeds its own fixture rows before its measured run.
     await removeFixtureRows();
     // db-await-in-loop: the hidden history exists before the fixed catalog rows.
-    await db.execute(sql`INSERT INTO usage_policies (policy_key, display_name, monthly_usage_units, visibility)
-      SELECT 'measure-history-' || n, 'History ' || n, 0, 'hidden' FROM generate_series(1, ${history}::integer) n`);
+    // Through the table definition: policy ids are minted by the application.
+    await db.insert(usagePolicies).values(
+      Array.from({ length: history }, (_, index) => ({
+        policyKey: `measure-history-${String(index)}`,
+        displayName: `History ${String(index)}`,
+        monthlyUsageUnits: 0,
+        visibility: "hidden" as const,
+      })),
+    );
     // db-await-in-loop: the same outdated catalog is present at both history sizes.
     await seedExistingPlans(db);
     // db-await-in-loop: current statistics before the task is captured and replayed.
