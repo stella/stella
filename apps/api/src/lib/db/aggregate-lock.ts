@@ -78,6 +78,7 @@ import {
   pdfSigningSessions,
   pendingUploads,
   requestIdempotencyReceipts,
+  sellerProfiles,
   timeEntries,
   workspaceMembers,
   workspaces,
@@ -4320,6 +4321,32 @@ export const lockOrganizationSettingsWrites = async ({
     .select({ organizationId: organizationSettings.organizationId })
     .from(organizationSettings)
     .where(inArray(organizationSettings.organizationId, [...organizationIds]))
+    .for("share");
+};
+
+/**
+ * Holds the seller profile an invoice is issued under until the issuing
+ * transaction ends, so what the issue reads of it (its VAT-payer status among
+ * it) cannot change before the issue commits.
+ */
+export const lockSellerProfileForIssue = async ({
+  tx,
+  sellerProfileId,
+  organizationId,
+}: {
+  tx: Transaction;
+  sellerProfileId: SafeId<"sellerProfile">;
+  organizationId: SafeId<"organization">;
+}): Promise<void> => {
+  await tx
+    .select({ id: sellerProfiles.id })
+    .from(sellerProfiles)
+    .where(
+      and(
+        eq(sellerProfiles.id, sellerProfileId),
+        eq(sellerProfiles.organizationId, organizationId),
+      ),
+    )
     .for("share");
 };
 

@@ -397,6 +397,7 @@ export type StructuralApiRefusalCode =
   | "invoice_export_missing_seller"
   | "invoice_export_not_issued"
   | "invoice_export_too_many"
+  | "invoice_issued_identity_locked"
   | "invoice_link_limited"
   | "invoice_link_unavailable"
   | "invoice_line_not_creditable"

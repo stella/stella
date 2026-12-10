@@ -21,6 +21,7 @@ import type { InvoiceBuyerSnapshot } from "@/api/lib/billing/invoice-prefill.log
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { findDefaultNumberSeries } from "@/api/lib/billing/number-series";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockSellerProfileForIssue } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 /** The seller profile columns the issue evaluator reads. */
@@ -110,16 +111,32 @@ type ReadInvoiceIssueBlockersOptions = {
   workspaceId: SafeId<"workspace">;
 };
 
+/** What an issue reads: its blockers, and the seller VAT status they were decided under. */
+type InvoiceIssueReading = {
+  blockers: InvoiceIssueBlocker[];
+  /** The seller profile's VAT-payer status; null when the invoice names no seller. */
+  sellerVatPayer: boolean | null;
+};
+
 /**
  * Everything that stops a stored invoice from being issued, read for the
  * `@stll/invoicing` evaluator: its seller profile, the buyer it carries, its
- * lines' VAT treatments and the original a credit note corrects.
+ * lines' VAT treatments and the original a credit note corrects. The seller
+ * profile is share-locked, so the VAT status returned with the blockers holds
+ * until the issuing transaction commits.
  */
 export const readInvoiceIssueBlockers = async (
   tx: Transaction,
   candidate: InvoiceIssueCandidate,
   { organizationId, workspaceId }: ReadInvoiceIssueBlockersOptions,
-): Promise<InvoiceIssueBlocker[]> => {
+): Promise<InvoiceIssueReading> => {
+  if (candidate.sellerProfileId !== null) {
+    await lockSellerProfileForIssue({
+      tx,
+      sellerProfileId: candidate.sellerProfileId,
+      organizationId,
+    });
+  }
   const [seller, buyerRows, lines, originals, numbering] = await Promise.all([
     candidate.sellerProfileId === null
       ? undefined
@@ -191,7 +208,10 @@ export const readInvoiceIssueBlockers = async (
     original: originals.at(0) ?? null,
     lines,
   };
-  return invoiceIssueBlockers(document);
+  return {
+    blockers: invoiceIssueBlockers(document),
+    sellerVatPayer: seller?.vatPayer ?? null,
+  };
 };
 
 type BlockerText = { message: string; hint: string };

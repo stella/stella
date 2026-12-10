@@ -29,6 +29,7 @@ import createInvoiceCorrection from "@/api/handlers/invoices/corrections/create"
 import deleteInvoice from "@/api/handlers/invoices/delete";
 import readInvoiceById from "@/api/handlers/invoices/get";
 import transitionInvoice from "@/api/handlers/invoices/transition";
+import updateInvoice from "@/api/handlers/invoices/update";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import {
@@ -297,6 +298,23 @@ if (!databaseUrl || !runPostgres) {
           }),
           params: { workspaceId: scenario.wsId, invoiceId },
           body: { action },
+        }),
+      );
+
+    const changeSeller = async (
+      scenario: Scenario,
+      invoiceId: SafeId<"invoice">,
+      sellerProfileId: SafeId<"sellerProfile">,
+    ) =>
+      await updateInvoice.handler(
+        asTestRaw<Parameters<typeof updateInvoice.handler>[0]>({
+          ...context(scenario, db, [], {
+            url: `https://example.test/v1/invoices/${scenario.wsId}/${invoiceId}`,
+            method: "PATCH",
+            route: "/v1/invoices/:workspaceId/:invoiceId",
+          }),
+          params: { workspaceId: scenario.wsId, invoiceId },
+          body: { sellerProfileId },
         }),
       );
 
@@ -1070,6 +1088,13 @@ if (!databaseUrl || !runPostgres) {
         type: "deletable-sent-non-vat",
         invoiceNumber: "INV-002",
       });
+      expect(
+        await remove(scenario, plainInvoice, {
+          reason: "Sent in error",
+          confirm: "deletable-sent-non-vat",
+        }),
+      ).toMatchObject({ deleted: true, removal: "deletable-sent-non-vat" });
+      expect(await numberOf(plainInvoice)).toBeUndefined();
       // Issuing again never records the status a second time.
       expect(await transition(scenario, reissued, "revert_to_draft")).toEqual({
         id: reissued,
@@ -1078,6 +1103,41 @@ if (!databaseUrl || !runPostgres) {
         id: reissued,
       });
       expect(await issuedSellerVatPayerOf(reissued)).toBe(false);
+    });
+
+    test("an issued invoice reverted to draft keeps its seller", async () => {
+      const scenario = await seedScenario();
+      // A draft never issued still takes another seller.
+      const draft = await seedDraft(scenario, scenario.plainSeller);
+      expect(await changeSeller(scenario, draft, scenario.vatSeller)).toEqual({
+        id: draft,
+      });
+      const id = await issue(scenario, scenario.plainSeller);
+      expect(await issuedSellerVatPayerOf(id)).toBe(false);
+      expect(await transition(scenario, id, "revert_to_draft")).toEqual({ id });
+      expect(
+        await changeSeller(scenario, id, scenario.vatSeller),
+      ).toMatchObject({
+        code: 409,
+        response: {
+          code: "invoice_issued_identity_locked",
+          message:
+            "Document type, original invoice, seller, and assigned number cannot be cleared or changed after finalize",
+        },
+      });
+      expect(
+        (
+          await db.query.invoices.findFirst({
+            where: { id: { eq: id } },
+            columns: { sellerProfileId: true },
+          })
+        )?.sellerProfileId,
+      ).toBe(scenario.plainSeller);
+      expect(await transition(scenario, id, "finalize")).toEqual({ id });
+      expect(await transition(scenario, id, "send")).toEqual({ id });
+      expect(await removalOf(scenario, id)).toMatchObject({
+        type: "deletable-sent-non-vat",
+      });
     });
 
     test("a delivered invoice issued before the seller's status was recorded counts as a VAT payer's", async () => {

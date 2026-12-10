@@ -673,29 +673,8 @@ type PrepareFirstIssueOptions = {
   matterLocks: InvoiceMatterLocks;
   options: ApplyTransitionOptions;
   set: Partial<typeof invoices.$inferInsert>;
-};
-
-/**
- * The seller's VAT-payer status the invoice is first issued under, read from
- * its seller profile in the issuing transaction. An invoice without a seller
- * profile records none.
- */
-const sellerVatPayerAtIssue = async (
-  tx: Transaction,
-  sellerProfileId: SafeId<"sellerProfile"> | null,
-  organizationId: SafeId<"organization">,
-) => {
-  if (sellerProfileId === null) {
-    return null;
-  }
-  const seller = await tx.query.sellerProfiles.findFirst({
-    where: {
-      id: { eq: sellerProfileId },
-      organizationId: { eq: organizationId },
-    },
-    columns: { vatPayer: true },
-  });
-  return seller?.vatPayer ?? null;
+  /** The seller's VAT-payer status the issue checks read, under their lock. */
+  sellerVatPayer: boolean | null;
 };
 
 /**
@@ -705,13 +684,15 @@ const sellerVatPayerAtIssue = async (
  */
 const prepareFirstIssue = async (
   tx: Transaction,
-  { existing, matterLocks, options, set }: PrepareFirstIssueOptions,
+  {
+    existing,
+    matterLocks,
+    options,
+    set,
+    sellerVatPayer,
+  }: PrepareFirstIssueOptions,
 ) => {
-  set.issuedSellerVatPayer = await sellerVatPayerAtIssue(
-    tx,
-    existing.sellerProfileId,
-    options.organizationId,
-  );
+  set.issuedSellerVatPayer = sellerVatPayer;
   if (options.resolvedVatRate !== null) {
     const changedError = await storeResolvedVatRate(
       tx,
@@ -844,14 +825,11 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
-    const [blocker, ...blockers] = await readInvoiceIssueBlockers(
-      tx,
-      existing,
-      {
-        organizationId: options.organizationId,
-        workspaceId: options.workspaceId,
-      },
-    );
+    const issue = await readInvoiceIssueBlockers(tx, existing, {
+      organizationId: options.organizationId,
+      workspaceId: options.workspaceId,
+    });
+    const [blocker, ...blockers] = issue.blockers;
     if (blocker !== undefined) {
       return Result.err(invoiceIssueRefusal([blocker, ...blockers]));
     }
@@ -862,6 +840,7 @@ const applyTransition = async (
         matterLocks,
         options,
         set,
+        sellerVatPayer: issue.sellerVatPayer,
       });
       if (prepared.isErr()) {
         return Result.err(prepared.error);
