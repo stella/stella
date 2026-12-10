@@ -34,11 +34,12 @@ export const vatConversionOf = ({
     return null;
   }
   const country = invoiceCountryOf({ country: sellerCountry, vatId });
+  // Only the EU profile has no home VAT currency.
   if (country === "EU") {
     return null;
   }
   const { vatCurrency } = INVOICE_COUNTRY_PROFILES[country];
-  return vatCurrency === null || vatCurrency === currency
+  return vatCurrency === currency
     ? null
     : { sellerCountry, country, vatCurrency };
 };
