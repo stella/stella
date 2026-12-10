@@ -58,15 +58,6 @@ const sitemapShardBodySchema = v.strictObject({
 export type SitemapShardBody = v.InferOutput<typeof sitemapShardBodySchema>;
 
 /**
- * The revision of the code that decides a body's content. Raise it with any
- * change to `SITEMAP_SHARD_RENDER_SOURCES`, and record their new hash in
- * `SITEMAP_SHARD_RENDER_SOURCE_SHA256`; a guard test
- * (`sitemap-shard-file.test.ts`) fails until both are done. A new revision
- * renders every file again instead of serving what the previous code built.
- */
-export const SITEMAP_SHARD_RENDER_REVISION = 1;
-
-/**
  * The modules whose code decides a body's content, relative to `apps/api`:
  * the shard read with `renderSitemapShardBody`, the SQL it builds on, the
  * read helpers that decide which rows it keeps (`read-bounded.ts`), and
@@ -86,21 +77,36 @@ export const SITEMAP_SHARD_RENDER_SOURCES = [
   "src/lib/db/read-bounded.ts",
 ] as const;
 
-/** SHA-256 of `SITEMAP_SHARD_RENDER_SOURCES` at this revision. */
+/**
+ * SHA-256 of `SITEMAP_SHARD_RENDER_SOURCES` as they are. A guard test
+ * (`sitemap-shard-file.test.ts`) fails until a change to them records its new
+ * hash here, and the hash is part of the stored format, so recording it
+ * renders every file again instead of serving what the previous code built.
+ */
 export const SITEMAP_SHARD_RENDER_SOURCE_SHA256 =
   "88803583e5ad4a68072c3b2a9f4a32303b006ac80221987642f925c59452f727";
 
 /**
- * The stored encoding: the render revision and a hash of the body's schema,
- * its list limits among it. A build that renders other content or another
- * shape stores and serves another format, so a file a previous build
- * rendered is rendered again rather than served as that build answered.
- * A body lists decisions of its own shard's country only, so which other
- * countries are public does not decide it.
+ * The stored encoding for render code whose sources hash to
+ * `renderSourceSha256`: one hash of that and of the body's schema, its list
+ * limits among it, so it fits `case_law_sitemap_shard_files.body_format`
+ * (varchar(32)). A build that renders other content or another shape stores
+ * and serves another format, so a file a previous build rendered is rendered
+ * again rather than served as that build answered. A body lists decisions of
+ * its own shard's country only, so which other countries are public does not
+ * decide it.
  */
-export const SITEMAP_SHARD_FILE_FORMAT = `gzip-json-r${String(SITEMAP_SHARD_RENDER_REVISION)}-${Bun.hash(
-  JSON.stringify(toRouteJsonSchema(sitemapShardBodySchema)),
-).toString(16)}`;
+export const sitemapShardFileFormat = (renderSourceSha256: string): string =>
+  `gzip-json-${Bun.hash(
+    `${renderSourceSha256}\0${JSON.stringify(toRouteJsonSchema(sitemapShardBodySchema))}`,
+  )
+    .toString(16)
+    .padStart(16, "0")}`;
+
+/** This build's stored encoding (`sitemapShardFileFormat`). */
+export const SITEMAP_SHARD_FILE_FORMAT = sitemapShardFileFormat(
+  SITEMAP_SHARD_RENDER_SOURCE_SHA256,
+);
 
 export const encodeSitemapShardBody = (body: SitemapShardBody): Buffer => {
   const encoded = encodeCompactGzipJson(body);
