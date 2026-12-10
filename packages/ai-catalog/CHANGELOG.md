@@ -1,5 +1,11 @@
 # @stll/ai-catalog
 
+## 0.22.0
+
+### Minor Changes
+
+- [#10665](https://github.com/stella/stella/pull/10665) [`3664031`](https://github.com/stella/stella/commit/366403173acb7d3baaaf06b2487f91d222b94ec2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Adds `PROVIDER_SAMPLING_FIELDS`, the sampling fields each provider's endpoint accepts, with `providerAcceptsSamplingField`. The temperature policy and the model defaults ledger now emit `temperature` only for providers that accept it, so direct Anthropic models resolve to `"omit"`.
+
 ## 0.21.0
 
 ### Minor Changes
