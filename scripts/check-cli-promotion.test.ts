@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { checkCliPromotion } from "./check-cli-promotion";
-import type { GitRunner } from "./promoted-cli-target";
+import { type GitRunner, linkedPage } from "./promoted-cli-target";
 
 const NOW = 2_000_000_000;
 const DAY = 86_400;
@@ -113,5 +113,94 @@ describe("installed CLI promotion gate", () => {
       status: "failed",
       reason: "contract_error",
     });
+  });
+});
+
+describe("promoted release listing", () => {
+  const API = "https://api.invalid/repos/o/r/releases";
+  const packageRelease = (index: number) => ({
+    tag_name: `@stll/package@0.0.${String(index)}`,
+    draft: false,
+    prerelease: false,
+    published_at: new Date((NOW - DAY) * 1000).toISOString(),
+  });
+  const linkFor = (page: number, last: number) =>
+    [
+      ...(page < last
+        ? [`<${API}?per_page=100&page=${String(page + 1)}>; rel="next"`]
+        : []),
+      `<${API}?per_page=100&page=${String(last)}>; rel="last"`,
+    ].join(", ");
+  /**
+   * `pages` full pages of package releases whose only stable release is the
+   * last entry; the first page states `statedLast` pages.
+   */
+  const pagedListing =
+    ({ pages, statedLast = pages }: { pages: number; statedLast?: number }) =>
+    async (input: string | URL | Request) => {
+      const page = Number(new URL(String(input)).searchParams.get("page"));
+      const entries: ReturnType<typeof packageRelease>[] = Array.from(
+        { length: 100 },
+        (_, index) => packageRelease(page * 100 + index),
+      );
+      if (page === pages) {
+        entries[99] = {
+          tag_name: "v2.0.0",
+          draft: false,
+          prerelease: false,
+          published_at: new Date((NOW - 1) * 1000).toISOString(),
+        };
+      }
+      return Response.json(entries, {
+        headers: { link: linkFor(page, page === 1 ? statedLast : pages) },
+      });
+    };
+  const gitRunner: GitRunner = () => ({
+    exitCode: 0,
+    stdout: JSON.stringify({ name: "@stll/cli", version: "6.0.2" }),
+  });
+  const check = async (listing: Parameters<typeof pagedListing>[0]) =>
+    await checkCliPromotion({
+      installedVersion: "6.0.2",
+      now: NOW,
+      timeoutMs: 50,
+      gitRunner,
+      releasesApiUrl: API,
+      promotionFetch: pagedListing(listing),
+    });
+
+  test("reads a stable release on any page of a listing of any length", async () => {
+    for (const pages of [1, 11, 25]) {
+      expect(await check({ pages })).toMatchObject({
+        status: "passed",
+        target: "6.0.2",
+      });
+    }
+  });
+
+  test("a listing that grew by a page while read is still read whole", async () => {
+    expect(await check({ pages: 12, statedLast: 11 })).toMatchObject({
+      status: "passed",
+    });
+  });
+
+  test("a listing that names pages past its stated count fails closed", async () => {
+    expect(await check({ pages: 14, statedLast: 11 })).toMatchObject({
+      status: "failed",
+      reason: "contract_error",
+    });
+  });
+});
+
+describe("linkedPage", () => {
+  test("reads the page a Link header names for a relation", () => {
+    const link =
+      '<https://api.invalid/r?per_page=100&page=2>; rel="next", <https://api.invalid/r?per_page=100&page=11>; rel="last"';
+    expect(linkedPage(link, "next")).toBe(2);
+    expect(linkedPage(link, "last")).toBe(11);
+    expect(
+      linkedPage('<https://api.invalid/r?page=1>; rel="prev"', "next"),
+    ).toBe(null);
+    expect(linkedPage(null, "last")).toBe(null);
   });
 });

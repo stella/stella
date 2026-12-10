@@ -264,32 +264,46 @@ describe("promoted CLI publication", () => {
     ).toBe(true);
   });
 
-  test("paginates release history with a fixed request budget", async () => {
+  test("pages release history as far as its Link header states, and no further", async () => {
     let requests = 0;
     const older = Array.from({ length: 100 }, (_, index) =>
       releaseEntry(NOW - 1000 - index, `v1.0.${index}`),
     );
+    const pageLink = (rel: string, page: number) =>
+      `<https://api.invalid/releases?per_page=100&page=${String(page)}>; rel="${rel}"`;
     const result = await runJourney({
       promotionFetch: async (url) => {
         requests += 1;
         const requestUrl = new URL(url instanceof Request ? url.url : url);
         expect(requestUrl.searchParams.get("page")).toBe(requests.toString());
-        return Response.json(
-          requests === 1 ? older : [releaseEntry(NOW - 1, "v2.0.0")],
-        );
+        return requests === 1
+          ? Response.json(older, {
+              headers: {
+                link: `${pageLink("next", 2)}, ${pageLink("last", 2)}`,
+              },
+            })
+          : Response.json([releaseEntry(NOW - 1, "v2.0.0")], {
+              headers: { link: pageLink("prev", 1) },
+            });
       },
     });
     expect(result.reads).toContain("show v2.0.0:packages/cli/package.json");
     expect(requests).toBe(2);
+    // A listing that keeps naming a next page past the count its first page
+    // stated (plus one page grown mid-read) fails instead of paging forever.
     requests = 0;
-    const exhausted = await runJourney({
+    const endless = await runJourney({
       promotionFetch: async () => {
         requests += 1;
-        return Response.json(older);
+        return Response.json(older, {
+          headers: {
+            link: `${pageLink("next", requests + 1)}, ${pageLink("last", 10)}`,
+          },
+        });
       },
     });
-    expect(exhausted.failed).toBe(true);
-    expect(requests).toBe(10);
+    expect(endless.failed).toBe(true);
+    expect(requests).toBe(11);
   });
 });
 
