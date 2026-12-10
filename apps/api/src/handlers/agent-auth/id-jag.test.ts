@@ -718,7 +718,7 @@ describe("agent-auth ID-JAG full exchange", () => {
     });
 
     const tokenRes = await postToken({
-      grant_type: AGENT_AUTH_JWT_BEARER_GRANT_TYPE,
+      grant_type: JWT_BEARER_GRANT_TYPE,
       assertion: serviceAssertion,
     });
     expect(tokenRes.status).toBe(403);
