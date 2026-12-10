@@ -262,24 +262,29 @@ const storedInput = (
 const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
   await Result.gen(async function* () {
     yield* Result.await(ensure());
-    const read = await legacyOperation(
+    const admitted = await legacyOperation(
       async () =>
         await readAdmittedCaseLawPayload(
           completionPayloadOwner(row),
-          async ({ readStoredRawBytes }) => {
+          async ({ readStoredRawFromS3 }) => {
             if (row.sourceRawS3Key !== null) {
-              return await readStoredRawBytes(
+              return await readStoredRawFromS3(
                 row.sourceRawS3Key,
                 EU_COMPLETION_LIMITS.maxBytes,
                 signal,
                 { mode: "replay-strict", signal },
               );
             }
-            return row.sourceRaw === null
-              ? null
-              : new TextEncoder().encode(row.sourceRaw);
+            return Result.ok(
+              row.sourceRaw === null
+                ? null
+                : new TextEncoder().encode(row.sourceRaw),
+            );
           },
         ),
+    );
+    const read = admitted.andThen((payload) =>
+      payload.mapError((error) => error.cause),
     );
     if (read.isErr() && signal.aborted) {
       return Result.err(

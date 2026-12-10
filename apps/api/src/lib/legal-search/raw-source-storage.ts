@@ -7,6 +7,7 @@ import {
 import type {
   SourceRawObjectRef,
   SourceRawObjects,
+  StoredRawReadError,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -14,7 +15,7 @@ import { Temporal } from "@stll/time";
 import { envBase } from "@/api/env-base";
 import {
   caseLawPayloadOwnerFromSelection,
-  readAdmittedCaseLawPayload,
+  readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
 import {
   formatCorpusLocation,
@@ -582,10 +583,13 @@ export const isUnmovableRawObjectError = (error: unknown): boolean =>
 /**
  * Why a copy did not happen: its source cannot be copied (see
  * {@link isUnmovableRawObjectError}), the write window closed, or the
- * server-side copy failed. A failed read or check of the source throws.
+ * server-side copy or bounded read failed.
  */
 export type RawObjectCopyFailure =
-  RawSourceObjectCopyError | RawSourceWriteWindowClosedError | S3PresignError;
+  | RawSourceObjectCopyError
+  | RawSourceWriteWindowClosedError
+  | S3PresignError
+  | StoredRawReadError;
 
 /** Why storing a decision's raw payload and its files did not happen. */
 export type RawSourceWriteFailure =
@@ -676,19 +680,20 @@ export const copyRawObject = async ({
   if (Result.isError(openForRead)) {
     return openForRead;
   }
-  const bytes = await readAdmittedCaseLawPayload(
+  const read = await readAdmittedCaseLawStoredRaw(
     caseLawPayloadOwnerFromSelection({
       decisionId: owner.documentId,
       generation: String(window.closesAtMs),
     }),
-    async ({ readStoredRawBytes }) =>
-      await readStoredRawBytes(
-        fromKey,
-        RAW_COPY_VERIFY_MAX_BYTES,
-        signal,
-        s3Policy,
-      ),
+    fromKey,
+    RAW_COPY_VERIFY_MAX_BYTES,
+    signal,
+    s3Policy,
   );
+  if (Result.isError(read)) {
+    return read;
+  }
+  const bytes = read.value;
   if (
     bytes === null ||
     bytes.byteLength !== ref.byteLength ||

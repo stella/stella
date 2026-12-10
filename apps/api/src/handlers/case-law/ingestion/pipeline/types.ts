@@ -1,3 +1,5 @@
+import type { Result } from "better-result";
+
 import type {
   DecisionLanguageIdentity,
   StatedEcliIdentity,
@@ -280,7 +282,7 @@ export type ProcessDecisionAttemptOptions = {
   sourceFingerprintFromStoredRaw: (
     key: string,
     owner: CaseLawPayloadOwner,
-  ) => Promise<string>;
+  ) => Promise<Result<string, unknown>>;
   corpus: CaseLawCorpusDependencies;
   /**
    * The batch this decision's payloads join. A caller processing a page
@@ -350,5 +352,5 @@ export type ProcessDecisionOptions = Omit<
   judges?: CaseLawJudgeDependencies;
   /** Test seam for the external raw-object store. */
   sourceFingerprintFromStoredRaw?:
-    ProcessDecisionAttemptOptions["sourceFingerprintFromStoredRaw"] | undefined;
+    ((key: string, owner: CaseLawPayloadOwner) => Promise<string>) | undefined;
 };

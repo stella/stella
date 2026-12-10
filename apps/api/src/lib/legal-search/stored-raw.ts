@@ -19,7 +19,6 @@ import {
   corpusReadFailureIsPermanent,
   readCorpusBytesAt,
 } from "@/api/lib/legal-search/corpus-storage";
-import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
 import {
   isMissingS3ObjectError,
@@ -124,29 +123,3 @@ export const createStoredRawS3Reader =
   };
 
 export const readStoredRawFromS3 = createStoredRawS3Reader();
-
-const unwrapStoredRawBytes = async (
-  read: ReturnType<StoredRawResultReader>,
-): Promise<Uint8Array | null> => {
-  const result = await read;
-  if (Result.isError(result)) {
-    throw result.error.cause;
-  }
-  return result.value;
-};
-
-type StoredRawBytesReaderOptions = {
-  readObject?: StoredRawObjectReader;
-  readTombstones?: CorpusTombstoneReader;
-};
-
-export const createStoredRawBytesReader = ({
-  readObject,
-  readTombstones,
-}: StoredRawBytesReaderOptions = {}) => {
-  const read = createStoredRawS3Reader(readObject, undefined, readTombstones);
-  return async (...args: Parameters<typeof read>) =>
-    await unwrapStoredRawBytes(read(...args));
-};
-
-export const readStoredRawBytes = createStoredRawBytesReader();

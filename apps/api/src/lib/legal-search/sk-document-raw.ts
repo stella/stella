@@ -13,7 +13,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   type CaseLawPayloadOwner,
   readAdmittedCaseLawPayload,
-  readAdmittedCaseLawStoredRawBytes,
+  readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
 import { DOCUMENT_RAW_CAPTURE } from "@/api/lib/legal-search/document-raw-capture";
 import {
@@ -39,13 +39,13 @@ export class SkDocumentRawStorageError extends TaggedError(
 
 /** The external storage boundary; tests supply an in-memory object store. */
 export type SkDocumentRawStorage = {
-  read: typeof readAdmittedCaseLawStoredRawBytes;
+  read: typeof readAdmittedCaseLawStoredRaw;
   writeBinary: typeof writeSourceBinary;
   writeEnvelope: typeof writeCaseLawRawPayload;
 };
 
 export const skDocumentRawStorage: SkDocumentRawStorage = {
-  read: readAdmittedCaseLawStoredRawBytes,
+  read: readAdmittedCaseLawStoredRaw,
   writeBinary: writeSourceBinary,
   writeEnvelope: writeCaseLawRawPayload,
 };
@@ -90,9 +90,9 @@ export const captureSkDocumentRaw = async ({
 > => {
   const captured = await Result.tryPromise({
     try: async () => {
-      const stored =
+      const read =
         storedKey === null
-          ? null
+          ? Result.ok(null)
           : await beforeRemoteEffect(
               async () =>
                 await readAdmittedCaseLawPayload(
@@ -106,6 +106,15 @@ export const captureSkDocumentRaw = async ({
                     ),
                 ),
             );
+      if (Result.isError(read)) {
+        return Result.err(
+          new SkDocumentRawStorageError({
+            message: "Deferred document raw storage failed",
+            cause: read.error.cause,
+          }),
+        );
+      }
+      const stored = read.value;
       if (storedKey !== null && stored === null) {
         return Result.err(
           new SkDocumentRawMissingError({

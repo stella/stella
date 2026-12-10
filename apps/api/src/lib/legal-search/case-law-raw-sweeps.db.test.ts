@@ -197,8 +197,8 @@ test(
     const fake = startFakeS3();
     try {
       const signal = AbortSignal.timeout(10_000);
-      const census = () =>
-        reconcileCaseLawRawLayoutPage({
+      const census = async () =>
+        await reconcileCaseLawRawLayoutPage({
           scopedDb,
           sourceId: standaloneSourceId,
           cursor: null,
@@ -207,15 +207,17 @@ test(
           readEveryPayload: true,
           signal,
         });
-      const sweep = () =>
-        sweepCaseLawRawDecision({
+      const sweep = async () =>
+        await sweepCaseLawRawDecision({
           scopedDb,
           sourceId: standaloneSourceId,
           decisionId,
           signal,
         });
-      const tombstones = () =>
-        scopedDb(async (tx) => await selectCorpusTombstones(tx, [...expected]));
+      const tombstones = async () =>
+        await scopedDb(
+          async (tx) => await selectCorpusTombstones(tx, [...expected]),
+        );
       expect((await census()).counts).toMatchObject({
         packed: 1,
         dangling: 0,

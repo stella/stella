@@ -11,7 +11,7 @@ import { caseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   caseLawPayloadOwnerFromRow,
-  readAdmittedCaseLawPayload,
+  readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
 import {
   enqueueCaseLawRawSweepTx,
@@ -232,17 +232,21 @@ const reconcileRawRow = async ({
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE, copies: 0 };
   }
 
-  const read = await readAdmittedCaseLawPayload(
+  const read = await readAdmittedCaseLawStoredRaw(
     caseLawPayloadOwnerFromRow({
       decisionId,
       generation: storedKey,
       redactedAt: row.redactedAt,
       textWithdrawnAt: row.textWithdrawnAt,
     }),
-    async ({ readStoredRawBytes }) =>
-      await readStoredRawBytes(storedKey, RAW_ENVELOPE_READ_MAX_BYTES, signal),
+    storedKey,
+    RAW_ENVELOPE_READ_MAX_BYTES,
+    signal,
   );
-  if (read === null) {
+  if (Result.isError(read)) {
+    return { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 };
+  }
+  if (read.value === null) {
     return {
       outcome: own
         ? RAW_LAYOUT_ROW_OUTCOME.DANGLING
@@ -250,7 +254,7 @@ const reconcileRawRow = async ({
       copies: 0,
     };
   }
-  const storedBytes = read;
+  const storedBytes = read.value;
   const text = payloadText(storedBytes);
   const homing = homeRawPayloadObjects({ payload: text, owner });
   if (Result.isError(homing)) {

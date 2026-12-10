@@ -1644,27 +1644,6 @@ export const readS3ObjectBounded = async ({
     }
   }, s3Policy);
 
-/**
- * {@link readS3ObjectBounded} from the documents bucket, or `null` when the
- * store confirms it holds no such key.
- */
-export const readS3ObjectBoundedIfPresent = async ({
-  key,
-  maxBytes,
-  signal,
-  s3Policy,
-}: Omit<BoundedS3ReadOptions, "bucket">): Promise<Uint8Array | null> =>
-  await presentOrNull(
-    async () =>
-      await readS3ObjectBounded({
-        bucket: envBase.S3_BUCKET,
-        key,
-        maxBytes,
-        signal,
-        ...(s3Policy === undefined ? {} : { s3Policy }),
-      }),
-  );
-
 // The signed URL is consumed by the very next statement, so it only has to
 // outlive one read.
 const OBJECT_READ_PRESIGN_TTL_SECONDS = 300;

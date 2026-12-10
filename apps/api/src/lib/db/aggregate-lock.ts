@@ -3276,19 +3276,21 @@ export const lockCaseLawDecisionRows = async ({
 /** Hold a decision against redaction while its raw sweep checks ownership. */
 export const shareCaseLawDecisionRawPointers = async ({
   tx,
+  decisions,
   decisionId,
 }: {
   tx: Pick<Transaction, "select">;
+  decisions: typeof caseLawDecisions;
   decisionId: SafeId<"caseLawDecision">;
 }) => {
   enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
   const rows = await tx
     .select({
-      raw: caseLawDecisions.sourceRawS3Key,
-      parsedRaw: caseLawDecisions.parsedSourceRawS3Key,
+      raw: decisions.sourceRawS3Key,
+      parsedRaw: decisions.parsedSourceRawS3Key,
     })
-    .from(caseLawDecisions)
-    .where(eq(caseLawDecisions.id, decisionId))
+    .from(decisions)
+    .where(eq(decisions.id, decisionId))
     .for("share");
   caseLawSourceLockState(tx).decisionRowsHeld = true;
   return rows.at(0);

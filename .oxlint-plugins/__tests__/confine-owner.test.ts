@@ -705,7 +705,7 @@ test("stored raw readers confine planted direct reads across case-law and script
     "stored-file-read",
   ]);
   const boundedRead = [
-    'import { readS3ObjectBoundedIfPresent as readObject } from "@/api/lib/s3";',
+    'import { readS3ObjectBounded as readObject } from "@/api/lib/s3";',
     "await readObject({ key: row.sourceRawS3Key, maxBytes, signal });",
   ].join("\n");
   const streamRead = [
@@ -717,8 +717,8 @@ test("stored raw readers confine planted direct reads across case-law and script
     "await client.send(new GetObjectCommand({ Key: row.sourceRawS3Key }));",
   ].join("\n");
   const safeRead = [
-    'import { readStoredRawBytes } from "@/api/lib/legal-search/stored-raw";',
-    "await readStoredRawBytes(row.sourceRawS3Key, maxBytes, signal);",
+    'import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";',
+    "await readStoredRawFromS3(row.sourceRawS3Key, maxBytes, signal);",
   ].join("\n");
   const planted = {
     "apps/api/src/handlers/case-law/ingestion/background-replay-runner.ts":
