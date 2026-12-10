@@ -35,7 +35,11 @@ const ownership = Symbol("deferredDocumentSourceOwnership");
 export type DeferredDocumentSourceFence = {
   readonly [ownership]: true;
   readonly sourceId: SafeId<"caseLawSource">;
-  /** Transactions that take no citation graph admission. */
+  /**
+   * Transactions that take no citation graph admission. Each holds the source
+   * before it runs, so it takes only locks ranked after the source
+   * (`CASE_LAW_CORPUS_LOCK_ORDER`): decision rows and upload reservations.
+   */
   readonly scopedDb: ScopedDb;
   /**
    * Transactions admitted to the citation graph: the gate first, then the
@@ -46,6 +50,14 @@ export type DeferredDocumentSourceFence = {
   readonly graphDb: <T>(
     run: (tx: CitationGraphTransaction<Transaction>) => Promise<T>,
   ) => Promise<T>;
+  /**
+   * Transactions that write nothing the source owns: a corpus upload's
+   * address reservations and their cleanup. They lock the upload's addresses,
+   * which rank before the source, so they run without the ownership check;
+   * what they reserve is settled through `graphDb`, which checks it, and the
+   * transfer between them runs under `beforeRemoteEffect`.
+   */
+  readonly unfencedDb: ScopedDb;
   readonly signal: AbortSignal;
   /** The decision-merge generation this ownership started under. */
   readonly mergeEpoch: bigint;
@@ -221,6 +233,10 @@ export const withDeferredDocumentSourceOwnership = async <T>({
               mergeEpoch: initial.mergeEpoch,
               scopedDb: fencedDb,
               graphDb: fencedGraphDb,
+              unfencedDb: async (run) => {
+                assertActive();
+                return await scopedDb(run);
+              },
               signal: operationSignal,
               assertOwned,
               beforeRemoteEffect: async (effect) => {

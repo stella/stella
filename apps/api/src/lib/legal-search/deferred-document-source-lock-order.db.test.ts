@@ -1,14 +1,25 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisions,
+  caseLawSources,
+} from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 import { withDeferredDocumentSourceOwnership } from "@/api/lib/legal-search/deferred-document-source-ownership";
+import {
+  claimDocumentFetch,
+  storeBackfilledDocument,
+} from "@/api/lib/legal-search/sk-document-backfill";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -17,8 +28,39 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
  * the projection sync, so a fenced transaction must take the gate before it
  * holds the source. The fence's graph runner does; a graph transaction
  * opened on its plain runner would hold the source first, and the lock order
- * refuses it before it waits.
+ * refuses it before it waits. A corpus upload's reservations lock their
+ * addresses, which rank before the source too, so they run unfenced.
  */
+
+/** A one-heading document, as the SK parser produces it. */
+const storedAst: DocumentAst = {
+  version: 1,
+  source: {
+    system: "obcan.justice.sk",
+    documentId: "ownership-order",
+    webUrl: "https://example.test/web",
+    printUrl: "",
+  },
+  metadata: {
+    caseNumber: "1/2026",
+    ecli: null,
+    court: "Court",
+    decisionDate: null,
+    decisionType: null,
+    keywords: [],
+    statutes: [],
+  },
+  blocks: [
+    {
+      id: "b1",
+      anchorId: "h-1",
+      type: "heading",
+      level: 1,
+      plainText: "Rozsudok",
+      inlines: [{ type: "text", text: "Rozsudok" }],
+    },
+  ],
+};
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -119,4 +161,47 @@ test("the fence's source check after decision rows is no wait", async () => {
     decisionId,
   );
   expect(outcome).toEqual({ status: "completed", value: "checked" });
+});
+
+test("a fenced canonical store reserves its corpus addresses and reaches stored", async () => {
+  const id = await fencedDecision();
+  const scopedDb = transactionScopedDb(db);
+  const claim = await claimDocumentFetch(id, scopedDb);
+  if (claim.status !== "claimed") {
+    expect.unreachable(`expected a claim, got ${claim.status}`);
+  }
+  const transfer = {
+    layout: "packs",
+    putPacks: async () => await Promise.resolve(Result.ok(undefined)),
+  } as const satisfies CorpusTransfer;
+
+  const outcome = await storeBackfilledDocument({
+    decision: claim.decision,
+    document: {
+      fulltext: "Rozsudok\n\nText.",
+      documentAst: storedAst,
+      sections: [{ index: 0, type: "header", title: null, text: "Rozsudok" }],
+    },
+    mode: "canonical",
+    scopedDb,
+    transfer,
+  });
+
+  expect(outcome.unwrap()).toBe("stored");
+  expect(
+    await db
+      .select({
+        status: caseLawDecisions.corpusMirrorStatus,
+        fulltext: caseLawDecisions.fulltext,
+        textS3Key: caseLawDecisions.textS3Key,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id)),
+  ).toEqual([
+    {
+      status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+      fulltext: null,
+      textS3Key: expect.stringContaining("pack:legal-corpus/packs/"),
+    },
+  ]);
 });

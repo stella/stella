@@ -1318,8 +1318,10 @@ const storeBackfilledDocumentOwned = async ({
                 async () => await transfer.writeObjects(...args),
               ),
           };
+    // Reservations and their cleanup lock the upload's addresses, which rank
+    // before the source; settlement checks ownership through the graph runner.
     const batch = openCorpusPackBatch({
-      scopedDb,
+      scopedDb: fence.unfencedDb,
       transfer: fencedTransfer,
       signal: fence.signal,
     });
