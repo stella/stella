@@ -272,7 +272,7 @@ test("independent source routes merge cleanly and the generated API output remai
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true });
   }
-}, 60_000);
+});
 
 test("API determinism check rejects output that changes between generation passes", () => {
   const { directory, temporaryRoot } = fixture();
@@ -303,7 +303,7 @@ test("API determinism check rejects output that changes between generation passe
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 test("consumer generation prints once while the dedicated check validates identity once", () => {
   const { directory, temporaryRoot } = fixture();
@@ -350,7 +350,7 @@ test("consumer generation prints once while the dedicated check validates identi
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 test("fixture subprocesses do not inherit another checkout's prepared sources", () => {
   const inherited = {

@@ -5,6 +5,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import type { ChatDecisionLocator } from "@stll/api-contract/chat-reference-href";
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { createTestState } from "@stll/test-state";
 
@@ -182,6 +183,7 @@ const fullDecision = {
   updatedAt: "2017-01-12T00:00:00.000Z",
   documentAst: null,
   documentAstSource: null,
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
   projectionDigest: null,
   hasDocument: false,
   documentPending: false,
@@ -999,7 +1001,11 @@ test("maximizing a different decision docks the displaced main reader before nav
   const decisionRoute = router.createRoute({
     getParentRoute: () => root,
     path: "/law/$country/cases/$court/$slug",
-    loader: () => fullDecision,
+    // A decision page's loader carries the decision and where its document is.
+    loader: () => ({
+      decision: fullDecision,
+      document: { kind: "id", decisionId: fullDecision.id },
+    }),
     component: () => (
       <DecisionMainViewAction
         payload={side.payload}

@@ -72,7 +72,7 @@ const createOpenAIOrgAIConfig = (): OrgAIConfig => ({
   ],
   overrideModels: {
     chat: { provider: "openai", modelId: "gpt-5.4-mini" },
-    fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+    fast: { provider: "openai", modelId: "gpt-6-luna" },
     pdf: { provider: "openai", modelId: "gpt-5.4" },
     reasoning: { provider: "openai", modelId: "gpt-5.4" },
   },
@@ -831,7 +831,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       }).rawUsageMicroUnits;
     // Three distinct rates, so rating the wrong model fails below.
     expect(
-      new Set(["gpt-5.4-nano", "gpt-5.4-mini", "gpt-5.6"].map(ratedMicroUnits))
+      new Set(["gpt-6-luna", "gpt-5.4-mini", "gpt-5.6"].map(ratedMicroUnits))
         .size,
     ).toBe(3);
     const insertedRows: unknown[] = [];
@@ -862,7 +862,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       }),
     });
     const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
-    // No browsing pick: the role runs on the org's fast model (gpt-5.4-nano),
+    // No browsing pick: the role runs on the org's fast model (gpt-6-luna),
     // which differs from the chat model a task-keyed default would rate.
     const orgAIConfig = createOpenAIOrgAIConfig();
     expect(orgAIConfig.overrideModels?.browse).toBeUndefined();
@@ -909,7 +909,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     expect(insertedRows).toHaveLength(2);
     expect(insertedRows[0]).toMatchObject({
       modelRole: "browse",
-      rawUsageMicroUnits: ratedMicroUnits("gpt-5.4-nano"),
+      rawUsageMicroUnits: ratedMicroUnits("gpt-6-luna"),
     });
     expect(insertedRows[1]).toMatchObject({
       modelRole: "browse",
@@ -919,7 +919,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
       (event) => event.event === SERVER_ANALYTICS_EVENTS.aiGeneration,
     );
     expect(generations.map((event) => event.properties["$ai_model"])).toEqual([
-      "gpt-5.4-nano",
+      "gpt-6-luna",
       "gpt-5.6",
     ]);
   });
@@ -2523,7 +2523,7 @@ describe("a failed generation is recorded once per callbacks family", () => {
             root,
             child,
             root.forModel(boundModel("gpt-5.4")),
-            child.forModel(boundModel("gpt-5.4-nano")),
+            child.forModel(boundModel("gpt-6-luna")),
             child.forModel(boundModel("gpt-5.4")),
           ];
 

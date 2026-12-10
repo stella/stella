@@ -242,9 +242,11 @@ export const findNewerGenerationModels = ({
  * - `duplicate alias`: another ID of a model the picker already offers.
  * - `third-party relay`: a model served through a provider that does not own
  *   it.
+ * - `domain variant`: a variant of an offered model tuned for one domain; the
+ *   general model it derives from is the picker entry.
  */
 type ReviewedExclusionCategory =
-  "floating alias" | "duplicate alias" | "third-party relay";
+  "floating alias" | "duplicate alias" | "third-party relay" | "domain variant";
 type DatedReviewReason =
   `${number}-${number}-${number}: ${ReviewedExclusionCategory}; ${string}`;
 
@@ -268,6 +270,16 @@ const REVIEWED_MODEL_EXCLUSIONS = {
     "2026-09-18: third-party relay; GLM model served through the Mistral platform, not a Mistral model",
   "mistral:zai-glm-5-3-flash":
     "2026-10-23: third-party relay; GLM model served through the Mistral platform, not a Mistral model",
+  "mistral:zai-glm-5-4":
+    "2026-12-09: third-party relay; GLM model served through the Mistral platform, not a Mistral model",
+  "openai:gpt-6-astra-healthcare":
+    "2026-12-09: domain variant; healthcare variant of GPT-6 Astra, the offered general model",
+  "openai:gpt-6.1-sol-healthcare":
+    "2026-12-09: domain variant; healthcare variant of GPT-6.1 Sol, the offered general model",
+  "openai:gpt-6.2-astra-healthcare":
+    "2026-12-09: domain variant; healthcare variant of GPT-6.2 Astra, the offered general model",
+  "openai:gpt-6.2-sol-healthcare":
+    "2026-12-09: domain variant; healthcare variant of GPT-6.2 Sol, the offered general model",
   "openai:gpt-5.6-sol":
     "2026-08-28: duplicate alias; OpenAI's gpt-5.6 alias routes to Sol and is the offered picker ID",
   "openai:gpt-daybreak-blue-latest":

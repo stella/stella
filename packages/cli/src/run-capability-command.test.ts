@@ -1,21 +1,37 @@
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { PassThrough } from "node:stream";
 
 import { respondToMcpLifecycle } from "../tests/mcp-test-lifecycle.js";
 import { resolveEffectiveGrants } from "./auth/command-scopes.js";
 import { readCapabilityCatalog } from "./capability-catalog-data.js";
 import { parseCapabilityCatalog } from "./capability-catalog-load.js";
+import { bindCapabilityCatalog } from "./capability-catalog-session.js";
 import type { Context } from "./context.js";
 import {
   capabilityCommandPath,
   deriveCapabilityLeaf,
 } from "./generate-capability-tree.js";
+import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
 import { EXIT_CODES } from "./mcp-constants.js";
 import type { CapabilityFlagSpec, CapabilityLeafSpec } from "./route-types.js";
 import { runCapabilityCommand } from "./run-capability-command.js";
 
 const repositoryCapabilityCatalog = readCapabilityCatalog();
+
+const BOUND_DIGEST = "a".repeat(64);
+let discarded = 0;
+beforeEach(() => {
+  discarded = 0;
+  bindCapabilityCatalog({
+    status: "bound",
+    digest: BOUND_DIGEST,
+    discard: async () => {
+      discarded += 1;
+      await Promise.resolve();
+    },
+  });
+});
 
 type RecordedCall = { name: string; args: Record<string, unknown> };
 
@@ -34,6 +50,7 @@ type ServerResponse =
  */
 const startServer = (response: ServerResponse) => {
   const calls: RecordedCall[] = [];
+  const digests: (string | null)[] = [];
   let pageIndex = 0;
   const server = Bun.serve({
     port: 0,
@@ -51,6 +68,7 @@ const startServer = (response: ServerResponse) => {
       }
       const args = body.params.arguments ?? {};
       calls.push({ name: body.params.name, args });
+      digests.push(req.headers.get(MCP_CAPABILITY_CATALOG.digestHeader));
       // As the server answers: the capability output under `result`, in
       // structuredContent and as its JSON text.
       const text = (payload: unknown): Response =>
@@ -121,6 +139,7 @@ const startServer = (response: ServerResponse) => {
   });
   return {
     calls,
+    digests,
     url: server.url.origin,
     stop: () => {
       void server.stop(true);
@@ -1320,5 +1339,104 @@ describe("bulk ID command execution", () => {
     } finally {
       server.stop();
     }
+  });
+});
+
+describe("runCapabilityCommand: the catalog digest", () => {
+  test("every capability call carries the digest its command was built from", async () => {
+    const server = startServer({ kind: "echo" });
+    const tty = makeTtyContext({
+      serverUrl: server.url,
+      stdinData: "",
+      isTTY: false,
+    });
+    try {
+      for (const access of ["read", "write"] as const) {
+        await runCapabilityCommand({
+          context: tty.context,
+          flags: { dryRun: true },
+          spec: capSpec({ capabilityId: "a.operation", access }),
+        });
+      }
+    } finally {
+      server.stop();
+    }
+    expect(server.digests).toEqual([BOUND_DIGEST, BOUND_DIGEST]);
+  });
+
+  test("without a catalog a capability call is refused before the network", async () => {
+    bindCapabilityCatalog({
+      status: "unavailable",
+      reason: "the server's capability catalog could not be read",
+    });
+    const server = startServer({ kind: "echo" });
+    const tty = makeTtyContext({
+      serverUrl: server.url,
+      stdinData: "",
+      isTTY: false,
+    });
+    try {
+      await runCapabilityCommand({
+        context: tty.context,
+        flags: {},
+        spec: capSpec({ capabilityId: "a.operation" }),
+      });
+    } finally {
+      server.stop();
+    }
+    expect(server.calls).toEqual([]);
+    expect(tty.stderrText()).toContain(
+      "the server's capability catalog could not be read",
+    );
+    expect(tty.exitCode()).not.toBe(EXIT_CODES.ok);
+  });
+
+  test("a stale digest refusal forgets the cached projection that named it", async () => {
+    const server = startServer({
+      kind: "error",
+      error: {
+        code: "capability_catalog_stale",
+        message: "This command was built from an older capability catalog.",
+        retryable: true,
+      },
+    });
+    const tty = makeTtyContext({
+      serverUrl: server.url,
+      stdinData: "",
+      isTTY: false,
+    });
+    try {
+      await runCapabilityCommand({
+        context: tty.context,
+        flags: {},
+        spec: capSpec({ capabilityId: "a.operation" }),
+      });
+    } finally {
+      server.stop();
+    }
+    expect(discarded).toBe(1);
+    expect(tty.exitCode()).toBe(EXIT_CODES.server);
+  });
+
+  test("other refusals keep the cached projection", async () => {
+    const server = startServer({
+      kind: "error",
+      error: { code: "not_found", message: "Not found" },
+    });
+    const tty = makeTtyContext({
+      serverUrl: server.url,
+      stdinData: "",
+      isTTY: false,
+    });
+    try {
+      await runCapabilityCommand({
+        context: tty.context,
+        flags: {},
+        spec: capSpec({ capabilityId: "a.operation" }),
+      });
+    } finally {
+      server.stop();
+    }
+    expect(discarded).toBe(0);
   });
 });

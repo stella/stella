@@ -65,6 +65,55 @@ describe("normalizeOrgAIConfig auto-heal", () => {
     });
   });
 
+  test("reads a retired model as its successor, not the role default", () => {
+    const openAIProvider = {
+      provider: "openai",
+      apiKey: "test-key",
+      region: "global",
+    } as const;
+    const config: OrgAIConfig = {
+      providers: [googleProvider, openAIProvider, mistralProvider],
+      overrideModels: {
+        fast: { provider: "openai", modelId: "gpt-5.4-nano" },
+        chat: { provider: "google", modelId: "gemini-3.7-flash" },
+        reasoning: { provider: "mistral", modelId: "mistral-medium-latest" },
+        pdf: { provider: "openai", modelId: "gpt-5.4-nano" },
+        browse: { provider: "google", modelId: "gemini-3.1-flash-lite" },
+      },
+      decision: null,
+    };
+    const expected = {
+      fast: { provider: "openai", modelId: "gpt-5.4-mini" },
+      chat: { provider: "google", modelId: "gemini-3.8-flash" },
+      reasoning: { provider: "mistral", modelId: "mistral-large-4" },
+      pdf: { provider: "openai", modelId: "gpt-5.4-mini" },
+      browse: { provider: "google", modelId: "gemini-3.5-flash-lite" },
+    } as const;
+    // The successors are not the role defaults, so a default fallback fails.
+    expect(BYOK_DEFAULT_MODELS.openai.fast.modelId).not.toBe("gpt-5.4-mini");
+    expect(BYOK_DEFAULT_MODELS.google.chat.modelId).not.toBe(
+      "gemini-3.8-flash",
+    );
+
+    const normalized = normalizeOrgAIConfig(config);
+    expect(normalized.overrideModels).toEqual(expected);
+    // Both a healed config and one built without the read path resolve the
+    // successor for every task and role.
+    for (const source of [normalized, config]) {
+      expect(resolveOrgAIModelForTask(source, "short-text")).toEqual(
+        expected.fast,
+      );
+      expect(resolveOrgAIModelForTask(source, "chat")).toEqual(expected.chat);
+      expect(resolveOrgAIModelForTask(source, "reasoning")).toEqual(
+        expected.reasoning,
+      );
+      expect(resolveOrgAIModelForTask(source, "pdf")).toEqual(expected.pdf);
+      expect(resolveOrgAIModelForOverrideGroup(source, "browse")).toEqual(
+        expected.browse,
+      );
+    }
+  });
+
   test("leaves still-offered models untouched", () => {
     const config: OrgAIConfig = {
       providers: [googleProvider],

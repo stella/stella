@@ -12,7 +12,11 @@ import {
   API_TEST_DURATIONS_FILE_ENV,
   loadTestDurationWeights,
 } from "../apps/api/scripts/test-timings";
-import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
+import {
+  type Node,
+  parseSource,
+  walk,
+} from "../packages/scripts/src/syntax-tree";
 import { API_TEST_SHARD_IDS } from "./api-test-shard-plan";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
@@ -22,7 +26,7 @@ const MODULE_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 
 // Test runner entrypoints whose transitive import closure must widen the full
 // API suite whenever a runner helper changes.
-const API_TEST_RUNNER_ENTRYPOINTS = [
+export const API_TEST_RUNNER_ENTRYPOINTS = [
   "apps/api/scripts/run-tests.ts",
   "apps/api/scripts/run-postgres-tests.ts",
   "apps/api/scripts/run-valkey-tests.ts",
@@ -104,6 +108,23 @@ const apiExternalInputs = (root: string): string[] => {
   return external;
 };
 
+/**
+ * Declared root inputs whose only reader is a module the import graph sees.
+ * A change to one selects the tests whose closure holds that reader instead
+ * of the whole suite. `scripts/guard-rollout-policy.ts` is the one module that
+ * reads the rollout folder (api-test-impact.test.ts checks no API source
+ * names it).
+ */
+export const API_INPUT_READERS: readonly {
+  input: string;
+  reader: string;
+}[] = [
+  {
+    input: "scripts/guard-rollouts/**",
+    reader: "scripts/guard-rollout-policy.ts",
+  },
+];
+
 // The app a path lies under, other than the API itself.
 const appOf = (file: string): string | undefined => {
   const app = /^apps\/([^/]+)\//u.exec(file)?.[1];
@@ -115,16 +136,28 @@ const appOf = (file: string): string | undefined => {
  * own app (`apps/web/**`), or undefined when one matches any other input.
  * The graph sees another app's files: an API test imports its modules, or
  * reads them through a reader whose paths reach the app. So such a change
- * selects the tests that reach it, and widens only when none does.
+ * selects the tests that reach it, and widens only when none does. A file
+ * whose every matched input has a declared reader adds that reader instead.
  */
 const declaredAppChanges = (
   changed: readonly string[],
   inputs: readonly string[],
+  readers: Set<string>,
 ): { file: string; app: string }[] | undefined => {
   const changes: { file: string; app: string }[] = [];
   for (const file of changed) {
     const matched = inputs.filter((input) => new Bun.Glob(input).match(file));
     if (matched.length === 0) {
+      continue;
+    }
+    const declared = matched.map(
+      (input) =>
+        API_INPUT_READERS.find((entry) => entry.input === input)?.reader,
+    );
+    if (declared.every((reader) => reader !== undefined)) {
+      for (const reader of declared) {
+        readers.add(reader);
+      }
       continue;
     }
     const app = appOf(file);
@@ -228,10 +261,12 @@ const READER_PATTERN = {
 const SCANNER_PATTERN =
   /\b(?:readdir(?:Sync)?|Glob|glob)\b|import\.meta\.glob|\b(?:import|require)\s*\(\s*[^"'\s]/u;
 
-// Any call of import() or require() needs one of these in the raw text: the
-// keyword before a parenthesis or a comment, or a Unicode escape that can
-// spell either keyword. Other modules skip the syntax tree.
-const LOADER_CALL_PATTERN = /\b(?:import|require)\s*(?:\(|\/[*/])|\\u/u;
+// Any loader needs one of these in the raw text: `import` before a
+// parenthesis or a comment, the word `require` or `createRequire` anywhere
+// (a call, a property, a value held or passed on), or a Unicode escape that
+// can spell one. Other modules skip the syntax tree.
+const LOADER_CALL_PATTERN =
+  /\bimport\s*(?:\(|\/[*/])|\b(?:createRequire|require)\b|\\u/u;
 
 type ModuleReach = "all" | ReadonlySet<string>;
 
@@ -331,6 +366,382 @@ const textReach = (file: string, source: string): ModuleReach => {
   return apps;
 };
 
+/** A specifier the code spells out: a string, or a template without a substitution. */
+const isLiteralSpecifier = (node: Node | null | undefined): boolean =>
+  (node?.type === "Literal" && typeof node.value === "string") ||
+  (node?.type === "TemplateLiteral" && node.expressions.length === 0);
+
+/** A property's name where the code spells it: `a.name`, `a["name"]`,
+ *  ``a[`name`]``. */
+const memberName = (node: Node & { type: "MemberExpression" }) => {
+  if (!node.computed && node.property.type === "Identifier") {
+    return node.property.name;
+  }
+  if (
+    node.property.type === "TemplateLiteral" &&
+    node.property.expressions.length === 0
+  ) {
+    return node.property.quasis.at(0)?.value.cooked ?? undefined;
+  }
+  return node.property.type === "Literal" &&
+    typeof node.property.value === "string"
+    ? node.property.value
+    : undefined;
+};
+
+/**
+ * Whether an identifier named `require` is one scanImports reads: a call of
+ * it with a spelled-out specifier, `require.resolve`, which loads nothing,
+ * `typeof require`, a declaration or parameter of that name, or a key that
+ * only names a property.
+ */
+const isScannedRequire = (node: Node, ancestors: readonly Node[]): boolean => {
+  const parent = ancestors.at(-1);
+  if (parent === undefined) {
+    return false;
+  }
+  if (parent.type === "CallExpression") {
+    return parent.callee === node && isLiteralSpecifier(parent.arguments.at(0));
+  }
+  if (parent.type === "MemberExpression") {
+    // `x.require` is a member the caller reads on its own.
+    return parent.object !== node || memberName(parent) === "resolve";
+  }
+  if (parent.type === "UnaryExpression") {
+    return parent.operator === "typeof";
+  }
+  if (parent.type === "VariableDeclarator") {
+    return parent.id === node;
+  }
+  if (parent.type === "Property") {
+    // `{ require }` passes the loader on, and `const { require } = x`
+    // takes one.
+    return (
+      parent.key === node &&
+      !parent.computed &&
+      !parent.shorthand &&
+      ancestors.at(-2)?.type !== "ObjectPattern"
+    );
+  }
+  if (
+    parent.type === "FunctionDeclaration" ||
+    parent.type === "FunctionExpression" ||
+    parent.type === "ArrowFunctionExpression"
+  ) {
+    return parent.params.some((param) => param === node);
+  }
+  if (
+    parent.type === "MethodDefinition" ||
+    parent.type === "PropertyDefinition" ||
+    parent.type === "TSPropertySignature" ||
+    parent.type === "TSMethodSignature"
+  ) {
+    return parent.key === node;
+  }
+  return parent.type === "TSTypeQuery";
+};
+
+/** The specifier a call spells out as its first argument, if any. */
+const literalSpecifier = (call: Node): string | undefined => {
+  if (call.type !== "CallExpression") {
+    return undefined;
+  }
+  const argument = call.arguments.at(0);
+  if (argument?.type === "Literal" && typeof argument.value === "string") {
+    return argument.value;
+  }
+  return argument?.type === "TemplateLiteral" &&
+    argument.expressions.length === 0
+    ? (argument.quasis.at(0)?.value.cooked ?? undefined)
+    : undefined;
+};
+
+const isImportMetaUrl = (node: Node | undefined): boolean =>
+  node?.type === "MemberExpression" &&
+  node.object.type === "MetaProperty" &&
+  memberName(node) === "url";
+
+/**
+ * What a loader scanImports does not read loads: the module a call of it
+ * spells out, resolved from the calling module like an import; or
+ * "computed" where the name is not spelled out, or where it resolves from
+ * elsewhere and is not a package name, which resolves alike from anywhere.
+ */
+type UnscannedLoad = { specifier: string } | "computed";
+
+/**
+ * Whether a value holds the runtime's own `require`: `import.meta`,
+ * `module`, `globalThis`, `process.mainModule` or `require.main`. Any other
+ * object's `require` is a method of its own.
+ */
+const holdsLoader = (object: Node): boolean => {
+  if (object.type === "MetaProperty") {
+    return true;
+  }
+  if (object.type === "Identifier") {
+    return object.name === "module" || object.name === "globalThis";
+  }
+  return (
+    object.type === "MemberExpression" &&
+    object.object.type === "Identifier" &&
+    ((object.object.name === "process" &&
+      memberName(object) === "mainModule") ||
+      (object.object.name === "require" && memberName(object) === "main"))
+  );
+};
+
+/**
+ * A call of `module.require`, `import.meta.require` or another loader's
+ * `.require`, which loads relative to the calling module; nothing for its
+ * `.resolve`, which only names a file.
+ */
+const requireMemberLoad = (
+  node: Node,
+  ancestors: readonly Node[],
+): UnscannedLoad | undefined => {
+  const parent = ancestors.at(-1);
+  if (
+    parent?.type === "MemberExpression" &&
+    parent.object === node &&
+    memberName(parent) === "resolve"
+  ) {
+    return undefined;
+  }
+  const specifier =
+    parent?.type === "CallExpression" && parent.callee === node
+      ? literalSpecifier(parent)
+      : undefined;
+  return specifier === undefined ? "computed" : { specifier };
+};
+
+/** Whether a loader made by `factory` resolves names from the calling module. */
+const loadsFromCaller = (factory: Node): boolean =>
+  factory.type === "CallExpression" && isImportMetaUrl(factory.arguments.at(0));
+
+/**
+ * What a call of a loader `createRequire(base)` makes loads: the module it
+ * spells out where that resolves alike from the calling module (a package
+ * name, or any name with `import.meta.url` as the base); anything else. A
+ * relative name and a `#` subpath import resolve from the base's own
+ * directory and package.
+ */
+const loaderCallLoad = (factory: Node, call: Node): UnscannedLoad => {
+  const specifier = literalSpecifier(call);
+  return specifier !== undefined &&
+    (loadsFromCaller(factory) || !/^[./#]/u.test(specifier))
+    ? { specifier }
+    : "computed";
+};
+
+/**
+ * What every read of a loader binding loads, by its name anywhere in the
+ * module (another binding of the name only adds reads): nothing for
+ * `.resolve`, which only names a file, the module a call spells out, and
+ * anything for any other use.
+ */
+const loaderBindingLoads = (
+  program: Node,
+  name: string,
+  factory: Node,
+  declaration: Node,
+): UnscannedLoad[] => {
+  const loads: UnscannedLoad[] = [];
+  walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (
+      node.type !== "Identifier" ||
+      node.name !== name ||
+      node === declaration ||
+      (parent?.type === "MemberExpression" &&
+        parent.property === node &&
+        !parent.computed) ||
+      (parent?.type === "Property" && parent.key === node && !parent.computed)
+    ) {
+      return "visit-children";
+    }
+    if (
+      parent?.type === "MemberExpression" &&
+      parent.object === node &&
+      memberName(parent) === "resolve"
+    ) {
+      return "visit-children";
+    }
+    loads.push(
+      parent?.type === "CallExpression" && parent.callee === node
+        ? loaderCallLoad(factory, parent)
+        : "computed",
+    );
+    return "visit-children";
+  });
+  return loads;
+};
+
+/**
+ * What `createRequire(...)` at this node (the factory's binding, or
+ * `namespace.createRequire`) loads: nothing when its import names it, when
+ * it only `.resolve`s a name, or when it is bound to `require` with the
+ * calling module as its base, whose calls scanImports reads by that name;
+ * anything when bound to `require` with another base, since scanImports
+ * then resolves those calls from the wrong directory; what each read of a
+ * loader bound to another name loads; the module a direct call of the
+ * loader spells out; anything otherwise.
+ */
+const requireFactoryLoads = (
+  program: Node,
+  node: Node,
+  ancestors: readonly Node[],
+): UnscannedLoad[] => {
+  const parent = ancestors.at(-1);
+  if (parent?.type === "ImportSpecifier") {
+    return [];
+  }
+  if (parent?.type !== "CallExpression" || parent.callee !== node) {
+    return ["computed"];
+  }
+  const use = ancestors.at(-2);
+  if (
+    use?.type === "MemberExpression" &&
+    use.object === parent &&
+    memberName(use) === "resolve"
+  ) {
+    return [];
+  }
+  if (
+    use?.type === "VariableDeclarator" &&
+    use.init === parent &&
+    use.id.type === "Identifier"
+  ) {
+    if (use.id.name === "require") {
+      return loadsFromCaller(parent) ? [] : ["computed"];
+    }
+    return loaderBindingLoads(program, use.id.name, parent, use.id);
+  }
+  return use?.type === "CallExpression" && use.callee === parent
+    ? [loaderCallLoad(parent, use)]
+    : ["computed"];
+};
+const LOADER_FACTORY_MODULES = new Set(["module", "node:module"]);
+
+/**
+ * The names a module may call `createRequire` by: `createRequire` itself,
+ * and any local name it imports the factory as; and the names it holds the
+ * whole `node:module` module by, whose `.createRequire` is the factory.
+ */
+const loaderFactoryBindings = (program: Node) => {
+  const factories = new Set(["createRequire"]);
+  const namespaces = new Set<string>();
+  if (program.type !== "Program") {
+    return { factories, namespaces };
+  }
+  for (const statement of program.body) {
+    if (
+      statement.type !== "ImportDeclaration" ||
+      !LOADER_FACTORY_MODULES.has(statement.source.value)
+    ) {
+      continue;
+    }
+    for (const specifier of statement.specifiers) {
+      if (specifier.type !== "ImportSpecifier") {
+        namespaces.add(specifier.local.name);
+      } else if (
+        (specifier.imported.type === "Identifier"
+          ? specifier.imported.name
+          : specifier.imported.value) === "createRequire"
+      ) {
+        factories.add(specifier.local.name);
+      }
+    }
+  }
+  return { factories, namespaces };
+};
+
+/**
+ * Whether an identifier only names a property: `other.createRequire` off a
+ * named value other than the module's namespace, a key
+ * `{ createRequire: x }`, or a class member of that name. Neither reads the
+ * factory. Read off anything else, such as `require("node:module")`, or
+ * destructured out, it may be the factory.
+ */
+const namesOnlyAProperty = (node: Node, ancestors: readonly Node[]) => {
+  const parent = ancestors.at(-1);
+  if (parent?.type === "MemberExpression") {
+    return (
+      parent.property === node &&
+      !parent.computed &&
+      parent.object.type === "Identifier"
+    );
+  }
+  if (parent?.type === "Property") {
+    return (
+      parent.key === node &&
+      !parent.computed &&
+      !parent.shorthand &&
+      ancestors.at(-2)?.type !== "ObjectPattern"
+    );
+  }
+  return (
+    (parent?.type === "MethodDefinition" ||
+      parent?.type === "PropertyDefinition") &&
+    parent.key === node &&
+    !parent.computed
+  );
+};
+
+/**
+ * The modules a module loads that scanImports cannot see: whether it loads
+ * one it does not name (`import()` or `require()` of a computed name, or
+ * `require` held or passed on as a value), and the specifiers it spells out
+ * to a loader scanImports does not read (`module.require`,
+ * `import.meta.require`, a `createRequire` loader), which the graph follows
+ * like imports.
+ */
+const unscannedLoads = (
+  program: Node,
+): { computed: boolean; specifiers: string[] } => {
+  let computed = false;
+  const specifiers: string[] = [];
+  const add = (load: UnscannedLoad | undefined) => {
+    if (load === "computed") {
+      computed = true;
+    } else if (load !== undefined) {
+      specifiers.push(load.specifier);
+    }
+  };
+  const { factories, namespaces } = loaderFactoryBindings(program);
+  // Literal edges are still collected once a load is computed: a consumer
+  // that does not read the flag still follows them.
+  walk(program, (node, ancestors) => {
+    if (node.type === "ImportExpression") {
+      computed ||= !isLiteralSpecifier(node.source);
+    } else if (node.type === "MemberExpression") {
+      const name = memberName(node);
+      if (name === "require" && holdsLoader(node.object)) {
+        add(requireMemberLoad(node, ancestors));
+      } else if (
+        name === "createRequire" &&
+        node.object.type === "Identifier" &&
+        namespaces.has(node.object.name)
+      ) {
+        for (const load of requireFactoryLoads(program, node, ancestors)) {
+          add(load);
+        }
+      }
+    } else if (node.type === "Identifier" && node.name === "require") {
+      computed ||= !isScannedRequire(node, ancestors);
+    } else if (
+      node.type === "Identifier" &&
+      factories.has(node.name) &&
+      !namesOnlyAProperty(node, ancestors)
+    ) {
+      for (const load of requireFactoryLoads(program, node, ancestors)) {
+        add(load);
+      }
+    }
+    return "visit-children";
+  });
+  return { computed, specifiers };
+};
+
 /**
  * Reads a module for the import graph: its static imports and whether its
  * code (not its comments) reads files or scans directories, so prose that
@@ -348,40 +759,25 @@ export const analyzeModule = (file: string, source: string) => {
     transpiler = transpilers.ts;
   }
   const runnable = source.replace(/^#![^\n]*/u, "");
-  const imports = transpiler.scanImports(runnable);
+  const scannedImports = transpiler.scanImports(runnable);
   const mentionsReads = READER_PATTERN.test(runnable);
   const mentionsScans = SCANNER_PATTERN.test(runnable);
   const reachCandidate = mayHaveTextReach(runnable);
   const shouldTransform = mentionsReads || mentionsScans || reachCandidate;
   const code = shouldTransform ? transpiler.transformSync(runnable) : "";
-  let computedImports = false;
-  if (LOADER_CALL_PATTERN.test(runnable) || mentionsReads || mentionsScans) {
-    walk(parseSource(file, runnable).program, (node) => {
-      if (node.type === "ImportExpression") {
-        if (
-          node.source.type !== "Literal" ||
-          typeof node.source.value !== "string"
-        ) {
-          computedImports = true;
-        }
-      } else if (
-        node.type === "CallExpression" &&
-        node.callee.type === "Identifier" &&
-        node.callee.name === "require"
-      ) {
-        const specifier = node.arguments.at(0);
-        if (
-          specifier?.type !== "Literal" ||
-          typeof specifier.value !== "string"
-        ) {
-          computedImports = true;
-        }
-      }
-    });
-  }
+  const loads =
+    LOADER_CALL_PATTERN.test(runnable) || mentionsReads || mentionsScans
+      ? unscannedLoads(parseSource(file, runnable).program)
+      : { computed: false, specifiers: [] };
   return {
-    computedImports,
-    imports,
+    computedImports: loads.computed,
+    imports: [
+      ...scannedImports,
+      ...loads.specifiers.map((specifier) => ({
+        path: specifier,
+        kind: "require-call" as const,
+      })),
+    ],
     reads: mentionsReads && READER_PATTERN.test(code),
     reach: reachCandidate ? textReach(file, code) : new Set<string>(),
     scans: mentionsScans && SCANNER_PATTERN.test(code),
@@ -558,9 +954,11 @@ export const selectApiTestImpact = ({
     ) {
       return allApiTests();
     }
+    const inputReaders = new Set<string>();
     const appInputChanges = declaredAppChanges(
       changed,
       apiExternalInputs(root),
+      inputReaders,
     );
     if (appInputChanges === undefined) {
       return allApiTests();
@@ -584,15 +982,25 @@ export const selectApiTestImpact = ({
       ),
     ]);
     const preloadClosure = graph.closure(preload);
+    // Runner helpers live in apps/api/scripts and the shared scripts package;
+    // the runner also imports app modules, which select their own tests.
     const runnerClosure = new Set<string>();
     for (const entry of runnerEntries) {
       for (const file of graph.closure(entry)) {
-        if (file.startsWith("apps/api/scripts/")) {
+        if (
+          file.startsWith("apps/api/scripts/") ||
+          file.startsWith("packages/scripts/src/")
+        ) {
           runnerClosure.add(file);
         }
       }
     }
     if (
+      [...inputReaders].some(
+        (reader) =>
+          preloadClosure.has(reader) ||
+          runnerEntries.some((entry) => graph.closure(entry).has(reader)),
+      ) ||
       (graphFailurePolicy === "all" && graph.failed.size > 0) ||
       [...preloadClosure].some((file) => graph.failed.has(file)) ||
       [...runnerClosure].some((file) => graph.failed.has(file)) ||
@@ -671,9 +1079,16 @@ export const selectApiTestImpact = ({
     const unreached = new Map(
       appInputChanges.map(({ file, app }) => [file, app] as const),
     );
+    // Neither can a declared reader no test imports.
+    const unreachedReaders = new Set(inputReaders);
     const files = tests
       .filter((test) => {
         const closure = graph.closure(test);
+        for (const reader of unreachedReaders) {
+          if (closure.has(reader)) {
+            unreachedReaders.delete(reader);
+          }
+        }
         if (unreached.size > 0) {
           const read = new Set(
             [...new Set(unreached.values())].filter((app) =>
@@ -693,7 +1108,12 @@ export const selectApiTestImpact = ({
           return true;
         }
         return (
-          [...closure].some((file) => changedSet.has(file)) ||
+          [...closure].some(
+            (file) => changedSet.has(file) || inputReaders.has(file),
+          ) ||
+          // A module that failed analysis may hide an import of the reader.
+          (inputReaders.size > 0 &&
+            [...closure].some((file) => graph.failed.has(file))) ||
           (touchesApiOrPackages &&
             [...closure].some(
               (file) =>
@@ -705,7 +1125,7 @@ export const selectApiTestImpact = ({
         );
       })
       .map((file) => file.slice("apps/api/".length));
-    if (unreached.size > 0) {
+    if (unreached.size > 0 || unreachedReaders.size > 0) {
       return allApiTests();
     }
     if (files.length === 0) {

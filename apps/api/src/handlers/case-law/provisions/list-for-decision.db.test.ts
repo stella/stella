@@ -179,6 +179,7 @@ const setStatusGrants = async (mode: "grant" | "revoke") => {
       sql`, `,
     );
     if (mode === "grant") {
+      // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- restores the reader's migrated provision link status columns after the revoke above
       await run(sql`GRANT SELECT (${selection}) ON TABLE ${sql.identifier(relation)}
         TO stella_public_law_reader`);
     } else {

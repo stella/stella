@@ -147,6 +147,10 @@ export const decisionMatchToOpen = <THit>(
       return undefined;
     case "none":
       return undefined;
+    // Only another kind than the one named (an Advocate General's opinion
+    // under a bare number) stays with the list, where the reader sees it.
+    case "other_kind_held":
+      return undefined;
     default: {
       resolution satisfies never;
       return panic(`Unhandled decision resolution: ${String(resolution)}`);

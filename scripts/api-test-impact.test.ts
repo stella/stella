@@ -14,8 +14,10 @@ import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
 import {
   analyzeModule,
   API_ALL_RULES,
+  API_INPUT_READERS,
   API_SECURITY_BOUNDARY_RULES,
   API_SHARD_SECONDS,
+  API_TEST_RUNNER_ENTRYPOINTS,
   buildImportGraph,
   selectApiTestImpact,
 } from "./api-test-impact";
@@ -570,6 +572,151 @@ test("computed loader calls are found through comments and escapes, literal ones
   expect(computed("const load = (name) => \\u0072equire(name);")).toBe(true);
 });
 
+test("loaders scanImports cannot read are computed imports, a spelled-out template is not", () => {
+  const computed = (source: readonly string[]) =>
+    analyzeModule("module.ts", source.join("\n")).computedImports;
+  const fromModule = 'import { createRequire } from "node:module";';
+  expect(computed(["export const load = () => import(`./literal`);"])).toBe(
+    false,
+  );
+  expect(
+    computed([
+      fromModule,
+      "const require = createRequire(import.meta.url);",
+      'export const entry = require.resolve("pkg/package.json");',
+      'export const loaded = require("./literal");',
+    ]),
+  ).toBe(false);
+  expect(
+    computed([
+      fromModule,
+      'export const entry = createRequire(import.meta.url).resolve("pkg");',
+    ]),
+  ).toBe(false);
+  expect(computed(['export const cjs = typeof require !== "undefined";'])).toBe(
+    false,
+  );
+  for (const loader of [
+    [
+      fromModule,
+      "export const load = (name) => createRequire(import.meta.url)(name);",
+    ],
+    [
+      fromModule,
+      "const load = createRequire(base);",
+      "export const loaded = load(name);",
+    ],
+    [
+      fromModule,
+      "const load = createRequire(base);",
+      "export const loaders = [load];",
+    ],
+    // A relative name resolved from another module's directory.
+    [fromModule, 'export const load = () => createRequire(base)("./literal");'],
+    ["export const load = (name) => import.meta.require(name);"],
+    ["const load = require;", "export const loaded = load(name);"],
+    ["export const load = (name) => module.require(name);"],
+    ["const { require: load } = module;"],
+    ["export const loaders = { require };"],
+    // A subpath import resolved from another package's map.
+    [fromModule, 'export const load = () => createRequire(base)("#leaf");'],
+    // Bound to `require`, scanImports would resolve these calls from here.
+    [
+      fromModule,
+      "const require = createRequire(base);",
+      'export const loaded = require("./leaf");',
+    ],
+    [
+      'import { createRequire as make } from "node:module";',
+      "export const load = (name) => make(base)(name);",
+    ],
+    // The factory read off a value the module does not name, or taken out.
+    ['export const x = require("node:module").createRequire(base)("./x");'],
+    ["const { createRequire: make } = mod;"],
+  ]) {
+    expect(computed(loader)).toBe(true);
+  }
+  expect(
+    computed([
+      'export const where = import.meta.require.resolve("./leaf");',
+      "export const value = reference.createRequire(cell);",
+      "class Holder { createRequire() {} }",
+      "export const shape = { createRequire: 1 };",
+    ]),
+  ).toBe(false);
+});
+
+test("a loader scanImports cannot read loads the module it spells out as an import", () => {
+  const loads = (source: readonly string[]) => {
+    const { computedImports, imports } = analyzeModule(
+      "module.ts",
+      source.join("\n"),
+    );
+    return { computedImports, paths: imports.map(({ path: each }) => each) };
+  };
+  const fromModule = 'import { createRequire } from "node:module";';
+  expect(
+    loads([
+      fromModule,
+      'export const load = () => createRequire(import.meta.url)("./literal");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "./literal"] });
+  // A package name resolves alike from any directory.
+  expect(
+    loads([
+      fromModule,
+      'export const load = () => createRequire(require.resolve("react-dom"))("scheduler");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "scheduler"] });
+  expect(
+    loads([
+      'export const crypto = import.meta.require("node:crypto");',
+      'export const local = import.meta["require"]("./literal");',
+      'export const other = module.require("./other");',
+    ]),
+  ).toEqual({
+    computedImports: false,
+    paths: ["node:crypto", "./literal", "./other"],
+  });
+  // A loader bound to a name: each call's spelled-out package is an edge.
+  expect(
+    loads([
+      fromModule,
+      'const fromPackage = createRequire(path.join(root, "package.json"));',
+      'export const entry = fromPackage.resolve("pkg/package.json");',
+      'export const react = fromPackage("react");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "react"] });
+  // Another object's `require` is its own method.
+  expect(loads(["export const expected = reference.require(cell);"])).toEqual({
+    computedImports: false,
+    paths: [],
+  });
+  expect(
+    loads(["export const leaf = import.meta[`require`]('./leaf');"]),
+  ).toEqual({ computedImports: false, paths: ["./leaf"] });
+  // The factory under another name, or through the module's namespace.
+  expect(
+    loads([
+      'import { createRequire as make } from "node:module";',
+      'export const leaf = make(import.meta.url)("./leaf");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "./leaf"] });
+  expect(
+    loads([
+      'import * as nodeModule from "node:module";',
+      'export const leaf = nodeModule.createRequire(import.meta.url)("./leaf");',
+    ]),
+  ).toEqual({ computedImports: false, paths: ["node:module", "./leaf"] });
+  // A computed load before a spelled-out one keeps the spelled-out edge.
+  expect(
+    loads([
+      "const fallback = require;",
+      'export const leaf = import.meta.require("./leaf");',
+    ]),
+  ).toEqual({ computedImports: true, paths: ["./leaf"] });
+});
+
 test("duration budgeting uses selected work only and never creates an empty shard", () => {
   withRepository((root, write) => {
     const durationPath = path.join(root, "duration-cache.json");
@@ -671,6 +818,8 @@ test("the repository graph reaches real handler tests and workspace consumers", 
   expect(pkg.files.length).toBeLessThan(apiTestCount);
 }, 120_000);
 
+// timeout: Two walks over the real repository graph, like the test above; the
+// limit only catches a hang. A loaded nightly runner took 33 s.
 test("a real web change selects only tests with a web-reaching reader", () => {
   const repositoryRoot = path.resolve(import.meta.dir, "..");
   const selection = selectApiTestImpact({
@@ -698,7 +847,7 @@ test("a real web change selects only tests with a web-reaching reader", () => {
       testPath,
     ).toBe(true);
   }
-}, 30_000);
+}, 120_000);
 
 test("selection is a deterministic union through cycles, duplicates and reordered changes", () => {
   withRepository((root, write) => {
@@ -798,6 +947,10 @@ test("every declared external API test input widens a readable graph that reache
         ? path.posix.normalize(input.slice("$TURBO_ROOT$/".length))
         : path.posix.join("apps/api", input);
       if (pattern === "apps/api" || pattern.startsWith("apps/api/")) {
+        continue;
+      }
+      // An input with a declared reader selects that reader's tests instead.
+      if (API_INPUT_READERS.some((entry) => entry.input === pattern)) {
         continue;
       }
       const files = [
@@ -925,18 +1078,46 @@ test("runner rule and runner import closure widen only test-runner scripts and t
   withRepository((root, write) => {
     write(
       "apps/api/scripts/run-tests.ts",
-      'import { plan } from "./runner-helper"; export const ok = plan;',
+      'import { plan } from "./runner-helper"; import { check } from "@stll/scripts/src/runner-check"; export const ok = plan && check;',
     );
     write("apps/api/scripts/runner-helper.ts", "export const plan = true;");
+    write(
+      "packages/scripts/package.json",
+      JSON.stringify({
+        name: "@stll/scripts",
+        exports: { "./src/*": "./src/*.ts" },
+      }),
+    );
+    write(
+      "packages/scripts/src/runner-check.ts",
+      'import { parse } from "./runner-check-parse"; export const check = parse;',
+    );
+    write(
+      "packages/scripts/src/runner-check-parse.ts",
+      "export const parse = 1;",
+    );
+    write("packages/scripts/src/unrelated.ts", "export const other = true;");
     write("apps/api/scripts/seed-example.ts", "export const seed = true;");
     write("apps/api/scripts/seed-example.test.ts", 'import "./seed-example";');
-    // Transitive helper of run-tests.ts widens to the full suite.
+    // Transitive helpers of run-tests.ts, in the app or the shared scripts
+    // package, widen to the full suite.
+    for (const changed of [
+      "apps/api/scripts/runner-helper.ts",
+      "packages/scripts/src/runner-check.ts",
+      "packages/scripts/src/runner-check-parse.ts",
+    ]) {
+      expect(
+        selectApiTestImpact({ root, changed: [changed] }).mode,
+        changed,
+      ).toBe("all");
+    }
+    // A shared scripts module the runner does not import does not.
     expect(
       selectApiTestImpact({
         root,
-        changed: ["apps/api/scripts/runner-helper.ts"],
+        changed: ["packages/scripts/src/unrelated.ts"],
       }).mode,
-    ).toBe("all");
+    ).not.toBe("all");
     // Unrelated maintenance script and its test stay narrowly selected.
     expect(
       selectApiTestImpact({
@@ -1005,3 +1186,104 @@ test("changes to auth, permissions, MCP, or tenant-boundary modules always selec
     });
   });
 });
+
+test("a declared input with a known reader selects only the tests that import it", () => {
+  withRepository((root, write) => {
+    const entry = API_INPUT_READERS.at(0);
+    if (entry === undefined) {
+      expect.unreachable("a declared input reader");
+    }
+    const { input, reader } = entry;
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": {
+            inputs: ["$TURBO_DEFAULT$", `$TURBO_ROOT$/${input}`],
+          },
+        },
+      }),
+    );
+    write(reader, "export const rollouts = [];");
+    write(
+      "apps/api/src/rollout-reader.test.ts",
+      `import "../../../${reader}";`,
+    );
+    const rollout = input.replace("**", "example.json");
+    write(rollout, "{}");
+    expect(selectApiTestImpact({ root, changed: [rollout] })).toEqual({
+      mode: "selected",
+      files: ["src/rollout-reader.test.ts"],
+      shards: 1,
+    });
+    // A reader no test imports cannot be attributed, so it widens.
+    write("apps/api/src/rollout-reader.test.ts", "export const none = 0;");
+    expect(selectApiTestImpact({ root, changed: [rollout] }).mode).toBe("all");
+    write(
+      "apps/api/src/rollout-reader.test.ts",
+      `import "../../../${reader}";`,
+    );
+    // A file under the input that also matches an input without a reader
+    // still widens.
+    write(
+      "turbo.json",
+      JSON.stringify({
+        tasks: {
+          "@stll/api#test": {
+            inputs: [
+              "$TURBO_DEFAULT$",
+              `$TURBO_ROOT$/${input}`,
+              "$TURBO_ROOT$/scripts/**",
+            ],
+          },
+        },
+      }),
+    );
+    expect(selectApiTestImpact({ root, changed: [rollout] }).mode).toBe("all");
+  });
+});
+
+// timeout: builds the import graph of every API test once.
+test("every declared input reader is an API test input no other module of an API test names", () => {
+  const repositoryRoot = path.resolve(import.meta.dir, "..");
+  const turbo = v.parse(
+    v.object({
+      tasks: v.object({
+        "@stll/api#test": v.object({ inputs: v.array(v.string()) }),
+      }),
+    }),
+    Bun.JSONC.parse(
+      readFileSync(path.join(repositoryRoot, "turbo.json"), "utf-8"),
+    ),
+  );
+  const graph = buildImportGraph(repositoryRoot, [
+    ...listApiTestPaths(path.join(repositoryRoot, "apps/api")).map(
+      (file) => `apps/api/${file}`,
+    ),
+    "apps/api/src/tests/setup-env.ts",
+    ...API_TEST_RUNNER_ENTRYPOINTS,
+  ]);
+  // Every module the walk from the API tests visits, each analyzed once.
+  const modules = new Set(graph.reaches.keys());
+  // Fail closed: a graph that reaches nothing proves nothing.
+  expect(modules.size).toBeGreaterThan(1000);
+  for (const { input, reader } of API_INPUT_READERS) {
+    expect(turbo.tasks["@stll/api#test"].inputs, input).toContain(
+      `$TURBO_ROOT$/${input}`,
+    );
+    expect(modules.has(reader), reader).toBe(true);
+    // The folder the input covers, named in a string as a reader would.
+    const folder = path.posix.basename(path.posix.dirname(input));
+    const escaped = folder.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&");
+    const named = new RegExp(`["'\`][^"'\`\\n]*${escaped}(?![\\w.-])`, "u");
+    expect(
+      [...modules].filter(
+        (file) =>
+          file !== reader &&
+          /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(file) &&
+          named.test(readFileSync(path.join(repositoryRoot, file), "utf-8")),
+      ),
+      input,
+    ).toEqual([]);
+  }
+}, 120_000);

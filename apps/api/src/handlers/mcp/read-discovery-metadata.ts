@@ -43,6 +43,9 @@ const discoveryMetadataSchema = v.object({
     protocol: v.literal(STELLA_API_CONTRACT.protocol),
     revision: v.literal(STELLA_API_CONTRACT.revision),
     capabilities: v.object({
+      "capability-catalog": v.literal(
+        STELLA_API_CONTRACT.capabilities["capability-catalog"],
+      ),
       "document-version-upload": v.literal(
         STELLA_API_CONTRACT.capabilities["document-version-upload"],
       ),

@@ -24,6 +24,7 @@ import type { Transaction } from "@/api/db/types";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import { resolveEffectiveChatModelId } from "@/api/lib/chat-model-selection";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import {
   ChatCompactionError,
@@ -377,6 +378,13 @@ const compactThread = async ({
     return configResult;
   }
   const { orgAIConfig, managedAIResidency } = configResult.value;
+  // The thread's pick as a send would run it: a retired model on its
+  // successor, a pick no longer available on the organization's default.
+  const chatModel = resolveEffectiveChatModelId({
+    devModelId: undefined,
+    threadChatModel: thread.chatModel,
+    orgAIConfig,
+  });
 
   // The thread's sends drew its actions; the drain takes a background slot.
   const admitted = await runScheduledBackgroundWork({
@@ -390,7 +398,7 @@ const compactThread = async ({
     run: async (leaseSignal, admission) => {
       // Sized for the model the admitted tier serves.
       const { preserveTokens, triggerTokens } = resolveChatCompactionBudget({
-        chatModelOverride: thread.chatModel ?? undefined,
+        chatModelOverride: chatModel,
         orgAIConfig,
         organizationId: thread.organizationId,
         modelTier: admission.modelTier,
@@ -424,7 +432,7 @@ const compactThread = async ({
               },
             }),
             beforeDispatchAuthorization,
-            modelId: thread.chatModel ?? undefined,
+            modelId: chatModel,
             orgAIConfig,
             managedAIResidency,
             organizationId: thread.organizationId,

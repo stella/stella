@@ -6,7 +6,7 @@ import {
   publishedCaseLawDecisionIndexDefinitionPredicateSql,
   publishedCaseLawDecisionIndexPredicateSql,
 } from "@/api/lib/case-law/published-decisions-sql";
-import type { RequiredMigrationIndex } from "@/api/lib/db/migration-history";
+import type { RequiredMigrationIndex } from "@/api/lib/db/required-migration-index";
 import { decisionDateNotBeforeFilingYearSql } from "@/api/lib/decision-date-bounds-sql";
 
 /** Filing-year replacements rebuild the indexes the catalog records, including this predicate. */

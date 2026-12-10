@@ -46,12 +46,12 @@ import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 import {
+  afterStatementTimeout,
   initialBatchState,
   isHeldTooLong,
   nextBatch,
 } from "@stll/db-load-gate/health";
 import type {
-  BatchOutcome,
   BatchState,
   HealthConfig,
   Verdict,
@@ -80,6 +80,7 @@ import {
 } from "@/api/lib/case-law/decision-work";
 import { loadLocalCourtWeights } from "@/api/lib/case-law/local-case-law-config";
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution";
+import { tryLockCaseLawKey } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { setCorpusBackfillStatementTimeout } from "@/api/lib/legal-search/backfill-statement-timeout";
 import { logger } from "@/api/lib/observability/logger";
@@ -493,11 +494,13 @@ const tryAdvanceCitationAuthoritySweep = async (
   tx: CitationAuthorityTx,
   { courtWeightEntries, intervalMs, limit }: CitationAuthoritySweepBatchOptions,
 ): Promise<CitationAuthoritySweepStep | null> => {
-  const lockResult: unknown = await tx.execute(
-    sql`SELECT pg_try_advisory_xact_lock(hashtext('case_law'), hashtext('citation_authority_recompute')) AS locked`,
-  );
-  const lockRow = executedRows(lockResult).at(0);
-  if (!isRecord(lockRow) || lockRow["locked"] !== true) {
+  if (
+    !(await tryLockCaseLawKey({
+      tx,
+      namespace: "citationAuthority",
+      key: "sweep",
+    }))
+  ) {
     return null;
   }
   const position = await readSweepPosition(tx, intervalMs);
@@ -542,13 +545,29 @@ export type CitationAuthoritySweepTurn =
       sleepMs: number;
     }
   /** An admitted batch failed and rolled back with its position. */
-  | { type: "failed"; cause: unknown };
+  | { type: "failed"; cause: unknown }
+  /**
+   * The governor stopped the sweep: its smallest batch kept timing out past
+   * every hold. Nothing runs again in this process.
+   */
+  | {
+      type: "stopped";
+      reason: "statement_timeout_at_min_size";
+      timeouts: number;
+      /** The timeout that stopped it. */
+      cause: unknown;
+    };
 
 type CitationAuthoritySweepOptions = {
-  /** Runs one batch in a transaction of its own. */
-  runBatch: <Value>(
-    work: (tx: CitationAuthorityTx) => Promise<Value>,
-  ) => Promise<Value>;
+  /**
+   * Runs one batch in a transaction of its own; null when another replica
+   * holds the sweep's lock.
+   */
+  runBatch: (
+    work: (
+      tx: CitationAuthorityTx,
+    ) => Promise<CitationAuthoritySweepStep | null>,
+  ) => Promise<CitationAuthoritySweepStep | null>;
   /** The shared load governor's verdict, read before every batch. */
   readVerdict: () => Promise<Verdict>;
   config: HealthConfig;
@@ -564,7 +583,8 @@ type CitationAuthoritySweepOptions = {
  * admitted by a fresh verdict, a stopped or unreadable database holds the
  * sweep with a growing backoff, a degraded one halves the batch and doubles
  * the gap, and the batch size follows the time each batch takes. A statement
- * timeout shrinks the next batch. The governor's state lives with the
+ * timeout shrinks the next batch; at the minimum size it holds the sweep, and
+ * past the governor's holds it stops it. The governor's state lives with the
  * process: a new process starts from the initial size and the next verdict.
  */
 export const createCitationAuthoritySweep = ({
@@ -582,32 +602,49 @@ export const createCitationAuthoritySweep = ({
   };
   let state: BatchState = { ...initialBatchState(config), size: initialSize };
   let lastDurationMs: number | null = null;
-  let lastOutcome: BatchOutcome = "success";
+  // Once the governor stops the sweep, every later turn reports that stop.
+  let stopped: Extract<CitationAuthoritySweepTurn, { type: "stopped" }> | null =
+    null;
   return async (
     loadCourtWeightEntries: () => Promise<readonly CourtWeightEntry[]>,
   ): Promise<CitationAuthoritySweepTurn> => {
+    if (stopped !== null) {
+      return stopped;
+    }
+    const verdict = await readVerdict();
+    // A statement-timeout hold runs nothing until it ends, whatever the load;
+    // a load hold asks the verdict again on every turn.
+    if (
+      state.holdCause === "statement_timeout" &&
+      state.holdUntil !== null &&
+      clock() < state.holdUntil
+    ) {
+      return {
+        type: "held",
+        verdict,
+        holdUntil: state.holdUntil,
+        heldTooLong: isHeldTooLong(state, clock(), config),
+      };
+    }
     const decision = nextBatch({
       state,
-      verdict: await readVerdict(),
+      verdict,
       lastDurationMs,
       config,
       clock,
-      outcome: lastOutcome,
     });
-    state = decision.state;
     if (decision.action === "hold") {
-      // A hold sizes nothing, so the last batch's duration and outcome stay
-      // for the batch that runs once the hold ends.
+      state = decision.state;
+      // A hold sizes nothing, so the last batch's duration stays for the
+      // batch that runs once the hold ends.
       return {
         type: "held",
         verdict: decision.verdict,
-        holdUntil:
-          decision.holdUntil ?? panic("A load governor hold carries its end"),
+        holdUntil: decision.holdUntil,
         heldTooLong: isHeldTooLong(state, clock(), config),
       };
     }
     lastDurationMs = null;
-    lastOutcome = "success";
     let startedAt = clock();
     const ran = await Result.tryPromise(async () => {
       const courtWeightEntries = await loadCourtWeightEntries();
@@ -622,17 +659,45 @@ export const createCitationAuthoritySweep = ({
           }),
       );
     });
+    // A run decision lasts only once its batch completes, as a backfill's
+    // does with its transaction: a failed batch leaves the state it was
+    // admitted from, so no failure clears the timeout count.
     if (Result.isError(ran)) {
       const cause = ran.error.cause;
       if (isPgError(cause, PG_ERROR.QUERY_CANCELED)) {
-        lastOutcome = "statement_timeout";
+        // A larger batch shrinks, the smallest one holds, then stops.
+        const judged = afterStatementTimeout({
+          admittedFrom: state,
+          ranSize: decision.size,
+          verdict,
+          config,
+          clock,
+        });
+        if (judged.action === "stop") {
+          stopped = {
+            type: "stopped",
+            reason: judged.reason,
+            timeouts: judged.timeouts,
+            cause,
+          };
+          return stopped;
+        }
+        state = judged.state;
       }
       return { type: "failed", cause };
     }
-    // Only a batch that scanned measures the batch; a poll between passes or
-    // a lost lock says nothing about its cost.
+    // Only a batch that scanned clears the timeout count and measures the
+    // batch. A poll between passes or a lost lock ran no batch: the run
+    // decision's load judgement lasts, but a timeout episode in progress
+    // keeps its count, start and hold count.
     if (ran.value?.type === "advanced") {
+      state = decision.state;
       lastDurationMs = clock() - startedAt;
+    } else if (state.minSizeTimeouts > 0) {
+      const { minSizeTimeouts, heldSince, holdCount } = state;
+      state = { ...decision.state, minSizeTimeouts, heldSince, holdCount };
+    } else {
+      state = decision.state;
     }
     return {
       type: "ran",

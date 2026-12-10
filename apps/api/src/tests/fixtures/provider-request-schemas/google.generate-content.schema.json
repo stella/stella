@@ -1,5 +1,17 @@
 {
   "$defs": {
+    "AudioMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "endOffset": {
+          "type": "string"
+        },
+        "startOffset": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "AudioResponseFormat": {
       "additionalProperties": false,
       "properties": {
@@ -7,7 +19,11 @@
           "type": "integer"
         },
         "delivery": {
-          "enum": ["DELIVERY_UNSPECIFIED", "INLINE", "URI"],
+          "enum": [
+            "DELIVERY_UNSPECIFIED",
+            "INLINE",
+            "URI"
+          ],
           "type": "string"
         },
         "mimeType": {
@@ -31,6 +47,9 @@
     "AudioTranscription": {
       "additionalProperties": false,
       "properties": {
+        "languageCode": {
+          "type": "string"
+        },
         "speakerLabel": {
           "type": "string"
         },
@@ -77,7 +96,14 @@
           "$ref": "#/$defs/LanguageHints"
         },
         "mode": {
-          "enum": ["MODE_UNSPECIFIED", "VERBATIM", "SMART"],
+          "enum": [
+            "MODE_UNSPECIFIED",
+            "VERBATIM",
+            "SMART"
+          ],
+          "type": "string"
+        },
+        "sourceText": {
           "type": "string"
         },
         "wordTimestamp": {
@@ -182,6 +208,29 @@
       },
       "type": "object"
     },
+    "DocumentMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "contentLayers": {
+          "items": {
+            "enum": [
+              "CONTENT_LAYER_UNSPECIFIED",
+              "PAGE_IMAGE",
+              "PAGE_TEXT"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "endPage": {
+          "type": "integer"
+        },
+        "startPage": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "DynamicRetrievalConfig": {
       "additionalProperties": false,
       "properties": {
@@ -189,7 +238,10 @@
           "type": "number"
         },
         "mode": {
-          "enum": ["MODE_UNSPECIFIED", "MODE_DYNAMIC"],
+          "enum": [
+            "MODE_UNSPECIFIED",
+            "MODE_DYNAMIC"
+          ],
           "type": "string"
         }
       },
@@ -205,7 +257,10 @@
           "type": "string"
         },
         "language": {
-          "enum": ["LANGUAGE_UNSPECIFIED", "PYTHON"],
+          "enum": [
+            "LANGUAGE_UNSPECIFIED",
+            "PYTHON"
+          ],
           "type": "string"
         }
       },
@@ -270,7 +325,13 @@
           "type": "array"
         },
         "mode": {
-          "enum": ["MODE_UNSPECIFIED", "AUTO", "ANY", "NONE", "VALIDATED"],
+          "enum": [
+            "MODE_UNSPECIFIED",
+            "AUTO",
+            "ANY",
+            "NONE",
+            "VALIDATED"
+          ],
           "type": "string"
         }
       },
@@ -280,7 +341,11 @@
       "additionalProperties": false,
       "properties": {
         "behavior": {
-          "enum": ["UNSPECIFIED", "BLOCKING", "NON_BLOCKING"],
+          "enum": [
+            "UNSPECIFIED",
+            "BLOCKING",
+            "NON_BLOCKING"
+          ],
           "type": "string"
         },
         "description": {
@@ -340,6 +405,24 @@
         "data": {
           "type": "string"
         },
+        "displayName": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "FunctionResponseFileData": {
+      "additionalProperties": false,
+      "properties": {
+        "displayName": {
+          "type": "string"
+        },
+        "fileUri": {
+          "type": "string"
+        },
         "mimeType": {
           "type": "string"
         }
@@ -349,8 +432,34 @@
     "FunctionResponsePart": {
       "additionalProperties": false,
       "properties": {
+        "audioMetadata": {
+          "$ref": "#/$defs/AudioMetadata"
+        },
+        "documentMetadata": {
+          "$ref": "#/$defs/DocumentMetadata"
+        },
+        "fileData": {
+          "$ref": "#/$defs/FunctionResponseFileData"
+        },
         "inlineData": {
           "$ref": "#/$defs/FunctionResponseBlob"
+        },
+        "mediaProcessing": {
+          "enum": [
+            "MEDIA_PROCESSING_UNSPECIFIED",
+            "STATIC",
+            "AGENTIC"
+          ],
+          "type": "string"
+        },
+        "mediaResolution": {
+          "$ref": "#/$defs/V1mainMediaResolution"
+        },
+        "spreadsheetMetadata": {
+          "$ref": "#/$defs/SpreadsheetMetadata"
+        },
+        "videoMetadata": {
+          "$ref": "#/$defs/VideoMetadata"
         }
       },
       "type": "object"
@@ -358,6 +467,9 @@
     "GenerateContentRequest": {
       "additionalProperties": false,
       "properties": {
+        "cacheControl": {
+          "$ref": "#/$defs/RequestCacheControl"
+        },
         "cachedContent": {
           "type": "string"
         },
@@ -389,7 +501,12 @@
           "type": "array"
         },
         "serviceTier": {
-          "enum": ["unspecified", "standard", "flex", "priority"],
+          "enum": [
+            "unspecified",
+            "standard",
+            "flex",
+            "priority"
+          ],
           "type": "string"
         },
         "store": {
@@ -462,7 +579,12 @@
         },
         "responseModalities": {
           "items": {
-            "enum": ["MODALITY_UNSPECIFIED", "TEXT", "IMAGE", "AUDIO"],
+            "enum": [
+              "MODALITY_UNSPECIFIED",
+              "TEXT",
+              "IMAGE",
+              "AUDIO"
+            ],
             "type": "string"
           },
           "type": "array"
@@ -536,7 +658,38 @@
         "aspectRatio": {
           "type": "string"
         },
+        "background": {
+          "enum": [
+            "BACKGROUND_UNSPECIFIED",
+            "AUTO",
+            "TRANSPARENT",
+            "OPAQUE"
+          ],
+          "type": "string"
+        },
         "imageSize": {
+          "type": "string"
+        },
+        "task": {
+          "enum": [
+            "TASK_UNSPECIFIED",
+            "UPSCALE",
+            "SVG_LAYERING"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ImageMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "referenceType": {
+          "enum": [
+            "REFERENCE_TYPE_UNSPECIFIED",
+            "BASE_IMAGE",
+            "MASK"
+          ],
           "type": "string"
         }
       },
@@ -566,7 +719,11 @@
           "type": "string"
         },
         "delivery": {
-          "enum": ["DELIVERY_UNSPECIFIED", "INLINE", "URI"],
+          "enum": [
+            "DELIVERY_UNSPECIFIED",
+            "INLINE",
+            "URI"
+          ],
           "type": "string"
         },
         "imageSize": {
@@ -580,7 +737,11 @@
           "type": "string"
         },
         "mimeType": {
-          "enum": ["MIME_TYPE_UNSPECIFIED", "IMAGE_JPEG"],
+          "enum": [
+            "MIME_TYPE_UNSPECIFIED",
+            "IMAGE_JPEG",
+            "IMAGE_PNG"
+          ],
           "type": "string"
         }
       },
@@ -659,11 +820,17 @@
     "Part": {
       "additionalProperties": false,
       "properties": {
+        "audioMetadata": {
+          "$ref": "#/$defs/AudioMetadata"
+        },
         "audioTranscription": {
           "$ref": "#/$defs/AudioTranscription"
         },
         "codeExecutionResult": {
           "$ref": "#/$defs/CodeExecutionResult"
+        },
+        "documentMetadata": {
+          "$ref": "#/$defs/DocumentMetadata"
         },
         "executableCode": {
           "$ref": "#/$defs/ExecutableCode"
@@ -677,11 +844,18 @@
         "functionResponse": {
           "$ref": "#/$defs/FunctionResponse"
         },
+        "imageMetadata": {
+          "$ref": "#/$defs/ImageMetadata"
+        },
         "inlineData": {
           "$ref": "#/$defs/Blob"
         },
         "mediaProcessing": {
-          "enum": ["MEDIA_PROCESSING_UNSPECIFIED", "STATIC", "AGENTIC"],
+          "enum": [
+            "MEDIA_PROCESSING_UNSPECIFIED",
+            "STATIC",
+            "AGENTIC"
+          ],
           "type": "string"
         },
         "mediaResolution": {
@@ -693,6 +867,9 @@
         },
         "speechMetadata": {
           "$ref": "#/$defs/SpeechMetadata"
+        },
+        "spreadsheetMetadata": {
+          "$ref": "#/$defs/SpreadsheetMetadata"
         },
         "text": {
           "type": "string"
@@ -719,6 +896,19 @@
       "additionalProperties": false,
       "properties": {
         "voiceName": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RequestCacheControl": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "MODE_UNSPECIFIED",
+            "OFF"
+          ],
           "type": "string"
         }
       },
@@ -813,25 +1003,43 @@
           "$ref": "#/$defs/Schema"
         },
         "maxItems": {
-          "type": ["string", "integer"]
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "maxLength": {
-          "type": ["string", "integer"]
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "maxProperties": {
-          "type": ["string", "integer"]
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "maximum": {
           "type": "number"
         },
         "minItems": {
-          "type": ["string", "integer"]
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "minLength": {
-          "type": ["string", "integer"]
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "minProperties": {
-          "type": ["string", "integer"]
+          "type": [
+            "string",
+            "integer"
+          ]
         },
         "minimum": {
           "type": "number"
@@ -912,6 +1120,15 @@
         "multiSpeakerVoiceConfig": {
           "$ref": "#/$defs/MultiSpeakerVoiceConfig"
         },
+        "textNormalization": {
+          "enum": [
+            "TEXT_NORMALIZATION_UNSPECIFIED",
+            "AUTO",
+            "ENABLED",
+            "DISABLED"
+          ],
+          "type": "string"
+        },
         "voiceConfig": {
           "$ref": "#/$defs/VoiceConfig"
         }
@@ -925,6 +1142,30 @@
           "type": "string"
         },
         "style": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "SpreadsheetMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "contentLayers": {
+          "items": {
+            "enum": [
+              "CONTENT_LAYER_UNSPECIFIED",
+              "DATA",
+              "FORMULAS",
+              "VISUAL"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sheetIndex": {
+          "type": "integer"
+        },
+        "visibleCells": {
           "type": "string"
         }
       },
@@ -958,7 +1199,11 @@
       "additionalProperties": false,
       "properties": {
         "mimeType": {
-          "enum": ["MIME_TYPE_UNSPECIFIED", "APPLICATION_JSON", "TEXT_PLAIN"],
+          "enum": [
+            "MIME_TYPE_UNSPECIFIED",
+            "APPLICATION_JSON",
+            "TEXT_PLAIN"
+          ],
           "type": "string"
         },
         "schema": {}
@@ -980,7 +1225,8 @@
             "MINIMAL",
             "LOW",
             "MEDIUM",
-            "HIGH"
+            "HIGH",
+            "XHIGH"
           ],
           "type": "string"
         }
@@ -1046,7 +1292,8 @@
             "GOOGLE_SEARCH_IMAGE",
             "URL_CONTEXT",
             "GOOGLE_MAPS",
-            "FILE_SEARCH"
+            "FILE_SEARCH",
+            "MEDIA_PROCESSING"
           ],
           "type": "string"
         }
@@ -1085,7 +1332,8 @@
             "GOOGLE_SEARCH_IMAGE",
             "URL_CONTEXT",
             "GOOGLE_MAPS",
-            "FILE_SEARCH"
+            "FILE_SEARCH",
+            "MEDIA_PROCESSING"
           ],
           "type": "string"
         }
@@ -1128,6 +1376,18 @@
     "VideoMetadata": {
       "additionalProperties": false,
       "properties": {
+        "contentLayers": {
+          "items": {
+            "enum": [
+              "CONTENT_LAYER_UNSPECIFIED",
+              "FRAMES",
+              "AUDIO",
+              "TRANSCRIPT"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
         "endOffset": {
           "type": "string"
         },

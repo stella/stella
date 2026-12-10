@@ -23,6 +23,7 @@ import {
 } from "@stll/legal-ast/document-ast";
 import { emptyAstSchema } from "@stll/legal-ast/document-types";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
+import { documentWindowQuerySchema } from "@stll/legal-ast/document-window";
 import { projectionDigest as digestAst } from "@stll/legal-ast/projection-digest";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -149,6 +150,7 @@ export const readDecisionTextColumnWritten = definePublicLawSharedQuery(
 );
 
 export const readDecisionQuerySchema = v.object({
+  window: documentWindowQuerySchema,
   caseFileCursor: v.optional(
     v.pipe(
       paginationCursorSchema(),

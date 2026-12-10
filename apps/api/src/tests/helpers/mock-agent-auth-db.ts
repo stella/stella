@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { oauthResource } from "@/api/db/auth-schema";
 import { rlsDb, rootDb } from "@/api/db/root";
+import { openTransactionCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { getBetterAuthOAuthResources } from "@/api/lib/oauth-resource-policy";
 import {
   getTestDb,
@@ -88,9 +89,21 @@ const installDatabaseBoundary = (database: TestDatabase) => {
               ),
           );
         const outer = openTransaction.getStore();
-        return outer === undefined
-          ? await database.transaction(run)
-          : await outer.transaction(run);
+        // The production pools open a commit-effect scope per transaction;
+        // this boundary does the same, so effects wait for this COMMIT here too.
+        const effects = openTransactionCommitEffects({ independent: true });
+        let committed = false;
+        try {
+          const result = await effects.run(async () =>
+            outer === undefined
+              ? await database.transaction(run)
+              : await outer.transaction(run),
+          );
+          committed = true;
+          return result;
+        } finally {
+          effects.settle(committed);
+        }
       },
     },
     update: { configurable: true, value: database.update.bind(database) },

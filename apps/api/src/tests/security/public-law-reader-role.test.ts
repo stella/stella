@@ -79,6 +79,7 @@ import {
   assertPublicLawDatabaseRolePermissions,
   type PublicLawDatabaseRolePermissions,
   publicLawDatabaseRolePermissionsSql,
+  publicLawReadableColumnsOutsideGrantsSql,
 } from "@/api/lib/public-law-read-db";
 import {
   CASE_LAW_DECISION_VIEW_SELECT_GRANTS_BY_STAGE,
@@ -233,20 +234,18 @@ const revokeOtherDatabaseConnectFromPublic = async (
   }
 };
 
-const rolePermissionsAfter = async (
+/** What `read` sees as the reader role after `setup`, all rolled back. */
+const readAsReaderAfter = async <T>(
   setup: (tx: TestDatabaseTransaction) => Promise<void>,
-  columnGrants: PublicLawColumnGrantsByRelation = PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
-): Promise<PublicLawDatabaseRolePermissions | undefined> => {
-  let permissions: PublicLawDatabaseRolePermissions | undefined;
+  read: (tx: TestDatabaseTransaction) => Promise<T>,
+): Promise<T | undefined> => {
+  let seen: T | undefined;
   try {
     await testDb.transaction(async (tx) => {
       await revokeOtherDatabaseConnectFromPublic(tx);
       await setup(tx);
       await tx.execute(sql.raw(`SET LOCAL ROLE ${quoted(READER_ROLE)}`));
-      const result = await tx.execute<PublicLawDatabaseRolePermissions>(
-        publicLawDatabaseRolePermissionsSql(columnGrants),
-      );
-      permissions = result.rows.at(0);
+      seen = await read(tx);
       tx.rollback();
     });
   } catch (error) {
@@ -254,8 +253,20 @@ const rolePermissionsAfter = async (
       throw error;
     }
   }
-  return permissions;
+  return seen;
 };
+
+const rolePermissionsAfter = async (
+  setup: (tx: TestDatabaseTransaction) => Promise<void>,
+  columnGrants: PublicLawColumnGrantsByRelation = PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
+): Promise<PublicLawDatabaseRolePermissions | undefined> =>
+  await readAsReaderAfter(setup, async (tx) =>
+    (
+      await tx.execute<PublicLawDatabaseRolePermissions>(
+        publicLawDatabaseRolePermissionsSql(columnGrants),
+      )
+    ).rows.at(0),
+  );
 
 const caseLawReaderDb = (): CaseLawPublicReadDb => {
   const readDb = async <T>(
@@ -323,6 +334,7 @@ const grantStagedColumn = async (
 ): Promise<void> => {
   await tx.execute(
     sql.raw(
+      // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
       `GRANT SELECT (${quoted(STAGED_COLUMN)}) ON TABLE ${quoted(STAGED_RELATION)} TO ${quoted(READER_ROLE)}`,
     ),
   );
@@ -502,6 +514,7 @@ describe("public-law reader role", () => {
     const columnWriter = await rolePermissionsAfter(async (tx) => {
       await tx.execute(
         sql.raw(
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
           `GRANT UPDATE (metadata) ON TABLE case_law_decisions TO ${quoted(READER_ROLE)}`,
         ),
       );
@@ -559,34 +572,52 @@ describe("public-law reader role", () => {
   // map adds. Holding the later release's grants, it reads them as
   // over-privilege.
   test("startup attestation under an older map refuses a later release's grants", async () => {
-    const accepted: string[] = [];
-    for (const [relation, columns] of await existingDeclaredColumns()) {
-      const olderMap = Object.fromEntries(
-        Object.entries(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION).filter(
-          ([name]) => name !== relation,
-        ),
-      );
-      const permissions = await rolePermissionsAfter(async (tx) => {
+    const declared = await existingDeclaredColumns();
+    const grantEveryDeclaredRelation = async (tx: TestDatabaseTransaction) => {
+      for (const [relation, columns] of declared) {
         await tx.execute(
           sql.raw(
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: readAsReaderAfter rolls the grant back
             `GRANT SELECT (${columns.map(quoted).join(", ")}) ON TABLE ${quoted(relation)} TO ${quoted(READER_ROLE)}`,
           ),
         );
-      }, olderMap);
-      if (permissions?.canReadOtherData !== true) {
-        accepted.push(relation);
       }
-    }
-
-    expect(accepted).toEqual([]);
+    };
+    // The attestation refuses when any readable column lies outside the map,
+    // and judges each column by its own declaration. An older map without a
+    // relation therefore refuses exactly when one of that relation's columns
+    // is readable, whatever else the map holds: one read under a map that
+    // predates every relation answers for each relation at once, where one
+    // attestation per relation grows with the map times the catalog.
+    const outside = await readAsReaderAfter(
+      grantEveryDeclaredRelation,
+      async (tx) =>
+        (
+          await tx.execute<{ schema: string; relation: string }>(
+            publicLawReadableColumnsOutsideGrantsSql({}),
+          )
+        ).rows,
+    );
+    const refused = new Set(
+      (outside ?? [])
+        .filter(({ schema }) => schema === "public")
+        .map(({ relation }) => relation),
+    );
+    expect(
+      [...declared.keys()].filter((relation) => !refused.has(relation)),
+    ).toEqual([]);
+    // The attestation itself refuses those grants under such a map.
+    expect(
+      await rolePermissionsAfter(grantEveryDeclaredRelation, {}),
+    ).toMatchObject({ canReadOtherData: true });
     // The map the grants were made for accepts them.
-    expect(await rolePermissionsAfter(withoutExtraGrants)).toMatchObject({
+    expect(
+      await rolePermissionsAfter(grantEveryDeclaredRelation),
+    ).toMatchObject({
       canReadPublicLaw: true,
       canReadOtherData: false,
     });
-    // One full attestation per relation in the map: the work grows with the
-    // map, so the budget is the suite's database budget, not the default.
-  }, 30_000);
+  });
 
   test("alias grants require an optional declaration in the preceding release", async () => {
     const aliasRelation = getTableName(caseLawDecisionAliases);
@@ -610,6 +641,7 @@ describe("public-law reader role", () => {
     const grantAliases = async (tx: TestDatabaseTransaction) => {
       await tx.execute(
         sql.raw(
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
           `GRANT SELECT (${aliasColumns.map(quoted).join(", ")}) ON TABLE ${quoted(aliasRelation)} TO ${quoted(READER_ROLE)}`,
         ),
       );
@@ -676,6 +708,7 @@ describe("public-law reader role", () => {
       for (const [relation, columns] of projectionDeclarations) {
         await tx.execute(
           sql.raw(
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
             `GRANT SELECT (${Object.keys(columns).map(quoted).join(", ")}) ON TABLE ${quoted(relation)} TO ${quoted(READER_ROLE)}`,
           ),
         );
@@ -724,6 +757,7 @@ describe("public-law reader role", () => {
       }
       await tx.execute(
         sql.raw(
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
           `GRANT CREATE ON DATABASE ${quoted(databaseName)} TO ${quoted(READER_ROLE)}`,
         ),
       );
@@ -743,6 +777,7 @@ describe("public-law reader role", () => {
     const delegatingReader = await rolePermissionsAfter(async (tx) => {
       await tx.execute(
         sql.raw(
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- attestation probe: rolePermissionsAfter rolls the grant back
           `GRANT SELECT (id) ON TABLE case_law_decisions TO ${quoted(READER_ROLE)} WITH GRANT OPTION`,
         ),
       );

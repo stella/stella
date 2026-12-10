@@ -59,11 +59,13 @@ import type {
   CorpusPackBatch,
   CorpusPackBatchOutcome,
 } from "@/api/lib/legal-search/corpus-pack-batch";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
   EMPTY_CORPUS_CONTENT_HASHES,
   storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
+import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 
@@ -74,6 +76,17 @@ const rowOpenToRepair = and(
   isNull(caseLawDecisions.redactedAt),
   isNull(caseLawDecisions.textWithdrawnAt),
 );
+
+/** The mirror columns of a row this backfill stored, with its text's size. */
+const settledBackfillColumns = (
+  uploaded: WriteCorpusResult | null,
+  fulltext: string | null,
+) =>
+  corpusMirrorColumns({
+    status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+    written: uploaded,
+    fulltextBytes: fulltextBytesOf(fulltext),
+  });
 
 // Hold the maintenance lane before the first statement: operator passes over
 // the case-law tables serialize here instead of deadlocking on row locks.
@@ -155,12 +168,7 @@ await runScriptWithErrorOutput(async () => {
             // audit: skip — one-time corpus storage repair; derived state
             const recorded = await tx
               .update(caseLawDecisions)
-              .set(
-                corpusMirrorColumns({
-                  status: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-                  written: uploaded,
-                }),
-              )
+              .set(settledBackfillColumns(uploaded, row.fulltext))
               .where(ownerPredicate)
               .returning({ id: caseLawDecisions.id });
             if (recorded.length > 0) {

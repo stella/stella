@@ -27,6 +27,8 @@ const UNPROJECTED_MEMBER_COLUMNS = [
   "createdAt",
   // Whether a colleague may see billing amounts is not shown in a picker.
   "billingAccess",
+  // Whether a colleague may connect AI assistants is not shown in a picker.
+  "aiClientAccess",
 ] as const satisfies readonly (keyof MemberRow)[];
 
 const MEMBER_CANDIDATE_COLUMNS = { userId: member.userId } as const;

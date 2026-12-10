@@ -1,12 +1,17 @@
 import { panic, Result } from "better-result";
 
+import { mapWithConcurrency } from "@stll/concurrency";
+import { Temporal } from "@stll/time";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { corpusMemberLayout } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import {
+  CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
   enqueueCaseLawCorpusUploadIntentCleanups,
   reserveCaseLawCorpusUploadIntents,
+  reserveNewCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import type {
   CaseLawCorpusUploadReservationInput,
@@ -28,8 +33,11 @@ import type {
   PackedMemberLocations,
 } from "@/api/lib/legal-search/corpus-pack-writer";
 import {
-  corpusKeys,
   corpusPayloadFrames,
+  fulltextBytesOf,
+} from "@/api/lib/legal-search/corpus-payload-frames";
+import {
+  corpusKeys,
   planCorpusDocumentWrite,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
@@ -37,6 +45,8 @@ import type {
   CorpusPayload,
   WriteCorpusResult,
 } from "@/api/lib/legal-search/corpus-storage";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 /**
@@ -112,6 +122,307 @@ export type CorpusPackBatch = {
    * not a fault of the loop that ran it.
    */
   flush: () => Promise<Result<CorpusPackBatchOutcomes, unknown>>;
+  /**
+   * Make a new decision's payloads durable before its row is inserted, so
+   * the row is inserted already settled. Offered only by a batch that shares
+   * one pack among the new decisions it is writing at once; null when the
+   * payload could not be staged, and the row is then written pending and
+   * its payload enqueued as before. A decision that reaches its row write
+   * with nothing to stage passes null, so the pack does not wait for it.
+   */
+  stageBeforeRow?: (
+    entry: CorpusPackStageEntry | null,
+  ) => Promise<StagedCorpusWrite | null>;
+};
+
+const stagedCorpusWriteBrand = Symbol("stella.stagedCorpusWrite");
+
+/**
+ * A new decision's payloads, durable in a pack and owned by an active upload
+ * reservation. The only value a row may be inserted settled from: it is made
+ * here, after the transfer landed, and nowhere else, so an insert cannot
+ * point at payloads that were never written.
+ */
+export type StagedCorpusWrite = {
+  readonly [stagedCorpusWriteBrand]: true;
+  readonly intentId: SafeId<"caseLawCorpusUploadIntent">;
+  readonly written: WriteCorpusResult;
+  /** The UTF-8 size of the full text the pack stores (`fulltextBytesOf`). */
+  readonly fulltextBytes: number | null;
+};
+
+export type CorpusPackStageEntry = {
+  decisionId: SafeId<"caseLawDecision">;
+  jurisdiction: string;
+  payload: CorpusPayload;
+};
+
+type StagedPlan = {
+  entry: CorpusPackStageEntry;
+  members: CorpusPackMemberInput[];
+  contentHash: string;
+};
+
+const stagedCorpusWrite = (
+  intentId: SafeId<"caseLawCorpusUploadIntent">,
+  written: WriteCorpusResult,
+  fulltextBytes: number | null,
+): StagedCorpusWrite => ({
+  [stagedCorpusWriteBrand]: true,
+  intentId,
+  written,
+  fulltextBytes,
+});
+
+/**
+ * Stage new decisions' payloads ahead of their rows: plan each, pack them
+ * per jurisdiction under the ceiling, reserve every decision of a pack, and
+ * transfer it. A decision comes back staged only once its pack landed under
+ * its reservation; any other answer is null, and that decision is written
+ * the way it was before this stage existed (pending row, then the batch's
+ * pack). Never throws: a failure costs the stage, not the decisions.
+ */
+export const stageNewCorpusPayloads = async ({
+  scopedDb,
+  putPacks,
+  signal,
+  s3Policy,
+  entries,
+}: {
+  scopedDb: ScopedDb;
+  putPacks: typeof putCorpusPacks;
+  signal?: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+  entries: readonly CorpusPackStageEntry[];
+}): Promise<Map<SafeId<"caseLawDecision">, StagedCorpusWrite>> => {
+  const staged = new Map<SafeId<"caseLawDecision">, StagedCorpusWrite>();
+  // An aborted batch reserves and compresses nothing: its decisions stop at
+  // their own abort checks, and any still writing takes the unstaged path.
+  if (signal?.aborted === true) {
+    return staged;
+  }
+  // A decision named twice in one stage would share one reservation; both
+  // take the unstaged path instead.
+  const counts = new Map<SafeId<"caseLawDecision">, number>();
+  for (const { decisionId } of entries) {
+    counts.set(decisionId, (counts.get(decisionId) ?? 0) + 1);
+  }
+  // One decision's frames at a time, as the batch's own flush compresses them.
+  const planned = (
+    await mapWithConcurrency({
+      items: entries.filter(({ decisionId }) => counts.get(decisionId) === 1),
+      limit: 1,
+      operation: planStagedEntry,
+    })
+  ).flatMap((outcome) => (outcome.type === "planned" ? [outcome.plan] : []));
+  const byJurisdiction = new Map<string, StagedPlan[]>();
+  for (const plan of planned) {
+    const group = byJurisdiction.get(plan.entry.jurisdiction);
+    if (group === undefined) {
+      byJurisdiction.set(plan.entry.jurisdiction, [plan]);
+    } else {
+      group.push(plan);
+    }
+  }
+  const packs = [...byJurisdiction].flatMap(([jurisdiction, group]) =>
+    packedGroups(group).map((packGroup) => ({ jurisdiction, packGroup })),
+  );
+  // One pack in flight at a time: each is buffered whole before it transfers.
+  const landed = await mapWithConcurrency({
+    items: packs,
+    limit: 1,
+    operation: async ({ jurisdiction, packGroup }) =>
+      (
+        await Result.tryPromise({
+          try: async () =>
+            await stagePack({
+              scopedDb,
+              putPacks,
+              jurisdiction,
+              group: packGroup,
+              ...(signal === undefined ? {} : { signal }),
+              ...(s3Policy === undefined ? {} : { s3Policy }),
+            }),
+          catch: (cause) => cause,
+        })
+      ).andThen((outcome) => outcome),
+  });
+  for (const pack of landed) {
+    if (Result.isError(pack)) {
+      // Its decisions take the unstaged path; the cause is still reported.
+      observeFailure(pack.error, {
+        sink: stagedPackNotLanded,
+        ctx: { step: "stageNewCorpusPayloads" },
+      });
+      continue;
+    }
+    for (const [decisionId, write] of pack.value) {
+      staged.set(decisionId, write);
+    }
+  }
+  return staged;
+};
+
+/**
+ * The transfer of packs whose upload reservations are already made. A
+ * transfer that throws (an abort, a store fault) did not land any more than
+ * one that answers with an error, so both come back as an error with the
+ * cause kept: the caller hands the reservations to cleanup on either, or
+ * they would hold their decisions for the lease and refuse the next write.
+ */
+const transferReserved = async (
+  putPacks: typeof putCorpusPacks,
+  options: Parameters<typeof putCorpusPacks>[0],
+): Promise<Result<void, unknown>> => {
+  const attempt = await Result.tryPromise({
+    try: async () => await putPacks(options),
+    catch: (cause) => cause,
+  });
+  return Result.isError(attempt) ? attempt : attempt.value;
+};
+
+/** A staged pack that did not land; its decisions were written pending. */
+const stagedPackNotLanded = failureSink({
+  event: "case_law.ingestion.staged_pack_not_landed",
+  expected: [],
+});
+
+/**
+ * Why a new decision is not staged. Either way it takes the unstaged path,
+ * whose own write meets the same answer and handles it as it always has.
+ */
+type StagedEntryOutcome =
+  | { type: "planned"; plan: StagedPlan }
+  | { type: "unstaged"; reason: "ast-unprepared" | "nothing-to-put" };
+
+/** A new decision's pack members, once its payload has something to put. */
+const planStagedEntry = async (
+  entry: CorpusPackStageEntry,
+): Promise<StagedEntryOutcome> => {
+  const prepared = prepareCorpusAst({
+    ast: entry.payload.ast,
+    fallbackText: entry.payload.text,
+  });
+  if (prepared.isErr()) {
+    return { type: "unstaged", reason: "ast-unprepared" };
+  }
+  const payload = { ...entry.payload, ast: prepared.value.ast };
+  const plan = planCorpusDocumentWrite({
+    ...payload,
+    documentId: entry.decisionId,
+    jurisdiction: entry.jurisdiction,
+    stored: null,
+  });
+  if (plan.type !== "put") {
+    return { type: "unstaged", reason: "nothing-to-put" };
+  }
+  const frames = await corpusPayloadFrames(payload);
+  const member = (
+    kind: CorpusPackMemberInput["kind"],
+    bytes: Uint8Array,
+  ): CorpusPackMemberInput => ({
+    documentId: entry.decisionId,
+    kind,
+    contentHash: plan.written.contentHash,
+    bytes,
+  });
+  return {
+    type: "planned",
+    plan: {
+      entry: { ...entry, payload },
+      members: [
+        member("text", frames.text),
+        member("sections", frames.sections),
+        member("ast", frames.ast),
+      ],
+      contentHash: plan.written.contentHash,
+    },
+  };
+};
+
+const stagePack = async ({
+  scopedDb,
+  putPacks,
+  jurisdiction,
+  group,
+  signal,
+  s3Policy,
+}: {
+  scopedDb: ScopedDb;
+  putPacks: typeof putCorpusPacks;
+  jurisdiction: string;
+  group: readonly StagedPlan[];
+  signal?: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+}): Promise<
+  Result<Map<SafeId<"caseLawDecision">, StagedCorpusWrite>, unknown>
+> => {
+  const landed = new Map<SafeId<"caseLawDecision">, StagedCorpusWrite>();
+  // Aborted between packs: reserve nothing more; the decisions stop at
+  // their own abort checks.
+  if (signal?.aborted === true) {
+    return Result.ok(landed);
+  }
+  const packed = await planCorpusPacks({
+    jurisdiction,
+    documents: group.map(({ members }) => members),
+  });
+  if (Result.isError(packed)) {
+    return Result.err(packed.error);
+  }
+  const addressed = group.map((plan) => {
+    const locations =
+      packed.value.locations.get(plan.entry.decisionId) ??
+      panic("Staged members lost their addresses");
+    return {
+      decisionId: plan.entry.decisionId,
+      packKey: solePackKey(locations),
+      written: packedWrite(locations, plan.contentHash),
+      // The text member is framed from this text (`corpusPayloadFrames`).
+      fulltextBytes: fulltextBytesOf(plan.entry.payload.text),
+    };
+  });
+  const reserved = await reserveNewCaseLawCorpusUploadIntents({
+    reservations: addressed.map(({ decisionId, packKey, written }) => ({
+      contentHash: written.contentHash,
+      decisionId,
+      written,
+      packKey,
+    })),
+    scopedDb,
+  });
+  // Every decision already had a row, or another writer's reservation:
+  // nothing to stage, and nothing failed.
+  if (reserved.type === "none") {
+    return Result.ok(landed);
+  }
+  const transferSignal = leaseTransferSignal({
+    leases: [reserved.leaseExpiresAt],
+    signal,
+    nowMs: Temporal.Now.instant().epochMilliseconds,
+  });
+  const transferred = await transferReserved(putPacks, {
+    packs: packed.value.packs,
+    ...(s3Policy === undefined ? {} : { s3Policy }),
+    ...(transferSignal === undefined ? {} : { signal: transferSignal }),
+  });
+  if (Result.isError(transferred)) {
+    await enqueueCaseLawCorpusUploadIntentCleanups({
+      intentIds: [...reserved.intents.values()],
+      scopedDb,
+    });
+    return Result.err(transferred.error);
+  }
+  for (const { decisionId, written, fulltextBytes } of addressed) {
+    const intentId = reserved.intents.get(decisionId);
+    if (intentId !== undefined) {
+      landed.set(
+        decisionId,
+        stagedCorpusWrite(intentId, written, fulltextBytes),
+      );
+    }
+  }
+  return Result.ok(landed);
 };
 
 /**
@@ -127,6 +438,64 @@ export type CorpusPackBatch = {
 export type CorpusTransfer =
   | { layout: "packs"; putPacks: typeof putCorpusPacks }
   | { layout: "objects"; writeObjects: typeof writeCorpusDocument };
+
+/**
+ * The signal a transfer runs under: the batch's own, and the deadline of the
+ * reservations it covers, `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before the
+ * earliest lease. Cleanup may take a reservation over once its lease ends, so
+ * a transfer still running by then is abandoned rather than left to land
+ * after cleanup released what it wrote.
+ */
+export const reservedTransferSignal = ({
+  reserved,
+  signal,
+  nowMs,
+}: {
+  reserved: CaseLawCorpusUploadReservations;
+  signal: AbortSignal | undefined;
+  nowMs: number;
+}): AbortSignal | undefined =>
+  leaseTransferSignal({
+    leases: [...reserved.values()].flatMap((reservation) =>
+      reservation.type === "reserved" ? [reservation.leaseExpiresAt] : [],
+    ),
+    signal,
+    nowMs,
+  });
+
+/**
+ * The caller's signal, ending as well `CORPUS_UPLOAD_TRANSFER_MARGIN_MS`
+ * before the earliest of these leases: a transfer is over before cleanup
+ * may take its reservations. At once when that time has passed.
+ */
+const leaseTransferSignal = ({
+  leases,
+  signal,
+  nowMs,
+}: {
+  leases: readonly Date[];
+  signal: AbortSignal | undefined;
+  nowMs: number;
+}): AbortSignal | undefined => {
+  if (leases.length === 0) {
+    return signal;
+  }
+  const remainingMs =
+    Math.min(...leases.map((lease) => lease.getTime())) -
+    CORPUS_UPLOAD_TRANSFER_MARGIN_MS -
+    nowMs;
+  const deadline =
+    remainingMs > 0
+      ? AbortSignal.timeout(remainingMs)
+      : AbortSignal.abort(
+          new DOMException("The upload reservation lapsed", "TimeoutError"),
+        );
+  return signal === undefined ? deadline : AbortSignal.any([signal, deadline]);
+};
+
+/** Whether any decision of a transfer holds a reservation that owns its bytes. */
+const ownsAny = (reserved: CaseLawCorpusUploadReservations): boolean =>
+  [...reserved.values()].some(({ type }) => type === "reserved");
 
 /** What the deployment transfers through; the layout is configuration. */
 export const deployedCorpusTransfer = (): CorpusTransfer => {
@@ -209,9 +578,11 @@ const solePackKey = (locations: PackedMemberLocations): string => {
  * footer included, so a group is one pack and a failed transfer costs the
  * decisions of one pack.
  */
-const packedGroups = (planned: readonly PlannedEntry[]): PlannedEntry[][] => {
-  const groups: PlannedEntry[][] = [];
-  let current: PlannedEntry[] = [];
+const packedGroups = <Entry extends { members: CorpusPackMemberInput[] }>(
+  planned: readonly Entry[],
+): Entry[][] => {
+  const groups: Entry[][] = [];
+  let current: Entry[] = [];
   let currentBytes = 0;
   for (const entry of planned) {
     if (entry.members.length === 0) {
@@ -398,10 +769,21 @@ export const openCorpusPackBatch = ({
       failGroup(group, reserved.error);
       return;
     }
-    const transferred = await putPacks({
+    if (!ownsAny(reserved.value)) {
+      // Another writer holds every decision of the pack, or none may be
+      // written: a pack nothing reserved would land with no owner.
+      await settleGroup(group, reserved.value);
+      return;
+    }
+    const transferSignal = reservedTransferSignal({
+      reserved: reserved.value,
+      signal,
+      nowMs: Temporal.Now.instant().epochMilliseconds,
+    });
+    const transferred = await transferReserved(putPacks, {
       packs: packed.value.packs,
       ...(s3Policy === undefined ? {} : { s3Policy }),
-      ...(signal === undefined ? {} : { signal }),
+      ...(transferSignal === undefined ? {} : { signal: transferSignal }),
     });
     if (Result.isError(transferred)) {
       await releaseReservations(reserved.value);
@@ -445,9 +827,20 @@ export const openCorpusPackBatch = ({
       failGroup(group, reserved.error);
       return;
     }
+    const transferSignal = reservedTransferSignal({
+      reserved: reserved.value,
+      signal,
+      nowMs: Temporal.Now.instant().epochMilliseconds,
+    });
     const written: PlannedEntry[] = [];
     const abandoned: SafeId<"caseLawCorpusUploadIntent">[] = [];
     for (const entry of group) {
+      if (reserved.value.get(entry.entry.decisionId)?.type !== "reserved") {
+        // Not this batch's to write: an object nothing reserved would land
+        // with no owner. It settles as busy or redacted, writing nothing.
+        written.push(entry);
+        continue;
+      }
       const attempt = await Result.tryPromise({
         try: async () =>
           await writeObjects(
@@ -458,7 +851,9 @@ export const openCorpusPackBatch = ({
               stored: entry.entry.stored,
             },
             {
-              ...(signal === undefined ? {} : { signal }),
+              ...(transferSignal === undefined
+                ? {}
+                : { signal: transferSignal }),
               ...(s3Policy === undefined ? {} : { s3Policy }),
             },
           ),

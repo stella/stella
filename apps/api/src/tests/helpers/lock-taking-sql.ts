@@ -10,7 +10,7 @@ import type {
 } from "../../db/online-ddl";
 
 /** What a statement executes, read the only way a caller can: by running it. */
-const lockTakingSqlOf = async (
+export const lockTakingSqlOf = async (
   statement: LockTakingStatement,
 ): Promise<string> => {
   const statements: string[] = [];

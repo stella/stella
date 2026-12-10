@@ -3,6 +3,7 @@ import { and, asc, count, eq } from "drizzle-orm";
 
 import type {
   OrganizationSsoPendingMemberSummary,
+  OrganizationSsoProvisioningMode,
   SsoPendingMemberReason,
 } from "@stll/api-contract/sso";
 import { declareFingerprintFields } from "@stll/errors";
@@ -36,7 +37,7 @@ export const SSO_PENDING_MEMBER_TRANSITIONS = defineTransitions(
   { terminal: ["approved"] },
 );
 
-type SsoProvisioningTx = SsoManagementDb & TransitionTransaction;
+export type SsoProvisioningTx = SsoManagementDb & TransitionTransaction;
 const noopTransitionAudit = async () => {
   await Promise.resolve();
 };
@@ -111,6 +112,33 @@ export const listOrganizationPendingSsoMembers = async (
 };
 
 /**
+ * How the organization admits a person who is not yet a member: no stored
+ * policy means `invite_only`.
+ */
+export const readOrganizationProvisioningPolicy = async (
+  db: Pick<SsoManagementDb, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<{
+  provisioningMode: OrganizationSsoProvisioningMode;
+  seatLimit: number | null;
+}> => {
+  const policy = (
+    await db
+      .select({
+        provisioningMode: organizationSsoPolicy.provisioningMode,
+        seatLimit: organizationSsoPolicy.seatLimit,
+      })
+      .from(organizationSsoPolicy)
+      .where(eq(organizationSsoPolicy.organizationId, organizationId))
+      .limit(1)
+  ).at(0);
+  return {
+    provisioningMode: policy?.provisioningMode ?? "invite_only",
+    seatLimit: policy?.seatLimit ?? null,
+  };
+};
+
+/**
  * Evaluates an organization's SSO provisioning policy when a user signs in
  * through one of the organization's SSO providers:
  *
@@ -122,13 +150,24 @@ export const listOrganizationPendingSsoMembers = async (
  */
 export const provisionSsoMemberOnSignIn = async (
   db: SsoManagementDb,
-  params: {
+  {
+    recordOutcome,
+    ...params
+  }: {
     organizationId: SafeId<"organization">;
     userId: SafeId<"user">;
     email: string;
     name?: string | null;
     ssoProviderId: string | null;
     now?: Date;
+    /**
+     * A caller that records the outcome itself (auto-connect's audit) does
+     * so here, in the transaction that wrote it.
+     */
+    recordOutcome?: (
+      tx: SsoProvisioningTx,
+      outcome: SsoProvisioningOutcome,
+    ) => Promise<void>;
   },
 ): Promise<SsoProvisioningOutcome> =>
   await withAggregateTransaction(db, async (tx) => {
@@ -138,7 +177,9 @@ export const provisionSsoMemberOnSignIn = async (
       id: params.organizationId,
       mode: "update",
     });
-    return await provisionSsoMemberOnSignInLocked(tx, params);
+    const outcome = await provisionSsoMemberOnSignInLocked(tx, params);
+    await recordOutcome?.(tx, outcome);
+    return outcome;
   });
 
 const provisionSsoMemberOnSignInLocked = async (
@@ -166,17 +207,8 @@ const provisionSsoMemberOnSignInLocked = async (
     return { status: "already_member" };
   }
 
-  const policyRows = await db
-    .select({
-      provisioningMode: organizationSsoPolicy.provisioningMode,
-      seatLimit: organizationSsoPolicy.seatLimit,
-    })
-    .from(organizationSsoPolicy)
-    .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
-    .limit(1);
-
-  const provisioningMode = policyRows.at(0)?.provisioningMode ?? "invite_only";
-  const seatLimit = policyRows.at(0)?.seatLimit ?? null;
+  const { provisioningMode, seatLimit } =
+    await readOrganizationProvisioningPolicy(db, params.organizationId);
 
   if (provisioningMode === "invite_only") {
     return { status: "invite_only" };

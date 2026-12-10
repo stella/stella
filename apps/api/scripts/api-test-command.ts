@@ -4,6 +4,7 @@ import path from "node:path";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { API_TEST_TIMEOUT_MS } from "../src/tests/test-timeouts";
+import { testRunnerFlagArity } from "./test-path-filters";
 import { API_TEST_PRELOADS } from "./test-preloads";
 
 let timingSequence = 0;
@@ -11,14 +12,42 @@ let timingSequence = 0;
 type BuildApiTestCommandOptions = {
   bunExecutable: string;
   bunRuntimeArguments: readonly string[];
+  /** Where the run writes its JUnit report, if it writes one. */
+  junitPath?: string;
   testArguments: readonly string[];
   testFiles: readonly string[];
   timingsDirectory?: string;
 };
 
+const FLAGS_TERMINATOR = "--";
+const INTEGER_PATTERN = /^\d+$/u;
+
+/** The index of the `--` that ends the flags, or the length when none does.
+ *  A `--` that is a flag's value (`-t --`) ends nothing. */
+const flagsEnd = (args: readonly string[]): number => {
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index] ?? "";
+    if (argument === FLAGS_TERMINATOR) {
+      return index;
+    }
+    const arity = testRunnerFlagArity(argument);
+    const next = args[index + 1];
+    if (
+      arity === "value" ||
+      (arity === "optional-number" &&
+        next !== undefined &&
+        INTEGER_PATTERN.test(next))
+    ) {
+      index += 1;
+    }
+  }
+  return args.length;
+};
+
 export const buildApiTestCommand = ({
   bunExecutable,
   bunRuntimeArguments,
+  junitPath,
   testArguments,
   testFiles,
   timingsDirectory = process.env["API_TEST_TIMINGS_DIR"] ??
@@ -30,6 +59,9 @@ export const buildApiTestCommand = ({
     timingsDirectory,
     `${process.pid}-${timingSequence++}-${digest}.json`,
   );
+  // The report flags follow the caller's, so Bun's last reporter is JUnit,
+  // and precede any `--`, after which Bun reads every argument as a path.
+  const flagCount = flagsEnd(testArguments);
   return [
     bunExecutable,
     ...bunRuntimeArguments,
@@ -39,7 +71,11 @@ export const buildApiTestCommand = ({
     "--update-timings",
     "--preload",
     path.join(import.meta.dirname, "..", API_TEST_PRELOADS.fetchGlobalGuard),
-    ...testArguments,
+    ...testArguments.slice(0, flagCount),
+    ...(junitPath === undefined
+      ? []
+      : ["--reporter=junit", `--reporter-outfile=${junitPath}`]),
+    ...testArguments.slice(flagCount),
     ...testFiles,
   ];
 };

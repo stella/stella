@@ -105,18 +105,13 @@ export const REPLAY_WRITER_REGISTRY = [
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
-    owner: "resolveDecisionIdentityTx",
-    kind: "pending",
-  },
-  {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
     owner: "describeRowUpdateTx",
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    owner: "writeDecisionRow",
+    owner: "refreshDecisionRowTx",
     sites: 2,
     kind: "pending",
   },
@@ -151,11 +146,6 @@ export const REPLAY_WRITER_REGISTRY = [
   {
     file: "apps/api/src/lib/case-law/citation-resolution.ts",
     owner: "reopenCitations",
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/case-law/citation-resolution.ts",
-    owner: "reopenCitationsForDecisionKey",
     kind: "pending",
   },
   {

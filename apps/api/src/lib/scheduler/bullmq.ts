@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { Queue } from "bullmq";
 
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
+import { requireCommittedEnqueues } from "@/api/lib/bullmq-queue";
 import type { BullMqQueueName } from "@/api/lib/bullmq-queue";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 import { QUEUE_AUTHORITY } from "@/api/lib/member-run-queues";
@@ -80,6 +81,7 @@ const getSchedulerQueue = (
       removeOnFail: 500,
     },
   });
+  requireCommittedEnqueues(queue, queueName);
   cache.queues.set(queueName, queue);
   return queue;
 };

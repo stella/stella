@@ -27,6 +27,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { AGENDA_ITEM_KIND } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   brandPersistedEntityId,
@@ -244,17 +245,19 @@ export const createAcceptSignal = (
               return outcome.value;
             }),
           );
-          detached(
-            async () =>
-              dependencies
-                .flushEntitySearchRepairs([created.entityId])
-                .catch(
-                  createErrorCapture(
-                    handlerErrorContext("createAcceptSignal.rejection"),
+          afterCommit(() => {
+            detached(
+              async () =>
+                dependencies
+                  .flushEntitySearchRepairs([created.entityId])
+                  .catch(
+                    createErrorCapture(
+                      handlerErrorContext("createAcceptSignal.rejection"),
+                    ),
                   ),
-                ),
-            "acceptances-create.flush-entity-search-repairs",
-          );
+              "acceptances-create.flush-entity-search-repairs",
+            );
+          });
 
           const row = yield* yield* loadVisibleSignal({
             safeDb,

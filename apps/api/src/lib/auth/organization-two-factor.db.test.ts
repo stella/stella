@@ -47,8 +47,8 @@ import {
 } from "@/api/lib/auth";
 import { revokeAllUserDurableCredentials } from "@/api/lib/auth-artifacts";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
-import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
-import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/organization-refusal-audit";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { defineEndpoint } from "@/api/lib/endpoints";
@@ -464,10 +464,11 @@ describe("an organization's two-factor requirement", () => {
       );
       expect(await surfaces(person)).toEqual(refused);
       // The refused refresh ends the grant with the OAuth error and says
-      // what to do next.
+      // what to do next, naming the refusal for a client that branches on it.
       expect(refusedRefresh).toEqual({
         error: "invalid_grant",
         error_description: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
+        refusal: TWO_FACTOR_SETUP_REQUIRED_CODE,
       });
 
       // A verified authenticator row alone does not count: the account's

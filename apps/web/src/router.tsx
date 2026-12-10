@@ -164,8 +164,14 @@ export function getRouter() {
     router,
     queryClient,
     wrapQueryClient: false,
-    // Per request: an anonymous render ships a bounded amount of state.
-    dehydrateOptions: { shouldDehydrateQuery: requestDehydrationPredicate() },
+    ...(import.meta.env.SSR
+      ? {
+          // Per request: an anonymous render ships a bounded amount of state.
+          dehydrateOptions: {
+            shouldDehydrateQuery: requestDehydrationPredicate(),
+          },
+        }
+      : {}),
   });
 
   return router;

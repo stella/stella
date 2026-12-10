@@ -13,6 +13,7 @@ import {
   publisherSummaryOf,
 } from "@/api/lib/case-law/publisher-summary";
 import type { CaseLawRankingSignals } from "@/api/lib/legal-search/case-law-ranking-signals";
+import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-content-hash";
 import { UNDATED_DECISION_TIMESTAMP } from "@/api/lib/legal-search/corpus-index-config";
 import {
   type CorpusIndexGroupContract,
@@ -29,7 +30,6 @@ import {
   corpusIndexRankingSignals,
   corpusIndexStemFields,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-storage";
 import {
   type LegislationExpressionClassification,
   typedLegislationClassification,
@@ -55,6 +55,12 @@ export type CaseLawProjectionInput = ProjectionInputBase & {
    * observation gives it a body while the marker still stands.
    */
   listingOnly: boolean;
+  /**
+   * The decision was retired into a canonical copy through a decision alias
+   * (`retired_at`). Its UUID stays resolvable to the survivor, and no
+   * generation holds a copy of it, so a search can never return both.
+   */
+  retired: boolean;
   caseNumber: string;
   /**
    * The identifiers a projection shows: at most
@@ -133,6 +139,7 @@ export type CorpusIndexProjectionErasureGate =
       | "redistributionEligible"
       | "redacted"
       | "listingOnly"
+      | "retired"
       | "vacatedFrom"
     >
   | Pick<
@@ -151,6 +158,7 @@ export const corpusIndexProjectionErases = (
   (gate.family === "case_law" &&
     (gate.redacted ||
       gate.listingOnly ||
+      gate.retired ||
       gate.vacatedFrom === manifest.generation)) ||
   // A withdrawn version is a tombstone the publisher no longer lists: it
   // stays openable by id, and no search may find it.

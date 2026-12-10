@@ -4,7 +4,9 @@
 import { TaggedError } from "better-result";
 
 export type SignInFailure =
-  /** The Office host cannot open a secure sign-in dialog. */
+  /** The task pane runs outside Outlook, where no dialog can open. */
+  | "outside-office"
+  /** This Outlook cannot open a secure sign-in dialog (no DialogOrigin 1.1). */
   | "unsupported"
   /** The authorization server or its client registration is unavailable. */
   | "unavailable"

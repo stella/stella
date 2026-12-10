@@ -17,6 +17,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
@@ -211,19 +212,21 @@ export const createWorkspaceContactHandler = async function* ({
     );
   }
 
-  detached(
-    async () =>
-      dependencies
-        .flushWorkspaceSearchRepairs([workspaceId])
-        .catch(
-          createErrorCapture(
-            handlerErrorContext(
-              "createWorkspaceContactHandler.dependencies_flushWorkspaceSearchRepairs",
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushWorkspaceSearchRepairs([workspaceId])
+          .catch(
+            createErrorCapture(
+              handlerErrorContext(
+                "createWorkspaceContactHandler.dependencies_flushWorkspaceSearchRepairs",
+              ),
             ),
           ),
-        ),
-    "contacts-create.flush-workspace-search-repairs",
-  );
+      "contacts-create.flush-workspace-search-repairs",
+    );
+  });
 
   const created = txResult.value.created;
   if (!created) {

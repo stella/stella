@@ -8,6 +8,7 @@ import { initialBatchState, nextBatch } from "@stll/db-load-gate/health";
 import {
   BACKFILL_TABLE_CONTENTION,
   createScriptBackfillRuntime,
+  onSuppliedSlot,
 } from "@/api/db/backfill-runtime";
 import { CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL } from "@/api/db/corpus-schema-lane";
 import {
@@ -15,24 +16,38 @@ import {
   databaseBackfillStates,
   schedulerJobs,
 } from "@/api/db/schema";
+import { parsePostgresTimeoutMs } from "@/api/db/shared-pool-timeout-policy";
+import type { Transaction } from "@/api/db/types";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import { storedCoverageAnswerReadable } from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId } from "@/api/lib/branded-types";
-import { CASE_LAW_COVERAGE_CURRENT_WITHIN_MS } from "@/api/lib/case-law/coverage-freshness";
+import {
+  CASE_LAW_COVERAGE_CURRENT_WITHIN_MS,
+  CASE_LAW_COVERAGE_FRESHNESS,
+  caseLawCoverageFreshness,
+} from "@/api/lib/case-law/coverage-freshness";
 import type { CaseLawCoveragePart } from "@/api/lib/case-law/coverage-parts";
 import { CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/coverage-refresh-interval";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { logger } from "@/api/lib/observability/logger";
 import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
+  CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS,
+  CASE_LAW_COVERAGE_REFRESH_HOLD_CAP_MS,
+  CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS,
+  CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS,
+  CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS,
   caseLawCoverageRefreshConfig,
+  CoverageReadDeadlinePassedError,
   createCaseLawCoverageRefreshTask,
   REFRESH_CASE_LAW_COVERAGE_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { isRecord } from "@/api/lib/type-guards";
 import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -73,11 +88,13 @@ const refreshContext = async () => {
 
 const createRuntime: typeof createScriptBackfillRuntime = (options) =>
   createScriptBackfillRuntime({
-    ...options,
+    ...onSuppliedSlot(options, {
+      tryAcquire: async () => true,
+      release: () => {},
+    }),
     clock: () => Date.parse("2026-10-01T12:00:00Z"),
     readVerdict: async () => ({ kind: "normal", signals: [] }),
     // Embedded PostgreSQL owns one session; PostgreSQL tests cover the shared slot.
-    slot: { tryAcquire: async () => true, release: () => {} },
   });
 
 /** The fixture answer, computed at `generatedAt` with `unreadParts` unread. */
@@ -175,6 +192,51 @@ test("coverage refresh stores partial answers, but never over a complete one tha
   expect((await storedSummary())?.answer).toEqual(complete);
 });
 
+test("partial answers at the slowest refresh cadence never leave stored figures past current", async () => {
+  expect(CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS).toBeGreaterThan(0);
+  // Each run starts an interval after the previous one could have ended.
+  const cadence =
+    CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS +
+    CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
+  const start = Date.parse("2026-10-02T12:00:00.000Z");
+  // A complete answer, then runs whose slowest read keeps timing out, with
+  // one complete run between them.
+  const runs: readonly boolean[] = [
+    true,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+  ];
+  for (const [index, complete] of runs.entries()) {
+    const startedAt = start + index * cadence;
+    const generatedAt = new Date(startedAt).toISOString();
+    // db-await-in-loop: each run reads the answer the previous run stored.
+    expect(
+      await refreshWith({
+        answer: complete
+          ? answerAt(generatedAt)
+          : answerAt(generatedAt, ["courts"]),
+        complete,
+      }),
+    ).toBeUndefined();
+    const stored =
+      (await storedSummary()) ?? panic("Coverage summary is missing");
+    // Until the next run can have landed, what is stored reads as current.
+    const nextLanded =
+      startedAt + cadence + CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
+    expect(
+      caseLawCoverageFreshness({
+        generatedAt: stored.generatedAt,
+        now: new Date(nextLanded),
+        policyCurrent: true,
+      }).status,
+    ).toBe(CASE_LAW_COVERAGE_FRESHNESS.CURRENT);
+  }
+});
+
 test("a current complete answer this release cannot read gives way to a partial one", async () => {
   const storedAt = "2026-10-01T12:00:00.000Z";
   // An answer as an earlier release stored it: without the ingestion run
@@ -270,38 +332,133 @@ test("a failed coverage read rolls back only itself, and the refresh stores the 
   }
 });
 
-test("reads left when the refresh budget is spent go unread, and what was read is stored", async () => {
+/** A refresh run on a clock the test moves; `wait` is spent before its transaction. */
+const refreshOnClock = ({
+  clock,
+  wait,
+  compute,
+}: {
+  clock: () => number;
+  wait: () => void;
+  compute: Parameters<typeof createCaseLawCoverageRefreshTask>[0]["compute"];
+}) =>
+  createCaseLawCoverageRefreshTask({
+    storedAnswerReadable: storedCoverageAnswerReadable,
+    clock,
+    createRuntime: (options) =>
+      createScriptBackfillRuntime({
+        ...onSuppliedSlot(options, {
+          tryAcquire: async () => {
+            wait();
+            return await Promise.resolve(true);
+          },
+          release: () => {},
+        }),
+        clock: () => Date.parse("2026-10-01T12:00:00Z"),
+        readVerdict: async () => ({ kind: "normal", signals: [] }),
+      }),
+    compute,
+  });
+
+/** The deadlines PostgreSQL holds the read's statements to, in ms. */
+const readDeadlines = async (tx: Pick<Transaction, "execute">) => {
+  const row = executedRows(
+    await tx.execute(sql`SELECT
+      current_setting('transaction_timeout') AS transaction,
+      current_setting('statement_timeout') AS statement`),
+  ).at(0);
+  if (
+    !isRecord(row) ||
+    typeof row["transaction"] !== "string" ||
+    typeof row["statement"] !== "string"
+  ) {
+    return panic("PostgreSQL returned no timeouts");
+  }
+  return {
+    transaction: parsePostgresTimeoutMs(row["transaction"]),
+    statement: parsePostgresTimeoutMs(row["statement"]),
+  };
+};
+
+test("a refresh run ends by its deadline: reads are cut before it with the store's reserve left, and later ones go unread", async () => {
   await db
     .delete(databaseBackfillStates)
     .where(eq(databaseBackfillStates.name, SCHEDULER_BACKFILL_IDS.coverage));
   const generatedAt = "2026-10-03T12:00:00.000Z";
-  let started = 0;
+  const start = Date.parse(generatedAt);
+  const slotWaitMs = 20_000;
+  const readsEndAt =
+    start +
+    CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS -
+    CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS;
+  let now = start;
+  const observed: Awaited<ReturnType<typeof readDeadlines>>[] = [];
   let refused: unknown;
-  const spent = createCaseLawCoverageRefreshTask({
-    storedAnswerReadable: storedCoverageAnswerReadable,
-    createRuntime,
-    readBudget: () => AbortSignal.abort(),
+  const refresh = refreshOnClock({
+    clock: () => now,
+    wait: () => {
+      now += slotWaitMs;
+    },
     compute: async (readDb) => {
-      const read = await Result.tryPromise({
-        try: async () =>
-          await readDb(async (tx) => {
-            started += 1;
-            return await tx.execute(sql`SELECT 1`);
-          }),
+      observed.push(await readDb(readDeadlines));
+      // A read starting just before the reads' end is cut there, well inside
+      // its own statement timeout.
+      now = readsEndAt - 1500;
+      observed.push(await readDb(readDeadlines));
+      now = readsEndAt;
+      const late = await Result.tryPromise({
+        try: async () => await readDb(readDeadlines),
         catch: (cause) => cause,
       });
-      if (read.isErr()) {
-        refused = read.error;
+      if (late.isErr()) {
+        refused = late.error;
       }
       return { answer: answerAt(generatedAt, ["courts"]), complete: false };
     },
   });
-  expect(await spent(await refreshContext())).toBeUndefined();
-  expect(started).toBe(0);
-  expect(refused).toBeInstanceOf(Error);
+  expect(await refresh(await refreshContext())).toBeUndefined();
+  // The transaction ends at the run's deadline, counted from the run's start:
+  // the slot wait before it is spent from the same deadline.
+  const transaction = CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS - slotWaitMs;
+  expect(observed).toEqual([
+    {
+      transaction,
+      statement: CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS,
+    },
+    { transaction, statement: 1500 },
+  ]);
+  expect(refused).toBeInstanceOf(CoverageReadDeadlinePassedError);
+  // What was read is stored, naming the part left unread.
   expect((await storedSummary())?.answer).toEqual(
     answerAt(generatedAt, ["courts"]),
   );
+});
+
+test("a refresh whose waits spent its reads' time computes nothing and keeps the stored answer", async () => {
+  await db
+    .delete(databaseBackfillStates)
+    .where(eq(databaseBackfillStates.name, SCHEDULER_BACKFILL_IDS.coverage));
+  const published = await storedSummary();
+  let now = Date.parse("2026-10-03T13:00:00.000Z");
+  let computations = 0;
+  const refresh = refreshOnClock({
+    clock: () => now,
+    wait: () => {
+      now +=
+        CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS -
+        CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS;
+    },
+    compute: async () => {
+      computations += 1;
+      return await Promise.resolve({
+        answer: CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+        complete: true,
+      });
+    },
+  });
+  expect((await refresh(await refreshContext()))?.isErr()).toBe(true);
+  expect(computations).toBe(0);
+  expect(await storedSummary()).toEqual(published);
 });
 
 test("a held coverage refresh computes nothing and keeps the stored answer", async () => {
@@ -312,10 +469,12 @@ test("a held coverage refresh computes nothing and keeps the stored answer", asy
     storedAnswerReadable: storedCoverageAnswerReadable,
     createRuntime: (options) =>
       createScriptBackfillRuntime({
-        ...options,
+        ...onSuppliedSlot(options, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
         clock: () => Date.parse("2026-10-01T12:00:00Z"),
         readVerdict: async () => ({ kind: "stop", signals: [] }),
-        slot: { tryAcquire: async () => true, release: () => {} },
       }),
     compute: async () => {
       computations += 1;
@@ -422,9 +581,11 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
       createRuntime: (options) => {
         declared.push(options);
         return createScriptBackfillRuntime({
-          ...options,
+          ...onSuppliedSlot(options, {
+            tryAcquire: async () => true,
+            release: () => {},
+          }),
           readVerdict: async () => ({ kind: "stop", signals: [] }),
-          slot: { tryAcquire: async () => true, release: () => {} },
         });
       },
       compute,
@@ -448,10 +609,17 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
     resumeFloor: false,
     busyWindows: environment.busyWindows,
   });
-  // The script runtime's own advisory slot is the one every backfill shares.
+  // The script runtime's own advisory slot is the one every backfill shares,
+  // taken at refresh priority so no backfill can keep the figures from landing.
   expect(declared.at(0)).not.toHaveProperty("slot");
+  const priority = declared.at(0)?.slotPriority;
+  expect(priority?.kind).toBe("refresh");
+  // The wait for a backfill batch in flight is spent from the run's budget.
+  expect(
+    priority?.kind === "refresh" ? priority.waitMs : Infinity,
+  ).toBeLessThan(CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS);
 
-  // However many holds in a row, the next one never outlasts the interval.
+  // However many holds in a row, the next one ends by the next start.
   for (let holdCount = 0; holdCount <= 60; holdCount += 1) {
     const decision = nextBatch({
       state: {
@@ -465,7 +633,7 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
     });
     expect(decision.action).toBe("hold");
     expect(decision.holdUntil ?? Infinity).toBeLessThanOrEqual(
-      CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS,
+      CASE_LAW_COVERAGE_REFRESH_HOLD_CAP_MS,
     );
   }
   // And the persisted hold of consecutive held runs stays within it too.
@@ -475,10 +643,12 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
     storedAnswerReadable: storedCoverageAnswerReadable,
     createRuntime: (options) =>
       createScriptBackfillRuntime({
-        ...options,
+        ...onSuppliedSlot(options, {
+          tryAcquire: async () => true,
+          release: () => {},
+        }),
         clock: () => now,
         readVerdict: async () => ({ kind: "stop", signals: [] }),
-        slot: { tryAcquire: async () => true, release: () => {} },
       }),
     compute,
   });
@@ -490,7 +660,7 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
     const holdUntil = batch.holdUntil ?? panic("Held run persisted no hold");
     expect(holdUntil - now).toBeGreaterThan(0);
     expect(holdUntil - now).toBeLessThanOrEqual(
-      CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS,
+      CASE_LAW_COVERAGE_REFRESH_HOLD_CAP_MS,
     );
     now = holdUntil;
   }
@@ -502,14 +672,51 @@ test("coverage refresh is governed as a shared reader at the configured floors, 
       storedAnswerReadable: storedCoverageAnswerReadable,
       createRuntime: (options) =>
         createScriptBackfillRuntime({
-          ...options,
+          ...onSuppliedSlot(options, {
+            tryAcquire: async () => false,
+            release: () => {},
+          }),
           clock: () => Date.parse("2026-10-01T12:00:00Z"),
           readVerdict: async () => ({ kind: "normal", signals: [] }),
-          slot: { tryAcquire: async () => false, release: () => {} },
         }),
       compute,
     })(context),
   ).toBeUndefined();
   expect((await readCheckpoint()).holdUntil).not.toBeNull();
   expect(computations).toBe(0);
+});
+
+test("after any number of slot-refused runs, the next scheduled run still asks for the slot", async () => {
+  await db
+    .delete(databaseBackfillStates)
+    .where(eq(databaseBackfillStates.name, SCHEDULER_BACKFILL_IDS.coverage));
+  const context = await refreshContext();
+  const start = Date.parse("2026-10-03T12:00:00Z");
+  let now = start;
+  let asked = 0;
+  const refused = createCaseLawCoverageRefreshTask({
+    storedAnswerReadable: storedCoverageAnswerReadable,
+    createRuntime: (options) =>
+      createScriptBackfillRuntime({
+        ...onSuppliedSlot(options, {
+          // The refusal comes at the end of the longest run, after its wait.
+          tryAcquire: async () => {
+            asked += 1;
+            now += CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
+            return await Promise.resolve(false);
+          },
+          release: () => {},
+        }),
+        clock: () => now,
+        readVerdict: async () => ({ kind: "normal", signals: [] }),
+      }),
+    compute: async () => await Promise.resolve(panic("A refused run computed")),
+  });
+  for (let run = 0; run < 12; run += 1) {
+    // Runs start one interval apart, the soonest the scheduler starts them.
+    now = start + run * CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS;
+    // db-await-in-loop: each run reads the hold the previous one persisted.
+    expect(await refused(context)).toBeUndefined();
+    expect(asked).toBe(run + 1);
+  }
 });

@@ -9,20 +9,25 @@ import {
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
 } from "@/api/db/schema";
-import {
-  clearOwnedErasureRecoveryTx,
-  redactCaseLawDecisionWithSupplementHolders,
-} from "@/api/handlers/case-law/ingestion/supplement-erasure";
+import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { removeCaseLawDerivedRowsTx } from "@/api/handlers/case-law/removal-stores";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { invalidateCaseLawRemovalSnapshotsTx } from "@/api/lib/case-law/removal-snapshots";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawRemovalSource,
+} from "@/api/lib/db/aggregate-lock";
 import { corpusProjectionRemovalIsPendingTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { eraseDecisionReconciliationPayloadsTx } from "@/api/lib/legal-search/reconciliation-store";
 import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
+import { clearOwnedErasureRecoveryTx } from "@/api/lib/legal-search/removal-reconciliation-store";
 import type { RemovalRetryItem } from "@/api/lib/legal-search/removal-reconciliation-store";
 
 type PublisherRemovalOptions = {
@@ -58,7 +63,7 @@ export const removePublisherDecision = async ({
   if (redacted.value.redaction.type === "not-found") {
     return Result.ok({ type: "removed" as const });
   }
-  const projectionPending = await runCitationGraphTransaction(
+  const projectionPending = await runExclusiveCitationGraphTransaction(
     scopedDb,
     async (tx) => {
       const alias = (
@@ -74,6 +79,13 @@ export const removePublisherDecision = async ({
         .from(caseLawDecisionAliases)
         .where(eq(caseLawDecisionAliases.canonicalDecisionId, canonicalId));
       const ids = [canonicalId, ...aliases.map(({ id }) => id)];
+      // The removal source before its decision rows, the order projection
+      // writers lock a source and its decisions in; the recovery's clear
+      // below finds it already held.
+      const recovery = redacted.value.ownedRecovery;
+      if (recovery !== undefined) {
+        await lockCaseLawRemovalSource({ tx, sourceId: recovery.sourceId });
+      }
       await lockCaseLawDecisionRows({ tx, decisionIds: ids });
       const rows = await tx
         .select({
@@ -123,11 +135,6 @@ export const removePublisherDecision = async ({
         parsedSourceHashVersion: null,
         parsedSourceRawS3Key: null,
       });
-      // audit: skip — the canonical redaction records this removal in case_law_index_jobs.
-      await tx
-        .update(caseLawDecisions)
-        .set(scrubbed.set)
-        .where(and(scrubbed.setWhere, inArray(caseLawDecisions.id, ids)));
       const upload = (
         await tx
           .select({ id: caseLawCorpusUploadIntents.id })
@@ -135,17 +142,28 @@ export const removePublisherDecision = async ({
           .where(inArray(caseLawCorpusUploadIntents.decisionId, ids))
           .limit(1)
       ).at(0);
-      for (const row of rows) {
-        // db-await-in-loop: each fenced identity is scrubbed in stable row order.
-        await removeCaseLawDerivedRowsTx(tx, row.id);
-        // db-await-in-loop: snapshots are invalidated atomically with the removed inputs.
-        await invalidateCaseLawRemovalSnapshotsTx(tx, {
-          id: row.sourceId,
-          country: row.country,
-        });
-        // db-await-in-loop: every canonical row mutation reaches its write extension.
-        await runDecisionWriteExtension(tx, row.id);
-      }
+      // The scrub and the derived rows go under the rows' resolution write,
+      // after the row locks above: it reopens what the removed identifiers
+      // and metadata answered or made ambiguous.
+      await writeDecisionResolution(tx, ids, async (removalTx) => {
+        // audit: skip — the canonical redaction records this removal in case_law_index_jobs.
+        await removalTx
+          .update(caseLawDecisions)
+          .set(scrubbed.set)
+          .where(and(scrubbed.setWhere, inArray(caseLawDecisions.id, ids)));
+        for (const row of rows) {
+          // db-await-in-loop: each fenced identity is scrubbed in stable row order.
+          await removeCaseLawDerivedRowsTx(removalTx, row.id);
+          // db-await-in-loop: snapshots are invalidated atomically with the removed inputs.
+          await invalidateCaseLawRemovalSnapshotsTx(removalTx, {
+            id: row.sourceId,
+            country: row.country,
+          });
+          // db-await-in-loop: every canonical row mutation reaches its write extension.
+          await runDecisionWriteExtension(removalTx, row.id);
+        }
+        return { value: undefined, written: writtenDecisions(rows) };
+      });
       const pending =
         upload !== undefined ||
         (await corpusProjectionRemovalIsPendingTx(tx, ids));

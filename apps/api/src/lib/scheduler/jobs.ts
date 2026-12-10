@@ -49,6 +49,8 @@ import { RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK } from "@/api/lib/schedul
 import { REFRESH_CASE_LAW_COVERAGE_TASK } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK } from "@/api/lib/scheduler/tasks/case-law-decision-identifier-reconciliation";
 import { REPORT_CASE_LAW_FRESHNESS_TASK } from "@/api/lib/scheduler/tasks/case-law-freshness-report";
+import { BACKFILL_CASE_LAW_LISTING_ONLY_TASK } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
+import { CASE_LAW_LISTING_ONLY_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill-job";
 import { BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK } from "@/api/lib/scheduler/tasks/case-law-parsed-input-state-backfill";
 import { FOLD_CASE_LAW_POPULATION_COUNTS_TASK } from "@/api/lib/scheduler/tasks/case-law-population-fold";
 import { SEED_CASE_LAW_POPULATION_COUNTS_TASK } from "@/api/lib/scheduler/tasks/case-law-population-seed";
@@ -59,10 +61,8 @@ import {
   RECONCILE_CASE_LAW_RAW_ROWS_TASK,
   RECONCILE_CASE_LAW_RAW_SWEEPS_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-raw-storage";
-import {
-  BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
-  REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
-} from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import { REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-refresh";
 import { FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-touch-fold";
 import { REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
@@ -73,6 +73,7 @@ import { SWEEP_CHAT_RUN_LOGS_TASK } from "@/api/lib/scheduler/tasks/chat-run-log
 import { PURGE_CHAT_SECRETS_TASK } from "@/api/lib/scheduler/tasks/chat-secret-retention";
 import { CHAT_THREAD_COMPACTOR_TASK } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
+import { PRUNE_CORPUS_CHANGE_LOG_TASK } from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
 import { BACKFILL_CORPUS_INDEX_JOB_DETAIL_TASK } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
 import { SWEEP_CORPUS_PROJECTION_REVISIONS_TASK } from "@/api/lib/scheduler/tasks/corpus-projection-revision-sweep";
 import { MAINTAIN_DATA_EXPORTS_TASK } from "@/api/lib/scheduler/tasks/data-export-maintenance";
@@ -111,6 +112,10 @@ import { AUDIT_SCHEDULER_PAUSES_TASK } from "@/api/lib/scheduler/tasks/scheduler
 import { REPAIR_CHAT_SEARCH_INDEX_TASK } from "@/api/lib/scheduler/tasks/search-chat-index";
 import { REPAIR_SEARCH_PROJECTIONS_TASK } from "@/api/lib/scheduler/tasks/search-projection-repair";
 import { REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK } from "@/api/lib/scheduler/tasks/search-semantic-timestamps";
+import {
+  SHAREPOINT_SYNC_POLL,
+  SHAREPOINT_SYNC_POLL_TASK,
+} from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import { REFRESH_STATUTE_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/statute-sitemap-shard-refresh";
 import { RECONCILE_STYLE_SET_PACKAGE_CLEANUPS_TASK } from "@/api/lib/scheduler/tasks/style-set-package-cleanup-reconcile";
@@ -514,6 +519,16 @@ export const DECLARED_SCHEDULER_JOBS = [
   },
   {
     description:
+      "Delete corpus change log rows every live serving route has proved",
+    id: SCHEDULER_BACKFILL_IDS.changeLogPrune,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: PRUNE_CORPUS_CHANGE_LOG_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
       "Resume the case-law population seed that startup admits while pending",
     id: SCHEDULER_REPAIR_BACKFILL_IDS.populationSeed,
     firstRun: "on-registration",
@@ -693,6 +708,16 @@ export const DECLARED_SCHEDULER_JOBS = [
     payloadUpdate: "preserve",
     schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
     task: BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Derive the listing-only and published columns of earlier case-law decisions",
+    id: CASE_LAW_LISTING_ONLY_BACKFILL_JOB_ID,
+    mode: "oneShot",
+    payloadUpdate: "preserve",
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
+    task: BACKFILL_CASE_LAW_LISTING_ONLY_TASK,
     reads: "load-governed",
   },
   {
@@ -1047,6 +1072,18 @@ export const DECLARED_SCHEDULER_JOBS = [
     },
     task: MEMORY_EXTRACTOR_TASK,
     reads: "unmeasured",
+  },
+  {
+    description: "Check synced SharePoint links for changes in SharePoint",
+    enabled: isDeploymentFeatureEnabled("FEATURE_SHAREPOINT_SYNC"),
+    id: "sharepoint.syncPoll.everyFiveMinutes",
+    mode: "recurring",
+    schedule: {
+      type: "interval",
+      everyMs: SHAREPOINT_SYNC_POLL.intervalMs,
+    },
+    task: SHAREPOINT_SYNC_POLL_TASK,
+    reads: { budget: "scheduled.sharepoint.syncPoll" },
   },
   {
     description:

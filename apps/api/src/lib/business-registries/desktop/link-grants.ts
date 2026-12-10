@@ -81,7 +81,12 @@ export const authorizeDesktopLinkGrant = async (
   }
   const identity = consumed.value;
   const member = await Result.tryPromise({
-    try: async () => await resolveCredentialMemberAuthorization(identity),
+    // The desktop app is stella's own.
+    try: async () =>
+      await resolveCredentialMemberAuthorization({
+        ...identity,
+        aiClient: "not_ai_client",
+      }),
     catch: (cause) =>
       new HandlerError({
         status: 503,

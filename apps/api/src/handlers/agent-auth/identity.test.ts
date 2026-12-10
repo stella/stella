@@ -238,6 +238,7 @@ describe("agent-auth service_auth flow", () => {
   });
 
   test("registration returns an RFC 8628 ceremony shape", async () => {
+    const issuedAfter = Date.now();
     const response = await postIdentity({
       type: "service_auth",
       login_hint: unclaimedHint(),
@@ -267,7 +268,7 @@ describe("agent-auth service_auth flow", () => {
     expect(String(body["claim_url"])).toContain(AGENT_AUTH_CLAIM_PATH);
     expect(
       new Date(String(body["claim_token_expires"])).getTime(),
-    ).toBeGreaterThan(Date.now());
+    ).toBeGreaterThan(issuedAfter);
     expect(
       v.parse(v.array(v.string()), body["post_claim_scopes"]).toSorted(),
     ).toEqual(["stella:read", "stella:search"]);

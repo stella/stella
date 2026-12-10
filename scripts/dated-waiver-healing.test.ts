@@ -8,7 +8,7 @@ import * as v from "valibot";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { waiverKey } from "./dated-waiver-core";
+import { DAY_MS, waiverKey } from "./dated-waiver-core";
 import {
   createPrivateTaskSink,
   DATED_WAIVER_AUTOFIX_LABEL,
@@ -30,6 +30,7 @@ import {
   type HealingFailure,
   HealingRunError,
   healingWriteNeeded,
+  lapsedProbeSelection,
   readReport,
   redactProbeOutput,
   renderHealingFailureSignal,
@@ -47,6 +48,7 @@ import {
   orphanRemovalProposals,
   type PublishedRemoval,
   retireRemoval,
+  WaiverPublishError,
 } from "./dated-waiver-publish";
 import {
   collectWaivers,
@@ -484,7 +486,7 @@ test("after a normal exit, output an escaped descendant writes later is still co
   expect(result).toEqual({ passed: true, output: "late\n\n" });
 });
 
-test("expiry lapses without probing, removal, renewal or duplicate fix creation", async () => {
+test("an unprobed lapsed entry only alerts its existing task", async () => {
   const expired = scenario([{ entry, outcome: { status: "expired" } }]);
   await expired.run("2026-10-15T00:00:00Z");
   expect(expired.effects).toEqual(["find", "alert"]);
@@ -492,10 +494,14 @@ test("expiry lapses without probing, removal, renewal or duplicate fix creation"
   fixed.closeTask();
   await fixed.run("2026-10-16T00:00:00Z");
   expect(fixed.effects).toEqual(["find"]);
-  const staleGreen = scenario([{ entry, outcome: green }]);
-  await staleGreen.run("2026-10-15T00:00:00Z");
-  expect(staleGreen.effects).toEqual(["find", "alert"]);
-  const staleRed = scenario([
+});
+
+test("a probed lapsed entry heals by removal or a fix task, never by renewal", async () => {
+  // A lapse no longer ends healing: green evidence still removes the waiver.
+  const lapsedGreen = scenario([{ entry, outcome: green }]);
+  await lapsedGreen.run("2026-10-15T00:00:00Z");
+  expect(lapsedGreen.effects).toEqual(["remove", "resolve", "arm:42"]);
+  const lapsedRed = scenario([
     {
       entry,
       outcome: {
@@ -505,9 +511,59 @@ test("expiry lapses without probing, removal, renewal or duplicate fix creation"
       },
     },
   ]);
-  await staleRed.run("2026-10-15T00:00:00Z");
-  expect(staleRed.effects).toEqual(["find", "alert"]);
+  await lapsedRed.run("2026-10-15T00:00:00Z");
+  expect(lapsedRed.effects).toEqual(["fix", "alert"]);
+  // Partial green evidence cannot remove a lapsed waiver either.
+  const partialGreen = scenario([
+    { entry, outcome: { ...green, evidence: { ...evidence, passed: 2 } } },
+  ]);
+  expect(
+    await rejectionOf(partialGreen.run("2026-10-15T00:00:00Z")),
+  ).toMatchObject({ _tag: "HealingRunError" });
+  expect(partialGreen.effects).not.toContain("remove");
   expect(entry.expiresAt).toBe("2026-10-15T00:00:00.000Z");
+});
+
+test("lapsed entries are probed in a daily rotation that covers them all", () => {
+  const lapsedEntries = Array.from({ length: 60 }, (_, index) => ({
+    ...entry,
+    id: `lapsed-${index}`,
+  }));
+  const current = { ...entry, id: "current", expiresAt: "2027-06-01" };
+  const due = [...lapsedEntries, current];
+  const keys = new Set(lapsedEntries.map((item) => waiverKey(item)));
+  const day = (offset: number) =>
+    new Date(Date.parse("2026-10-20T05:00:00Z") + offset * DAY_MS);
+  // Within twice lapsed / perRun days every lapsed entry comes up once.
+  const seen = new Set<string>();
+  for (let offset = 0; offset < 2 * (60 / 6); offset += 1) {
+    const selected = lapsedProbeSelection(due, day(offset), 6);
+    expect(selected.size).toBe(6);
+    for (const key of selected) {
+      expect(keys.has(key)).toBe(true);
+      seen.add(key);
+    }
+  }
+  expect(seen).toEqual(keys);
+  // One more lapsed entry leaves the rest of the day's selection in place.
+  const extra = { ...entry, id: "lapsed-extra" };
+  const before = lapsedProbeSelection(due, day(4), 6);
+  const after = lapsedProbeSelection([...due, extra], day(4), 6);
+  expect(
+    [...before].filter((key) => after.has(key)).length,
+  ).toBeGreaterThanOrEqual(5);
+  expect(lapsedProbeSelection(due, day(0), 100)).toEqual(keys);
+  expect(lapsedProbeSelection([current], day(0), 6).size).toBe(0);
+});
+
+test("an unprobed lapsed entry keeps a removal opened from earlier evidence", async () => {
+  let retired = false;
+  const expired = scenario([{ entry, outcome: { status: "expired" } }]);
+  expired.actions.retireRemoval = async () => {
+    retired = true;
+  };
+  await expired.run("2026-10-15T00:00:00Z");
+  expect(retired).toBe(false);
 });
 
 test("premature expired evidence cannot alert before the owner deadline", async () => {
@@ -1429,7 +1485,11 @@ test("every subset of orphan retirement failures preserves all red tasks and att
           signal: "dated-waiver-failed",
           failures: proposals
             .filter((_, index) => Math.floor(subset / 2 ** index) % 2 === 1)
-            .map(({ key }) => ({ key, stage: "retireRemoval" })),
+            .map(({ key }) => ({
+              key,
+              stage: "retireRemoval",
+              reason: { error: "TypeError" },
+            })),
         });
       }
     }
@@ -1858,7 +1918,7 @@ test(GREEN_FAILURE_PROPERTY, async () => {
   );
 });
 
-test("blocked and lapsed entries still alert and retire independently", async () => {
+test("blocked and lapsed entries still alert; only the blocked one retires its removal", async () => {
   const blocked = { ...entry, id: "blocked" };
   const expired = {
     ...entry,
@@ -1899,11 +1959,11 @@ test("blocked and lapsed entries still alert and retire independently", async ()
     }),
   );
   expect(alerts).toEqual([1, 2]);
-  expect(retired).toEqual(["expired", "blocked"]);
+  // The unprobed lapsed entry keeps any removal earlier green evidence opened.
+  expect(retired).toEqual(["blocked"]);
   expect(error).toMatchObject({
     failures: [
       { key: waiverKey(expired), stage: "alertExpiry" },
-      { key: waiverKey(expired), stage: "retireRemoval" },
       { key: waiverKey(blocked), stage: "alertExpiry" },
       { key: waiverKey(blocked), stage: "retireRemoval" },
     ],
@@ -2199,7 +2259,7 @@ test("unavailable probe evidence retains its owner for safe retirement while sib
   const error = await rejectionOf(
     applyHealing({ report, actions, now: new Date("2026-10-12") }),
   );
-  expect(retired).toEqual(["expired", "failed"]);
+  expect(retired).toEqual(["failed"]);
   expect(error).toMatchObject({
     failures: [
       { key: waiverKey(failed), stage: "probe" },
@@ -2209,11 +2269,23 @@ test("unavailable probe evidence retains its owner for safe retirement while sib
 });
 
 test("the job boundary emits every aggregate failure without private causes", async () => {
-  const failures = ["first", "second"].map((id) => ({
-    key: waiverKey({ ...entry, id }),
-    stage: "retireRemoval" as const,
-    cause: new HealingError({ message: "PRIVATE FAILURE" }),
-  }));
+  const failures = [
+    ...["first", "second"].map((id) => ({
+      key: waiverKey({ ...entry, id }),
+      stage: "retireRemoval" as const,
+      cause: new HealingError({ message: "PRIVATE FAILURE" }),
+    })),
+    // A publishing error's message is authored, and its status is all a
+    // failed response may give away.
+    {
+      key: waiverKey({ ...entry, id: "third" }),
+      stage: "openRemoval" as const,
+      cause: new WaiverPublishError({
+        message: "GitHub request POST pulls failed (1); response withheld.",
+        status: 422,
+      }),
+    },
+  ];
   const completed = await runHealingBoundary(async () => {
     throw new HealingRunError({ message: "PRIVATE FAILURE", failures });
   });
@@ -2230,7 +2302,22 @@ test("the job boundary emits every aggregate failure without private causes", as
   }
   expect(JSON.parse(completed.output)).toEqual({
     signal: "dated-waiver-failed",
-    failures: failures.map(({ key, stage }) => ({ key, stage })),
+    failures: [
+      ...failures.slice(0, 2).map(({ key, stage }) => ({
+        key,
+        stage,
+        reason: { error: "HealingError" },
+      })),
+      {
+        key: waiverKey({ ...entry, id: "third" }),
+        stage: "openRemoval",
+        reason: {
+          error: "WaiverPublishError",
+          message: "GitHub request POST pulls failed (1); response withheld.",
+          status: 422,
+        },
+      },
+    ],
   });
   expect(completed.output).not.toContain("PRIVATE FAILURE");
   expect(await runHealingBoundary(async () => {})).toEqual({

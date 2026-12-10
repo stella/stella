@@ -1,0 +1,4 @@
+{
+  "add-column": "no_progress_attempts is an integer column with the constant default 0 and NOT NULL; PostgreSQL stores a constant default in the catalog, so no corpus_index_projection_states row is rewritten or scanned. The ACCESS EXCLUSIVE lock is held only for the catalog change, under 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "Each check is added NOT VALID, so no corpus_index_projection_states row is scanned while the ACCESS EXCLUSIVE lock is held; the online constraint validation runs VALIDATE later under SHARE UPDATE EXCLUSIVE. The lock is held only for the catalog change, under 1s lock_timeout and 5s statement_timeout."
+}

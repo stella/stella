@@ -21,6 +21,7 @@ import {
 import {
   type CaseLawProjectionInput,
   caseLawProjectionTitle,
+  corpusIndexProjectionErases,
   deriveCorpusIndexProjectionDescriptor,
   type LegislationV2ProjectionInput,
   undeclaredLanguageFingerprintFields,
@@ -47,6 +48,7 @@ const CASE_LAW_INPUT = {
   redistributionEligible: true,
   redacted: false,
   listingOnly: false,
+  retired: false,
   provisionKeys: [],
   rankingSignals: {
     citationAuthorityBucket: 0,
@@ -126,6 +128,7 @@ test("case-law title and fingerprint use the primary-first projection", () => {
     ],
     caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     redactedAt: null,
+    retiredAt: null,
     sourceDescriptor: null,
   } as const;
   const input = caseLawProjectionInputFromCanonical(canonical);
@@ -204,6 +207,7 @@ test("a decision past the shown cap projects its first identifiers and counts th
       documentId: createSafeId<"caseLawDecision">(),
       sourceId: createSafeId<"caseLawSource">(),
       redactedAt: null,
+      retiredAt: null,
       sourceDescriptor: null,
       caseNumber: primary.value,
       caseNumberType: primary.type,
@@ -288,6 +292,19 @@ test("redaction, a listing-only row, missing or empty payload, and redistributio
       ),
     ).toEqual({ action: "erase" });
   }
+  // A twin retired into its canonical copy leaves every generation, and the
+  // same decision reinstated is owed its copy again.
+  for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS).filter(
+    ({ family }) => family === "case_law",
+  )) {
+    expect(
+      corpusIndexProjectionErases(manifest, {
+        ...CASE_LAW_INPUT,
+        retired: true,
+      }),
+    ).toBe(true);
+    expect(corpusIndexProjectionErases(manifest, CASE_LAW_INPUT)).toBe(false);
+  }
   for (const contentHash of EMPTY_CORPUS_CONTENT_HASHES) {
     expect(
       deriveCorpusIndexProjectionDescriptor(
@@ -314,6 +331,7 @@ test("persisted observation kinds erase only listings, including legacy listing 
       sourceId: createSafeId<"caseLawSource">(),
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       redactedAt: null,
+      retiredAt: null,
       sourceDescriptor: null,
       metadata: { [PARTIAL_OBSERVATION_KEY]: marker },
     });

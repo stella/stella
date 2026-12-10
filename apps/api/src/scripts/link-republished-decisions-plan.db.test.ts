@@ -16,6 +16,10 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import {
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
   applyRepublishedDecisionBatch,
@@ -30,6 +34,20 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
+
+type TestTransaction = Parameters<
+  Parameters<ReturnType<typeof drizzle>["transaction"]>[0]
+>[0];
+
+/** A batch's transaction, admitted to the graph exclusively as the run admits it. */
+const inGraph = async <T>(
+  database: ReturnType<typeof drizzle>,
+  run: (tx: ExclusiveCitationGraphTransaction<TestTransaction>) => Promise<T>,
+): Promise<T> =>
+  await runExclusiveCitationGraphTransaction(
+    database.transaction.bind(database),
+    run,
+  );
 
 const courtSource = createSafeId<"caseLawSource">();
 const republisherSource = createSafeId<"caseLawSource">();
@@ -171,7 +189,7 @@ test(
       const candidate =
         candidates.at(0) ??
         panic("Pagination fixture must select one candidate");
-      await isolatedDb.transaction(async (tx) => {
+      await inGraph(isolatedDb, async (tx) => {
         const outcomes = await applyRepublishedDecisionBatch(
           tx,
           candidates,
@@ -361,7 +379,7 @@ test("apply skips a candidate whose canonical decision was erased after selectio
   if (!candidate) {
     panic("Erasure fixture must be selected before redaction");
   }
-  await db.transaction(async (tx) => {
+  await inGraph(db, async (tx) => {
     expect(
       await applyRepublishedDecisionBatch(tx, [candidate], async () =>
         panic("An erased candidate must not be reconciled"),
@@ -411,7 +429,7 @@ test("apply resolves the retired id and reverse restores identity ownership", as
     async (tx) => await selectRepublishedDecisionCandidates(tx, 10),
   );
   const reconciled: string[] = [];
-  await db.transaction(async (tx) => {
+  await inGraph(db, async (tx) => {
     expect(
       await applyRepublishedDecisionBatch(
         tx,
@@ -448,7 +466,7 @@ test("apply resolves the retired id and reverse restores identity ownership", as
   expect(resolved).toEqual([{ id: canonicalId }]);
   expect(reconciled).toEqual([`apply:${retiredId}`]);
 
-  await db.transaction(async (tx) => {
+  await inGraph(db, async (tx) => {
     expect(
       await reverseRepublishedDecisionBatch(
         tx,
@@ -548,7 +566,8 @@ test("a survivor cannot be retired into a later publication", async () => {
   if (!firstCandidate) {
     panic("Initial chain fixture must be selected");
   }
-  await db.transaction(
+  await inGraph(
+    db,
     async (tx) =>
       await applyRepublishedDecisionBatch(
         tx,
@@ -590,7 +609,8 @@ test("a survivor cannot be retired into a later publication", async () => {
       .where(eq(caseLawDecisions.id, firstId)),
   ).toEqual([{ id: survivorId }]);
   expect(
-    await db.transaction(
+    await inGraph(
+      db,
       async (tx) =>
         await reverseRepublishedDecisionBatch(tx, 1, async () => undefined),
     ),
@@ -716,7 +736,8 @@ test("apply rechecks retirement after candidate selection", async () => {
     canonicalDecisionId: concurrentCanonicalId,
   });
   expect(
-    await db.transaction(
+    await inGraph(
+      db,
       async (tx) =>
         await applyRepublishedDecisionBatch(tx, [candidate], async () =>
           panic("A concurrently retired candidate must not be reconciled"),
@@ -953,7 +974,7 @@ test("reverse restores the projection desired state for every repaired pair", as
   };
   const candidates = await selectRepublishedDecisionCandidates(db, 10);
   expect(candidates).toHaveLength(2);
-  await db.transaction(async (tx) => {
+  await inGraph(db, async (tx) => {
     await applyRepublishedDecisionBatch(
       tx,
       candidates,
@@ -983,7 +1004,7 @@ test("reverse restores the projection desired state for every repaired pair", as
     [secondRetiredId]: "erase",
   });
 
-  await db.transaction(async (tx) => {
+  await inGraph(db, async (tx) => {
     await reverseRepublishedDecisionBatch(
       tx,
       10,
@@ -1100,7 +1121,7 @@ test("reverse prioritizes a reversible pair and refuses erased or unrestorable p
     retiredIds.includes(duplicate.id),
   );
   expect(reverseCandidates).toHaveLength(3);
-  await db.transaction(async (tx) => {
+  await inGraph(db, async (tx) => {
     expect(
       await applyRepublishedDecisionBatch(
         tx,
@@ -1129,10 +1150,18 @@ test("reverse prioritizes a reversible pair and refuses erased or unrestorable p
     reconciled.push(...batch.map(({ duplicate }) => duplicate.id));
   };
   expect(
-    await reverseRepublishedDecisionBatch(db, 1, recordReconciled),
+    await inGraph(
+      db,
+      async (tx) =>
+        await reverseRepublishedDecisionBatch(tx, 1, recordReconciled),
+    ),
   ).toEqual([{ type: "reversed", retiredId: reversibleRetiredId }]);
   expect(
-    await reverseRepublishedDecisionBatch(db, 2, recordReconciled),
+    await inGraph(
+      db,
+      async (tx) =>
+        await reverseRepublishedDecisionBatch(tx, 2, recordReconciled),
+    ),
   ).toEqual([
     { type: "refused_erased", retiredId: erasedRetiredId },
     { type: "refused_unrestorable", retiredId: unrestorableRetiredId },

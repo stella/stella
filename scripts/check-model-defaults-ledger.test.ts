@@ -234,7 +234,7 @@ describe("model defaults evidence guard", () => {
     ] as const) {
       const entry = {
         ...measured,
-        candidate: { ...measured.candidate, modelId: "gemini-3.7-flash" },
+        candidate: { ...measured.candidate, modelId: "gemini-3.8-flash" },
         quality: { ...matchingQuality, source },
       } as const satisfies ModelDefaultEntry;
       expect(entry.candidate.modelId).not.toBe(
@@ -376,7 +376,7 @@ describe("model defaults evidence guard", () => {
       checkModelDefaultsLedger({
         ledger: withGoogleChat({
           ...entry,
-          candidate: { ...entry.candidate, modelId: "gemini-3.7-flash" },
+          candidate: { ...entry.candidate, modelId: "gemini-3.8-flash" },
         }),
         exceptions,
       }),

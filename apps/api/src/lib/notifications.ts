@@ -18,6 +18,7 @@ import { notifications, workspaceMembers } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { schedulePushDeliveries } from "@/api/lib/push/push-delivery-queue";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
@@ -292,10 +293,13 @@ export const pingNotificationRecipients = (
     notificationIds: readonly SafeId<"notification">[],
   ) => void = schedulePushDeliveries,
 ): void => {
-  for (const { organizationId, userId } of pings) {
-    broadcastToUser(userId, organizationId, newNotificationRealtimeEvent());
-  }
-  schedulePush(pings.flatMap(({ notificationIds }) => notificationIds));
+  // Called inside the filing transaction, the pings still wait for it.
+  afterCommit(() => {
+    for (const { organizationId, userId } of pings) {
+      broadcastToUser(userId, organizationId, newNotificationRealtimeEvent());
+    }
+    schedulePush(pings.flatMap(({ notificationIds }) => notificationIds));
+  });
 };
 
 /**

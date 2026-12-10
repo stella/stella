@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 import path from "node:path";
 
+import { repoRelativePath } from "@stll/portable-path";
+import { narrowsTestSelection } from "@stll/scripts/src/chat-matrix-scenarios";
+
 /**
  * Splits `bun run test` arguments into the `bun test` invocations the web
  * package needs. The suite has three kinds of test file, each with its own
@@ -8,9 +11,20 @@ import path from "node:path";
  * the kinds are chained in one script, runs every other kind in full.
  */
 
+/**
+ * The test files a run executes in full, relative to apps/web: the files it
+ * names, or a whole suite. A positional filter, or a caller flag that leaves
+ * tests or files out, narrows the run, so it vouches for no file.
+ */
+export type TestRunScope =
+  | { readonly kind: "files"; readonly files: readonly string[] }
+  | { readonly kind: "suite"; readonly suite: "dom" | "e2e-unit" | "unit" }
+  | { readonly kind: "filtered" };
+
 type TestRun = {
   readonly label: string;
   readonly args: readonly string[];
+  readonly scope: TestRunScope;
 };
 
 export type PathKind = "file" | "directory" | "missing";
@@ -29,7 +43,11 @@ type TestRunPlanInput = {
   readonly testFilesIn: (directory: string) => readonly string[];
   /** Number of shards to split the isolated DOM suite into when running the full suite. */
   readonly domShards?: number;
+  /** The web package root that relative paths resolve against. */
+  readonly packageRoot?: string;
 };
+
+const WEB_PACKAGE_ROOT = path.resolve(import.meta.dir, "..");
 
 // A DOM test registers a global document, so it runs in an isolated process
 // whichever extension it has; in the shared unit process it would see the
@@ -47,16 +65,43 @@ const DEFAULT_RUNS: readonly TestRun[] = [
         (suffix) => `--path-ignore-patterns=**/*${suffix}`,
       ),
     ],
+    scope: { kind: "suite", suite: "unit" },
   },
-  { label: "dom", args: ["--isolate", ".dom.test"] },
-  { label: "e2e-unit", args: ["--parallel=2", E2E_UNIT_DIRECTORY] },
+  {
+    label: "dom",
+    args: ["--isolate", ".dom.test"],
+    scope: { kind: "suite", suite: "dom" },
+  },
+  {
+    label: "e2e-unit",
+    args: ["--parallel=2", E2E_UNIT_DIRECTORY],
+    scope: { kind: "suite", suite: "e2e-unit" },
+  },
 ];
 
 const normalize = (filePath: string): string =>
   filePath.replace(/^\.\//u, "").replaceAll("\\", "/");
 
+/** `file` relative to `root` with `/` separators, as a run scope holds it. */
+// Bun resolves a relative path against the package root, so `./`, `..` and
+// absolute spellings of one file all collapse to the same entry.
+const packageRelative = (root: string, file: string): string => {
+  const posixRoot = normalize(root);
+  if (path.posix.isAbsolute(posixRoot)) {
+    return repoRelativePath(
+      posixRoot,
+      path.posix.resolve(posixRoot, normalize(file)),
+      path.posix,
+    );
+  }
+  return repoRelativePath(root, path.win32.resolve(root, file), path.win32);
+};
+
 const isDomTest = (filePath: string): boolean =>
   DOM_TEST_SUFFIXES.some((suffix) => filePath.endsWith(suffix));
+
+const isUnderE2e = (filePath: string): boolean =>
+  normalize(filePath).startsWith("e2e/");
 
 /**
  * A missing argument that looks like a path is a mistyped path, not a name
@@ -74,6 +119,79 @@ const isE2eUnitTest = (filePath: string): boolean => {
     normalized.startsWith(`${E2E_UNIT_DIRECTORY}/`) ||
     normalized.includes(`/${E2E_UNIT_DIRECTORY}/`)
   );
+};
+
+/** Whether a run executes `file` (relative to apps/web) in full. */
+export const runCoversFile = (scope: TestRunScope, file: string): boolean => {
+  const normalized = normalize(file);
+  switch (scope.kind) {
+    case "files":
+      return scope.files.includes(normalized);
+    case "filtered":
+      return false;
+    case "suite":
+      switch (scope.suite) {
+        case "unit":
+          return !isDomTest(normalized) && !isUnderE2e(normalized);
+        case "dom":
+          return isDomTest(normalized);
+        case "e2e-unit":
+          return normalized.startsWith(`${E2E_UNIT_DIRECTORY}/`);
+        default:
+          scope.suite satisfies never;
+          return panic("Unhandled web test suite");
+      }
+    default:
+      scope satisfies never;
+      return panic("Unhandled web test run scope");
+  }
+};
+
+const REPORTER = "--reporter";
+const REPORTER_OUTFILE = "--reporter-outfile";
+
+/** The value of `flag` given as `flag=value` or `flag value`; Bun applies
+ *  the last one given. */
+const flagValue = (
+  args: readonly string[],
+  flag: string,
+): string | undefined => {
+  let value: string | undefined;
+  for (const [index, arg] of args.entries()) {
+    if (arg.startsWith(`${flag}=`)) {
+      value = arg.slice(flag.length + 1);
+    } else if (arg === flag) {
+      value = args[index + 1];
+    }
+  }
+  return value;
+};
+
+/**
+ * A run's arguments with a JUnit report, and where the report goes. A
+ * `--reporter-outfile` the caller gave (split per run) is reused; otherwise
+ * the report goes to `fallbackPath`. A run the caller gave another reporter
+ * gets no report.
+ */
+export const withJunitReport = (
+  args: readonly string[],
+  fallbackPath: string,
+):
+  | { readonly args: readonly string[]; readonly junitPath: string }
+  | undefined => {
+  const reporter = flagValue(args, REPORTER);
+  if (reporter !== undefined && reporter !== "junit") {
+    return undefined;
+  }
+  const outfile = flagValue(args, REPORTER_OUTFILE);
+  return {
+    args: [
+      ...args,
+      ...(reporter === undefined ? [`${REPORTER}=junit`] : []),
+      ...(outfile === undefined ? [`${REPORTER_OUTFILE}=${fallbackPath}`] : []),
+    ],
+    junitPath: outfile ?? fallbackPath,
+  };
 };
 
 /**
@@ -97,8 +215,6 @@ const VALUE_OPTIONS = new Set([
   "--max-concurrency",
 ]);
 
-const REPORTER_OUTFILE = "--reporter-outfile";
-
 /** `results.xml` for the `dom` run becomes `results.dom.xml`. */
 const suiteOutfile = (outfile: string, label: string): string => {
   const extension = path.extname(outfile);
@@ -113,7 +229,7 @@ const withSuiteOutfiles = (runs: readonly TestRun[]): readonly TestRun[] =>
   runs.length < 2
     ? runs
     : runs.map((run) => ({
-        label: run.label,
+        ...run,
         args: run.args.map((arg, index) => {
           if (arg.startsWith(`${REPORTER_OUTFILE}=`)) {
             const outfile = arg.slice(REPORTER_OUTFILE.length + 1);
@@ -141,42 +257,42 @@ const toPath = (file: string): string =>
 const buildDefaultRuns = ({
   domShards,
   flags,
+  narrowed,
   testFilesIn,
 }: {
   readonly domShards: number;
   readonly flags: readonly string[];
+  /** The caller's arguments leave tests or files out. */
+  readonly narrowed: boolean;
   readonly testFilesIn: (directory: string) => readonly string[];
 }): readonly TestRun[] => {
+  const withFlags = (run: TestRun): TestRun => ({
+    label: run.label,
+    args: [...run.args, ...flags],
+    scope: narrowed ? { kind: "filtered" } : run.scope,
+  });
   if (domShards <= 1) {
-    return DEFAULT_RUNS.map((run) => ({
-      label: run.label,
-      args: [...run.args, ...flags],
-    }));
+    return DEFAULT_RUNS.map(withFlags);
   }
   const domFiles = [...new Set(testFilesIn(".").map(normalize))].filter(
     isDomTest,
   );
   if (domFiles.length < domShards) {
-    return DEFAULT_RUNS.map((run) => ({
-      label: run.label,
-      args: [...run.args, ...flags],
-    }));
+    return DEFAULT_RUNS.map(withFlags);
   }
   const buckets = Array.from({ length: domShards }, () => [] as string[]);
   for (const [index, file] of domFiles.entries()) {
-    buckets[index % domShards]?.push(toPath(file));
+    buckets[index % domShards]?.push(file);
   }
   const domRuns: TestRun[] = buckets
-    .map((bucket, index) => ({
+    .map((bucket, index): TestRun => ({
       label: `dom-${String(index + 1)}`,
-      args: ["--isolate", ...bucket, ...flags],
+      args: ["--isolate", ...bucket.map(toPath), ...flags],
+      scope: narrowed ? { kind: "filtered" } : { kind: "files", files: bucket },
     }))
     .filter((run) => run.args.length > flags.length + 1);
   const nonDomRuns = DEFAULT_RUNS.filter((run) => run.label !== "dom").map(
-    (run) => ({
-      label: run.label,
-      args: [...run.args, ...flags],
-    }),
+    withFlags,
   );
   // Schedule the isolated DOM shards first so parallel lanes overlap them
   // immediately instead of waiting on a serial tail.
@@ -188,11 +304,13 @@ export const planTestRuns = ({
   pathKind,
   testFilesIn,
   domShards = 1,
+  packageRoot = WEB_PACKAGE_ROOT,
 }: TestRunPlanInput): TestRunPlan => {
   const flags: string[] = [];
   const files: string[] = [];
   const missingPaths: string[] = [];
   let namedPaths = false;
+  let positionalFilter = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? panic("Argument index out of range");
     if (arg === "--") {
@@ -217,6 +335,7 @@ export const planTestRuns = ({
     } else if (looksLikePath(arg)) {
       missingPaths.push(arg);
     } else {
+      positionalFilter = true;
       flags.push(arg);
     }
   }
@@ -225,10 +344,14 @@ export const planTestRuns = ({
     return { runs: [], missingPaths };
   }
 
+  // A filter, `-t`, `--only`, `--changed` or `--path-ignore-patterns` from
+  // the caller: the runs execute no file in full. Only the caller's flags
+  // count; the unit run ignores DOM and e2e paths by design.
+  const narrowed = positionalFilter || narrowsTestSelection(flags);
   if (!namedPaths) {
     return {
       runs: withSuiteOutfiles(
-        buildDefaultRuns({ domShards, flags, testFilesIn }),
+        buildDefaultRuns({ domShards, flags, narrowed, testFilesIn }),
       ),
       missingPaths,
     };
@@ -243,23 +366,24 @@ export const planTestRuns = ({
     (file) => !isDomTest(file) && !isE2eUnitTest(file),
   );
   const runs = [
-    {
-      label: "unit",
-      args: [...unit.map(toPath), ...flags],
-      count: unit.length,
-    },
-    {
-      label: "dom",
-      args: ["--isolate", ...dom.map(toPath), ...flags],
-      count: dom.length,
-    },
+    { label: "unit", args: unit.map(toPath), files: unit },
+    { label: "dom", args: ["--isolate", ...dom.map(toPath)], files: dom },
     {
       label: "e2e-unit",
-      args: ["--parallel=2", ...e2eUnit.map(toPath), ...flags],
-      count: e2eUnit.length,
+      args: ["--parallel=2", ...e2eUnit.map(toPath)],
+      files: e2eUnit,
     },
   ]
-    .filter((run) => run.count > 0)
-    .map(({ label, args }) => ({ label, args }));
+    .filter((run) => run.files.length > 0)
+    .map(({ label, args, files: runFiles }): TestRun => ({
+      label,
+      args: [...args, ...flags],
+      scope: narrowed
+        ? { kind: "filtered" }
+        : {
+            kind: "files",
+            files: runFiles.map((file) => packageRelative(packageRoot, file)),
+          },
+    }));
   return { runs: withSuiteOutfiles(runs), missingPaths };
 };

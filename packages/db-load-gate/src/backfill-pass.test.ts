@@ -5,6 +5,7 @@ import {
   BackfillFailedError,
   BackfillHeldError,
   BackfillLockWaitError,
+  BackfillStoppedError,
   type BackfillWaitRecord,
   runBackfillPass,
 } from "./backfill-pass";
@@ -39,6 +40,46 @@ test("committed batches are observed and paced before the next step; completion 
     "step:3",
     "batch:3",
   ]);
+});
+
+test("a governor stop ends a waiting pass at once, where a failed batch retries", async () => {
+  const stop = new BackfillStoppedError({
+    message: "stopped",
+    cause: new Error("statement timeout"),
+    reason: "statement_timeout_at_min_size",
+    timeouts: 6,
+    holdUntil: 1_800_000,
+  });
+  let steps = 0;
+  const sleeps: number[] = [];
+  const records: BackfillWaitRecord[] = [];
+  const pass = await runBackfillPass({
+    step: async () => {
+      steps += 1;
+      if (steps === 1) {
+        throw new BackfillFailedError({
+          message: "timed out",
+          cause: null,
+          holdUntil: null,
+          heldSince: null,
+        });
+      }
+      throw stop;
+    },
+    sleep: async (milliseconds) => {
+      sleeps.push(milliseconds);
+    },
+    clock: () => 0,
+    maxWaitMs: 60_000,
+    log: (record) => {
+      records.push(record);
+    },
+  });
+  expect(pass.isErr() && pass.error).toBe(stop);
+  // The failed batch waited once; the stop never waits.
+  expect(steps).toBe(2);
+  expect(sleeps).toEqual([1000]);
+  expect(records.map(({ reason }) => reason)).toEqual(["retry"]);
 });
 
 test("an unfinished zero-delay batch advances without calling the sleep adapter", async () => {

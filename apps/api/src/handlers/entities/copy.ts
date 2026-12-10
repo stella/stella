@@ -57,6 +57,7 @@ import {
   filterUnreferencedFieldFileRefs,
 } from "@/api/lib/files/field-file-refs";
 import { deleteS3Objects } from "@/api/lib/files/utils";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { DOCUMENT_TYPE_CLASSIFIER_ROLE } from "@/api/lib/properties/create-schema";
@@ -704,22 +705,24 @@ const copyToWorkspaceHandler = async function* ({
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.
-  detached(
-    async () =>
-      dependencies
-        .flushEntitySearchRepairs([
-          ...txResult.entityIdsBySearchIndexOwner[
-            SEARCH_INDEX_OWNER.searchMark
-          ],
-          ...txResult.entityIdsBySearchIndexOwner[
-            SEARCH_INDEX_OWNER.durableExtraction
-          ],
-        ])
-        .catch(
-          createErrorCapture(handlerErrorContext("entityCopy.flushSearch")),
-        ),
-    "entities-copy.flush-entity-search-repairs",
-  );
+  afterCommit(() => {
+    detached(
+      async () =>
+        dependencies
+          .flushEntitySearchRepairs([
+            ...txResult.entityIdsBySearchIndexOwner[
+              SEARCH_INDEX_OWNER.searchMark
+            ],
+            ...txResult.entityIdsBySearchIndexOwner[
+              SEARCH_INDEX_OWNER.durableExtraction
+            ],
+          ])
+          .catch(
+            createErrorCapture(handlerErrorContext("entityCopy.flushSearch")),
+          ),
+      "entities-copy.flush-entity-search-repairs",
+    );
+  });
 
   // Acceleration only: each run already committed with its copied source.
   detached(
@@ -739,71 +742,77 @@ const copyToWorkspaceHandler = async function* ({
 
   // Enqueue PDF derivative generation for copied file fields
   for (const fileField of txResult.fileFields) {
-    detached(
-      async () =>
-        dependencies
-          .enqueuePdfDerivativeOrMarkFailed({
-            entityId: fileField.entityId,
-            fieldId: fileField.fieldId,
-            mimeType: fileField.mimeType,
-            encrypted: fileField.encrypted,
-            organizationId,
-            userId,
-            workspaceId: targetWorkspaceId,
-          })
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("entityCopy.enqueuePdfDerivative"),
+    afterCommit(() => {
+      detached(
+        async () =>
+          dependencies
+            .enqueuePdfDerivativeOrMarkFailed({
+              entityId: fileField.entityId,
+              fieldId: fileField.fieldId,
+              mimeType: fileField.mimeType,
+              encrypted: fileField.encrypted,
+              organizationId,
+              userId,
+              workspaceId: targetWorkspaceId,
+            })
+            .catch(
+              createErrorCapture(
+                handlerErrorContext("entityCopy.enqueuePdfDerivative"),
+              ),
             ),
-          ),
-      "entities-copy.enqueue-pdf-derivative-or-mark-failed",
-    );
-    detached(
-      async () =>
-        dependencies
-          .enqueueImageThumbnailOrMarkFailed({
-            entityId: fileField.entityId,
-            fieldId: fileField.fieldId,
-            mimeType: fileField.mimeType,
-            encrypted: fileField.encrypted,
-            organizationId,
-            userId,
-            workspaceId: targetWorkspaceId,
-          })
-          .catch(
-            createErrorCapture(
-              handlerErrorContext("entityCopy.enqueueThumbnail"),
+        "entities-copy.enqueue-pdf-derivative-or-mark-failed",
+      );
+    });
+    afterCommit(() => {
+      detached(
+        async () =>
+          dependencies
+            .enqueueImageThumbnailOrMarkFailed({
+              entityId: fileField.entityId,
+              fieldId: fileField.fieldId,
+              mimeType: fileField.mimeType,
+              encrypted: fileField.encrypted,
+              organizationId,
+              userId,
+              workspaceId: targetWorkspaceId,
+            })
+            .catch(
+              createErrorCapture(
+                handlerErrorContext("entityCopy.enqueueThumbnail"),
+              ),
             ),
-          ),
-      "entities-copy.enqueue-image-thumbnail-or-mark-failed",
-    );
+        "entities-copy.enqueue-image-thumbnail-or-mark-failed",
+      );
+    });
   }
 
   // Sync search indexes
-  detached(
-    async () =>
-      dependencies
-        .syncWorkspaceSearchActivity(targetWorkspaceId)
-        .catch(
-          createErrorCapture(
-            handlerErrorContext("entityCopy.syncTargetSearch"),
-          ),
-        ),
-    "entities-copy.sync-workspace-search-activity",
-  );
-  if (deleteSource) {
+  afterCommit(() => {
     detached(
       async () =>
         dependencies
-          .syncWorkspaceSearchActivity(sourceWorkspaceId)
+          .syncWorkspaceSearchActivity(targetWorkspaceId)
           .catch(
             createErrorCapture(
-              handlerErrorContext("entityCopy.syncSourceSearch"),
+              handlerErrorContext("entityCopy.syncTargetSearch"),
             ),
           ),
       "entities-copy.sync-workspace-search-activity",
     );
-  }
+    if (deleteSource) {
+      detached(
+        async () =>
+          dependencies
+            .syncWorkspaceSearchActivity(sourceWorkspaceId)
+            .catch(
+              createErrorCapture(
+                handlerErrorContext("entityCopy.syncSourceSearch"),
+              ),
+            ),
+        "entities-copy.sync-workspace-search-activity",
+      );
+    }
+  });
 
   // The source workspace event comes from the `realtime` config. This explicit
   // event reaches clients connected to the distinct target workspace.

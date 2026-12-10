@@ -11,12 +11,13 @@ import type { MailSnapshot } from "@/types";
 const CLOUD = { target: "cloud" } as const;
 
 const SNAPSHOT: MailSnapshot = {
-  attachments: [],
+  attachments: { items: [], status: "available" },
   bcc: [],
   bodyHtml: "",
   bodyText: "Can you review the agreement?",
   cc: [],
   conversationId: null,
+  fileSupport: { source: "rebuilt", status: "available" },
   from: null,
   internetMessageId: null,
   itemInstanceKey: "item-0",

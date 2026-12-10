@@ -16,6 +16,7 @@ import { compareCodeUnit } from "@stll/collation";
  */
 export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
   new Set([
+    "src/db/case-law-content-changed-at.postgres.test.ts",
     "src/db/case-law-polarity-kind.postgres.test.ts",
     "src/db/contacts-rls-maintenance.postgres.test.ts",
     "src/db/corpus-projection-revision-space-maintenance.postgres.test.ts",
@@ -26,6 +27,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/handlers/case-law/decisions/coverage-counts.postgres.test.ts",
     "src/handlers/case-law/ingestion/background-replay-store.postgres.test.ts",
     "src/handlers/case-law/ingestion/background-replay.postgres.test.ts",
+    "src/handlers/case-law/ingestion/corpus-stage-fences.postgres.test.ts",
     "src/handlers/case-law/ingestion/reconciliation-listing-revisions.postgres.test.ts",
     "src/handlers/case-law/withdraw-document.postgres.test.ts",
     "src/handlers/entities/versions/list.postgres.test.ts",
@@ -44,6 +46,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/lib/lists/sanctions/monitoring-migrations.postgres.test.ts",
     "src/lib/lists/sanctions/monitoring-roles.postgres.test.ts",
     "src/lib/observability/data-invariants/case-law-redistribution.postgres.test.ts",
+    "src/lib/scheduler/tasks/case-law-listing-only-backfill.postgres.test.ts",
     "src/lib/scheduler/tasks/registration-retention.postgres.test.ts",
     "src/scripts/corpus-generation.postgres.test.ts",
     "src/scripts/eu-completion-tick.postgres.test.ts",

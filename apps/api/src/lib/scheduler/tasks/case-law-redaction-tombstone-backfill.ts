@@ -5,8 +5,6 @@ import { isUuid } from "@stll/uuid-codec";
 
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
-  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
-  caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawIndexJobs,
   caseLawSearchDocuments,
@@ -18,6 +16,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
+  cancelCaseLawCorpusUploadIntents,
+  enqueueStoredCaseLawCorpusKeyCleanupsTx,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
   lockCaseLawProjectabilitySourcesTx,
   projectCaseLawDecisionsTx,
 } from "@/api/lib/legal-search/corpus-projectability-write";
@@ -26,8 +28,6 @@ import type { SchedulerTask } from "@/api/lib/scheduler/types";
 export const BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK =
   "caseLaw.backfillRedactionTombstones" as const;
 
-export const REDACTION_TOMBSTONE_BACKFILL_JOB_ID =
-  "caseLaw.backfillRedactionTombstones.v3";
 export const REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS = 30_000;
 // Fifty decisions keep one page, its projection batches included, under the
 // scheduler's default statement ceiling.
@@ -136,48 +136,27 @@ export const backfillCaseLawRedactionTombstones: SchedulerTask = async ({
       )
       .for("update");
     const repairIds = repairRows.map(({ id }) => id);
-    const now = new Date();
 
     if (repairIds.length > 0) {
       // Any upload that reserved before this row lock becomes cleanup work;
       // settlement rechecks the tombstone after acquiring the same lock.
-      await tx
-        .update(caseLawCorpusUploadIntents)
-        .set({
-          status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-          nextCleanupAt: now,
-        })
-        .where(
-          and(
-            inArray(caseLawCorpusUploadIntents.decisionId, repairIds),
-            eq(
-              caseLawCorpusUploadIntents.status,
-              CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-            ),
-          ),
-        );
-
-      const pointerCleanupRows = repairRows.flatMap(
-        ({ astKey, id, sectionsKey, textKey }) => {
+      await cancelCaseLawCorpusUploadIntents({ tx, decisionIds: repairIds });
+      await enqueueStoredCaseLawCorpusKeyCleanupsTx({
+        tx,
+        stored: repairRows.flatMap(({ astKey, id, sectionsKey, textKey }) => {
           const fallbackKey = textKey ?? sectionsKey ?? astKey;
           return fallbackKey === null
             ? []
             : [
                 {
-                  astS3Key: astKey ?? fallbackKey,
                   decisionId: id,
-                  leaseExpiresAt: now,
-                  nextCleanupAt: now,
-                  normalizedS3Key: sectionsKey ?? fallbackKey,
-                  status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-                  textS3Key: textKey ?? fallbackKey,
+                  textKey: textKey ?? fallbackKey,
+                  sectionsKey: sectionsKey ?? fallbackKey,
+                  astKey: astKey ?? fallbackKey,
                 },
               ];
-        },
-      );
-      if (pointerCleanupRows.length > 0) {
-        await tx.insert(caseLawCorpusUploadIntents).values(pointerCleanupRows);
-      }
+        }),
+      });
     }
 
     // The audit is authoritative even if pre-fence ingestion restored a

@@ -6,21 +6,32 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 
 /**
+ * A library item's use whatever its age, as far as the recount has counted
+ * it: how often, and when last.
+ */
+type LibraryItemAllTimeUsage = {
+  uses: number;
+  lastUsedAt: Date | null;
+};
+
+/**
  * A library item's use over the last ninety days: how often, by how many
- * people, and per week (oldest week first). Counts only: who used an item
- * never leaves the database.
+ * people, and per week (oldest week first), beside its use whatever the
+ * age. Counts only: who used an item never leaves the database.
  */
 type LibraryItemUsage = {
   uses: number;
   people: number;
   weekly: number[];
+  allTime: LibraryItemAllTimeUsage;
 };
 
-/** An item no one has used in the window. */
+/** An item no one has used. */
 const unusedLibraryItem = (): LibraryItemUsage => ({
   uses: 0,
   people: 0,
   weekly: Array.from({ length: LIBRARY_USAGE_WEEKS }, () => 0),
+  allTime: { uses: 0, lastUsedAt: null },
 });
 
 type ReadLibraryUsageOptions = {
@@ -53,6 +64,8 @@ export const readLibraryUsage = async (
       uses: libraryUsageItems.uses90d,
       people: libraryUsageItems.people90d,
       weekly: libraryUsageItems.weeklyUses,
+      allTimeUses: libraryUsageItems.allTimeUses,
+      lastUsedAt: libraryUsageItems.lastUsedAt,
     })
     .from(libraryUsageItems)
     .where(
@@ -63,7 +76,20 @@ export const readLibraryUsage = async (
       ),
     );
   const byItem = new Map(
-    rows.map(({ itemId, ...usage }) => [itemId, usage] as const),
+    rows.map(
+      ({
+        itemId,
+        allTimeUses,
+        lastUsedAt,
+        ...usage
+      }): readonly [string, LibraryItemUsage] => [
+        itemId,
+        {
+          ...usage,
+          allTime: { uses: allTimeUses, lastUsedAt },
+        },
+      ],
+    ),
   );
   return (itemId) => byItem.get(itemId) ?? unusedLibraryItem();
 };

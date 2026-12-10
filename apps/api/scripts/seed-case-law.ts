@@ -36,6 +36,11 @@ import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { backfillCaseLawSlugs } from "@/api/handlers/case-law/decisions/slug-backfill";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawWriteHandles } from "@/api/lib/case-law/maintenance-lane";
 import { canonicalDecisionDate } from "@/api/lib/dates";
@@ -351,13 +356,20 @@ const seedFixtures = async ({
     let inserted = 0;
     for (const d of decisions) {
       const sourceDocumentId = fixtureSourceDocumentId(d);
-      const result = await rootDb.transaction(
+      const row = fixtureDecisionRow({ adapterKey, sourceId, decision: d });
+      // The row arrives under its resolution write, which queues it for the
+      // citations it can answer.
+      const { value: result } = await runCitationGraphTransaction(
+        rootDb.transaction.bind(rootDb),
         async (tx) =>
-          await tx
-            .insert(caseLawDecisions)
-            .values(fixtureDecisionRow({ adapterKey, sourceId, decision: d }))
-            .onConflictDoNothing()
-            .returning({ id: caseLawDecisions.id }),
+          await writeDecisionResolution(tx, [row.id], async (rowTx) => {
+            const written = await rowTx
+              .insert(caseLawDecisions)
+              .values(row)
+              .onConflictDoNothing()
+              .returning({ id: caseLawDecisions.id });
+            return { value: written, written: writtenDecisions(written) };
+          }),
       );
 
       // On conflict the insert returns no rows and the existing row

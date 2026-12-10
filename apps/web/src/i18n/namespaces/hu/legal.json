@@ -313,6 +313,8 @@
       "savedQuestions": "Mentett kérdések",
       "title": "Kutatási táblák"
     },
+    "restFailed": "A határozat további részét nem sikerült betölteni.",
+    "restLoading": "A határozat további része betöltődik…",
     "results": {
       "excerpt": {
         "label": "Részlet",
@@ -878,7 +880,10 @@
       "newLabel": "Új elem",
       "searchPlaceholder": "Keresés a könyvtárban",
       "usage": "{people, plural, one {# személy} other {# személy}} {uses, plural, one {# alkalommal} other {# alkalommal}} használta az elmúlt 90 napban",
+      "usageAllTime": "összesen {uses, plural, one {# alkalommal} other {# alkalommal}} használták",
+      "usageAllTimeLast": "összesen {uses, plural, one {# alkalommal} other {# alkalommal}} használták, legutóbb: {date}",
       "usageNone": "Az elmúlt 90 napban nem használták",
+      "usageWithAllTime": "{recent}; {total}",
       "viewAll": "Összes megtekintése ({count})"
     },
     "mcp": {
@@ -1253,6 +1258,7 @@
         "undoShortcut": "Kiemelés vagy megjegyzés módosításának visszavonása",
         "visibilityRestored": "Megosztás visszaállítva"
       },
+      "openWithQuote": "{label}: „{quote}”",
       "orphaned": {
         "description": "A dokumentum szövege a létrehozásuk óta frissült: a megjelölt részeket nem sikerült újra megtalálni benne, vagy most több helyen is előfordulnak. Ezek nem jelennek meg a szövegben.",
         "summary": "{count, plural, one {# kiemelés vagy megjegyzés már nem illeszkedik a szöveghez} other {# kiemelés és megjegyzés már nem illeszkedik a szöveghez}}"

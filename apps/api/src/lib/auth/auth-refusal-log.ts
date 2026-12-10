@@ -1,3 +1,4 @@
+import { JWT_BEARER_GRANT_TYPE } from "@/api/agent-auth/constants";
 import {
   describeOAuthTokenRefusal,
   type OAuthTokenRefusalReason,
@@ -5,11 +6,22 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 
 const ERROR_CODE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u;
-const GRANT_TYPES = new Set([
+/**
+ * The grants a refusal names, by the label it logs. The assertion grant is
+ * logged by its short name: the log output reads its URN's `params:` as a
+ * query-parameter label and redacts the whole value.
+ */
+const GRANT_TYPE_LABELS = new Map<string, string>([
+  ["authorization_code", "authorization_code"],
+  ["refresh_token", "refresh_token"],
+  ["client_credentials", "client_credentials"],
+  [JWT_BEARER_GRANT_TYPE, "jwt-bearer"],
+]);
+/** The token-endpoint grants whose refusals carry a classified reason. */
+const CLASSIFIED_TOKEN_GRANTS = new Set<unknown>([
   "authorization_code",
   "refresh_token",
-  "client_credentials",
-  "urn:ietf:params:oauth:grant-type:jwt-bearer",
+  JWT_BEARER_GRANT_TYPE,
 ]);
 
 const REFUSAL_DELIVERIES = {
@@ -145,16 +157,19 @@ export const describeAuthRefusal = ({
   }
   const { statusCode, errorCode, delivery } = refusal;
   const grantType = isRecord(body) ? body["grant_type"] : undefined;
+  const grantTypeLabel =
+    typeof grantType === "string"
+      ? GRANT_TYPE_LABELS.get(grantType)
+      : undefined;
   const attributes: AuthRefusal = {
     "auth.path": path,
     "http.status_code": statusCode,
     "auth.error_code": errorCode,
     "auth.refusal_delivery": delivery,
-    ...(typeof grantType === "string" && GRANT_TYPES.has(grantType)
-      ? { "oauth.grant_type": grantType }
-      : {}),
-    ...(path === "/oauth2/token" &&
-    (grantType === "refresh_token" || grantType === "authorization_code")
+    ...(grantTypeLabel === undefined
+      ? {}
+      : { "oauth.grant_type": grantTypeLabel }),
+    ...(path === "/oauth2/token" && CLASSIFIED_TOKEN_GRANTS.has(grantType)
       ? describeOAuthTokenRefusal({
           observation: oauthObservation,
           body,

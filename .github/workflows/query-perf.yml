@@ -71,7 +71,7 @@ jobs:
 
       - name: Start pinned test services
         id: test-services
-        timeout-minutes: 3
+        timeout-minutes: 6
         env:
           POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh

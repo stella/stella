@@ -1,21 +1,83 @@
-import { type SQL, sql } from "drizzle-orm";
+// parser-output-unchanged: [case-law-citations] graph admission may take earlier-ranked locks before the gate; extracted citations are unchanged.
+import { panic } from "better-result";
+import type { SQL } from "drizzle-orm";
 
-import { executedRows } from "@/api/lib/db/executed-rows";
-import { isRecord } from "@/api/lib/type-guards";
+import {
+  lockCitationGraphGate,
+  lockCitationGraphGateWithin,
+  tryLockCitationGraphGate,
+} from "@/api/lib/db/aggregate-lock";
+import { isLocalTestRun } from "@/api/runtime-mode";
+
+/*
+ * The citation graph: decisions, their identifiers and aliases, citations and
+ * the queued changes (arrivals, host reopens) that re-resolve them. Every
+ * transaction that writes it is admitted here, before any of its row locks.
+ *
+ * Exclusive admission, by type: the standing walk and its arrival drain,
+ * host reopen pages, held-decision matching and attachment, publisher
+ * removal, absorption and erasure, identifier backfills, repairs and every
+ * writer of citations matched by folded columns. They decide from rows
+ * another writer could be adding, or rewrite keys many citations share. The
+ * walk, its drains and host reopen pages wait in the lock queue for a
+ * bounded time, so writers that keep arriving cannot starve them. A
+ * transaction admitted shared is never admitted exclusive: the exclusive
+ * work opens its own transaction.
+ *
+ * Ordinary admission: a decision row write, a decision's own citations, the
+ * drain of the arrivals one write queued, a polarity label. Exclusive today;
+ * shared once every ordinary writer locks the resolution keys it touches.
+ *
+ * What the graph promises: no lost invalidation, and convergence after drain.
+ * A writer that adds, removes or moves a resolution key queues that change
+ * in its own transaction. A citation's stored outcome may lag a write that
+ * commits beside it, but once the queued changes of committed writes are
+ * drained, every citation equals a fresh resolution.
+ */
 
 type CitationGraphExecutor = {
   execute: (query: SQL) => Promise<unknown>;
 };
 
 const CITATION_GRAPH_HELD = Symbol("citation-graph-held");
-// One transaction-scoped lock orders graph snapshots and every decision,
-// identifier and citation mutation that can change their resolution.
-const CITATION_GRAPH_LOCK = sql`hashtext('case_law'), hashtext('citation_resolution_walk')`;
 
-/** A transaction admitted before any decision, identifier or citation row lock. */
+type CitationGraphGateMode = "shared" | "exclusive";
+let graphGateMode: CitationGraphGateMode = "exclusive";
+
+/**
+ * Admits ordinary graph writers shared for the rest of a test and returns
+ * the restore function, so race tests can prove a protocol that does not
+ * lean on the exclusive gate. Processes outside a test run keep it exclusive.
+ */
+export const setCitationGraphGateModeForTesting = (
+  mode: CitationGraphGateMode,
+): (() => void) => {
+  if (!isLocalTestRun()) {
+    panic(
+      "setCitationGraphGateModeForTesting is only available to local test runs.",
+    );
+  }
+  const previous = graphGateMode;
+  graphGateMode = mode;
+  return () => {
+    graphGateMode = previous;
+  };
+};
+
+/**
+ * A transaction admitted before any decision, identifier or citation row
+ * lock. Its mode is what the admission guarantees: an ordinary writer's is
+ * either, so only an exclusive admission satisfies an exclusive parameter.
+ */
 export type CitationGraphTransaction<
   TTx extends CitationGraphExecutor = CitationGraphExecutor,
-> = TTx & { readonly [CITATION_GRAPH_HELD]: true };
+  Mode extends CitationGraphGateMode = CitationGraphGateMode,
+> = TTx & { readonly [CITATION_GRAPH_HELD]: Mode };
+
+/** Work only an exclusive admission may run: see the exclusive list above. */
+export type ExclusiveCitationGraphTransaction<
+  TTx extends CitationGraphExecutor = CitationGraphExecutor,
+> = CitationGraphTransaction<TTx, "exclusive">;
 
 type GraphTransactionRunner<TTx extends CitationGraphExecutor> = <T>(
   run: (tx: TTx) => Promise<T>,
@@ -35,29 +97,125 @@ export const runCitationGraphTransaction = async <
   run: (tx: CitationGraphTransaction<TTx>) => Promise<T>,
 ): Promise<T> =>
   await transact(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(${CITATION_GRAPH_LOCK})`);
-    return await run(
-      Object.assign(tx, { [CITATION_GRAPH_HELD]: true } as const),
-    );
+    if (heldModeOf(tx) === "exclusive") {
+      return await run(brand(tx, "exclusive"));
+    }
+    const mode = graphGateMode;
+    await lockCitationGraphGate({ tx, mode });
+    return await run(brand(tx, mode));
   });
 
-/** A busy graph declines the standing walk before it reads or writes rows. */
+const heldModeOf = (tx: object): CitationGraphGateMode | undefined => {
+  const held: unknown = Reflect.get(tx, CITATION_GRAPH_HELD);
+  return held === "shared" || held === "exclusive" ? held : undefined;
+};
+
+const brand = <
+  TTx extends CitationGraphExecutor,
+  Mode extends CitationGraphGateMode,
+>(
+  tx: TTx,
+  mode: Mode,
+): CitationGraphTransaction<TTx, Mode> =>
+  Object.assign(tx, { [CITATION_GRAPH_HELD]: mode });
+
+/**
+ * A transaction admitted shared cannot then be admitted exclusive: two of them
+ * would each wait for the other's shared hold. Exclusive work opens its own
+ * transaction instead.
+ */
+const refuseUpgrade = (tx: object): void => {
+  if (heldModeOf(tx) === "shared") {
+    panic(
+      "A shared citation graph transaction asked for exclusive admission; run the exclusive work in its own transaction.",
+    );
+  }
+};
+
+/**
+ * Admit graph work that no other graph transaction may run beside, whatever
+ * mode ordinary writers take: a writer that decides from the absence of rows
+ * another writer could be inserting.
+ */
+export const runExclusiveCitationGraphTransaction = async <
+  TTx extends CitationGraphExecutor,
+  T,
+>(
+  transact: GraphTransactionRunner<TTx>,
+  run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
+): Promise<T> =>
+  await transact(async (tx) => {
+    refuseUpgrade(tx);
+    await lockCitationGraphGate({ tx, mode: "exclusive" });
+    return await run(brand(tx, "exclusive"));
+  });
+
+/**
+ * `runExclusiveCitationGraphTransaction` for work that first takes locks
+ * ranked before the graph (`CASE_LAW_CORPUS_LOCK_ORDER`): `before` runs in
+ * the same transaction ahead of the gate and may take only those, so the
+ * transaction does not hold the graph while it waits for them.
+ */
+export const runExclusiveCitationGraphTransactionAfter = async <
+  TTx extends CitationGraphExecutor,
+  T,
+>(
+  transact: GraphTransactionRunner<TTx>,
+  before: (tx: TTx) => Promise<void>,
+  run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
+): Promise<T> =>
+  await transact(async (tx) => {
+    refuseUpgrade(tx);
+    await before(tx);
+    await lockCitationGraphGate({ tx, mode: "exclusive" });
+    return await run(brand(tx, "exclusive"));
+  });
+
+/**
+ * How long a standing walk or drain waits in the lock queue for the graph.
+ * Queued, it goes ahead of writers that arrive after it; past this it
+ * declines and its next pass queues again.
+ */
+const CITATION_GRAPH_EXCLUSIVE_WAIT_MS = 5000;
+
+/**
+ * Admit a standing walk, drain or host reopen page exclusive, waiting its
+ * turn in the lock queue; null when the graph stays held past the wait,
+ * before the work reads or writes a row. The transaction may already hold
+ * control rows outside the graph, never a graph row or a lock a graph writer
+ * takes: it waits while holding them. `waitMs` is for tests that hold the
+ * queue open on purpose.
+ */
+export const queueCitationGraphTransaction = async <
+  TTx extends CitationGraphExecutor,
+  T,
+>(
+  transact: GraphTransactionRunner<TTx>,
+  run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
+  { waitMs = CITATION_GRAPH_EXCLUSIVE_WAIT_MS }: { waitMs?: number } = {},
+): Promise<T | null> =>
+  await transact(async (tx) => {
+    refuseUpgrade(tx);
+    const admitted = await lockCitationGraphGateWithin({ tx, waitMs });
+    return admitted ? await run(brand(tx, "exclusive")) : null;
+  });
+
+/**
+ * Admit exclusive only if the graph is free now; null otherwise. For a
+ * transaction that already holds a row a graph writer may lock, which must
+ * not wait for the graph while holding it.
+ */
 export const tryCitationGraphTransaction = async <
   TTx extends CitationGraphExecutor,
   T,
 >(
   transact: GraphTransactionRunner<TTx>,
-  run: (tx: CitationGraphTransaction<TTx>) => Promise<T>,
+  run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
 ): Promise<T | null> =>
   await transact(async (tx) => {
-    const result: unknown = await tx.execute(
-      sql`SELECT pg_try_advisory_xact_lock(${CITATION_GRAPH_LOCK}) AS locked`,
-    );
-    const row = executedRows(result).at(0);
-    if (!isRecord(row) || row["locked"] !== true) {
+    refuseUpgrade(tx);
+    if (!(await tryLockCitationGraphGate(tx))) {
       return null;
     }
-    return await run(
-      Object.assign(tx, { [CITATION_GRAPH_HELD]: true } as const),
-    );
+    return await run(brand(tx, "exclusive"));
   });

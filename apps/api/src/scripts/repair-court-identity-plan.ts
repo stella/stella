@@ -20,10 +20,17 @@ import {
 } from "@stll/api-contract/court-identity";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  type WrittenDecisions,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import {
   pgTimestampCursorBoundary,
   pgTimestampCursorValue,
 } from "@/api/lib/db-pagination";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
@@ -302,19 +309,28 @@ export const decideCourtIdentityRepair = (
  * Guarded on the court the walk read and on the row lacking an id. `updated_at`
  * is set because the court is projected text and the PostgreSQL full-text
  * projection's staleness test reads it; the corpus index is reconciled by the
- * caller inside the same transaction.
+ * caller inside the same transaction. The court is a resolution input, so
+ * the write runs as the decision's resolution write. True when it wrote.
  */
-export const renameCourtStatement = ({
-  courtId,
-  from,
-  id,
-  to,
-}: {
-  courtId: string;
-  from: string;
-  id: SafeId<"caseLawDecision">;
-  to: string;
-}): SQL => sql`
+export const renameCourtTx = async (
+  tx: CitationGraphTransaction,
+  {
+    courtId,
+    from,
+    id,
+    to,
+  }: {
+    courtId: string;
+    from: string;
+    id: SafeId<"caseLawDecision">;
+    to: string;
+  },
+): Promise<boolean> =>
+  (
+    await writeDecisionResolution(tx, [id], async (rowTx) => {
+      // audit: skip — operator repair of a derived court identity
+      const renamed = executedRows(
+        await rowTx.execute(sql`
   UPDATE case_law_decisions AS d
      SET court = ${to},
          court_id = ${courtId},
@@ -329,7 +345,20 @@ export const renameCourtStatement = ({
      AND d.court = ${from}
      AND d.court_id IS NULL
   RETURNING d.id
-`;
+`),
+      );
+      return writtenRow(id, renamed);
+    })
+  ).value;
+
+/** One guarded row write's outcome, as the resolution write takes it. */
+const writtenRow = (
+  id: SafeId<"caseLawDecision">,
+  rows: readonly unknown[],
+): { value: boolean; written: WrittenDecisions } => ({
+  value: rows.length > 0,
+  written: writtenDecisions(rows.length > 0 ? [{ id }] : []),
+});
 
 /**
  * One written row, as the run logs it: enough to put the row back
@@ -376,11 +405,18 @@ export const parseCourtIdentityWrite = (line: string): CourtIdentityWrite => {
  * Put one logged row back as it was, guarded on what the run wrote: a row
  * changed since (re-ingested, or repaired again) is left alone. The metadata
  * court is removed only where the run added it and it still holds what the
- * run put there.
+ * run put there. True when it wrote.
  */
-export const revertCourtIdentityStatement = (
+export const revertCourtIdentityTx = async (
+  tx: CitationGraphTransaction,
   write: CourtIdentityWrite,
-): SQL => sql`
+): Promise<boolean> => {
+  const id = brandPersistedCaseLawDecisionId(write.id);
+  return (
+    await writeDecisionResolution(tx, [id], async (rowTx) => {
+      // audit: skip — operator revert of a derived court identity
+      const reverted = executedRows(
+        await rowTx.execute(sql`
   UPDATE case_law_decisions AS d
      SET court = ${write.from},
          court_id = ${write.previousCourtId},
@@ -398,4 +434,9 @@ export const revertCourtIdentityStatement = (
      AND d.court = ${write.to}
      AND d.court_id = ${write.courtId}
   RETURNING d.id
-`;
+`),
+      );
+      return writtenRow(id, reverted);
+    })
+  ).value;
+};

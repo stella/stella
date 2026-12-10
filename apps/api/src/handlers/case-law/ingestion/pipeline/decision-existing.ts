@@ -2,7 +2,6 @@ import { Result } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
-import { DOCUMENT_DELIVERY } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -19,6 +18,7 @@ import {
   supersedableUnreadDetailTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { takeGraphTurnAlone } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
+import type { ObservationShape } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import {
   type DerivedOutputVersions,
   PROCESS_DECISION_KEPT,
@@ -42,100 +42,22 @@ import { unreadOutcomeOf } from "@/api/handlers/case-law/ingestion/pipeline/unre
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
+import {
+  clearedReadOutcomeMetadataSql,
+  readOutcomeMetadataSql,
+} from "@/api/lib/case-law/decision-key-scoped-metadata";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
-import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
-import {
-  OBSERVATION_DETAIL,
-  OBSERVATION_DETAIL_RANK,
-  observationDetailOf,
-} from "@/api/lib/legal-search/partial-observation-sql";
+import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { logger } from "@/api/lib/observability/logger";
-
-/** What an observation carries, measured against the row it would write. */
-export type ObservationShape = {
-  storedPartialObservation: ReturnType<typeof partialObservationFromMetadata>;
-  incomingCarriesDocument: boolean;
-  /**
-   * An inline observation fetched what the publisher serves, so one with no
-   * document is a decision a reader cannot open. It is stored unpublished,
-   * under the marker a listing-only row carries, and the same repair re-asks
-   * the publisher for it. The marker is only ever set by a write that also
-   * proves the row holds no document; a deferred source's text arrives by a
-   * queue that never passes here, so its rows are left public.
-   */
-  storesUnpublishedWithoutDocument: boolean;
-  /** A partial observation of a row that was enriched from detail before. */
-  preservesExistingDetail: boolean;
-  /**
-   * An observation that carries more detail than the stored row, such as a
-   * complete one of a listing-only row. It is always written: a source
-   * fingerprint that leaves the detail out cannot tell the two apart.
-   */
-  upgradesStoredDetail: boolean;
-};
-
-type ClassifyObservationOptions = {
-  result: IngestionResult;
-  /** The stored row, as far as its shape decides: what its metadata says. */
-  existing: Pick<ExistingDecision, "metadata"> | undefined;
-  refresh?: DecisionRefresh | undefined;
-};
-
-export const classifyObservation = ({
-  result,
-  existing,
-  refresh,
-}: ClassifyObservationOptions): ObservationShape => {
-  const storedPartialObservation = existing
-    ? partialObservationFromMetadata(existing.metadata)
-    : partialObservationFromMetadata(undefined);
-  const incomingCarriesDocument = payloadCarriesDocument({
-    text: result.fulltext ?? null,
-    sections: result.sections ?? null,
-    ast: result.documentAst,
-  });
-  const storesUnpublishedWithoutDocument =
-    !incomingCarriesDocument &&
-    result.documentDelivery !== DOCUMENT_DELIVERY.DEFERRED;
-  const incomingDetailRank =
-    OBSERVATION_DETAIL_RANK[observationDetailOf(result)];
-  const storedDetailRank =
-    OBSERVATION_DETAIL_RANK[storedPartialObservation.detail];
-  const protectedSecondaryCompletion =
-    refresh === DECISION_REFRESH.PROTECTED_SECONDARY_COMPLETION &&
-    result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING &&
-    incomingCarriesDocument;
-  const preservesExistingDetail =
-    existing !== undefined &&
-    ((result.caseNumberIsPlaceholder === true &&
-      !storedPartialObservation.caseNumberIsPlaceholder) ||
-      (!protectedSecondaryCompletion &&
-        (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
-          incomingDetailRank < storedDetailRank)));
-  return {
-    storedPartialObservation,
-    incomingCarriesDocument,
-    storesUnpublishedWithoutDocument,
-    preservesExistingDetail,
-    // An observation stored under the listing-only marker for want of a
-    // document upgrades nothing.
-    upgradesStoredDetail:
-      existing !== undefined &&
-      !storesUnpublishedWithoutDocument &&
-      incomingDetailRank > storedDetailRank,
-  };
-};
 
 /**
  * Bring the corpus projection of a settled row this observation did not
@@ -201,10 +123,6 @@ const withdrawalAsRead = (existing: ExistingDecision) =>
         existing.textWithdrawnToken,
       );
 
-/** Write an unread item's typed outcome under its metadata key. */
-const recordReadOutcome = (outcome: PlainTextMetadataValue) =>
-  sql`jsonb_set(coalesce(${caseLawDecisions.metadata}, '{}'::jsonb), ${`{${READ_OUTCOME_METADATA_KEY}}`}::text[], ${JSON.stringify(outcome)}::text::jsonb)`;
-
 /**
  * The read-outcome marker an unchanged observation leaves on its row: an
  * unread item's outcome, or none once a read produced the item again.
@@ -215,10 +133,12 @@ const unchangedReadOutcomeMetadata = (
 ) => {
   const unreadOutcome = unreadOutcomeOf(result);
   if (unreadOutcome !== undefined) {
-    return recordReadOutcome(unreadOutcome);
+    return readOutcomeMetadataSql(unreadOutcome);
   }
   if (existing.metadata?.[READ_OUTCOME_METADATA_KEY] !== undefined) {
-    return sql`${caseLawDecisions.metadata} - ${READ_OUTCOME_METADATA_KEY}::text`;
+    // The stored row holds the key: the watermark update requires its
+    // metadata to equal `existing`'s.
+    return clearedReadOutcomeMetadataSql();
   }
   return undefined;
 };
@@ -235,7 +155,7 @@ export const partialObservationMetadata = (result: IngestionResult) => {
       : unreadOutcomeOf(result);
   return unreadOutcome === undefined
     ? undefined
-    : recordReadOutcome(unreadOutcome);
+    : readOutcomeMetadataSql(unreadOutcome);
 };
 
 const METADATA_COLUMN = sql.identifier(caseLawDecisions.metadata.name);

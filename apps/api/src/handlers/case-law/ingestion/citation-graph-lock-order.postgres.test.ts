@@ -42,7 +42,6 @@ import {
   runDecisionIdentifierBackfill,
 } from "./decision-identifier-backfill";
 import { processDecision } from "./pipeline/decision";
-import { classifyObservation } from "./pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
@@ -55,6 +54,7 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "./pipeline/dependencies";
+import { classifyObservation } from "./pipeline/observation-shape";
 import {
   languageIdentityForAdapter,
   sourceContractForAdapter,
@@ -217,6 +217,7 @@ if (!databaseUrl || !enabled) {
           }
           // db-await-in-loop: schema fixture grants are ordered before use
           await db.execute(
+            // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the grants the migrated catalog holds for the role into the test schema
             sql`GRANT ${sql.raw(row["privileges"])} ON ${schema}.${sql.identifier(row["name"])} TO ${sql.identifier(stellaIngestion.name)}`,
           );
         }

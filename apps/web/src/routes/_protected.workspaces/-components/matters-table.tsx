@@ -8,6 +8,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Temporal } from "@stll/time";
 import { BidiText } from "@stll/ui/bidi-text";
+import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ContextMenuSurface } from "@stll/ui/entity-actions";
 import { ChevronRightIcon } from "@stll/ui/icons";
@@ -388,27 +389,46 @@ const MattersTableGroup = ({
   }
 
   const baseIndex = workspaces.indexOf(firstWs);
+  const groupName =
+    group.type === "personal"
+      ? t("workspaces.parties.personalLabel")
+      : group.clientName;
+  // The toggle says what it does, so it never shares the client link's name.
+  const toggleLabel = t(
+    collapsed ? "common.outlineExpand" : "common.outlineCollapse",
+    { entry: groupName },
+  );
 
   return (
     <>
       <TableRow
-        className="bg-muted/40 hover:bg-muted/60 cursor-pointer"
+        className="bg-muted/40 hover:bg-muted/60"
         data-group-id={group.groupId}
-        onClick={onToggle}
       >
         <TableCell
-          className="h-11 py-2.5 font-semibold"
+          className="relative h-11 py-2.5 font-semibold"
           colSpan={columns.length}
         >
+          {/* The toggle's hit area stretches over the row (its ::after); the
+              client link sits above it, beside the toggle, never inside. */}
           <div className="flex items-center gap-2">
-            <DirectionalIcon
-              className={cn(
-                "text-muted-foreground size-3.5 shrink-0 transition-transform",
-                !collapsed && "rotate-90",
-              )}
-              flip={collapsed}
-              icon={ChevronRightIcon}
-            />
+            <Button
+              aria-expanded={!collapsed}
+              aria-label={toggleLabel}
+              className="static flex shrink-0 after:absolute after:inset-0"
+              onClick={onToggle}
+              tooltip={toggleLabel}
+              variant="plain"
+            >
+              <DirectionalIcon
+                className={cn(
+                  "text-muted-foreground size-3.5 shrink-0 transition-transform",
+                  !collapsed && "rotate-90",
+                )}
+                flip={collapsed}
+                icon={ChevronRightIcon}
+              />
+            </Button>
             {group.type === "client" && (
               <span
                 aria-hidden
@@ -425,8 +445,7 @@ const MattersTableGroup = ({
               <span>{t("workspaces.parties.personalLabel")}</span>
             ) : (
               <Link
-                className="hover:underline"
-                onClick={(e) => e.stopPropagation()}
+                className="relative z-10 hover:underline"
                 params={{ contactId: group.clientId }}
                 to="/contacts/$contactId"
               >
@@ -442,7 +461,7 @@ const MattersTableGroup = ({
               {format.number(group.workspaces.length)}
             </span>
             {group.type === "client" && group.responsibleAttorneyName && (
-              <TruncatedText className="text-muted-foreground ms-auto text-xs font-normal">
+              <TruncatedText className="text-muted-foreground relative z-10 ms-auto text-xs font-normal">
                 {group.responsibleAttorneyName}
               </TruncatedText>
             )}

@@ -32,16 +32,14 @@ import {
 } from "@/api/db/schema";
 import { decisionIdsNamedBy } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import {
-  classifyObservation,
-  resolveExistingDecisionPolicy,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
   resolveDecisionIdentityTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import {
   PROCESS_DECISION_KEPT,
   PROCESS_DECISION_STATUS,

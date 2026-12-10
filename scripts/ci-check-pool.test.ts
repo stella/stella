@@ -21,14 +21,12 @@ import {
   blockingFailures,
   checkLogText,
   type CheckResult,
-  conditionHolds,
   continueOnErrorHolds,
   effectiveBudgetMinutes,
   failedCheckAnnotation,
   failedCheckCause,
   finishedCheckLine,
   jobStartedAt,
-  jobTimeout,
   type Launched,
   madeProgress,
   memoryBudgetMiB,
@@ -36,16 +34,13 @@ import {
   peakAboveDeclared,
   planChecks,
   type PlannedCheck,
-  POOL_CONTEXT_ROOTS,
   POOL_DEADLINE_MARGIN_MINUTES,
-  poolContext,
   poolDeadline,
   processLauncher,
   processTree,
   procStatRow,
   psSeconds,
   readCheckLog,
-  resolveEnv,
   runChecks,
   runnerMemoryBytes,
   runnerWorkerStartedAt,
@@ -55,27 +50,17 @@ import {
   summaryTable,
 } from "./ci-check-pool";
 import {
-  CHECK_POOL_JOBS,
-  CHECK_POOL_STEP_NAMES,
   checkBudgetMinutes,
   checkBudgetP95Seconds,
   checkPeakRssMiB,
-  checkPoolJob,
-  checkPoolStepRun,
   parseCheckBudgets,
   parseCheckPool,
   type PoolCheck,
   readCheckBudgets,
-  readCheckPool,
 } from "./ci-check-pool-registry";
-import { ROOT_CHECK_INPUTS } from "./ci-root-checks";
-import { evaluate, type Value } from "./github-expression";
-import { flattenWorkflowSteps, workflowJobSteps } from "./workflow-steps";
+import { context, EXPRESSION } from "./ci-check-pool.test-support";
 
 const root = path.resolve(import.meta.dir, "..");
-const workflow: unknown = Bun.YAML.parse(
-  readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf-8"),
-);
 
 const check = (name: string, extra: Partial<PoolCheck> = {}): PoolCheck => ({
   name,
@@ -268,35 +253,6 @@ test("failed check annotations escape and truncate their messages", () => {
   ).toEndWith("::exit%25%0D%0Acode 2");
 });
 
-test("each pooled job runs its registry from exactly one pool step", () => {
-  for (const job of CHECK_POOL_JOBS) {
-    const steps = workflowJobSteps(workflow, job);
-    const pools = steps.filter((step) => checkPoolJob(step) !== undefined);
-    expect(pools.map((step) => [step["name"], checkPoolJob(step)])).toEqual([
-      [CHECK_POOL_STEP_NAMES[job], job],
-    ]);
-    expect(pools.at(0)?.["run"]).toBe(checkPoolStepRun(job));
-    expect(checkPoolJob({ run: checkPoolStepRun(job) })).toBe(job);
-    // Guards see every pooled check as a step of the job, right after the pool.
-    const index = steps.indexOf(pools[0] ?? {});
-    const pooled = readCheckPool(job).map(({ name }) => name);
-    expect(
-      steps.slice(index + 1, index + 1 + pooled.length).map(({ name }) => name),
-    ).toEqual(pooled);
-  }
-});
-
-test("every pooled check declares its classification and selection inputs", () => {
-  for (const job of CHECK_POOL_JOBS) {
-    const inputs = ROOT_CHECK_INPUTS[job];
-    for (const pooled of readCheckPool(job)) {
-      expect(inputs[pooled.name], `${job}/${pooled.name}`).toBeArray();
-      const kind = pooled.env["CI_CHECK_KIND"] ?? "";
-      expect(["STATIC", "CONTEXTUAL"], pooled.name).toContain(kind);
-    }
-  }
-});
-
 test("the registry rejects fields the pool cannot honour", () => {
   const entry = (fields: string) =>
     `checks:\n  - name: A\n    if: \${{ true }}\n    run: echo\n${fields}`;
@@ -324,156 +280,6 @@ test("the registry rejects fields the pool cannot honour", () => {
     continueOnError: queueOnly,
     step: { "continue-on-error": queueOnly },
   });
-});
-
-type ContextExtra = {
-  inputs?: Value;
-  outputs?: Record<string, string>;
-};
-const context = (
-  event: string,
-  rootChecks: string,
-  steps = {},
-  { inputs = null, outputs = {} }: ContextExtra = {},
-) =>
-  poolContext({
-    github: {
-      event_name: event,
-      base_ref: event === "pull_request" ? "main" : "",
-      repository: "owner/name",
-      token: "token",
-      event:
-        event === "pull_request"
-          ? { pull_request: { number: 7, base: { sha: "base" } } }
-          : { merge_group: { base_sha: "queue", head_ref: "refs/x" } },
-    },
-    needs: {
-      "ci-plan": {
-        outputs: {
-          package_checks_required: "true",
-          root_checks: rootChecks,
-          ...outputs,
-        },
-      },
-    },
-    steps: {
-      checkout: { outcome: "success", outputs: {} },
-      install: { outcome: "success", outputs: {} },
-      affected: { outcome: "success", outputs: { flag: "--affected" } },
-      ...steps,
-    },
-    inputs,
-  });
-
-test("pooled conditions keep change selection, receipt reuse and event gates", () => {
-  const rest = readCheckPool("ci-checks-rest");
-  const policy = readCheckPool("ci-checks-policy");
-  const selected = (planned: PlannedCheck[]) =>
-    planned.flatMap((entry) => {
-      expect(entry.status, entry.check.name).not.toBe("invalid");
-      return entry.status === "selected" ? [entry.check.name] : [];
-    });
-  const narrow = JSON.stringify(["ci-checks-rest/Test oxlint plugins"]);
-  const pr = selected(planChecks(rest, context("pull_request", narrow)));
-  expect(pr).toContain("Test oxlint plugins");
-  expect(pr).not.toContain("Content delivery declarations");
-  // A scoped check runs only when root_checks names it (or is empty).
-  expect(pr).not.toContain("Workflow YAML");
-  // Unscoped checks have no selection gate and always run.
-  expect(pr).toContain("Queue authority");
-  const queue = selected(planChecks(rest, context("merge_group", "")));
-  expect(queue).toContain("Content delivery declarations");
-  // The guard compares against the merge group's base, so the queue runs it.
-  expect(queue).toContain("Bridge-version guard");
-  const reused = selected(
-    planChecks(
-      policy,
-      context("push", "", {
-        static_receipts: { outputs: { reuse_static_check_001: "true" } },
-      }),
-    ),
-  );
-  expect(reused).not.toContain("Test unsignalled skip detection");
-  expect(reused).toContain("Ratchet scanner invariants");
-});
-
-test("an unset root check selection keeps every pooled check, as GitHub reads it", () => {
-  // A main PR-depth run whose planner was unavailable writes no root_checks
-  // output, so toJSON(needs) omits the key. GitHub evaluates the selection
-  // gate `root_checks == ''` as true for the unset output; the pool must
-  // agree, or main skips the checks every pull request then inherits as red.
-  for (const job of CHECK_POOL_JOBS) {
-    const checks = readCheckPool(job);
-    const names = (rootChecks: Value | undefined) =>
-      planChecks(
-        checks,
-        poolContext({
-          github: { event_name: "workflow_dispatch", ref: "refs/heads/main" },
-          needs: {
-            "ci-plan": {
-              outputs: {
-                package_checks_required: "true",
-                ...(rootChecks === undefined
-                  ? {}
-                  : { root_checks: rootChecks }),
-              },
-            },
-          },
-          steps: {
-            checkout: { outcome: "success", outputs: {} },
-            install: { outcome: "success", outputs: {} },
-          },
-          inputs: { depth: "fast", heavy_only: false, pr_depth_only: true },
-        }),
-      ).flatMap((entry) =>
-        entry.status === "selected" ? [entry.check.name] : [],
-      );
-    const all = JSON.stringify(
-      Object.keys(ROOT_CHECK_INPUTS[job]).map((name) => `${job}/${name}`),
-    );
-    expect(names(undefined), job).toEqual(names(""));
-    expect(names(undefined), job).toEqual(names(all));
-  }
-});
-
-const EXPRESSION = (body: string) => `\${{ ${body} }}`;
-
-test("pooled env values render like step env", () => {
-  const pr = context("pull_request", "");
-  const queue = context("merge_group", "");
-  const env = {
-    BASE_SHA: EXPRESSION(
-      "github.event.pull_request.base.sha || github.event.merge_group.base_sha || ''",
-    ),
-    CHECK_BASE_REF: EXPRESSION(
-      "format('origin/{0}', github.base_ref || 'main')",
-    ),
-    PULL_REQUEST_NUMBER: EXPRESSION("github.event.pull_request.number"),
-    AFFECTED_FLAG: EXPRESSION("steps.affected.outputs.flag"),
-    STELLA_VERIFY: "check",
-  };
-  expect(resolveEnv(env, pr)).toEqual({
-    BASE_SHA: "base",
-    CHECK_BASE_REF: "origin/main",
-    PULL_REQUEST_NUMBER: "7",
-    AFFECTED_FLAG: "--affected",
-    STELLA_VERIFY: "check",
-  });
-  expect(resolveEnv(env, queue)).toMatchObject({
-    BASE_SHA: "queue",
-    CHECK_BASE_REF: "origin/main",
-    PULL_REQUEST_NUMBER: "",
-  });
-  expect(() => resolveEnv({ X: `a-${EXPRESSION("github.ref")}` }, pr)).toThrow(
-    "embedded expressions unsupported",
-  );
-  // Every real pooled env value renders in both events.
-  for (const job of CHECK_POOL_JOBS) {
-    for (const pooled of readCheckPool(job)) {
-      expect(() => resolveEnv(pooled.env, pr)).not.toThrow();
-      expect(() => resolveEnv(pooled.env, queue)).not.toThrow();
-    }
-  }
 });
 
 test("the pool bounds concurrency, reports in order and reports every failure", async () => {
@@ -872,24 +678,6 @@ test("a declared timeout-minutes only ever lowers a check's budget", () => {
   expect(effective(undefined)).toBe(12);
   expect(effective(1)).toBe(1);
   expect(effective(40)).toBe(12);
-});
-
-test("every pooled check has exactly one budget", () => {
-  const budgets = readCheckBudgets(root);
-  for (const job of CHECK_POOL_JOBS) {
-    const names = readCheckPool(job).map(({ name }) => name);
-    expect(Object.keys(budgets[job]).toSorted()).toEqual(names.toSorted());
-    for (const name of names) {
-      expect(checkBudgetMinutes(budgets, job, name)).toBeGreaterThanOrEqual(5);
-      expect(checkPeakRssMiB(budgets, job, name)).toBeGreaterThanOrEqual(1);
-    }
-  }
-  expect(() =>
-    checkBudgetMinutes(budgets, "ci-checks-rest", "No such check"),
-  ).toThrow("no budget");
-  expect(() =>
-    checkPeakRssMiB(budgets, "ci-checks-rest", "No such check"),
-  ).toThrow("no budget");
 });
 
 test("a budget without a measured peak fails only its own check", () => {
@@ -1309,40 +1097,6 @@ test("the live line names each check's outcome and time as it ends", () => {
   ).toEqual(["Still running: Hung (61.5 s)"]);
 });
 
-test("every job that runs the pool declares a timeout the pool's deadline fits under", () => {
-  for (const job of CHECK_POOL_JOBS) {
-    const timeout = jobTimeout({
-      root,
-      poolJob: job,
-      // A caller of ci.yml names itself in GITHUB_WORKFLOW_REF; the pooled
-      // job is still read from ci.yml.
-      env: {
-        GITHUB_JOB: job,
-        GITHUB_WORKFLOW_REF:
-          "stella/stella/.github/workflows/main-pr-depth.yml@refs/heads/main",
-      },
-    });
-    expect(timeout?.workflow).toBe(".github/workflows/ci.yml");
-    expect(timeout?.minutes).toBeGreaterThan(POOL_DEADLINE_MARGIN_MINUTES);
-  }
-  expect(
-    jobTimeout({ root, poolJob: "ci-checks-rest", env: {} }),
-  ).toBeUndefined();
-  expect(() =>
-    jobTimeout({
-      root,
-      poolJob: "ci-checks-rest",
-      env: {
-        GITHUB_JOB: "missing-job",
-        GITHUB_WORKFLOW_REF:
-          "stella/stella/.github/workflows/ci.yml@refs/heads/main",
-      },
-    }),
-  ).toThrow(
-    ".github/workflows/ci.yml: job missing-job must declare a literal timeout-minutes above 3",
-  );
-});
-
 test("the job starts when the runner's worker process for it does", () => {
   const now = 1_000_000;
   const row = (
@@ -1640,15 +1394,6 @@ test("a check that fails before it writes a log reports its own error", async ()
   }
 });
 
-test("flattening steps that already carry their pooled checks adds none", () => {
-  for (const job of CHECK_POOL_JOBS) {
-    const steps = workflowJobSteps(workflow, job);
-    expect(flattenWorkflowSteps(steps).map(({ name }) => name)).toEqual(
-      steps.map(({ name }) => name),
-    );
-  }
-});
-
 test("the summary table keeps one row per check whatever a failure says", () => {
   const table = summaryTable([
     {
@@ -1727,120 +1472,6 @@ test("an undecidable continue-on-error fails closed", async () => {
     }),
   });
   expect(blockingFailures(results)).toHaveLength(1);
-});
-
-test("every real pooled continue-on-error is decidable in both events", () => {
-  for (const job of CHECK_POOL_JOBS) {
-    for (const pooled of readCheckPool(job)) {
-      if (typeof pooled.continueOnError !== "string") {
-        continue;
-      }
-      expect(
-        continueOnErrorHolds(
-          pooled.continueOnError,
-          context("merge_group", ""),
-        ),
-        pooled.name,
-      ).toBe(true);
-      expect(
-        continueOnErrorHolds(
-          pooled.continueOnError,
-          context("pull_request", ""),
-        ),
-        pooled.name,
-      ).toBe(false);
-    }
-  }
-});
-
-test("every real pooled condition is decidable in both events", () => {
-  // The pool decides `cancelled()` but no other status function, so a
-  // condition such as `success()` would fail the pool step at run time.
-  for (const job of CHECK_POOL_JOBS) {
-    for (const pooled of readCheckPool(job)) {
-      for (const event of ["pull_request", "merge_group"]) {
-        expect(
-          () => conditionHolds(pooled.condition, context(event, "")),
-          `${job}: ${pooled.name}`,
-        ).not.toThrow();
-      }
-    }
-  }
-});
-
-test("every pooled expression reads only contexts the pool provides", () => {
-  const roots = new Set<string>();
-  const recording = {
-    values: {},
-    status: { cancelled: false },
-    fallback: (reference: string) => {
-      roots.add(reference.split(".")[0] ?? reference);
-      return null;
-    },
-  };
-  for (const job of CHECK_POOL_JOBS) {
-    for (const pooled of readCheckPool(job)) {
-      const expressions = [
-        pooled.condition,
-        ...Object.values(pooled.env).filter((value) => value.includes("${{")),
-        ...(typeof pooled.continueOnError === "string"
-          ? [pooled.continueOnError]
-          : []),
-      ];
-      for (const expression of expressions) {
-        roots.clear();
-        evaluate(expression, recording);
-        for (const read of roots) {
-          expect(
-            POOL_CONTEXT_ROOTS.some((known) => known === read),
-            `${job}/${pooled.name} reads \`${read}\`, which the pool does not hand over`,
-          ).toBe(true);
-        }
-      }
-    }
-  }
-});
-
-test("the generated manifest guard defers the scan engine outside PR depth runs and typecheck coverage to its job", () => {
-  const guard = readCheckPool("ci-checks-rest").find(
-    ({ name }) => name === "Generated files manifest guard",
-  );
-  expect(guard).toBeDefined();
-  if (guard === undefined) {
-    return;
-  }
-  const deferred = (inputs: Value, outputs: Record<string, string> = {}) => {
-    const [planned] = planChecks(
-      [guard],
-      context(
-        "merge_group",
-        "",
-        {},
-        {
-          inputs,
-          outputs: { scan_engine_wasm_required: "true", ...outputs },
-        },
-      ),
-    );
-    expect(planned?.status).toBe("selected");
-    return planned?.status === "selected"
-      ? planned.env["GENERATED_CHECKS_IN_OTHER_JOBS"]
-      : undefined;
-  };
-  expect(deferred({ pr_depth_only: true })).toBe('["","","","",""]');
-  expect(deferred({ pr_depth_only: false })).toBe(
-    '["scan-engine-wasm","heic-decoder-wasm","pst-reader-wasm","recording-wasm",""]',
-  );
-  // Push and merge-group runs have no inputs: GitHub renders them as null.
-  expect(deferred(null)).toBe(
-    '["scan-engine-wasm","heic-decoder-wasm","pst-reader-wasm","recording-wasm",""]',
-  );
-  // code-quality-web-rest runs the full typecheck coverage in this run.
-  expect(
-    deferred(null, { package_checks_required: "true", trusted: "true" }),
-  ).toBe(
-    '["scan-engine-wasm","heic-decoder-wasm","pst-reader-wasm","recording-wasm","api-typecheck-projects"]',
-  );
 });
 
 test("only a failed check's own error commands reach the job log", () => {

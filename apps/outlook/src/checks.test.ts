@@ -10,12 +10,13 @@ import { translator } from "@/i18n";
 import type { MailSnapshot } from "@/types";
 
 const snapshot = (overrides: Partial<MailSnapshot> = {}): MailSnapshot => ({
-  attachments: [],
+  attachments: { items: [], status: "available" },
   bcc: [],
   bodyHtml: "",
   bodyText: "",
   cc: [],
   conversationId: null,
+  fileSupport: { source: "rebuilt", status: "available" },
   from: null,
   internetMessageId: null,
   itemInstanceKey: "test-item",
@@ -167,15 +168,18 @@ describe("runReplyChecks", () => {
     const fromRead = runReplyChecks({
       draft: "Please find the markup attached.",
       snapshot: snapshot({
-        attachments: [
-          {
-            contentType: null,
-            id: "1",
-            isInline: false,
-            name: "f.pdf",
-            size: 1,
-          },
-        ],
+        attachments: {
+          items: [
+            {
+              contentType: null,
+              id: "1",
+              isInline: false,
+              name: "f.pdf",
+              size: 1,
+            },
+          ],
+          status: "available",
+        },
       }),
       t: translator,
     });
@@ -186,15 +190,18 @@ describe("runReplyChecks", () => {
     const composingWithFile = runReplyChecks({
       draft: "Please find the markup attached.",
       snapshot: snapshot({
-        attachments: [
-          {
-            contentType: null,
-            id: "1",
-            isInline: false,
-            name: "f.pdf",
-            size: 1,
-          },
-        ],
+        attachments: {
+          items: [
+            {
+              contentType: null,
+              id: "1",
+              isInline: false,
+              name: "f.pdf",
+              size: 1,
+            },
+          ],
+          status: "available",
+        },
         mode: "compose",
       }),
       t: translator,
@@ -204,20 +211,40 @@ describe("runReplyChecks", () => {
     const composingWithInlineImageOnly = runReplyChecks({
       draft: "Please find the markup attached.",
       snapshot: snapshot({
-        attachments: [
-          {
-            contentType: "image/png",
-            id: "2",
-            isInline: true,
-            name: "logo.png",
-            size: 1,
-          },
-        ],
+        attachments: {
+          items: [
+            {
+              contentType: "image/png",
+              id: "2",
+              isInline: true,
+              name: "logo.png",
+              size: 1,
+            },
+          ],
+          status: "available",
+        },
         mode: "compose",
       }),
       t: translator,
     });
     expect(composingWithInlineImageOnly.map((c) => c.title)).toEqual([
+      "The draft mentions an attachment",
+    ]);
+  });
+
+  test("still reminds to attach when Outlook cannot list a draft's attachments", () => {
+    const checks = runReplyChecks({
+      draft: "Please find the markup attached.",
+      snapshot: snapshot({
+        attachments: {
+          reason: "requirement-unsupported",
+          status: "unavailable",
+        },
+        mode: "compose",
+      }),
+      t: translator,
+    });
+    expect(checks.map((c) => c.title)).toEqual([
       "The draft mentions an attachment",
     ]);
   });

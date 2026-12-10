@@ -125,6 +125,9 @@ const CitationCheckHostContents = ({
 
   return (
     <CitationCheckCard
+      onChoose={(request) => {
+        detached(citationCheck.runChosen(request), "docx.citation-check");
+      }}
       onDismiss={citationCheck.dismiss}
       onRevealParagraph={(blockId) => {
         editorRef.current?.scrollToBlock(blockId);

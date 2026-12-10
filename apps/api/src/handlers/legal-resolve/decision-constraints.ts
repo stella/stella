@@ -19,6 +19,10 @@ import {
   storedDecisionReferenceIntent,
 } from "@stll/api-contract/decision-query-intent";
 import {
+  type StatedDecisionKind,
+  statedDecisionKindBefore,
+} from "@stll/api-contract/decision-stated-kind";
+import {
   type LegalResolveResponse,
   legalResolveResponseSchema,
 } from "@stll/api-contract/legal-resolve";
@@ -99,6 +103,8 @@ type CitationReading = {
   intent: DecisionIdentifierIntent;
   /** The citation's words outside its reference. */
   courtText: string;
+  /** The kind the words before the reference name, if any. */
+  statedKind: StatedDecisionKind | null;
 };
 
 const LEADING_NUMERAL_RE = /^(?<numeral>\d{1,3}) (?<rest>\d.*)$/u;
@@ -148,6 +154,8 @@ export const readDecisionCitation = ({
   const context = decisionReferenceContext(identifier, { grammar, reporters });
   const courtText =
     context === null ? "" : [context.before, context.after].join(" ").trim();
+  const statedKind =
+    context === null ? null : statedDecisionKindBefore(context.before);
   const split =
     intent.kind === "docket" && context !== null
       ? LEADING_NUMERAL_RE.exec(intent.value)?.groups
@@ -155,11 +163,11 @@ export const readDecisionCitation = ({
   const rest = split?.["rest"];
   const numeral = split?.["numeral"];
   if (context === null || rest === undefined || numeral === undefined) {
-    return { intent, courtText };
+    return { intent, courtText, statedKind };
   }
   const shorter = parseDecisionQuery(rest, { grammar, reporters });
   if (shorter.type !== "identifier" || shorter.kind !== "docket") {
-    return { intent, courtText };
+    return { intent, courtText, statedKind };
   }
   const index = courtCitationIndex(country);
   const withNumeral = [`${context.before} ${numeral}`.trim(), context.after]
@@ -174,8 +182,9 @@ export const readDecisionCitation = ({
     ? {
         intent: { ...shorter, embeddedIn: identifier },
         courtText: withNumeral,
+        statedKind,
       }
-    : { intent, courtText };
+    : { intent, courtText, statedKind };
 };
 
 /**

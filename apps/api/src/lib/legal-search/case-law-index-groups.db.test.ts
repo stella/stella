@@ -39,6 +39,7 @@ const GENERATIONS: readonly string[] = [
   "case_law_v8",
   "case_law_v9",
   "case_law_v12",
+  "case_law_v13",
   // The last order the integer cast holds, and the first past it: the former
   // is grouped, the latter stays per country rather than failing the cast.
   "case_law_v2147483647",

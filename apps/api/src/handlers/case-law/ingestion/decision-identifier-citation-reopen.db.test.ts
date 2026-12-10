@@ -10,6 +10,7 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { drainCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { runDecisionIdentifierBackfill } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -161,13 +162,6 @@ test("recording the docket a decision already answers under keeps its links", as
   });
 });
 
-test("an identifier a decision did not answer under still reopens its citations", async () => {
-  expect(await rowOf(aliasCitation)).toEqual({
-    cited: null,
-    status: CITATION_RESOLUTION_STATUS.PENDING,
-  });
-});
-
 test("a linked citation the identifier reopens keeps its link and drops its rule", async () => {
   expect(
     (
@@ -184,5 +178,21 @@ test("a linked citation the identifier reopens keeps its link and drops its rule
     cited: aliasHolder,
     status: CITATION_RESOLUTION_STATUS.PENDING,
     rule: null,
+  });
+});
+
+// Last: the drain answers the queued identifiers, which the tests above read
+// as the pass left them.
+test("an identifier a decision did not answer under still reopens its citations", async () => {
+  // The pass queues the identifier as an arrival; the citation it left
+  // unmatched waits for the drain, which answers it with the new holder.
+  expect(await rowOf(aliasCitation)).toEqual({
+    cited: null,
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+  });
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await rowOf(aliasCitation)).toEqual({
+    cited: aliasHolder,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
   });
 });

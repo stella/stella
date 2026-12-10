@@ -25,20 +25,17 @@ import {
   payloadChangedSql,
   storedRowDiffers,
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
-import {
-  classifyObservation,
-  publisherDetailsMatch,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { publisherDetailsMatch } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionWritePlan } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { sweepRawWriteLostToErasureTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
-  announceDecisionIdentifiers,
   reconcileStableProjection,
   recordParsedGenerationTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { sourceDatePolicyNeedsWrite } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import {
@@ -56,17 +53,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
-import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import {
-  reopenCitationsForKeys,
-  reopenCitationsFrom,
-  settleReopenedCitations,
-} from "@/api/lib/case-law/citation-resolution";
-import {
-  recordCitationReopenRun,
-  reopenCitationsResolvedTo,
-} from "@/api/lib/case-law/citation-resolution-transitions";
 import { writeDecisionAnchorRedirectsTx } from "@/api/lib/case-law/decision-anchor-redirects";
 import {
   DECISION_IDENTIFIER_CLAIM,
@@ -211,50 +198,6 @@ const lockedCitationScopeState = ({
           )
         : preparedMetadata,
   };
-};
-
-const resolutionIdentityChanged = (
-  {
-    result,
-    persistedDecisionDate,
-    plan: { identifierRows, incomingCitationKey },
-  }: DecisionRowWrite,
-  previous: {
-    citationKey: string | null;
-    country: string;
-    language: string;
-    decisionDate: string | null;
-    identifiers: {
-      type: IdentifierType;
-      normalizedValue: string;
-      declaredAt: Date | null;
-      independentClaims: DecisionIdentifierClaim[];
-    }[];
-  },
-): boolean => {
-  const stored = observedIdentifiers(previous.identifiers, identifierRows);
-  const incoming = new Set(
-    identifierRows.map(
-      (identifier) => `${identifier.type}:${identifier.normalizedValue}`,
-    ),
-  );
-  const identifiersChanged =
-    stored.length !== incoming.size ||
-    stored.some(
-      (identifier) =>
-        !incoming.has(`${identifier.type}:${identifier.normalizedValue}`),
-    );
-  return (
-    identifiersChanged ||
-    previous.citationKey !== incomingCitationKey ||
-    previous.country !== result.country ||
-    // The citing language picks which manifestation of a multilingual
-    // target an edge lands on, and this decision's own language is what
-    // other citers' edges pick by.
-    previous.language !== result.language ||
-    (persistedDecisionDate !== undefined &&
-      previous.decisionDate !== persistedDecisionDate)
-  );
 };
 
 /**
@@ -911,70 +854,6 @@ export const readDocumentlessPayloadStateTx = async (
   ).at(0);
 
 /**
- * Reopen the citations this decision's identity change affects: those
- * pointing here, those it makes, and those keyed on its old or new key.
- * The ones other decisions make are then settled against the identity the
- * row write has already stored; the ones this decision makes are settled
- * when its citations are written.
- */
-const reopenMovedIdentityTx = async (
-  tx: CitationGraphTransaction<Transaction>,
-  write: DecisionRowWrite,
-  existing: ExistingDecision,
-  replacedState: ReplacedDecisionState,
-): Promise<void> => {
-  const {
-    plan: { identifierRows, incomingCitationKey },
-  } = write;
-  // Retract before announcing. The edges pointing here were decided
-  // against the identity this decision no longer has, and the announce
-  // path deliberately excludes its own links, so nothing else would
-  // ever ask about them again.
-  const incoming = await reopenCitationsResolvedTo(tx, [existing.id], {
-    reason: "identity-moved",
-    recordReopened: recordCitationReopenRun,
-  });
-  // And, when this source writes graph rows, the edges this decision
-  // *makes*. Its jurisdiction and date are the resolver's policy and time
-  // filters, so moving either changes what those citations may match.
-  if (write.plan.citations.disposition === "legacy-graph") {
-    await reopenCitationsFrom(tx, existing.id);
-  }
-  // The old key as well as the new one. An ambiguous citation carries
-  // no target, so nothing that searches by target can reach it — and
-  // this decision leaving its old key is exactly what can make the
-  // remaining holder unique.
-  const keyed = await reopenCitationsForKeys(
-    tx,
-    [replacedState.citationKey, incomingCitationKey].filter(
-      (key) => key !== null,
-    ),
-  );
-  // One per identity: two year forms of a docket reopen the same citations.
-  const affectedIdentifiers = [
-    ...replacedState.identifiers,
-    ...identifierRows,
-  ].filter(
-    (identifier, index, all) =>
-      all.findIndex(
-        (candidate) =>
-          candidate.type === identifier.type &&
-          caseNumberKeysMatch(
-            candidate.normalizedValue,
-            identifier.normalizedValue,
-          ),
-      ) === index,
-  );
-  await announceDecisionIdentifiers(
-    tx,
-    write,
-    existing.id,
-    affectedIdentifiers,
-  );
-  await settleReopenedCitations(tx, [incoming, keyed]);
-};
-
-/**
  * Rewrite a stored row's citations from its document's plan: its graph rows
  * where its country keeps them there, nothing where the document's own
  * annotations hold them. The one owner of that rewrite: a refresh that
@@ -1020,8 +899,8 @@ type FinishRefreshedRowOptions = {
 
 /**
  * Finish a refreshed row in the row write's transaction, after its columns
- * and identifiers are written: reopen what its identity change affects,
- * then rewrite its citations under the citation-graph lock.
+ * and identifiers are written and the resolution write has reopened what
+ * they changed: rewrite its citations under the citation-graph lock.
  */
 export const finishRefreshedRowTx = async ({
   tx,
@@ -1035,13 +914,6 @@ export const finishRefreshedRowTx = async ({
     shape: { incomingCarriesDocument },
     plan: { citations },
   } = write;
-  if (
-    replacedState !== null &&
-    resolutionIdentityChanged(write, replacedState)
-  ) {
-    await reopenMovedIdentityTx(tx, write, existing, replacedState);
-  }
-
   await writeDecisionReviews(tx, {
     decisionId: existing.id,
     country: write.result.country,

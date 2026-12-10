@@ -289,7 +289,7 @@ const readDecision = createSafePublicSubjectFollowUpHandler({
     }),
   // Unauthenticated: hydrates when a slot is free, but never persists
   // demand — see `recordDemand`. Runs after the gated transaction closes.
-  followUp: async (read) => {
+  followUp: async (read, { query: { window } }) => {
     const hydrated = await hydrateDeferredDocument({
       prepared: read,
       caseLawDb: caseLawPublicReadDb,
@@ -300,7 +300,7 @@ const readDecision = createSafePublicSubjectFollowUpHandler({
       },
     });
     return "documentPending" in hydrated
-      ? projectDecisionReader(hydrated)
+      ? projectDecisionReader(hydrated, window)
       : hydrated;
   },
 });
@@ -341,7 +341,7 @@ const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
       citationsCursor,
       caseFileCursor,
     }),
-  followUp: async (read) => {
+  followUp: async (read, { query: { window } }) => {
     const hydrated = await hydrateDeferredDocument({
       prepared: read,
       caseLawDb: caseLawPublicReadDb,
@@ -352,7 +352,7 @@ const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
       },
     });
     return "documentPending" in hydrated
-      ? projectDecisionReader(hydrated)
+      ? projectDecisionReader(hydrated, window)
       : hydrated;
   },
 });

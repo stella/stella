@@ -204,6 +204,7 @@ describe.skipIf(!enabled)("public corpus owner behaviour", () => {
             WHERE attrelid = ${`public.${table}`}::regclass AND attnum > 0 AND NOT attisdropped
               AND has_column_privilege(${stellaPublicLawReader.name}, attrelid, attnum, 'SELECT')`;
           expect(columns.length).toBeGreaterThan(0);
+          // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the reader's migrated column grants onto the test schema's copy
           await client.unsafe(`GRANT SELECT (${columns.map(({ name }) => identifier(name)).join(", ")})
             ON ${schema}.${identifier(table)} TO ${stellaPublicLawReader.name}`);
         }

@@ -2423,7 +2423,7 @@ describe("validateMessage", () => {
     };
     const metadata = {
       [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client",
-      tanstack: { index: 0, model: "google/gemini-3.7-flash" },
+      tanstack: { index: 0, model: "google/gemini-3.8-flash" },
     };
     const persistedCall: unknown = {
       type: "tool-call",

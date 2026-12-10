@@ -17,7 +17,81 @@ export type StaleMigrationStamp = {
   newestBaseDirectory: string;
 };
 
+export type FutureMigrationStamp = {
+  directory: string;
+  stamp: string;
+};
+
+/**
+ * How far past the clock a migration the branch adds may be stamped. A later
+ * stamp makes every other branch that adds a migration before that time sort
+ * before it, so each of them must re-stamp once it lands.
+ */
+export const MIGRATION_STAMP_FUTURE_TOLERANCE_MS = 15 * 60_000;
+
 export const MIGRATION_TIMESTAMP = /(?:^|\/)([0-9]{14})_[^/]+$/u;
+
+/** A 14-digit migration stamp read as UTC. */
+export const migrationStampToDate = (stamp: string) =>
+  new Date(
+    Date.UTC(
+      Number(stamp.slice(0, 4)),
+      Number(stamp.slice(4, 6)) - 1,
+      Number(stamp.slice(6, 8)),
+      Number(stamp.slice(8, 10)),
+      Number(stamp.slice(10, 12)),
+      Number(stamp.slice(12, 14)),
+    ),
+  );
+
+/**
+ * The latest stamp a branch may give a migration it adds: the tolerance past
+ * the clock, or past the newest base migration when the base is already
+ * ahead of the clock, since every added migration must follow that one.
+ * Neither bound falls as time passes or the base grows, so a branch that
+ * passes once keeps passing.
+ */
+export const latestAllowedMigrationStamp = ({
+  baseDirectories,
+  now,
+}: {
+  baseDirectories: readonly string[];
+  now: Date;
+}) => {
+  let newestBase = Number.NEGATIVE_INFINITY;
+  for (const directory of baseDirectories) {
+    const stamp = MIGRATION_TIMESTAMP.exec(directory)?.at(1);
+    if (stamp !== undefined) {
+      newestBase = Math.max(newestBase, migrationStampToDate(stamp).getTime());
+    }
+  }
+  return (
+    Math.max(now.getTime(), newestBase) + MIGRATION_STAMP_FUTURE_TOLERANCE_MS
+  );
+};
+
+/**
+ * The migrations a branch adds that are stamped past
+ * {@link latestAllowedMigrationStamp}. Only the branch's own new migrations
+ * are judged; base migrations only set the bound.
+ */
+export const findFutureMigrationStamps = ({
+  addedDirectories,
+  baseDirectories,
+  now,
+}: {
+  addedDirectories: readonly string[];
+  baseDirectories: readonly string[];
+  now: Date;
+}): FutureMigrationStamp[] => {
+  const latest = latestAllowedMigrationStamp({ baseDirectories, now });
+  return addedDirectories.flatMap((directory) => {
+    const stamp = MIGRATION_TIMESTAMP.exec(directory)?.at(1);
+    return stamp !== undefined && migrationStampToDate(stamp).getTime() > latest
+      ? [{ directory, stamp }]
+      : [];
+  });
+};
 export const MIGRATION_FILE = /^apps\/api\/drizzle\/[^/]+\/migration\.sql$/u;
 export const MIGRATION_FOLDER_FILE = /^apps\/api\/drizzle\/[^/]+\/.+$/u;
 /**
@@ -235,17 +309,34 @@ const refuseOperationInProgress = (cwd: string) => {
   }
 };
 
+/**
+ * `startRef` is the commit the branch's author last worked on (by default
+ * HEAD). The migrations at its merge base with `baseRef` are the ones the
+ * branch already had: a new migration must sort after them, and may sort
+ * before later base migrations only when it commutes with each. In CI, HEAD
+ * is a merge or merge-group commit whose merge base with the base is the base
+ * itself, so the caller passes the pull request's own head.
+ */
 export const readMigrationBaseSnapshot = ({
   baseRef,
   cwd,
+  startRef = "HEAD",
 }: {
   baseRef: string;
   cwd: string;
+  startRef?: string;
 }) => {
   refuseOperationInProgress(cwd);
   const mergeBase = new TextDecoder()
     .decode(runGit({ arguments_: ["merge-base", baseRef, "HEAD"], cwd }))
     .trim();
+  // Every merge base when there are several, so the floor is the highest.
+  const startBases = new TextDecoder()
+    .decode(
+      runGit({ arguments_: ["merge-base", "--all", baseRef, startRef], cwd }),
+    )
+    .split("\n")
+    .filter(Boolean);
   const changes = readMigrationChanges({ baseRef: mergeBase, cwd });
   const baseInventory = readBaseInventory({ baseRef: mergeBase, cwd });
   const baseHashes = Object.fromEntries(
@@ -280,6 +371,8 @@ export const readMigrationBaseSnapshot = ({
     baseInventory,
     baseHashes,
     baseDirectories: directoriesAt(baseRef),
-    mergeBaseDirectories: directoriesAt(mergeBase),
+    mergeBaseDirectories: [
+      ...new Set(startBases.flatMap((base) => directoriesAt(base))),
+    ].toSorted(),
   };
 };

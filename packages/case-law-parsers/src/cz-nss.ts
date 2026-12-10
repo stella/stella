@@ -41,6 +41,7 @@ import {
   inlineStyleDeclaresProperty,
   inlineStyleValue,
 } from "@stll/case-law-parsers/inline-style";
+import { unwrapDanglingLinks } from "@stll/case-law-parsers/note-call-links";
 import {
   inlinesToPlainText,
   isExcludedHtmlTag,
@@ -124,6 +125,9 @@ export const parseNssDecisionHtml = (
       url: input.sourceUrl,
     },
   );
+  // A backlink from a note to its call, or a reference to a word
+  // processor's bookmark, points inside a sentence, not at a block.
+  unwrapDanglingLinks(blocks);
 
   const fulltext = blocks
     .flatMap((b) => (b.plainText ? [b.plainText] : []))

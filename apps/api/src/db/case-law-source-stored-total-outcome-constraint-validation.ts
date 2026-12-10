@@ -7,10 +7,9 @@ const INTRODUCED_BY =
   "20261204140000_case_law_stored_total_refresh_outcome" as const;
 
 /**
- * A source's last stored-count refresh outcome: the outcome and its date come
- * together, and the outcome is one of the declared values. Added NOT VALID,
- * so they hold for every write at once; existing rows are validated after
- * the deploy.
+ * A source's last stored-count refresh outcome comes with its date. Added NOT
+ * VALID, so it holds for every write at once; existing rows are validated
+ * after the deploy.
  */
 export const CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINTS = [
   {
@@ -18,10 +17,23 @@ export const CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINTS = [
     constraintName: "case_law_sources_stored_total_last_outcome_pair",
     introducedBy: INTRODUCED_BY,
   },
+] as const satisfies readonly (OnlineConstraintValidation & {
+  introducedBy: string;
+})[];
+
+/**
+ * The outcome is one of the declared values. The check is re-added NOT VALID
+ * under the same name each time a migration changes the values:
+ * 20261209075624_case_law_stored_total_outcome_narrow for the values a refresh
+ * writes. Keeping the name keeps a release that validates this check
+ * compatible; the validation after the newest change, which `introducedBy`
+ * names, scans the table.
+ */
+export const CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_ALLOWED_CONSTRAINTS = [
   {
     tableName: "case_law_sources",
     constraintName: "case_law_sources_stored_total_last_outcome_allowed",
-    introducedBy: INTRODUCED_BY,
+    introducedBy: "20261209075624_case_law_stored_total_outcome_narrow",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;
@@ -45,6 +57,7 @@ export const CASE_LAW_INGESTION_PAUSE_REASON_CONSTRAINTS = [
 const validationOf = (
   constraint:
     | (typeof CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINTS)[number]
+    | (typeof CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_ALLOWED_CONSTRAINTS)[number]
     | (typeof CASE_LAW_INGESTION_PAUSE_REASON_CONSTRAINTS)[number],
 ) =>
   ({
@@ -67,6 +80,9 @@ const validationOf = (
 
 export const CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINT_VALIDATIONS =
   CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_CONSTRAINTS.map(validationOf);
+
+export const CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_ALLOWED_CONSTRAINT_VALIDATIONS =
+  CASE_LAW_SOURCE_STORED_TOTAL_OUTCOME_ALLOWED_CONSTRAINTS.map(validationOf);
 
 export const CASE_LAW_INGESTION_PAUSE_REASON_CONSTRAINT_VALIDATIONS =
   CASE_LAW_INGESTION_PAUSE_REASON_CONSTRAINTS.map(validationOf);

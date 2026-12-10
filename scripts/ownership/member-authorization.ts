@@ -59,6 +59,16 @@ export default {
           "Re-checks the person's current membership role, read from the database, when a room token is used.",
       },
       {
+        path: "apps/api/src/lib/db/ai-client-policy.ts",
+        reason:
+          "Reads the stored role of the member an administrator changes, to keep owners and admins always allowed to connect AI assistants; the administrator's own authority is checked by the route and the locked actor role.",
+      },
+      {
+        path: "apps/web/src/routes/_protected.settings/organization/-components/organization/member-ai-client-access-cell.tsx",
+        reason:
+          "Shows a listed member's role as always allowed to connect AI assistants; the server decides.",
+      },
+      {
         path: "apps/api/src/lib/entities/workspace-entity-write-access.ts",
         reason:
           "Re-checks the person's current membership role, read from the database, when a desktop or signing session is used.",

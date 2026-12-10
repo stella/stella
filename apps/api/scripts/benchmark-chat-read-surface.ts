@@ -5,7 +5,7 @@ import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
  * Usage:
  *   bun apps/api/scripts/benchmark-chat-read-surface.ts
  *   AI_BENCH_REPEATS=3 bun apps/api/scripts/benchmark-chat-read-surface.ts
- *   AI_BENCH_MODEL=gpt-5.4-nano bun apps/api/scripts/benchmark-chat-read-surface.ts
+ *   AI_BENCH_MODEL=gpt-5.4-mini bun apps/api/scripts/benchmark-chat-read-surface.ts
  *   bun apps/api/scripts/benchmark-chat-read-surface.ts --surface new-inline
  *   bun apps/api/scripts/benchmark-chat-read-surface.ts --json
  */

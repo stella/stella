@@ -23,6 +23,7 @@ import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attac
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   lockCaseLawDecisionRows,
+  lockCaseLawRemovalSources,
   lockCaseLawRepublication,
 } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -532,6 +533,18 @@ const fenceRedactionTx = async (
 ): Promise<RedactionFence> => {
   const { canonicalId, decisionIds, detachedCanonicalId } =
     await resolveRedactionGroupTx(tx, decisionId, evidence);
+  // A redaction that retains its recovery writes the removal ledger under
+  // its sources held exclusively: taken first, before the projection fences
+  // share them, so no lock is upgraded while decision rows are held.
+  const removalSourceIds = retainRecovery
+    ? (
+        await tx
+          .selectDistinct({ sourceId: caseLawDecisions.sourceId })
+          .from(caseLawDecisions)
+          .where(inArray(caseLawDecisions.id, decisionIds))
+      ).map(({ sourceId }) => sourceId)
+    : [];
+  await lockCaseLawRemovalSources({ tx, sourceIds: removalSourceIds });
   // Projection fences before decision rows, the order projection writers
   // take them; and every lock before any row changes, because a failure
   // returned from this callback commits and must find nothing mutated.
@@ -600,15 +613,22 @@ const fenceRedactionTx = async (
   const claimDecisionId = decisions.some(({ id }) => id === decisionId)
     ? decisionId
     : canonicalId;
+  const requested =
+    decisions.find(({ id }) => id === claimDecisionId) ??
+    panic("Claim omitted its canonical decision");
+  if (retainRecovery && !removalSourceIds.includes(requested.sourceId)) {
+    // Its source changed after the removal lock was taken; nothing is
+    // mutated yet, and the caller's retry fences the new source.
+    return {
+      type: "lock-failed",
+      cause: new ConcurrentModificationError({
+        message: `Case-law decision ${requested.id} changed source during its redaction fence`,
+      }),
+    };
+  }
   const recovery: ClaimedErasureRecovery = !retainRecovery
     ? { type: "external" }
-    : await retainRedactionClaimTx(tx, {
-        requested:
-          decisions.find(({ id }) => id === claimDecisionId) ??
-          panic("Claim omitted its canonical decision"),
-        evidence,
-        retryItem,
-      });
+    : await retainRedactionClaimTx(tx, { requested, evidence, retryItem });
 
   const pendingFenceResults = [];
   for (const decision of decisions) {
@@ -701,7 +721,7 @@ const fenceRedactionTx = async (
           settleAfter: rawSweepSettleAfter(),
         });
         const cancelledIntents = await cancelCaseLawCorpusUploadIntents({
-          decisionId: decision.id,
+          decisionIds: [decision.id],
           tx,
         });
         if (sourceLock !== null) {

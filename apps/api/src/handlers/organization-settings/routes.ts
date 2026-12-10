@@ -1,7 +1,13 @@
 import readAIAvailability from "@/api/handlers/organization-settings/ai-availability/get";
+import readOrganizationAiClients from "@/api/handlers/organization-settings/ai-clients/get";
+import updateMemberAiClientAccess from "@/api/handlers/organization-settings/ai-clients/members/update";
+import updateOrganizationAiClientPolicy from "@/api/handlers/organization-settings/ai-clients/update-policy";
 import previewAIConfigDefaults from "@/api/handlers/organization-settings/ai-config/defaults/preview";
 import readAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/get";
 import updateAnonymizationBlacklist from "@/api/handlers/organization-settings/anonymization-blacklist/update";
+import readOrganizationAutoConnect from "@/api/handlers/organization-settings/auto-connect/get";
+import createAutoConnectIssuer from "@/api/handlers/organization-settings/auto-connect/issuers/create";
+import deleteAutoConnectIssuer from "@/api/handlers/organization-settings/auto-connect/issuers/delete";
 import {
   deleteBusinessRegistryCredential,
   readBusinessRegistryCredentials,
@@ -100,11 +106,27 @@ export const organizationSettingsRoute = mount(
     ),
     routes(
       {
+        "/": { GET: readOrganizationAiClients },
+        "/policy": { PUT: updateOrganizationAiClientPolicy },
+        "/members/:memberId": { PUT: updateMemberAiClientAccess },
+      },
+      { prefix: "/ai-clients" },
+    ),
+    routes(
+      {
         "/": { GET: readOrganizationTwoFactor },
         "/policy": { PUT: updateOrganizationTwoFactorPolicy },
         "/members/:memberId/reset": { POST: resetMemberTwoFactor },
       },
       { prefix: "/two-factor" },
+    ),
+    routes(
+      {
+        "/": { GET: readOrganizationAutoConnect },
+        "/issuers": { POST: createAutoConnectIssuer },
+        "/issuers/:issuerId": { DELETE: deleteAutoConnectIssuer },
+      },
+      { prefix: "/auto-connect" },
     ),
     routes(
       {

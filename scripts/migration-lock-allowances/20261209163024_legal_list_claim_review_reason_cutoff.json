@@ -1,0 +1,3 @@
+{
+  "add-constraint": "The review reason check is dropped and re-added NOT VALID in one statement, so existing events are not scanned; the catalog change is bounded by the 1s lock_timeout and 5s statement_timeout, and validation runs later in the online phase beside writers."
+}

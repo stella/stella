@@ -486,7 +486,12 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
-  // Pending SSO membership requests awaiting admin review.
+  // A Claude issuer the organization trusts for auto-connect; `created_by`
+  // records who added it.
+  organization_trusted_issuer: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   scim_identity_tombstone: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
@@ -507,6 +512,7 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
+  // Pending SSO membership requests awaiting admin review.
   organization_sso_pending_member: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,

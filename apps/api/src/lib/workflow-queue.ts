@@ -24,7 +24,7 @@ import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { BullMqWorker } from "@/api/lib/bullmq-queue";
+import { BullMqWorker, requireCommittedEnqueues } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { acquireCellLocks } from "@/api/lib/cell-lock";
 import {
@@ -243,6 +243,7 @@ const getQueueForClass = (
       },
     },
   );
+  requireCommittedEnqueues(queue, WORKFLOW_QUEUE_NAMES[queueClass]);
   queues.set(queueClass, queue);
   return queue;
 };

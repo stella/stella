@@ -1,7 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { generatedRouteMap } from "./generated/route-map.js";
+import { readCapabilityCatalog } from "./capability-catalog-data.js";
+import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import type { SetSellerLogoDependencies } from "./set-seller-logo.js";
 import { SELLER_LOGO_CAPABILITIES, setSellerLogo } from "./set-seller-logo.js";
 
@@ -114,10 +115,12 @@ describe("setting a seller logo from the CLI", () => {
     });
   });
 
-  test("runs capabilities the generated catalog serves", () => {
-    const catalog = JSON.stringify(generatedRouteMap);
+  test("runs capabilities the exported catalog serves", () => {
+    const ids = new Set(
+      parseCapabilityCatalog(readCapabilityCatalog())?.map(({ id }) => id),
+    );
     for (const capability of Object.values(SELLER_LOGO_CAPABILITIES)) {
-      expect(catalog).toContain(`"capabilityId":"${capability}"`);
+      expect(ids.has(capability)).toBe(true);
     }
   });
 });

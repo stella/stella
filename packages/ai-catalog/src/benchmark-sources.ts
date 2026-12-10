@@ -63,12 +63,8 @@ export const MODEL_BENCHMARK_SOURCES = {
   "gemini-4-neon": [],
   "gemini-4-hydrogen": [],
   "gemini-4-carbon": [],
-  "gemini-4-argon": [],
   "gemini-3.8-flash": [
     { sourceModelId: "Gemini 3.8 Flash (High)", reasoningEffort: "high" },
-  ],
-  "gemini-3.7-flash": [
-    { sourceModelId: "Gemini 3.7 Flash (High)", reasoningEffort: "high" },
   ],
   "gemini-3.6-flash": [
     { sourceModelId: "Gemini 3.6 Flash (High)", reasoningEffort: "high" },
@@ -79,12 +75,6 @@ export const MODEL_BENCHMARK_SOURCES = {
   "gemini-3.1-pro-preview": [
     { sourceModelId: "Gemini 3.1 Pro Preview", reasoningEffort: null },
   ],
-  "gemini-3.5-flash": [
-    { sourceModelId: "Gemini 3.5 Flash (Medium)", reasoningEffort: "medium" },
-    { sourceModelId: "Gemini 3.5 Flash (High)", reasoningEffort: "high" },
-  ],
-  // Only the preview snapshot is ranked; the offered GA release may differ.
-  "gemini-3.1-flash-lite": [],
   "openai/gpt-6.2-astra": [],
   "openai/gpt-6.2-sol": [],
   "openai/gpt-6.1-sol": [],
@@ -110,12 +100,8 @@ export const MODEL_BENCHMARK_SOURCES = {
   "google/gemini-4-neon": [],
   "google/gemini-4-hydrogen": [],
   "google/gemini-4-carbon": [],
-  "google/gemini-4-argon": [],
   "google/gemini-3.8-flash": [
     { sourceModelId: "Gemini 3.8 Flash (High)", reasoningEffort: "high" },
-  ],
-  "google/gemini-3.7-flash": [
-    { sourceModelId: "Gemini 3.7 Flash (High)", reasoningEffort: "high" },
   ],
   "google/gemini-3.6-flash": [
     { sourceModelId: "Gemini 3.6 Flash (High)", reasoningEffort: "high" },
@@ -123,11 +109,6 @@ export const MODEL_BENCHMARK_SOURCES = {
   // A row without an effort cannot map to a route with a named default.
   "google/gemini-3.5-flash-lite": [],
   "google/gemini-3.1-pro-preview": [],
-  "google/gemini-3.5-flash": [
-    { sourceModelId: "Gemini 3.5 Flash (Medium)", reasoningEffort: "medium" },
-    { sourceModelId: "Gemini 3.5 Flash (High)", reasoningEffort: "high" },
-  ],
-  "google/gemini-3.1-flash-lite": [],
   "anthropic/claude-sonnet-5.5": [],
   "anthropic/claude-sonnet-5": [
     { sourceModelId: "Claude Sonnet 5 (High)", reasoningEffort: "high" },
@@ -176,9 +157,6 @@ export const MODEL_BENCHMARK_SOURCES = {
   ],
   "gpt-5.4-mini": [
     { sourceModelId: "GPT-5.4 mini (High)", reasoningEffort: "high" },
-  ],
-  "gpt-5.4-nano": [
-    { sourceModelId: "GPT-5.4 nano (High)", reasoningEffort: "high" },
   ],
   "gpt-5.2": [
     { sourceModelId: "GPT-5.2", reasoningEffort: null },
@@ -245,7 +223,6 @@ export const MODEL_BENCHMARK_SOURCES = {
   "mistral-large-4": [],
   // `-latest` aliases move between pinned releases; Arena ranks pinned ones.
   "mistral-large-latest": [],
-  "mistral-medium-latest": [],
   "mistral-small-latest": [],
 } as const satisfies ModelBenchmarkSourceMap;
 
@@ -284,8 +261,6 @@ export const MODEL_UNRATED_REASON = {
   "gemini-4-neon": "too_new",
   "gemini-4-hydrogen": "too_new",
   "gemini-4-carbon": "too_new",
-  "gemini-4-argon": "too_new",
-  "gemini-3.1-flash-lite": "preview_only",
   "openai/gpt-6.2-astra": "too_new",
   "openai/gpt-6.2-sol": "too_new",
   "openai/gpt-6.1-sol": "too_new",
@@ -293,10 +268,8 @@ export const MODEL_UNRATED_REASON = {
   "google/gemini-4-neon": "too_new",
   "google/gemini-4-hydrogen": "too_new",
   "google/gemini-4-carbon": "too_new",
-  "google/gemini-4-argon": "too_new",
   "google/gemini-3.5-flash-lite": "named_default_effort",
   "google/gemini-3.1-pro-preview": "named_default_effort",
-  "google/gemini-3.1-flash-lite": "preview_only",
   "anthropic/claude-sonnet-5.5": "too_new",
   "anthropic/claude-sonnet-4.6": "named_default_effort",
   "gpt-6.2-astra": "too_new",
@@ -307,7 +280,6 @@ export const MODEL_UNRATED_REASON = {
   "claude-fable-5-2": "too_new",
   "mistral-large-4": "too_new",
   "mistral-large-latest": "floating_alias",
-  "mistral-medium-latest": "floating_alias",
   "mistral-small-latest": "floating_alias",
 } as const satisfies Record<UnratedOfferedModelId, ModelUnratedReason>;
 

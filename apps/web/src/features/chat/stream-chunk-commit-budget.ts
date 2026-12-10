@@ -37,7 +37,7 @@ const STREAMING_UNCHANGED_PROPS_RENDERS_PER_COMMIT = 2;
 type ComposerControls = {
   ComposerPlusMenu: { name: string };
   ChatPromptImproveButton: { name: string };
-  ChatComposerDictateButton: { name: string };
+  ChatComposerDictation: { name: string };
 };
 
 // Resolve names from the real imports after the DOM probe is installed. This
@@ -45,11 +45,11 @@ type ComposerControls = {
 const untouchedComposerControls = ({
   ComposerPlusMenu,
   ChatPromptImproveButton,
-  ChatComposerDictateButton,
+  ChatComposerDictation,
 }: ComposerControls) => [
   ComposerPlusMenu.name,
   ChatPromptImproveButton.name,
-  ChatComposerDictateButton.name,
+  ChatComposerDictation.name,
 ];
 
 type StreamChunkBudget = {
