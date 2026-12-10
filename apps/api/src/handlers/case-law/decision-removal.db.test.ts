@@ -27,8 +27,10 @@ import {
   caseLawMatterLinks,
   caseLawRawSweeps,
   caseLawRemovalReconciliationItems,
+  caseLawRemovedDecisions,
   caseLawSources,
   caseLawWithdrawalHolds,
+  caseLawWithdrawalStatus,
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
@@ -41,6 +43,11 @@ import { decisionMatterLinkExistsSql } from "@/api/handlers/case-law/matter-link
 import { deleteMatterLinkHandler } from "@/api/handlers/case-law/matter-links/delete";
 import { toSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { readWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copies";
+import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
+import type { quoteFieldsForProjection } from "@/api/lib/case-law/withdrawn-copy-registry";
+import { WITHDRAWN_COPY_REGISTRY } from "@/api/lib/case-law/withdrawn-copy-registry";
+import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -55,11 +62,14 @@ import {
 } from "@/api/lib/legal-search/withdrawal-hold-state";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   testTransaction,
   transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
+import { createTestCaseLawReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 /**
  * Removing an erased decision row: the removal waits for the projection
@@ -129,6 +139,7 @@ afterAll(async () => {
 beforeEach(async () => {
   fakeS3.objects.clear();
   await db.delete(caseLawMatterLinks).where(sql`true`);
+  await db.delete(caseLawRemovedDecisions).where(sql`true`);
   await db.delete(caseLawCitationArrivals).where(sql`true`);
   await db.delete(caseLawCitations).where(sql`true`);
   await db.delete(caseLawRemovalReconciliationItems).where(sql`true`);
@@ -773,4 +784,156 @@ test("the ingestion role, which no policy lets read a link, still learns one exi
       `),
     ),
   ).toEqual([{ definer: true, owns_links: true, forced: false }]);
+});
+
+const UNKNOWN_DECISION_ID = toSafeId<"caseLawDecision">(
+  "0198e331-e578-7000-8000-0000000003c1",
+);
+
+/** The verdict every reader of a tenant's copy reads, through its one owner. */
+const readCopyVerdict = async () => {
+  const read = await readWithdrawnCopies({
+    decisionIds: [DECISION_ID, UNKNOWN_DECISION_ID],
+    caseLawDb: createTestCaseLawReader(() => asTestRaw<TestDatabase>(db)),
+  });
+  if (Result.isError(read)) {
+    throw read.error;
+  }
+  return read.value;
+};
+
+const QUOTE = "Lhůta k podání kasační stížnosti počíná běžet doručením.";
+
+/** Each read projection a registered copy goes through. */
+type CopyProjection = Parameters<typeof quoteFieldsForProjection>[0];
+
+/** One copy of each kind a tenant keeps, as its reader shows it. */
+const COPY_READS = {
+  annotation: (verdict) =>
+    verdict.annotation(
+      {
+        quote: QUOTE,
+        quotePrefix: "Soud uvedl: ",
+        quoteSuffix: ".",
+        body: "Ověřit lhůtu.",
+      },
+      DECISION_ID,
+    ),
+  answer: (verdict) =>
+    verdict.answer({
+      decisionId: DECISION_ID,
+      quote: QUOTE,
+      continuationSpans: [
+        { paragraphId: "p4", startOffset: 0, endOffset: 12, quote: QUOTE },
+      ],
+    }),
+  answerMessage: (verdict) =>
+    verdict.answerMessage(
+      {
+        role: "assistant",
+        content: `Podle soudu: ${QUOTE}`,
+        citations: [{ decisionId: DECISION_ID, paragraphId: "p4" }],
+      },
+      DECISION_ID,
+    ),
+  chat: (verdict) =>
+    verdict.chat({
+      role: "assistant",
+      content: proveTextOnlyPersistedChatMessageContent({
+        version: 3,
+        data: [
+          {
+            type: "text",
+            content: `${QUOTE} [rozhodnutí](#stella-decision=${DECISION_ID})`,
+          },
+        ],
+      }),
+    }),
+  compaction: (verdict) =>
+    verdict.compaction(
+      {
+        summaryMarkdown: QUOTE,
+        summary: {
+          version: 1,
+          goal: QUOTE,
+          blocked: [],
+          constraints: [],
+          criticalContext: [],
+          done: [],
+          inProgress: [],
+          keyDecisions: [],
+          modifiedFiles: [],
+          nextSteps: [],
+          readFiles: [],
+        },
+      },
+      DECISION_ID,
+    ),
+  marker: (verdict) => verdict.marker({ decisionId: DECISION_ID }),
+  thread: (verdict) =>
+    verdict.thread({
+      title: QUOTE,
+      titleSource: "ai",
+      subjectDecisionId: DECISION_ID,
+      recapText: QUOTE,
+      generationProvenance: null,
+    }),
+} satisfies Record<
+  CopyProjection,
+  (verdict: WithdrawnCopyProjection) => unknown
+>;
+
+test("every kind of copy the registry names has a removal case", () => {
+  const kinds = new Set(
+    Object.values(WITHDRAWN_COPY_REGISTRY).flatMap(({ fields }) =>
+      Object.values<{ projection: string }>(fields).map(
+        ({ projection }) => projection,
+      ),
+    ),
+  );
+  expect([...kinds].toSorted()).toEqual(Object.keys(COPY_READS).toSorted());
+});
+
+for (const [kind, readCopy] of Object.entries(COPY_READS)) {
+  test(`a ${kind} copy of a removed decision stays hidden as it was while erased`, async () => {
+    const live = readCopy(await readCopyVerdict());
+    await erase();
+    await settleProjectionErasure();
+    const erased = readCopy(await readCopyVerdict());
+    // The copy shows the quote while the decision is served, so the fixture
+    // reaches the masking.
+    expect(erased).not.toEqual(live);
+
+    expect(await remove()).toEqual({ type: "removed" });
+    expect(await rowExists(DECISION_ID)).toBe(false);
+    const verdict = await readCopyVerdict();
+    expect(readCopy(verdict)).toEqual(erased);
+    // An id no decision ever had is not withdrawn.
+    expect(verdict.marker(null, UNKNOWN_DECISION_ID)).toBeNull();
+  });
+}
+
+test("the withdrawal status lists a removed decision, and only one row for it", async () => {
+  await erase();
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "removed" });
+  expect(
+    await db
+      .select({
+        decisionId: caseLawWithdrawalStatus.decisionId,
+        status: caseLawWithdrawalStatus.status,
+      })
+      .from(caseLawWithdrawalStatus)
+      .where(eq(caseLawWithdrawalStatus.decisionId, DECISION_ID)),
+  ).toEqual([{ decisionId: DECISION_ID, status: "withdrawn" }]);
+  expect(
+    await db
+      .select({ decisionId: caseLawRemovedDecisions.decisionId })
+      .from(caseLawRemovedDecisions),
+  ).toEqual([{ decisionId: DECISION_ID }]);
+});
+
+test("a refused removal records nothing", async () => {
+  expect(await remove()).toEqual({ type: "refused", reason: "not-erased" });
+  expect(await db.select().from(caseLawRemovedDecisions)).toEqual([]);
 });

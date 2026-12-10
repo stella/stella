@@ -37,12 +37,15 @@
  * 4. deletes the row in the same resolution write, so the owner sees the
  *    holder go and queues its old identifiers as arrivals. Foreign keys
  *    cascade to the remaining dependants, and `CASE_LAW_DECISION_ROW_REMOVAL`
- *    records what happens to each reference that has no foreign key.
+ *    records what happens to each reference that has no foreign key. The
+ *    same write records the id in `case_law_removed_decisions`, so
+ *    `case_law_withdrawal_status` keeps listing the decision as withdrawn.
  *
  * Tenant rows never go with the row: a matter link refuses the removal, and
  * the copies that name the decision without a foreign key (chat subjects,
  * reader annotations and answers, research answers) keep the id and their
- * content; the erasure does not touch them either. A refusal writes nothing.
+ * content, and their readers keep masking it as withdrawn through the
+ * recorded id. A refusal writes nothing.
  */
 
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -57,6 +60,7 @@ import {
   caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
   caseLawRemovalReconciliationItems,
+  caseLawRemovedDecisions,
   caseLawWithdrawalHolds,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -170,7 +174,7 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     table,
     type: "kept",
     reason:
-      "A tenant's copy names the decision without a foreign key, so no delete reaches it: the row and its content stay.",
+      "A tenant's copy names the decision without a foreign key, so no delete reaches it: the row and its content stay, read as withdrawn through the recorded removal.",
   })),
   {
     table: "case_law_held_decision_attachments",
@@ -233,6 +237,12 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     table: "case_law_search_document_preview_passages",
     type: "cleared-by-erasure",
     reason: "Cascades from the search documents the erasure removed.",
+  },
+  {
+    table: "case_law_removed_decisions",
+    type: "kept",
+    reason:
+      "The removal's record of the id, written with the delete; it keeps every copy of the decision withdrawn.",
   },
   {
     table: "case_law_sources",
@@ -597,6 +607,14 @@ export const removeErasedCaseLawDecisionTx = async (
       .delete(caseLawDecisions)
       .where(eq(caseLawDecisions.id, decisionId))
       .returning({ id: caseLawDecisions.id });
+    // audit: skip — the removal's own record; its erasure is audited.
+    if (removed.length > 0) {
+      // Copies that name the decision read it as withdrawn from here on
+      // (`case_law_withdrawal_status`), as they did while the row was erased.
+      await removalTx
+        .insert(caseLawRemovedDecisions)
+        .values(removed.map(({ id }) => ({ decisionId: id })));
+    }
     return { value: undefined, written: writtenDecisions(removed) };
   });
   return { type: "removed" };
