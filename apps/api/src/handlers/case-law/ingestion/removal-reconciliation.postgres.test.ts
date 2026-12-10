@@ -1281,6 +1281,13 @@ if (!databaseUrl || !runPostgresTests) {
         length: 16,
         sha256: "e".repeat(64),
       });
+      const detachedRawAddress = formatCorpusLocation({
+        type: "packed",
+        packKey: `legal-corpus/packs/jurisdiction=CZE/${retiredIsir}.stlpack`,
+        offset: 0,
+        length: 24,
+        sha256: "f".repeat(64),
+      });
       const proceedingMetadata = (courtCode: string) => ({
         courtCode,
         fileMark: "INS 25896/2020",
@@ -1289,6 +1296,9 @@ if (!databaseUrl || !runPostgresTests) {
         [CZ_ISIR_METADATA_KEY]: proceedingMetadata(courtCode),
       });
       cleanUp(async () => {
+        await db
+          .delete(caseLawCorpusTombstones)
+          .where(eq(caseLawCorpusTombstones.location, detachedRawAddress));
         await scopedDb(async (tx) => {
           await tx
             .delete(caseLawIsirAttachmentRaw)
@@ -1369,6 +1379,7 @@ if (!databaseUrl || !runPostgresTests) {
           decisionId: host,
           sourceId: registerSource,
           sourceDocumentId: "alternate-907",
+          sourceRawS3Key: detachedRawAddress,
         },
       ]);
       await db.insert(caseLawDecisionAliases).values([
@@ -1426,6 +1437,7 @@ if (!databaseUrl || !runPostgresTests) {
       const deletedAttachmentObjects: string[] = [];
       let attachmentDeleteFailed = false;
       let legacyRawPending = true;
+      let rawAddressesAtDetachedSweep: string[] | undefined;
       const removeIsirDecision: typeof removePublisherDecision = async (
         options,
       ) =>
@@ -1442,11 +1454,26 @@ if (!databaseUrl || !runPostgresTests) {
                       ...deleteOptions,
                       deleteObject: async () => await Promise.resolve(),
                     }),
-                  sweepRaw: async ({ decisionId: swept }) => ({
-                    type: "swept",
-                    legacy:
-                      swept === mirror && legacyRawPending ? "pending" : "none",
-                  }),
+                  sweepRaw: async ({ decisionId: swept }) => {
+                    if (swept === retiredIsir) {
+                      const denied = await db
+                        .select({ location: caseLawCorpusTombstones.location })
+                        .from(caseLawCorpusTombstones)
+                        .where(
+                          eq(caseLawCorpusTombstones.decisionId, retiredIsir),
+                        );
+                      rawAddressesAtDetachedSweep = denied.map(
+                        ({ location: deniedLocation }) => deniedLocation,
+                      );
+                    }
+                    return {
+                      type: "swept",
+                      legacy:
+                        swept === mirror && legacyRawPending
+                          ? "pending"
+                          : "none",
+                    };
+                  },
                 }),
             }),
         });
@@ -1653,6 +1680,7 @@ if (!databaseUrl || !runPostgresTests) {
           .from(caseLawDecisionSourceIdentities)
           .where(eq(caseLawDecisionSourceIdentities.decisionId, host)),
       ).toEqual([{ sourceDocumentId: "905" }]);
+      expect(rawAddressesAtDetachedSweep).toEqual([detachedRawAddress]);
       expect(
         await db
           .select({ location: caseLawCorpusTombstones.location })
