@@ -99,6 +99,11 @@ const FAILURES = {
   tooLong: true,
 } satisfies Record<TranscribeFailure, true>;
 
+export const isTranscribeFailure = (
+  value: unknown,
+): value is TranscribeFailure =>
+  typeof value === "string" && Object.hasOwn(FAILURES, value);
+
 export const isFileChoice = (value: unknown): value is FileChoice => {
   if (!isRecord(value) || typeof value["name"] !== "string") {
     return false;
@@ -181,10 +186,7 @@ export const isFinished = (value: unknown): value is Finished => {
     case "stopped":
       return true;
     case "failed":
-      return (
-        typeof value["failure"] === "string" &&
-        Object.hasOwn(FAILURES, value["failure"])
-      );
+      return isTranscribeFailure(value["failure"]);
     default:
       return false;
   }

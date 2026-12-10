@@ -487,6 +487,53 @@ export const BYOK_MODEL_OPTIONS = {
 
 export type BYOKProvider = keyof typeof BYOK_MODEL_OPTIONS;
 
+/** The sampling overrides a request can carry, by their snake_case names. */
+export const SAMPLING_FIELDS = ["temperature", "top_p", "top_k"] as const;
+
+export type SamplingField = (typeof SAMPLING_FIELDS)[number];
+
+/**
+ * The sampling fields each provider's request endpoint accepts at all,
+ * whatever the model. This is the one place that decides which sampling
+ * fields may reach a provider: the generated temperature policy and the
+ * model defaults ledger may emit a field only where it is listed here, and
+ * a test in apps/api holds every list to the provider's vendored request
+ * schema. Anthropic's Messages API, at the version the official SDK sends,
+ * accepts no sampling field on any model.
+ */
+export const PROVIDER_SAMPLING_FIELDS = {
+  google: ["temperature", "top_p", "top_k"],
+  openrouter: ["temperature", "top_p", "top_k"],
+  openai: ["temperature", "top_p"],
+  anthropic: [],
+  bedrock: ["temperature", "top_p"],
+  mistral: ["temperature", "top_p", "top_k"],
+} as const satisfies Record<BYOKProvider, readonly SamplingField[]>;
+
+/** The providers whose endpoint accepts `field`. */
+export type ProviderAcceptingSamplingField<TField extends SamplingField> = {
+  [
+    TProvider in BYOKProvider
+  ]: TField extends (typeof PROVIDER_SAMPLING_FIELDS)[TProvider][number]
+    ? TProvider
+    : never;
+}[BYOKProvider];
+
+const PROVIDER_SAMPLING_FIELDS_BY_NAME: Readonly<
+  Record<string, readonly SamplingField[]>
+> = PROVIDER_SAMPLING_FIELDS;
+
+/**
+ * Whether `provider`'s endpoint accepts `field`. An unknown provider accepts
+ * none, so nothing is sent to it.
+ */
+export const providerAcceptsSamplingField = (
+  provider: string,
+  field: SamplingField,
+): boolean =>
+  Object.hasOwn(PROVIDER_SAMPLING_FIELDS_BY_NAME, provider) &&
+  (PROVIDER_SAMPLING_FIELDS_BY_NAME[provider]?.includes(field) ?? false);
+
 // Input data for the capability generator
 // (packages/scripts/src/model-catalog-capabilities-gen.ts).
 export { IMAGE_INPUT_OVERRIDES } from "./capabilities-overrides";
@@ -1189,6 +1236,28 @@ export const normalizeModelCatalogId = (modelId: string): string =>
   Object.hasOwn(MODEL_CATALOG_ID_ALIAS_TARGET_BY_ID, modelId)
     ? (MODEL_CATALOG_ID_ALIAS_TARGET_BY_ID[modelId] ?? modelId)
     : modelId;
+
+type TemperatureEmittingModelId = {
+  [
+    TModelId in keyof typeof MODEL_TEMPERATURE_POLICIES
+  ]: (typeof MODEL_TEMPERATURE_POLICIES)[TModelId] extends "emit"
+    ? TModelId
+    : never;
+}[keyof typeof MODEL_TEMPERATURE_POLICIES];
+
+// A model may emit `temperature` only on a provider whose endpoint accepts
+// the field (`PROVIDER_SAMPLING_FIELDS`).
+true satisfies [
+  Extract<
+    TemperatureEmittingModelId,
+    BYOKModelIdByProvider[Exclude<
+      BYOKProvider,
+      ProviderAcceptingSamplingField<"temperature">
+    >]
+  >,
+] extends [never]
+  ? true
+  : never;
 
 const MODEL_TEMPERATURE_POLICY_BY_ID: Readonly<
   Record<string, TemperaturePolicy>

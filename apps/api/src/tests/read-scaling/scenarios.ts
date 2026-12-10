@@ -16,6 +16,7 @@ import readVersions from "@/api/handlers/entities/versions/list";
 import listSecurityEmails from "@/api/handlers/me/security-emails";
 import readSsoSignIn from "@/api/handlers/me/sso-sign-in";
 import readTwoFactorRequirement from "@/api/handlers/me/two-factor-requirement";
+import readOrganizationAiClientsHandler from "@/api/handlers/organization-settings/ai-clients/get";
 import readOrganizationAutoConnectHandler from "@/api/handlers/organization-settings/auto-connect/get";
 import {
   listBillingKnowledgeFiles,
@@ -31,6 +32,8 @@ import { HttpStatusResponse } from "@/api/http/status";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import { listOrganizationScimTokens } from "@/api/lib/auth/scim-management";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
+import { readOrganizationAiClientSettings } from "@/api/lib/db/ai-client-policy";
+import type { AiClientPolicyDb } from "@/api/lib/db/ai-client-policy";
 import { readOrganizationSsoSettings } from "@/api/lib/db/sso-management";
 import type { SsoManagementDb } from "@/api/lib/db/sso-management";
 import { readOrganizationAutoConnectSettings } from "@/api/lib/db/trusted-issuers";
@@ -235,6 +238,32 @@ export const readScalingScenarios = [
         ) {
           return panic(
             "Organization auto-connect settings scaling requires the seeded issuers",
+          );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(settings)),
+          rows: 1,
+        };
+      });
+    },
+  },
+  {
+    name: "organization AI assistant settings",
+    expectedRows: 1,
+    definition: readOrganizationAiClientsHandler,
+    measure: async (fixture: ReadFixture) => {
+      await seedOrganizationMembers(fixture);
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const settings = await readOrganizationAiClientSettings(
+          asTestRaw<AiClientPolicyDb>(fixture.db),
+          { organizationId: fixture.organizationId, exemptClientIds: [] },
+        );
+        // The seeded members were never allowed one by one.
+        if (settings.allowedMemberIds.length !== 0) {
+          return panic(
+            "Organization AI assistant settings scaling requires members nobody allowed",
           );
         }
         return {

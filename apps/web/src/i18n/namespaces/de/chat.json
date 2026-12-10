@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {# weitere Abfrage nicht angezeigt} other {# weitere Abfragen nicht angezeigt}}",
       "notRecorded": "Dieser Schritt lief, bevor stella festgehalten hat, was jeder Schritt nachschlägt.",
       "nothingFound": "Keine Treffer.",
+      "passagesMatched": "{count, plural, one {# passende Passage} other {# passende Passagen}}",
+      "stillRunning": "Läuft noch. Die Ergebnisse holt eine spätere Abfrage ab.",
       "technicalDetails": "Technische Details",
       "usedInAnswer": "In der Antwort verwendet",
       "versionFrom": "Fassung ab {date}"

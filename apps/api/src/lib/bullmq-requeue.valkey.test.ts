@@ -84,6 +84,7 @@ const createHarness = (processor: ProbeProcessor, attempts = 1): Harness => {
           await processor(job);
         },
         {
+          errorLog: { event: "test.worker_error" },
           connection: createBullMqConnection({
             storeClass: "durable-coordination",
           }),

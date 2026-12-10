@@ -35,6 +35,7 @@ import {
   ROLLOUT_CASE_LAW_SOURCE_COLUMNS,
   ROLLOUT_CASE_LAW_SOURCE_RELATION,
   ROLLOUT_CASE_LAW_WHOLE_RELATIONS,
+  SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION,
 } from "@/api/lib/public-law-relations";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -51,6 +52,7 @@ import {
   installPgliteCaseLawContentChangedAt,
   installPgliteCaseLawCountryShape,
   installPgliteCaseLawCoverageSummary,
+  installPgliteCaseLawMatterLinkExists,
   installPgliteCaseLawObservationFence,
   installPgliteCaseLawParsedSourceInvalidation,
   installPgliteCaseLawPopulationCounts,
@@ -395,6 +397,7 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
     [
       CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
+      SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION,
     ]
       .flatMap(publicLawColumnPairs)
       .map(({ relation, column }) => `${relation}.${column}`),
@@ -482,6 +485,7 @@ const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
  */
 export const ROLE_GRANT_STATEMENTS = [
   `GRANT SELECT, INSERT ON TABLE "case_law_isir_struck_off_proceedings" TO stella_ingestion`,
+  `GRANT INSERT ON TABLE "case_law_removed_decisions" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_isir_attachment_raw_scans" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
@@ -1093,6 +1097,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
   await installPgliteCaseLawRetiredDecisions(db);
+  await installPgliteCaseLawMatterLinkExists(db);
   await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);

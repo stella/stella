@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, lte, notExists, or, sql } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
@@ -55,6 +56,22 @@ const RELEASE_AT_LEASE_END = {
   status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
   nextCleanupAt: sql`${caseLawCorpusUploadIntents.leaseExpiresAt}`,
 };
+
+/**
+ * Whether the decision has an active reservation, as a predicate a reader
+ * places in its own statement. The status is written as a literal, not
+ * bound: only then can PostgreSQL prove the partial index
+ * `case_law_corpus_upload_intents_active_decision_uidx` from a generic plan.
+ */
+export const activeCaseLawCorpusUploadExistsSql = (
+  decisionId: SQLWrapper,
+): SQL<boolean> => sql<boolean>`EXISTS (
+  SELECT 1 FROM ${caseLawCorpusUploadIntents}
+  WHERE ${caseLawCorpusUploadIntents.decisionId} = ${decisionId}
+    AND ${caseLawCorpusUploadIntents.status} = ${sql.raw(
+      `'${CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE}'`,
+    )}
+)`;
 
 type CorpusUploadKeys = Pick<
   WriteCorpusResult,

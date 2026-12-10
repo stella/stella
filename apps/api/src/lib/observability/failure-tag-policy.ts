@@ -638,6 +638,7 @@ export const TAGGED_FAILURE_REASON = {
   UsCitationOccurrenceOverflowError: "tagged_failure",
   UsCitationWorkBudgetError: "tagged_failure",
   UsageLimitExceededError: "tagged_failure",
+  UsagePolicySeedConfigError: "tagged_failure",
   VatRateCurrencyError: "request_validation",
   VatRateMalformedError: "upstream_unavailable",
   VatRateNotPublishedError: "conflict",
@@ -685,6 +686,7 @@ export const TAGGED_FAILURE_REASON = {
   sso_provisioning_error: "tagged_failure",
   two_factor_policy_error: "tagged_failure",
   auto_connect_issuer_error: "tagged_failure",
+  ai_client_policy_error: "tagged_failure",
   robots_unavailable: "tagged_failure",
   // Czech Collection of Deeds outcomes. A page the parser cannot read stays a
   // defect so a changed register layout is seen.

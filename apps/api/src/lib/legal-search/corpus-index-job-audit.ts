@@ -63,3 +63,32 @@ export const recordCorpusWithdrawalAuditEvent = async (
     })),
   );
 };
+
+type DecisionRemovalAuditEvent = {
+  decisionId: SafeId<"caseLawDecision">;
+  /** The import-rollback run that removed the row. */
+  runId: SafeId<"systemScriptRun">;
+  /** The succeeded `redact` row the removal relied on. */
+  erasureJobId: SafeId<"caseLawIndexJob">;
+};
+
+/**
+ * Record that an erased decision's row was removed, in the transaction that
+ * deletes it. The trail has no key on the decision, so the erasure's rows
+ * and this one outlive the row; the id stays meaningful through
+ * `case_law_removed_decisions`.
+ */
+export const recordCaseLawDecisionRemovalAuditEvent = async (
+  tx: Pick<Transaction, "insert">,
+  { decisionId, runId, erasureJobId }: DecisionRemovalAuditEvent,
+): Promise<void> => {
+  await tx.insert(caseLawIndexJobs).values({
+    decisionId,
+    operation: "remove",
+    status: "succeeded",
+    runId,
+    erasureJobId,
+    createdAt: sql<Date>`clock_timestamp()`,
+    contentHash: null,
+  });
+};

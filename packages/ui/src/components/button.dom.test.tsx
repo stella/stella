@@ -36,6 +36,63 @@ test("accessible-disabled styling preserves activation", () => {
   expect(onKeyDown).toHaveBeenCalledTimes(1);
 });
 
+test("a disabled button keeps its presses only when pressable and not loading", () => {
+  const onClick = mock(() => undefined);
+  const onKeyDown = mock(() => undefined);
+  const onMouseDown = mock(() => undefined);
+  const reason = "Start editing to use this";
+  const action = ({
+    loading,
+    pressable,
+  }: {
+    loading: boolean;
+    pressable: boolean;
+  }) => (
+    <Button
+      disabled
+      disabledReason={reason}
+      loading={loading}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+      onMouseDown={onMouseDown}
+      pressableWhenDisabled={pressable}
+    >
+      Track changes
+    </Button>
+  );
+  const press = (button: HTMLElement) => {
+    fireEvent.mouseDown(button);
+    fireEvent.click(button);
+    fireEvent.keyDown(button, { key: "Enter" });
+  };
+  const view = render(action({ loading: false, pressable: true }));
+  const button = view.getByRole("button", { name: "Track changes" });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(button.hasAttribute("disabled")).toBe(false);
+  expect(button.hasAttribute("title")).toBe(false);
+  const describedBy = button.getAttribute("aria-describedby");
+  expect(describedBy).not.toBeNull();
+  expect(
+    document.querySelector(`[id="${describedBy ?? ""}"]`)?.textContent,
+  ).toBe(reason);
+  press(button);
+  expect(onMouseDown).toHaveBeenCalledTimes(1);
+  expect(onClick).toHaveBeenCalledTimes(1);
+  expect(onKeyDown).toHaveBeenCalledTimes(1);
+
+  for (const blocked of [
+    { loading: false, pressable: false },
+    { loading: true, pressable: true },
+  ]) {
+    view.rerender(action(blocked));
+    press(view.getByRole("button", { name: "Track changes" }));
+  }
+  expect(onMouseDown).toHaveBeenCalledTimes(1);
+  expect(onClick).toHaveBeenCalledTimes(1);
+  expect(onKeyDown).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
 test("a text label is one run cut to the button's width", () => {
   const matter = "Dunaj";
   const view = render(

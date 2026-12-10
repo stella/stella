@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useSearch } from "@tanstack/react-router";
 import { useNow, useTranslations } from "use-intl";
 
@@ -13,23 +13,31 @@ import { CircleHelpIcon } from "@stll/ui/icons";
 import { SortableHead, TableCell, TableRow } from "@stll/ui/table";
 import { stellaToast } from "@stll/ui/toast";
 
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity } from "@/components/user-avatar";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
+import { organizationAiClientAccessOptions } from "@/lib/organization/ai-client-access";
 import {
   useCancelInvitation,
   useInviteMember,
   useRemoveMember,
 } from "@/lib/organization/mutations";
 import { organizationOptions } from "@/lib/organization/queries";
+import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
+import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp, MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 import { MembersInvitations } from "@/routes/_protected.settings/organization/-components/members-invitations";
+import { AiClientPolicySection } from "@/routes/_protected.settings/organization/-components/organization/ai-client-policy-section";
 import { OrganizationListToolbar } from "@/routes/_protected.settings/organization/-components/organization/list-toolbar";
+import { MemberAiClientAccessCell } from "@/routes/_protected.settings/organization/-components/organization/member-ai-client-access-cell";
 import { MemberBillingAccessCell } from "@/routes/_protected.settings/organization/-components/organization/member-billing-access-cell";
 import { RoleCell } from "@/routes/_protected.settings/organization/-components/organization/member-role-cell";
 import { filterOrganizationLists } from "@/routes/_protected.settings/organization/-components/organization/members-search.logic";
+import { ResetMemberTwoFactorDialog } from "@/routes/_protected.settings/organization/-components/two-factor/reset-member-two-factor-dialog";
 
 import {
   INITIAL_MEMBERS_SORT,
@@ -99,12 +107,40 @@ export const MembersPage = () => {
   })();
 
   const removeMember = useRemoveMember();
+  const [twoFactorReset, setTwoFactorReset] = useState<{
+    memberId: string;
+    memberName: string;
+  } | null>(null);
+  const canResetTwoFactor = usePermissions({ member: ["update"] });
   const cancelInvitation = useCancelInvitation();
   const timeBilling = useTimeBillingPreviewEnabled();
   const inviteMember = useInviteMember();
+  // Only owners and admins may read who may connect AI assistants.
+  const managesAiClients = hasOrganizationManagementAccess(currentUserRole);
+  const aiClientView = queryView(
+    useQuery({
+      ...organizationAiClientAccessOptions({
+        organizationId: activeOrganizationId,
+        userId,
+      }),
+      enabled: managesAiClients,
+    }),
+  );
+  const aiClientSettings =
+    aiClientView.type === "items" ? aiClientView.items : undefined;
+  const aiClientPolicy = (() => {
+    if (!managesAiClients) {
+      return null;
+    }
+    if (aiClientSettings === undefined) {
+      return <QueryViewFeedback view={aiClientView} />;
+    }
+    return <AiClientPolicySection settings={aiClientSettings} />;
+  })();
 
   return (
     <MembersShell
+      aiClientPolicy={aiClientPolicy}
       billingHeaderHelp={
         <Tooltip
           content={
@@ -162,6 +198,18 @@ export const MembersPage = () => {
         const rowActions: readonly EntityAction[] = isSelf
           ? []
           : [
+              ...(canResetTwoFactor
+                ? [
+                    {
+                      label: t("settings.organization.twoFactor.resetAction"),
+                      onClick: () =>
+                        setTwoFactorReset({
+                          memberId: member.id,
+                          memberName: member.user.name,
+                        }),
+                    },
+                  ]
+                : []),
               {
                 label: t("common.removeMember"),
                 variant: "destructive",
@@ -203,6 +251,14 @@ export const MembersPage = () => {
                     timeBilling={timeBilling}
                   />
                 ),
+                aiClients: (
+                  <MemberAiClientAccessCell
+                    memberId={member.id}
+                    memberName={member.user.name}
+                    role={member.role}
+                    settings={aiClientSettings}
+                  />
+                ),
                 joined: (
                   <Tooltip
                     content={formatFullTimestamp(member.createdAt)}
@@ -226,6 +282,18 @@ export const MembersPage = () => {
             {t("organization.members.noMembersFound")}
           </TableCell>
         </TableRow>
+      )}
+      {twoFactorReset !== null && (
+        <ResetMemberTwoFactorDialog
+          memberId={twoFactorReset.memberId}
+          memberName={twoFactorReset.memberName}
+          onOpenChange={(open) => {
+            if (!open) {
+              setTwoFactorReset(null);
+            }
+          }}
+          open
+        />
       )}
     </MembersShell>
   );

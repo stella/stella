@@ -877,6 +877,11 @@
       "continueWithSso": "Continue with SSO",
       "signInRequiredDescription": "This organization requires signing in through its identity provider. Your sessions in other organizations stay active.",
       "signInRequiredTitle": "SSO sign-in required"
+    },
+    "twoFactor": {
+      "setUp": "Set up two-factor authentication",
+      "setupRequiredDescription": "This organization requires two-factor authentication. Set up an authenticator app to continue. Your other organizations are not affected.",
+      "setupRequiredTitle": "Two-factor authentication required"
     }
   },
   "success": {

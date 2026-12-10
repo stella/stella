@@ -9,7 +9,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 
 const { QueryClient } = await import("@tanstack/react-query");
 const { isRedirect } = await import("@tanstack/react-router");
-const { Result } = await import("better-result");
+const { panic, Result } = await import("better-result");
 const { sessionOptions } = await import("@/lib/auth-queries");
 const { loadProtectedContext } = await import("@/routes/-protected-guard");
 const { requireProfessionalUseForSignedInRoute } =
@@ -49,20 +49,49 @@ const MEMBER_SESSION = {
   },
 } satisfies SessionData;
 
-/** Answers the professional-use read as an account that has not accepted. */
-const statementRequired = () =>
+/**
+ * Answers the account reads the guard makes: the professional-use statement
+ * and the active organization's two-factor requirement. Any other request
+ * fails the test.
+ */
+const accountAnswers = ({
+  professionalUse,
+  twoFactor,
+}: {
+  professionalUse: "accepted" | "required";
+  twoFactor: "not_required" | "setup_required";
+}) =>
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: Parameters<typeof globalThis.fetch>[0]) => {
         const url = new URL(
           input instanceof Request ? input.url : String(input),
         );
-        expect(url.pathname).toBe("/v1/me/professional-use");
-        return Response.json({ status: "required" });
+        switch (url.pathname) {
+          case "/v1/me/professional-use":
+            return Response.json(
+              professionalUse === "accepted"
+                ? {
+                    status: "accepted",
+                    statementVersion: "fixture",
+                    termsVersion: "fixture",
+                    acceptedAt: SIGNED_AT.toISOString(),
+                  }
+                : { status: "required" },
+            );
+          case "/v1/me/two-factor-requirement":
+            return Response.json({ status: twoFactor });
+          default:
+            return panic(`unexpected request ${url.pathname}`);
+        }
       },
       { preconnect: globalThis.fetch.preconnect },
     ),
   );
+
+/** Answers the professional-use read as an account that has not accepted. */
+const statementRequired = () =>
+  accountAnswers({ professionalUse: "required", twoFactor: "not_required" });
 
 describe("signed-in route guard", () => {
   test("sends an account that has not accepted the professional-use statement to accept it, before anything signed-in loads", async () => {
@@ -92,14 +121,80 @@ describe("signed-in route guard", () => {
           search: { redirectTo: "/workspaces?view=list" },
         },
       });
-      // Nothing signed-in was requested for an account the API still refuses.
+      // Nothing signed-in was requested for an account the API still refuses;
+      // the account's own two-factor requirement shares the request wave.
       expect(
         queryClient
           .getQueryCache()
           .getAll()
-          .map((query) => query.queryKey.at(0)),
-      ).toEqual(["session", "professional-use"]);
-      expect(fetch).toHaveBeenCalledTimes(1);
+          .map((query) => query.queryKey.slice(0, 2).join("/"))
+          .toSorted(),
+      ).toEqual([
+        "professional-use/user_1",
+        "session",
+        "two-factor-requirement/user_1",
+      ]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  });
+
+  test("holds a member whose organization requires two-factor on account security, and loads nothing of the organization there", async () => {
+    for (const pathname of ["/workspaces", "/settings/organization/members"]) {
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+      const fetch = accountAnswers({
+        professionalUse: "accepted",
+        twoFactor: "setup_required",
+      });
+      try {
+        const guarded = await Result.tryPromise({
+          try: async () =>
+            await loadProtectedContext({
+              context: { queryClient },
+              location: { hash: "", pathname, searchStr: "" },
+            }),
+          catch: (thrown) => thrown,
+        });
+        const thrown = Result.isError(guarded) ? guarded.error : undefined;
+        expect(isRedirect(thrown)).toBe(true);
+        expect(thrown).toMatchObject({
+          options: { to: "/settings/account/security" },
+        });
+      } finally {
+        fetch.mockRestore();
+        queryClient.clear();
+      }
+    }
+
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const fetch = accountAnswers({
+      professionalUse: "accepted",
+      twoFactor: "setup_required",
+    });
+    try {
+      const context = await loadProtectedContext({
+        context: { queryClient },
+        location: {
+          hash: "",
+          pathname: "/settings/account/security",
+          searchStr: "",
+        },
+      });
+      expect(context.user.id).toBe("user_1");
+      // Only the account's own reads; the organization would refuse the rest.
+      expect(
+        fetch.mock.calls
+          .map(
+            ([input]) =>
+              new URL(input instanceof Request ? input.url : String(input))
+                .pathname,
+          )
+          .toSorted(),
+      ).toEqual(["/v1/me/professional-use", "/v1/me/two-factor-requirement"]);
     } finally {
       fetch.mockRestore();
       queryClient.clear();

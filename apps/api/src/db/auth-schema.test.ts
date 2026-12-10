@@ -338,6 +338,14 @@ const HOST_MEMBER_FIELDS = {
     input: "server-managed",
     returned: false,
   }),
+  // Read and written by the AI client policy on the owner connection only;
+  // no Better Auth endpoint takes or returns it.
+  aiClientAccess: hostField("aiClientAccess", "boolean", {
+    databaseDefault: { kind: "literal", value: false },
+    databaseNotNull: true,
+    input: "server-managed",
+    returned: false,
+  }),
 } as const;
 
 // Better Auth declared `issuer` from 1.7.0 to 1.7.2 and retracted it in 1.7.3.

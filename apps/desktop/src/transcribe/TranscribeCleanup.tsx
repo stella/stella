@@ -30,6 +30,7 @@ import { cn } from "@stll/ui/utils";
 
 import { cleanedSource } from "./cleaned-edits";
 import type { CleanedEdits } from "./cleaned-edits";
+import type { HistoryTranscript } from "./transcribe-history";
 import type { Paragraph } from "./transcribe-logic";
 
 /** The longest part one cleanup request carries, in characters; the API
@@ -46,7 +47,7 @@ type PartState = {
   result: CleanedPart | null;
 };
 
-type RecordingCleanup = {
+export type RecordingCleanup = {
   parts: readonly PartState[];
   instructions: string[];
   markdown: string;
@@ -57,7 +58,8 @@ type RecordingCleanup = {
   /** A part is being cleaned up; Try again waits for it. */
   busy: boolean;
   failed: number;
-  retry: (index: number) => void;
+  /** Cleans a failed part up again; `null` where no part can run again. */
+  retry: ((index: number) => void) | null;
   /** Whether cleanup runs: on its own, or once the speaker asked. */
   started: boolean;
   start: () => void;
@@ -145,19 +147,66 @@ export const useRecordingCleanup = ({
           first: parts.length === 0,
           maxCharacters: MAX_PART_CHARACTERS,
         }) !== null),
-    blocks: parts.flatMap((part) =>
-      part.result === null
-        ? part.text.split("\n\n").map((text) => ({
-            kind: "paragraph" as const,
-            inline: [{ text, bold: false, italic: false }],
-          }))
-        : parseCleanedMarkdown(part.result.markdown),
-    ),
+    blocks: parts.flatMap(partBlocks),
     busy: parts.some((part) => part.status === "running"),
     failed: parts.filter((part) => part.status === "failed").length,
     retry: runner.retry,
     started,
     start: runner.start,
+  };
+};
+
+const NOTHING_TO_RUN = () => undefined;
+
+/** Each part is read on its own, so a list in one part never continues
+ *  another's numbering; a part not cleaned up shows its transcript text. */
+const partBlocks = (part: PartState): CleanedBlock[] =>
+  part.result === null
+    ? part.text.split("\n\n").map((text) => ({
+        kind: "paragraph" as const,
+        inline: [{ text, bold: false, italic: false }],
+      }))
+    : parseCleanedMarkdown(part.result.markdown);
+
+/** The cleaned-up text part by part, as the history keeps it. */
+export const cleanedParts = (cleanup: RecordingCleanup) =>
+  cleanup.parts.map((part) => ({
+    markdown: part.result?.markdown ?? part.text,
+    cleaned: part.result !== null,
+  }));
+
+/**
+ * A kept transcript's cleanup, read back from the history part by part, as
+ * it was shown, or not started where none was kept. It runs nothing:
+ * cleanup asks native code for the recording the window holds, which a
+ * past transcript no longer is.
+ */
+export const storedCleanup = (
+  cleaned: HistoryTranscript["cleaned"],
+): RecordingCleanup => {
+  const instructions = cleaned === null ? [] : [...cleaned.instructions];
+  const parts: PartState[] = (cleaned?.parts ?? []).map((part, index) => ({
+    // Kept parts are told apart by their place; their paragraphs are not
+    // read again.
+    from: index,
+    to: index + 1,
+    text: part.markdown,
+    status: part.cleaned ? "done" : "failed",
+    result: part.cleaned ? { instructions, markdown: part.markdown } : null,
+  }));
+  return {
+    parts,
+    instructions,
+    markdown: cleaned?.markdown ?? "",
+    running: false,
+    blocks: parts.flatMap(partBlocks),
+    busy: false,
+    failed: parts.filter((part) => part.status === "failed").length,
+    // A past transcript's recording is no longer held, so no part runs
+    // again.
+    retry: null,
+    started: cleaned !== null,
+    start: NOTHING_TO_RUN,
   };
 };
 
@@ -329,13 +378,18 @@ export type CleanedEditing = {
 
 /**
  * The speaker's edits to the cleaned-up text, held for as long as the
- * window shows this result (the screen is keyed by the job) and never
- * stored. Once edited, the edited text is what every copy and save takes.
+ * window shows this transcript (the screen is keyed by it); the window
+ * keeps them in the transcript history. `edited` is the text as edited
+ * when the transcript was opened again. Once edited, the edited text is
+ * what every copy and save takes.
  */
 export const useCleanedEditing = (
   cleanup: RecordingCleanup,
+  edited: string | null = null,
 ): CleanedEditing => {
-  const [edits, setEdits] = useState<CleanedEdits | null>(null);
+  const [edits, setEdits] = useState<CleanedEdits | null>(() =>
+    edited === null ? null : { base: cleanup.markdown, markdown: edited },
+  );
   const [revision, setRevision] = useState(0);
   const source = cleanedSource(cleanup.markdown, edits);
   return {
@@ -465,15 +519,17 @@ const FailedPart = ({
       <div className="text-muted-foreground flex items-start gap-1.5 text-xs">
         <InfoIcon aria-hidden="true" className="mt-px size-3.5 shrink-0" />
         <p className="flex-1 text-pretty">{t("partFailed")}</p>
-        <Button
-          disabled={cleanup.busy}
-          disabledReason={t("running")}
-          onClick={() => cleanup.retry(index)}
-          size="xs"
-          variant="ghost"
-        >
-          {tRoot("retry")}
-        </Button>
+        {cleanup.retry === null ? null : (
+          <Button
+            disabled={cleanup.busy}
+            disabledReason={t("running")}
+            onClick={() => cleanup.retry?.(index)}
+            size="xs"
+            variant="ghost"
+          >
+            {tRoot("retry")}
+          </Button>
+        )}
       </div>
       {excerpt ? (
         <TruncatedText className={textClassName} lines={2} render={<p />}>

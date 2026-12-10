@@ -1,0 +1,17 @@
+{
+  "route": "/admin/dictation target",
+  "reason": "The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "budget": {
+    "depth": 4,
+    "requests": ["GET /v1/me/two-factor-requirement"],
+    "requestCounts": {
+      "GET /v1/me/two-factor-requirement": 1
+    },
+    "dbQueries": {
+      "GET /v1/me/two-factor-requirement": 2
+    },
+    "responseSizes": {
+      "GET /v1/me/two-factor-requirement": 1024
+    }
+  }
+}

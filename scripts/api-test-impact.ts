@@ -982,10 +982,15 @@ export const selectApiTestImpact = ({
       ),
     ]);
     const preloadClosure = graph.closure(preload);
+    // Runner helpers live in apps/api/scripts and the shared scripts package;
+    // the runner also imports app modules, which select their own tests.
     const runnerClosure = new Set<string>();
     for (const entry of runnerEntries) {
       for (const file of graph.closure(entry)) {
-        if (file.startsWith("apps/api/scripts/")) {
+        if (
+          file.startsWith("apps/api/scripts/") ||
+          file.startsWith("packages/scripts/src/")
+        ) {
           runnerClosure.add(file);
         }
       }

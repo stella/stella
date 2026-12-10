@@ -52,6 +52,7 @@ export const isNoopReviewOperation = (
     case "deleteTableColumn":
     case "mergeTableCells":
     case "splitTableCell":
+    case "deleteNote":
       return false;
     default:
       operation satisfies never;

@@ -486,18 +486,6 @@
     "reason": "transaction-boundary in apps/api/scripts/seed-test-user.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/scripts/seed-usage-policies-runner.ts",
-    "fingerprint": "b968702d2dd6d8670a7af5e3d3af54c1596690560ed7aaad14621ae97636428a",
-    "count": 1,
-    "reason": "builder-for in apps/api/scripts/seed-usage-policies-runner.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/scripts/seed-usage-policies-runner.ts",
-    "fingerprint": "e489d6822c95b1010baa451ee63165503f626c16b97678c18f7daf29986c928f",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/scripts/seed-usage-policies-runner.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
     "file": "apps/api/src/agent-auth/credential-storage.ts",
     "fingerprint": "744f6760ce6f2d5b324ac88dfba6f9d20a682c566b1c618a2d4edc5ace582a4f",
     "count": 1,
@@ -3336,6 +3324,18 @@
     "fingerprint": "73b226624cc4c24efb82687a4728327000ede9429b4480c3c177fd20c887fe6f",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/usage/configured-access-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  },
+  {
+    "file": "apps/api/src/lib/usage/policy-seeds.ts",
+    "fingerprint": "b968702d2dd6d8670a7af5e3d3af54c1596690560ed7aaad14621ae97636428a",
+    "count": 1,
+    "reason": "Usage policy seeding moved from the operator script to lib/usage unchanged, so the scheduler can reconcile configured seeds; same retirement row lock, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/lib/usage/policy-seeds.ts",
+    "fingerprint": "bf34dd9d1c9627e1f0c948fac34d28a6901d838c53c190ee74e235d83a6fc8cb",
+    "count": 1,
+    "reason": "Usage policy seeding moved from the operator script to lib/usage; the same single root transaction, now also running the caller's audit insert before commit; no additional lock acquisition."
   },
   {
     "file": "apps/api/src/lib/usage/renewing-hosted-subscription.ts",

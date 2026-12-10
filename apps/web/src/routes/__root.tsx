@@ -80,6 +80,7 @@ import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { requireProfessionalUseForSignedInRoute } from "@/routes/-auth-context";
 import { createRootHead } from "@/routes/-root-head";
 import { RootPendingComponent } from "@/routes/-root-pending";
+import { runsSignedInGuard } from "@/routes/-signed-in-guard-routes";
 import { StrayFileDropGuard } from "@/routes/-stray-file-drop-guard";
 import {
   APP_ROOT_ID,
@@ -108,7 +109,7 @@ export const Route = createRootRouteWithContext<{
 }>()({
   staticData: { appFrame: APP_FRAME_SCOPE.none },
   ssr: ({ location: routeLocation }) => isPublicSsrPath(routeLocation.pathname),
-  beforeLoad: async ({ context, location }) => {
+  beforeLoad: async ({ context, location, matches }) => {
     const handoffRedirect = await loadMcpHandoff();
     if (handoffRedirect) {
       redirect({ ...handoffRedirect.options, throw: true });
@@ -142,6 +143,9 @@ export const Route = createRootRouteWithContext<{
     await requireProfessionalUseForSignedInRoute({
       queryClient: context.queryClient,
       location,
+      entersSignedInFrame: matches.some((match) =>
+        runsSignedInGuard(match.routeId),
+      ),
     });
     return {
       presentationPrefs: await loadDocumentPresentation(context.queryClient),

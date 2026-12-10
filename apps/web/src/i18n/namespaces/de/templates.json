@@ -169,6 +169,7 @@
     "summary": {
       "commentOnParagraph": "{label, select, none {Einen Absatz kommentieren} other {Absatz {label} kommentieren}}",
       "commentOnSelection": "Ausgewählten Text kommentieren",
+      "deleteNote": "{kind, select, endnote {Eine Endnote löschen} other {Eine Fußnote löschen}}",
       "deleteParagraph": "{label, select, none {Einen Absatz löschen} other {Absatz {label} löschen}}",
       "deleteParagraphRange": "Absätze {first}–{last} löschen",
       "deleteParagraphs": "{count, plural, one {# Absatz löschen} other {# Absätze löschen}}",

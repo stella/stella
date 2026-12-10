@@ -137,7 +137,7 @@ export const safeErrorCode = (error: Error): string | undefined =>
     ? undefined
     : safeErrorStringProperty(error, "name"));
 
-const safeErrorMessage = (error: Error): string | undefined =>
+export const safeErrorMessage = (error: Error): string | undefined =>
   safeErrorStringProperty(error, "message");
 
 const safeErrorStack = (error: Error): string | undefined =>

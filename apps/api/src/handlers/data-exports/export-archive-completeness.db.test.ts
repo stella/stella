@@ -194,6 +194,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawIngestionEvents: RESEARCH_CORPUS_EXCLUSION,
   caseLawIngestionFailureEvidence: RESEARCH_CORPUS_EXCLUSION,
   caseLawIsirStruckOffProceedings: RESEARCH_CORPUS_EXCLUSION,
+  caseLawRemovedDecisions: RESEARCH_CORPUS_EXCLUSION,
   caseLawIsirAttachmentRaw: RESEARCH_CORPUS_EXCLUSION,
   caseLawIsirAttachmentRawScans: RESEARCH_CORPUS_EXCLUSION,
   caseLawIngestionFailures: RESEARCH_CORPUS_EXCLUSION,

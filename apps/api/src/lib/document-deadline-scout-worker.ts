@@ -9,7 +9,6 @@ import {
 import { errorTag } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 
 const DEADLINE_SCOUT_WORKER_CONCURRENCY = 1;
@@ -25,6 +24,7 @@ export const initDocumentDeadlineScoutWorker = ({
       await runDocumentDeadlineScout({ db, sourceRunId: data.sourceRunId });
     },
     {
+      errorLog: { event: "scout.document_deadlines.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -45,10 +45,6 @@ export const initDocumentDeadlineScoutWorker = ({
       "source.run.id": job?.data.sourceRunId ?? "",
     });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("scout.document_deadlines.worker_error"),
-  );
 
   logger.info("scout.document_deadlines.worker_started", {
     concurrency: String(DEADLINE_SCOUT_WORKER_CONCURRENCY),

@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   describe,
@@ -48,6 +48,10 @@ await mock.module("@better-auth/cimd/node", () => ({
   },
 }));
 
+const {
+  AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+} = await import("@stll/api-contract/ai-client-access");
 const { AUDIT_ACTION } = await import("@stll/api-contract/audit-log");
 const { TWO_FACTOR_ACCESS_STATUS } =
   await import("@stll/api-contract/two-factor-policy");
@@ -60,6 +64,7 @@ const { AGENT_AUTH_JWKS_CACHE_MIN_MS } =
   await import("@/api/agent-auth/constants");
 const {
   member,
+  organizationAiClientPolicy,
   session,
   organizationSsoDomain,
   organizationSsoPendingMember,
@@ -83,13 +88,18 @@ const { extractMcpSession } =
   await import("@/api/lib/auth/oauth-grant-admission");
 const { AUTO_CONNECT_ISSUER_CLAIM } =
   await import("@/api/lib/auth/oauth-grant-identity");
+const { oauthClientAiClientLookup } =
+  await import("@/api/lib/auth/ai-client-connection");
 const { admitAutoConnectGrant, organizationGrantRules } =
-  await import("@/api/lib/auth/two-factor-grant-guard");
+  await import("@/api/lib/auth/organization-grant-guard");
 const { getAuthEndpointUrl, getAuthIssuerUrl } =
   await import("@/api/lib/auth/auth-paths");
 const { toSafeId } = await import("@/api/lib/branded-types");
 const { AUTH_CLIENT_ADDRESS_HEADER } = await import("@/api/lib/client-ip");
+const { authenticateMcpRequest } = await import("@/api/mcp/auth");
 const { getMcpResourceUrl } = await import("@/api/mcp/constants");
+const { resolveMcpSessionContext } = await import("@/api/mcp/context");
+const { McpOrganizationAccessError } = await import("@/api/mcp/errors");
 const { signInHuman } = await import("@/api/tests/helpers/human-session");
 const { verifyWithLocalJwks } = await import("@/api/tests/helpers/local-jwks");
 const { initAgentAuthTestDb, releaseAgentAuthTestDb } =
@@ -1105,6 +1115,7 @@ describe("the organization's SSO and two-factor rules", () => {
             grantId: credential.grantId ?? null,
             autoConnectIssuerId: credential.autoConnectIssuerId ?? null,
           },
+          aiClient: oauthClientAiClientLookup(credential.clientId),
         })
       )?.twoFactorAccess.status;
     expect(await admission()).toBe(TWO_FACTOR_ACCESS_STATUS.autoConnect);
@@ -1196,6 +1207,115 @@ describe("the organization's SSO and two-factor rules", () => {
         userId: toSafeId<"user">(otherOrg.adminUserId),
       }),
     ).toBe("enforced");
+  });
+});
+
+describe("the organization's AI assistant policy", () => {
+  /**
+   * An organization that requires two-factor, which auto-connect waives,
+   * and lets only the members an administrator chose connect an AI
+   * assistant, which it does not.
+   */
+  const limitedOrganization = async (): Promise<Organization> => {
+    const limited = await organizationTrustingIssuer();
+    await rootDb.insert(organizationTwoFactorPolicy).values({
+      organizationId: limited.organizationId,
+      requirement: "required",
+    });
+    return limited;
+  };
+
+  const limitToSelectedMembers = async (organizationId: string) => {
+    await rootDb
+      .insert(organizationAiClientPolicy)
+      .values({ organizationId, mode: "allowed_members" });
+  };
+
+  const allowMember = async (organizationId: string, email: string) => {
+    await rootDb
+      .update(member)
+      .set({ aiClientAccess: true })
+      .where(
+        and(
+          eq(member.organizationId, organizationId),
+          eq(member.userId, await userIdOf(email)),
+        ),
+      );
+  };
+
+  const connect = async (organization: Organization, email: string) =>
+    await requestToken(
+      await assertion({
+        issuer: organization.issuer,
+        claims: claudeClaims(organization, email),
+      }),
+    );
+
+  const accessTokenOf = async (response: Response): Promise<string> => {
+    expect(response.status).toBe(200);
+    return v.parse(tokenSchema, await response.json()).access_token;
+  };
+
+  /** An MCP request with the token, through the real token check. */
+  const mcpWithToken = async (accessToken: string) => {
+    const authenticated = await authenticateMcpRequest(accessToken, {
+      verifyToken: await verifyWithLocalJwks(),
+      resolveApiKeySession: async () =>
+        panic("an auto-connect token is not an API key"),
+    });
+    if (Result.isError(authenticated)) {
+      return authenticated;
+    }
+    return await Result.tryPromise({
+      try: async () =>
+        await resolveMcpSessionContext(authenticated.value, {
+          request: new Request("https://harbrook.example/mcp"),
+        }),
+      catch: (cause) => cause,
+    });
+  };
+
+  const refusedAtMcp = (outcome: Result<unknown, unknown>) =>
+    Result.isError(outcome) &&
+    outcome.error instanceof McpOrganizationAccessError &&
+    outcome.error.refusal === AI_CLIENT_ACCESS_NOT_ALLOWED_CODE;
+
+  test("refuses a member it does not allow, at the grant and on MCP", async () => {
+    const limited = await limitedOrganization();
+    const email = `radek.pospisil@${limited.domain}`;
+    await addMember(limited.organizationId, email);
+    // Connected while every member may connect one.
+    const earlier = await accessTokenOf(await connect(limited, email));
+    expect(Result.isOk(await mcpWithToken(earlier))).toBe(true);
+
+    await limitToSelectedMembers(limited.organizationId);
+
+    expect(await readError(await connect(limited, email))).toEqual({
+      error: "invalid_grant",
+      error_description: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
+      refusal: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+    });
+    expect(refusedAtMcp(await mcpWithToken(earlier))).toBe(true);
+    const actions = await auditActions(limited.organizationId);
+    expect(actions).toContain(AUDIT_ACTION.AI_CLIENT_ACCESS_REFUSED);
+    // Only the token issued before the limit was ever issued.
+    expect(
+      actions.filter(
+        (action) => action === AUDIT_ACTION.AUTO_CONNECT_TOKEN_ISSUED,
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("connects a member it allows", async () => {
+    const limited = await limitedOrganization();
+    const email = `iveta.sedlackova@${limited.domain}`;
+    await addMember(limited.organizationId, email);
+    await limitToSelectedMembers(limited.organizationId);
+    await allowMember(limited.organizationId, email);
+
+    const token = await accessTokenOf(await connect(limited, email));
+
+    expect(Result.isOk(await mcpWithToken(token))).toBe(true);
   });
 });
 

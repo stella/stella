@@ -373,6 +373,10 @@ const installFixtureNetwork = () => {
           acceptedAt: "2026-10-01T00:00:00.000Z",
         });
       }
+      // The organization does not require two-factor of this member.
+      if (pathname === "/v1/me/two-factor-requirement") {
+        return Response.json({ status: "not_required" });
+      }
       if (pathname === "/v1/organization-settings") {
         return Response.json(organizationSettings);
       }

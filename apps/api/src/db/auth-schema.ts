@@ -12,6 +12,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import { ORGANIZATION_AI_CLIENT_ACCESS_MODES } from "@stll/api-contract/ai-client-access";
 import { ORGANIZATION_TWO_FACTOR_REQUIREMENTS } from "@stll/api-contract/two-factor-policy";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { UI_LOCALES } from "@stll/locales";
@@ -350,6 +351,12 @@ export const member = pgTable(
     role: text("role").default("member").notNull(),
     /** An additional monetary-visibility grant; management roles hold it independently. */
     billingAccess: boolean("billing_access").default(false).notNull(),
+    /**
+     * Whether an owner or admin allowed this member to connect AI assistants
+     * while the organization allows only selected members
+     * (`organization_ai_client_policy`); owners and admins are always allowed.
+     */
+    aiClientAccess: boolean("ai_client_access").default(false).notNull(),
     lastActiveWorkspaceId: text("last_active_workspace_id"),
     createdAt: timestamptz("created_at").notNull(),
   },
@@ -636,6 +643,42 @@ export const organizationTrustedIssuer = pgTable(
     ),
     index("organization_trusted_issuer_created_by_idx").on(table.createdBy),
     tableOwnerAccess("organization_trusted_issuer"),
+    ...denyStellaAccessPolicies(),
+  ],
+);
+
+/**
+ * Who in an organization may connect AI assistants (third-party apps over
+ * OAuth, and API keys used against the MCP server); no row means every
+ * member may. Only the auth layer reads or writes it, on the owner
+ * connection: the request role reaches no row.
+ */
+export const organizationAiClientPolicy = pgTable(
+  "organization_ai_client_policy",
+  {
+    organizationId: text("organization_id").primaryKey(),
+    /**
+     * `allowed_members`: only owners, admins and members with
+     * `member.ai_client_access` may connect one.
+     */
+    mode: text("mode", { enum: ORGANIZATION_AI_CLIENT_ACCESS_MODES }).notNull(),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    updatedAt: timestamptz("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "org_ai_client_policy_org_fk",
+      columns: [table.organizationId],
+      foreignColumns: [organization.id],
+    }).onDelete("cascade"),
+    check(
+      "organization_ai_client_policy_mode_check",
+      inArray(table.mode, ORGANIZATION_AI_CLIENT_ACCESS_MODES),
+    ),
+    tableOwnerAccess("organization_ai_client_policy"),
     ...denyStellaAccessPolicies(),
   ],
 );

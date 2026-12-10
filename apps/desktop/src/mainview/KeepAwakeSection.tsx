@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -11,6 +9,7 @@ import {
 } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
+import { useSettingChanges } from "../shared/use-setting-changes";
 import { useNativeStatus } from "./AgentSubscriptionsSection";
 
 /**
@@ -19,30 +18,39 @@ import { useNativeStatus } from "./AgentSubscriptionsSection";
  * otherwise.
  */
 export const KeepAwakeSection = () => {
-  const t = useTranslations("keepAwake");
   const [stored, refresh] = useNativeStatus({
     read: readSettings,
     event: RUNNER_STATE_EVENT,
     isStatus: isKeepAwakeSettings,
   });
-  // The choice being saved, shown until the native side answers.
-  const [pending, setPending] = useState<KeepAwakeSettings | null>(null);
-  const [failed, setFailed] = useState(false);
-
   if (stored === null) {
     return null;
   }
-  const settings = pending ?? stored;
+  return <KeepAwakeRows refresh={refresh} stored={stored} />;
+};
 
-  const save = async (next: KeepAwakeSettings) => {
-    setPending(next);
-    setFailed(false);
+const KeepAwakeRows = ({
+  refresh,
+  stored,
+}: {
+  refresh: () => void;
+  stored: KeepAwakeSettings;
+}) => {
+  const t = useTranslations("keepAwake");
+  const {
+    change,
+    failed,
+    values: settings,
+  } = useSettingChanges<KeepAwakeSettings, keyof KeepAwakeSettings>(stored);
+
+  // Each save sends both choices as shown when it is sent, so it carries
+  // the other switch's latest change too.
+  const save = async (shown: KeepAwakeSettings) => {
     const result = await Result.tryPromise(async () =>
-      invoke("keep_awake_set_settings", { settings: next }),
+      invoke("keep_awake_set_settings", { settings: shown }),
     );
-    setFailed(Result.isError(result));
-    setPending(null);
     refresh();
+    return Result.isOk(result);
   };
 
   const enabledIds = settingsRowIds("keep-awake");
@@ -52,11 +60,11 @@ export const KeepAwakeSection = () => {
       <SettingsRow
         description={t("description")}
         footer={
-          failed ? (
+          failed === null ? null : (
             <p className="text-destructive-foreground text-xs" role="alert">
               {t("errorSave")}
             </p>
-          ) : null
+          )
         }
         id="keep-awake"
         title={t("enabled")}
@@ -65,10 +73,9 @@ export const KeepAwakeSection = () => {
           aria-describedby={enabledIds.description}
           aria-labelledby={enabledIds.label}
           checked={settings.enabled}
-          disabled={pending !== null}
           id="keep-awake"
           onCheckedChange={(enabled) => {
-            void save({ ...settings, enabled });
+            change("enabled", (shown) => ({ ...shown, enabled }), save);
           }}
         />
       </SettingsRow>
@@ -83,10 +90,10 @@ export const KeepAwakeSection = () => {
           aria-describedby={batteryIds.description}
           aria-labelledby={batteryIds.label}
           checked={settings.onBattery}
-          disabled={pending !== null || !settings.enabled}
+          disabled={!settings.enabled}
           id="keep-awake-on-battery"
           onCheckedChange={(onBattery) => {
-            void save({ ...settings, onBattery });
+            change("onBattery", (shown) => ({ ...shown, onBattery }), save);
           }}
         />
       </SettingsRow>

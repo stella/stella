@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {# další dotaz se nezobrazuje} few {# další dotazy se nezobrazují} many {# dalšího dotazu se nezobrazuje} other {# dalších dotazů se nezobrazuje}}",
       "notRecorded": "Tento krok proběhl dříve, než stella začala zaznamenávat, co který krok hledá.",
       "nothingFound": "Nic neodpovídá.",
+      "passagesMatched": "{count, plural, one {# odpovídající pasáž} few {# odpovídající pasáže} many {# odpovídající pasáže} other {# odpovídajících pasáží}}",
+      "stillRunning": "Ještě běží. Výsledky načte další dotaz.",
       "technicalDetails": "Technické detaily",
       "usedInAnswer": "Použito v odpovědi",
       "versionFrom": "Znění od {date}"

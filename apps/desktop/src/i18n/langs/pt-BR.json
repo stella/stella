@@ -307,7 +307,6 @@
     "ruleProposalTitle": "Sempre lançar as janelas que contêm “{value}” no caso {matter}?",
     "ruleTitleContains": "O título da janela contém “{value}”",
     "ruleTitleStartsWith": "O título da janela começa com “{value}”",
-    "savingCapturePreference": "Salvando sua preferência de registro…",
     "scopedExclusionAdd": "Adicionar regra para títulos de janela",
     "scopedExclusionKeyword": "Palavras no título",
     "scopedExclusionKeywordRequired": "Digite as palavras que você quer encontrar no título da janela.",
@@ -506,6 +505,7 @@
     "keyboardNavigate": "← → navegar",
     "link": "Link",
     "loadingAutostart": "Verificando se a área de transferência inicia ao entrar…",
+    "loadingClips": "Carregando os recortes…",
     "local": "Local",
     "memoryOnly": "O armazenamento criptografado está indisponível. O histórico da área de transferência e as configurações de aplicativos excluídos serão mantidos apenas até o stella desktop ser encerrado.",
     "moreItemActions": "Mais ações para o item {number}",
@@ -878,7 +878,7 @@
     "failureKeptInHistory": "O texto está no histórico da área de transferência.",
     "fix": {
       "description": "Selecione em qualquer app as palavras que um ditado escreveu errado e pressione {shortcut} para digitar a grafia correta. A stella lê a seleção só quando você pressiona o atalho.",
-      "taken": "Outro app está usando {shortcut}. O menu Ditado do ícone do stella oferece o mesmo.",
+      "taken": "Outro app está usando {shortcut}. O menu Ditar do ícone do stella oferece o mesmo.",
       "title": "Atalho para corrigir um ditado"
     },
     "fixPanel": {
@@ -948,8 +948,7 @@
       "fix": "{from} → {to}",
       "group": "Correções aprendidas",
       "title": "Correções aprendidas com suas edições",
-      "unreadable": "Não foi possível ler o que a stella aprendeu.",
-      "working": "Salvando a alteração…"
+      "unreadable": "Não foi possível ler o que a stella aprendeu."
     },
     "lede": "Segure <key>{shortcut}</key> e fale. O texto aparece onde você está digitando.",
     "managed": "Sua organização desativou o ditado e a transcrição de gravações neste computador.",
@@ -1036,7 +1035,7 @@
     "removeModel": "Remover",
     "retype": {
       "description": "Pressione {shortcut} para digitar seu último ditado de novo no cursor. Ele fica só na memória, enquanto estiver no histórico da área de transferência.",
-      "taken": "Outro app está usando {shortcut}. O menu Ditado do ícone do stella oferece o mesmo.",
+      "taken": "Outro app está usando {shortcut}. O menu Ditar do ícone do stella oferece o mesmo.",
       "title": "Atalho para o último ditado"
     },
     "shortcutTaken": "Outro aplicativo está usando {shortcut}.",
@@ -1401,7 +1400,6 @@
     "notificationSyncIssuesDescription": "O ponto de controle, a finalização ou a transferência requer atenção.",
     "notifications": "Notificações",
     "openStellaWeb": "Abrir a stella web",
-    "openingRecoveryFolder": "Abrindo a pasta de recuperação…",
     "pageEmpty": "Não há nada para configurar aqui neste computador.",
     "pages": {
       "about": "Sobre",
@@ -1440,7 +1438,6 @@
     "recoverySignIn": "As edições foram deixadas de lado para essa conta. Conecte-se novamente a essa conta para abrir a pasta dela.",
     "recoveryTitle": "Edições deixadas de lado",
     "recoveryUnassigned": "Algumas edições não têm uma conta registrada. Abra a pasta delas para recuperá-las manualmente.",
-    "refreshingRecovery": "Verificando as edições pendentes de recuperação…",
     "revealAppData": "Mostrar dados do aplicativo",
     "sendCrashReports": "Enviar relatórios de falhas e erros",
     "sendCrashReportsDescription": "Erros técnicos, tempos e resumos de falhas; sem documentos, conteúdo da área de transferência ou dados de atividade.",
@@ -1580,6 +1577,27 @@
       "tooLong": "A gravação tem mais de 4 horas. O texto obtido até agora foi mantido.",
       "unreadable": "Não foi possível ler a gravação até o fim. O texto obtido até agora foi mantido."
     },
+    "history": {
+      "actions": "Ações da transcrição",
+      "cancel": "Cancelar",
+      "delete": "Excluir",
+      "deleteDescription": "{name} e seu texto revisado são excluídos deste computador. As cópias que você salvou em outro lugar permanecem.",
+      "deleteFailed": "Não foi possível excluir a transcrição. Tente novamente.",
+      "deleteTitle": "Excluir esta transcrição?",
+      "deleting": "Excluindo…",
+      "discardChanges": "Descartar alterações",
+      "empty": "Escolha uma gravação para fazer sua primeira transcrição.",
+      "gone": "Esta transcrição não está mais guardada. Copie o texto para manter suas alterações.",
+      "goneDescription": "Esta transcrição não está mais guardada neste computador, então suas últimas alterações não podem ser salvas. Copie o texto primeiro ou descarte as alterações e continue.",
+      "keepFailed": "Não foi possível salvar suas alterações neste computador.",
+      "loadFailed": "Não foi possível carregar as transcrições.",
+      "new": "Nova transcrição",
+      "notCleaned": "Esta transcrição não foi revisada.",
+      "openFailed": "Não foi possível abrir esta transcrição. Tente novamente.",
+      "title": "Transcrições",
+      "unsavedDescription": "Não foi possível salvar suas últimas alterações neste computador. Tente novamente ou descarte-as e continue.",
+      "unsavedTitle": "Suas alterações ainda não foram salvas"
+    },
     "kept": {
       "ready": "{name} está pronto. Confira acima como será transcrito e então comece.",
       "start": "Começar a transcrever"
@@ -1669,7 +1687,7 @@
     "activityStoppedStoreKey": "Atividade: Parada · Chave da atividade salva indisponível",
     "activityStoppedStoreUnreadable": "Atividade: Parada · Não é possível ler a atividade salva",
     "checkForUpdates": "Verificar atualizações",
-    "dictation": "Ditado",
+    "dictate": "Ditar",
     "dictationCancel": "Cancelar o ditado",
     "dictationFix": "Corrigir o último ditado…",
     "dictationHint": "Segure {key} para ditar",
@@ -1698,7 +1716,7 @@
     "settings": "Configurações",
     "showTranscription": "Mostrar transcrição",
     "temporaryWorkingCopies": "Cópias de trabalho temporárias",
-    "transcribeRecording": "Transcrever uma gravação…",
+    "transcribe": "Transcrever",
     "transcriptionProgress": "Transcrição em andamento: {done} de {total} min",
     "transcriptionProgressSoFar": "Transcrição em andamento: {done} min até agora",
     "transcriptionReady": "Transcrição pronta",
