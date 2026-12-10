@@ -1580,6 +1580,9 @@
     "history": {
       "actions": "Transkripcijos veiksmai",
       "cancel": "Atšaukti",
+      "closeAnyway": "Vis tiek uždaryti",
+      "closeDescription": "Paskutiniai pakeitimai šiame kompiuteryje dar neišsaugoti. Palikite langą atvertą, kad bandytumėte dar kartą arba nukopijuotumėte tekstą, arba vis tiek jį uždarykite.",
+      "closeTitle": "Kai kurie pakeitimai dar neišsaugoti",
       "delete": "Ištrinti",
       "deleteDescription": "{name} ir jos sutvarkytas tekstas ištrinami iš šio kompiuterio. Kitur išsaugotos kopijos lieka.",
       "deleteFailed": "Transkripcijos ištrinti nepavyko. Bandykite dar kartą.",
@@ -1590,6 +1593,7 @@
       "gone": "Ši transkripcija nebesaugoma. Nukopijuokite tekstą, kad išsaugotumėte pakeitimus.",
       "goneDescription": "Ši transkripcija šiame kompiuteryje nebesaugoma, todėl paskutinių pakeitimų išsaugoti negalima. Pirmiausia nukopijuokite tekstą arba atmeskite pakeitimus ir tęskite.",
       "keepFailed": "Jūsų pakeitimų nepavyko išsaugoti šiame kompiuteryje.",
+      "keepOpen": "Palikti atvertą",
       "loadFailed": "Transkripcijų įkelti nepavyko.",
       "new": "Naujas transkribavimas",
       "notCleaned": "Ši transkripcija nebuvo sutvarkyta.",

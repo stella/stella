@@ -1580,6 +1580,9 @@
     "history": {
       "actions": "Actions sur la transcription",
       "cancel": "Annuler",
+      "closeAnyway": "Fermer quand même",
+      "closeDescription": "Vos dernières modifications ne sont pas encore conservées sur cet ordinateur. Laissez la fenêtre ouverte pour réessayer ou copier le texte, ou fermez-la quand même.",
+      "closeTitle": "Certaines modifications ne sont pas encore enregistrées",
       "delete": "Supprimer",
       "deleteDescription": "{name} et son texte nettoyé sont supprimés de cet ordinateur. Les copies que vous avez enregistrées ailleurs sont conservées.",
       "deleteFailed": "La transcription n’a pas pu être supprimée. Réessayez.",
@@ -1590,6 +1593,7 @@
       "gone": "Cette transcription n’est plus conservée. Copiez le texte pour garder vos modifications.",
       "goneDescription": "Cette transcription n’est plus conservée sur cet ordinateur : vos dernières modifications ne peuvent donc pas être enregistrées. Copiez d’abord le texte, ou abandonnez les modifications et continuez.",
       "keepFailed": "Vos modifications n’ont pas pu être enregistrées sur cet ordinateur.",
+      "keepOpen": "Laisser ouverte",
       "loadFailed": "Les transcriptions n’ont pas pu être chargées.",
       "new": "Nouvelle transcription",
       "notCleaned": "Cette transcription n’a pas été nettoyée.",

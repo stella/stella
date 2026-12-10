@@ -4,6 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { sleep } from "@stll/concurrency/sleep";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -14,8 +16,14 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useLatestCallback,
+  useMountEffect,
+} from "@stll/ui/effects";
 
+import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { DESKTOP_TELEMETRY_ERROR_CODES } from "../telemetry/desktop-telemetry";
 import { flushAll, isHistoryList } from "./transcribe-history";
 import type { HistoryListItem, HistoryWriters } from "./transcribe-history";
 import { recordingTitle } from "./transcribe-logic";
@@ -160,6 +168,161 @@ const settledAll = async (writers: HistoryWriters): Promise<boolean> => {
     (writer) => writer.getSnapshot().status !== "saved",
   );
   return busy ? settledAll(writers) : true;
+};
+
+/** Asks the window to finish its writes before it closes, or the app exits
+ *  (`transcribe_window.rs`). */
+const TRANSCRIBE_CLOSE_EVENT = "transcribe-close-requested";
+
+/** How long a close waits for the writes before it asks the speaker. */
+const CLOSE_WAIT_MS = 5000;
+
+type CloseAnswer = "writing" | "close" | "stay";
+
+/** Reports what failed: the codes the window's telemetry takes. */
+type Report = (
+  code:
+    | typeof DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed
+    | typeof DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+  rejection?: unknown,
+) => void;
+
+/** Tells native code the answer; `false` when it could not be told. */
+const answerClose = async (
+  answer: CloseAnswer,
+  report: Report,
+): Promise<boolean> => {
+  const result = await Result.tryPromise(async () =>
+    invoke("transcribe_close_answer", { answer }),
+  );
+  if (Result.isError(result)) {
+    report(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed, result.error);
+    return false;
+  }
+  return true;
+};
+
+/**
+ * Lets the window close once every change is kept. Changes that are not
+ * kept within `CLOSE_WAIT_MS` hold the close until the speaker closes
+ * anyway or keeps the window open.
+ */
+const useCloseGuard = ({
+  writers,
+  report,
+}: {
+  writers: HistoryWriters;
+  report: Report;
+}) => {
+  const [held, setHeld] = useState(false);
+  const closing = useRef(false);
+  const settle = useLatestCallback(async () => {
+    if (closing.current) {
+      return;
+    }
+    closing.current = true;
+    // Unheard, native code closes on its own after a moment.
+    await answerClose("writing", report);
+    // An edit made a moment ago reaches its writer before the writes are
+    // waited for.
+    await sleep(0);
+    const kept = await Result.tryPromise(async () =>
+      withTimeout(async () => settledAll(writers), {
+        label: "transcript writes before closing",
+        timeoutMs: CLOSE_WAIT_MS,
+      }),
+    );
+    if (Result.isOk(kept) && kept.value) {
+      // Unheard, the window stays open, and the next close asks again.
+      closing.current = await answerClose("close", report);
+      return;
+    }
+    setHeld(true);
+  });
+  useMountEffect(() =>
+    subscribeDesktopEvent<unknown>({
+      event: TRANSCRIBE_CLOSE_EVENT,
+      handler: () => {
+        void settle();
+      },
+      onError: (rejection) => {
+        report(
+          DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          rejection,
+        );
+      },
+    }),
+  );
+  const answer = (next: "close" | "stay") => {
+    setHeld(false);
+    closing.current = false;
+    void answerClose(next, report);
+  };
+  return {
+    held,
+    closeAnyway: () => {
+      answer("close");
+    },
+    keepOpen: () => {
+      answer("stay");
+    },
+  };
+};
+
+/** Asks whether to close with changes that are not kept yet. */
+const CloseWithUnsavedDialog = ({
+  open,
+  onClose,
+  onKeepOpen,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onKeepOpen: () => void;
+}) => {
+  const t = useTranslations("transcribe");
+  return (
+    <AlertDialog
+      onOpenChange={(next) => {
+        if (!next) {
+          onKeepOpen();
+        }
+      }}
+      open={open}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("history.closeTitle")}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("history.closeDescription")}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <Button onClick={onClose} variant="destructive-ghost">
+            {t("history.closeAnyway")}
+          </Button>
+          <AlertDialogClose render={<Button />}>
+            {t("history.keepOpen")}
+          </AlertDialogClose>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+};
+
+/** Holds a close of the window until every change is kept, asking the
+ *  speaker when one is not kept in time. */
+export const TranscribeCloseGuard = (props: {
+  writers: HistoryWriters;
+  report: Report;
+}) => {
+  const closing = useCloseGuard(props);
+  return (
+    <CloseWithUnsavedDialog
+      onClose={closing.closeAnyway}
+      onKeepOpen={closing.keepOpen}
+      open={closing.held}
+    />
+  );
 };
 
 /** Asks what to do with changes that could not be kept before switching. */

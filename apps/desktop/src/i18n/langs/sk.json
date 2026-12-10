@@ -1580,6 +1580,9 @@
     "history": {
       "actions": "Akcie prepisu",
       "cancel": "Zrušiť",
+      "closeAnyway": "Aj tak zavrieť",
+      "closeDescription": "Posledné zmeny ešte nie sú v tomto počítači uložené. Nechajte okno otvorené a skúste to znova alebo skopírujte text, alebo ho aj tak zatvorte.",
+      "closeTitle": "Niektoré úpravy ešte nie sú uložené",
       "delete": "Odstrániť",
       "deleteDescription": "{name} aj jeho upravený text sa z tohto počítača odstránia. Kópie uložené inde zostanú.",
       "deleteFailed": "Prepis sa nepodarilo odstrániť. Skúste to znova.",
@@ -1590,6 +1593,7 @@
       "gone": "Tento prepis už nie je uložený. Skopírujte text, aby ste o zmeny neprišli.",
       "goneDescription": "Tento prepis už v tomto počítači nie je uložený, takže posledné zmeny nemožno uložiť. Najprv skopírujte text, alebo zmeny zahoďte a pokračujte.",
       "keepFailed": "Zmeny sa nepodarilo uložiť v tomto počítači.",
+      "keepOpen": "Nechať otvorené",
       "loadFailed": "Prepisy sa nepodarilo načítať.",
       "new": "Nový prepis",
       "notCleaned": "Tento prepis nebol upravený.",

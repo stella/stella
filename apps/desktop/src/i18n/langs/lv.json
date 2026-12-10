@@ -1580,6 +1580,9 @@
     "history": {
       "actions": "Transkripcijas darbības",
       "cancel": "Atcelt",
+      "closeAnyway": "Tomēr aizvērt",
+      "closeDescription": "Pēdējās izmaiņas šajā datorā vēl nav saglabātas. Atstājiet logu atvērtu, lai mēģinātu vēlreiz vai nokopētu tekstu, vai tomēr aizveriet to.",
+      "closeTitle": "Dažas izmaiņas vēl nav saglabātas",
       "delete": "Dzēst",
       "deleteDescription": "{name} un tās sakārtotais teksts tiek dzēsts no šī datora. Citur saglabātās kopijas paliek.",
       "deleteFailed": "Transkripciju neizdevās izdzēst. Mēģiniet vēlreiz.",
@@ -1590,6 +1593,7 @@
       "gone": "Šis atšifrējums vairs netiek glabāts. Nokopējiet tekstu, lai saglabātu izmaiņas.",
       "goneDescription": "Šis atšifrējums šajā datorā vairs netiek glabāts, tāpēc pēdējās izmaiņas nevar saglabāt. Vispirms nokopējiet tekstu vai atmetiet izmaiņas un turpiniet.",
       "keepFailed": "Jūsu izmaiņas neizdevās saglabāt šajā datorā.",
+      "keepOpen": "Atstāt atvērtu",
       "loadFailed": "Transkripcijas neizdevās ielādēt.",
       "new": "Jauna transkribēšana",
       "notCleaned": "Šī transkripcija netika sakārtota.",

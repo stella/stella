@@ -1580,6 +1580,9 @@
     "history": {
       "actions": "Transkriptsiooni toimingud",
       "cancel": "Tühista",
+      "closeAnyway": "Sulge siiski",
+      "closeDescription": "Teie viimased muudatused pole selles arvutis veel salvestatud. Jätke aken avatuks, et uuesti proovida või tekst kopeerida, või sulgege see siiski.",
+      "closeTitle": "Mõni muudatus pole veel salvestatud",
       "delete": "Kustuta",
       "deleteDescription": "{name} ja selle puhastatud tekst kustutatakse sellest arvutist. Mujale salvestatud koopiad jäävad alles.",
       "deleteFailed": "Transkriptsiooni ei õnnestunud kustutada. Proovige uuesti.",
@@ -1590,6 +1593,7 @@
       "gone": "Seda transkriptsiooni enam ei hoita. Muudatuste säilitamiseks kopeerige tekst.",
       "goneDescription": "Seda transkriptsiooni selles arvutis enam ei hoita, seega viimaseid muudatusi ei saa salvestada. Kopeerige enne tekst või loobuge muudatustest ja jätkake.",
       "keepFailed": "Teie muudatusi ei õnnestunud selles arvutis salvestada.",
+      "keepOpen": "Jäta avatuks",
       "loadFailed": "Transkriptsioone ei õnnestunud laadida.",
       "new": "Uus transkribeerimine",
       "notCleaned": "Seda transkriptsiooni ei puhastatud.",

@@ -1580,6 +1580,9 @@
     "history": {
       "actions": "Ações da transcrição",
       "cancel": "Cancelar",
+      "closeAnyway": "Fechar mesmo assim",
+      "closeDescription": "Suas últimas alterações ainda não foram guardadas neste computador. Mantenha a janela aberta para tentar de novo ou copiar o texto, ou feche-a mesmo assim.",
+      "closeTitle": "Algumas alterações ainda não foram salvas",
       "delete": "Excluir",
       "deleteDescription": "{name} e seu texto revisado são excluídos deste computador. As cópias que você salvou em outro lugar permanecem.",
       "deleteFailed": "Não foi possível excluir a transcrição. Tente novamente.",
@@ -1590,6 +1593,7 @@
       "gone": "Esta transcrição não está mais guardada. Copie o texto para manter suas alterações.",
       "goneDescription": "Esta transcrição não está mais guardada neste computador, então suas últimas alterações não podem ser salvas. Copie o texto primeiro ou descarte as alterações e continue.",
       "keepFailed": "Não foi possível salvar suas alterações neste computador.",
+      "keepOpen": "Manter aberta",
       "loadFailed": "Não foi possível carregar as transcrições.",
       "new": "Nova transcrição",
       "notCleaned": "Esta transcrição não foi revisada.",

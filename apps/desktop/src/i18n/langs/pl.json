@@ -1580,6 +1580,9 @@
     "history": {
       "actions": "Działania na transkrypcji",
       "cancel": "Anuluj",
+      "closeAnyway": "Zamknij mimo to",
+      "closeDescription": "Ostatnie zmiany nie są jeszcze zapisane na tym komputerze. Zostaw okno otwarte, aby spróbować ponownie lub skopiować tekst, albo mimo to je zamknij.",
+      "closeTitle": "Niektóre zmiany nie są jeszcze zapisane",
       "delete": "Usuń",
       "deleteDescription": "{name} i jej tekst po korekcie zostaną usunięte z tego komputera. Kopie zapisane gdzie indziej pozostaną.",
       "deleteFailed": "Nie udało się usunąć transkrypcji. Spróbuj ponownie.",
@@ -1590,6 +1593,7 @@
       "gone": "Ta transkrypcja nie jest już przechowywana. Skopiuj tekst, aby zachować zmiany.",
       "goneDescription": "Ta transkrypcja nie jest już przechowywana na tym komputerze, więc ostatnich zmian nie można zapisać. Najpierw skopiuj tekst albo odrzuć zmiany i przejdź dalej.",
       "keepFailed": "Nie udało się zapisać zmian na tym komputerze.",
+      "keepOpen": "Zostaw otwarte",
       "loadFailed": "Nie udało się wczytać transkrypcji.",
       "new": "Nowa transkrypcja",
       "notCleaned": "Ta transkrypcja nie przeszła korekty.",
