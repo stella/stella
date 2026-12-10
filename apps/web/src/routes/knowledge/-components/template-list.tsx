@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { toLanguageCode } from "@stll/locales";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -14,14 +13,6 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-} from "@stll/ui/combobox";
 import type { ContextMenuAction } from "@stll/ui/context-menu";
 import {
   Dialog,
@@ -49,22 +40,17 @@ import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
-import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import Tooltip from "@/components/tooltip";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { memberKnowledgeActions } from "@/features/knowledge/member/member-knowledge";
 import { TemplateLibraryView } from "@/features/knowledge/views/templates/template-list-view";
-import {
-  languageDisplayName,
-  TemplateRowView,
-} from "@/features/knowledge/views/templates/template-row-view";
+import { TemplateRowView } from "@/features/knowledge/views/templates/template-row-view";
 import type {
   KnowledgeTemplate,
   TemplateDensity,
   TemplatesSource,
 } from "@/features/knowledge/views/templates/templates-seam";
 import { usePermissions } from "@/hooks/use-permissions";
-import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import type { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -73,8 +59,6 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
-import { languagePickerOptions } from "@/lib/language-picker-options.logic";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
 import { CategoryMobileFilterBar } from "@/routes/knowledge/-components/category-sidebar";
@@ -85,6 +69,7 @@ import {
 } from "@/routes/knowledge/-components/template-category-sidebar";
 import type { TemplateCategoryItem } from "@/routes/knowledge/-components/template-category-sidebar";
 import { TEMPLATE_DRAG_MIME } from "@/routes/knowledge/-components/template-drag";
+import { TemplateLanguagesField } from "@/routes/knowledge/-components/template-languages-field";
 import { filterTemplateTagSuggestions } from "@/routes/knowledge/-components/template-studio-search.logic";
 import { TemplateUpload } from "@/routes/knowledge/-components/template-upload";
 import { UseTemplateDialog } from "@/routes/knowledge/-components/use-template-dialog";
@@ -702,8 +687,6 @@ const TemplateGuidanceDialog = ({
   </Dialog>
 );
 
-const MAX_TEMPLATE_LANGUAGES = 4;
-
 const TemplateGuidanceDialogBody = ({
   onOpenChange,
   template,
@@ -797,109 +780,6 @@ const TemplateGuidanceDialogBody = ({
         </Button>
       </DialogFooter>
     </DialogPopup>
-  );
-};
-
-// ── Languages field (searchable multi-select over the shipped languages) ─
-
-type TemplateLanguagesFieldProps = {
-  languages: string[];
-  onChange: (languages: string[]) => void;
-};
-
-const TemplateLanguagesField = ({
-  languages,
-  onChange,
-}: TemplateLanguagesFieldProps) => {
-  const t = useTranslations();
-  const lang = useI18nStore(selectLang);
-
-  const selectedCodes = new Set(languages);
-  // Offer the short list of languages stella ships, minus already-picked
-  // codes, sorted by the localized label so search and scanning are
-  // predictable.
-  const options = languagePickerOptions({
-    displayLocale: lang,
-    exclude: selectedCodes,
-  });
-
-  const atLimit = languages.length >= MAX_TEMPLATE_LANGUAGES;
-
-  const addLanguage = (pick: LanguagePickerOption | null) => {
-    if (!pick || atLimit) {
-      return;
-    }
-    const code = toLanguageCode(pick.code);
-    if (!code || selectedCodes.has(code)) {
-      return;
-    }
-    onChange([...languages, code]);
-  };
-
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor="template-languages">{t("templates.languages")}</Label>
-
-      {languages.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {languages.map((tag) => (
-            <span
-              className="bg-muted text-foreground flex items-center gap-1 rounded-full py-0.5 ps-2 pe-1 text-xs font-medium"
-              key={tag}
-            >
-              {languageDisplayName(tag, lang)}
-              <span className="text-muted-foreground uppercase">{tag}</span>
-              <Tooltip
-                content={t("common.remove")}
-                render={
-                  <Button
-                    aria-label={t("common.remove")}
-                    onClick={() => onChange(languages.filter((x) => x !== tag))}
-                    size="inline"
-                    variant="muted"
-                  />
-                }
-              >
-                <XIcon className="size-3" />
-              </Tooltip>
-            </span>
-          ))}
-        </div>
-      )}
-
-      {!atLimit && (
-        <Combobox<LanguagePickerOption>
-          autoHighlight
-          filter={matchesComboboxItem}
-          isItemEqualToValue={(a, b) => a.code === b.code}
-          items={options}
-          itemToStringLabel={(item) => item.label}
-          onValueChange={addLanguage}
-          value={null}
-        >
-          <ComboboxInput
-            id="template-languages"
-            placeholder={t("templates.languagesPlaceholder")}
-            triggerLabel={t("common.showOptions")}
-          />
-          <ComboboxPopup>
-            <ComboboxList>
-              {(item: LanguagePickerOption) => (
-                <ComboboxItem key={item.code} value={item}>
-                  {item.label}
-                  <span className="text-muted-foreground ms-2 uppercase">
-                    {item.code}
-                  </span>
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-            <ComboboxEmpty>
-              {t("translate.dialog.noLanguagesFound")}
-            </ComboboxEmpty>
-          </ComboboxPopup>
-        </Combobox>
-      )}
-    </div>
   );
 };
 

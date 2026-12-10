@@ -26,6 +26,19 @@ const SHIPPED_CODES: ReadonlySet<string> = new Set(
   UI_LANGUAGES.map(({ code }) => code),
 );
 
+/** A language's name in a picker and its chosen chips: named as the
+ *  interface speaks ("Czech" in English, "Čeština" in Czech), so a chip and
+ *  the list it was picked from always read the same. */
+export const languagePickerLabel = (
+  code: string,
+  displayLocale: string,
+): string =>
+  displayLanguageName(code, {
+    displayLocale,
+    prefer: "localized",
+    standalone: true,
+  });
+
 /**
  * The languages a content-language picker offers: the languages stella ships
  * (`UI_LANGUAGES`), plus any stored value outside them, labelled in the
@@ -41,18 +54,10 @@ export const languagePickerOptions = ({
       value !== null && !SHIPPED_CODES.has(toLanguageCode(value) ?? value),
   );
   const compareLabel = compareByLocale(displayLocale);
+  // Sorted by the label the reader scans, in the interface's collation.
   return [...new Set([...SHIPPED_CODES, ...kept])]
     .filter((code) => exclude?.has(code) !== true)
-    .map((code) => ({
-      code,
-      // Named as the interface speaks ("Czech" in English, "Čeština" in
-      // Czech), so the order below is the one the reader scans in.
-      label: displayLanguageName(code, {
-        displayLocale,
-        prefer: "localized",
-        standalone: true,
-      }),
-    }))
+    .map((code) => ({ code, label: languagePickerLabel(code, displayLocale) }))
     .toSorted((a, b) => compareLabel(a.label, b.label));
 };
 

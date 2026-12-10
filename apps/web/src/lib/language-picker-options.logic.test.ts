@@ -4,6 +4,7 @@ import { compareByLocale } from "@stll/collation";
 import { LANGUAGES, UI_LANGUAGES } from "@stll/locales";
 
 import {
+  languagePickerLabel,
   languagePickerOptions,
   selectedLanguagePickerOption,
 } from "@/lib/language-picker-options.logic";
@@ -52,6 +53,18 @@ describe("languagePickerOptions", () => {
     expect(options).toHaveLength(UI_LANGUAGES.length);
     expect(selectedLanguagePickerOption(options, "pt-BR")?.code).toBe("pt");
     expect(selectedLanguagePickerOption(options, null)).toBeNull();
+  });
+
+  test("a chosen chip reads exactly as its row in the list", () => {
+    for (const displayLocale of ["en", "cs", "de"]) {
+      for (const option of languagePickerOptions({ displayLocale })) {
+        expect(languagePickerLabel(option.code, displayLocale)).toBe(
+          option.label,
+        );
+      }
+    }
+    expect(languagePickerLabel("de", "en")).toBe("German");
+    expect(languagePickerLabel("de", "cs")).toBe("Němčina");
   });
 
   test("leaves out codes the field has already picked", () => {
