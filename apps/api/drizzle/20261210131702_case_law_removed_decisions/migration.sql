@@ -18,8 +18,10 @@ REVOKE ALL PRIVILEGES ON TABLE "case_law_removed_decisions" FROM stella;--> stat
 GRANT INSERT ON TABLE "case_law_removed_decisions" TO "stella_ingestion";--> statement-breakpoint
 
 -- Every copy kept outside the decision is masked through this view. A
--- removed decision stays withdrawn there; an id no decision ever had is not
--- listed. The columns and their grants are unchanged.
+-- removed decision stays withdrawn there, even if a row with its id is
+-- written again; a withdrawn row of its own lists it instead, so each id
+-- appears once. An id no decision ever had is not listed. The columns and
+-- their grants are unchanged.
 CREATE OR REPLACE VIEW "case_law_withdrawal_status" AS
 SELECT id AS decision_id, 'withdrawn'::text AS status,
   coalesce(redacted_at, text_withdrawn_at) AS withdrawn_at
@@ -32,4 +34,5 @@ FROM "case_law_removed_decisions" removed
 WHERE NOT EXISTS (
   SELECT 1 FROM "case_law_decisions" decision
   WHERE decision.id = removed.decision_id
+    AND (decision.redacted_at IS NOT NULL OR decision.text_withdrawn_at IS NOT NULL)
 );

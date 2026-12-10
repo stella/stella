@@ -1243,6 +1243,30 @@ const endsInTruncateList = (text: string): boolean => {
   return TRUNCATE_KEYWORD.test(list.slice(start));
 };
 
+/** What an interpolation reads as when a template is matched as text. */
+const TEMPLATE_PLACEHOLDER = "x";
+
+/**
+ * The text of each part of a template as its tag receives it: the cooked
+ * value, so an escaped newline reads as a newline, or the raw one when an
+ * invalid escape leaves no cooked value.
+ */
+const templateTexts = (quasis: readonly unknown[]): readonly string[] =>
+  quasis.map((quasi) => {
+    const value: unknown = isAstNode(quasi)
+      ? Reflect.get(quasi, "value")
+      : null;
+    if (typeof value !== "object" || value === null) {
+      return "";
+    }
+    const cooked: unknown = Reflect.get(value, "cooked");
+    if (typeof cooked === "string") {
+      return cooked;
+    }
+    const raw: unknown = Reflect.get(value, "raw");
+    return typeof raw === "string" ? raw : "";
+  });
+
 /**
  * The tables a node deletes from: `.delete(T)` or `["delete"](T)`, or a
  * template that interpolates `T` right after `DELETE FROM` or `TRUNCATE`.
@@ -1267,31 +1291,50 @@ const deletedTables = (node: unknown): readonly unknown[] => {
     return [];
   }
   const expressions: readonly unknown[] = node.expressions;
-  const quasis: readonly unknown[] = node.quasis;
-  const texts = quasis.map((quasi) => {
-    const value: unknown = isAstNode(quasi)
-      ? Reflect.get(quasi, "value")
-      : null;
-    const raw: unknown =
-      typeof value === "object" && value !== null
-        ? Reflect.get(value, "raw")
-        : null;
-    return typeof raw === "string" ? raw : "";
-  });
-  // Earlier interpolations read as the placeholder `x`.
+  const texts = templateTexts(node.quasis);
+  // Earlier interpolations read as the placeholder.
   return expressions.filter((_, index) => {
-    const prefix = texts.slice(0, index + 1).join("x");
+    const prefix = texts.slice(0, index + 1).join(TEMPLATE_PLACEHOLDER);
     return SQL_DELETE_TARGET.test(prefix) || endsInTruncateList(prefix);
   });
 };
 
 /**
+ * The literal patterns a template matches only whole, as a TRUNCATE list that
+ * names the table after an interpolated one does: each interpolation reads as
+ * the placeholder. A pattern one part matches alone is that part's report.
+ */
+const patternsSpanningTemplate = (
+  node: unknown,
+  entries: readonly LiteralPatternEntry[],
+): readonly LiteralPatternEntry[] => {
+  const quasis: unknown =
+    isAstNode(node) && node.type === "TemplateLiteral"
+      ? Reflect.get(node, "quasis")
+      : null;
+  if (!Array.isArray(quasis) || quasis.length < 2) {
+    return [];
+  }
+  const texts = templateTexts(quasis);
+  const whole = texts.join(TEMPLATE_PLACEHOLDER);
+  return entries.filter(
+    ({ pattern }) =>
+      pattern.test(whole) && !texts.some((text) => pattern.test(text)),
+  );
+};
+
+/**
  * Reports a delete of an owned table. Any receiver's `.delete(T)` counts:
  * a `Set` or `Map` holding the table object itself would be reported too, a
- * trade for following every database handle however it is named.
+ * trade for following every database handle however it is named. A template
+ * is also matched whole against the literal patterns, the SQL spelling.
  */
 const createTableDeleteReporter =
-  (context: Context, activeEntries: () => readonly TableDeleteEntry[]) =>
+  (
+    context: Context,
+    activeEntries: () => readonly TableDeleteEntry[],
+    activePatterns: () => readonly LiteralPatternEntry[],
+  ) =>
   (node: NonNullable<Parameters<typeof context.report>[0]["node"]>) => {
     for (const table of deletedTables(node)) {
       for (const entry of activeEntries()) {
@@ -1303,6 +1346,13 @@ const createTableDeleteReporter =
           });
         }
       }
+    }
+    for (const entry of patternsSpanningTemplate(node, activePatterns())) {
+      context.report({
+        node,
+        messageId: "unownedUse",
+        data: { id: entry.id, owner: entry.owner },
+      });
     }
   };
 
@@ -1355,6 +1405,7 @@ export default eslintCompatPlugin({
         const reportOwnedTableDelete = createTableDeleteReporter(
           context,
           () => activeTableDeletes,
+          () => activeLiteralPatterns,
         );
         const reportOwnedColumnWrite = createColumnWriteReporter(
           context,

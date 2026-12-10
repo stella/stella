@@ -26,8 +26,10 @@ export const caseLawRemovedDecisions = p.pgTable(
 /**
  * Only the withdrawal state crosses the public reader boundary: a redacted
  * decision, or one whose document was taken back, from the moment the
- * withdrawal starts, and a removed decision, from its removal. An id no
- * decision ever had is not listed.
+ * withdrawal starts, and a removed decision, from its removal. A removed id
+ * stays listed if a row with it is written again; a withdrawn row of its own
+ * lists it instead, so each id appears once. An id no decision ever had is
+ * not listed.
  */
 export const caseLawWithdrawalStatus = p.pgView("case_law_withdrawal_status", {
   decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
@@ -44,4 +46,5 @@ export const caseLawWithdrawalStatus = p.pgView("case_law_withdrawal_status", {
   WHERE NOT EXISTS (
     SELECT 1 FROM case_law_decisions decision
     WHERE decision.id = removed.decision_id
+      AND (decision.redacted_at IS NOT NULL OR decision.text_withdrawn_at IS NOT NULL)
   )`);

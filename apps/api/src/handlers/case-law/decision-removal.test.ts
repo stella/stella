@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { is } from "drizzle-orm";
-import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig, PgTable, pgTable, uuid } from "drizzle-orm/pg-core";
 
 import * as schema from "@/api/db/schema";
 import { CASE_LAW_DECISION_ROW_REMOVAL } from "@/api/handlers/case-law/decision-removal";
@@ -9,10 +9,41 @@ import { WITHDRAWN_COPY_REGISTRY } from "@/api/lib/case-law/withdrawn-copy-regis
 
 const tables = Object.values(schema).filter((value) => is(value, PgTable));
 
-const isTenantTable = (config: ReturnType<typeof getTableConfig>) =>
+type TableConfig = ReturnType<typeof getTableConfig>;
+
+const scopesItself = (config: TableConfig) =>
   config.columns.some(
     ({ name }) => name === "organization_id" || name === "workspace_id",
   );
+
+/**
+ * The tenant tables among `among`: those with an organization or matter
+ * column, and those that reach one through their foreign keys, as a
+ * message reaches its answer's organization.
+ */
+const tenantTableNames = (among: readonly PgTable[]): ReadonlySet<string> => {
+  const configs = among.map((table) => getTableConfig(table));
+  const tenants = new Set(configs.filter(scopesItself).map(({ name }) => name));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const config of configs) {
+      if (
+        !tenants.has(config.name) &&
+        config.foreignKeys.some((key) =>
+          tenants.has(getTableConfig(key.reference().foreignTable).name),
+        )
+      ) {
+        tenants.add(config.name);
+        grew = true;
+      }
+    }
+  }
+  return tenants;
+};
+
+const tenantTables = tenantTableNames(tables);
+const isTenantTable = (config: TableConfig) => tenantTables.has(config.name);
 
 /** Tables, a tenant's included, with a decision id column no foreign key guards. */
 const unguardedReferences = (): string[] =>
@@ -41,10 +72,11 @@ const unguardedReferences = (): string[] =>
   });
 
 /** Each foreign key a tenant's table holds on a decision. */
-const tenantForeignKeys = () =>
-  tables.flatMap((table) => {
+const tenantForeignKeys = (among: readonly PgTable[] = tables) => {
+  const tenants = tenantTableNames(among);
+  return among.flatMap((table) => {
     const config = getTableConfig(table);
-    return isTenantTable(config)
+    return tenants.has(config.name)
       ? config.foreignKeys
           .filter(
             (key) =>
@@ -57,6 +89,7 @@ const tenantForeignKeys = () =>
           }))
       : [];
   });
+};
 
 const declared = new Set(
   CASE_LAW_DECISION_ROW_REMOVAL.map(({ table }) => table),
@@ -102,6 +135,26 @@ test("a tenant's foreign key on a decision refuses the removal and restricts the
         (onDelete !== "restrict" && onDelete !== "no action"),
     ),
   ).toEqual([]);
+});
+
+test("a tenant table scoped through its parent is a tenant table", () => {
+  expect(tenantTables.has("legal_reader_answer_messages")).toBe(true);
+  expect(tenantTables.has("case_law_citations")).toBe(false);
+  // A cascading decision key on a table scoped only through its parent.
+  const probe = pgTable("removal_census_probe_messages", {
+    id: uuid("id").primaryKey(),
+    answerId: uuid("answer_id")
+      .notNull()
+      .references(() => schema.legalReaderAnswers.id),
+    sourceDecisionId: uuid("source_decision_id").references(
+      () => schema.caseLawDecisions.id,
+      { onDelete: "cascade" },
+    ),
+  });
+  expect(tenantForeignKeys([...tables, probe])).toContainEqual({
+    table: "removal_census_probe_messages",
+    onDelete: "cascade",
+  });
 });
 
 test("every tenant table that holds a copy of a decision has a row-removal disposition", () => {

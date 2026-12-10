@@ -58,6 +58,31 @@ describe.serial("case-law decision removal ownership", () => {
     ).toEqual([3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
   });
 
+  test("reads a template as its tag receives it", async () => {
+    expect(
+      await lint([
+        // An escaped newline, which the tag receives as a newline.
+        `await tx.execute(sql\`DELETE FROM\\n${slot("decisions")}\`);`,
+        "await tx.execute(sql`DELETE FROM\\tcase_law_decisions`);",
+        // The table after an interpolated one, and before one.
+        `await tx.execute(sql\`TRUNCATE ${slot("caseLawSources")}, case_law_decisions\`);`,
+        `await tx.execute(sql\`TRUNCATE case_law_decisions, ${slot("caseLawSources")}\`);`,
+        `await tx.execute(sql\`TRUNCATE ${slot("caseLawSources")}, public . case_law_decisions WHERE ${slot("id")}\`);`,
+        // A qualified name that spaces its dot.
+        "await tx.execute(sql`DELETE FROM public . case_law_decisions`);",
+        'await tx.execute(sql`DELETE FROM "public" .case_law_decisions`);',
+        "await tx.execute(sql`TRUNCATE a . b, case_law_decisions`);",
+      ]),
+    ).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(
+      await lint([
+        `await tx.execute(sql\`TRUNCATE ${slot("caseLawSources")}, case_law_decisions_archive\`);`,
+        `await tx.execute(sql\`DELETE FROM ${slot("caseLawSources")} WHERE id IN (SELECT id FROM case_law_decisions)\`);`,
+        "await tx.execute(sql`DELETE FROM public . case_law_decisions_archive`);",
+      ]),
+    ).toEqual([]);
+  });
+
   test("allows other tables, other calls and the owner", async () => {
     expect(
       await lint([

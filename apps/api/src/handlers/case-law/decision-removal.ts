@@ -593,21 +593,18 @@ export const removeErasedCaseLawDecisionTx = async (
   // the owner sees the holder leave, so citations of it are answered again
   // among the decisions that remain and its old identifiers queue as arrivals.
   await writeDecisionResolution(tx, [decisionId], async (removalTx) => {
+    // audit: skip - removing an erased public decision row acts for no member; its erasure is the audited record.
     await removeCaseLawDerivedRowsTx(removalTx, decisionId);
-    // audit: skip — removal of an erased public decision; its erasure is audited.
     await removalTx
       .delete(caseLawDecisionSourceIdentities)
       .where(eq(caseLawDecisionSourceIdentities.decisionId, decisionId));
-    // audit: skip — removal of an erased public decision; its erasure is audited.
     await removalTx
       .delete(caseLawDecisionFallbackIdentities)
       .where(eq(caseLawDecisionFallbackIdentities.decisionId, decisionId));
-    // audit: skip — removal of an erased public decision; its erasure is audited.
     const removed = await removalTx
       .delete(caseLawDecisions)
       .where(eq(caseLawDecisions.id, decisionId))
       .returning({ id: caseLawDecisions.id });
-    // audit: skip — the removal's own record; its erasure is audited.
     if (removed.length > 0) {
       // Copies that name the decision read it as withdrawn from here on
       // (`case_law_withdrawal_status`), as they did while the row was erased.

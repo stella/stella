@@ -13,12 +13,12 @@ case_law_removed_decisions.decision_id  safeUuid     pk,not null       case-law-
 case_law_removed_decisions.removed_at   timestamptz  default,not null  case-law-withdrawal-status.ts:20
 ```
 
-## case_law_withdrawal_status · `caseLawWithdrawalStatus` · case-law-withdrawal-status.ts:32
+## case_law_withdrawal_status · `caseLawWithdrawalStatus` · case-law-withdrawal-status.ts:34
 
 Only the withdrawal state crosses the public reader boundary: a redacted decision, or one whose document was taken back, from the moment the withdrawal starts,…
 
 ```text
-case_law_withdrawal_status.decision_id   safeUuid     not null  case-law-withdrawal-status.ts:33
-case_law_withdrawal_status.status        text         not null  case-law-withdrawal-status.ts:34
-case_law_withdrawal_status.withdrawn_at  timestamptz  not null  case-law-withdrawal-status.ts:35
+case_law_withdrawal_status.decision_id   safeUuid     not null  case-law-withdrawal-status.ts:35
+case_law_withdrawal_status.status        text         not null  case-law-withdrawal-status.ts:36
+case_law_withdrawal_status.withdrawn_at  timestamptz  not null  case-law-withdrawal-status.ts:37
 ```

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, getTableName, type SQL, sql, type Table } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -449,7 +449,7 @@ test.each(Object.entries(UNSETTLED_ERASURES))(
   },
 );
 
-test("a hold on the decision and a cleanup upload go with the row", async () => {
+test("a hold on the decision goes with the row and a cleanup upload stays for its worker", async () => {
   await erase();
   await settleProjectionErasure();
   await db.insert(caseLawWithdrawalHolds).values({
@@ -472,6 +472,25 @@ test("a hold on the decision and a cleanup upload go with the row", async () => 
   });
   expect(await remove()).toEqual({ type: "removed" });
   expect(await rowExists(DECISION_ID)).toBe(false);
+  expect(
+    await db
+      .select({ decisionId: caseLawWithdrawalHolds.decisionId })
+      .from(caseLawWithdrawalHolds),
+  ).toEqual([]);
+  // The intent names objects, not the row: its worker still deletes them.
+  expect(
+    await db
+      .select({
+        decisionId: caseLawCorpusUploadIntents.decisionId,
+        status: caseLawCorpusUploadIntents.status,
+      })
+      .from(caseLawCorpusUploadIntents),
+  ).toEqual([
+    {
+      decisionId: DECISION_ID,
+      status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+    },
+  ]);
 });
 
 test.each(["a supplement", "a hosted attachment"])(
@@ -630,12 +649,34 @@ test("removal admits the graph, then locks republication, identities and the row
               return result;
             };
           }
+          // A builder delete runs when awaited, which the removal does at
+          // once: its call marks its place among the statements.
+          if (property === "delete") {
+            return (table: Table): unknown => {
+              statements.push({
+                text: `delete from ${getTableName(table)}`,
+                params: "[]",
+              });
+              const builder: unknown = Reflect.apply(value, target, [table]);
+              return builder;
+            };
+          }
           const method: unknown = value.bind(target);
           return method;
         },
       }),
   );
   expect(outcome).toEqual({ type: "removed" });
+  const deletes = statements.filter(({ text }) =>
+    /^\s*delete\s+from\b/iu.test(text),
+  );
+  expect(deletes.map(({ text }) => text)).toEqual(
+    expect.arrayContaining([
+      "delete from case_law_decision_source_identities",
+      "delete from case_law_decision_fallback_identities",
+      "delete from case_law_decisions",
+    ]),
+  );
   const first = (
     matches: (statement: (typeof statements)[number]) => boolean,
   ) => statements.findIndex(matches);
@@ -662,6 +703,8 @@ test("removal admits the graph, then locks republication, identities and the row
     expect(identity).toBeLessThan(fallback);
   }
   expect(fallback).toBeLessThan(row);
+  const firstDelete = first(({ text }) => /^\s*delete\s+from\b/iu.test(text));
+  expect(firstDelete).toBeGreaterThan(row);
 });
 
 test("a missing decision is refused", async () => {
@@ -965,6 +1008,36 @@ test("the withdrawal status lists a removed decision, and only one row for it", 
       reader_selects: false,
     },
   ]);
+});
+
+test("a removed id stays withdrawn when a row with it is written again", async () => {
+  await erase();
+  await settleProjectionErasure();
+  expect(await remove()).toEqual({ type: "removed" });
+  // A local re-seed writes the same id again, served and not withdrawn.
+  await db.insert(caseLawDecisions).values({
+    id: DECISION_ID,
+    sourceId: SOURCE_ID,
+    sourceDocumentId: "doc-reseeded",
+    caseNumber: "4 As 3/2008",
+    court: "Nejvyšší správní soud",
+    country: "CZE",
+    language: "cs",
+    fulltext: "Text.",
+    contentHash: "c".repeat(64),
+  });
+  const statuses = async () =>
+    await db
+      .select({ status: caseLawWithdrawalStatus.status })
+      .from(caseLawWithdrawalStatus)
+      .where(eq(caseLawWithdrawalStatus.decisionId, DECISION_ID));
+  expect(await statuses()).toEqual([{ status: "withdrawn" }]);
+  // Withdrawn again on its own row, it is still listed once.
+  await db
+    .update(caseLawDecisions)
+    .set({ textWithdrawnAt: NOW })
+    .where(eq(caseLawDecisions.id, DECISION_ID));
+  expect(await statuses()).toEqual([{ status: "withdrawn" }]);
 });
 
 test("a refused removal records nothing", async () => {
