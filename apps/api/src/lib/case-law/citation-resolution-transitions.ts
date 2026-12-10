@@ -253,7 +253,12 @@ export const reopenCitationsResolvedTo = async <
  *
  * Returns up to `CITATION_ARRIVAL_SETTLE_CAP` of them, with the pending rows
  * an earlier reopen left linked (unlinked here too), for the caller to
- * settle; the rest wait, unlinked, for the walk.
+ * settle. The rest go to no host queue: `case_law_citation_host_reopens`
+ * pages a host's resolved citations by their link, which these rows no longer
+ * have. None needs one. Every row is pending and unlinked once this returns,
+ * so no reader reaches the tombstone through it; a keyed one is exactly what
+ * the walk reads (`unsettledCitationSql`), and an unkeyed one no resolver
+ * could answer by any queue.
  */
 export const withdrawCitationsResolvedTo = async <
   TTx extends CitationGraphTransaction,

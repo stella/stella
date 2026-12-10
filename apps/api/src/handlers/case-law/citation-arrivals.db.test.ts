@@ -61,8 +61,10 @@ import {
   citationReopenableByKeySql,
   effectiveCitationIdentifierTypeSql,
   effectiveCitationIdentifierValueSql,
+  unsettledCitationSql,
 } from "@/api/lib/case-law/citation-resolution-status";
 import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
+import { CITATION_ARRIVAL_SETTLE_CAP } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   writeDecisionResolution,
   writtenDecisions,
@@ -1412,14 +1414,93 @@ test("another decision's citation drawn to a removed holder is kept and answered
   });
   await fence(removed);
   await publisherRemoval(removed);
-  // The removal write already answered it: the row stays, unlinked from the
-  // tombstone, and the one remaining holder takes it.
-  expect(await citationsToRemoved()).toBe(0);
-  await drainCitationArrivals(db.transaction.bind(db));
-  expect(await linkOf(citation)).toEqual({
+  // The removal write answers it itself: the row stays, unlinked from the
+  // tombstone, and the one remaining holder takes it before any drain.
+  const answered = {
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
     rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
     cited: remaining,
+  };
+  expect(await citationsToRemoved()).toBe(0);
+  expect(await linkOf(citation)).toEqual(answered);
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await linkOf(citation)).toEqual(answered);
+});
+
+test("a removal answers its cited holder's citations up to the settle cap and leaves the rest keyed for the walk", async () => {
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  const past = 5;
+  const extra = Array.from(
+    { length: CITATION_ARRIVAL_SETTLE_CAP + past - 1 },
+    () => createSafeId<"caseLawCitation">(),
+  );
+  await db.insert(caseLawCitations).values(
+    extra.map((id) => ({
+      id,
+      citingDecisionId: citing,
+      citationText: "23 Cdo 7/2019",
+      citationKey: citationFixtureKeyOf("23cdo/7/2019"),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedIdentifierValue: "23cdo/7/2019",
+      resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    })),
+  );
+  const all = [citation, ...extra];
+  // The texts date the removed holder, which the date rule links.
+  await db
+    .update(caseLawCitations)
+    .set({ citedDecisionDate: "2019-01-01" })
+    .where(inArray(caseLawCitations.id, all));
+  await resolveOwnCitations(citing);
+  const holderNames = new Map<string | null, string>([
+    [removed, "removed"],
+    [remaining, "remaining"],
+  ]);
+  const linkCounts = async () =>
+    Object.fromEntries(
+      (
+        await db
+          .select({
+            status: caseLawCitations.resolutionStatus,
+            cited: caseLawCitations.citedDecisionId,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(caseLawCitations)
+          .where(inArray(caseLawCitations.id, all))
+          .groupBy(
+            caseLawCitations.resolutionStatus,
+            caseLawCitations.citedDecisionId,
+          )
+      ).map(({ status, cited, count }) => [
+        `${status}:${holderNames.get(cited) ?? String(cited)}`,
+        count,
+      ]),
+    );
+  expect(await linkCounts()).toEqual({
+    "resolved:removed": CITATION_ARRIVAL_SETTLE_CAP + past,
+  });
+  await fence(removed);
+  await publisherRemoval(removed);
+  // The write answers the cap; the rows past it are pending, unlinked and
+  // keyed, which is what the walk reads.
+  expect(await linkCounts()).toEqual({
+    "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP,
+    "pending:null": past,
+  });
+  const unsettled = await db
+    .select({ id: caseLawCitations.id })
+    .from(caseLawCitations)
+    .where(
+      sql`${inArray(caseLawCitations.id, all)} AND ${unsettledCitationSql({
+        resolutionStatus: caseLawCitations.resolutionStatus,
+        citedDecisionId: caseLawCitations.citedDecisionId,
+        citationKey: caseLawCitations.citationKey,
+      })}`,
+    );
+  expect(unsettled).toHaveLength(past);
+  await walk();
+  expect(await linkCounts()).toEqual({
+    "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP + past,
   });
 });
 
