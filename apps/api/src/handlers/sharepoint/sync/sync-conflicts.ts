@@ -34,6 +34,22 @@ export type ConflictRecorder = {
   recordAuditEvent: AuditRecorder;
 };
 
+/**
+ * How a conflict closes. Keeping both names the document the refused version
+ * became, so the audit trail leads to it.
+ */
+type ConflictClosing =
+  | {
+      resolution: Exclude<
+        SharepointSyncConflictResolution,
+        typeof SHAREPOINT_SYNC_CONFLICT_RESOLUTION.keptBoth
+      >;
+    }
+  | {
+      resolution: typeof SHAREPOINT_SYNC_CONFLICT_RESOLUTION.keptBoth;
+      keptEntityId: SafeId<"entity">;
+    };
+
 type ConflictLink = {
   id: SafeId<"sharepointFileLink">;
   entityId: SafeId<"entity">;
@@ -50,10 +66,7 @@ type ConflictAuditOptions = {
         localVersionId: SafeId<"entityVersion">;
         remoteVersionId: SafeId<"entityVersion"> | null;
       }
-    | {
-        operation: "sharepoint_sync_conflict_resolved";
-        resolution: SharepointSyncConflictResolution;
-      };
+    | ({ operation: "sharepoint_sync_conflict_resolved" } & ConflictClosing);
 };
 
 /** The audit event for a conflict recorded or resolved, on its document. */
@@ -286,13 +299,13 @@ type ResolveSyncConflictOptions = {
   recorder: ConflictRecorder;
   link: ConflictLink;
   conflictId: SafeId<"sharepointSyncConflict">;
-  resolution: SharepointSyncConflictResolution;
+  closing: ConflictClosing;
 };
 
 /** Resolves an open conflict; false when it was resolved already. */
 export const resolveSyncConflict = async (
   tx: Transaction,
-  { recorder, link, conflictId, resolution }: ResolveSyncConflictOptions,
+  { recorder, link, conflictId, closing }: ResolveSyncConflictOptions,
 ): Promise<boolean> => {
   const resolved = await transition({
     tx,
@@ -301,7 +314,7 @@ export const resolveSyncConflict = async (
     options: {
       from: [SHAREPOINT_SYNC_CONFLICT_STATUS.open],
       to: SHAREPOINT_SYNC_CONFLICT_STATUS.resolved,
-      set: { resolution },
+      set: { resolution: closing.resolution },
     },
     recordTransitionAuditEvent: async (auditTx) => {
       await recorder.recordAuditEvent(
@@ -312,7 +325,7 @@ export const resolveSyncConflict = async (
           conflictId,
           metadata: {
             operation: "sharepoint_sync_conflict_resolved",
-            resolution,
+            ...closing,
           },
         }),
       );

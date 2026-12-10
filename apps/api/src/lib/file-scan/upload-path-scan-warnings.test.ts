@@ -57,6 +57,12 @@ const UPLOAD_PATHS = [
     reads: "scanWarnings: scanned.scanWarnings ?? undefined,",
     writes: "scanWarnings: scanned.scanWarnings ?? undefined,",
   },
+  {
+    path: "handlers/sharepoint/conflicts/resolve.ts",
+    surface: "refused SharePoint versions kept as documents",
+    reads: "const scanWarnings = local.content.scanWarnings;",
+    writes: "        scanWarnings,\n",
+  },
 ] as const;
 
 describe("every upload path keeps the scan's warnings with the stored file", () => {

@@ -77,6 +77,8 @@ const EXPECTED_SITES: Record<string, string> = {
   "src/handlers/files/part-save.ts:createEntityFromBuffer:0": "encryption",
   "src/handlers/files/update-document-properties.ts:createEntityVersionFromBuffer:0":
     "serverBuiltFileEncryption()",
+  "src/handlers/sharepoint/conflicts/resolve.ts:createEntityFromBuffer:0":
+    "storedFileEncryption(local.content)",
   "src/handlers/sharepoint/store-drive-item.ts:createEntityFromBuffer:0":
     "encryption",
   "src/handlers/sharepoint/store-drive-item.ts:createEntityVersionFromBuffer:0":

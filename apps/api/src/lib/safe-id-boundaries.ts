@@ -148,6 +148,11 @@ export const brandPersistedDocxSuggestionId = (
   docxSuggestionId: string,
 ): SafeId<"docxSuggestion"> => toSafeId<"docxSuggestion">(docxSuggestionId);
 
+export const brandPersistedSharepointSyncConflictId = (
+  conflictId: string,
+): SafeId<"sharepointSyncConflict"> =>
+  toSafeId<"sharepointSyncConflict">(conflictId);
+
 export const brandPersistedBilingualTranslationRunId = (
   runId: string,
 ): SafeId<"bilingualTranslationRun"> =>

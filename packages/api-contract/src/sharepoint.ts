@@ -49,6 +49,14 @@ export const SHAREPOINT_REFUSAL_CODE = {
   writeNotGranted: "sharepoint_write_not_granted",
   /** The SharePoint site or OneDrive has no room for the file. */
   quotaExceeded: "sharepoint_quota_exceeded",
+  /** The document has no such sync conflict. */
+  conflictNotFound: "sharepoint_conflict_not_found",
+  /** SharePoint's file is not in the document yet, so there is nothing to decide. */
+  conflictAwaitingPull: "sharepoint_conflict_awaiting_pull",
+  /** A version the conflict names was deleted from the document's history. */
+  conflictVersionDeleted: "sharepoint_conflict_version_deleted",
+  /** Only two unencrypted Word documents in one file property are compared. */
+  conflictNotComparable: "sharepoint_conflict_not_comparable",
 } as const;
 
 /**
@@ -160,7 +168,7 @@ export type SharepointSyncConflictStatus =
   (typeof SHAREPOINT_SYNC_CONFLICT_STATUS)[keyof typeof SHAREPOINT_SYNC_CONFLICT_STATUS];
 
 /** How a person closes a sync conflict. Both versions stay either way. */
-const SHAREPOINT_SYNC_CONFLICT_DECISION = {
+export const SHAREPOINT_SYNC_CONFLICT_DECISION = {
   /** The person compared the two versions. */
   compared: "compared",
   /** The refused version became a new document beside the linked one. */
@@ -168,6 +176,8 @@ const SHAREPOINT_SYNC_CONFLICT_DECISION = {
   /** The person kept SharePoint's version without comparing. */
   dismissed: "dismissed",
 } as const;
+export type SharepointSyncConflictDecision =
+  (typeof SHAREPOINT_SYNC_CONFLICT_DECISION)[keyof typeof SHAREPOINT_SYNC_CONFLICT_DECISION];
 
 /** How a sync conflict was closed. */
 export const SHAREPOINT_SYNC_CONFLICT_RESOLUTION = {
@@ -224,6 +234,14 @@ export const SHAREPOINT_LINK_PUSH_RESULT = {
   inSync: "in_sync",
   /** Another write or push moved the link first; its record stands. */
   superseded: "superseded",
+} as const;
+
+/** What a decision on a sync conflict did. */
+export const SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT = {
+  /** The decision closed the conflict. */
+  resolved: "resolved",
+  /** The conflict was already closed; nothing changed. */
+  alreadyResolved: "already_resolved",
 } as const;
 
 /** How many files one SharePoint import request may name. */
