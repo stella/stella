@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.1.0
+
+### Minor Changes
+
+- [#10629](https://github.com/stella/stella/pull/10629) [`cf79075`](https://github.com/stella/stella/commit/cf79075f9454e2446171bfb8bbef4b60c9fb6ce2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Organization settings can read Claude auto-connect, trust a Claude organization's issuer and remove one. The audit log filter accepts the auto-connect actions: an issuer trusted or removed, a token issued, an account created and a member activated.
+
 ## 9.0.0
 
 ### Major Changes
