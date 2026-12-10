@@ -855,3 +855,89 @@ describe("Dependabot changeset CLI boundary", () => {
     expect(existsSync(path.join(fixture.root, fixture.output))).toBe(false);
   });
 });
+
+const ZOD_CHANGESET =
+  '---\n"@stll/sample": patch\n---\n\nUpdate `zod` to `^4.1.0`.\n';
+
+/**
+ * Commits the written output as the autofix push does, runs `beforeMerge` on
+ * the branch, then merges a later base commit into it the way a maintainer's
+ * update does. The merged base becomes the fixture's base, as in CI.
+ */
+const landOutputThenMergeBase = (
+  fixture: GitFixture,
+  beforeMerge: (root: string) => void = () => {},
+): GitFixture => {
+  const { root } = fixture;
+  runGit(root, ["add", fixture.output]);
+  runGit(root, ["commit", "--quiet", "-m", "autofix"]);
+  beforeMerge(root);
+  const branch = runGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  runGit(root, ["checkout", "--quiet", "-b", "later-base", fixture.base]);
+  writeFileSync(path.join(root, "unrelated.txt"), "later base\n");
+  runGit(root, ["add", "unrelated.txt"]);
+  runGit(root, ["commit", "--quiet", "-m", "later base"]);
+  const base = runGit(root, ["rev-parse", "HEAD"]);
+  runGit(root, ["checkout", "--quiet", branch]);
+  runGit(root, ["merge", "--quiet", "--no-ff", "--no-edit", "later-base"]);
+  return { ...fixture, base, head: runGit(root, ["rev-parse", "HEAD"]) };
+};
+
+describe("a branch that already carries its Dependabot changeset", () => {
+  test("re-derives the changeset after a merge and verifies the committed bytes", () => {
+    const written = makeGitFixture("runtime-bump");
+    expect(runFixture(written)).toBe(0);
+    const fixture = landOutputThenMergeBase(written);
+    const outputPath = path.join(fixture.root, fixture.output);
+
+    expect(runFixture(fixture)).toBe(0);
+    expect(readFileSync(outputPath, "utf-8")).toBe(ZOD_CHANGESET);
+    expect(runGit(fixture.root, ["status", "--porcelain"])).toBe("");
+    expect(runFixture(fixture, "--check")).toBe(0);
+  });
+
+  test("rewrites a committed changeset that no longer matches the decision", () => {
+    const written = makeGitFixture("runtime-bump");
+    expect(runFixture(written)).toBe(0);
+    const outputPath = path.join(written.root, written.output);
+    writeFileSync(outputPath, '---\n"@stll/sample": minor\n---\n');
+    const fixture = landOutputThenMergeBase(written);
+
+    expect(() => runFixture(fixture, "--check")).toThrow(/does not match/u);
+    expect(runFixture(fixture)).toBe(0);
+    expect(readFileSync(outputPath, "utf-8")).toBe(ZOD_CHANGESET);
+    expect(runFixture(fixture, "--check")).toBe(0);
+  });
+
+  test("removes its committed changeset once a hand-written one covers the branch", () => {
+    const written = makeGitFixture("runtime-bump");
+    expect(runFixture(written)).toBe(0);
+    const handWritten = ".changeset/hand-written-note.md";
+    const handWrittenText = '---\n"@stll/sample": minor\n---\n\nA note.\n';
+    const fixture = landOutputThenMergeBase(written, (root) => {
+      writeFileSync(path.join(root, handWritten), handWrittenText);
+      runGit(root, ["add", handWritten]);
+      runGit(root, ["commit", "--quiet", "-m", "hand-written changeset"]);
+    });
+    const outputPath = path.join(fixture.root, fixture.output);
+
+    expect(() => runFixture(fixture, "--check")).toThrow(/no .* is due/u);
+    expect(runFixture(fixture)).toBe(0);
+    expect(existsSync(outputPath)).toBe(false);
+    expect(readFileSync(path.join(fixture.root, handWritten), "utf-8")).toBe(
+      handWrittenText,
+    );
+    expect(runFixture(fixture, "--check")).toBe(0);
+  });
+
+  test("leaves a working copy that differs from the committed changeset alone", () => {
+    const written = makeGitFixture("runtime-bump");
+    expect(runFixture(written)).toBe(0);
+    const fixture = landOutputThenMergeBase(written);
+    const outputPath = path.join(fixture.root, fixture.output);
+    writeFileSync(outputPath, "keep this edit\n");
+
+    expect(() => runFixture(fixture)).toThrow(/overwrite/u);
+    expect(readFileSync(outputPath, "utf-8")).toBe("keep this edit\n");
+  });
+});
