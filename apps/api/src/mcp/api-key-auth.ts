@@ -265,7 +265,12 @@ const resolvePresentedMachineApiKey = async (
   // Branding happens here, at the same boundary `resolveMcpSessionContext` uses:
   // these two ids arrive as plain strings (one parsed out of a metadata column,
   // one read off the key row) and only become ownership ids once they cross it.
-  const authorization = await resolveAuthorization(identity);
+  // A key used against the MCP server is decided as an AI assistant; the
+  // session admission answers the refusal (`admitMcpMember`).
+  const authorization = await resolveAuthorization({
+    ...identity,
+    aiClient: "ai_client",
+  });
 
   if (
     personalPolicy === "denied" ||

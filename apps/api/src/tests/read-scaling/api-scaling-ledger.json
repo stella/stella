@@ -4917,6 +4917,20 @@
       }
     },
     {
+      "id": "PUT /v1/organization-settings/ai-clients/members/:memberId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New member AI assistant access route; one member's rows by key, pending write scaling harness coverage."
+      }
+    },
+    {
+      "id": "PUT /v1/organization-settings/ai-clients/policy",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New AI assistant policy route; one policy row by key, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "PUT /v1/organization-settings/two-factor/policy",
       "reason": {
         "type": "awaits-write-harness",

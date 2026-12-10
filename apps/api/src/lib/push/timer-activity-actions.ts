@@ -7,8 +7,8 @@ import {
   featureAccessSnapshotFromAuthorization,
   resolveCredentialMemberAdmission,
 } from "@/api/lib/auth";
-import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/two-factor-grant-guard";
-import { recordTwoFactorRefusal } from "@/api/lib/auth/two-factor-refusal-audit";
+import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
+import { recordTwoFactorRefusal } from "@/api/lib/auth/organization-refusal-audit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -68,7 +68,8 @@ export const authorizeTimerActivityKey = async (
   if (actor === null) {
     return Result.err(refused());
   }
-  const member = await resolveMember(actor);
+  // The stella phone app's own notification key, never an AI assistant.
+  const member = await resolveMember({ ...actor, aiClient: "not_ai_client" });
   if (member === null || !isMemberRole(member.role)) {
     return Result.err(refused());
   }

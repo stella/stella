@@ -1,22 +1,25 @@
 import { Result } from "better-result";
 
-import { recordOrgTwoFactorRefusal } from "@/api/db/root";
+import { recordOrgAccessRefusal } from "@/api/db/root";
 import { runOutsideRouteEffect } from "@/api/http/route-effect-probe";
 import { createAuditRecorder, recordAuditGroups } from "@/api/lib/audit-log";
 import type {
   AsyncAuditRecorder,
   AuditExecutionContext,
 } from "@/api/lib/audit-log";
-import type { TwoFactorRefusal } from "@/api/lib/db/two-factor-policy";
+import type {
+  OrganizationRefusal,
+  OrganizationRefusalPolicy,
+} from "@/api/lib/db/organization-refusal-audit";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
-const TWO_FACTOR_REFUSAL_AUDIT_FAILED = failureSink({
-  event: "auth.two_factor_refusal_audit_failed",
+const ORGANIZATION_REFUSAL_AUDIT_FAILED = failureSink({
+  event: "auth.organization_refusal_audit_failed",
   expected: [],
 });
 
-export type TwoFactorRefusalAudit = TwoFactorRefusal & {
+export type OrganizationRefusalAudit = OrganizationRefusal & {
   /** The refused request; `null` for work the server started. */
   request: Request | null;
   server: Parameters<typeof createAuditRecorder>[0]["server"];
@@ -34,7 +37,7 @@ const refusalRecorder = ({
   request,
   server,
   execution,
-}: TwoFactorRefusalAudit): AsyncAuditRecorder => {
+}: OrganizationRefusalAudit): AsyncAuditRecorder => {
   const bindings = { organizationId, workspaceId: null, userId };
   if (request !== null) {
     return createAuditRecorder({ ...bindings, request, server });
@@ -60,12 +63,13 @@ const refusalRecorder = ({
 };
 
 /**
- * Records a two-factor refusal in the organization's audit log. The refusal
- * stands whether or not the record could be written; a failed write is
- * reported, never swallowed.
+ * Records an organization policy's refusal in the organization's audit log.
+ * The refusal stands whether or not the record could be written; a failed
+ * write is reported, never swallowed.
  */
-export const recordTwoFactorRefusal = async (
-  audit: TwoFactorRefusalAudit,
+const recordOrganizationRefusal = async (
+  policy: OrganizationRefusalPolicy,
+  audit: OrganizationRefusalAudit,
 ): Promise<void> => {
   // The refusal is the credential's own bookkeeping, recorded whatever the
   // refused route declares about its own effect.
@@ -73,13 +77,30 @@ export const recordTwoFactorRefusal = async (
     async () =>
       await runOutsideRouteEffect(
         async () =>
-          await recordOrgTwoFactorRefusal({
+          await recordOrgAccessRefusal({
+            policy,
             refusal: audit,
             recordAuditEvent: refusalRecorder(audit),
           }),
       ),
   );
   if (Result.isError(recorded)) {
-    observeFailure(recorded.error, { sink: TWO_FACTOR_REFUSAL_AUDIT_FAILED });
+    observeFailure(recorded.error, {
+      sink: ORGANIZATION_REFUSAL_AUDIT_FAILED,
+    });
   }
+};
+
+/** Records that the organization's two-factor requirement refused a member. */
+export const recordTwoFactorRefusal = async (
+  audit: OrganizationRefusalAudit,
+): Promise<void> => {
+  await recordOrganizationRefusal("two_factor", audit);
+};
+
+/** Records that the organization's AI assistant policy refused a member. */
+export const recordAiClientRefusal = async (
+  audit: OrganizationRefusalAudit,
+): Promise<void> => {
+  await recordOrganizationRefusal("ai_client", audit);
 };

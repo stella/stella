@@ -33,9 +33,9 @@ import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
 import { checkConfiguredDemoAccountAccess } from "@/api/lib/auth/demo-account";
 import { OAUTH_TOKEN_OBSERVATION } from "@/api/lib/auth/oauth-token-refusal";
 import type { OAuthTokenRefusalReason } from "@/api/lib/auth/oauth-token-refusal";
+import { admitAutoConnectGrant } from "@/api/lib/auth/organization-grant-guard";
 import { checkConfiguredReviewAccountAccess } from "@/api/lib/auth/review-account";
 import { REVIEW_ACCOUNT_OPERATION } from "@/api/lib/auth/review-account-policy";
-import { admitAutoConnectGrant } from "@/api/lib/auth/two-factor-grant-guard";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
@@ -57,11 +57,15 @@ import { getMcpResourceUrl } from "@/api/mcp/constants";
  * records its admission (`admitAutoConnectGrant`) and the access token
  * claims skip those two rules for this grant alone, stamping the issuer on
  * the token so every request with it is decided against that trust again.
+ * Whether the organization lets the member connect an AI assistant is not
+ * waived: the claims refuse the token as they would any other grant's.
  *
- * Every refusal is decided before anything is written: the assertion, the
- * client, the scopes, the resource, the `jti`, restricted accounts and
- * membership. Only then is an account created or a member admitted, and
- * signing the token cannot refuse.
+ * Every other refusal is decided before anything is written: the
+ * assertion, the client, the scopes, the resource, the `jti`, restricted
+ * accounts and membership. Only then is an account created or a member
+ * admitted. Signing the token refuses only a member the organization does
+ * not let connect an AI assistant; one just admitted stays a member, like
+ * one who joined any other way, until an administrator allows them.
  */
 
 /** Claude signs its assertions with these only. */
@@ -472,7 +476,8 @@ const handleJwtBearerGrant =
     }
 
     // The organization's SSO and two-factor rules are not asked for this
-    // token: trusting the issuer let its members in without them.
+    // token: trusting the issuer let its members in without them. Its AI
+    // assistant policy still is, when the token is signed.
     admitAutoConnectGrant(ctx, {
       organizationId: trusted.organizationId,
       userId: outcome.userId,

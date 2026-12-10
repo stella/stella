@@ -418,6 +418,7 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "organization_sso_pending_member",
   "organization_two_factor_policy",
   "organization_trusted_issuer",
+  "organization_ai_client_policy",
   "scim_connection_binding",
   "scim_group",
   "scim_group_member",

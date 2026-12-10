@@ -274,6 +274,8 @@
       "tokenHelp": "Available tokens: '{'SEQ'}' (sequence), '{'YYYY'}' (year), '{'YY'}' (2-digit year), '{'MM'}' (month)"
     },
     "members": {
+      "aiClientAccess": "Allow {memberName} to connect AI assistants",
+      "aiClients": "AI assistants",
       "billingAccess": "Billing visibility",
       "billingAccessDescription": "Allows viewing rates, amounts, and invoices on matters this member can access. Owners and admins always have this access.",
       "billingAccessIncludedInRole": "Included in role",
@@ -576,6 +578,17 @@
     "organization": {
       "activeMembers": "Active members",
       "ai": "AI configuration",
+      "aiClientsAllMembers": "All members",
+      "aiClientsAllMembersHint": "Members you allow in the AI assistants column of the table above keep their connections when you limit access.",
+      "aiClientsAllowedMembers": "Only members you allow",
+      "aiClientsAllowedMembersHint": "Allow members in the AI assistants column of the table above. Members who are not allowed lose the AI assistants they connected.",
+      "aiClientsDisconnected": "{count, plural, one {Disconnected # AI assistant connection.} other {Disconnected # AI assistant connections.}}",
+      "aiClientsLimitConfirm": "Limit access",
+      "aiClientsLimitDescription": "{count, plural, =0 {No member loses an AI assistant connection.} one {# member who is not allowed loses the AI assistants they connected.} other {# members who are not allowed lose the AI assistants they connected.}} New members are not allowed until you allow them.",
+      "aiClientsLimitGoBack": "Go back and allow members",
+      "aiClientsLimitTitle": "Limit who can connect AI assistants?",
+      "aiClientsPolicy": "Who can connect AI assistants",
+      "aiClientsPolicyDescription": "Choose who can connect AI assistants to this organization's data: Claude, ChatGPT, Claude Code, Codex, the stella CLI and API keys. stella's own apps are not affected. Owners and admins can always connect them.",
       "aiDescription": "Choose how AI works in this organization.",
       "anonymization": {
         "addPlaceholder": "Term to always mask (e.g. team name)",
@@ -628,6 +641,9 @@
       "auditLogsResourceTypePlaceholder": "e.g. matter",
       "auditLogsSentenceAccess": "Opened {resource}.",
       "auditLogsSentenceActivity": "Recorded activity for {resource}.",
+      "auditLogsSentenceAiClientAccessRefused": "Blocked an AI assistant the member is not allowed to connect.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Changed whether a member can connect AI assistants.",
+      "auditLogsSentenceAiClientPolicyChanged": "Changed who can connect AI assistants.",
       "auditLogsSentenceAutoConnectAccountCreated": "Account created through auto-connect.",
       "auditLogsSentenceAutoConnectIssuerRemoved": "Claude organization no longer trusted for auto-connect.",
       "auditLogsSentenceAutoConnectIssuerTrusted": "Claude organization trusted for auto-connect.",

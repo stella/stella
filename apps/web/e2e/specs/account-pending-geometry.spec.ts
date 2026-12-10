@@ -248,6 +248,7 @@ const loadConsentFixture = async (page: Page, release: Promise<undefined>) => {
           client: { type: "unverified", name: clientName },
           redirectTargets: ["https://example.test/callback"],
           clientIdHost: null,
+          aiClientAccess: "allowed",
         }),
       );
     },

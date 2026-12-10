@@ -15,10 +15,12 @@ import { readAuthorizedWorkspaceExecutionAccess } from "@/api/lib/workspaces/aut
 export const resolveCredentialMemberExecutionContext = async ({
   organizationId,
   userId,
-}: CredentialMemberAuthorizationLookup) => {
+}: Pick<CredentialMemberAuthorizationLookup, "organizationId" | "userId">) => {
   const authorization = await resolveCredentialMemberAuthorization({
     organizationId,
     userId,
+    // stella's own chat, resumed after an approval.
+    aiClient: "not_ai_client",
   });
   if (authorization === null) {
     return Result.ok(null);

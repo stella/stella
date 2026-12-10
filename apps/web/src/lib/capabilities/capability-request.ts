@@ -32,6 +32,8 @@ export type AppOnlyWriteId =
   | "account.delete.send-otp"
   | "account.delete.verify"
   | "auth.sso.discover.post"
+  | "organization-settings.ai-clients.members.put"
+  | "organization-settings.ai-clients.policy.put"
   | "organization-settings.sso.domains.delete"
   | "organization-settings.sso.domains.post"
   | "organization-settings.sso.domains.verify.post"
