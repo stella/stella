@@ -19,7 +19,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
-  lockActiveCaseLawCorpusUploadIntent,
+  lockActiveCaseLawCorpusUploadIntents,
   lockCaseLawDecisionRows,
   lockCaseLawKeys,
 } from "@/api/lib/db/aggregate-lock";
@@ -445,7 +445,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
  *
  * There is no row to fence against redaction: a decision nothing has stored
  * cannot have been redacted, and once its row commits the reservation is
- * gone in the same commit (`claimStagedCaseLawCorpusUploadTx`). A decision
+ * gone in the same commit (`claimStagedCaseLawCorpusUploadsTx`). A decision
  * whose row turns out to exist after all is left unreserved here, so it takes
  * the path that fences an existing row. So is one another writer holds a
  * reservation for: the caller writes it the way it would have without this
@@ -540,86 +540,109 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
   );
 };
 
+/** One staged reservation a row insert claims. */
+export type StagedCorpusUploadClaim = {
+  decisionId: SafeId<"caseLawDecision">;
+  intentId: SafeId<"caseLawCorpusUploadIntent">;
+  written: WriteCorpusResult;
+};
+
 /**
- * Take a staged reservation for the row insert that commits it: the intent
- * must still be active and name exactly these addresses. Locked here, so the
- * cleanup worker (which claims with `SKIP LOCKED`) cannot reclaim the pack
- * between this check and the commit that deletes the intent and records the
- * pack references. False when the reservation lapsed to cleanup: the caller
- * then writes the row the way it would have without the stage.
+ * Take staged reservations for the row inserts that commit them: each intent
+ * must still be active and name exactly its claim's addresses. Locked here,
+ * so the cleanup worker (which claims with `SKIP LOCKED`) cannot reclaim a
+ * pack between this check and the commit that deletes the intent and records
+ * the pack references. Left out of the answer: a reservation that lapsed to
+ * cleanup, whose row the caller then writes the way it would have without
+ * the stage, or not at all.
  */
-export const claimStagedCaseLawCorpusUploadTx = async (
+export const claimStagedCaseLawCorpusUploadsTx = async (
   tx: Transaction,
-  {
-    decisionId,
-    intentId,
-    written,
-  }: {
-    decisionId: SafeId<"caseLawDecision">;
-    intentId: SafeId<"caseLawCorpusUploadIntent">;
-    written: WriteCorpusResult;
-  },
-): Promise<boolean> =>
-  await lockActiveCaseLawCorpusUploadIntent({
+  claims: readonly StagedCorpusUploadClaim[],
+): Promise<ReadonlySet<SafeId<"caseLawCorpusUploadIntent">>> =>
+  await lockActiveCaseLawCorpusUploadIntents({
     tx,
     intents: caseLawCorpusUploadIntents,
-    intentId,
-    decisionId,
-    keys: written,
+    claims: claims.map(({ decisionId, intentId, written }) => ({
+      decisionId,
+      intentId,
+      keys: written,
+    })),
   });
 
 /**
- * Finish a claimed staged reservation in the transaction that inserted its
- * row: the row now points at the payloads, so the pack references take over
- * from the reservation in the same commit.
+ * Finish claimed staged reservations in the transaction that inserted their
+ * rows: the rows now point at the payloads, so the pack references take over
+ * from the reservations in the same commit.
  */
-export const settleClaimedCaseLawCorpusUploadTx = async (
+export const settleClaimedCaseLawCorpusUploadsTx = async (
   tx: Transaction,
-  {
-    decisionId,
-    intentId,
-    written,
-  }: {
-    decisionId: SafeId<"caseLawDecision">;
-    intentId: SafeId<"caseLawCorpusUploadIntent">;
-    written: WriteCorpusResult;
-  },
+  claims: readonly StagedCorpusUploadClaim[],
 ): Promise<void> => {
-  await recordCorpusPackRefsTx(tx, decisionId, written);
+  if (claims.length === 0) {
+    return;
+  }
+  await recordCorpusPackRefsTx(tx, claims);
   // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
-  const removed = (
-    await tx
-      .delete(caseLawCorpusUploadIntents)
-      .where(
-        and(
-          eq(caseLawCorpusUploadIntents.id, intentId),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-          ),
+  const removed = await tx
+    .delete(caseLawCorpusUploadIntents)
+    .where(
+      and(
+        inArray(
+          caseLawCorpusUploadIntents.id,
+          claims.map(({ intentId }) => intentId),
         ),
-      )
-      .returning({ id: caseLawCorpusUploadIntents.id })
-  ).at(0);
-  if (!removed) {
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+        ),
+      ),
+    )
+    .returning({ id: caseLawCorpusUploadIntents.id });
+  if (removed.length !== claims.length) {
     panic("Claimed corpus upload intent disappeared before its row committed");
   }
 };
 
 /**
- * Record which pack each of a decision's pointers now addresses, in the
- * transaction that writes those pointers.
- *
- * Delete-then-insert rather than an upsert: a repoint may move a decision
- * from a pack to standalone objects, and the reference that stops being true
- * has to go with it or it would pin a pack nothing reaches any more.
+ * Hand these active reservations to cleanup, in the caller's transaction:
+ * a batch's whose transfer failed, or claimed staged ones whose rows were not
+ * inserted. Their packs may have landed and nothing will point at these
+ * decisions' shares. Cleanup waits for the lease, as for any transfer that
+ * may still land.
  */
-export const recordCorpusPackRefsTx = async (
+export const releaseCaseLawCorpusUploadIntentsTx = async (
   tx: Transaction,
+  intentIds: readonly SafeId<"caseLawCorpusUploadIntent">[],
+): Promise<void> => {
+  if (intentIds.length === 0) {
+    return;
+  }
+  const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
+  // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
+  await tx
+    .update(caseLawCorpusUploadIntents)
+    .set(write.set)
+    .where(
+      and(
+        write.setWhere,
+        and(
+          inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
+          eq(
+            caseLawCorpusUploadIntents.status,
+            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+          ),
+        ),
+      ),
+    );
+};
+
+/** The pack references these pointers make, one per packed pointer. */
+const packRefsOf = (
   decisionId: SafeId<"caseLawDecision">,
   written: WriteCorpusResult | null,
-): Promise<void> => {
-  const refs = (
+) =>
+  (
     [
       ["text", written?.textKey ?? null],
       ["sections", written?.sectionsKey ?? null],
@@ -641,13 +664,39 @@ export const recordCorpusPackRefsTx = async (
         ]
       : [];
   });
+
+/**
+ * Record which pack each of these decisions' pointers now addresses, in the
+ * transaction that writes those pointers. One delete and one insert for any
+ * number of decisions.
+ *
+ * Delete-then-insert rather than an upsert: a repoint may move a decision
+ * from a pack to standalone objects, and the reference that stops being true
+ * has to go with it or it would pin a pack nothing reaches any more.
+ */
+export const recordCorpusPackRefsTx = async (
+  tx: Transaction,
+  records: readonly {
+    decisionId: SafeId<"caseLawDecision">;
+    written: WriteCorpusResult | null;
+  }[],
+): Promise<void> => {
+  if (records.length === 0) {
+    return;
+  }
+  const refs = records.flatMap(({ decisionId, written }) =>
+    packRefsOf(decisionId, written),
+  );
   await tx.delete(caseLawCorpusPackRefs).where(
     and(
-      eq(caseLawCorpusPackRefs.decisionId, decisionId),
+      inArray(
+        caseLawCorpusPackRefs.decisionId,
+        records.map(({ decisionId }) => decisionId),
+      ),
       refs.length === 0
         ? undefined
-        : sql`${caseLawCorpusPackRefs.kind} NOT IN (${sql.join(
-            refs.map(({ kind }) => sql`${kind}`),
+        : sql`(${caseLawCorpusPackRefs.decisionId}, ${caseLawCorpusPackRefs.kind}) NOT IN (${sql.join(
+            refs.map(({ decisionId, kind }) => sql`(${decisionId}, ${kind})`),
             sql`, `,
           )})`,
     ),
@@ -812,7 +861,7 @@ export const settleReservedCaseLawCorpusUpload = async ({
       return outcome;
     }
 
-    await recordCorpusPackRefsTx(tx, decisionId, written);
+    await recordCorpusPackRefsTx(tx, [{ decisionId, written }]);
 
     const removed = (
       await tx
@@ -916,22 +965,7 @@ export const enqueueCaseLawCorpusUploadIntentCleanups = async ({
     return;
   }
   await scopedDb(async (tx) => {
-    const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
-    await tx
-      .update(caseLawCorpusUploadIntents)
-      .set(write.set)
-      .where(
-        and(
-          write.setWhere,
-          and(
-            inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
-            eq(
-              caseLawCorpusUploadIntents.status,
-              CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-            ),
-          ),
-        ),
-      );
+    await releaseCaseLawCorpusUploadIntentsTx(tx, intentIds);
   });
 };
 

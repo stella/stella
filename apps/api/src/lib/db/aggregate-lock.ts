@@ -3272,44 +3272,70 @@ export const lockCaseLawDecisionRows = async ({
 };
 
 /**
- * Lock a staged upload reservation for the insert that claims it, while it is
- * still active and names exactly these addresses. The cleanup worker claims
- * with `SKIP LOCKED`, so it cannot reclaim the pack before that insert
- * commits; false when the reservation already lapsed to cleanup, or when
- * cleanup holds it to lapse it now. Never waits: this is the reservation
- * lock taken before decision rows (`CASE_LAW_CORPUS_LOCK_ORDER`).
+ * Lock staged upload reservations for the inserts that claim them, those
+ * still active and naming exactly their claim's decision and addresses. The
+ * cleanup worker claims with `SKIP LOCKED`, so it cannot reclaim a pack
+ * before those inserts commit. Left out: a reservation that already lapsed
+ * to cleanup, or that cleanup holds to lapse it now. One statement for any
+ * number of claims, and it never waits: this is the reservation lock taken
+ * before decision rows (`CASE_LAW_CORPUS_LOCK_ORDER`).
  */
-export const lockActiveCaseLawCorpusUploadIntent = async ({
+export const lockActiveCaseLawCorpusUploadIntents = async ({
   tx,
   intents,
-  intentId,
-  decisionId,
-  keys,
+  claims,
 }: {
   tx: Pick<Transaction, "select">;
   /** The reservation table, passed in like the other case-law tables locked here. */
   intents: typeof caseLawCorpusUploadIntents;
-  intentId: SafeId<"caseLawCorpusUploadIntent">;
-  decisionId: SafeId<"caseLawDecision">;
-  keys: { textKey: string; sectionsKey: string; astKey: string };
-}): Promise<boolean> =>
-  (
-    await tx
-      .select({ id: intents.id })
-      .from(intents)
-      .where(
-        and(
-          eq(intents.id, intentId),
-          eq(intents.decisionId, decisionId),
-          eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
-          eq(intents.textS3Key, keys.textKey),
-          eq(intents.normalizedS3Key, keys.sectionsKey),
-          eq(intents.astS3Key, keys.astKey),
-        ),
-      )
-      .for("update", { skipLocked: true })
-      .limit(1)
-  ).length > 0;
+  claims: readonly {
+    intentId: SafeId<"caseLawCorpusUploadIntent">;
+    decisionId: SafeId<"caseLawDecision">;
+    keys: { textKey: string; sectionsKey: string; astKey: string };
+  }[];
+}): Promise<ReadonlySet<SafeId<"caseLawCorpusUploadIntent">>> => {
+  if (claims.length === 0) {
+    return new Set();
+  }
+  const byIntent = new Map(claims.map((claim) => [claim.intentId, claim]));
+  if (byIntent.size !== claims.length) {
+    panic("Two staged claims name one reservation");
+  }
+  const locked = await tx
+    .select({
+      id: intents.id,
+      decisionId: intents.decisionId,
+      textKey: intents.textS3Key,
+      sectionsKey: intents.normalizedS3Key,
+      astKey: intents.astS3Key,
+    })
+    .from(intents)
+    .where(
+      and(
+        inArray(intents.id, [...byIntent.keys()]),
+        eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
+      ),
+    )
+    .for("update", { skipLocked: true })
+    // SAFETY: the primary key matches at most one row per claim.
+    .limit(byIntent.size);
+  // A reservation's decision and addresses never change after the stage
+  // wrote them, and its id is never reused: one that differs from its claim
+  // is a claim built wrong. Refused, which rolls back every lock taken here.
+  for (const row of locked) {
+    const claim = byIntent.get(row.id);
+    if (
+      claim === undefined ||
+      row.decisionId !== claim.decisionId ||
+      row.textKey !== claim.keys.textKey ||
+      row.sectionsKey !== claim.keys.sectionsKey ||
+      row.astKey !== claim.keys.astKey
+    ) {
+      panic("A staged claim names other addresses than its reservation");
+    }
+  }
+  return new Set(locked.map(({ id }) => id));
+};
 
 /**
  * Read a source's redistribution policy under a share lock on its row, so a

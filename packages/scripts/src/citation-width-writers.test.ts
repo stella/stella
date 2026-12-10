@@ -63,6 +63,11 @@ const declarations: Record<string, Declaration> = {
       disposition: "bounded",
       reason: "insertedRowValues carries decisionDocketColumns",
     },
+  "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts:writeSettledDecisions:orm-values-caseLawDecisions:1":
+    {
+      disposition: "bounded",
+      reason: "settledRowValues derives decisionDocketColumns from the row",
+    },
   "src/handlers/case-law/ingestion/pipeline/decision-row.ts:writeDecisionRow:orm-set-caseLawDecisions:1":
     {
       disposition: "bounded",
@@ -795,6 +800,9 @@ const boundedPayloadProblems = (members: readonly Writer[]): string[] =>
     if (writer.id.includes(":insertDecisionRowTx:")) {
       expected =
         /^insertedRowValues\(write,\s*slugLadder\((?:attempt|finalAttempt)\)\)$/u;
+    } else if (writer.id.includes(":writeSettledDecisions:")) {
+      expected =
+        /^pending\.map\(\(settled\)\s*=>\s*settledRowValues\(settled,\s*mode,\s*projectionLock !== null,\s*attempt\),?\s*\)$/u;
     } else if (writer.id.includes(":writeDecisionRow:")) {
       expected = /^set$/u;
     } else if (writer.id.includes(":writeDecisionCitations:")) {
@@ -1073,6 +1081,11 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(`${pipeline}decision-row.ts`, "insertedRowValues", [
     /\.\.\.docketColumns/u,
   ]);
+  requireProducer(
+    "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts",
+    "settledRowValues",
+    [/\.\.\.decisionDocketColumns\(row\)/u],
+  );
   // The write reaches the docket columns through the projection replay
   // reads too: both links are held, so neither can drop the bounded key.
   requireProducer(`${pipeline}decision-plan.ts`, "planDecisionWrite", [
