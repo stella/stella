@@ -48,7 +48,7 @@ const activity = (
     details,
     labels,
     link: "app.stll.dev://timers",
-    matterNames: new Map([["m1", "Pronájem v. Acme"]]),
+    matterNames: new Map([["m1", "Pronájem v. Brázdil"]]),
     now: NOW,
     timers,
   });
@@ -94,7 +94,7 @@ describe("the timer's Live Activity", () => {
       actions: true,
       clock: "0:15:00",
       countingFromMs: NOW - 900_000,
-      detail: "Pronájem v. Acme",
+      detail: "Pronájem v. Brázdil",
       link: "app.stll.dev://timers",
       running: true,
       status: "Running",
@@ -189,7 +189,7 @@ describe("the timer's Live Activity", () => {
       detail: "",
       running: false,
       timerId: "long",
-      title: "Pronájem v. Acme",
+      title: "Pronájem v. Brázdil",
     });
   });
 

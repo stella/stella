@@ -19,13 +19,13 @@ import {
 const OWNER = {
   type: "member",
   id: "00000000-0000-7000-8000-0000000000a1",
-  name: "Zkušební Účet",
+  name: "Radka Pešlová",
   image: null,
 } as const;
 const COWORKER = {
   type: "member",
   id: "00000000-0000-7000-8000-0000000000a2",
-  name: "Druhý Účet",
+  name: "Ivo Brázdil",
   image: null,
 } as const;
 
