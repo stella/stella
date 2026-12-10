@@ -6,12 +6,12 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
 
 import { caseLawDecisions } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
   decisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
+import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawAst,
@@ -51,7 +51,6 @@ export const readAst = async (
 };
 
 export const readCitationProbeRows = async (
-  tx: Pick<Transaction, "select">,
   targets: readonly RecheckTarget[],
 ) => {
   const ids = [...new Set(targets.map(({ documentId }) => documentId))].map(
@@ -60,23 +59,27 @@ export const readCitationProbeRows = async (
   if (ids.length === 0) {
     return [];
   }
-  return await tx
-    .select({
-      id: caseLawDecisions.id,
-      country: caseLawDecisions.country,
-      updateToken: timestampCasToken(caseLawDecisions.updatedAt),
-      textS3Key: caseLawDecisions.textS3Key,
-      astS3Key: caseLawDecisions.astS3Key,
-      ...decisionTextAvailabilitySelection(caseLawDecisions),
-    })
-    .from(caseLawDecisions)
-    .where(
-      and(
-        inArray(caseLawDecisions.id, ids),
-        decisionTextShownSql(caseLawDecisions),
-        isNotNull(caseLawDecisions.textS3Key),
-      ),
-    );
+  const { ingestionDb } = await openCaseLawReadOnlySession();
+  return await ingestionDb(
+    async (tx) =>
+      await tx
+        .select({
+          id: caseLawDecisions.id,
+          country: caseLawDecisions.country,
+          updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+          textS3Key: caseLawDecisions.textS3Key,
+          astS3Key: caseLawDecisions.astS3Key,
+          ...decisionTextAvailabilitySelection(caseLawDecisions),
+        })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            inArray(caseLawDecisions.id, ids),
+            decisionTextShownSql(caseLawDecisions),
+            isNotNull(caseLawDecisions.textS3Key),
+          ),
+        ),
+  );
 };
 
 type CitationProbePayloadOptions = {

@@ -19,6 +19,7 @@ import { createTestState } from "@stll/test-state";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import type * as FakeS3Module from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -125,6 +126,32 @@ describe("readRowAst", () => {
     );
 
     expect(ast?.blocks.map((block) => block.anchorId)).toEqual(["b9"]);
+  });
+
+  test("honors the caller's packed tombstone without falling back to the row", async () => {
+    const packKey = "cze/analysis.pack";
+    const pointer = formatCorpusLocation({
+      type: "packed",
+      packKey,
+      offset: 0,
+      length: 1,
+      sha256: "a".repeat(64),
+    });
+    const checked: string[] = [];
+    const readTombstones: CorpusTombstoneReader = async (keys) => {
+      checked.push(...keys);
+      return new Set(keys);
+    };
+
+    expect(
+      await readRowAst(
+        rowWith({ astS3Key: pointer, documentAst: storedAst }),
+        readTombstones,
+        STORAGE_MODE,
+      ),
+    ).toBeNull();
+    expect(checked).toEqual([pointer]);
+    expect(fake.requests.some(({ key }) => key === packKey)).toBe(false);
   });
 
   // Neither an object nor a row copy: the run reports the decision rather

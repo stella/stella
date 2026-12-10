@@ -18,7 +18,10 @@ const transportFixtures = [
 export default {
   id,
   capability: "Reading stored case-law payload bytes",
-  owner: ["apps/api/src/lib/case-law/payload-read-admission.ts"],
+  owner: [
+    "apps/api/src/lib/case-law/payload-read-authority.ts",
+    "apps/api/src/lib/case-law/payload-read-admission.ts",
+  ],
   summary:
     "Case-law readers carry the generation admitted by their existing row or source query. The byte transports stay behind the storage and admission owners, with verification and tombstone checks for packed ranges.",
   enforcement: {
