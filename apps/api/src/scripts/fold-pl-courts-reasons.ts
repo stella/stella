@@ -61,7 +61,10 @@ await runCaseLawSourceBackfill<
       scopedDb,
       sourceId,
       adapter: plCourtsAdapter,
-      readStoredRaw: storedRawResultReader(readStoredRaw),
+      readStoredRaw: async (key, owner) =>
+        await storedRawResultReader(
+          async () => await readStoredRaw(key, owner),
+        )(key),
       sourceLease,
       decisionTypes: [PL_COURTS_PRE_SUPPLEMENT_REASONS_DECISION_TYPE],
       limit: requestBudget ?? DEFAULT_ROWS_PER_PASS,

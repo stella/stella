@@ -25,7 +25,6 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
 import type {
   SourceAdapter,
   StoredRawReparseRejection,
-  StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -34,7 +33,10 @@ import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestio
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
-import type { SupplementDisposition } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
+import type {
+  SupplementDisposition,
+  SupplementStoredRawReader,
+} from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
 import {
@@ -147,7 +149,7 @@ export type FoldStoredSupplementsOptions = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   adapter: SourceAdapter;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw: SupplementStoredRawReader;
   /** Held for the whole run: every write is ordered on the source's counter. */
   sourceLease: CaseLawSourceIngestionLease;
   /**
@@ -261,7 +263,7 @@ export const foldStoredSupplements = async ({
     });
     const read = await readAdmittedCaseLawPayload(
       owner,
-      async () => await readStoredRaw(row.sourceRawS3Key),
+      async () => await readStoredRaw(row.sourceRawS3Key, owner),
     );
     if (Result.isError(read)) {
       return Result.ok({
@@ -285,7 +287,7 @@ export const foldStoredSupplements = async ({
       readObject: bindAdmittedCaseLawEnvelopeObjects({
         owner,
         envelope: raw,
-        read: readStoredRaw,
+        read: async (key) => await readStoredRaw(key, owner),
       }),
       contentType: row.sourceRawContentType,
       caseNumber: row.caseNumber,

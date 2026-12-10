@@ -1339,7 +1339,10 @@ const runScopedIngestionPipeline = async ({
                 observedAt: new Date(),
                 nextObservationOrder,
                 reparseStoredRaw,
-                readStoredRaw,
+                readStoredRaw:
+                  readStoredRaw === undefined
+                    ? undefined
+                    : async (key) => await readStoredRaw(key),
                 corpus,
                 polarityRules,
               },

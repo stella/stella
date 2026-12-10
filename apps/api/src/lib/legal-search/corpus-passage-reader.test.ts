@@ -73,7 +73,15 @@ const source: CorpusPayloadSource = {
 };
 
 const pointers = [
-  { documentId: DECISION_ID, textS3Key: TEXT_KEY, astS3Key: AST_KEY },
+  {
+    documentId: DECISION_ID,
+    owner: caseLawPayloadOwnerFromSelection({
+      decisionId: DECISION_ID,
+      generation: "fixture",
+    }),
+    textS3Key: TEXT_KEY,
+    astS3Key: AST_KEY,
+  },
 ];
 
 describe("selectCorpusPassage", () => {
@@ -118,13 +126,13 @@ describe("readCorpusPassages", () => {
     let textReads = 0;
     let astReads = 0;
     const counting: CorpusPayloadSource = {
-      readText: async (key) => {
+      readText: async (key, owner) => {
         textReads += 1;
-        return await source.readText(key);
+        return await source.readText(key, owner);
       },
-      readAst: async (key) => {
+      readAst: async (key, owner) => {
         astReads += 1;
-        return await source.readAst(key);
+        return await source.readAst(key, owner);
       },
     };
     const first = chunks.at(0);
@@ -165,14 +173,14 @@ describe("readCorpusPassages", () => {
     let inFlight = 0;
     let peak = 0;
     const pending: CorpusPayloadSource = {
-      readText: async (key) => {
+      readText: async (key, owner) => {
         inFlight += 1;
         peak = Math.max(peak, inFlight);
         await gate;
         inFlight -= 1;
-        return await source.readText(key);
+        return await source.readText(key, owner);
       },
-      readAst: async (key) => await source.readAst(key),
+      readAst: async (key, owner) => await source.readAst(key, owner),
     };
     const documentIds = ["d1", "d2", "d3"];
 

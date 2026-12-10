@@ -26,7 +26,7 @@ type RebuildStoredJudgmentOptions = {
   judgmentId: SafeId<"caseLawDecision">;
   scopedDb: ScopedDb;
   reparseStoredRaw: ProcessSupplementOptions["reparseStoredRaw"];
-  readStoredRaw?: StoredRawResultReader | undefined;
+  readStoredRaw?: ProcessSupplementOptions["readStoredRaw"];
   /**
    * The erasure's end of the withdrawal it wrote on this judgment: only
    * with it is a withdrawn judgment rebuilt (`OwnWithdrawalEnd`).
@@ -111,10 +111,10 @@ export const rebuildStoredJudgment = async ({
     textWithdrawnAt: ownsWithdrawal ? null : row.withdrawn,
   });
   const readRaw: StoredRawResultReader = async (key) =>
-    await readAdmittedCaseLawPayload(
-      owner,
-      async ({ readStoredRawFromS3 }) =>
-        await (readStoredRaw ?? readStoredRawFromS3)(key),
+    await readAdmittedCaseLawPayload(owner, async ({ readStoredRawFromS3 }) =>
+      readStoredRaw === undefined
+        ? await readStoredRawFromS3(key)
+        : await readStoredRaw(key, owner),
     );
   const read = await readRaw(sourceRawS3Key);
   if (Result.isError(read)) {
