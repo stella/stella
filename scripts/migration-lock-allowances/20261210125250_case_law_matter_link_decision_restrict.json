@@ -1,0 +1,3 @@
+{
+  "add-foreign-key": "One atomic swap replaces the matter link's cascading decision key with a restricting NOT VALID one without scanning rows; new writes keep their referential check, the registered online validation runs after the schema locks are released, and the 1s lock_timeout bounds the locks on case_law_matter_links and case_law_decisions, which the corpus schema lane has drained of writers."
+}
