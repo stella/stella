@@ -30,31 +30,29 @@ test("changes carry their device's number and short fixes only", () => {
       changes: [change],
     }).success;
   expect(
-    changes({ seq: 1, type: "corrected", from: "Hrubeš", to: "Hrubesch" }),
+    changes({ seq: 1, type: "corrected", from: "Guláš", to: "Gulasch" }),
   ).toBe(true);
-  expect(changes({ seq: 1, type: "kept", from: "Hrubeš" })).toBe(true);
+  expect(changes({ seq: 1, type: "kept", from: "Guláš" })).toBe(true);
   expect(
-    changes({ seq: 1, type: "switched", from: "Hrubeš", status: "off" }),
+    changes({ seq: 1, type: "switched", from: "Guláš", status: "off" }),
   ).toBe(true);
   expect(
-    changes({ seq: 1, type: "switched", from: "Hrubeš", status: "learning" }),
+    changes({ seq: 1, type: "switched", from: "Guláš", status: "learning" }),
   ).toBe(false);
-  expect(changes({ type: "taught", from: "Hrubeš", to: "Hrubesch" })).toBe(
-    false,
-  );
+  expect(changes({ type: "taught", from: "Guláš", to: "Gulasch" })).toBe(false);
   expect(
-    changes({ seq: 1, type: "taught", from: "a b c d", to: "Hrubesch" }),
+    changes({ seq: 1, type: "taught", from: "a b c d", to: "Gulasch" }),
   ).toBe(false);
   expect(
-    changes({ seq: 1, type: "taught", from: "Hrubeš\n", to: "Hrubesch" }),
+    changes({ seq: 1, type: "taught", from: "Guláš\n", to: "Gulasch" }),
   ).toBe(false);
   for (const separator of ["\u2028", "\u2029"]) {
     expect(
-      changes({ seq: 1, type: "kept", from: `Hrubeš${separator}Novák` }),
+      changes({ seq: 1, type: "kept", from: `Guláš${separator}Prvák` }),
     ).toBe(false);
   }
   expect(
-    changes({ seq: 1, type: "taught", from: "de la Cruz", to: "De La Cruz" }),
+    changes({ seq: 1, type: "taught", from: "de la Casa", to: "De La Casa" }),
   ).toBe(true);
   expect(changes({ seq: 1, type: "kept", from: " padded" })).toBe(false);
   expect(changes({ seq: 1, type: "kept", from: "" })).toBe(false);
@@ -63,13 +61,13 @@ test("changes carry their device's number and short fixes only", () => {
     changes({
       seq: 1,
       type: "taught",
-      from: "Hrubeš",
-      to: "Hrubesch",
+      from: "Guláš",
+      to: "Gulasch",
       extra: true,
     }),
   ).toBe(false);
-  expect(changes({ seq: 0, type: "kept", from: "Hrubeš" })).toBe(false);
-  expect(changes({ seq: 1.5, type: "kept", from: "Hrubeš" })).toBe(false);
+  expect(changes({ seq: 0, type: "kept", from: "Guláš" })).toBe(false);
+  expect(changes({ seq: 1.5, type: "kept", from: "Guláš" })).toBe(false);
   expect(
     v.safeParse(dictationLearnedFixChangesSchema, {
       generation: 0,
@@ -83,7 +81,7 @@ test("changes carry their device's number and short fixes only", () => {
       v.safeParse(dictationLearnedFixChangesSchema, {
         generation: 0,
         device,
-        changes: [{ seq: 1, type: "kept", from: "Hrubeš" }],
+        changes: [{ seq: 1, type: "kept", from: "Guláš" }],
       }).success,
     ).toBe(false);
   }
@@ -102,7 +100,7 @@ test("a deletion names the generation it deletes", () => {
 });
 
 test("a snapshot holds at most the fix limit", () => {
-  const fix = { from: "Hrubeš", to: "Hrubesch", seen: 2, status: "on" };
+  const fix = { from: "Guláš", to: "Gulasch", seen: 2, status: "on" };
   expect(
     v.safeParse(dictationLearnedFixesSchema, {
       generation: 1,

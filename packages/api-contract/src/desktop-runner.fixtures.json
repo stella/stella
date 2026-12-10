@@ -2021,7 +2021,7 @@
           "type": "folder.restore",
           "restoreId": "0192f3a0-6b1c-7d2e-8f30-0000000000f1",
           "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000a1",
-          "linkedFolderId": "../cases/smith",
+          "linkedFolderId": "../cases/lease",
           "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001"
         }
       },

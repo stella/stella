@@ -6,7 +6,7 @@ import type { ChatThreadAuthorship } from "./chat-thread-shares";
 const OWNER = {
   type: "member",
   id: "00000000-0000-7000-8000-0000000000b1",
-  name: "Klára Dvořáková",
+  name: "Zkušební Účet",
   image: null,
 } as const;
 const FORMER_COLLEAGUE = {
