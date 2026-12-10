@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → pārvietoties",
     "link": "Saite",
     "loadingAutostart": "Notiek pārbaude, vai starpliktuve tiek palaista pierakstoties…",
+    "loadingClips": "Ielādē izgriezumus…",
     "local": "Lokāli",
     "memoryOnly": "Šifrētā krātuve nav pieejama. Starpliktuves vēsture un izslēgto lietotņu iestatījumi tiks saglabāti tikai līdz stella desktop aizvēršanai.",
     "moreItemActions": "Vairāk darbību vienumam {number}",

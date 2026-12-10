@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → naviguer",
     "link": "Lien",
     "loadingAutostart": "Vérification du démarrage du presse-papiers à la connexion…",
+    "loadingClips": "Chargement des extraits…",
     "local": "Local",
     "memoryOnly": "Le stockage chiffré est indisponible. L’historique du presse-papiers et les réglages des applications exclues seront conservés uniquement jusqu’à la fermeture de stella desktop.",
     "moreItemActions": "Plus d’actions pour l’élément {number}",

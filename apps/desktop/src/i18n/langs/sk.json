@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → prechádzať",
     "link": "Odkaz",
     "loadingAutostart": "Kontroluje sa spúšťanie schránky pri prihlásení…",
+    "loadingClips": "Načítavajú sa klipy…",
     "local": "Miestne",
     "memoryOnly": "Šifrované úložisko nie je dostupné. História schránky a nastavenia vylúčených aplikácií zostanú len do ukončenia stella desktop.",
     "moreItemActions": "Ďalšie akcie pre položku {number}",

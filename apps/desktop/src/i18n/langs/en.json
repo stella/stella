@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → navigate",
     "link": "Link",
     "loadingAutostart": "Checking whether the clipboard starts at sign-in…",
+    "loadingClips": "Loading clips…",
     "local": "Local",
     "memoryOnly": "Encrypted storage is unavailable. Clipboard history and excluded-app settings will be kept only until stella desktop quits.",
     "moreItemActions": "More actions for item {number}",

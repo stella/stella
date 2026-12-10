@@ -110,6 +110,11 @@ export const clipboardDismissalCopy = (
 type ClipboardHistoryState = {
   snapshot: ClipboardSnapshot;
   selection: ClipboardSelectionState;
+  /**
+   * Whether a snapshot read from native history has been applied. Until then
+   * the snapshot is a placeholder, and an empty list means nothing yet.
+   */
+  loaded: boolean;
 };
 
 type ClipboardHistoryAction =
@@ -124,7 +129,12 @@ export const clipboardHistory = (
   action: ClipboardHistoryAction,
 ): ClipboardHistoryState => {
   if (action.type === "captureReceived") {
-    if (action.update.revision !== state.snapshot.revision + 1) {
+    // A capture is a change to a snapshot; without one there is nothing to
+    // apply it to.
+    if (
+      !state.loaded ||
+      action.update.revision !== state.snapshot.revision + 1
+    ) {
       return state;
     }
     const removedIds = new Set(action.update.removedItemIds);
@@ -171,6 +181,7 @@ export const clipboardHistory = (
       return state;
     }
     return {
+      loaded: true,
       snapshot: action.snapshot,
       selection: clipboardSelection(state.selection, {
         type: "historyChanged",
@@ -185,6 +196,7 @@ export const clipboardHistory = (
     return state;
   }
   return {
+    loaded: state.loaded,
     snapshot: state.snapshot,
     selection: clipboardSelection(state.selection, action),
   };

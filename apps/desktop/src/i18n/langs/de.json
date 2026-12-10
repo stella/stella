@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → navigieren",
     "link": "Link",
     "loadingAutostart": "Es wird geprüft, ob die Zwischenablage bei der Anmeldung startet…",
+    "loadingClips": "Clips werden geladen…",
     "local": "Lokal",
     "memoryOnly": "Der verschlüsselte Speicher ist nicht verfügbar. Zwischenablageverlauf und Einstellungen für ausgeschlossene Apps bleiben nur bis zum Beenden von stella desktop erhalten.",
     "moreItemActions": "Weitere Aktionen für Element {number}",

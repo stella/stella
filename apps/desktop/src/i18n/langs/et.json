@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → liigu",
     "link": "Link",
     "loadingAutostart": "Kontrollitakse, kas lõikelaud käivitub sisselogimisel…",
+    "loadingClips": "Lõigete laadimine…",
     "local": "Kohalik",
     "memoryOnly": "Krüpteeritud salvestusruum pole saadaval. Lõikepuhvri ajalugu ja välistatud rakenduste seaded säilivad ainult stella desktop sulgemiseni.",
     "moreItemActions": "Veel toiminguid kirjega {number}",

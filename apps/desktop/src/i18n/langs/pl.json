@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → nawigacja",
     "link": "Link",
     "loadingAutostart": "Sprawdzanie, czy schowek uruchamia się przy logowaniu…",
+    "loadingClips": "Wczytywanie wycinków…",
     "local": "Lokalnie",
     "memoryOnly": "Zaszyfrowana pamięć jest niedostępna. Historia schowka i ustawienia wykluczonych aplikacji zostaną zachowane tylko do zamknięcia stella desktop.",
     "moreItemActions": "Więcej działań dla elementu {number}",

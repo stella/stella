@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → navegar",
     "link": "Link",
     "loadingAutostart": "Verificando se a área de transferência inicia ao entrar…",
+    "loadingClips": "Carregando os recortes…",
     "local": "Local",
     "memoryOnly": "O armazenamento criptografado está indisponível. O histórico da área de transferência e as configurações de aplicativos excluídos serão mantidos apenas até o stella desktop ser encerrado.",
     "moreItemActions": "Mais ações para o item {number}",

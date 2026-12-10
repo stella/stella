@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → navigálás",
     "link": "Hivatkozás",
     "loadingAutostart": "A vágólap bejelentkezéskori indításának ellenőrzése…",
+    "loadingClips": "Vágólapelemek betöltése…",
     "local": "Helyi",
     "memoryOnly": "A titkosított tárhely nem érhető el. A vágólap előzményei és a kizárt alkalmazások beállításai csak a stella desktop bezárásáig maradnak meg.",
     "moreItemActions": "További műveletek a(z) {number}. elemhez",

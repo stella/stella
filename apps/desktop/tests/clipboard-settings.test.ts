@@ -107,6 +107,7 @@ describe("settings answers in the Clips window", () => {
 
   test("the history reducer applies an answer without dropping the selection", () => {
     const state = {
+      loaded: true,
       selection: {
         ids: ["clip-1"],
         session: 2,
@@ -126,6 +127,41 @@ describe("settings answers in the Clips window", () => {
         type: "settingsReceived",
       }),
     ).toBe(state);
+  });
+
+  test("history counts as loaded only once a read snapshot lands", () => {
+    const placeholder = {
+      loaded: false,
+      selection: {
+        ids: [],
+        session: 0,
+        copy: "idle",
+      } satisfies ClipboardSelectionState,
+      snapshot: snapshot({ items: [], revision: 0 }),
+    };
+    // A settings answer or a capture before the first read leaves the window
+    // loading: neither is the history itself.
+    const answered = clipboardHistory(placeholder, {
+      settings: settings({ retention: "year", revision: 5 }),
+      type: "settingsReceived",
+    });
+    expect(answered.loaded).toBe(false);
+    const [item] = snapshot().items;
+    if (item === undefined) {
+      throw new TypeError("The fixture snapshot has a clip");
+    }
+    expect(
+      clipboardHistory(placeholder, {
+        type: "captureReceived",
+        update: { item, removedItemIds: [], revision: 1, sourceAppVisuals: [] },
+      }),
+    ).toBe(placeholder);
+    const read = clipboardHistory(answered, {
+      snapshot: snapshot({ revision: 3 }),
+      type: "snapshotReceived",
+    });
+    expect(read.loaded).toBe(true);
+    expect(read.snapshot.items).toEqual(snapshot().items);
   });
 
   test("a full snapshot carries the settings, and a settings answer carries no clip", () => {

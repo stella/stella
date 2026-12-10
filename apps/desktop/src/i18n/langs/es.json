@@ -506,6 +506,7 @@
     "keyboardNavigate": "← → navegar",
     "link": "Enlace",
     "loadingAutostart": "Comprobando si el portapapeles se inicia al iniciar sesión…",
+    "loadingClips": "Cargando los clips…",
     "local": "Local",
     "memoryOnly": "El almacenamiento cifrado no está disponible. El historial del portapapeles y la configuración de aplicaciones excluidas se conservarán solo hasta cerrar stella desktop.",
     "moreItemActions": "Más acciones para el elemento {number}",

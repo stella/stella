@@ -115,6 +115,7 @@ import {
   fadeScrollEdges,
   SCROLL_EDGE_FADE_CLASS,
 } from "@stll/ui/scroll-edge-fade";
+import { Skeleton } from "@stll/ui/skeleton";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -627,6 +628,27 @@ const ClipboardKindIcon = ({ item }: { item: ClipboardItem }) => {
   }
   return <FileTextIcon aria-hidden="true" className={className} />;
 };
+
+const CLIPBOARD_SKELETON_CARDS = ["first", "second", "third", "fourth"];
+
+/** Placeholder cards in the rail's own layout while history loads. */
+const ClipboardRailSkeleton = ({ label }: { label: string }) => (
+  <div
+    aria-busy="true"
+    aria-label={label}
+    className="absolute inset-0 flex items-stretch gap-3 overflow-hidden px-5 py-1"
+    data-clipboard-loading=""
+    role="status"
+  >
+    {CLIPBOARD_SKELETON_CARDS.map((key) => (
+      <Skeleton
+        aria-hidden="true"
+        className="w-[246px] shrink-0 self-stretch rounded-[24px]"
+        key={key}
+      />
+    ))}
+  </div>
+);
 
 const ClipboardCard = ({
   active,
@@ -1731,13 +1753,12 @@ const ClipboardApp = () => {
     useState<ClipboardSearchScope>("clips");
   const [searchComposing, setSearchComposing] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [{ snapshot, selection }, dispatchClipboard] = useReducer(
-    clipboardHistory,
-    {
+  const [{ snapshot, selection, loaded: historyLoaded }, dispatchClipboard] =
+    useReducer(clipboardHistory, {
+      loaded: false,
       snapshot: EMPTY_SNAPSHOT,
       selection: { ids: [], session: 0, copy: "idle" },
-    },
-  );
+    });
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [appError, setError] = useState<ClipboardAppError | null>(null);
   const copyFailed = useClipsCopyFailed();
@@ -1758,11 +1779,11 @@ const ClipboardApp = () => {
     (snapshot.welcomeStatus === "pending" && !welcomeDismissed);
 
   useExternalSyncEffect(() => {
-    if (snapshot === EMPTY_SNAPSHOT) {
+    if (!historyLoaded) {
       return;
     }
     markClipboardSnapshotApplied(snapshot);
-  }, [snapshot]);
+  }, [historyLoaded, snapshot]);
 
   useExternalSyncEffect(() => {
     markClipboardShellCommit();
@@ -2145,6 +2166,9 @@ const ClipboardApp = () => {
   }, [activeItemId, snapshot.items, welcomeOpen]);
 
   const nextGroupColor = nextClipboardGroupColor(snapshot.groups);
+  // Until the first history read lands an empty list means nothing yet; a
+  // failed read shows its error instead of placeholders.
+  const historyLoading = !historyLoaded && appError?.source !== "read";
   let emptyStateTitle = t("emptyTitle");
   if (filterQuery) {
     emptyStateTitle = t("noResults");
@@ -3143,7 +3167,10 @@ const ClipboardApp = () => {
             ) : null}
             {searchSource === "clips" ? (
               <main className="relative min-h-0 flex-1">
-                {filteredItems.length === 0 ? (
+                {historyLoading ? (
+                  <ClipboardRailSkeleton label={t("loadingClips")} />
+                ) : null}
+                {!historyLoading && filteredItems.length === 0 ? (
                   <div className="text-foreground absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
                     <span className="bg-foreground/6 text-foreground-ghost grid size-11 place-items-center rounded-2xl shadow-sm/5">
                       {filterQuery ? (
@@ -3180,7 +3207,8 @@ const ClipboardApp = () => {
                       </Button>
                     ) : null}
                   </div>
-                ) : (
+                ) : null}
+                {!historyLoading && filteredItems.length > 0 ? (
                   <div
                     aria-label={t("timeline")}
                     className={cn(
@@ -3278,7 +3306,7 @@ const ClipboardApp = () => {
                       />
                     ) : null}
                   </div>
-                )}
+                ) : null}
               </main>
             ) : (
               results
