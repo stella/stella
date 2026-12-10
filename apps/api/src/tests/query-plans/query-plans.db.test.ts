@@ -19,6 +19,7 @@ import {
 } from "@/api/lib/legal-search/sk-document-outstanding-index";
 import { pendingDeferredDocumentSql } from "@/api/lib/legal-search/sk-document-pending-sql";
 import { PUBLIC_LAW_SHARED_QUERY } from "@/api/lib/public-law-shared-query";
+import { CASE_LAW_LISTING_ONLY_WALK } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   createTestPglite,
@@ -316,10 +317,20 @@ for (const entry of QUERY_PLAN_REGISTRY) {
   );
 }
 
-/** Every registered pending-row backfill's walk, from the repair registry. */
-const PENDING_ROW_WALKS = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair)
-  .map(({ pendingRowWalk }) => pendingRowWalk)
-  .toSorted((left, right) => compareCodeUnit(left.name, right.name));
+/**
+ * The pending-row walks scheduler tasks run, outside the repair registry:
+ * their completion is the job's own, so they have no completion probe.
+ */
+const SCHEDULED_WALKS = [CASE_LAW_LISTING_ONLY_WALK.plan];
+const scheduledWalks = new Set(SCHEDULED_WALKS.map(({ name }) => name));
+
+/** Every pending-row walk: each registered backfill's, and each scheduled one. */
+const PENDING_ROW_WALKS = [
+  ...ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair).map(
+    ({ pendingRowWalk }) => pendingRowWalk,
+  ),
+  ...SCHEDULED_WALKS,
+].toSorted((left, right) => compareCodeUnit(left.name, right.name));
 const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
 const HIGH_VOLUME_WALKS = PENDING_ROW_WALKS.filter(({ tableName }) =>
   highVolumeTables.has(tableName),
@@ -370,13 +381,17 @@ const WALK_READS = HIGH_VOLUME_WALKS.flatMap(
           firstPage ?? panic(`${name} declares no first page`)
         ).replaceAll("$1", () => String(batchSize)),
       },
-      {
-        read: `${name} completion probe`,
-        tableName,
-        pageIndex: probeIndex ?? pageIndex,
-        pageSize: batchSize,
-        statement: probe ?? panic(`${name} declares no completion probe`),
-      },
+      ...(scheduledWalks.has(name)
+        ? []
+        : [
+            {
+              read: `${name} completion probe`,
+              tableName,
+              pageIndex: probeIndex ?? pageIndex,
+              pageSize: batchSize,
+              statement: probe ?? panic(`${name} declares no completion probe`),
+            },
+          ]),
     ];
   },
 );

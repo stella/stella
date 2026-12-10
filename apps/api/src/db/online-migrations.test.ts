@@ -37,6 +37,7 @@ import {
   DECISION_DATE_CEILING_REPAIR,
 } from "./decision-date-ceiling-repair";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
+import { HIGH_VOLUME_TABLES } from "./high-volume-tables";
 import { IMPORT_PROVENANCE_CONSTRAINT_VALIDATIONS } from "./import-provenance-constraint-validation";
 import {
   LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
@@ -85,6 +86,7 @@ import {
 } from "./online-unique-indexes";
 import { ORGANIZATION_AI_INSTRUCTIONS_CONSTRAINT_VALIDATIONS } from "./organization-ai-instructions-constraint-validation";
 import { drainPendingOnlineUnits } from "./pending-online-drain";
+import { isPendingRowRepair } from "./pending-row-backfill";
 import { SANCTIONS_MONITORING_CONSTRAINT_VALIDATIONS } from "./sanctions-monitoring-constraint-validation";
 import { caseLawPolarityRules } from "./schema/case-law";
 import { USER_LOCALE_CONSTRAINT_VALIDATION } from "./user-locale-constraint-validation";
@@ -859,6 +861,34 @@ describe("online migrations", () => {
       ONLINE_CONSTRAINT_VALIDATIONS.filter(
         ({ tableName }) => tableName === "case_law_provision_citations",
       ),
+    ).toEqual([]);
+  });
+
+  // A `window` pick with no prefix reads its page index from the first row
+  // to the last whatever it finds owed (`PendingRowPick`), so on a table that
+  // grows with the corpus one pass writes a row version of every row; its
+  // own dead rows then bring autovacuum to the table, which slows the walk
+  // for as long as the vacuum runs, and no deploy's drain can bound that.
+  // Such a pass is a scheduler backfill (`scheduledPendingRowWalk`). A prefix
+  // window reads one value's range, a pending-index pick only owed rows, an
+  // own pick declares its own (the aliases name the retirement's rows).
+  test("no drain repair walks the whole key of a high-volume table", () => {
+    const highVolume = new Set<string>(HIGH_VOLUME_TABLES);
+    const walks = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair).map(
+      ({ pendingRowWalk }) => pendingRowWalk,
+    );
+    expect(
+      walks.filter(({ tableName }) => highVolume.has(tableName)).length,
+    ).toBeGreaterThan(0);
+    expect(
+      walks
+        .filter(
+          ({ tableName, pick }) =>
+            highVolume.has(tableName) &&
+            pick?.kind === "window" &&
+            pick.prefix === undefined,
+        )
+        .map(({ name }) => name),
     ).toEqual([]);
   });
 
@@ -3529,8 +3559,7 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.chat_turns",
   // No citation stored before its match key is left to key.
   "SELECT 1 FROM public.case_law_citations",
-  // No listing-only ÚOHS decision is left owed its stated instance, and no
-  // decision its listing-only column.
+  // No listing-only ÚOHS decision is left owed its stated instance.
   "SELECT 1 FROM public.case_law_decisions",
   // No library item is left whose last editor history can still name.
   "SELECT 1 FROM public.templates",

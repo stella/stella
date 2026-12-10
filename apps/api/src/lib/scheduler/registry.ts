@@ -53,6 +53,10 @@ import {
   reportCaseLawFreshnessTask,
 } from "@/api/lib/scheduler/tasks/case-law-freshness-report";
 import {
+  BACKFILL_CASE_LAW_LISTING_ONLY_TASK,
+  createCaseLawListingOnlyBackfill,
+} from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill";
+import {
   BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK,
   createCaseLawParsedInputStateBackfill,
 } from "@/api/lib/scheduler/tasks/case-law-parsed-input-state-backfill";
@@ -387,6 +391,9 @@ const SCHEDULER_TASKS = {
   [SWEEP_REGISTRATIONS_TASK]: sweepRegistrationRecords,
   [PURGE_SYSTEM_AUDIT_RUNS_TASK]: purgeSystemAuditRunsTask,
   [BACKFILL_WORK_OBLIGATIONS_TASK]: backfillWorkObligations,
+  [BACKFILL_CASE_LAW_LISTING_ONLY_TASK]: createCaseLawListingOnlyBackfill({
+    clock: () => Temporal.Now.instant().epochMilliseconds,
+  }),
   [BACKFILL_CASE_LAW_PARSED_INPUT_STATE_TASK]:
     createCaseLawParsedInputStateBackfill({
       clock: () => Temporal.Now.instant().epochMilliseconds,

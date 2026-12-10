@@ -113,8 +113,8 @@ type PendingRowWalk =
     }
   | { workspaceSized: true };
 
-/** What the query-plan registry checks of a pending-row repair. */
-type PendingRowWalkPlan = {
+/** What the query-plan registry checks of a pending-row walk. */
+export type PendingRowWalkPlan = {
   name: string;
   tableName: string;
   /** A predicate over `tableName` that holds for a row still to write. */
@@ -431,6 +431,63 @@ const pickWalkOf = (
     batch,
     firstPage: (owed: string) =>
       pendingRowWindowSql({ ...target, owed, bound: "first" }),
+  };
+};
+
+/**
+ * A pick walk a scheduler task runs, outside the online phase: one pass over
+ * a fixed set of owed rows (`pending`, which no later write can leave owed),
+ * read and written by the same statements as a registered repair's walk, so
+ * the query-plan registry checks its first page the same way. Its completion
+ * is the task's own, so it has no probe.
+ */
+export const scheduledPendingRowWalk = ({
+  name,
+  tableName,
+  pending,
+  pick,
+  set,
+  batchSize,
+}: {
+  name: string;
+  tableName: string;
+  pending: string;
+  pick: PendingRowPick;
+  set: string;
+  /** The most rows one batch reads; the task's runtime never grows past it. */
+  batchSize: number;
+}) => {
+  const target: PendingRowWalkTarget = {
+    relation: `public.${tableName}`,
+    pending,
+    pick,
+    set,
+  };
+  const plan: PendingRowWalkPlan = {
+    name,
+    tableName,
+    pending,
+    probeIndex: null,
+    pageIndex: pick.pageIndex,
+    batchSize,
+    pick,
+    firstPage: pendingRowWindowSql({
+      ...target,
+      owed: pending,
+      bound: "first",
+    }),
+    probe: null,
+  };
+  return {
+    target,
+    plan,
+    batchSize,
+    /** One window from `cursor`, its owed rows written. */
+    step: async (options: {
+      tx: Pick<OnlineMigrationConnection, "query">;
+      size: number;
+      cursor: string | null;
+    }) => await pendingRowWalkStep({ ...options, owed: pending, target }),
   };
 };
 
