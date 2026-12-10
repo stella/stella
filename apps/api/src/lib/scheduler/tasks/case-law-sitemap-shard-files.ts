@@ -595,7 +595,7 @@ export const createCaseLawSitemapShardFilesTask =
               failShard(candidate.key, render.cause);
               break;
             case "stopped":
-              // The run's time ran out inside the shard's read: nothing was
+              // The run's time ran out inside the shard's read or write: nothing was
               // stored, and the next run takes the shard after the others.
               deferred.putLast(candidate.key);
               return ended("budget");

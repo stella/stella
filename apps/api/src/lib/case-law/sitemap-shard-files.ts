@@ -401,15 +401,18 @@ const runSitemapShardStatementsWithin =
     remainingMs: () => number,
   ): SitemapShardStatementRunner<{ type: "stopped" }> =>
   async (statement) => {
-    const remaining = Math.floor(remainingMs());
+    const remaining = remainingMs();
     if (remaining <= 0) {
       return { type: "stopped" };
     }
+    // Rounded up, so a statement the run's time cancels ends at or past the
+    // deadline: the caller then reads no time left and answers `stopped`,
+    // and only a cancel by a tighter timeout of its own is `timedOut`.
     return {
       type: "ran",
       value: await withTightenedSharedStatementTimeout(
         tx,
-        remaining,
+        Math.ceil(remaining),
         statement,
       ),
     };
@@ -533,10 +536,10 @@ export const writeSitemapShardFile = async (
 
 export type SitemapShardFileRender =
   | { outcome: "refused" | "superseded" | "written" }
-  /** The shard's read ran past the statement timeout; nothing was stored. */
+  /** The shard's read or write ran past the statement timeout; nothing was stored. */
   | { outcome: "timedOut"; cause: unknown }
   /**
-   * The run's time was spent before the shard's read finished: between two
+   * The run's time was spent before the shard's read and write finished: between two
    * of its statements, or by the statement timeout its remaining time set.
    * Nothing was stored.
    */
@@ -590,10 +593,39 @@ export const renderCaseLawSitemapShardFile = async (
   if (read.value.type === "stopped") {
     return { outcome: "stopped" };
   }
-  const written = await writeSitemapShardFile(tx, {
-    candidate,
-    body: read.value.body,
-    renderedAt: now,
+  const { body } = read.value;
+  // The write is one of the render's statements too: it starts only while
+  // the run has time left and runs under that time, in a savepoint so a
+  // timeout is this shard's outcome rather than the transaction's.
+  const write = await Result.tryPromise({
+    try: async () =>
+      await withAggregateSavepoint(
+        tx,
+        async (savepoint: SavepointRenderTransaction) =>
+          await runSitemapShardStatementsWithin(
+            savepoint,
+            remainingMs,
+          )(
+            async () =>
+              await writeSitemapShardFile(savepoint, {
+                candidate,
+                body,
+                renderedAt: now,
+              }),
+          ),
+      ),
+    catch: (cause: unknown) => cause,
   });
-  return { outcome: written ? "written" : "superseded" };
+  if (write.isErr()) {
+    if (isPgError(write.error, PG_ERROR.QUERY_CANCELED)) {
+      return remainingMs() <= 0
+        ? { outcome: "stopped" }
+        : { outcome: "timedOut", cause: write.error };
+    }
+    return abortTransaction(write.error);
+  }
+  if (write.value.type === "stopped") {
+    return { outcome: "stopped" };
+  }
+  return { outcome: write.value.value ? "written" : "superseded" };
 };
