@@ -7763,9 +7763,14 @@ const config = defineConfig({
         // The native and add-in interfaces render the same pickers, labels
         // and documents as the web app, so an owner they bypassed would
         // confine nothing on the surfaces a person uses away from a browser.
-        "apps/mobile/src/**/*.{ts,tsx}",
-        "apps/desktop/src/**/*.{ts,tsx}",
-        "apps/outlook/src/**/*.{ts,tsx}",
+        // Every script form, so a plain JavaScript module (the desktop's
+        // pre-paint theme, the mobile widget bundler) is held as well.
+        "apps/mobile/src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/mobile/scripts/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/mobile/modules/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/desktop/src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/outlook/src/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/outlook/scripts/**/*.{ts,tsx,js,jsx,mjs,cjs}",
         ".oxlint-plugins/__fixtures__/confine-owner.fixture.ts",
       ],
       excludeFiles: [
@@ -7776,9 +7781,9 @@ const config = defineConfig({
         "apps/web/src/**/*.test.{ts,tsx}",
         "packages/*/src/**/*.test.{ts,tsx}",
         "apps/landing/src/**/*.test.{ts,tsx}",
-        "apps/mobile/src/**/*.test.{ts,tsx}",
-        "apps/desktop/src/**/*.test.{ts,tsx}",
-        "apps/outlook/src/**/*.test.{ts,tsx}",
+        "apps/mobile/{src,scripts,modules}/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/desktop/src/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
+        "apps/outlook/{src,scripts}/**/*.test.{ts,tsx,js,jsx,mjs,cjs}",
       ],
       rules: {
         "confine-owner/confine-owner": [

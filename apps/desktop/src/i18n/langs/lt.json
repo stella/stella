@@ -13,7 +13,6 @@
     "aiDraftCodes": "Užduotis {task} · Veikla {activity}",
     "aiDraftConsent": "Aprašui parengti stella DI naudoja: {inputs}. Visa tai siunčiama {provider} tik juodraščiui parašyti. Niekas kita apie jūsų dieną šio kompiuterio nepalieka.",
     "aiDraftConsentRequired": "Kad būtų parengtas šis aprašas, vėl leiskite stella DI.",
-    "aiDraftDisclosure": "DI juodraščiai yra pasiūlymai, kuriuos stella sukuria pagal peržiūrimą įrašą, jūsų ankstesnius įrašus byloje ir, jei kontora jas pridėjo, jos atsiskaitymo gaires. Prieš kurdami peržiūrėkite kiekvieną įrašą.",
     "aiDraftEarlierEntries": "{count, plural, one {Remiasi # ankstesniu įrašu} few {Remiasi # ankstesniais įrašais} other {Remiasi # ankstesnių įrašų}}",
     "aiDraftFailed": "stella DI nepavyko parengti šio aprašo.",
     "aiDraftFlagSource": "{file}, {section}",

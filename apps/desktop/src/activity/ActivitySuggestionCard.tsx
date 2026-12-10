@@ -37,6 +37,7 @@ import { Textarea } from "@stll/ui/textarea";
 import { TimeField, TimeFieldGroup } from "@stll/ui/time-field";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { useDesktopLanguage } from "../i18n";
 import { detectDesktopPlatform, formatShortcut } from "../shared/shortcut-keys";
 import type { ShortcutKeys } from "../shared/shortcut-keys";
 import {
@@ -753,6 +754,7 @@ const DraftAssistStrip = ({
   onRestoreTemplate: () => void;
 }) => {
   const t = useTranslations("activity");
+  const language = useDesktopLanguage();
   switch (view.type) {
     case "hidden":
       return null;
@@ -791,9 +793,7 @@ const DraftAssistStrip = ({
                 <HostAiLabel
                   context="billingDrafts"
                   label={t("aiDraftLabel")}
-                  messages={{
-                    "aiDisclosure.billingDrafts": t("aiDraftDisclosure"),
-                  }}
+                  locale={language}
                 />
               </span>
             )}

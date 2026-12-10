@@ -13,7 +13,6 @@
     "aiDraftCodes": "Tarefa {task} · Atividade {activity}",
     "aiDraftConsent": "Para redigir uma descrição, a stella IA usa: {inputs}. Tudo vai para {provider} só para redigir o rascunho. Nada mais sobre o seu dia sai deste computador.",
     "aiDraftConsentRequired": "Permita stella IA de novo para redigir esta descrição.",
-    "aiDraftDisclosure": "As sugestões de IA são propostas que a stella gera a partir do lançamento que você está revisando, dos seus lançamentos anteriores no caso e, quando o escritório as adicionou, das regras de faturamento. Revise cada lançamento antes de criá-lo.",
     "aiDraftEarlierEntries": "{count, plural, one {Segue # lançamento anterior} other {Segue # lançamentos anteriores}}",
     "aiDraftFailed": "stella IA não conseguiu redigir esta descrição.",
     "aiDraftFlagSource": "{file}, {section}",

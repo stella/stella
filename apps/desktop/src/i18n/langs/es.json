@@ -13,7 +13,6 @@
     "aiDraftCodes": "Tarea {task} · Actividad {activity}",
     "aiDraftConsent": "Para redactar una descripción, stella IA usa: {inputs}. Todo va {provider} solo para redactar el borrador. Nada más sobre tu día sale de este ordenador.",
     "aiDraftConsentRequired": "Vuelve a permitir stella IA para redactar esta descripción.",
-    "aiDraftDisclosure": "Las propuestas de IA son sugerencias que stella genera a partir del registro que revisas, tus registros anteriores del asunto y, si tu despacho las ha añadido, sus normas de facturación. Revisa cada registro antes de crearlo.",
     "aiDraftEarlierEntries": "{count, plural, one {Sigue # registro anterior} other {Sigue # registros anteriores}}",
     "aiDraftFailed": "stella IA no pudo redactar esta descripción.",
     "aiDraftFlagSource": "{file}, {section}",

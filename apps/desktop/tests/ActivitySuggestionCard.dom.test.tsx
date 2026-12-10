@@ -9,7 +9,8 @@ const testing = await import("@testing-library/react");
 const { useState } = await import("react");
 const { Temporal } = await import("@stll/time");
 const { AI_DISCLOSURES } = await import("@stll/api-contract/ai-disclosure");
-const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
+const { DesktopIntlProvider, defaultMessages, loadMessages } =
+  await import("../src/i18n");
 const { manualSuggestion } =
   await import("../src/activity/activity-calendar-logic");
 const { ActivitySuggestionCard } =
@@ -491,13 +492,22 @@ const { DRAFT_FAILURE_KINDS, DRAFT_FAILURE_RECOVERY } =
 type CardProps = React.ComponentProps<typeof ActivitySuggestionCard>;
 
 /** A recorded card for MATTER showing `assist`, recording what it calls. */
-const renderAssist = async (assist: CardProps["assist"]) => {
+const renderAssist = async (
+  assist: CardProps["assist"],
+  {
+    catalogue = defaultMessages,
+    language = "en",
+  }: {
+    catalogue?: typeof defaultMessages;
+    language?: Parameters<typeof loadMessages>[0];
+  } = {},
+) => {
   const calls: string[] = [];
   const record = (name: string) => () => {
     calls.push(name);
   };
   testing.render(
-    <DesktopIntlProvider language="en" messages={defaultMessages}>
+    <DesktopIntlProvider language={language} messages={catalogue}>
       <ActivitySuggestionCard
         assist={assist}
         candidates={[]}
@@ -642,18 +652,30 @@ describe("a draft in place", () => {
     expect(testing.screen.getByRole("button", languageChip)).toBeDefined();
   });
 
-  test("marks the draft with the shared billing drafts disclosure", async () => {
-    await renderAssist(ready("en"));
-    expect(testing.screen.queryByText(messages.aiDraftDisclosure)).toBeNull();
-    await testing.act(async () => {
-      testing.fireEvent.click(
-        testing.screen.getByRole("button", { name: messages.aiDraftLabel }),
-      );
-    });
-    expect(
-      await testing.screen.findByText(AI_DISCLOSURES.billingDrafts.text),
-    ).toBeDefined();
-  });
+  // The wording is pinned per language: the mark names its context and the
+  // sentence comes from the shared catalogue, never from the card.
+  test.each([
+    ["en", AI_DISCLOSURES.billingDrafts.text],
+    [
+      "cs",
+      "Návrhy AI jsou doporučení, která stella vytváří z kontrolovaného záznamu, vašich dřívějších záznamů ve spisu a fakturačních pravidel kanceláře, pokud je přidala. Každý záznam před vytvořením zkontrolujte.",
+    ],
+  ] as const)(
+    "marks the draft with the billing drafts disclosure in %s",
+    async (language, sentence) => {
+      const catalogue = await loadMessages(language);
+      await renderAssist(ready(language), { catalogue, language });
+      expect(testing.screen.queryByText(sentence)).toBeNull();
+      await testing.act(async () => {
+        testing.fireEvent.click(
+          testing.screen.getByRole("button", {
+            name: catalogue.activity.aiDraftLabel,
+          }),
+        );
+      });
+      expect(await testing.screen.findByText(sentence)).toBeDefined();
+    },
+  );
 
   test("keeps the description above every stella AI control", async () => {
     await renderAssist(ready("en"));
