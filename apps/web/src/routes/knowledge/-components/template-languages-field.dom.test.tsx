@@ -58,7 +58,7 @@ const openList = async (input: HTMLInputElement) => {
 
 // Each row and chip reads the language name, then its code.
 const optionTexts = (ui: ReturnType<typeof testing.render>) =>
-  ui.queryAllByRole("option").map((option) => option.textContent ?? "");
+  ui.queryAllByRole("option").map((option) => option.textContent);
 
 // The chip row is the label's sibling, before the combobox.
 const chipTexts = (ui: ReturnType<typeof testing.render>) => {
@@ -67,7 +67,7 @@ const chipTexts = (ui: ReturnType<typeof testing.render>) => {
   if (row === null || row.querySelector("input") !== null) {
     return [];
   }
-  return [...row.children].map((chip) => chip.textContent ?? "");
+  return [...row.children].map((chip) => chip.textContent);
 };
 
 describe("template languages field", () => {

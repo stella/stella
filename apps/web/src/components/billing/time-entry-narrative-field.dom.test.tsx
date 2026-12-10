@@ -101,7 +101,7 @@ const type = async (input: HTMLInputElement, value: string) => {
 
 // Each row reads the language name, then its code.
 const optionTexts = (ui: ReturnType<typeof testing.render>) =>
-  ui.queryAllByRole("option").map((option) => option.textContent ?? "");
+  ui.queryAllByRole("option").map((option) => option.textContent);
 
 describe("time entry narrative language", () => {
   test("offers the short list of shipped languages, not every ISO language", async () => {

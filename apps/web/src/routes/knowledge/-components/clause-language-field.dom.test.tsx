@@ -69,7 +69,7 @@ const type = async (input: HTMLInputElement, value: string) => {
 
 // Each row reads the language name, then its code.
 const optionTexts = (ui: ReturnType<typeof testing.render>) =>
-  ui.queryAllByRole("option").map((option) => option.textContent ?? "");
+  ui.queryAllByRole("option").map((option) => option.textContent);
 
 const clickOption = async (
   ui: ReturnType<typeof testing.render>,
@@ -77,7 +77,7 @@ const clickOption = async (
 ) => {
   const option = ui
     .queryAllByRole("option")
-    .find((candidate) => matches(candidate.textContent ?? ""));
+    .find((candidate) => matches(candidate.textContent));
   if (option === undefined) {
     throw new TypeError("Expected a matching option");
   }
