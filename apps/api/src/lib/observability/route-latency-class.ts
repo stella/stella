@@ -818,6 +818,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/folio-collab-rooms/snapshot/store": "crud",
   "POST /v1/invoices/:workspaceId/:invoiceId/entries": "crud",
   "POST /v1/invoices/:workspaceId/:invoiceId/lines": "crud",
+  "POST /v1/invoices/:workspaceId/:invoiceId/corrections": "crud",
   "POST /v1/invoices/:workspaceId/:invoiceId/payments": "crud",
   "POST /v1/invoices/:workspaceId/:invoiceId/payments/:paymentId/void": "crud",
   "POST /v1/invoices/:workspaceId/:invoiceId/pdf": "crud",

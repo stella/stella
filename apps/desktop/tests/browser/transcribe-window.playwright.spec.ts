@@ -1269,6 +1269,27 @@ test("an edit made just before the window closes is written first, and is there 
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
+test("a window still open after it let a close go answers the next ask again", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", { history: KEPT });
+  await historyRow(page, "Porada s klientem").click();
+  await expect(
+    cleanedEditor(page).getByRole("heading", { name: "Settlement" }),
+  ).toBeVisible();
+  // An update that did not install leaves the window open.
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "close"]);
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "close", "writing", "close"]);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
 test("a close with an edit that cannot be kept asks first, and closes only when told to", async ({
   page,
 }) => {

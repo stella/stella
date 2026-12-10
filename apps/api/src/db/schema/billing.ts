@@ -42,6 +42,7 @@ import {
   invoicePaymentNoDeletePolicy,
   invoicePaymentOwnerBackfillPolicies,
   invoicePolicies,
+  numberAllocationOwnerBackfillPolicies,
   organizationCheck,
   organizationOwnedRowPolicies,
   rateTableOwnedEntryPolicies,
@@ -890,6 +891,10 @@ export const numberSeriesAllocations = p.pgTable(
       .notNull(),
     number: p.varchar({ length: 64 }).notNull(),
     issuedAt: timestamptz("issued_at").notNull(),
+    // The invoice the series gave this number to. Only that invoice's
+    // deletion releases the number; the same number typed by hand on another
+    // invoice never does. Null when the owner cannot be told apart.
+    invoiceId: safeUuid<"invoice">("invoice_id"),
   },
   (table) => [
     p.primaryKey({
@@ -904,10 +909,22 @@ export const numberSeriesAllocations = p.pgTable(
       })
       .onDelete("cascade"),
     p.index("number_series_allocations_series_idx").on(table.seriesId),
+    p
+      .foreignKey({
+        columns: [table.invoiceId],
+        foreignColumns: [invoices.id],
+        name: "number_series_allocations_invoice_fk",
+      })
+      .onDelete("set null"),
+    p
+      .index("number_series_allocations_invoice_idx")
+      .on(table.invoiceId)
+      .where(sql`${table.invoiceId} IS NOT NULL`),
     p.check(
       "number_series_allocations_document_type_check",
       sql`${table.documentType} IN (${sql.join(NUMBER_SERIES_DOCUMENT_TYPE_SQL_VALUES, sql`, `)})`,
     ),
+    ...numberAllocationOwnerBackfillPolicies(table),
     ...reviewResetOwnerPolicies("number_series_allocations"),
     ...orgPolicies(),
   ],
@@ -1120,6 +1137,9 @@ export const invoices = p.pgTable(
       .notNull()
       .default("invoice"),
     originalInvoiceId: safeUuid<"invoice">("original_invoice_id"),
+    // The issued invoice this draft replaces, set when correcting that invoice
+    // creates it; deleting that invoice clears it.
+    correctsInvoiceId: safeUuid<"invoice">("corrects_invoice_id"),
     billingMode: p
       .text("billing_mode", { enum: BILLING_ARRANGEMENT_MODES })
       .notNull()
@@ -1142,6 +1162,11 @@ export const invoices = p.pgTable(
     sellerProfileId: safeUuid<"sellerProfile">("seller_profile_id").references(
       () => sellerProfiles.id,
     ),
+    // Whether the seller was a VAT payer over the invoice's issues, read from
+    // its seller profile by each finalize: true once any issue was a VAT
+    // payer's, NULL once any issue's status is unknown (an invoice issued
+    // before it was recorded, or without a seller) and before issue.
+    issuedSellerVatPayer: p.boolean("issued_seller_vat_payer"),
     // Buyer as it should read on the document, copied when set so a later
     // contact edit does not rewrite an invoice.
     buyerName: p.varchar("buyer_name", { length: 512 }),
@@ -1247,6 +1272,19 @@ export const invoices = p.pgTable(
     p
       .index("invoices_ws_original_idx")
       .on(table.workspaceId, table.originalInvoiceId),
+    p
+      .foreignKey({
+        columns: [table.correctsInvoiceId],
+        foreignColumns: [table.id],
+        name: "invoices_corrects_invoice_fk",
+      })
+      .onDelete("set null"),
+    // One replacement per original: only a correction sets the link, and an
+    // original whose credit note is issued is never corrected again.
+    p
+      .uniqueIndex("invoices_corrects_invoice_idx")
+      .on(table.correctsInvoiceId)
+      .where(sql`${table.correctsInvoiceId} IS NOT NULL`),
     // The issued credit of an original sums the credit notes that name it.
     p
       .index("invoices_original_credit_idx")

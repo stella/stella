@@ -51,6 +51,7 @@ import {
   type FieldDiffs,
 } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { releaseInvoiceExpenses } from "@/api/lib/db/transitions";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { LIMITS } from "@/api/lib/limits";
 import { cents, type CentsAmount } from "@/api/lib/money";
@@ -63,6 +64,7 @@ import {
 } from "@/api/tests/helpers/issuing-seller";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -1199,6 +1201,11 @@ describe("invoice lines", () => {
         {
           name: "delete invoice",
           successKey: "deleted",
+          // An issued invoice is deleted only once its removal is confirmed.
+          issuedRefusal: {
+            code: "invoice_removal_changed",
+            message: 'Deleting this invoice needs confirm: "deletable-unsent"',
+          },
           run: async () =>
             await deleteInvoice.handler(
               contextFor(deleteInvoice.handler, {
@@ -1213,7 +1220,7 @@ describe("invoice lines", () => {
         if (history === "previously-issued") {
           expect(result, mutation.name).toMatchObject({
             code: 409,
-            response: {
+            response: mutation.issuedRefusal ?? {
               message:
                 "Issued invoice content cannot be edited; create a credit note instead",
             },
@@ -1285,6 +1292,68 @@ describe("invoice lines", () => {
       status: INVOICE_STATUS.FINALIZED,
       updatedAt: expect.any(Date),
     });
+  });
+
+  test("releasing an invoice's expenses changes only the expenses still on it", async () => {
+    const invoiceId = await seedInvoice();
+    const otherInvoiceId = await seedInvoice();
+    const onInvoice = await seedExpense({ amount: 1000, markup: 0 });
+    const elsewhere = await seedExpense({ amount: 500, markup: 0 });
+    for (const [target, expenseId] of [
+      [invoiceId, onInvoice],
+      [otherInvoiceId, elsewhere],
+    ] as const) {
+      await expectCreated(target, {
+        source: { type: "expense", expenseId },
+        vatRateBps: STANDARD_RATE,
+        vatTreatment: "domestic_vat",
+      });
+    }
+    const readExpense = async (id: SafeId<"expense">) =>
+      await testDb.query.expenses.findFirst({
+        where: { id: { eq: id } },
+        columns: { status: true, invoiceId: true },
+      });
+    // The expense billed on another invoice keeps exactly this state.
+    const elsewhereBefore = await readExpense(elsewhere);
+    expect(elsewhereBefore?.invoiceId).toBe(otherInvoiceId);
+    const release = async () => {
+      const events: AuditEvent[] = [];
+      const released = await createScopedDb(
+        testDb,
+        [ids.wsA1],
+        ids.orgA,
+        ids.userA1,
+      )(
+        async (tx) =>
+          await releaseInvoiceExpenses(testTransaction(tx), {
+            invoiceId,
+            selection: { type: "invoice" },
+            now: new Date("2026-12-08T09:00:00Z"),
+            recordAuditEvent: async (_tx, recorded) => {
+              events.push(...(Array.isArray(recorded) ? recorded : [recorded]));
+            },
+          }),
+      );
+      return { released: released.map((row) => row.id), events };
+    };
+
+    const first = await release();
+    expect(first.released).toEqual([onInvoice]);
+    expect(first.events).toMatchObject([
+      {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
+        resourceId: onInvoice,
+      },
+    ]);
+    // Replayed, the release finds no expense left on the invoice.
+    expect(await release()).toEqual({ released: [], events: [] });
+    expect(await readExpense(onInvoice)).toEqual({
+      status: BILLING_STATUS.APPROVED,
+      invoiceId: null,
+    });
+    expect(await readExpense(elsewhere)).toEqual(elsewhereBefore);
   });
 
   test("expense overrides preserve the source and can be reset", async () => {

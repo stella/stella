@@ -8,12 +8,13 @@
 //
 // On macOS the relaunch therefore runs from a detached helper that outlives
 // this process, waits for it to exit, and asks LaunchServices to open the
-// bundle: a Gatekeeper-evaluated launch that belongs to no old job. Windows
-// never reaches this module; the updater plugin hands off to the installer,
-// which relaunches the app itself.
+// bundle: a Gatekeeper-evaluated launch that belongs to no old job. An
+// update on Windows never reaches this module; the updater plugin hands off
+// to the installer, which relaunches the app itself.
 //
 // It is private to the updater and asks for the clearance the updater's one
-// relaunch check hands out, so nothing relaunches past a blocker.
+// relaunch check hands out, so nothing relaunches past a blocker; the exit
+// itself goes through `app_exit` with the clearance's `ExitClearance`.
 
 pub(super) enum Cause {
   Update,
@@ -26,14 +27,14 @@ pub(super) use macos::request;
 #[cfg(not(target_os = "macos"))]
 pub(super) fn request(
   handle: &tauri::AppHandle,
-  _clearance: &super::RelaunchClearance<'_>,
+  clearance: &super::RelaunchClearance<'_>,
   cause: Cause,
 ) -> Result<(), String> {
   crate::desktop_crash::clean_exit(handle);
   match cause {
-    Cause::Update => handle.restart(),
+    Cause::Update => crate::app_exit::restart_now(handle, clearance.exit_clearance()),
     Cause::Activity => {
-      handle.request_restart();
+      crate::app_exit::restart(handle, clearance.exit_clearance());
       Ok(())
     }
   }
@@ -116,7 +117,7 @@ done
 
   pub(in crate::updater) fn request(
     handle: &AppHandle,
-    _clearance: &crate::updater::RelaunchClearance<'_>,
+    clearance: &crate::updater::RelaunchClearance<'_>,
     cause: super::Cause,
   ) -> Result<(), String> {
     let env = handle.env();
@@ -141,7 +142,7 @@ done
       .spawn()
       .map_err(|err| format!("relaunch helper could not be spawned: {err}"))?;
 
-    handle.exit(0);
+    crate::app_exit::exit(handle, clearance.exit_clearance(), 0);
     Ok(())
   }
 

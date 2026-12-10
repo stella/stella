@@ -360,6 +360,7 @@
     "scripts/migration-rehearsal-startup-refusal.test.ts": ["**"],
     "scripts/migration-rehearsal-writer-gap.test.ts": ["**"],
     "scripts/migration-restamp.test.ts": ["**"],
+    "scripts/migration-restamp-targets.test.ts": ["**"],
     "scripts/migration-commute.test.ts": ["**"],
     "scripts/migration-order-refs.test.ts": ["**"],
     "scripts/model-catalog-check.test.ts": ["**"],

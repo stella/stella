@@ -173,6 +173,7 @@
     "disarm-auto-merge.yml/disarm": "pr-fast",
     "bot-refresh-auto-merge.yml/arm": "pr-fast",
     "autofix-generated-conflicts.yml/dispatch": "main",
+    "migration-restamp-armed.yml/dispatch": "pr-fast",
     "generated-conflicts-resolve.yml/resolve": "main",
     "generated-conflicts-publish.yml/publish": "main",
     "desktop-release-canary.yml/check-latest": "main",
@@ -300,6 +301,10 @@
       "cancelInProgress": false
     },
     "autofix-generated-conflicts.yml": {
+      "role": "publish",
+      "cancelInProgress": false
+    },
+    "migration-restamp-armed.yml": {
       "role": "publish",
       "cancelInProgress": false
     },

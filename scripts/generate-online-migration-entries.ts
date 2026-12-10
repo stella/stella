@@ -75,7 +75,7 @@ const problemsOf = async (stem: string): Promise<string[]> => {
     );
   } else if (!existsSync(`${drizzle}${introducedBy}/migration.sql`)) {
     problems.push(
-      `introducedBy names ${introducedBy}, which is not a migration in apps/api/drizzle; re-stamp with --update-references`,
+      `introducedBy names ${introducedBy}, which is not a migration in apps/api/drizzle; re-stamp with bun scripts/migration-restamp.ts --write --base origin/main`,
     );
   }
   return problems;
