@@ -1,0 +1,115 @@
+/**
+ * The test cases of a Bun JUnit report (`bun test --reporter=junit`), each
+ * with the full name `bun test -t` matches against.
+ *
+ * Bun 1.4 writes one `<testsuite>` per file (its `name` is the file path), a
+ * nested `<testsuite>` per `describe` block, and a `<testcase>` per test with
+ * the path relative to the working directory in `file`. `--isolate` runs
+ * still write every file into the one report; a file that registers no test
+ * gets no `<testsuite>` at all. A skipped or todo test carries a `<skipped>`
+ * child. The `classname` attribute joins the describe names innermost first
+ * with ` > `, so it cannot be split back when a name contains ` > `; the
+ * nesting of the `<testsuite>` elements is read instead.
+ */
+
+export type JunitTestCase = {
+  /** The test file, relative to the directory the run started in, with `/`
+   *  separators. */
+  readonly file: string;
+  /** The describe names outermost first, then the test name, joined by a
+   *  space: the name a `-t` pattern is matched against. */
+  readonly fullName: string;
+  readonly skipped: boolean;
+};
+
+// XML names are case-sensitive: `&AMP;` is no entity, and stays as written.
+const XML_ENTITY = /&(?:#[xX]([\da-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/gu;
+
+const namedEntity = (name: string): string | undefined => {
+  switch (name) {
+    case "amp":
+      return "&";
+    case "apos":
+      return "'";
+    case "gt":
+      return ">";
+    case "lt":
+      return "<";
+    case "quot":
+      return '"';
+    default:
+      return undefined;
+  }
+};
+
+const MAX_CODE_POINT = 0x10_ff_ff;
+
+const decodeXml = (text: string): string =>
+  text.replaceAll(
+    XML_ENTITY,
+    (
+      reference: string,
+      hex: string | undefined,
+      decimal: string | undefined,
+      name: string | undefined,
+    ) => {
+      if (name !== undefined) {
+        return namedEntity(name) ?? reference;
+      }
+      const codePoint =
+        hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
+      return codePoint <= MAX_CODE_POINT
+        ? String.fromCodePoint(codePoint)
+        : reference;
+    },
+  );
+
+/** Report paths use the platform's separator; matrix paths use `/`. */
+export const toPosixPath = (file: string): string => file.replaceAll("\\", "/");
+
+const attribute = (attributes: string, name: string): string | undefined => {
+  const value = new RegExp(`\\s${name}="([^"]*)"`, "u").exec(attributes)?.[1];
+  return value === undefined ? undefined : decodeXml(value);
+};
+
+// Bun escapes `<` and `>` inside attribute values and text, so every literal
+// `<` starts a tag and every literal `>` ends one.
+const TAG = /<(\/?)(testsuite|testcase|skipped)\b([^>]*)>/gu;
+
+export const parseJunitTestCases = (xml: string): JunitTestCase[] => {
+  const cases: JunitTestCase[] = [];
+  // The open <testsuite> names: the file first, then each describe block.
+  const suites: string[] = [];
+  let open: { file: string; fullName: string; skipped: boolean } | undefined;
+  for (const [, closing = "", tag = "", rest = ""] of xml.matchAll(TAG)) {
+    const selfClosing = rest.endsWith("/");
+    if (tag === "testsuite") {
+      if (closing === "/") {
+        suites.pop();
+      } else if (!selfClosing) {
+        suites.push(attribute(rest, "name") ?? "");
+      }
+    } else if (tag === "testcase") {
+      if (closing === "/") {
+        if (open !== undefined) {
+          cases.push(open);
+        }
+        open = undefined;
+        continue;
+      }
+      const testCase = {
+        file: toPosixPath(attribute(rest, "file") ?? suites.at(0) ?? ""),
+        fullName: [...suites.slice(1), attribute(rest, "name") ?? ""].join(" "),
+        skipped: false,
+      };
+      if (selfClosing) {
+        cases.push(testCase);
+      } else {
+        open = testCase;
+      }
+    } else if (open !== undefined && closing === "") {
+      open.skipped = true;
+    }
+  }
+  return cases;
+};

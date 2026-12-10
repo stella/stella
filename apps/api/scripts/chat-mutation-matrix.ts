@@ -29,8 +29,13 @@ import { panic } from "better-result";
 //   bun apps/api/scripts/chat-mutation-matrix.ts --self-test check the restore
 //
 // Scenarios run on demand and nightly; PR CI validates the targets with --check.
-// Each scenario entry runs twice, once unchanged and once mutated.
+// Each scenario entry runs twice, once unchanged and once mutated. The API
+// and web test runners check every run that includes a scenario file in full:
+// each active entry of that file must name a test that ran and was not
+// skipped (packages/scripts/src/chat-matrix-scenarios.ts), so a change that
+// renames, removes or skips a scenario test fails in its own pull request.
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -41,71 +46,25 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { printError } from "@stll/errors";
+import {
+  CHAT_MUTATION_MATRIX_PATH,
+  type ChatMatrixEntry as Entry,
+  MATRIX_WEB_PREFIX as WEB_PREFIX,
+  readChatMatrix as readMatrix,
+  scenarioTestPattern,
+} from "@stll/scripts/src/chat-matrix-scenarios";
 
 import { CHAT_ORACLE } from "../src/tests/helpers/chat-oracles";
 import { RECORDED_CONVERSATION_SUITES } from "../src/tests/helpers/recorded-conversation-suites";
 
 const API_ROOT = path.resolve(import.meta.dir, "..");
 const WEB_ROOT = path.resolve(API_ROOT, "../web");
-/** A path relative to apps/api that lies in the web app. */
-const WEB_PREFIX = "../web/";
 const RECORDINGS_DIR = path.join(
   WEB_ROOT,
   "src/components/chat/__fixtures__/recorded-conversations",
 );
-const MATRIX_PATH = path.join(import.meta.dir, "chat-mutation-matrix.json");
 const SCENARIO_TIMEOUT_MS = 10 * 60_000;
 const ORACLE_IDS = new Set<string>(Object.values(CHAT_ORACLE));
-
-type Entry = {
-  behaviour: string;
-  file: string;
-  fix: string;
-  id: string;
-  oracle: string;
-  reason?: string;
-  /** The web scenario replays recorded conversations: record them again
-   *  from the mutated tree before it runs. */
-  rerecord?: boolean;
-  replace: string;
-  scenario: { file: string; test: string };
-  search: string;
-  status: "active" | "pending" | "retired";
-};
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const isEntry = (value: unknown): value is Entry => {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const scenario = value["scenario"];
-  return (
-    ["behaviour", "file", "fix", "id", "oracle", "replace", "search"].every(
-      (key) => typeof value[key] === "string",
-    ) &&
-    (value["status"] === "active" ||
-      value["status"] === "pending" ||
-      value["status"] === "retired") &&
-    isRecord(scenario) &&
-    typeof scenario["file"] === "string" &&
-    typeof scenario["test"] === "string" &&
-    (value["rerecord"] === undefined || typeof value["rerecord"] === "boolean")
-  );
-};
-
-const readMatrix = (matrixPath: string): Entry[] => {
-  const parsed: unknown = JSON.parse(readFileSync(matrixPath, "utf-8"));
-  const entries =
-    typeof parsed === "object" && parsed !== null && "entries" in parsed
-      ? parsed.entries
-      : undefined;
-  if (!Array.isArray(entries) || !entries.every(isEntry)) {
-    return panic(`${matrixPath} does not match the entry shape`);
-  }
-  return entries;
-};
 
 /** Problems with the data itself, before anything runs. */
 const validate = (entries: readonly Entry[]): string[] => {
@@ -129,6 +88,13 @@ const validate = (entries: readonly Entry[]): string[] => {
       problems.push(`${entry.id}: only a web scenario replays recordings`);
     }
     if (entry.status === "active") {
+      // A deleted scenario file never runs, so the test runners' check that
+      // every active entry names a test that ran cannot see it.
+      if (!existsSync(path.join(API_ROOT, entry.scenario.file))) {
+        problems.push(
+          `${entry.id}: the scenario file ${entry.scenario.file} does not exist; point the entry at the test that now covers its behaviour, or retire it with a reason`,
+        );
+      }
       const source = readFileSync(path.join(API_ROOT, entry.file), "utf-8");
       const occurrences = source.split(entry.search).length - 1;
       if (entry.search === "" || occurrences !== 1) {
@@ -140,9 +106,6 @@ const validate = (entries: readonly Entry[]): string[] => {
   }
   return problems;
 };
-
-const escapeRegExp = (text: string): string =>
-  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
 
 type ScenarioRun = { output: string; passed: boolean; timedOut: boolean };
 
@@ -216,13 +179,6 @@ const withMutatedFile = async <T>(
     process.off("unhandledRejection", onUncaught);
   }
 };
-
-/**
- * The `-t` filter for exactly one scenario test, inside a describe block or
- * at the top level of its file.
- */
-export const scenarioTestPattern = (test: string): string =>
-  `^(?:.* )?${escapeRegExp(test)}$`;
 
 /**
  * The command that runs one scenario test: the api package's runner, or the
@@ -480,7 +436,7 @@ const main = async (): Promise<number> => {
   const matrixIndex = args.indexOf("--matrix");
   const matrixPath =
     matrixIndex === -1
-      ? MATRIX_PATH
+      ? CHAT_MUTATION_MATRIX_PATH
       : (args[matrixIndex + 1] ?? panic("--matrix needs a file"));
   const entries = readMatrix(matrixPath);
   const problems = validate(entries);
