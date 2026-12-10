@@ -56,6 +56,7 @@ import {
 } from "@/api/lib/case-law/citation-resolution";
 import type { CitationArrival } from "@/api/lib/case-law/citation-resolution";
 import {
+  CITATION_RESOLUTION_RULE,
   CITATION_RESOLUTION_STATUS,
   citationReopenableByKeySql,
   effectiveCitationIdentifierTypeSql,
@@ -1378,6 +1379,80 @@ test("a fenced holder answers nothing while its identifiers remain", async () =>
   expect(await outcomeOf(citation)).toEqual({
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
     cited: remaining,
+  });
+  await walk();
+  expect(await citationsToRemoved()).toBe(0);
+});
+
+/** The rule and target a citation's row now holds, or undefined once it is gone. */
+const linkOf = async (id: SafeId<"caseLawCitation">) =>
+  (
+    await db
+      .select({
+        status: caseLawCitations.resolutionStatus,
+        rule: caseLawCitations.resolutionRuleId,
+        cited: caseLawCitations.citedDecisionId,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, id))
+  ).at(0);
+
+test("another decision's citation drawn to a removed holder is kept and answered by the one that remains", async () => {
+  const { citing, removed, remaining, citation } = await twoHolderCorpus();
+  // The text dates the removed holder, which the date rule links.
+  await db
+    .update(caseLawCitations)
+    .set({ citedDecisionDate: "2019-01-01" })
+    .where(eq(caseLawCitations.id, citation));
+  await resolveOwnCitations(citing);
+  expect(await linkOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.DECISION_DATE,
+    cited: removed,
+  });
+  await fence(removed);
+  await publisherRemoval(removed);
+  // The removal write already answered it: the row stays, unlinked from the
+  // tombstone, and the one remaining holder takes it.
+  expect(await citationsToRemoved()).toBe(0);
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await linkOf(citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+    cited: remaining,
+  });
+});
+
+test("another decision's citation drawn to a removed sole holder is kept and left unmatched", async () => {
+  const { arriving } = await queueCorpus();
+  const later = await citeLater();
+  await resolveOwnCitations(later.citing);
+  expect(await outcomeOf(later.citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    cited: arriving.id,
+  });
+  // A pending row an earlier reopen left linked, with no key the resolver
+  // could answer it by.
+  const unkeyed = createSafeId<"caseLawCitation">();
+  await db.insert(caseLawCitations).values({
+    id: unkeyed,
+    citingDecisionId: later.citing,
+    citationText: "unkeyed",
+    resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    citedDecisionId: arriving.id,
+  });
+  await fence(arriving.id);
+  await publisherRemoval(arriving.id);
+  await drainCitationArrivals(db.transaction.bind(db));
+  expect(await linkOf(later.citation)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    rule: null,
+    cited: null,
+  });
+  expect(await linkOf(unkeyed)).toEqual({
+    status: CITATION_RESOLUTION_STATUS.PENDING,
+    rule: null,
+    cited: null,
   });
   await walk();
   expect(await citationsToRemoved()).toBe(0);

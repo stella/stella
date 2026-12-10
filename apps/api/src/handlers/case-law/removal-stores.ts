@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { eq, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import {
   caseLawCitationArrivals,
@@ -20,6 +20,11 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { invalidateRemovedCitationAuthorityTx } from "@/api/lib/case-law/citation-authority";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
+import {
+  recordCitationReopenRun,
+  withdrawCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 
 /**
@@ -81,24 +86,26 @@ export const CASE_LAW_REMOVAL_STORES = {
         .delete(caseLawCitationArrivals)
         .where(eq(caseLawCitationArrivals.decisionId, id)),
   },
+  // The erased decision's own citations go. The citations other decisions
+  // make to it are their references: they lose the link and are answered
+  // again among the decisions that remain, the first page in this write.
   case_law_citations: {
     type: "remove",
     erase: async (
-      tx: CitationGraphTransaction<Transaction>,
+      tx: CaseLawRemovalTransaction,
       id: SafeId<"caseLawDecision">,
-    ) =>
+    ) => {
       // audit: skip — derived rows belong to the canonical redaction audit.
       await tx
         .delete(caseLawCitations)
-        .where(
-          or(
-            eq(caseLawCitations.citingDecisionId, id),
-            eq(caseLawCitations.citedDecisionId, id),
-          ),
-        ),
+        .where(eq(caseLawCitations.citingDecisionId, id));
+      await settleReopenedCitations(tx, [
+        await withdrawCitationsResolvedTo(tx, [id], recordCitationReopenRun),
+      ]);
+    },
   },
-  // The erased decision's citations go above, so nothing is left for the
-  // drain to decide again; its queue entry is withdrawn with them.
+  // No citation is resolved to the erased decision any more (above), so a
+  // queued page of them has nothing left to decide; its entry is withdrawn.
   case_law_citation_host_reopens: {
     type: "remove",
     erase: async (tx: Transaction, id: SafeId<"caseLawDecision">) =>
