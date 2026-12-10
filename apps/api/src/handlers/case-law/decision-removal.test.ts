@@ -111,6 +111,20 @@ test("every tenant table that holds a copy of a decision has a row-removal dispo
   });
   expect(copies).toContain("legal_reader_annotations");
   expect(copies.filter((name) => !declared.has(name))).toEqual([]);
+  // And the other way: every tenant table declared kept is a registered copy.
+  expect(
+    CASE_LAW_DECISION_ROW_REMOVAL.filter(({ table, type }) => {
+      const entry = tables.find(
+        (candidate) => getTableConfig(candidate).name === table,
+      );
+      return (
+        type === "kept" &&
+        entry !== undefined &&
+        isTenantTable(getTableConfig(entry)) &&
+        !copies.includes(table)
+      );
+    }),
+  ).toEqual([]);
   // Unguarded tenant references are in the copy registry, so neither census misses one.
   expect(
     unguardedReferences().filter((name) => {

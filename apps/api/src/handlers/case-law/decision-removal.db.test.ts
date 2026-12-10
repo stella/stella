@@ -759,4 +759,18 @@ test("the ingestion role, which no policy lets read a link, still learns one exi
       `),
     ),
   ).toEqual([{ ingestion_reads_links: false, request_executes: false }]);
+  // The read sees every link only as the owner of a table whose policies do
+  // not bind its owner; forcing them would hide links and must fail here.
+  expect(
+    executedRows(
+      await db.execute(sql`
+        SELECT procedure.prosecdef AS definer,
+          pg_catalog.pg_get_userbyid(procedure.proowner) = pg_catalog.pg_get_userbyid(relation.relowner) AS owns_links,
+          relation.relforcerowsecurity AS forced
+        FROM pg_catalog.pg_proc procedure, pg_catalog.pg_class relation
+        WHERE procedure.oid = 'public.case_law_decision_matter_link_exists(uuid)'::regprocedure
+          AND relation.oid = 'public.case_law_matter_links'::regclass
+      `),
+    ),
+  ).toEqual([{ definer: true, owns_links: true, forced: false }]);
 });
