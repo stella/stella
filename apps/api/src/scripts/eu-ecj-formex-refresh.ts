@@ -4,10 +4,11 @@ import { open, rename, unlink } from "node:fs/promises";
 import * as v from "valibot";
 
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingestion-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
-import { caseLawDecisions } from "@/api/db/schema";
+import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import {
   ECJ_LANGUAGES,
   isValidCelex,
@@ -19,7 +20,10 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  type CaseLawIngestionHandle,
+  openCaseLawReadOnlySession,
+} from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { iterateCursorPages } from "@/api/lib/pagination";
@@ -33,6 +37,21 @@ export class EcjFormexRefreshInputError extends TaggedError(
 }> {}
 
 const REFRESH_IDENTITY_LOOKUP_BATCH_SIZE = 500;
+
+/** Bind source discovery and the refresh's planning queries to the read-only door. */
+export const openEcjFormexRefreshSource = async () => {
+  const { ingestionDb } = await openCaseLawReadOnlySession();
+  const source = (
+    await ingestionDb((tx) =>
+      tx
+        .select({ id: caseLawSources.id })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.EU_ECJ))
+        .limit(1),
+    )
+  ).at(0);
+  return { ingestionDb, source };
+};
 
 const REPLAY_COLUMNS = {
   id: caseLawDecisions.id,
