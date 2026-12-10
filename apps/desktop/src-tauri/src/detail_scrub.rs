@@ -877,7 +877,7 @@ pub(crate) mod tests {
   /// What a lawyer's titles name a matter by, which must stay.
   pub(crate) const NEGATIVES: &[&str] = &[
     "15 C 123/2024 - rozsudek.pdf",
-    "Spis 2024-017 Pronajímatel v. Nájemce",
+    "Spis 2024-017 Pešlová v. Nájemce",
     "29 Cdo 4567/2023 – dovolání",
     "8Cdo/123/2023",
     "I C 1234/24 Sąd Rejonowy",
@@ -886,7 +886,7 @@ pub(crate) mod tests {
     "Smlouva o dílo 15.03.2024",
     "Faktura 2024-03-15 č. 20240315",
     "Hovor +420 603 123 456",
-    "spisovna@example.cz - Outlook",
+    "radka.peslova@kancelar.test - Outlook",
     "sk-preklad-smlouvy-final-verze.docx",
     "risk-assessment-checklist-final-2024.xlsx",
     "Faktura 8552101239",

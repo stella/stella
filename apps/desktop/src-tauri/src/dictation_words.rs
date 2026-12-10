@@ -692,10 +692,10 @@ mod tests {
   #[test]
   fn the_member_name_is_seeded_once_even_into_a_list_seeded_before() {
     let (root, organization) = seed_files();
-    assert!(seed_once(&organization, "Acme Law", LIMITS).unwrap());
+    assert!(seed_once(&organization, "Lípa Legal", LIMITS).unwrap());
     let member = member_files(&root);
     assert!(seed_once(&member, " Pan Prvák ", LIMITS).unwrap());
-    assert_eq!(stored(&member), list(&["Pan Prvák", "Acme Law"]));
+    assert_eq!(stored(&member), list(&["Pan Prvák", "Lípa Legal"]));
     assert_eq!(
       member.seeded.read().as_deref(),
       Some(Seed::MemberName.marker())
@@ -704,11 +704,11 @@ mod tests {
     // The speaker removes it; neither seeding brings it back.
     member
       .words
-      .write(&serde_json::to_string(&list(&["Acme Law"])).unwrap())
+      .write(&serde_json::to_string(&list(&["Lípa Legal"])).unwrap())
       .unwrap();
     assert!(!seed_once(&member, "Pan Prvák", LIMITS).unwrap());
-    assert!(!seed_once(&organization, "Acme Law", LIMITS).unwrap());
-    assert_eq!(stored(&member), list(&["Acme Law"]));
+    assert!(!seed_once(&organization, "Lípa Legal", LIMITS).unwrap());
+    assert_eq!(stored(&member), list(&["Lípa Legal"]));
     std::fs::remove_dir_all(root).unwrap();
   }
 
@@ -728,15 +728,15 @@ mod tests {
   #[test]
   fn the_organization_name_is_seeded_once_and_stays_removed() {
     let (root, files) = seed_files();
-    assert!(seed_once(&files, " Acme Law ", LIMITS).unwrap());
-    assert_eq!(stored(&files), list(&["Acme Law"]));
+    assert!(seed_once(&files, " Lípa Legal ", LIMITS).unwrap());
+    assert_eq!(stored(&files), list(&["Lípa Legal"]));
 
     // The speaker removes it; seeding again leaves it out.
     files
       .words
       .write(&serde_json::to_string(&list(&["NDA"])).unwrap())
       .unwrap();
-    assert!(!seed_once(&files, "Acme Law", LIMITS).unwrap());
+    assert!(!seed_once(&files, "Lípa Legal", LIMITS).unwrap());
     assert_eq!(stored(&files), list(&["NDA"]));
     std::fs::remove_dir_all(root).unwrap();
   }
@@ -746,10 +746,10 @@ mod tests {
     let (root, files) = seed_files();
     files
       .words
-      .write(&serde_json::to_string(&list(&["NDA", "acme law"])).unwrap())
+      .write(&serde_json::to_string(&list(&["NDA", "lípa legal"])).unwrap())
       .unwrap();
-    assert!(!seed_once(&files, "Acme Law", LIMITS).unwrap());
-    assert_eq!(stored(&files), list(&["NDA", "acme law"]));
+    assert!(!seed_once(&files, "Lípa Legal", LIMITS).unwrap());
+    assert_eq!(stored(&files), list(&["NDA", "lípa legal"]));
     std::fs::remove_dir_all(root).unwrap();
 
     assert_eq!(
