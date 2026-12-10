@@ -38,6 +38,7 @@ const ENTITY_VERSIONS_ID_ENTITY_WS_UIDX = "entity_versions_id_entity_ws_uidx";
 const EXPENSES_ORG_EXTERNAL_UIDX = "expenses_org_external_uidx";
 const INVOICE_LINES_CREDITED_LINE_UIDX = "invoice_lines_credited_line_uidx";
 const INVOICES_CLIENT_NUMBER_UIDX = "invoices_client_number_uidx";
+const INVOICES_CORRECTS_INVOICE_IDX = "invoices_corrects_invoice_idx";
 const INVOICES_ID_ORG_UNIQUE = "invoices_id_org_unique";
 const INVOICES_ID_WORKSPACE_UNIQUE = "invoices_id_workspace_unique";
 const INVOICES_ORG_EXTERNAL_UIDX = "invoices_org_external_uidx";
@@ -110,6 +111,7 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   EXPENSES_ORG_EXTERNAL_UIDX,
   INVOICE_LINES_CREDITED_LINE_UIDX,
   INVOICES_CLIENT_NUMBER_UIDX,
+  INVOICES_CORRECTS_INVOICE_IDX,
   INVOICES_ID_ORG_UNIQUE,
   INVOICES_ID_WORKSPACE_UNIQUE,
   INVOICES_ORG_EXTERNAL_UIDX,
@@ -300,6 +302,22 @@ export const INVOICE_CREDITED_LINE_UNIQUE_INDEXES = [
     isUnique: true,
     name: "invoice_lines_credited_line_uidx",
     tableName: "invoice_lines",
+  },
+] as const satisfies readonly (OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+})[];
+
+/** An issued invoice is replaced by at most one correction draft. */
+export const INVOICE_CORRECTION_UNIQUE_INDEXES = [
+  {
+    introducedBy: "20261210155301_invoice_corrections",
+    createSql:
+      'CREATE UNIQUE INDEX CONCURRENTLY "invoices_corrects_invoice_idx" ON public."invoices" USING btree ("corrects_invoice_id") WHERE "corrects_invoice_id" IS NOT NULL',
+    definitionBody:
+      "ON public.invoices USING btree (corrects_invoice_id) WHERE (corrects_invoice_id IS NOT NULL)",
+    isUnique: true,
+    name: "invoices_corrects_invoice_idx",
+    tableName: "invoices",
   },
 ] as const satisfies readonly (OnlineIndexDeclaration & {
   introducedBy: OnlineStepIntroduction;
@@ -590,6 +608,7 @@ export const ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS: readonly (Omit<
   ...CHAT_TURN_ORDINAL_UNIQUE_INDEXES,
   ...CHAT_TURN_HANDED_OVER_UNIQUE_INDEXES,
   ...INVOICE_CREDITED_LINE_UNIQUE_INDEXES,
+  ...INVOICE_CORRECTION_UNIQUE_INDEXES,
   ...FIRM_BILLING_CODE_UNIQUE_INDEXES,
   ...LEGISLATION_UNIQUE_INDEXES,
   ...FALLBACK_DECISION_UNIQUE_INDEXES,
