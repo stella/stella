@@ -64,8 +64,8 @@ struct TrayArt {
 /// badge stay monochrome and the ring is a transparent cut-out. Tauri hands
 /// the bitmap over at one pixel per point and the status item caps it at the
 /// 22 pt bar height, so a 44 px canvas is drawn at 22 pt with two pixels per
-/// point: sharp on Retina. The glyph fills the middle 30 px (15 pt), the
-/// weight of the system's own menu bar items.
+/// point: sharp on Retina. The glyph is 30 px (15 pt), the weight of the
+/// system's own menu bar items, set 1 px below centre to sit level with them.
 const TEMPLATE_TRAY_ART: TrayArt = TrayArt {
   png: include_bytes!("../icons/tray-icon-44-template.png"),
   recording_dot: image::Rgba([0, 0, 0, 255]),
