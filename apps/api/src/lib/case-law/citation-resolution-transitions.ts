@@ -304,7 +304,6 @@ export const withdrawCitationsResolvedTo = async <
          LIMIT ${Math.max(budget - sampled.length, 0)}`,
     },
   });
-  // audit: skip — derived citation graph, not a user action
   const unlinked = executedRows(
     await unlink.execute({
       kind: "drizzle",
