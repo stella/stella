@@ -315,6 +315,7 @@
     "scripts/generated-artifacts.test.ts": ["**"],
     "scripts/generated-conflicts-workflows.test.ts": ["**"],
     "scripts/generated-conflicts.test.ts": ["**"],
+    "scripts/generated-files-depth.test.ts": ["**"],
     "scripts/generated-files-format.test.ts": ["**"],
     "scripts/generated-files-guard.test.ts": ["**"],
     "scripts/generated-files.test.ts": ["**"],
