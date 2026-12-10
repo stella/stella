@@ -97,11 +97,9 @@ pub(crate) fn exit_requested(app: &AppHandle, code: Option<i32>) -> bool {
 
 #[cfg(test)]
 mod tests {
-  /// What ends or restarts the process, and the only files besides this one
-  /// that may name it. `main.rs` ends a helper mode that starts no app; on
-  /// Windows the updater's install ends the process, and
-  /// `local_store::install_update` takes the relaunch clearance, which
-  /// carries an `ExitClearance`.
+  /// What ends or restarts the process, and the only files (under `src/`)
+  /// besides this one that may name it. `main.rs` ends a helper mode that
+  /// starts no app.
   const EXITS: &[(&str, &[&str])] = &[
     (".exit(", &[]),
     (".restart()", &[]),
@@ -111,9 +109,19 @@ mod tests {
     ("AppHandle::request_restart(", &[]),
     ("process::exit(", &["main.rs"]),
     ("process::abort(", &[]),
-    (".install(package", &["local_store.rs"]),
-    ("download_and_install(", &[]),
+    ("process::restart(", &[]),
+    ("download_and_install", &[]),
   ];
+
+  /// On Windows the updater plugin's install ends the process. Only
+  /// `local_store::install_update` calls it, and it takes the relaunch
+  /// clearance, which carries an `ExitClearance`. In any other file that
+  /// names the plugin, any `.install(` method call counts, and so do a call
+  /// through the type (`Update::install(`) and importing the type under
+  /// another name, which would hide one.
+  const UPDATER_PLUGIN: &str = "tauri_plugin_updater";
+  const UPDATE_INSTALLS: &[&str] = &[".install(", "Update::install(", "Updateas"];
+  const UPDATE_INSTALLER: &str = "local_store.rs";
 
   /// Every exit and restart goes through this module: a call anywhere else
   /// would skip what holds an exit.
@@ -126,7 +134,7 @@ mod tests {
       .unwrap_or_default()
       .to_string();
     let mut offenders = Vec::new();
-    let mut pending = vec![root];
+    let mut pending = vec![root.clone()];
     while let Some(dir) = pending.pop() {
       for entry in std::fs::read_dir(&dir).expect("read src-tauri/src") {
         let path = entry.expect("read a directory entry").path();
@@ -134,22 +142,38 @@ mod tests {
           pending.push(path);
           continue;
         }
+        // Where the file sits under `src/`, so a file elsewhere with an
+        // allowed name is not let through.
         let name = path
-          .file_name()
-          .and_then(|name| name.to_str())
-          .unwrap_or_default()
-          .to_string();
+          .strip_prefix(&root)
+          .expect("a file under src-tauri/src")
+          .components()
+          .map(|part| part.as_os_str().to_string_lossy())
+          .collect::<Vec<_>>()
+          .join("/");
         // Test-only files (`mod tests;` behind `#[cfg(test)]`) start
         // processes of their own.
         if !name.ends_with(".rs") || name == own || name.ends_with("tests.rs") {
           continue;
         }
-        // The whole file, its tests and comments too: a call held back by
-        // a `#[cfg(test)]` earlier in the file still counts.
-        let source = std::fs::read_to_string(&path).expect("read a source file");
+        // The whole file, its tests and comments too, without whitespace: a
+        // call held back by a `#[cfg(test)]` earlier in the file, or split
+        // over lines, still counts.
+        let source: String = std::fs::read_to_string(&path)
+          .expect("read a source file")
+          .chars()
+          .filter(|c| !c.is_whitespace())
+          .collect();
         for (call, allowed) in EXITS {
           if source.contains(call) && !allowed.contains(&name.as_str()) {
             offenders.push(format!("{}: {call}", path.display()));
+          }
+        }
+        if source.contains(UPDATER_PLUGIN) && name != UPDATE_INSTALLER {
+          for call in UPDATE_INSTALLS {
+            if source.contains(call) {
+              offenders.push(format!("{}: {call}", path.display()));
+            }
           }
         }
       }
