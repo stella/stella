@@ -4,7 +4,7 @@ import { toNormalizedEntity, toNormalizedSearchResult } from "./normalized.js";
 import type { AresCompany } from "./types.js";
 
 const company: AresCompany = {
-  ico: "27082440",
+  ico: "99000008",
   name: "Example a.s.",
   legalForm: "121",
   address: {
@@ -19,14 +19,14 @@ const company: AresCompany = {
     country: "Česká republika",
     textAddress: "Example Street 1/2A, Prague",
   },
-  dateEstablished: "2003-08-26",
+  dateEstablished: "2010-01-04",
   dateDissolved: null,
-  dateRegistered: "2003-08-26",
+  dateRegistered: "2010-01-04",
   czNace: [],
-  registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+  registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=99000008",
   source: "res",
   status: "AKTIVNI",
-  courtFile: { court: "Městský soud v Praze", section: "B", insert: "8573" },
+  courtFile: { court: "Městský soud v Praze", section: "B", insert: "1001" },
   shareCapital: "10 000 000 Kc",
   statutoryBodies: [
     {
@@ -67,10 +67,10 @@ describe("ARES normalized projection", () => {
   test("preserves rich registry fields and declares unsupported fields", () => {
     const entity = toNormalizedEntity(company, { vrLoaded: true });
     expect(entity.registryId.scheme).toBe("CZ-ICO");
-    expect(String(entity.registryId.value)).toBe("27082440");
+    expect(String(entity.registryId.value)).toBe("99000008");
     expect(entity.registryRecord).toMatchObject({
       availability: "available",
-      value: { reference: "B 8573 Městský soud v Praze" },
+      value: { reference: "B 1001 Městský soud v Praze" },
     });
     expect(entity.keyPeople).toMatchObject({
       availability: "available",

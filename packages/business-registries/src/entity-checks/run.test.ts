@@ -631,25 +631,25 @@ describe("Czech insolvency check input", () => {
       {
         type: "person",
         firstName: "J",
-        lastName: "Novák",
+        lastName: "Osoba",
         birthDate: "1980-01-01",
       },
       {
         type: "person",
-        firstName: "Jan",
-        lastName: "Novák",
+        firstName: "Testovací",
+        lastName: "Osoba",
         birthDate: "1980-02-30",
       },
       {
         type: "person",
-        firstName: "Jan",
-        lastName: "Novák",
+        firstName: "Testovací",
+        lastName: "Osoba",
         birthDate: "01.02.1980",
       },
       {
         type: "person",
-        firstName: "Jan",
-        lastName: "Novák",
+        firstName: "Testovací",
+        lastName: "Osoba",
         birthDate: "2999-01-01",
       },
     ];
@@ -808,8 +808,8 @@ describe("Czech VAT reliability check", () => {
       kind: "cz-vat-reliability",
       subject: {
         type: "person",
-        firstName: "Jan",
-        lastName: "Novák",
+        firstName: "Testovací",
+        lastName: "Osoba",
         birthDate: "1980-01-01",
       },
     });
