@@ -187,11 +187,19 @@ export const CORPUS_FINAL_INDEX_INDEXING_V8 = {
  * an allowance of its own, tight enough to catch a slower pipeline.
  *
  * Measured there with a matured split, from the delete request to the
- * replacement being readable: p50 and p95 about 33 s. Production splits are
- * far larger than the suite's, and each delete rewrites the splits it
- * touches, so the allowance is 10 min, about 18 times that p95.
+ * replacement being readable: p50 and p95 about 33 s.
+ *
+ * The allowance is 30 min: about twice the observed task-to-settled time
+ * for one delete task on mature splits (about 910 s, including up to two
+ * settlement passes the bound also counts as loop turns, so the margin is
+ * wider than twice). That is a single task, not a distribution.
+ *
+ * The bound below counts the maturation as its own term, so this allowance
+ * never includes it. From the append's acceptance (`append_committed_at`)
+ * to readable is the publish delay plus the turn that proves the append
+ * past its barrier, one of the bound's loop turns.
  */
-const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 10 * 60_000;
+const CORPUS_INDEX_DELETE_APPLY_ALLOWANCE_MS = 30 * 60_000;
 
 /**
  * Projection loop turns a replacement's gap spends beside the engine's own

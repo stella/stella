@@ -25,7 +25,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
-import type { TwoFactorRefusalAudit } from "@/api/lib/auth/two-factor-refusal-audit";
+import type { OrganizationRefusalAudit } from "@/api/lib/auth/organization-refusal-audit";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { insertAutomatedFlowRunWithinCap } from "@/api/lib/flows/automated-run-cap";
@@ -137,7 +137,7 @@ describe("startAutomatedFlowRun authorization gate", () => {
       .from(flowRuns)
       .where(eq(flowRuns.workspaceId, workspaceId));
 
-  const refusals: TwoFactorRefusalAudit[] = [];
+  const refusals: OrganizationRefusalAudit[] = [];
   const startForWorkspace = async (
     workspaceId: SafeId<"workspace">,
     {

@@ -70,7 +70,7 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  */
 
 import type { SafeId } from "@/api/lib/branded-types";
-import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -183,7 +183,7 @@ await runScriptWithErrorOutput(async () => {
   };
 
   const repairBatch = async (size: number): Promise<DecisionDateRepairBatch> =>
-    await runCitationGraphTransaction(
+    await runExclusiveCitationGraphTransaction(
       rootDb.transaction.bind(rootDb),
       async (tx) => {
         const batch = await repairDecisionDateBatch(tx, size, {
@@ -202,7 +202,7 @@ await runScriptWithErrorOutput(async () => {
         });
         for (const row of batch.unannounced) {
           console.error(
-            `${row.id}: country ${row.country} declares no resolution policy; key not re-announced`,
+            `${row.id}: country ${row.country} declares no resolution policy; its identifier arrivals were not queued`,
           );
         }
         return batch;

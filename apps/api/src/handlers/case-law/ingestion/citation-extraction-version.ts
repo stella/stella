@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import {
   CITATION_MODE,
   citationModeOf,
-} from "@/api/handlers/case-law/ingestion/citation-mode";
+} from "@/api/lib/case-law/citation-mode";
 
 /**
  * The version of the derivation a decision's stored outgoing citations came
@@ -16,7 +16,7 @@ import {
  * producer's import closure needs a higher version here, or a
  * `parser-output-unchanged: [case-law-citations] <reason>` marker.
  */
-export const CASE_LAW_CITATION_EXTRACTION_VERSION = 2;
+export const CASE_LAW_CITATION_EXTRACTION_VERSION = 3;
 
 /**
  * Whether a write rewrites the row's citation graph from its document: one

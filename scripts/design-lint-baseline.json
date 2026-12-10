@@ -367,7 +367,7 @@
     "apps/api/src/handlers/bilingual-translations/create-run.ts": 1,
     "apps/api/src/handlers/case-law/erasure.ts": 1,
     "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts": 7,
-    "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts": 6,
+    "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts": 5,
     "apps/api/src/handlers/case-law/ingestion/pipeline/corpus-mirror.ts": 1,
     "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts": 2,
     "apps/api/src/handlers/case-law/provisions/citation-count-repair.ts": 1,
@@ -436,7 +436,7 @@
     "apps/api/src/lib/billing/arrangements.ts": 1,
     "apps/api/src/lib/billing/time-timers.ts": 2,
     "apps/api/src/lib/buffer-intent-reconciliation.ts": 6,
-    "apps/api/src/lib/case-law/citation-resolution.ts": 7,
+    "apps/api/src/lib/case-law/citation-resolution.ts": 6,
     "apps/api/src/lib/case-law/research-answer-queue.ts": 1,
     "apps/api/src/lib/case-law/research-answer-runner.ts": 1,
     "apps/api/src/lib/chat/thread-compaction.ts": 1,
@@ -498,7 +498,6 @@
     "apps/api/src/mcp/template-persistence.ts": 1,
     "apps/api/src/scripts/backfill-corpus-storage.ts": 1,
     "apps/api/src/scripts/corpus-column-trim.ts": 1,
-    "apps/api/src/scripts/normalize-case-numbers-sql.ts": 1,
     "apps/api/src/scripts/seed-migration-rehearsal-plan.ts": 1
   },
   "require-polite-publisher-fetch/require-polite-publisher-fetch": {

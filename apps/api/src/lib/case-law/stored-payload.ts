@@ -15,10 +15,8 @@ import { notInArray, sql } from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
-import {
-  EMPTY_CORPUS_CONTENT_HASHES,
-  storedCorpusWriteIsCompleteSql,
-} from "@/api/lib/legal-search/corpus-storage";
+import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-content-hash";
+import { storedCorpusWriteIsCompleteSql } from "@/api/lib/legal-search/corpus-stored-write";
 import { storedObservationHasDetail } from "@/api/lib/legal-search/partial-observation-sql";
 
 /**

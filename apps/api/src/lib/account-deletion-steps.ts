@@ -31,6 +31,7 @@ import {
   organization,
   organizationSsoDomain,
   organizationSsoPendingMember,
+  organizationTrustedIssuer,
   scimIdentityTombstone,
   scimProjectionGrant,
   scimSubject,
@@ -273,6 +274,7 @@ const REVOKE_AUTH_CREDENTIALS_TABLES = [
   apikey,
   organizationSsoDomain,
   organizationSsoPendingMember,
+  organizationTrustedIssuer,
   scimIdentityTombstone,
   scimProjectionGrant,
   scimSubject,
@@ -327,6 +329,13 @@ export const revokeAuthCredentialsAndInvitations = async ({
     .update(organizationSsoDomain)
     .set({ createdBy: null })
     .where(eq(organizationSsoDomain.createdBy, currentUserId));
+  // A Claude issuer the organization trusts outlives the admin who added it;
+  // only the attribution is cleared.
+  // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
+  await tx
+    .update(organizationTrustedIssuer)
+    .set({ createdBy: null })
+    .where(eq(organizationTrustedIssuer.createdBy, currentUserId));
   // Remove pending SSO membership requests for the deleted user and clear reviewer attribution.
   // audit: skip - verifyAndDeleteUser records the parent account-deletion request in this transaction.
   await tx

@@ -1,0 +1,3 @@
+{
+  "add-constraint": "One CHECK constraint is widened by one allowed value, added NOT VALID in the statement that drops its predecessor, so no row is scanned; catalog-only under 1s lock_timeout and 5s statement_timeout. Every stored row satisfies the narrower predecessor, so nothing is left to validate."
+}

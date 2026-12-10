@@ -1,18 +1,21 @@
 {
   "route": "/settings/organization/sso",
-  "reason": "Organization single sign-on is served on every deployment, so the SSO settings read now answers with the organization's policy, providers, domains, provisioning and SCIM tokens instead of a 404 (bounded reads by organization key). The page and every setup step name the organization the settings belong to, from the member's organization list (one bounded read the app shell shares), and the settings read counts the members who have not yet signed in through SSO (one bounded count) so requiring SSO says why it waits.",
+  "reason": "Organization single sign-on is served on every deployment, so the SSO settings read now answers with the organization's policy, providers, domains, provisioning and SCIM tokens instead of a 404 (bounded reads by organization key). The page and every setup step name the organization the settings belong to, from the member's organization list (one bounded read the app shell shares), and the settings read counts the members who have not yet signed in through SSO (one bounded count) so requiring SSO says why it waits. The page also shows Claude auto-connect: the tenant ID an administrator enters in Claude and the Claude organizations the organization trusts, one bounded read by organization key started beside the SSO settings read.",
   "budget": {
     "depth": 0,
     "requests": [
       "GET /api/auth/organization/list",
+      "GET /v1/organization-settings/auto-connect",
       "GET /v1/organization-settings/sso"
     ],
     "dbQueries": {
       "GET /api/auth/organization/list": 6,
+      "GET /v1/organization-settings/auto-connect": 6,
       "GET /v1/organization-settings/sso": 10
     },
     "responseSizes": {
       "GET /api/auth/organization/list": 1024,
+      "GET /v1/organization-settings/auto-connect": 1024,
       "GET /v1/organization-settings/sso": 3072
     }
   }

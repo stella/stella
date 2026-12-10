@@ -33,11 +33,19 @@ import {
   withAggregateSavepoint,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import { readMemberAiClientAccess } from "@/api/lib/db/ai-client-access";
+import {
+  endAiClientsAfterRoleChange,
+  readOrganizationAiClientSettings,
+  setMemberAiClientAccess,
+  updateOrganizationAiClientMode,
+} from "@/api/lib/db/ai-client-policy";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
 } from "@/api/lib/db/audit-recording";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
+import { resolveAutoConnectMember } from "@/api/lib/db/auto-connect-member";
 import { runTransactionsInCallerContext } from "@/api/lib/db/caller-async-context";
 import {
   discardChatLimitResumeOnTx,
@@ -58,6 +66,7 @@ import type { RegistrationQuery } from "@/api/lib/db/operator-registrations/inpu
 import { readAuditedRegistrationPage } from "@/api/lib/db/operator-registrations/read";
 import { createOrganizationWithEvaluation } from "@/api/lib/db/organization-creation";
 import type { OrganizationEvaluation } from "@/api/lib/db/organization-creation";
+import { recordOrganizationRefusalAudit } from "@/api/lib/db/organization-refusal-audit";
 import { runWithOrganizationSlugUpdate } from "@/api/lib/db/organization-slug-update-scope";
 import { PARTNER_CLIENT_TYPE } from "@/api/lib/db/partner-client-contract";
 import {
@@ -111,6 +120,13 @@ import {
 } from "@/api/lib/db/sso-provisioning";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
+  findOrganizationTrustedIssuer,
+  readOrganizationAutoConnectSettings,
+  recordAutoConnectTokenIssue,
+  removeOrganizationIssuer,
+  trustOrganizationIssuer,
+} from "@/api/lib/db/trusted-issuers";
+import {
   readSessionTwoFactorAccess,
   twoFactorRefusingOrganization,
 } from "@/api/lib/db/two-factor-access";
@@ -120,7 +136,6 @@ import type {
 } from "@/api/lib/db/two-factor-access";
 import {
   readOrganizationTwoFactorSettings,
-  recordTwoFactorRefusalAudit,
   resetMemberTwoFactor,
   updateOrganizationTwoFactorRequirement,
 } from "@/api/lib/db/two-factor-policy";
@@ -475,9 +490,59 @@ export const resetOrgMemberTwoFactor = async (
   params: Parameters<typeof resetMemberTwoFactor>[1],
 ) => await resetMemberTwoFactor(rootDb, params);
 
-export const recordOrgTwoFactorRefusal = async (
-  audit: Parameters<typeof recordTwoFactorRefusalAudit>[1],
-) => await recordTwoFactorRefusalAudit(rootDb, audit);
+export const recordOrgAccessRefusal = async (
+  audit: Parameters<typeof recordOrganizationRefusalAudit>[1],
+) => await recordOrganizationRefusalAudit(rootDb, audit);
+
+/** The auto-connect issuers: deny-stella control-plane rows, owner only. */
+export const readOrgAutoConnectSettings = async (
+  organizationId: Parameters<typeof readOrganizationAutoConnectSettings>[1],
+) => await readOrganizationAutoConnectSettings(rootDb, organizationId);
+
+export const trustOrgAutoConnectIssuer = async (
+  params: Parameters<typeof trustOrganizationIssuer>[1],
+) => await trustOrganizationIssuer(rootDb, params);
+
+export const removeOrgAutoConnectIssuer = async (
+  params: Parameters<typeof removeOrganizationIssuer>[1],
+) => await removeOrganizationIssuer(rootDb, params);
+
+/** The token endpoint resolves an assertion's issuer before any key fetch. */
+export const readOrganizationTrustedIssuer = async (
+  params: Parameters<typeof findOrganizationTrustedIssuer>[1],
+) => await findOrganizationTrustedIssuer(rootDb, params);
+
+export const recordAutoConnectToken = async (
+  params: Parameters<typeof recordAutoConnectTokenIssue>[1],
+) => await recordAutoConnectTokenIssue(rootDb, params);
+
+/** Who an auto-connect assertion signs in, decided on the owner connection. */
+export const resolveAutoConnectOrganizationMember = async (
+  params: Parameters<typeof resolveAutoConnectMember>[1],
+) => await resolveAutoConnectMember(rootDb, params);
+/**
+ * The AI assistant decision for OAuth consent and grants, which run outside
+ * any request transaction; callers receive the answer, never the handle.
+ */
+export const readGrantAiClientAccess = async (
+  lookup: Parameters<typeof readMemberAiClientAccess>[1],
+) => await readMemberAiClientAccess(rootDb, lookup);
+
+export const readOrgAiClientSettings = async (
+  params: Parameters<typeof readOrganizationAiClientSettings>[1],
+) => await readOrganizationAiClientSettings(rootDb, params);
+
+export const updateOrgAiClientMode = async (
+  params: Parameters<typeof updateOrganizationAiClientMode>[1],
+) => await updateOrganizationAiClientMode(rootDb, params);
+
+export const setOrgMemberAiClientAccess = async (
+  params: Parameters<typeof setMemberAiClientAccess>[1],
+) => await setMemberAiClientAccess(rootDb, params);
+
+export const endOrgMemberAiClientsAfterRoleChange = async (
+  params: Parameters<typeof endAiClientsAfterRoleChange>[1],
+) => await endAiClientsAfterRoleChange(rootDb, params);
 
 export const readOrgSsoSettings = async (
   organizationId: Parameters<typeof readOrganizationSsoSettings>[1],

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] decision writes invalidate resolution through one owner; extracted citations are unchanged.
 /**
  * Citation resolution: link a citation to the decision it cites.
  *
@@ -22,9 +23,12 @@
  *   (`DECISION_DOCUMENT_NUMBER_TYPES`, never a case or file number) is the
  *   one exception: it numbers one issued document, so a citation naming it
  *   whole names that document whatever the dates say, as a legal-force stamp
- *   added to a decision later names its appeal decision. When no holder
- *   passes the time rule and exactly one later decision holds the cited
- *   document number, the link goes there under its own rule
+ *   added to a decision later names its appeal decision. Only where the
+ *   issuer numbers every document in one register: a source declares that
+ *   (`referenceNumberScope`), and one that numbers orders and decisions in
+ *   separate series of one shape keeps the time rule. When no holder
+ *   passes the time rule and exactly one later decision of such a source
+ *   holds the cited document number, the link goes there under its own rule
  *   (`order-exempt-document-number`); several later holders leave the row
  *   ambiguous.
  * - **Uniqueness.** A key matching more than one decision is ambiguous, and
@@ -105,6 +109,7 @@ import {
   DECISION_STATED_SHEET_MAX_DIGITS,
 } from "@stll/api-contract/decision-query-intent";
 import type { DecisionSheetSource } from "@stll/api-contract/decision-query-intent";
+import { ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import {
   DECISION_DOCUMENT_NUMBER_TYPES,
@@ -119,11 +124,13 @@ import {
   caseLawCitations,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawSources,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   caseNumberKeyAmongSql,
   caseNumberKeysMatchSql,
+  caseNumberMatchKey,
   caseNumberMatchKeySql,
   wholeDocumentNumberSql,
 } from "@/api/lib/case-law/case-number-match-key";
@@ -135,8 +142,9 @@ import {
 } from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   type CitationGraphTransaction,
-  runCitationGraphTransaction,
-  tryCitationGraphTransaction,
+  type ExclusiveCitationGraphTransaction,
+  queueCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   citationIdentifierMatchKeyPendingSql,
@@ -171,7 +179,7 @@ import {
 import { languageGroupWorkKeySql } from "@/api/lib/case-law/decision-work";
 import {
   identifierTypeReadSql,
-  retypeLinkedTypes,
+  retypeLinkedTypesHeldIn,
   retypeLinkedTypesSql,
 } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -579,6 +587,15 @@ const reachesHolderSql = (holder: SQL): SQL => sql`coalesce(
     false
   )`;
 
+/**
+ * Whether `holder` may answer a citation at all. A decision its publisher
+ * removed keeps its row as a tombstone, its key, ECLI, court and date
+ * intact, and answers nobody: a citation it held or shared resolves among
+ * the decisions that remain.
+ */
+export const resolvableHolderSql = (holder: SQL): SQL =>
+  sql`${holder}.redacted_at IS NULL`;
+
 /** The identifier types a citation names one issued document by. */
 const DOCUMENT_NUMBER_TYPES_SQL = sql`ARRAY[${sql.join(
   DECISION_DOCUMENT_NUMBER_TYPES.map((type) => sql`${type}`),
@@ -586,12 +603,31 @@ const DOCUMENT_NUMBER_TYPES_SQL = sql`ARRAY[${sql.join(
 )}]::varchar[]`;
 
 /**
+ * The sources whose reference numbers name one document whatever its kind,
+ * as each adapter declares (`referenceNumberScope`). A number numbered per
+ * kind ("an order No. 13" beside "a decision No. 13") keeps the time rule.
+ */
+const ACROSS_KINDS_SOURCE_IDS_SQL = sql`(
+  SELECT reference_source.id
+    FROM ${caseLawSources} reference_source
+   WHERE reference_source.adapter_key = ANY (ARRAY[${sql.join(
+     ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS.map((key) => sql`${key}`),
+     sql`, `,
+   )}]::varchar[])
+)`;
+
+/** Whether `holder` comes from a source whose numbers name one document across kinds. */
+const holderNumbersAcrossKindsSql = (holder: SQL): SQL =>
+  sql`${holder}.source_id IN ${ACROSS_KINDS_SOURCE_IDS_SQL}`;
+
+/**
  * Which holders a read takes by date. `not-after-citing` is the time rule:
  * holders not dated after the citing decision, undated ones included.
  * `document-number-after-citing` is what the time rule leaves out of a
  * document-number citation: its holders dated after the citing decision,
- * read only for `order-exempt-document-number`. Nothing else is ever read
- * past the time rule, and the legacy case-number bridge never is.
+ * read only for `order-exempt-document-number`, and only from a source whose
+ * numbers name one document across kinds. Nothing else is ever read past the
+ * time rule, and the legacy case-number bridge never is.
  */
 type HolderOrder = "not-after-citing" | "document-number-after-citing";
 
@@ -628,6 +664,7 @@ const holderOrderSql = ({
       return sql`(
              ${identifierType} = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
          AND ${citingDate} < ${holder}.decision_date
+         AND ${holderNumbersAcrossKindsSql(holder)}
            )`;
     default: {
       order satisfies never;
@@ -672,6 +709,7 @@ const legacyCaseNumberHoldersSql = ({
       FROM ${caseLawDecisions} ${holder}
      WHERE (${identifierType} IS NULL OR ${identifierType} = 'case-number')
        AND ${caseNumberKeysMatchSql(sql`${holder}.citation_key`, citationKey)}
+       AND ${resolvableHolderSql(holder)}
        AND ${jurisdictionPredicate}
        AND ${holder}.id <> ${citingDecisionId}
        AND ${holderOrderSql({
@@ -736,11 +774,12 @@ const citationMatchingHoldersSql = ({
       FROM ${caseLawDecisionIdentifiers} identifier
       JOIN ${caseLawDecisions} ${holder}
         ON ${holder}.id = identifier.decision_id
-     WHERE ${identifierTypeReadSql({
-       identifier: sql.raw("identifier"),
-       holder,
-       citationType: identifierType,
-     })}
+     WHERE ${resolvableHolderSql(holder)}
+       AND ${identifierTypeReadSql({
+         identifier: sql.raw("identifier"),
+         holder,
+         citationType: identifierType,
+       })}
        AND ${caseNumberKeysMatchSql(
          sql.raw("identifier.normalized_value"),
          effectiveCitationIdentifierValueSql(
@@ -1142,7 +1181,7 @@ const countsOf = (row: Record<string, unknown>): CitationResolutionCounts => ({
  * candidate lookups is `limit`, whatever the corpus holds.
  */
 const resolveCitationBatchIn = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
   { limit, after }: ResolveCitationBatchOptions,
 ): Promise<CitationResolutionBatch> => {
   // audit: skip — derived citation graph, not a user action
@@ -1178,20 +1217,21 @@ const resolveCitationBatchIn = async (
  * skipping it.
  *
  * Graph mutations require a transaction admitted by the graph owner. The
- * daemon uses `tryResolveCitationBatch`, which declines instead of waiting
- * because a held walk is a reason to come back later.
+ * daemon uses `tryResolveCitationBatch`, which waits a bounded time in the
+ * lock queue and then declines: a graph held that long is a reason to come
+ * back later.
  */
 export const resolveCitationBatch = async (
   scopedDb: ScopedDb,
   options: ResolveCitationBatchOptions,
 ): Promise<CitationResolutionBatch> =>
-  await runCitationGraphTransaction(
+  await runExclusiveCitationGraphTransaction(
     scopedDb,
     async (tx) => await resolveCitationBatchIn(tx, options),
   );
 
 /**
- * Settle one batch, or report that another writer is already walking.
+ * Settle one batch, or report that the graph stayed held past the walk's wait.
  *
  * The lock, the cursor read, the batch and the cursor write are one
  * transaction, and that is the whole point. Overlapping processes are the
@@ -1212,7 +1252,7 @@ export const tryResolveCitationBatch = async (
   { limit }: { limit: number },
 ): Promise<CitationResolutionBatch | null> => {
   const arrivals = await drainArrivalsBeforeWalk(scopedDb, limit);
-  const batch = await tryCitationGraphTransaction(scopedDb, async (tx) => {
+  const batch = await queueCitationGraphTransaction(scopedDb, async (tx) => {
     const after = await readCitationResolutionCursor(tx);
     const walked = await resolveCitationBatchIn(tx, { limit, after });
     await writeCitationResolutionCursor(
@@ -1253,7 +1293,7 @@ const drainArrivalsBeforeWalk = async (
 const tryDrainArrivals = async (scopedDb: ScopedDb, limit: number) =>
   await Result.tryPromise({
     try: async () =>
-      await tryCitationGraphTransaction(
+      await queueCitationGraphTransaction(
         scopedDb,
         async (tx) =>
           await drainCitationArrivalsIn(tx, { limit, settleCeiling: limit }),
@@ -1287,7 +1327,7 @@ const drainArrivalsOneByOne = async (
   await reportWalkDrainFailure(one.error);
   const moved = await Result.tryPromise({
     try: async () =>
-      await tryCitationGraphTransaction(scopedDb, requeueOldestArrival),
+      await queueCitationGraphTransaction(scopedDb, requeueOldestArrival),
     catch: (cause) => cause,
   });
   if (Result.isError(moved)) {
@@ -1305,7 +1345,7 @@ const drainArrivalsOneByOne = async (
  * arrivals are taken does not change what they reopen.
  */
 const requeueOldestArrival = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
 ): Promise<boolean> => {
   // audit: skip — derived public case-law citation queue, not a user action
   const result: unknown = await tx.execute(sql`
@@ -1390,7 +1430,7 @@ const readCitationResolutionCursor = async (
 };
 
 const writeCitationResolutionCursor = async (
-  tx: CitationGraphTransaction,
+  tx: ExclusiveCitationGraphTransaction,
   cursor: CitationResolutionCursor | null,
 ): Promise<void> => {
   // Written as SQL rather than through the query builder: the cursor travels
@@ -1689,95 +1729,119 @@ const courtCountryCuesAdmitting = ({
       : [],
   );
 
-export type ReopenCitationsForKeyOptions = {
-  /** The key the arriving decision canonicalizes to. */
+/** One key a decision write moved, with the decision that holds it. */
+export type CitationKeyReopen = {
+  /** The key the decision canonicalizes to, before or after the write. */
   citationKey: string;
-  /** The arriving decision, excluded from its own re-adjudication. */
+  /** The decision, excluded from its own key's contest. */
   decisionId: SafeId<"caseLawDecision">;
-  /** Its jurisdiction, which decides whose citations it can newly answer. */
+  /** Its jurisdiction, which decides whose citations it can answer. */
   jurisdiction: CaseLawJurisdiction;
   /** Its date; a citation older than the decision was never about it. */
   decisionDate: string | null;
 };
 
 /**
- * Put back for another attempt every citation a newly stored decision changes
- * the answer for.
+ * Put back for another attempt every citation a decision write changes the
+ * answer for through the keys it moved; one statement for the whole set.
  *
- * Both directions matter, and only one of them is obvious. A decision arriving
- * under a key that nothing matched turns `unmatched` rows into resolvable ones
- * — that is the citator catching up with the crawl. The other direction is the
- * one that quietly rots a graph: a second decision under a key that already had
- * exactly one holder makes every edge drawn to the first one ambiguous, and an
- * edge that was honest when it was written is not honest now. Leaving it is a
- * wrong number in the authority ranking that nothing ever revisits.
+ * Both directions matter, and only one of them is obvious. A decision under a
+ * key that nothing matched turns `unmatched` rows into resolvable ones: the
+ * citator catching up with the crawl. The other direction is the one that
+ * quietly rots a graph: a second decision under a key that already had one
+ * holder makes every edge drawn to the first one ambiguous, and an edge that
+ * was honest when it was written is not honest now. Leaving it is a wrong
+ * number in the authority ranking that nothing ever revisits.
  *
- * Both are bounded. The first is driven by the partial index on unmatched
- * keys; the second reaches only citations already pointing at a decision that
- * shares the arriving key, through the cited-decision index.
+ * Each key reopens only what its decision can answer: a citation that
+ * reaches the decision (an unmarked one through its jurisdiction's declared
+ * reach, a marked one through its state's holding) and is not older than it.
+ * The contest never takes an edge drawn to the key's own decision: those are
+ * the holder reopen's (`reopenCitationsResolvedTo`), which pages them and
+ * keeps their links. A key leaving a decision passes its old bounds, so what
+ * it answered there is reopened too.
  *
+ * Bounded by indexes: the revive arm by the stored key's partial index, the
+ * contest arm by the holders sharing a key and the cited-decision index.
  * Reopening rather than re-deciding on the spot is deliberate: the resolver
- * owns what an honest link is, and this only decides which rows must be asked
- * again. The ambiguity tier reopens the same way.
+ * owns what an honest link is, and this only decides which rows must be
+ * asked again.
  */
-export const reopenCitationsForDecisionKey = async (
+export const reopenCitationsForKeys = async (
   tx: CitationGraphTransaction,
-  {
-    citationKey,
-    decisionId,
-    jurisdiction,
-    decisionDate,
-  }: ReopenCitationsForKeyOptions,
-): Promise<number> => {
-  const reachedFrom = sql`(
-    SELECT pol.citing_country
-      FROM jsonb_to_recordset(${JSON.stringify(
-        citationResolutionPolicyRows().map(
-          ({ jurisdiction: citing, resolvesTo }) => ({
-            citing_country: citing,
-            resolves_to: resolvesTo,
+  reopens: readonly CitationKeyReopen[],
+): Promise<ReopenedCitations> => {
+  const [first, ...rest] = reopens;
+  if (first === undefined) {
+    return NOTHING_REOPENED;
+  }
+  const keys = [
+    first.citationKey,
+    ...rest.map(({ citationKey }) => citationKey),
+  ] as const;
+  const keyed = JSON.stringify([
+    ...new Map(
+      reopens.map(({ citationKey, decisionId, jurisdiction, decisionDate }) => {
+        const row = {
+          match_key: caseNumberMatchKey(citationKey),
+          decision_id: decisionId,
+          decision_date: decisionDate,
+          citing_countries: citingCountriesReaching(jurisdiction),
+          court_country_cues: courtCountryCuesAdmitting({
+            jurisdiction,
+            decisionDate,
           }),
-        ),
-      )}::text::jsonb) AS pol(citing_country varchar, resolves_to varchar[])
-     WHERE ${jurisdiction}::varchar = ANY (pol.resolves_to)
-  )`;
-
-  // A citation is only affected if it can reach the arriving decision (an
-  // unmarked one through its jurisdiction's declared reach, a marked one
-  // through its state's holding), and if the decision is not newer than it.
-  const affects = sql`
+        };
+        return [JSON.stringify(row), row] as const;
+      }),
+    ).values(),
+  ]);
+  // A citation the key's decision can answer: reached, and not older.
+  const affects = (citation: SQL): SQL => sql`
     (
-         (c.cited_court_country IS NULL AND citing.country IN ${reachedFrom})
-      OR ${courtCountryCueSql({ citingCountry: sql.raw("citing.country"), courtCountry: sql.raw("c.cited_court_country") })}
-           = ANY (ARRAY(
-               SELECT jsonb_array_elements_text(${JSON.stringify(
-                 courtCountryCuesAdmitting({ jurisdiction, decisionDate }),
-               )}::text::jsonb)
-             ))
+         (${citation}.cited_court_country IS NULL
+          AND citing.country = ANY (k.citing_countries))
+      OR ${courtCountryCueSql({ citingCountry: sql.raw("citing.country"), courtCountry: sql`${citation}.cited_court_country` })}
+           = ANY (k.court_country_cues)
     )
     AND (
           citing.decision_date IS NULL
-       OR ${decisionDate}::date IS NULL
-       OR citing.decision_date >= ${decisionDate}::date
-        )
-  `;
-
+       OR k.decision_date IS NULL
+       OR citing.decision_date >= k.decision_date
+        )`;
   // Two data-modifying CTEs over one table are only safe while no row can
   // match both, and none can: `revived` reads the two negative outcomes and
   // `contested` reads `resolved` ones. Postgres does not define which write
   // wins when a statement updates a row twice, so the disjointness is load
-  // bearing, not incidental.
+  // bearing, not incidental. `linked` is the edge's current target, not a
+  // candidate: an edge to a removed decision is contested like any other,
+  // and the resolver then never takes the removed one back.
   // audit: skip — derived citation graph, not a user action
   const result: unknown = await tx.execute(sql`
-    WITH revived AS (
+    WITH keyed AS MATERIALIZED (
+      SELECT k.match_key, k.decision_id, k.decision_date,
+             k.citing_countries, k.court_country_cues
+        FROM jsonb_to_recordset(${keyed}::text::jsonb) AS k(
+          match_key varchar,
+          decision_id uuid,
+          decision_date date,
+          citing_countries varchar[],
+          court_country_cues varchar[]
+        )
+    ),
+    revived AS (
       UPDATE ${caseLawCitations} c
          SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
              resolution_rule_id = NULL
         FROM ${caseLawDecisions} citing
        WHERE citing.id = c.citing_decision_id
-         AND ${caseNumberKeyAmongSql(sql.raw("c.citation_key"), [citationKey])}
+         AND ${caseNumberKeyAmongSql(sql.raw("c.citation_key"), keys)}
          AND ${citationReopenableByKeySql(sql.raw("c.resolution_status"))}
-         AND ${affects}
+         AND EXISTS (
+               SELECT 1 FROM keyed k
+                WHERE k.match_key = ${caseNumberMatchKeySql(sql.raw("c.citation_key"))}
+                  AND ${affects(sql.raw("c"))}
+             )
       RETURNING c.id
     ),
     contested AS (
@@ -1785,21 +1849,24 @@ export const reopenCitationsForDecisionKey = async (
          SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
              cited_decision_id = NULL,
              resolution_rule_id = NULL
-        FROM ${caseLawDecisions} citing, ${caseLawDecisions} cited
+        FROM ${caseLawDecisions} citing, ${caseLawDecisions} linked
        WHERE citing.id = c.citing_decision_id
-         AND cited.id = c.cited_decision_id
-         AND cited.id <> ${decisionId}::uuid
-         AND ${caseNumberKeyAmongSql(sql.raw("cited.citation_key"), [citationKey])}
+         AND linked.id = c.cited_decision_id
+         AND ${caseNumberKeyAmongSql(sql.raw("linked.citation_key"), keys)}
          AND c.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
-         AND ${affects}
+         AND EXISTS (
+               SELECT 1 FROM keyed k
+                WHERE k.match_key = ${caseNumberMatchKeySql(sql.raw("linked.citation_key"))}
+                  AND linked.id <> k.decision_id
+                  AND ${affects(sql.raw("c"))}
+             )
       RETURNING c.id
     )
-    SELECT (SELECT count(*)::int FROM revived)
-         + (SELECT count(*)::int FROM contested) AS reopened
+    ${reopenedSelectSql(
+      sql`SELECT id FROM revived UNION ALL SELECT id FROM contested`,
+    )}
   `);
-
-  const row = executedRows(result).at(0);
-  return isRecord(row) ? toCount(row["reopened"]) : 0;
+  return reopenedOf(result);
 };
 
 /**
@@ -1818,7 +1885,8 @@ export const reopenCitationsForDecisionKey = async (
  * A citation the arrival can answer: reached through its jurisdiction's
  * declared reach when unmarked, through its court-country marker when marked,
  * and not older than the arrival unless the citation names the arriving
- * number itself as a document number, which it names whatever the dates say
+ * number itself as a document number of a source that numbers across kinds,
+ * which it names whatever the dates say
  * (`order-exempt-document-number`), whichever type of a retype pair the
  * arriving row still stores the number under. A citation linked by another
  * number keeps the date rule: the arrival cannot answer it differently.
@@ -1828,7 +1896,17 @@ const citingReachedSql = ({
 }: {
   joinedByOwnNumber: boolean;
 }): SQL => {
-  const documentNumber = sql`citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})`;
+  // Only a source whose numbers name one document across kinds may be named
+  // past the time rule; the arrival's own row says which source it is.
+  const documentNumber = sql`(
+            citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
+        AND EXISTS (
+              SELECT 1
+                FROM ${caseLawDecisions} arriving_decision
+               WHERE arriving_decision.id = arriving.decision_id
+                 AND ${holderNumbersAcrossKindsSql(sql.raw("arriving_decision"))}
+            )
+      )`;
   // The arms joined by the citation's own number already hold it to the
   // arrival's key and linked type; the contest arm joins by the holder.
   const namesArrival = joinedByOwnNumber
@@ -1863,11 +1941,14 @@ const citingReachedSql = ({
 
 /** One arrival as the reopen statement reads it. */
 export type ArrivingRow = {
-  decision_id: string;
+  /** NULL for an identifier no decision holds any more. */
+  decision_id: string | null;
   type: DecisionIdentifierType;
   /**
-   * `type`, or a type a retype links to it (`retypeLinkedTypes`): an arrival
-   * is one row per linked type, so each probe is one equality on an index.
+   * `type`, or a type a retype of a source holding decisions in the
+   * arrival's jurisdiction links to it (`retypeLinkedTypesHeldIn`): an
+   * arrival is one row per linked type, so each probe is one equality on an
+   * index.
    */
   linked_type: DecisionIdentifierType;
   match_key: string;
@@ -1947,7 +2028,7 @@ export const reopenForArrivalsSql = ({
         JOIN ${caseLawDecisionIdentifiers} holder
           ON holder.type = arriving.linked_type
          AND ${caseNumberMatchKeySql(sql.raw("holder.normalized_value"))} = arriving.match_key
-         AND holder.decision_id <> arriving.decision_id
+         AND holder.decision_id IS DISTINCT FROM arriving.decision_id
         JOIN ${caseLawCitations} citation
           ON citation.cited_decision_id = holder.decision_id
         JOIN ${caseLawDecisions} citing
@@ -1981,7 +2062,8 @@ export const reopenForArrivalsSql = ({
 
 /** One identifier a stored decision holds, as the citation graph reads it. */
 export type CitationArrival = {
-  decisionId: SafeId<"caseLawDecision">;
+  /** The holder now; null for an identifier no decision holds any more. */
+  decisionId: SafeId<"caseLawDecision"> | null;
   type: DecisionIdentifierType;
   /** The identifier's normalized value under `caseNumberMatchKey`. */
   matchKey: string;
@@ -2051,15 +2133,17 @@ export const arrivingRowsOf = (
     });
     return citingCountries.length === 0 && courtCountryCues.length === 0
       ? []
-      : retypeLinkedTypes(arrival.type).map((linkedType) => ({
-          decision_id: arrival.decisionId,
-          type: arrival.type,
-          linked_type: linkedType,
-          match_key: arrival.matchKey,
-          decision_date: arrival.decisionDate,
-          citing_countries: citingCountries,
-          court_country_cues: courtCountryCues,
-        }));
+      : retypeLinkedTypesHeldIn(arrival.type, arrival.jurisdiction).map(
+          (linkedType) => ({
+            decision_id: arrival.decisionId,
+            type: arrival.type,
+            linked_type: linkedType,
+            match_key: arrival.matchKey,
+            decision_date: arrival.decisionDate,
+            citing_countries: citingCountries,
+            court_country_cues: courtCountryCues,
+          }),
+        );
   });
 
 /**
@@ -2094,7 +2178,7 @@ const IDENTIFIER_TYPES: ReadonlySet<string> = new Set(
   Object.values(DECISION_IDENTIFIER_TYPES),
 );
 
-const isDecisionIdentifierType = (
+export const isDecisionIdentifierType = (
   value: unknown,
 ): value is DecisionIdentifierType =>
   typeof value === "string" && IDENTIFIER_TYPES.has(value);
@@ -2108,14 +2192,17 @@ const decodeArrival = (row: unknown): CitationArrival => {
   const matchKey = row["match_key"];
   const jurisdiction = row["jurisdiction"];
   const decisionDate = row["decision_date"];
-  return typeof decisionId === "string" &&
+  return (typeof decisionId === "string" || decisionId === null) &&
     isDecisionIdentifierType(type) &&
     typeof matchKey === "string" &&
     typeof jurisdiction === "string" &&
     isCaseLawJurisdiction(jurisdiction) &&
     (typeof decisionDate === "string" || decisionDate === null)
     ? {
-        decisionId: brandPersistedCaseLawDecisionId(decisionId),
+        decisionId:
+          decisionId === null
+            ? null
+            : brandPersistedCaseLawDecisionId(decisionId),
         type,
         matchKey,
         jurisdiction,
@@ -2189,67 +2276,8 @@ export const drainCitationArrivalsIn = async (
 };
 
 /**
- * Reopen every citation a set of keys can now answer differently.
- *
- * The bulk shape of `reopenCitationsForDecisionKey`, for callers that change
- * many decisions' keys at once — the key backfill writes five thousand per
- * statement, and calling the single-decision path per key would take the graph
- * lock five thousand times.
- *
- * Deliberately more conservative than the single-decision path: it does not
- * know which jurisdiction or date each key arrived under, so it reopens every
- * citation those keys touch and lets the resolver re-decide. Reopening a row
- * that turns out to resolve the same way costs one indexed lookup; failing to
- * reopen one leaves a wrong edge nothing revisits, and the two are not
- * comparable.
- *
- * Both arms matter. A key finding its first holder revives the citations that
- * gave up on it; a key finding a *second* holder retracts the edges drawn to
- * the first, which is the transition a backfill assigning an already-held key
- * creates and the one that leaves an arbitrary authority edge behind.
- */
-export const reopenCitationsForKeys = async (
-  tx: CitationGraphTransaction,
-  citationKeys: readonly string[],
-): Promise<ReopenedCitations> => {
-  const [firstKey, ...otherKeys] = citationKeys;
-  if (firstKey === undefined) {
-    return NOTHING_REOPENED;
-  }
-  const keys = [firstKey, ...otherKeys] as const;
-  // Disjoint arms again: `revived` reads the negative outcomes, `contested`
-  // reads `resolved`, and no row can match both.
-  // audit: skip — derived citation graph, not a user action
-  const result: unknown = await tx.execute(sql`
-    WITH revived AS (
-      UPDATE ${caseLawCitations} c
-         SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
-             resolution_rule_id = NULL
-       WHERE ${caseNumberKeyAmongSql(sql.raw("c.citation_key"), keys)}
-         AND ${citationReopenableByKeySql(sql.raw("c.resolution_status"))}
-      RETURNING c.id
-    ),
-    contested AS (
-      UPDATE ${caseLawCitations} c
-         SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
-             cited_decision_id = NULL,
-             resolution_rule_id = NULL
-        FROM ${caseLawDecisions} cited
-       WHERE cited.id = c.cited_decision_id
-         AND ${caseNumberKeyAmongSql(sql.raw("cited.citation_key"), keys)}
-         AND c.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
-      RETURNING c.id
-    )
-    ${reopenedSelectSql(
-      sql`SELECT id FROM revived UNION ALL SELECT id FROM contested`,
-    )}
-  `);
-  return reopenedOf(result);
-};
-
-/**
- * Re-adjudicate every citation a decision *makes*, after its own identity
- * changed.
+ * Re-adjudicate every citation the given decisions *make*, after their own
+ * identity changed; one statement for the whole set.
  *
  * The outgoing direction, and the one that is easiest to forget because the
  * decision is the subject rather than the object. A citing decision's
@@ -2265,19 +2293,25 @@ export const reopenCitationsForKeys = async (
  * redoing the adjudication that the resolver owns. A `resolved` row keeps its
  * link until that answer, as in `reopenCitationsResolvedTo`.
  *
- * Bounded by the citing index, so the cost is this decision's own citations.
+ * Bounded by the citing index, so the cost is these decisions' own citations.
  */
 export const reopenCitationsFrom = async (
   tx: CitationGraphTransaction,
-  decisionId: SafeId<"caseLawDecision">,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
 ): Promise<number> => {
+  if (decisionIds.length === 0) {
+    return 0;
+  }
   // audit: skip — derived citation graph, not a user action
   const result: unknown = await tx.execute(sql`
     WITH requeued AS (
       UPDATE ${caseLawCitations}
          SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}::text,
              resolution_rule_id = NULL
-       WHERE citing_decision_id = ${decisionId}::uuid
+       WHERE citing_decision_id = ANY (ARRAY[${sql.join(
+         decisionIds.map((id) => sql`${id}`),
+         sql`, `,
+       )}]::uuid[])
          AND resolution_status <> ${CITATION_RESOLUTION_STATUS.PENDING}
       RETURNING id
     )
@@ -2290,8 +2324,8 @@ export const reopenCitationsFrom = async (
 /**
  * Put a named, bounded set of citations back into the pending queue.
  *
- * The generic re-entry path: `reopenCitationsForDecisionKey` is what the
- * ingestion pipeline uses because it knows a key rather than a set of rows,
+ * The generic re-entry path: `reopenCitationsForKeys` is what the
+ * decision write uses because it knows a key rather than a set of rows,
  * and an adjudication pass over `ambiguous` rows knows the opposite. Both end
  * in the same place, so the queue has one door.
  *
@@ -2355,7 +2389,7 @@ export const readjudicateAmbiguousCitations = async (
   scopedDb: ScopedDb,
   { limit, after }: ReadjudicateAmbiguousCitationsOptions,
 ): Promise<ReadjudicateAmbiguousCitationsBatch> =>
-  await runCitationGraphTransaction(scopedDb, async (tx) => {
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
     // audit: skip — derived citation graph, not a user action
     const picked: unknown = await tx.execute(sql`
       WITH slice AS (

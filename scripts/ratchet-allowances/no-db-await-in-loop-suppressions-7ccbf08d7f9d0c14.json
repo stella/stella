@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/scheduler/tasks/sharepoint-sync-poll.ts",
+  "delta": 1,
+  "reason": "The sync check reads one member's links at a time so that Graph throttling for a tenant stops its next request; checking members concurrently would send requests after the tenant was throttled."
+}

@@ -1051,7 +1051,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify image-provided Chromium
-        timeout-minutes: 6
+        timeout-minutes: 10
         uses: ./.github/actions/setup-playwright
 
       - name: Configure flaky-test quarantine

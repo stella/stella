@@ -68,7 +68,8 @@ export const minHashSeeds = (key: string): MinHashSeeds => ({
   ),
 });
 
-const shingleTexts = (text: string): Set<string> | null => {
+/** The text's distinct 5-word shingles, or `null` when it is too short to compare. */
+export const shingleTexts = (text: string): Set<string> | null => {
   const words = Array.from(
     foldSearchMatchText(text).matchAll(WORD_RE),
     ([word]) => word,

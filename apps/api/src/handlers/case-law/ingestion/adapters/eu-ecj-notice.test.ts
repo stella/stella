@@ -67,11 +67,9 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { protectEcjFormexParts } from "@/api/handlers/case-law/ingestion/eu-completion-protection";
-import {
-  classifyObservation,
-  resolveExistingDecisionPolicy,
-} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import { resolveExistingDecisionPolicy } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";

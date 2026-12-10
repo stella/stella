@@ -30,6 +30,8 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-population-fold",
   "apps/api/src/lib/scheduler/tasks/corpus-projection-revision-sweep.ts":
     "system:corpus-projection-revision-sweep",
+  "apps/api/src/lib/scheduler/tasks/corpus-change-log-prune.ts":
+    "system:corpus-change-log-prune",
   "apps/api/src/lib/scheduler/tasks/case-law-population-seed.ts":
     "system:case-law-population-seed",
   "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts":
@@ -64,6 +66,8 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:corpus-index-job-detail-backfill",
   "apps/api/src/lib/scheduler/tasks/case-law-parsed-input-state-backfill.ts":
     "system:case-law-parsed-input-state-backfill",
+  "apps/api/src/lib/scheduler/tasks/case-law-listing-only-backfill.ts":
+    "system:case-law-listing-only-backfill",
   "apps/api/src/lib/scheduler/tasks/legislation-expression-id-backfill.ts":
     "system:legislation-expression-id-backfill",
   "apps/api/src/db/search-history-country-repair.ts":

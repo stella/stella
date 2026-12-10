@@ -264,7 +264,7 @@ const assertWorkflowImages = (jobs: Record<string, unknown>) => {
         /^bash (?:\.workflow-tooling\/)?scripts\/ci\/start-service-containers\.sh$/u,
       ),
     );
-    expect(start).toHaveProperty("timeout-minutes", 3);
+    expect(start).toHaveProperty("timeout-minutes", 6);
     const login = steps.find((step) =>
       [
         "Log in to the test service registry",
@@ -517,7 +517,9 @@ test("mirror credentials are cleared before stack application and browser execut
 });
 
 // Extracting the multi-browser image is disk-bound and slows sharply on a
-// loaded runner, so every step that may pull it gets the same limit.
+// loaded runner, so every step that may pull it gets the same limit: the
+// lookup and large-image pull retry budget (scripts/ci-service-images.ts)
+// plus the minute scripts/check-ci-network-steps.ts keeps for the step.
 test("every browser image pull step has the same step limit", () => {
   const limits = new Map<string, unknown>();
   for (const file of new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({
@@ -547,7 +549,7 @@ test("every browser image pull step has the same step limit", () => {
   }
   expect(limits.size).toBeGreaterThan(0);
   for (const [step, limit] of limits) {
-    expect(limit, step).toBe(6);
+    expect(limit, step).toBe(10);
   }
 });
 

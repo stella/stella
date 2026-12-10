@@ -61,7 +61,7 @@ agent_delegation.created_at       timestamptz  default,not null  agent-auth-sche
 One-time-use store of accepted ID-JAG `jti` values: a presented `jti` already here is a replay and is rejected.
 
 ```text
-agent_assertion_replay.jti         text         pk,not null       agent-auth-schema.ts:148
-agent_assertion_replay.expires_at  timestamptz  not null          agent-auth-schema.ts:149
-agent_assertion_replay.created_at  timestamptz  default,not null  agent-auth-schema.ts:150
+agent_assertion_replay.jti         text         pk,not null       agent-auth-schema.ts:152  The spent assertion's issuer and `jti` as the JSON pair `[iss, jti]`: a `jti` is unique only within the issuer that minted it.
+agent_assertion_replay.expires_at  timestamptz  not null          agent-auth-schema.ts:153
+agent_assertion_replay.created_at  timestamptz  default,not null  agent-auth-schema.ts:154
 ```

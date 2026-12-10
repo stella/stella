@@ -57,6 +57,7 @@ describe.skipIf(!enabled)("slug backfill poison-page recovery", () => {
           "2026-10-01T12:00:00Z",
         ).epochMilliseconds;
         const runtime = createScriptBackfillRuntime({
+          slotPriority: { kind: "backfill" },
           db: {
             transaction: db.transaction.bind(db),
             execute: rootClient.db.execute.bind(rootClient.db),
@@ -81,6 +82,7 @@ describe.skipIf(!enabled)("slug backfill poison-page recovery", () => {
         const captured: unknown[] = [];
         const otherRoot = openClient();
         const other = createScriptBackfillRuntime({
+          slotPriority: { kind: "backfill" },
           db: {
             transaction: rootClient.db.transaction.bind(rootClient.db),
             execute: otherRoot.db.execute.bind(otherRoot.db),
@@ -266,6 +268,7 @@ describe.skipIf(!enabled)("slug backfill poison-page recovery", () => {
         const captured: unknown[] = [];
         const decisions: unknown[] = [];
         const runtime = createScriptBackfillRuntime({
+          slotPriority: { kind: "backfill" },
           db,
           name: "statute-slugs",
           tableName: "legislation_documents",

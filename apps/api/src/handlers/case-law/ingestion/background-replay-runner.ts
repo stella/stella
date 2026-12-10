@@ -10,6 +10,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
   lockCaseLawSourceIngestionLease,
@@ -27,6 +28,7 @@ import { getAdapter } from "./adapters/adapter-registry";
 import type { BackgroundReplayDependencies } from "./background-replay";
 import type { createBackgroundReplayStore } from "./background-replay-store";
 import {
+  guardRetainedFailureEvidenceCorpusDb,
   guardRetainedFailureEvidenceDb,
   readReservedFailureEvidence,
   runRetainedFailureEvidence,
@@ -291,9 +293,9 @@ const createRetainedEvidenceReplay =
     const claimed =
       getLease() ?? panic("Retained replay apply lost its source lease");
     const lease = guardReplaySourceLease({ signal, assertSlot, claimed });
-    const scopedDb = guardRetainedFailureEvidenceDb(ingestionDb, {
+    const guard = {
       assertSlot: liveSlot,
-      lockSourceLease: async (tx) => {
+      lockSourceLease: async (tx: Transaction) => {
         const owned = await lockCaseLawSourceIngestionLease({
           tx,
           sourceId: source.id,
@@ -302,7 +304,9 @@ const createRetainedEvidenceReplay =
         });
         assertCaseLawSourceLeaseOwned(owned);
       },
-    });
+    };
+    const scopedDb = guardRetainedFailureEvidenceDb(ingestionDb, guard);
+    const corpusDb = guardRetainedFailureEvidenceCorpusDb(ingestionDb, guard);
     return await runRetainedFailureEvidence(
       { source, claim, ...(signal === undefined ? {} : { signal }) },
       {
@@ -314,6 +318,7 @@ const createRetainedEvidenceReplay =
             input,
             sourceId: reserved.sourceId,
             scopedDb,
+            corpusDb,
             observedAt,
             observationOrder: reserved.observationOrder,
             recordIdentity: reserved.recordIdentity,

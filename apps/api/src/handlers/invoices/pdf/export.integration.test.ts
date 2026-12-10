@@ -433,6 +433,8 @@ describe("invoice document export", () => {
       writes.push(object);
       return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
     });
+    // The link expiry is stated in whole seconds.
+    const requestedAt = Math.floor(Date.now() / 1000) * 1000;
     const response = await handler.handler(context("own", events));
     expect(response).toMatchObject({ fileName: "invoice-draft.pdf" });
     expect("downloadUrl" in response).toBe(true);
@@ -457,8 +459,8 @@ describe("invoice document export", () => {
     expect(url.searchParams.get("response-cache-control")).toContain(
       "no-store",
     );
-    expect(Date.parse(response.expiresAt) - Date.now()).toBeGreaterThan(
-      290_000,
+    expect(Date.parse(response.expiresAt)).toBeGreaterThanOrEqual(
+      requestedAt + 300_000,
     );
     expect(writes).toHaveLength(1);
     const written = writes.at(0);

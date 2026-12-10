@@ -335,7 +335,7 @@ jobs:
           docker tag "${IMAGE}@${IMAGE_DIGEST}" stella-api:smoke
 
       - name: Pull smoke service images
-        timeout-minutes: 2
+        timeout-minutes: 5
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: |
@@ -1374,7 +1374,7 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Download released MCP surface
-        timeout-minutes: 3
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/download-run-artifact.sh --name released-mcp-surface --path "$RUNNER_TEMP/released-surface"

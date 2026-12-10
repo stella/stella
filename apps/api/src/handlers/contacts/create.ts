@@ -24,6 +24,7 @@ import { contactTaxIdentifiers } from "@/api/lib/billing/invoice-prefill.logic";
 import { contactMoneyResponse } from "@/api/lib/billing/response-schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { externalRefSchema } from "@/api/lib/imports/external-ref";
 import {
@@ -277,15 +278,19 @@ export const createContactHandler = async function* ({
 
   const created = outcome.row ?? panic("Contact insert returned no row");
 
-  detached(
-    async () =>
-      flushContactSearchRepairs([created.id]).catch(
-        createErrorCapture(
-          handlerErrorContext("createContactHandler.flushContactSearchRepairs"),
+  afterCommit(() => {
+    detached(
+      async () =>
+        flushContactSearchRepairs([created.id]).catch(
+          createErrorCapture(
+            handlerErrorContext(
+              "createContactHandler.flushContactSearchRepairs",
+            ),
+          ),
         ),
-      ),
-    "contacts-create.flush-contact-search-repairs",
-  );
+      "contacts-create.flush-contact-search-repairs",
+    );
+  });
 
   announceContactSetChanged(organizationId);
   return Result.ok(created);

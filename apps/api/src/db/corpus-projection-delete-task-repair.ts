@@ -210,6 +210,7 @@ const walkDeleteTasks = async (
   }: CorpusProjectionDeleteTaskRepairRuntime,
 ) => {
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: REPAIR_NAME,
     tableName: TASKS_TABLE,
     initialSize: batchTasks,

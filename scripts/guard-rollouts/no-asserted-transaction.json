@@ -1,0 +1,18 @@
+{
+  "id": "no-asserted-transaction",
+  "rules": ["no-asserted-transaction/no-asserted-transaction"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-16T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-asserted-transaction/no-asserted-transaction",
+    "."
+  ]
+}

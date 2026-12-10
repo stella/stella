@@ -12,8 +12,12 @@ import {
   ACCOUNT_EMAIL_UNDELIVERABLE_REASONS,
   type AccountEmailUndeliverableReason,
 } from "@/api/lib/email/deliverability-contract";
-import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
+import {
+  emailColumnMatches,
+  type NormalizedEmail,
+} from "@/api/lib/email/normalized-email";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 // Account-level access to the auth `user` row.
 //
@@ -158,6 +162,26 @@ export const findAccountIdByEmail = async (
     .where(eq(user.email, email))
     .limit(1);
   return rows.at(0)?.id;
+};
+
+/**
+ * The account an address names and whether it confirmed that address,
+ * matched however the stored address is cased, as every address lookup that
+ * decides who an address belongs to matches it.
+ */
+export const findAccountByAddress = async (
+  email: NormalizedEmail,
+): Promise<{ id: SafeId<"user">; emailVerified: boolean } | undefined> => {
+  const row = (
+    await rootDb
+      .select({ id: user.id, emailVerified: user.emailVerified })
+      .from(user)
+      .where(emailColumnMatches(user.email, email))
+      .limit(1)
+  ).at(0);
+  return row === undefined
+    ? undefined
+    : { id: brandPersistedUserId(row.id), emailVerified: row.emailVerified };
 };
 
 /** Locks the account row registered under `email` for this transaction. */

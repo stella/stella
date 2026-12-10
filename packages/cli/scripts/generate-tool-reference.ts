@@ -2,6 +2,9 @@ import { panic, Result } from "better-result";
 import { fileURLToPath } from "node:url";
 
 import { formattedLikeRepository } from "../../scripts/src/generated-artifact-format";
+import { readCapabilityCatalog } from "../src/capability-catalog-data";
+import { parseCapabilityCatalog } from "../src/capability-catalog-load";
+import { insertCapabilities } from "../src/generate-capability-tree";
 import registry from "../src/generated/registry-snapshot.json";
 import { generatedRouteMap } from "../src/generated/route-map";
 import type { RegistryToolListing, RouteNode } from "../src/route-types";
@@ -66,13 +69,27 @@ export const projectToolReference = (
   return visit(tree);
 };
 
+/**
+ * The curated commands plus every capability in the exported catalog, merged
+ * the way the runtime merges the catalog the server serves.
+ */
+export const documentationTree = (): RouteNode => {
+  const entries =
+    parseCapabilityCatalog(readCapabilityCatalog()) ??
+    panic("capability catalog shards do not match the expected entry shape");
+  return insertCapabilities({
+    tree: structuredClone(generatedRouteMap),
+    entries,
+  }).tree;
+};
+
 if (import.meta.main) {
   const output = new URL(
     "../src/generated/tool-reference.json",
     import.meta.url,
   );
   const content = await formattedLikeRepository(
-    JSON.stringify(projectToolReference(generatedRouteMap, registry)),
+    JSON.stringify(projectToolReference(documentationTree(), registry)),
     "json",
     fileURLToPath(new URL("../../../", import.meta.url)),
   );

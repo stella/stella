@@ -596,12 +596,14 @@ const corpusIndexProjectionWorkShape = ({
   workStatus,
   retryNotBefore,
   failureAttempts,
+  noProgressAttempts,
   lastFailureKind,
   lastFailureMessage,
 }: Record<
   | "workStatus"
   | "retryNotBefore"
   | "failureAttempts"
+  | "noProgressAttempts"
   | "lastFailureKind"
   | "lastFailureMessage",
   SQLWrapper
@@ -609,6 +611,7 @@ const corpusIndexProjectionWorkShape = ({
         WHEN 'eligible' THEN
           ${retryNotBefore} IS NULL
           AND ${failureAttempts} = 0
+          AND ${noProgressAttempts} = 0
           AND ${lastFailureKind} IS NULL
           AND ${lastFailureMessage} IS NULL
         WHEN 'retry_scheduled' THEN
@@ -624,6 +627,7 @@ const corpusIndexProjectionWorkShape = ({
         WHEN 'repair_scheduled' THEN
           ${retryNotBefore} IS NULL
           AND ${failureAttempts} = 0
+          AND ${noProgressAttempts} = 0
           AND ${lastFailureKind} IS NULL
           AND ${lastFailureMessage} IS NULL
         WHEN 'blocked' THEN
@@ -692,6 +696,13 @@ export const corpusIndexProjectionStates = p.pgTable(
       .notNull(),
     retryNotBefore: timestamptz("retry_not_before"),
     failureAttempts: p.integer("failure_attempts").default(0).notNull(),
+    /**
+     * Passes in a row that took the entity's work without progress, handed
+     * back or not superseded: what its uncharged backoff doubles from. Never
+     * counts toward a quarantine; progress and a desired-state change reset it
+     * (an eligible or repair-scheduled state holds 0).
+     */
+    noProgressAttempts: p.integer("no_progress_attempts").default(0).notNull(),
     lastFailureKind: p.text("last_failure_kind", {
       enum: CORPUS_INDEX_PROJECTION_FAILURE_KINDS,
     }),
@@ -880,6 +891,10 @@ export const corpusIndexProjectionStates = p.pgTable(
     p.check(
       "corpus_index_projection_states_failure_attempts_nonnegative",
       sql`${t.failureAttempts} >= 0`,
+    ),
+    p.check(
+      "corpus_index_projection_states_no_progress_attempts_nonnegative",
+      sql`${t.noProgressAttempts} >= 0`,
     ),
     p.check(
       "corpus_index_projection_states_work_shape",

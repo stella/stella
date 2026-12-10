@@ -209,7 +209,8 @@ test.skipIf(!process.env["CI"])(
         const bytes = runtimeBytes(checkout);
         expect(bytes[OUTPUTS[0]]).toContain(probe.name);
         expect(bytes[OUTPUTS[1]]).toContain(probe.name);
-        expect(bytes[OUTPUTS[0]]).toContain(probe.capabilityId);
+        // Capability commands come from the server's catalog, not the route map.
+        expect(bytes[OUTPUTS[0]]).not.toContain(probe.capabilityId);
         await succeed(["git", "add", SNAPSHOT, handler, routes], checkout);
         const staged = await succeed(
           ["git", "diff", "--cached", "--name-only"],
@@ -270,7 +271,7 @@ test.skipIf(!process.env["CI"])(
       for (const { name, capabilityId } of PROBES) {
         expect(expected[OUTPUTS[0]]).toContain(name);
         expect(expected[OUTPUTS[1]]).toContain(name);
-        expect(expected[OUTPUTS[0]]).toContain(capabilityId);
+        expect(expected[OUTPUTS[0]]).not.toContain(capabilityId);
       }
       await generate(mergedCheckout);
       expect(runtimeBytes(mergedCheckout)).toEqual(expected);

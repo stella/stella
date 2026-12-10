@@ -9,6 +9,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { normalizeEntityName } from "@/api/lib/entities/entity-name";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
@@ -34,7 +35,7 @@ type RenameEntityDependencies = {
 
 export const createRenameEntityHandler = ({
   enqueueEntitySearchRepairs: enqueueRepairs,
-  flushEntitySearchRepairs: flushRepairs,
+  flushEntitySearchRepairs: flushRenamedSearchRepairs,
 }: RenameEntityDependencies) =>
   async function* ({
     safeDb,
@@ -198,15 +199,17 @@ export const createRenameEntityHandler = ({
       );
     }
 
-    detached(
-      async () =>
-        flushRepairs([body.entityId]).catch(
-          createErrorCapture(
-            handlerErrorContext("createRenameEntityHandler.flushRepairs"),
+    afterCommit(() => {
+      detached(
+        async () =>
+          flushRenamedSearchRepairs([body.entityId]).catch(
+            createErrorCapture(
+              handlerErrorContext("createRenameEntityHandler.flushRepairs"),
+            ),
           ),
-        ),
-      "rename-operation.flush-repairs",
-    );
+        "rename-operation.flush-repairs",
+      );
+    });
 
     return Result.ok({
       entityId: body.entityId,

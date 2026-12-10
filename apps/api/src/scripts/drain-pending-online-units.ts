@@ -4,6 +4,7 @@ import { printError, sanitizeErrorAttributesForOutput } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { resolveDatabaseUrl, resolveMaintenanceDatabase } from "../db-url";
+import { readHeldSignalOwners } from "../db/admission-signal-owners";
 import { createOnlineIndexHold } from "../db/online-index-gate";
 import {
   openOnlineIndexObserver,
@@ -19,6 +20,7 @@ import {
 } from "../db/online-migrations";
 import type {
   OnlineMaintenanceTerminal,
+  PendingOnlineUnitHeld,
   PendingOnlineUnitOutcome,
 } from "../db/online-migrations";
 import { drainPendingOnlineUnits } from "../db/pending-online-drain";
@@ -27,6 +29,7 @@ import {
   requireEbsConfiguration,
   resolveEbsConfiguration,
 } from "../lib/db/ebs-signal-reader";
+import { APP_COMMIT_SHA } from "../lib/version";
 
 // Builds every pending online entry a `migrate --online=finalized` run left,
 // one unit per session, through the same health gate as the deploy.
@@ -36,8 +39,9 @@ const usage = `Usage: db:drain-pending-online [${selector}]
 
 Without an argument, builds every pending online unit and waits out each
 deferral until nothing is pending. A repair blocked on rows or a key only an
-operator corrects is set aside while the rest build; the drain then exits 1,
-naming each one.
+operator corrects, or held by an admission signal whose owning scheduler job
+a running scheduler will not run, is set aside while the rest build; the
+drain then exits 1, naming each one.
 
 With ${selector}, runs that one maintenance unit once and exits:
   ${ONLINE_MAINTENANCE_EXIT_CODE.done}   done
@@ -183,13 +187,39 @@ await runScriptWithErrorOutput(async () => {
       repairs: ONLINE_MIGRATION_REPAIRS,
       skip,
     });
+  // An owner waiting on something that ends without an operator (a timed
+  // pause, a powered-down deployment), or one whose row could not be read,
+  // keeps the unit held, named: holding is safe.
+  const ownerStopped = async (held: PendingOnlineUnitHeld) => {
+    const reading = await readHeldSignalOwners(
+      held,
+      options.reserveObserver,
+      APP_COMMIT_SHA,
+    );
+    switch (reading.type) {
+      case "running":
+        return undefined;
+      case "waiting":
+      case "unread":
+        process.stdout.write(
+          `${JSON.stringify({ event: `online.pending_unit_owner_${reading.type}`, reason: reading.reason })}\n`,
+        );
+        return undefined;
+      case "owner_stopped":
+        return reading;
+      default:
+        reading satisfies never;
+        return panic("Unknown held signal owner reading");
+    }
+  };
   const { units, blocked } = await drainPendingOnlineUnits({
     runUnit,
     sleep: Bun.sleep,
     emit,
+    ownerStopped,
   });
-  // A blocked unit fails the drain, so its alert reaches an operator; each
-  // line names the constraint, its table and the first breaking row's key.
+  // A blocked, unread or owner-stopped unit fails the drain, so its alert
+  // reaches an operator; each line names the unit and why it was set aside.
   for (const { step, outcome } of blocked) {
     process.stdout.write(
       `${JSON.stringify({ event: "online.pending_unit_blocked", step, ...outcome })}\n`,

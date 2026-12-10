@@ -179,7 +179,13 @@ const readLinkedAccountEmail = async (lookup: {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
 }): Promise<string | null> =>
-  (await resolveCredentialMemberAuthorization(lookup))?.email ?? null;
+  // The desktop app is stella's own.
+  (
+    await resolveCredentialMemberAuthorization({
+      ...lookup,
+      aiClient: "not_ai_client",
+    })
+  )?.email ?? null;
 
 /** The linked desktop's member, refused unless cloud dictation is enabled
  *  for it and its role may use AI, with the organization's AI settings. */

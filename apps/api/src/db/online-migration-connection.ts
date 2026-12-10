@@ -1,7 +1,9 @@
 import { panic } from "better-result";
 
+import type { Signal } from "@stll/db-load-gate/health";
+
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
-import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type { OnlineTableGate } from "./online-ddl";
 import type { RunMaintenanceWriterWindow } from "./online-maintenance-writer-window";
 
@@ -64,13 +66,19 @@ export type OnlineMigrationPool = {
 
 /** Whether a repair's postcondition already holds, and why it does not. */
 export type OnlineRepairCompletion =
-  | { cause?: unknown; reason: string; type: "incomplete" }
+  | {
+      cause?: unknown;
+      reason: string;
+      type: "incomplete";
+    }
   | {
       type: "pending";
       reason: string;
       cursor: string | null;
       holdUntil: number | null;
       heldSince: number | null;
+      /** The admission signals that held the walk, when a verdict held it. */
+      heldBy?: readonly Signal[];
     }
   | { type: "complete" };
 
@@ -108,14 +116,14 @@ export type OnlineStepIntroduction = string | CodeOwnedOnlineStep;
  * `readCompletion` never repairs. The phase reads it before the repair, and
  * runs no walk when the postcondition already holds, so the fixed point costs
  * one read rather than a pass over the table. Repair mode may defer a durable
- * pending backfill. Startup admits a migration-owned repair's durable
- * `pending` checkpoint under any release, so the data it produces must read
- * as not ready, never as complete, until `readCompletion` says `complete`;
- * the migrate run or the repair's scheduled owner resumes it. `incomplete`
- * work has no checkpoint to resume: the migrate run refuses to finish while
- * it remains. Startup never refuses a migration-owned repair, because tasks
- * already running serve the same data; once a newer migration exists it
- * reports an `incomplete` one as regressed, an error for an operator. So
+ * pending backfill, and every release serves beside its durable `pending`
+ * checkpoint, so the data it produces must read as not ready, never as
+ * complete, until `readCompletion` says `complete`; the migrate run or the
+ * repair's scheduled owner resumes it. `incomplete` work has no checkpoint to
+ * resume: the migrate run refuses to finish while it remains. API startup
+ * never calls `readCompletion`: it reads shared rows every running task
+ * already serves, so it never decides boot, and only the migrate run and the
+ * pending runner read it, under their own statement budgets. So
  * `readCompletion` must hold for every row live code writes: a writer that
  * breaks it is the defect.
  */

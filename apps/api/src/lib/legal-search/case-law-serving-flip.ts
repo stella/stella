@@ -23,7 +23,7 @@
  * erasure path carries out. Nothing here reaches into either generation's
  * indexes.
  */
-import { panic, Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError, UnhandledException } from "better-result";
 import { and, asc, eq, gt, notExists, sql } from "drizzle-orm";
 
 import {
@@ -43,6 +43,7 @@ import {
   readServingCorpusIndexGenerationTx,
 } from "@/api/lib/legal-search/corpus-index-generation-store";
 import { unattestedCorpusIndexIdsTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
+import { deleteJurisdictionServingTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
   corpusIndexManifestCoversJurisdiction,
@@ -56,7 +57,12 @@ import {
   type CorpusIndexProjectionConvergenceStatus,
   readCorpusIndexProjectionConvergenceTx,
 } from "@/api/lib/legal-search/corpus-index-projection-convergence";
-import { eraseServedElsewhereDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  CorpusIndexProjectionSubjectMissingError,
+  eraseServedElsewhereDesiredStateTx,
+  lockActiveCorpusProjectionSourceTx,
+  synchronizeLockedCorpusProjectionDesiredStateTx,
+} from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   type CorpusIndexProjectionFenceBusyError,
   lockCorpusIndexProjectionPromotionTx,
@@ -529,6 +535,129 @@ export const flipCaseLawJurisdictionServing = async (
   );
 };
 
+export type CaseLawServingUnflipOptions = {
+  /** The flipped jurisdiction, e.g. `USA`. */
+  jurisdiction: string;
+  /** The partial generation it reads from now; the unflip refuses any other. */
+  generation: string;
+  /** `dry_run` reads the pointer and writes nothing. */
+  mode: "dry_run" | "apply";
+};
+
+export type CaseLawServingUnflipOutcome =
+  | { type: "not_flipped" }
+  | {
+      type: "flipped_elsewhere";
+      /** The generation the jurisdiction does read from. */
+      generation: string;
+    }
+  | {
+      /**
+       * Flipped away from a generation that no longer serves the family (one
+       * partial generation to another). Removing the pointer would send
+       * readers to the serving generation instead, so nothing is written.
+       */
+      type: "not_restorable";
+      fromGeneration: string;
+      serving: string;
+    }
+  | {
+      type: "proven" | "unflipped";
+      /** The generation that serves the jurisdiction again. */
+      restored: string;
+      flippedAt: Date;
+    };
+
+/**
+ * Move one flipped jurisdiction's readers back to the generation it was
+ * flipped away from: the rollback of `flipCaseLawJurisdictionServing`.
+ *
+ * The pointer row goes (`deleteJurisdictionServingTx`), under the activation
+ * lock every flip and promotion takes first, so no flip of the family
+ * interleaves. Only a flip away from the serving generation is undone this
+ * way; readers without a pointer read the serving generation.
+ *
+ * The generation readers return to may have lost copies meanwhile: after the
+ * flip, each changed decision of the jurisdiction derived an erasure there
+ * (`vacatedFrom`), and the purge owed one to all of them.
+ * `restoreUnflippedJurisdictionBatch` owes each of them its copy again; run
+ * it to its end after every unflip. The partial generation keeps its state;
+ * it projects again only the decisions whose copies come back, and a later
+ * flip proves it once those converge.
+ */
+export const unflipCaseLawJurisdictionServing = async (
+  context: Pick<
+    CaseLawServingFlipContext,
+    "readTransaction" | "writeTransaction"
+  >,
+  { jurisdiction, generation, mode }: CaseLawServingUnflipOptions,
+): Promise<CaseLawServingUnflipOutcome> => {
+  // Every writer of the pointer (the flip, a promotion clearing it, this)
+  // holds the family's activation lock first, so a read under it is stable.
+  const decide = async (
+    tx: Transaction,
+  ): Promise<CaseLawServingUnflipOutcome> => {
+    const pointer = (
+      await tx
+        .select({
+          generation: corpusIndexJurisdictionServing.generation,
+          fromGeneration: corpusIndexJurisdictionServing.fromGeneration,
+          flippedAt: corpusIndexJurisdictionServing.flippedAt,
+        })
+        .from(corpusIndexJurisdictionServing)
+        .where(
+          and(
+            eq(corpusIndexJurisdictionServing.family, "case_law"),
+            eq(corpusIndexJurisdictionServing.jurisdiction, jurisdiction),
+          ),
+        )
+        .limit(1)
+    ).at(0);
+    if (pointer === undefined) {
+      return { type: "not_flipped" };
+    }
+    if (pointer.generation !== generation) {
+      return { type: "flipped_elsewhere", generation: pointer.generation };
+    }
+    // A pointer exists only beside a serving generation: a promotion that
+    // leaves the family without one clears every pointer in its transaction.
+    const serving = await readServingCorpusIndexGenerationTx(tx, "case_law");
+    if (serving.isErr()) {
+      return panic(
+        `${jurisdiction} reads from ${pointer.generation}, but case_law has no serving generation: ${serving.error.message}`,
+      );
+    }
+    if (pointer.fromGeneration !== serving.value.generation) {
+      return {
+        type: "not_restorable",
+        fromGeneration: pointer.fromGeneration,
+        serving: serving.value.generation,
+      };
+    }
+    return {
+      type: "proven",
+      restored: pointer.fromGeneration,
+      flippedAt: pointer.flippedAt,
+    };
+  };
+  if (mode === "dry_run") {
+    return await context.readTransaction(async (tx) => await decide(tx));
+  }
+  return await context.writeTransaction(async (tx) => {
+    await lockCorpusIndexGenerationActivationTx(tx, "case_law");
+    const decided = await decide(tx);
+    if (decided.type !== "proven") {
+      return decided;
+    }
+    await deleteJurisdictionServingTx(tx, {
+      family: "case_law",
+      jurisdiction,
+      generation,
+    });
+    return { ...decided, type: "unflipped" };
+  });
+};
+
 const PURGE_BATCH_MAX = 500;
 
 export type PurgeFlippedJurisdictionBatch = {
@@ -616,6 +745,151 @@ export const purgeFlippedJurisdictionBatchTx = async (
   return {
     inspected: decisions.length,
     scheduled,
+    nextAfterEntityId:
+      decisions.length < limit ? null : (decisions.at(-1)?.id ?? null),
+  };
+};
+
+export type RestoreUnflippedJurisdictionBatch = {
+  /** Decisions inspected this batch. */
+  inspected: number;
+  /** Decisions re-derived through the canonical writer. */
+  synchronized: number;
+  /**
+   * States held on a stalled cleanup (`holdStalledCleanupStatesTx`); the
+   * requeue of that cleanup derives them again.
+   */
+  held: number;
+  /** Decisions deleted since the page was read; a deleted decision owes no copy. */
+  skipped: number;
+  /** Where the next batch resumes; null when the jurisdiction is exhausted. */
+  nextAfterEntityId: SafeId<"caseLawDecision"> | null;
+};
+
+/**
+ * Owe the generation an unflip returned a jurisdiction to its copies again,
+ * one bounded page: those the flip's erasures and the purge took.
+ *
+ * Removing the pointer changed an input of each of these decisions'
+ * projections (`vacatedFrom`), so each goes through the canonical writer
+ * (`synchronizeLockedCorpusProjectionDesiredStateTx`), as after a change to
+ * its row: only it may undo an erasure, which needs a newer canonical epoch.
+ * A decision whose states already follow its row is a fixed point; one owed
+ * its copy back moves every generation to the new epoch together, so the
+ * partial generation projects that decision again. Before the purge that is
+ * only the decisions changed since the flip; after it, the whole
+ * jurisdiction.
+ *
+ * Each decision commits in its own transaction, taking the canonical writer's
+ * locks in the canonical writer's order, so the walk holds nothing across
+ * decisions. It is correct whatever the pointer says when each decision is
+ * written: the derivation reads the pointer under the source lock the
+ * activation lock excludes. Resumable: the cursor is the last decision
+ * inspected.
+ *
+ * Refused unless the jurisdiction reads from `generation`, the serving one,
+ * with no pointer: while it is still flipped the old generation is owed the
+ * same erasures, and nothing would come back.
+ */
+export const restoreUnflippedJurisdictionBatch = async (
+  runInTransaction: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>,
+  {
+    jurisdiction,
+    generation,
+    afterEntityId,
+    limit,
+  }: {
+    jurisdiction: string;
+    /** The generation the unflip restored (its outcome's `restored`). */
+    generation: string;
+    afterEntityId: SafeId<"caseLawDecision"> | null;
+    limit: number;
+  },
+): Promise<RestoreUnflippedJurisdictionBatch> => {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > PURGE_BATCH_MAX) {
+    return panic(`Restore batch size must be 1..${String(PURGE_BATCH_MAX)}`);
+  }
+  const decisions = await runInTransaction(async (tx) => {
+    const serving = await readServingCorpusIndexGenerationTx(tx, "case_law");
+    if (serving.isErr() || serving.value.generation !== generation) {
+      return panic(
+        `${generation} does not serve case_law; only the serving generation is restored`,
+      );
+    }
+    const pointer = (
+      await tx
+        .select({ generation: corpusIndexJurisdictionServing.generation })
+        .from(corpusIndexJurisdictionServing)
+        .where(
+          and(
+            eq(corpusIndexJurisdictionServing.family, "case_law"),
+            eq(corpusIndexJurisdictionServing.jurisdiction, jurisdiction),
+          ),
+        )
+        .limit(1)
+    ).at(0);
+    if (pointer !== undefined) {
+      return panic(
+        `${jurisdiction} still reads from ${pointer.generation}; unflip it before restoring`,
+      );
+    }
+    return await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.country, jurisdiction),
+          afterEntityId === null
+            ? undefined
+            : gt(caseLawDecisions.id, afterEntityId),
+        ),
+      )
+      .orderBy(asc(caseLawDecisions.id))
+      .limit(limit);
+  });
+  let synchronized = 0;
+  let held = 0;
+  let skipped = 0;
+  for (const { id } of decisions) {
+    const subject = { family: "case_law", entityId: id } as const;
+    const attempted = await Result.tryPromise({
+      try: async () =>
+        // db-await-in-loop: one transaction per decision, so no lock outlives its decision
+        await runInTransaction(async (tx) => {
+          const lock = await lockActiveCorpusProjectionSourceTx(tx, subject);
+          return lock === null
+            ? null
+            : await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+                lock,
+                subject,
+              });
+        }),
+      catch: (cause) =>
+        cause instanceof Error ? cause : new UnhandledException({ cause }),
+    });
+    if (attempted.isErr()) {
+      // Deleted since the page was read: a deleted decision owes no copy.
+      if (!CorpusIndexProjectionSubjectMissingError.is(attempted.error)) {
+        return await Promise.reject(attempted.error);
+      }
+      skipped += 1;
+    } else if (attempted.value !== null) {
+      // Null: no generation accepts content, so nothing projects.
+      synchronized += 1;
+      held += attempted.value.held;
+    }
+  }
+  await runInTransaction(async (tx) => {
+    await recordSystemAudit(tx, "system:corpus-generation-operator", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { registered: 0, promoted: synchronized, demoted: 0 },
+    });
+  });
+  return {
+    inspected: decisions.length,
+    synchronized,
+    held,
+    skipped,
     nextAfterEntityId:
       decisions.length < limit ? null : (decisions.at(-1)?.id ?? null),
   };

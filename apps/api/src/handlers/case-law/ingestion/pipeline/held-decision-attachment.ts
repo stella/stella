@@ -55,6 +55,10 @@ import {
 } from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
+import {
   heldDecisionEcliIdentity,
   readHeldDecisionCandidates,
 } from "@/api/lib/case-law/held-decision-candidate-query";
@@ -1165,14 +1169,19 @@ const writeAttachmentTx = async (
       setWhere: write.setWhere,
     });
 
-  await withdrawAttachmentIdentifiersTx(tx, {
-    decisionId: host.id,
-    identifiers: withdrawn,
-  });
-  await declareDecisionIdentifiersTx(tx, {
-    decisionId: host.id,
-    identifiers: admitted,
-    claim: { type: "attachment", observedAt },
+  // The host's identifiers change under its resolution write, which reopens
+  // and announces what the withdrawn and the declared ones answer.
+  await writeDecisionResolution(tx, [host.id], async (hostTx) => {
+    await withdrawAttachmentIdentifiersTx(hostTx, {
+      decisionId: host.id,
+      identifiers: withdrawn,
+    });
+    await declareDecisionIdentifiersTx(hostTx, {
+      decisionId: host.id,
+      identifiers: admitted,
+      claim: { type: "attachment", observedAt },
+    });
+    return { value: undefined, written: writtenDecisions([host]) };
   });
   // The search document is built from the host's identifiers.
   if (projectionLock !== null && (added.length > 0 || withdrawn.length > 0)) {
@@ -1720,7 +1729,7 @@ export const removeHeldAttachmentAtPublisher = async ({
   sourceId: SafeId<"caseLawSource">;
   sourceDocumentId: string;
 }): Promise<HeldAttachmentRemoval> =>
-  await runCitationGraphTransaction(scopedDb, async (tx) => {
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
     await lockSourceIdentitiesTx(tx, sourceId, [sourceDocumentId]);
     const stored = await readAttachmentTx(tx, sourceId, sourceDocumentId);
     if (stored === undefined) {
@@ -1755,9 +1764,12 @@ export const removeHeldAttachmentAtPublisher = async ({
       .where(attachmentKey(sourceId, sourceDocumentId));
     if (host !== undefined) {
       // After the row is gone, so its own claim no longer holds them.
-      await withdrawAttachmentIdentifiersTx(tx, {
-        decisionId: host.id,
-        identifiers: stored.declaredIdentifiers,
+      await writeDecisionResolution(tx, [host.id], async (hostTx) => {
+        await withdrawAttachmentIdentifiersTx(hostTx, {
+          decisionId: host.id,
+          identifiers: stored.declaredIdentifiers,
+        });
+        return { value: undefined, written: writtenDecisions([host]) };
       });
       if (projectionLock !== null && stored.declaredIdentifiers.length > 0) {
         await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {

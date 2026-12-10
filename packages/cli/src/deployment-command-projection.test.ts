@@ -161,6 +161,7 @@ const currentRegistry = (deploymentEnabled: boolean): CurrentRegistry => ({
   featureOmittedCapabilities: deploymentEnabled
     ? []
     : enabledCaller.capabilities,
+  capabilityCatalog: { status: "unavailable", reason: "fixture" },
 });
 
 describe("deployment command census", () => {
@@ -347,6 +348,7 @@ describe("deployment and caller command admission", () => {
         const evidence = currentRegistry(deploymentEnabled);
         const resolved = await resolveCommandTree({
           serverOrigin: ORIGIN,
+          argv: [],
           env: await cacheEnv(),
           registry: evidence,
           featureAccess,
@@ -402,6 +404,7 @@ describe("current deployment evidence", () => {
     }
     const resolved = await resolveCommandTree({
       serverOrigin: state === "no-origin" ? undefined : ORIGIN,
+      argv: [],
       env,
       bakedTree: deploymentOnly,
       now: NOW,
@@ -427,6 +430,7 @@ describe("current deployment evidence", () => {
         (
           await resolveCommandTree({
             serverOrigin: ORIGIN,
+            argv: [],
             env,
             bakedTree: fixtureTree,
             featureAccess: enabledCaller,
@@ -440,6 +444,7 @@ describe("current deployment evidence", () => {
         (
           await resolveCommandTree({
             serverOrigin: ORIGIN,
+            argv: [],
             env,
             registry: {
               ...currentRegistry(true),
@@ -465,13 +470,30 @@ describe("current deployment evidence", () => {
   )(
     "$state resolution preserves deployment availability $deploymentEnabled",
     async ({ state, deploymentEnabled }) => {
-      const evidence = {
+      const evidence: CurrentRegistry = {
         ...currentRegistry(deploymentEnabled),
         listings: registry.listings,
         delta: { added: ["fixture_tool"], removed: [], changed: [] },
+        capabilityCatalog:
+          state === "catalog-unavailable"
+            ? { status: "unavailable", reason: "fixture" }
+            : {
+                status: "loaded",
+                catalog: {
+                  digest: "0".repeat(64),
+                  entries: [
+                    {
+                      ...featureEntry,
+                      featureId: "fixture-feature",
+                      featureAccess: "required",
+                    },
+                  ],
+                },
+              },
       };
       const resolved = await resolveCommandTree({
         serverOrigin: ORIGIN,
+        argv: ["batch"],
         env: await cacheEnv(),
         registry: evidence,
         featureAccess: enabledCaller,
@@ -487,23 +509,14 @@ describe("current deployment evidence", () => {
                   featureId: "fixture-feature",
                 },
               },
-        loadCatalog: () =>
-          state === "catalog-unavailable"
-            ? null
-            : [
-                {
-                  ...featureEntry,
-                  featureId: "fixture-feature",
-                  featureAccess: "required",
-                },
-              ],
         now: NOW,
       });
       expect(ids(resolved.tree).includes("list_matters")).toBe(
         deploymentEnabled,
       );
+      // Without a catalog there is no capability command to admit.
       expect(ids(resolved.tree).includes(featureEntry.id)).toBe(
-        deploymentEnabled,
+        deploymentEnabled && state !== "catalog-unavailable",
       );
       expect(ids(resolved.tree)).toContain(control.spec.toolName);
       if (state === "rebuilt") {

@@ -1925,6 +1925,13 @@
       }
     },
     {
+      "id": "DELETE /v1/organization-settings/auto-connect/issuers/:issuerId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New auto-connect issuer removal route; deletes one issuer row by key with one audit event, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "DELETE /v1/organization-settings/business-registry-credentials",
       "reason": {
         "type": "awaits-write-harness"
@@ -3767,6 +3774,13 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/auto-connect/issuers",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New auto-connect issuer route; under the organization lock, counts at most 10 issuer rows and inserts one with one audit event, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/billing-drafts",
       "reason": {
         "type": "awaits-write-harness",
@@ -4906,6 +4920,20 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "New SSO policy update route; pending write scaling harness coverage."
+      }
+    },
+    {
+      "id": "PUT /v1/organization-settings/ai-clients/members/:memberId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New member AI assistant access route; one member's rows by key, pending write scaling harness coverage."
+      }
+    },
+    {
+      "id": "PUT /v1/organization-settings/ai-clients/policy",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New AI assistant policy route; one policy row by key, pending write scaling harness coverage."
       }
     },
     {

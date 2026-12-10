@@ -65,6 +65,24 @@ it before closing the connection.
   and a non-audited live control prove the work happened. The standalone
   `redaction-tombstones.test.ts` uses an independent clone name; the same
   scenarios are registered in the corpus gate.
+- Bounded reads (`bounded-reads.test.ts`): reads that must touch the rows of
+  their page however large the set they walk, measured by rows touched
+  rather than pages or time. The work meter (`work-meter.ts`) runs a read in
+  a rolled-back transaction and reads PostgreSQL's per-transaction counters
+  per relation (tuples read by sequential scans, fetched through indexes,
+  inserted, updated and deleted, and index entries read), so it also counts
+  what runs inside a SQL function. The skewed fixture (`skewed-fixture.ts`)
+  holds one large parent, a few medium ones, many small ones and an empty
+  one, with about 30 % dead tuples and production planner statistics, at 1x
+  and 4x. A work unit is one counter step: an index entry read and the heap
+  fetch it leads to are two units. Each read stays within four units per row
+  of its configured page limit at both scales, whatever it returns (a tail
+  page that returns 40 rows of a 100-row limit may touch 400 units), and
+  touches at 4x no more than 1.2 times the units it touched at 1x, plus 16
+  units. A read must touch its declared table, directly or through one of
+  its indexes, runs without parallel workers (whose reads miss the
+  transaction's counters), and is measured on its own copy of the seeded
+  fixture.
 
 The corpus fixture uses 60,000-row generations and a 120,000-row twin (a 2x
 scale factor); equal reads at both sizes establish the bound independently of
@@ -98,9 +116,14 @@ Each statement runs once to warm the cache, then five times; the maximum
 block count is the measurement. Row counts must match exactly. Fixture
 sessions use a 3-second lock timeout and a 30-second statement timeout. Each
 profile shares one deadline across database creation, seed and measurements
-(150 seconds for a tenant profile, 300 for each corpus test, which also pays
-for the shared seed when it is the first to need it); teardown has
-its own 35-second deadline. Phase logs identify pending work; failures dump
+(150 seconds for a tenant profile, 300 for each corpus test, 400 for the
+scheduled jobs); teardown has its own 35-second deadline. The shared corpus
+seed runs in `beforeAll` under its own 400-second hang guard, so no corpus
+test's deadline pays for it. These deadlines are hang guards: a scheduled job
+is judged by its pages, written rows and statements per run, and a run may
+not issue more statements at the larger corpus size. Phase logs identify
+pending work; seed step logs (`query_perf_seed_step`) show where the shared
+seed and each coverage scenario's reseed spend their time. Failures dump
 bounded activity and lock diagnostics through a separate connection.
 
 Declarations are checked without a database by

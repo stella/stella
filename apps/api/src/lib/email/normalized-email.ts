@@ -54,6 +54,14 @@ export const emailAddressSchema = v.pipe(
 );
 
 /**
+ * The stored address column as lookups compare it, folded by the database.
+ * The `user_email_lower_idx` index is declared on this same expression, so
+ * every `emailColumnMatches(user.email, ...)` read can use it.
+ */
+export const emailColumnFold = (column: SQLWrapper): SQL =>
+  sql`lower(${column})`;
+
+/**
  * The stored address column equals `email`. The column is folded by the
  * database so a row stored in another case still matches; the key side is
  * never folded in SQL.
@@ -61,4 +69,4 @@ export const emailAddressSchema = v.pipe(
 export const emailColumnMatches = (
   column: SQLWrapper,
   email: NormalizedEmail,
-): SQL => sql`lower(${column}) = ${email}`;
+): SQL => sql`${emailColumnFold(column)} = ${email}`;

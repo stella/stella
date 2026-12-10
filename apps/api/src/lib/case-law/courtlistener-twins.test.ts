@@ -1,16 +1,25 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
+import { foldSearchMatchText } from "@stll/text-normalize";
 
 import {
-  compareTwinCandidates,
-  detectCourtListenerTwins,
+  compareTwinCandidates as compareWith,
+  detectCourtListenerTwins as detectWith,
   TWIN_DETECTOR_VERSION,
   TWIN_THRESHOLDS,
   type TwinClusterInput,
   type TwinDetection,
+  twinShingles,
+  type TwinShinglesOf,
   type TwinTextFingerprint,
   twinTextFingerprint,
 } from "@/api/lib/case-law/courtlistener-twins";
-import { SIGNATURE_LENGTH } from "@/api/lib/uploads/near-duplicates/minhash";
+import {
+  shingleHashes,
+  SIGNATURE_LENGTH,
+} from "@/api/lib/uploads/near-duplicates/minhash";
 
 const VOCABULARY = (
   "court appeal judgment district plaintiff defendant contract statute evidence " +
@@ -25,11 +34,14 @@ const VOCABULARY = (
   "party witness testimony exhibit document letter agreement payment debt interest"
 ).split(" ");
 
-/** Deterministic pseudo-opinion text: the same seed gives the same text. */
+/**
+ * Deterministic pseudo-opinion text: the same seed gives the same text. It
+ * names the default caption's respondent, as a real opinion names its parties.
+ */
 const opinion = (seed: number, words: number): string => {
   let state = seed;
-  const out: string[] = [];
-  for (let index = 0; index < words; index++) {
+  const out: string[] = ["metropolitan"];
+  for (let index = 1; index < words; index++) {
     state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
     out.push(VOCABULARY[state % VOCABULARY.length] ?? "court");
   }
@@ -51,24 +63,56 @@ const republished = (text: string): string =>
 const firstWords = (text: string, words: number): string =>
   text.split(" ").slice(0, words).join(" ");
 
+/** The text each test cluster was fingerprinted from, for exact shingles. */
+const sourceText = new WeakMap<TwinClusterInput, string>();
+
 const cluster = (
   clusterId: string,
   overrides: Partial<Omit<TwinClusterInput, "text">> & {
     text: string | TwinTextFingerprint;
   },
-): TwinClusterInput => ({
-  caseName: "Doe Manufacturing Company of Tennessee v. Metropolitan Board",
-  citationKeys: ["130f3d731"],
-  clusterId,
-  courtFamily: "ca6",
-  dateFiled: "1997-11-05",
-  publisherSource: "R",
-  ...overrides,
-  text:
-    typeof overrides.text === "string"
-      ? twinTextFingerprint(overrides.text)
-      : overrides.text,
-});
+): TwinClusterInput => {
+  const input: TwinClusterInput = {
+    caseName: "Doe Manufacturing Company of Tennessee v. Metropolitan Board",
+    citationKeys: ["130f3d731"],
+    clusterId,
+    courtFamily: "ca6",
+    dateFiled: "1997-11-05",
+    publisherSource: "R",
+    ...overrides,
+    text:
+      typeof overrides.text === "string"
+        ? twinTextFingerprint(overrides.text)
+        : overrides.text,
+  };
+  if (typeof overrides.text === "string") {
+    sourceText.set(input, overrides.text);
+  }
+  return input;
+};
+
+/** Hand-built fingerprints have no text, so their shingles are unavailable. */
+const shinglesOf: TwinShinglesOf = (input) => {
+  const text = sourceText.get(input);
+  return text === undefined ? null : twinShingles(text);
+};
+
+const compareTwinCandidates = (
+  left: TwinClusterInput,
+  right: TwinClusterInput,
+) => compareWith(left, right, shinglesOf);
+
+const detectCourtListenerTwins = (clusters: readonly TwinClusterInput[]) =>
+  detectWith(clusters, shinglesOf);
+
+/** `text` with every `every`-th word replaced, which breaks the shingles over it. */
+const edited = (text: string, every: number): string =>
+  text
+    .split(" ")
+    .map((word, index) =>
+      index % every === every - 1 ? `variant${index}` : word,
+    )
+    .join(" ");
 
 /**
  * Two hand-built signatures agreeing in `equalSlots` of the slots, so the
@@ -85,14 +129,26 @@ const signaturePair = (
     slot < equalSlots ? value : value + 1000,
   );
   return [
-    { kind: "long", shingleCount: 1000, signature: left },
-    { kind: "long", shingleCount: 1000, signature: right },
+    {
+      kind: "long",
+      shingleCount: 1000,
+      signature: left,
+      textDigest: "a".repeat(64),
+    },
+    {
+      kind: "long",
+      shingleCount: 1000,
+      signature: right,
+      textDigest: "b".repeat(64),
+    },
   ];
 };
 
 const LONG = opinion(7, 900);
 const OTHER = opinion(11, 900);
-const DENIED = "Petition for writ of certiorari denied.";
+/** An order naming its petitioner, as most entries of an order list do. */
+const DENIED =
+  "Greater Peoria Airport Authority. Petition for writ of certiorari denied.";
 
 describe("compareTwinCandidates", () => {
   test("one opinion under two publishers' captions is a twin", () => {
@@ -105,7 +161,7 @@ describe("compareTwinCandidates", () => {
       }),
     );
     expect(verdict.kind).toBe("twin");
-    expect(verdict.evidence.containmentLowerBound ?? 0).toBeGreaterThanOrEqual(
+    expect(verdict.evidence.containmentExact ?? 0).toBeGreaterThanOrEqual(
       TWIN_THRESHOLDS.containment,
     );
   });
@@ -142,34 +198,41 @@ describe("compareTwinCandidates", () => {
     expect(verdict).toMatchObject({ kind: "refused", reason: "distinct-text" });
   });
 
-  test("the point estimate alone never proves containment", () => {
-    // 108 of 128 slots: the estimate reads 0.915, its lower bound 0.87.
-    const [left, right] = signaturePair(108);
+  test("the estimate alone never proves containment", () => {
+    // Every slot agrees, yet with no text behind the fingerprints nothing is counted.
+    const [left] = signaturePair(SIGNATURE_LENGTH);
     const verdict = compareTwinCandidates(
       cluster("1", { text: left }),
-      cluster("2", { publisherSource: "U", text: right }),
+      cluster("2", { publisherSource: "U", text: left }),
     );
-    expect(verdict.evidence.containment ?? 0).toBeGreaterThan(
-      TWIN_THRESHOLDS.containment,
+    expect(verdict.evidence.containment).toBe(1);
+    expect(verdict).toMatchObject({
+      evidence: { containmentExact: null },
+      kind: "refused",
+      reason: "text-unavailable",
+    });
+  });
+
+  // One word in 60 replaced: about 92% of the shorter copy's shingles survive.
+  const BASE = opinion(23, 3000);
+  const CLOSE = edited(BASE, 60);
+
+  test("copies just over the threshold are twins on the counted shingles", () => {
+    const verdict = compareTwinCandidates(
+      cluster("1", { text: BASE }),
+      cluster("2", { publisherSource: "U", text: CLOSE }),
     );
-    expect(verdict).toMatchObject({ kind: "refused", reason: "distinct-text" });
+    expect(verdict.kind).toBe("twin");
+    const exact = verdict.evidence.containmentExact ?? 0;
+    expect(exact).toBeGreaterThanOrEqual(TWIN_THRESHOLDS.containment);
+    expect(exact).toBeLessThan(TWIN_THRESHOLDS.sameSourceContainment);
   });
 
   test("one publisher's two clusters need closer text than two publishers' copies", () => {
-    // 120 of 128 slots: a lower bound between the two thresholds.
-    const [left, right] = signaturePair(120);
-    const across = compareTwinCandidates(
-      cluster("1", { text: left }),
-      cluster("2", { publisherSource: "U", text: right }),
-    );
-    expect(across.kind).toBe("twin");
-    expect(across.evidence.containmentLowerBound ?? 1).toBeLessThan(
-      TWIN_THRESHOLDS.sameSourceContainment,
-    );
     expect(
       compareTwinCandidates(
-        cluster("1", { text: left }),
-        cluster("2", { text: right }),
+        cluster("1", { text: BASE }),
+        cluster("2", { text: CLOSE }),
       ),
     ).toMatchObject({
       evidence: { sameSource: true },
@@ -177,10 +240,283 @@ describe("compareTwinCandidates", () => {
     });
     expect(
       compareTwinCandidates(
-        cluster("1", { text: left }),
-        cluster("2", { text: left }),
+        cluster("1", { text: BASE }),
+        cluster("2", { text: BASE }),
+      ),
+    ).toMatchObject({ evidence: { containmentExact: 1 }, kind: "twin" });
+  });
+
+  test("copies counted under the threshold are refused", () => {
+    // One word in 30: about 84% of the shingles survive.
+    const verdict = compareTwinCandidates(
+      cluster("1", { text: BASE }),
+      cluster("2", { publisherSource: "U", text: edited(BASE, 30) }),
+    );
+    expect(verdict).toMatchObject({ kind: "refused", reason: "distinct-text" });
+    expect(verdict.evidence.containmentExact ?? 1).toBeLessThan(
+      TWIN_THRESHOLDS.containment,
+    );
+  });
+
+  // One word in 45 of 1500: the estimate's lower bound clears the bar, the
+  // counted containment does not.
+  const NEAR = opinion(251, 1500);
+  const NEAR_EDIT = edited(NEAR, 45);
+
+  test("a lower bound over the bar never merges copies counted under it", () => {
+    const verdict = compareTwinCandidates(
+      cluster("1", { text: NEAR }),
+      cluster("2", { publisherSource: "U", text: NEAR_EDIT }),
+    );
+    expect(verdict.evidence.containmentLowerBound ?? 0).toBeGreaterThanOrEqual(
+      TWIN_THRESHOLDS.containment,
+    );
+    expect(verdict.evidence.containmentExact ?? 1).toBeLessThan(
+      TWIN_THRESHOLDS.containment,
+    );
+    expect(verdict).toMatchObject({ kind: "refused", reason: "distinct-text" });
+  });
+
+  test("shingles of another text never stand in for the fingerprinted one", () => {
+    const left = cluster("1", { text: NEAR });
+    const right = cluster("2", { publisherSource: "U", text: NEAR_EDIT });
+    // Each substitute would count as a twin; a changed word or two keeps
+    // most fingerprint slots but never the text digest.
+    const restored = NEAR_EDIT.split(" ")
+      .map((word, index) =>
+        index === 44 || index === 89 ? NEAR.split(" ")[index] : word,
+      )
+      .join(" ");
+    for (const substitute of [NEAR, restored]) {
+      expect(
+        compareTwinCandidates(
+          cluster("1", { text: NEAR }),
+          cluster("2", { publisherSource: "U", text: substitute }),
+        ).kind,
+      ).toBe(substitute === NEAR ? "twin" : "refused");
+      const verdict = compareWith(left, right, (input) =>
+        twinShingles(input === left ? NEAR : substitute),
+      );
+      expect(verdict).toMatchObject({
+        kind: "refused",
+        reason: "text-mismatch",
+      });
+    }
+  });
+
+  test("a look-alike object never stands in for counted shingles", () => {
+    const left = cluster("1", { text: NEAR });
+    const right = cluster("2", { publisherSource: "U", text: NEAR });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the forgery a cast lets through is what the runtime brand check must refuse
+    const forged = {
+      belongsTo: () => true,
+      containedIn: () => 1,
+      namesPartyOf: () => true,
+      size: 1000,
+    } as unknown as NonNullable<ReturnType<typeof twinShingles>>;
+    expect(compareWith(left, right, () => forged)).toMatchObject({
+      reason: "text-mismatch",
+    });
+  });
+
+  test("the length rule reads the counted sets, not the fingerprint's counts", () => {
+    // An excerpt's text behind the full text's signature and count.
+    const excerpt = firstWords(NEAR, 400);
+    const full = twinTextFingerprint(NEAR);
+    const short = twinTextFingerprint(excerpt);
+    if (full.kind !== "long" || short.kind !== "long") {
+      throw new Error("Both texts must be long");
+    }
+    const left = cluster("1", { text: NEAR });
+    const right = cluster("2", {
+      publisherSource: "U",
+      text: { ...full, textDigest: short.textDigest },
+    });
+    expect(
+      compareWith(left, right, (input) =>
+        twinShingles(input === left ? NEAR : excerpt),
+      ),
+    ).toMatchObject({ reason: "lopsided-length" });
+  });
+
+  test("a text naming no party of its caption never proves its case", () => {
+    // An order list: every case on the page carries the same text.
+    const list = Array.from(
+      { length: 14 },
+      (_, index) => `531 U.S. ${String(1080 + index)};`,
+    ).join(" ");
+    const orderList = `${list} Petitions for rehearing denied.`;
+    const named = `Metropolitan Board, ${orderList}`;
+    const long = (text: string) =>
+      compareTwinCandidates(
+        cluster("1", { text }),
+        cluster("2", { publisherSource: "U", text }),
+      );
+    expect(twinTextFingerprint(orderList).kind).toBe("long");
+    expect(long(orderList)).toMatchObject({
+      evidence: { containmentExact: 1 },
+      reason: "text-names-no-party",
+    });
+    expect(long(named).kind).toBe("twin");
+    const unnamed = opinion(5, 900).replace("metropolitan ", "");
+    expect(long(unnamed)).toMatchObject({ reason: "text-names-no-party" });
+    // Both texts are checked: a named copy cannot vouch for an unnamed one.
+    for (const [first, second] of [
+      [`Metropolitan ${unnamed}`, unnamed],
+      [unnamed, `Metropolitan ${unnamed}`],
+    ] as const) {
+      expect(
+        compareTwinCandidates(
+          cluster("1", { text: first }),
+          cluster("2", { publisherSource: "U", text: second }),
+        ),
+      ).toMatchObject({ reason: "text-names-no-party" });
+    }
+    // Words every caption of a kind shares name no case.
+    expect(
+      compareTwinCandidates(
+        cluster("1", { caseName: "Appeal of Smith", text: DENIED }),
+        cluster("2", {
+          caseName: "Appeal of Smith",
+          publisherSource: "U",
+          text: "Appeal denied by the court.",
+        }),
       ).kind,
-    ).toBe("twin");
+    ).toBe("refused");
+    const appeal = (text: string) =>
+      compareTwinCandidates(
+        cluster("1", { caseName: "Appeal of Smith", text }),
+        cluster("2", {
+          caseName: "Appeal of Smith",
+          publisherSource: "U",
+          text,
+        }),
+      );
+    expect(appeal("Appeal dismissed.")).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    // A generic party ("State") names no case.
+    expect(
+      compareTwinCandidates(
+        cluster("1", { caseName: "State v. Doe", text: `State ${unnamed}` }),
+        cluster("2", {
+          caseName: "State v. Doe",
+          publisherSource: "U",
+          text: `State ${unnamed}`,
+        }),
+      ),
+    ).toMatchObject({ reason: "text-names-no-party" });
+    const short = (text: string) =>
+      compareTwinCandidates(
+        cluster("1", { caseName: "Steenburgh v. House", text }),
+        cluster("2", {
+          caseName: "Steenburgh v. House",
+          publisherSource: "U",
+          text,
+        }),
+      );
+    expect(short("Agree to dismiss appeal. No opinion.")).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    expect(short("Steenburgh v. House. Appeal dismissed.").kind).toBe("twin");
+  });
+
+  // A text, and a cut and edited copy of it: [seed, length, every, cut].
+  const copyPair = fc.tuple(
+    fc.integer({ min: 1, max: 10_000 }),
+    fc.integer({ min: 400, max: 1500 }),
+    fc.integer({ min: 25, max: 400 }),
+    fc.integer({ min: 0, max: 300 }),
+  );
+  const compareCopy = ([seed, length, every, cut]: [
+    number,
+    number,
+    number,
+    number,
+  ]) => {
+    const left = opinion(seed, length);
+    const right = edited(firstWords(left, length - cut), every);
+    const verdict = compareTwinCandidates(
+      cluster("1", { text: left }),
+      cluster("2", { publisherSource: "U", text: right }),
+    );
+    return { left, right, verdict };
+  };
+
+  test("generated copy pairs mostly reach the shingle count", () => {
+    // Guards the property below against a domain that the screen refuses outright.
+    const reached = fc
+      .sample(copyPair, { numRuns: 60, seed: 20_261_209 })
+      .filter(
+        (pair) => compareCopy(pair).verdict.evidence.containmentExact !== null,
+      );
+    expect(reached.length).toBeGreaterThanOrEqual(15);
+  });
+
+  test("the counted containment is the share of the smaller copy's shingles in the larger", () => {
+    const words = (text: string) =>
+      Array.from(
+        foldSearchMatchText(text).matchAll(/[\p{L}\p{N}]+/gu),
+        ([word]) => word,
+      );
+    const shingleSet = (text: string) => {
+      const list = words(text);
+      return new Set(
+        Array.from({ length: Math.max(0, list.length - 4) }, (_, index) =>
+          list.slice(index, index + 5).join(" "),
+        ),
+      );
+    };
+    assertProperty(
+      "the counted containment is the share of the smaller copy's shingles in the larger",
+      fc.property(copyPair, (pair) => {
+        const { left, right, verdict } = compareCopy(pair);
+        if (verdict.evidence.containmentExact === null) {
+          return;
+        }
+        const [small, large] = [shingleSet(left), shingleSet(right)].toSorted(
+          (a, b) => a.size - b.size,
+        );
+        const shared = [...(small ?? [])].filter((shingle) =>
+          large?.has(shingle),
+        ).length;
+        expect(verdict.evidence.containmentExact).toBeCloseTo(
+          shared / (small?.size ?? 1),
+          9,
+        );
+        expect(verdict.kind === "twin").toBe(
+          shared / (small?.size ?? 1) >= TWIN_THRESHOLDS.containment,
+        );
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  test("two shingles that share a hash are never counted as shared text", () => {
+    // "<lead> amadrarg" and "<lead> ascpondq" share one 32-bit shingle hash.
+    const lead = "qaaaaer qaaaaes qaaaaet qaaaaeu";
+    // 50 distinct words; one interior word differs, so 41 of 46 shingles are shared.
+    const text = (word: string) =>
+      [
+        "metropolitan",
+        ...Array.from({ length: 15 }, (_, index) => `filler${String(index)}`),
+        lead,
+        word,
+        ...Array.from({ length: 29 }, (_, index) => `closing${String(index)}`),
+      ].join(" ");
+    const leftHashes = shingleHashes(text("amadrarg")) ?? new Set<number>();
+    const rightHashes = shingleHashes(text("ascpondq")) ?? new Set<number>();
+    // Counted by hash, the pair would share 42 of 46 and clear the bar.
+    expect(
+      [...leftHashes].filter((hash) => rightHashes.has(hash)),
+    ).toHaveLength(42);
+    const verdict = compareTwinCandidates(
+      cluster("1", { text: text("amadrarg") }),
+      cluster("2", { publisherSource: "U", text: text("ascpondq") }),
+    );
+    expect(verdict).toMatchObject({ kind: "refused", reason: "distinct-text" });
+    // The pair passes the screen, so the refusal comes from the count itself.
+    expect(verdict.evidence.containmentExact ?? 0).toBeCloseTo(41 / 46, 9);
   });
 
   test("two orders of one case under one publisher are not twins", () => {
@@ -315,11 +651,11 @@ describe("compareTwinCandidates", () => {
     // Publishers may list the parties in either order.
     expect(
       compareTwinCandidates(
-        cluster("1", { caseName: "Harlan v. Okafor", text: LONG }),
+        cluster("1", { caseName: "Harlan v. Okafor", text: `Harlan ${LONG}` }),
         cluster("2", {
           caseName: "Chidi Okafor v. Ruth Harlan",
           publisherSource: "U",
-          text: LONG,
+          text: `Harlan ${LONG}`,
         }),
       ).kind,
     ).toBe("twin");
@@ -397,6 +733,7 @@ describe("compareTwinCandidates", () => {
       kind: "long",
       shingleCount: 0,
       signature: new Uint32Array(0),
+      textDigest: "",
     };
     expect(() =>
       compareTwinCandidates(
@@ -508,7 +845,7 @@ describe("detectCourtListenerTwins", () => {
           caseName: "Smith v. United States",
           courtFamily: "scotus",
           publisherSource,
-          text: DENIED,
+          text: "Smith. Petition for writ of certiorari denied.",
         }),
       ),
     );

@@ -24,9 +24,9 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
-  fulltextBytesOf,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -1209,6 +1209,8 @@ if (!databaseUrl || !runPostgresTests) {
           // It only ever moves the stamp the one before has settled.
           CASE_LAW_STRUCTURE_CHANGE_TRIGGER,
           "case_law_decisions_zz_listing_only",
+          // Reads the listing-only value derived just before it.
+          "case_law_decisions_zz_listing_only_published",
           "case_law_decisions_zz_parsed_input_state",
         ]);
       });

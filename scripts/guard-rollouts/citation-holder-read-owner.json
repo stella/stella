@@ -1,0 +1,18 @@
+{
+  "id": "citation-holder-read-owner",
+  "rules": ["citation-holder-read-owner/citation-holder-read-owner"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-16T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "citation-holder-read-owner/citation-holder-read-owner",
+    "apps/api"
+  ]
+}

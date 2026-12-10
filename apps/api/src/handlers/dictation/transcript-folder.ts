@@ -19,6 +19,7 @@ import { resolveSiblingNameForInsert } from "@/api/lib/entities/sibling-name-ins
 import { lockWorkspaceForEntityCreate } from "@/api/lib/entity-cap-lock";
 import { insertEntityBatch } from "@/api/lib/entity-versions/insert-entity-batch";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
@@ -134,9 +135,11 @@ export const createTranscriptFolder = async ({
     workspaceId,
     resourceRef({ type: RESOURCE_TYPE.ENTITY, id: created.value.folderId }),
   );
-  detached(
-    async () => flushEntitySearchRepairs([created.value.folderId]),
-    "desktop-transcript-folder.flush-search-repairs",
-  );
+  afterCommit(() => {
+    detached(
+      async () => flushEntitySearchRepairs([created.value.folderId]),
+      "desktop-transcript-folder.flush-search-repairs",
+    );
+  });
   return Result.ok(created.value);
 };

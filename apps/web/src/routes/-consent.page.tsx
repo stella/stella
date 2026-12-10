@@ -45,6 +45,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceQuery } from "@/lib/workspace-realtime";
 import {
   consentCompletion,
+  isConsentAiClientRefused,
   isConsentAllowDisabled,
 } from "@/routes/-consent-completion.logic";
 import { ConsentSuccess } from "@/routes/-consent-success";
@@ -52,6 +53,22 @@ import { ConsentSuccess } from "@/routes/-consent-success";
 import { ConsentCardShell } from "./-consent.pending";
 
 const routeApi = getRouteApi("/consent");
+
+/** Tells a member their organization must allow them before they connect. */
+const ConsentAiClientRefusal = ({ refused }: { refused: boolean }) => {
+  const t = useTranslations();
+  if (!refused) {
+    return null;
+  }
+  return (
+    <p
+      role="alert"
+      className="border-border bg-muted/50 text-foreground rounded-md border p-3 text-sm text-pretty"
+    >
+      {t("consent.aiClientNotAllowed")}
+    </p>
+  );
+};
 
 export function ConsentPage() {
   const t = useTranslations();
@@ -102,7 +119,9 @@ export function ConsentPage() {
 
   const clientQuery = useResourceQuery({
     enabled: clientId !== null,
-    queryKey: ["oauth-consent-info", clientId],
+    // The organization's AI assistant policy is part of the answer, so an
+    // organization switch on this page reads it again.
+    queryKey: ["oauth-consent-info", clientId, activeOrganizationId],
     resourceReads: { type: "independent" },
     queryFn: async ({ signal }) => {
       if (!clientId) {
@@ -136,6 +155,7 @@ export function ConsentPage() {
   const showJurisdictionsNotice =
     canManageOrganization && jurisdictionsView.type === "empty";
 
+  const aiClientRefused = isConsentAiClientRefused(clientQuery.data);
   const scopes = scope ? scope.split(" ").filter(Boolean) : [];
   const identity = resolveConsentClientIdentity(
     clientQuery.data,
@@ -257,6 +277,7 @@ export function ConsentPage() {
             clientInfoFailed: clientQuery.isError,
             clientInfoLoaded:
               clientQuery.data !== undefined && clientQuery.data !== null,
+            aiClientRefused,
             session: sessionView,
           })}
           hasError={hasError}
@@ -296,6 +317,7 @@ export function ConsentPage() {
         }
       />
       <ScopeSummary scopes={scopes} />
+      <ConsentAiClientRefusal refused={aiClientRefused} />
       {clientQuery.isError ? (
         <p role="alert" className="text-destructive text-sm">
           {t("consent.error")}

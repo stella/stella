@@ -20,9 +20,10 @@ export const AGENT_AUTH_IDENTITY_PATH = "/agent/identity" as const;
 export const AGENT_AUTH_CLAIM_PATH = "/agent/identity/claim" as const;
 export const AGENT_AUTH_EVENTS_PATH = "/agent/event/notify" as const;
 /**
- * Profile-specific token exchanges (claim-grant polling and RFC 7523
- * jwt-bearer) live here, NOT on better-auth's /oauth2/token: its GrantType
- * union is closed, so these grant URNs cannot be registered there.
+ * The agent profile's token exchanges (claim-grant polling and its RFC 7523
+ * jwt-bearer) answer here, apart from /oauth2/token, whose jwt-bearer grant
+ * serves Claude auto-connect (`lib/auth/auto-connect-grant.ts`): the two
+ * trust different issuers and answer different tokens.
  */
 export const AGENT_AUTH_TOKEN_PATH = "/agent/token" as const;
 
@@ -53,8 +54,11 @@ export const AGENT_AUTH_EVENTS_SUPPORTED: readonly string[] = [];
 export const AGENT_AUTH_CLAIM_GRANT_TYPE =
   "urn:workos:agent-auth:grant-type:claim" as const;
 
-/** Identity-assertion exchange grant (Step 5, RFC 7523). */
-export const AGENT_AUTH_JWT_BEARER_GRANT_TYPE =
+/**
+ * The RFC 7523 assertion grant: the agent identity exchange at the agent
+ * token endpoint, and Claude auto-connect at the OAuth token endpoint.
+ */
+export const JWT_BEARER_GRANT_TYPE =
   "urn:ietf:params:oauth:grant-type:jwt-bearer" as const;
 
 const withTrailingSlash = (url: string) => `${url.replace(/\/$/u, "")}/`;

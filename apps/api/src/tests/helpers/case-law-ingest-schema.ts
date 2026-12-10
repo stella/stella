@@ -39,6 +39,112 @@ const stringColumn = (row: unknown, column: string): string => {
     : panic(`Catalog row without ${column}`);
 };
 
+/** The table and column privileges `aclexplode` names, written into GRANT as is. */
+const TABLE_PRIVILEGES: ReadonlySet<string> = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "TRUNCATE",
+  "REFERENCES",
+  "TRIGGER",
+  "MAINTAIN",
+]);
+
+const tablePrivilege = (privilege: string): string =>
+  TABLE_PRIVILEGES.has(privilege)
+    ? privilege
+    : panic(`Unexpected table privilege: ${privilege}`);
+
+const nullableStringColumn = (row: unknown, column: string): string | null =>
+  isRecord(row) && row[column] === null ? null : stringColumn(row, column);
+
+/** A policy's kind and command as `pg_policies` names them, written into CREATE POLICY as is. */
+const POLICY_KINDS: ReadonlySet<string> = new Set([
+  "PERMISSIVE",
+  "RESTRICTIVE",
+]);
+const POLICY_COMMANDS: ReadonlySet<string> = new Set([
+  "ALL",
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+]);
+
+const policyKeyword = (allowed: ReadonlySet<string>, value: string): string =>
+  allowed.has(value) ? value : panic(`Unexpected policy keyword: ${value}`);
+
+type CopiedPolicy = {
+  table: string;
+  name: string;
+  kind: string;
+  command: string;
+  using: string | null;
+  check: string | null;
+  roles: string[];
+};
+
+/** `pg_policies` names PUBLIC as the role `public`; CREATE POLICY takes the keyword. */
+const policyRole = (role: string) =>
+  role === "public" ? sql.raw("PUBLIC") : sql.identifier(role);
+
+/**
+ * The row-level security of each copied table: whether it is enabled and
+ * forced, and every policy on it, one row per policy and role. Read while
+ * `public` is the search path, so each expression names the public tables
+ * unqualified and resolves to the copies where it is replayed.
+ */
+const readRowSecurity = async (
+  tx: Pick<Transaction, "execute">,
+  tables: readonly string[],
+) => {
+  const names = `{${tables.join(",")}}`;
+  const flags = executedRows(
+    await tx.execute(sql`
+      SELECT c.relname::text AS "table",
+             c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced
+        FROM pg_class c
+       WHERE c.relnamespace = 'public'::regnamespace
+         AND c.relname = ANY (${names}::text[])
+         AND (c.relrowsecurity OR c.relforcerowsecurity)
+       ORDER BY c.relname`),
+  ).map((row) => ({
+    table: stringColumn(row, "table"),
+    enabled: isRecord(row) && row["enabled"] === true,
+    forced: isRecord(row) && row["forced"] === true,
+  }));
+  const policies = new Map<string, CopiedPolicy>();
+  for (const row of executedRows(
+    await tx.execute(sql`
+      SELECT p.tablename::text AS "table", p.policyname::text AS name,
+             p.permissive::text AS kind, p.cmd::text AS command,
+             p.qual::text AS using, p.with_check::text AS "check",
+             r.role::text AS role
+        FROM pg_policies p
+        CROSS JOIN LATERAL unnest(p.roles) AS r(role)
+       WHERE p.schemaname = 'public'
+         AND p.tablename = ANY (${names}::text[])
+       ORDER BY p.tablename, p.policyname, r.role`),
+  )) {
+    const table = stringColumn(row, "table");
+    const name = stringColumn(row, "name");
+    const key = JSON.stringify([table, name]);
+    const policy = policies.get(key) ?? {
+      table,
+      name,
+      kind: policyKeyword(POLICY_KINDS, stringColumn(row, "kind")),
+      command: policyKeyword(POLICY_COMMANDS, stringColumn(row, "command")),
+      using: nullableStringColumn(row, "using"),
+      check: nullableStringColumn(row, "check"),
+      roles: [],
+    };
+    policy.roles.push(stringColumn(row, "role"));
+    policies.set(key, policy);
+  }
+  return { flags, policies: [...policies.values()] };
+};
+
 /**
  * The tables one run owns: every case-law and corpus table, empty, with the
  * foreign keys the deployed schema declares between them (`LIKE` copies
@@ -88,12 +194,96 @@ export const cloneCaseLawSchema = async (
         definition: stringColumn(row, "definition"),
       }))
       .filter(({ table }) => cloned.has(table));
-    if (foreignKeys.length > 0) {
-      // Resolved in the run's schema first: a key between two cloned
-      // tables references the copy, one to any other table the original.
+    // `LIKE` copies no privileges. A role that writes the copy (the ingestion
+    // role a write switches to, as it does on public) must resolve its
+    // unqualified names there: PostgreSQL skips a search_path schema the role
+    // has no USAGE on, and would write the public original instead. Role
+    // names are read bare (`pg_get_userbyid`, not `::regrole`, which quotes
+    // them) so `sql.identifier` quotes each once.
+    const grants = executedRows(
+      await tx.execute(sql`
+        SELECT c.relname::text AS "table", NULL::text AS "column",
+               pg_get_userbyid(g.grantee)::text AS grantee, g.privilege_type AS privilege
+          FROM pg_class c
+          CROSS JOIN LATERAL aclexplode(c.relacl) g
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relname = ANY (${`{${tables.join(",")}}`}::text[])
+           AND g.grantee <> 0 AND g.grantee <> c.relowner
+        UNION ALL
+        SELECT c.relname::text, a.attname::text,
+               pg_get_userbyid(g.grantee)::text, g.privilege_type
+          FROM pg_class c
+          JOIN pg_attribute a ON a.attrelid = c.oid AND NOT a.attisdropped
+          CROSS JOIN LATERAL aclexplode(a.attacl) g
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relname = ANY (${`{${tables.join(",")}}`}::text[])
+           AND g.grantee <> 0 AND g.grantee <> c.relowner`),
+    ).map((row) => ({
+      table: stringColumn(row, "table"),
+      column:
+        isRecord(row) && typeof row["column"] === "string"
+          ? row["column"]
+          : null,
+      grantee: stringColumn(row, "grantee"),
+      privilege: tablePrivilege(stringColumn(row, "privilege")),
+    }));
+    const grantees = [...new Set(grants.map(({ grantee }) => grantee))];
+    if (grants.length > 0) {
       await tx.execute(
-        sql`SELECT set_config('search_path', ${`${schemaName}, public`}, true)`,
+        sql.join(
+          [
+            ...grantees.map(
+              (grantee) =>
+                sql`GRANT USAGE ON SCHEMA ${schema} TO ${sql.identifier(grantee)};`,
+            ),
+            ...grants.map(
+              ({ table, column, grantee, privilege }) =>
+                // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the migrated public table's own ACL onto its isolated copy, read from pg_class/pg_attribute above; grants nothing the migrations did not
+                sql`GRANT ${sql.raw(privilege)}${column === null ? sql`` : sql` (${sql.identifier(column)})`} ON ${schema}.${sql.identifier(table)} TO ${sql.identifier(grantee)};`,
+            ),
+          ],
+          sql` `,
+        ),
       );
+    }
+    // `LIKE` copies no row-level security either: production forces it on
+    // some of these tables, so each copy gets its original's switches and
+    // policies, or a role would read and write rows there that it cannot
+    // on public.
+    const rowSecurity = await readRowSecurity(tx, tables);
+    // Resolved in the run's schema first: a key or a policy between two
+    // cloned tables references the copy, one to any other table the
+    // original.
+    await tx.execute(
+      sql`SELECT set_config('search_path', ${`${schemaName}, public`}, true)`,
+    );
+    if (rowSecurity.flags.length > 0 || rowSecurity.policies.length > 0) {
+      await tx.execute(
+        sql.join(
+          [
+            ...rowSecurity.flags.flatMap(({ table, enabled, forced }) => [
+              ...(enabled
+                ? [
+                    sql`ALTER TABLE ${schema}.${sql.identifier(table)} ENABLE ROW LEVEL SECURITY;`,
+                  ]
+                : []),
+              ...(forced
+                ? [
+                    sql`ALTER TABLE ${schema}.${sql.identifier(table)} FORCE ROW LEVEL SECURITY;`,
+                  ]
+                : []),
+            ]),
+            ...rowSecurity.policies.map(
+              ({ table, name, kind, command, using, check, roles }) =>
+                // oxlint-disable-next-line no-unmigrated-test-grant/no-unmigrated-test-grant -- replays the migrated public table's own policies onto its isolated copy, read from pg_policies above; grants nothing the migrations did not
+                sql`CREATE POLICY ${sql.identifier(name)} ON ${schema}.${sql.identifier(table)} AS ${sql.raw(kind)} FOR ${sql.raw(command)} TO ${sql.join(roles.map(policyRole), sql`, `)}${using === null ? sql`` : sql` USING (${sql.raw(using)})`}${check === null ? sql`` : sql` WITH CHECK (${sql.raw(check)})`};`,
+            ),
+          ],
+          sql` `,
+        ),
+      );
+    }
+    if (foreignKeys.length > 0) {
       await tx.execute(
         sql.join(
           foreignKeys.map(

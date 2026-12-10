@@ -11,10 +11,14 @@ import {
 } from "@/api/lib/case-law/attachment-identifier-claims";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
-import { recordCitationReopenRun } from "@/api/lib/case-law/citation-resolution-transitions";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+
+/** Identifier rows change only inside the decision's resolution write. */
+type IdentifierWriteTransaction = DecisionResolutionWriteTransaction<
+  CitationGraphTransaction<Transaction>
+>;
 
 type ClaimedDecisionIdentifier = {
   type: DecisionIdentifierType;
@@ -44,7 +48,7 @@ type ReconcileHostIdentifierClaimsOptions = {
 
 /** One bounded bulk claim update serves live refresh and stored-identifier projection. */
 export const reconcileHostIdentifierClaimsTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: IdentifierWriteTransaction,
   { decisionIds, identifiers }: ReconcileHostIdentifierClaimsOptions,
 ): Promise<void> => {
   if (decisionIds.length === 0) {
@@ -79,7 +83,7 @@ export const reconcileHostIdentifierClaimsTx = async (
 
 /** Replace only the host's independent claim, preserving aliases and publisher posts. */
 export const refreshHostDecisionIdentifiersTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: IdentifierWriteTransaction,
   { decisionId, identifiers }: RefreshHostIdentifierOptions,
 ): Promise<void> => {
   const hostClaim = DECISION_IDENTIFIER_CLAIM.HOST;
@@ -135,7 +139,7 @@ type DeclareDecisionIdentifierOptions = RefreshHostIdentifierOptions & {
 
 /** Declaration producers retain their claim without replacing any existing support. */
 export const declareDecisionIdentifiersTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: IdentifierWriteTransaction,
   { decisionId, identifiers, claim }: DeclareDecisionIdentifierOptions,
 ): Promise<void> => {
   if (identifiers.length === 0) {
@@ -178,18 +182,14 @@ export const declareDecisionIdentifiersTx = async (
 
 /**
  * Call after the attachment's declaration list has been updated under the
- * host lock. Ingestion has no run record, so a reopen is recorded as its own.
+ * host lock, inside the host's resolution write.
  */
 export const withdrawAttachmentIdentifiersTx = async (
-  tx: CitationGraphTransaction<Transaction>,
+  tx: IdentifierWriteTransaction,
   { decisionId, identifiers }: RefreshHostIdentifierOptions,
 ): Promise<void> => {
   await withdrawHostAttachmentIdentifiersTx(
     tx,
     identifiers.map((identifier) => ({ decisionId, ...identifier })),
-    {
-      recordReopened: recordCitationReopenRun,
-      settle: settleReopenedCitations,
-    },
   );
 };

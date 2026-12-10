@@ -93,7 +93,7 @@ export const searchTotalProjection = v.variant("type", [
 ]);
 
 // What `caseNumber` is, present only where it is not a docket: a reporter or
-// neutral citation.
+// neutral citation, or an authority's reference number.
 export const caseNumberTypeProjection = v.optional(
   v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
 );

@@ -2331,6 +2331,7 @@
             "caseNumberType": {
               "examples": [
                 "case-number",
+                "authority-reference-number",
                 "neutral-citation",
                 "reporter-citation"
               ],
@@ -2515,6 +2516,7 @@
             "caseNumberType": {
               "examples": [
                 "case-number",
+                "authority-reference-number",
                 "neutral-citation",
                 "reporter-citation"
               ],

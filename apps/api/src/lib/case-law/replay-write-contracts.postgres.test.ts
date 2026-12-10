@@ -44,6 +44,7 @@ import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-t
 import {
   CITATION_ARRIVAL_SETTLE_CAP,
   reopenCitationsResolvedTo,
+  withdrawCitationsResolvedTo,
 } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   replayRawWrite,
@@ -175,22 +176,18 @@ if (!databaseUrl || !enabled) {
                 decisionId,
                 judges: oldJudges,
               });
-              await recordCorpusPackRefsTx(
-                tx,
-                decisionId,
-                packedPayload(oldPacks),
-              );
+              await recordCorpusPackRefsTx(tx, [
+                { decisionId, written: packedPayload(oldPacks) },
+              ]);
             });
             await db.transaction(async (tx) => {
               await replaceDecisionJudges(tx, {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(
-                tx,
-                decisionId,
-                packedPayload(newPacks),
-              );
+              await recordCorpusPackRefsTx(tx, [
+                { decisionId, written: packedPayload(newPacks) },
+              ]);
             });
             const differential = { judges: await judges(), refs: await refs() };
             const unchanged = await versions();
@@ -199,11 +196,9 @@ if (!databaseUrl || !enabled) {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(
-                tx,
-                decisionId,
-                packedPayload(newPacks),
-              );
+              await recordCorpusPackRefsTx(tx, [
+                { decisionId, written: packedPayload(newPacks) },
+              ]);
             });
             expect(await versions()).toEqual(unchanged);
             await db
@@ -217,11 +212,9 @@ if (!databaseUrl || !enabled) {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(
-                tx,
-                decisionId,
-                packedPayload(newPacks),
-              );
+              await recordCorpusPackRefsTx(tx, [
+                { decisionId, written: packedPayload(newPacks) },
+              ]);
             });
             expect({ judges: await judges(), refs: await refs() }).toEqual(
               differential,
@@ -742,6 +735,107 @@ if (!databaseUrl || !enabled) {
               } else {
                 // A row outside the source state is never written.
                 expect(now).toEqual(was);
+              }
+            }
+          },
+        ),
+        { numRuns: 20 },
+      );
+      await db
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, decisionId));
+    });
+  });
+  test("a withdrawal unlinks every row drawn to the decision and writes no other", async () => {
+    await fixture(async (db, _sourceId, decisionId) => {
+      const statuses = [
+        "pending",
+        "resolved",
+        "unmatched",
+        "ambiguous",
+      ] as const;
+      await assertProperty(
+        "a withdrawal unlinks every row drawn to the decision and writes no other",
+        fc.asyncProperty(
+          fc.array(fc.tuple(fc.constantFrom(...statuses), fc.boolean()), {
+            maxLength: 12,
+          }),
+          async (states) => {
+            await db
+              .delete(caseLawCitations)
+              .where(eq(caseLawCitations.citingDecisionId, decisionId));
+            const rows = states.map(([status, linked], index) => ({
+              id: createSafeId<"caseLawCitation">(),
+              citingDecisionId: decisionId,
+              // A resolved row always carries its link.
+              citedDecisionId:
+                linked || status === "resolved" ? decisionId : null,
+              citationText: `sp. zn. ${index + 1} As 1/2026`,
+              resolutionStatus: status,
+              resolutionRuleId: status === "resolved" ? "unique-key" : null,
+            }));
+            if (rows.length > 0) {
+              await db.insert(caseLawCitations).values(rows);
+            }
+            const versions = async () =>
+              new Map(
+                (
+                  await db
+                    .select({
+                      id: caseLawCitations.id,
+                      status: caseLawCitations.resolutionStatus,
+                      rule: caseLawCitations.resolutionRuleId,
+                      cited: caseLawCitations.citedDecisionId,
+                      xmin: sql<string>`xmin::text`,
+                    })
+                    .from(caseLawCitations)
+                    .where(eq(caseLawCitations.citingDecisionId, decisionId))
+                ).map((row) => [row.id, row]),
+              );
+            const before = await versions();
+            const recorded: number[] = [];
+            const withdrawn = await runCitationGraphTransaction(
+              db.transaction.bind(db),
+              async (tx) =>
+                await withdrawCitationsResolvedTo(
+                  tx,
+                  [decisionId],
+                  (_tx, count) => {
+                    recorded.push(count);
+                  },
+                ),
+            );
+            const after = await versions();
+            const moved = rows.filter(
+              (row) => row.resolutionStatus === "resolved",
+            );
+            const linked = rows.filter((row) => row.citedDecisionId !== null);
+            expect(withdrawn.reopened).toBe(moved.length);
+            expect(withdrawn.queuedHosts).toBe(0);
+            expect(recorded).toEqual(moved.length === 0 ? [] : [moved.length]);
+            // Every row it took back, resolved or left linked: fewer than
+            // the cap here, so the write settles all of them.
+            expect([...withdrawn.citationIds].toSorted()).toEqual(
+              linked.map(({ id }) => id).toSorted(),
+            );
+            for (const row of rows) {
+              const was = before.get(row.id) ?? panic("Citation missing");
+              const now = after.get(row.id) ?? panic("Citation missing");
+              if (row.resolutionStatus === "resolved") {
+                expect(now).toMatchObject({
+                  status: "pending",
+                  rule: null,
+                  cited: null,
+                });
+              } else if (row.citedDecisionId === null) {
+                // A row with no link to take is never written.
+                expect(now).toEqual(was);
+              } else {
+                expect(now).toMatchObject({
+                  status: row.resolutionStatus,
+                  rule: null,
+                  cited: null,
+                });
               }
             }
           },

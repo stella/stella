@@ -52,6 +52,7 @@ import { panic } from "better-result";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -62,7 +63,7 @@ import {
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
-  applyCzNsCourtRepairStatement,
+  applyCzNsCourtRepairTx,
   CZ_NS_COURT_REPAIR_OUTCOMES,
   czNsSourceIdStatement,
   decideCzNsCourtRepair,
@@ -162,8 +163,10 @@ const readPage = async (
  * — the row has by then left the selection predicate, so a later run does not
  * revisit it. Batching the writes would not change that, because the desired
  * state is reconciled per decision, and it would put the two on either side of
- * a statement boundary. The source lock, taken first, is what keeps a crawl
- * refreshing the same decision from interleaving with either half.
+ * a statement boundary. The source lock, taken first after the graph
+ * admission, is what keeps a crawl refreshing the same decision from
+ * interleaving with either half; the court is a resolution input, so the
+ * write also reopens the citations it answers differently.
  *
  * Answers whether the row was written: a guarded update that matches nothing
  * is a row the crawl re-observed under the run, already carrying whatever the
@@ -172,20 +175,14 @@ const readPage = async (
 const reattributeRow = async (
   repair: CzNsCourtReattribution,
 ): Promise<boolean> =>
-  await ingestionDb(async (tx) => {
+  await runCitationGraphTransaction(ingestionDb, async (tx) => {
     const subject = { family: "case_law", entityId: repair.id } as const;
     const lock = await lockActiveCorpusProjectionSourceTx(tx, subject);
-    // audit: skip — operator repair of a derived attribution
-    const written =
-      executedRows(
-        await tx.execute(
-          applyCzNsCourtRepairStatement({
-            court: repair.court,
-            from: repair.from,
-            id: repair.id,
-          }),
-        ),
-      ).length > 0;
+    const written = await applyCzNsCourtRepairTx(tx, {
+      court: repair.court,
+      from: repair.from,
+      id: repair.id,
+    });
     if (written && lock !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock,

@@ -1364,15 +1364,13 @@ const CZ_US_TEXT_PAGE = `<html><body>
 
 /**
  * The abstract page, which this court serves at an address of its own and
- * which carries the two supplementary texts it writes about a decision.
+ * which carries the two supplementary texts it writes about a decision. As
+ * the court prints them: a heading set off by paired breaks with no space
+ * around them, and a legal sentence with a break at every printed line.
  */
 const CZ_US_ABSTRACT_PAGE = `<html><body>
-  <table class="abstractContent"><tr><td>
-    ${"Ústavní soud zrušil ustanovení o lhůtě pro podání správní žaloby. ".repeat(4)}
-  </td></tr></table>
-  <table class="legalSentenceContent"><tr><td>
-    ${"Lhůta pro podání žaloby nesmí být kratší, než je nezbytné pro přípravu žaloby. ".repeat(4)}
-  </td></tr></table>
+  <table class="abstractContent"><tr><td>Analytická právní věta<br/><br/>${"Ústavní soud zrušil ustanovení o lhůtě pro podání správní žaloby. ".repeat(4)}</td></tr></table>
+  <table class="legalSentenceContent"><tr><td>Lhůta pro podání<br>žaloby nesmí být kratší, než je nezbytné<br>pro přípravu žaloby. ${"Lhůta pro podání žaloby nesmí být kratší, než je nezbytné pro přípravu žaloby. ".repeat(3)}</td></tr></table>
 </body></html>`;
 
 const CZ_US_LISTING_ROW = {

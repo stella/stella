@@ -68,6 +68,7 @@ import { REMOVAL_RECONCILIATION_CONFIG_KEY } from "@/api/handlers/case-law/inges
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { createSafeId } from "@/api/lib/branded-types";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { CITATION_REVIEW_ORIGIN } from "@/api/lib/case-law/polarity/consts";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -845,17 +846,25 @@ if (!databaseUrl || !runPostgresTests) {
           .from(publishedCaseLawDecisions)
           .where(eq(publishedCaseLawDecisions.id, siblingId)),
       ).toHaveLength(1);
+      // The sibling's citation of the removed decision is the sibling's own
+      // reference: it stays, unlinked from the tombstone and pending, since
+      // it carries no key the resolver could answer it by.
       expect(
         await db
-          .select({ citationId: caseLawCitations.id })
+          .select({
+            citationText: caseLawCitations.citationText,
+            citedDecisionId: caseLawCitations.citedDecisionId,
+            resolutionStatus: caseLawCitations.resolutionStatus,
+          })
           .from(caseLawCitations)
-          .where(
-            and(
-              eq(caseLawCitations.citingDecisionId, siblingId),
-              eq(caseLawCitations.citedDecisionId, decisionId),
-            ),
-          ),
-      ).toEqual([]);
+          .where(eq(caseLawCitations.citingDecisionId, siblingId)),
+      ).toEqual([
+        {
+          citationText: "[2024] UKSC 900001",
+          citedDecisionId: null,
+          resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+        },
+      ]);
       expect(
         await db
           .select({ id: caseLawCitations.id })
@@ -958,12 +967,31 @@ if (!databaseUrl || !runPostgresTests) {
             eq(caseLawCitationDoctrineReviews.citingDecisionId, decisionId),
           ),
       ).toEqual([]);
+      // The sibling's totals count that citation as unresolved and credit
+      // nothing to or from the removed decision: its incoming citation went
+      // with the removed decision's own citations.
       expect(
         await db
-          .select({ decisionId: caseLawDecisionCitationStats.decisionId })
+          .select({
+            direction: caseLawDecisionCitationStats.direction,
+            relatedYear: caseLawDecisionCitationStats.relatedYear,
+            relatedCountry: caseLawDecisionCitationStats.relatedCountry,
+            relatedSourceId: caseLawDecisionCitationStats.relatedSourceId,
+            polarity: caseLawDecisionCitationStats.polarity,
+            count: caseLawDecisionCitationStats.count,
+          })
           .from(caseLawDecisionCitationStats)
           .where(eq(caseLawDecisionCitationStats.decisionId, siblingId)),
-      ).toEqual([]);
+      ).toEqual([
+        {
+          direction: "outgoing",
+          relatedYear: 0,
+          relatedCountry: null,
+          relatedSourceId: null,
+          polarity: "unknown",
+          count: 1,
+        },
+      ]);
       expect(
         await db
           .select({ decisionId: caseLawDecisionCitationStatsState.decisionId })

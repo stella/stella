@@ -32,6 +32,7 @@ type MemberColumnLabel =
   | "common.user"
   | "common.role"
   | "organization.members.billingAccess"
+  | "organization.members.aiClients"
   | "organization.members.joined";
 
 type MemberColumn = {
@@ -58,6 +59,12 @@ const MEMBER_COLUMNS = [
     id: "billing",
     label: "organization.members.billingAccess",
     labelWidth: "w-24",
+    className: "hidden sm:table-cell",
+  },
+  {
+    id: "aiClients",
+    label: "organization.members.aiClients",
+    labelWidth: "w-20",
     className: "hidden sm:table-cell",
   },
   {
@@ -126,7 +133,7 @@ const MembersTableHeader = ({
             <TableHead className={className} key={column.id}>
               <span className="inline-flex items-center gap-1">
                 {text}
-                {billingHeaderHelp}
+                {column.id === "billing" ? billingHeaderHelp : null}
               </span>
             </TableHead>
           );
@@ -168,6 +175,7 @@ export const MembersToolbarFace = ({
 
 /** The active members table and invitations share this frame in either phase. */
 export const MembersShell = ({
+  aiClientPolicy,
   billingHeaderHelp,
   busy,
   toolbar,
@@ -175,6 +183,8 @@ export const MembersShell = ({
   children,
   invitations,
 }: {
+  /** Who may connect AI assistants; shown to owners and admins once read. */
+  aiClientPolicy?: ReactNode;
   billingHeaderHelp?: ReactNode;
   busy?: boolean;
   toolbar: ReactNode;
@@ -213,6 +223,7 @@ export const MembersShell = ({
         </SettingsPanel>
       </SettingsSection>
     </section>
+    {aiClientPolicy}
     {invitations}
   </>
 );
@@ -233,6 +244,8 @@ const MEMBER_PLACEHOLDERS = {
   ),
   role: <Skeleton className="h-8 w-36" />,
   billing: <Skeleton className="h-4.5 w-7.5 rounded-full" />,
+  // Empty until an organization lets only allowed members connect them.
+  aiClients: null,
   joined: <Skeleton className="h-4 w-24" />,
   actions: null,
 } satisfies Record<MemberColumnId, ReactNode>;

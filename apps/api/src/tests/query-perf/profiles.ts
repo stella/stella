@@ -11,7 +11,8 @@ export type QueryPerfProfileId =
   | "redaction"
   | "request"
   | "search_score"
-  | "search_timing";
+  | "search_timing"
+  | "work_meter";
 
 /**
  * A fixture database's name: the profile, then a digest of the migrated

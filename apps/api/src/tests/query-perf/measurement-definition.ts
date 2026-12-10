@@ -2,6 +2,7 @@ import type { SQLWrapper } from "drizzle-orm";
 
 import type { TransactionOf } from "@/api/db/scoped";
 import type { ReadBudgetId } from "@/api/lib/db/read-budgets";
+import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
 import type { seedSitemapReadBudget, ServedCaseLaw } from "./corpus-seed";
@@ -46,4 +47,9 @@ export type ScheduledJobMeasurement = {
    * independently seeded history sizes instead of running scenarios.
    */
   measure?: typeof measureHostedErasureHistory;
+  /**
+   * Deployment flags a `measure` job needs on to do its work, on for its own
+   * runs only.
+   */
+  flags?: readonly DeploymentFeatureFlag[];
 };

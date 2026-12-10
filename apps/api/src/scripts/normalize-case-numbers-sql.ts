@@ -10,13 +10,18 @@
  * where a database test can execute it, is what closes that gap.
  */
 
+import { and, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import { sql } from "drizzle-orm";
 
+import { caseLawDecisions } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
-  CITATION_RESOLUTION_STATUS,
-  citationReopenableByKeySql,
-} from "@/api/lib/case-law/citation-resolution-status";
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { isRecord } from "@/api/lib/type-guards";
 
 /**
  * Trailing `-<digits>` on a docket that already carries a year — the same
@@ -42,57 +47,58 @@ export const sheetNumberSurveyStatement = (): SQL => sql`
 `;
 
 /**
- * Split one bounded batch of dockets, and retract the citation edges the split
- * invalidates.
+ * Split one bounded batch of dockets.
  *
- * Clearing a decision's key retracts every edge drawn to it: what a citation
- * matched was a docket carrying a sheet number, which was never the docket.
- * Reopening those citations lets the standing resolver re-decide them against
- * the normalized key, instead of leaving edges nothing will ever revisit.
+ * Clearing a decision's key changes who answers its old key, so the batch is a
+ * resolution write: the citations resolved to these decisions and those keyed
+ * on the key they lose (an ambiguous one among them, which one candidate
+ * leaving makes unique) are decided again in the same transaction. The key
+ * backfill that follows announces the new key.
  */
-export const normalizeSheetNumbersStatement = (limit: number): SQL => sql`
-  WITH batch AS (
-    SELECT id, citation_key AS old_key FROM case_law_decisions
-    WHERE case_number ~ ${SHEET_PATTERN}
-      AND source_document_id IS NOT NULL
-    LIMIT ${limit}
-  ),
-  normalized AS (
-    UPDATE case_law_decisions d
-    SET case_number = regexp_replace(d.case_number, ${SHEET_PATTERN}, ${String.raw`\1`}),
-        sheet_number = regexp_replace(d.case_number, ${SHEET_PATTERN}, ${String.raw`\2`}),
-        citation_key = NULL,
-        docket_family_key = NULL
-    FROM batch
-    WHERE d.id = batch.id
-    RETURNING d.id
-  ),
-  retracted AS (
-    UPDATE case_law_citations c
-       SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
-           cited_decision_id = NULL,
-           resolution_rule_id = NULL
-     WHERE c.cited_decision_id IN (SELECT id FROM batch)
-       AND c.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
-    RETURNING c.id
-  ),
-  -- The key these decisions are losing, not the one they will gain. A citation
-  -- that went ambiguous because two decisions shared a sheet-bearing key holds
-  -- no target, so the retraction above cannot reach it — and one of the two
-  -- candidates leaving the key is exactly what makes the other unique. The key
-  -- backfill that follows announces the new key, which says nothing about the
-  -- old one, so this is the only place those rows are reachable.
-  requeued AS (
-    UPDATE case_law_citations c
-       SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
-           resolution_rule_id = NULL
-     WHERE c.citation_key IN (
-             SELECT old_key FROM batch WHERE old_key IS NOT NULL
-           )
-       AND ${citationReopenableByKeySql(sql.raw("c.resolution_status"))}
-    RETURNING c.id
-  )
-  SELECT (SELECT count(*)::int FROM normalized) AS normalized,
-         (SELECT count(*)::int FROM retracted)
-         + (SELECT count(*)::int FROM requeued) AS reopened
-`;
+export const normalizeSheetNumbersTx = async (
+  tx: CitationGraphTransaction<Transaction>,
+  limit: number,
+): Promise<{ normalized: number; reopened: number }> => {
+  const batch = (
+    await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          sql`${caseLawDecisions.caseNumber} ~ ${SHEET_PATTERN}`,
+          isNotNull(caseLawDecisions.sourceDocumentId),
+        ),
+      )
+      .limit(limit)
+  ).map(({ id }) => id);
+  if (batch.length === 0) {
+    return { normalized: 0, reopened: 0 };
+  }
+  const written = await writeDecisionResolution(tx, batch, async (rowTx) => {
+    const returned = new Set(
+      executedRows(
+        // audit: skip — operator normalization of public case-law dockets
+        await rowTx.execute(sql`
+        UPDATE case_law_decisions d
+        SET case_number = regexp_replace(d.case_number, ${SHEET_PATTERN}, ${String.raw`\1`}),
+            sheet_number = regexp_replace(d.case_number, ${SHEET_PATTERN}, ${String.raw`\2`}),
+            citation_key = NULL,
+            docket_family_key = NULL
+        WHERE d.id IN (${sql.join(
+          batch.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )})
+        RETURNING d.id
+      `),
+      ).flatMap((row) =>
+        isRecord(row) && typeof row["id"] === "string" ? [row["id"]] : [],
+      ),
+    );
+    const rows = batch.filter((id) => returned.has(id)).map((id) => ({ id }));
+    return { value: rows.length, written: writtenDecisions(rows) };
+  });
+  return {
+    normalized: written.value,
+    reopened: written.reopened.reopened,
+  };
+};
