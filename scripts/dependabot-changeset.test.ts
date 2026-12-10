@@ -896,20 +896,20 @@ describe("a branch that already carries its Dependabot changeset", () => {
     expect(runFixture(fixture, "--check")).toBe(0);
   });
 
-  test("rewrites a committed changeset that no longer matches the decision", () => {
+  test("keeps a committed changeset that differs from the decision and fails the check", () => {
     const written = makeGitFixture("runtime-bump");
     expect(runFixture(written)).toBe(0);
     const outputPath = path.join(written.root, written.output);
-    writeFileSync(outputPath, '---\n"@stll/sample": minor\n---\n');
+    const edited = '---\n"@stll/sample": minor\n---\n\nA maintainer edit.\n';
+    writeFileSync(outputPath, edited);
     const fixture = landOutputThenMergeBase(written);
 
+    expect(() => runFixture(fixture)).toThrow(/overwrite/u);
+    expect(readFileSync(outputPath, "utf-8")).toBe(edited);
     expect(() => runFixture(fixture, "--check")).toThrow(/does not match/u);
-    expect(runFixture(fixture)).toBe(0);
-    expect(readFileSync(outputPath, "utf-8")).toBe(ZOD_CHANGESET);
-    expect(runFixture(fixture, "--check")).toBe(0);
   });
 
-  test("removes its committed changeset once a hand-written one covers the branch", () => {
+  test("keeps both changesets once a hand-written one covers the branch and names the file to remove", () => {
     const written = makeGitFixture("runtime-bump");
     expect(runFixture(written)).toBe(0);
     const handWritten = ".changeset/hand-written-note.md";
@@ -921,23 +921,21 @@ describe("a branch that already carries its Dependabot changeset", () => {
     });
     const outputPath = path.join(fixture.root, fixture.output);
 
-    expect(() => runFixture(fixture, "--check")).toThrow(/no .* is due/u);
     expect(runFixture(fixture)).toBe(0);
-    expect(existsSync(outputPath)).toBe(false);
+    expect(readFileSync(outputPath, "utf-8")).toBe(ZOD_CHANGESET);
     expect(readFileSync(path.join(fixture.root, handWritten), "utf-8")).toBe(
       handWrittenText,
     );
-    expect(runFixture(fixture, "--check")).toBe(0);
-  });
+    expect(() => runFixture(fixture, "--check")).toThrow(
+      /no Dependabot changeset is due \(existing-changeset\); remove it/u,
+    );
 
-  test("leaves a working copy that differs from the committed changeset alone", () => {
-    const written = makeGitFixture("runtime-bump");
-    expect(runFixture(written)).toBe(0);
-    const fixture = landOutputThenMergeBase(written);
-    const outputPath = path.join(fixture.root, fixture.output);
-    writeFileSync(outputPath, "keep this edit\n");
-
-    expect(() => runFixture(fixture)).toThrow(/overwrite/u);
-    expect(readFileSync(outputPath, "utf-8")).toBe("keep this edit\n");
+    runGit(fixture.root, ["rm", "--quiet", fixture.output]);
+    runGit(fixture.root, ["commit", "--quiet", "-m", "drop generated"]);
+    const cleaned = {
+      ...fixture,
+      head: runGit(fixture.root, ["rev-parse", "HEAD"]),
+    };
+    expect(runFixture(cleaned, "--check")).toBe(0);
   });
 });
