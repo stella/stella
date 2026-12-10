@@ -1,0 +1,457 @@
+import { Result } from "better-result";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+
+import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import { authRelationsPart } from "@/api/db/auth-schema";
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import {
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawBulkLoadExceptions,
+  caseLawBulkLoadShards,
+  caseLawCorpusUploadIntents,
+  caseLawDecisionIdentifiers,
+  caseLawDecisions,
+  caseLawDecisionSourceIdentities,
+  caseLawSources,
+  relations,
+} from "@/api/db/schema";
+import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
+import { decodeBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import {
+  type BulkLoadRunOptions,
+  type BulkLoadWriteDoor,
+  runBulkLoadPart,
+} from "@/api/handlers/case-law/ingestion/bulk-load/runner";
+import {
+  planRecordedClusters,
+  quarantinedCluster,
+  TEST_EXTRACT,
+  TEST_OUTPUT_PREFIX,
+  TEST_PART,
+  writeTestPart,
+} from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
+import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
+import { toSafeId } from "@/api/lib/branded-types";
+import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
+import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+/**
+ * What a run must prove: it loads a whole part from where each shard's
+ * ledger stands, so a run killed mid-part resumes without loading anything
+ * twice; a chunk that overran its lease is halved, and one that still
+ * overruns at the floor stops the run; the shared load governor's stop
+ * stops it before any decision is written; a dry run writes nothing; and
+ * once every shard is loaded, every object of the part is tagged and its
+ * shard marked.
+ */
+
+const SOURCE_ID = toSafeId<"caseLawSource">(
+  "0198e331-e578-7000-8000-000000000d01",
+);
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+let db: ReturnType<typeof drizzle>;
+let scopedDb: ScopedDb;
+let part: Awaited<ReturnType<typeof writeTestPart>>;
+let planned: PlannedBulkDecision[];
+
+beforeAll(async () => {
+  client = await createTestPglite();
+  db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
+  scopedDb = transactionScopedDb(db);
+  planned = await planRecordedClusters(SOURCE_ID);
+  // Two shards, the second with a quarantined cluster beside its decisions.
+  part = await writeTestPart({
+    shards: [
+      planned.slice(0, 4),
+      [...planned.slice(4), quarantinedCluster("9005678")],
+    ],
+  });
+});
+
+afterAll(async () => {
+  await client.close();
+});
+
+/** Forget every load: its ledger, reservations and rows. */
+const clearLoads = async () => {
+  await db.delete(caseLawBulkLoadExceptions).where(sql`true`);
+  await db.delete(caseLawBulkLoadShards).where(sql`true`);
+  await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
+  await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
+  await db.delete(caseLawDecisionSourceIdentities).where(sql`true`);
+  await db.delete(caseLawDecisions).where(sql`true`);
+};
+
+beforeEach(async () => {
+  await clearLoads();
+  await db.delete(caseLawSources).where(sql`true`);
+  await db.insert(caseLawSources).values({
+    id: SOURCE_ID,
+    adapterKey: courtListenerImport.key,
+    name: "CourtListener",
+  });
+});
+
+const DECISIONS = () =>
+  planned.filter(({ type }) => type === "admitted").length;
+
+const landing: typeof putCorpusPacks = async () =>
+  await Promise.resolve(Result.ok(undefined));
+
+const opened: BulkLoadWriteDoor = async (work) => ({
+  type: "ran",
+  value: await work(scopedDb),
+});
+
+const NORMAL: Verdict = { kind: "normal", signals: [] };
+
+/** A run's options over the test part, its clock moved only by its sleeps. */
+const runOptions = (
+  overrides: Partial<BulkLoadRunOptions> = {},
+): BulkLoadRunOptions & {
+  logs: { event: string; fields: Record<string, unknown> }[];
+  tagged: string[];
+} => {
+  let now = 1_000_000;
+  const logs: { event: string; fields: Record<string, unknown> }[] = [];
+  const tagged: string[] = [];
+  return {
+    objects: part.store,
+    tagLoaded: async (keys) => {
+      tagged.push(...keys);
+      await Promise.resolve();
+    },
+    readExtractManifest: part.readExtractManifest,
+    outputPrefix: TEST_OUTPUT_PREFIX,
+    extract: TEST_EXTRACT,
+    part: TEST_PART,
+    sourceId: SOURCE_ID,
+    adapterKey: courtListenerImport.key,
+    jurisdiction: courtListenerImport.country,
+    mode: "canonical",
+    read: scopedDb,
+    write: opened,
+    putPacks: landing,
+    // Packs take no raw member yet, so the test loads decoded chunks.
+    prepare: decodeBulkChunk,
+    readFreeStorage: async () =>
+      await Promise.resolve({ type: "available", freeBytes: 10 ** 15 }),
+    governor: {
+      readVerdict: async () => await Promise.resolve(NORMAL),
+      config: { ...defaultConfig, busyWindows: [], maxHeldMs: 10 * 60_000 },
+      clock: () => now,
+      sleep: async (milliseconds) => {
+        now += milliseconds;
+        await Promise.resolve();
+      },
+    },
+    chunking: { initial: 3, floor: 1, attempts: 3, leaseBudgetMs: 60_000 },
+    dryRun: false,
+    log: (event, fields) => {
+      logs.push({ event, fields });
+    },
+    ...overrides,
+    logs,
+    tagged,
+  };
+};
+
+const storedDocuments = async () =>
+  (
+    await db
+      .select({ sourceDocumentId: caseLawDecisions.sourceDocumentId })
+      .from(caseLawDecisions)
+  )
+    .map(({ sourceDocumentId }) => sourceDocumentId)
+    .toSorted();
+
+const ledger = async () =>
+  await db
+    .select({
+      shardId: caseLawBulkLoadShards.shardId,
+      nextRecord: caseLawBulkLoadShards.nextRecord,
+      inserted: caseLawBulkLoadShards.inserted,
+      loaded: sql<boolean>`${caseLawBulkLoadShards.loadedAt} IS NOT NULL`,
+      marked: sql<boolean>`${caseLawBulkLoadShards.objectsMarkedAt} IS NOT NULL`,
+    })
+    .from(caseLawBulkLoadShards)
+    .orderBy(caseLawBulkLoadShards.shardId);
+
+const plannedDocuments = () =>
+  planned
+    .flatMap((decision) =>
+      decision.type === "admitted" ? [decision.record.sourceDocumentId] : [],
+    )
+    .toSorted();
+
+test("a run killed after a committed chunk resumes from the ledger, loads every decision once, then tags the part", async () => {
+  let calls = 0;
+  // The task dies right after its third write committed, before it hears back.
+  const dying: BulkLoadWriteDoor = async (work) => {
+    calls += 1;
+    const value = await work(scopedDb);
+    if (calls === 3) {
+      throw new Error("The task was stopped");
+    }
+    return { type: "ran", value };
+  };
+  const killed = runOptions({ write: dying });
+  expect(String(await rejectionOf(runBulkLoadPart(killed)))).toContain(
+    "A bulk load chunk failed",
+  );
+  const loadedBefore = (await storedDocuments()).length;
+  expect(loadedBefore).toBeGreaterThan(0);
+  expect(loadedBefore).toBeLessThan(DECISIONS());
+  expect(killed.tagged).toEqual([]);
+
+  const resumed = runOptions();
+  const outcome = await runBulkLoadPart(resumed);
+  expect(outcome.type).toBe("loaded");
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+  if (outcome.type === "loaded") {
+    expect(outcome.summary.inserted).toBe(DECISIONS() - loadedBefore);
+    expect(outcome.summary.shardsMarked).toBe(2);
+    expect(outcome.summary.chunkMsP95).not.toBeNull();
+    expect(outcome.summary.walBytes).toBeGreaterThan(0);
+  }
+  expect(await ledger()).toEqual([
+    expect.objectContaining({ loaded: true, marked: true }),
+    expect.objectContaining({ loaded: true, marked: true }),
+  ]);
+  // Every object of both shards, and nothing else, carries the tag.
+  expect(resumed.tagged.toSorted()).toEqual(
+    [...part.objects.keys()]
+      .filter((objectKey) => objectKey.includes("/shards/"))
+      .toSorted(),
+  );
+  // A run of a loaded, tagged part writes and tags nothing more.
+  const again = runOptions();
+  expect((await runBulkLoadPart(again)).type).toBe("loaded");
+  expect(again.tagged).toEqual([]);
+});
+
+test("a chunk whose reservations lapse after the lease is halved until it fits, and one that overruns at the floor stops the run", async () => {
+  /** Cleanup takes a reservation of any chunk staging more than `fits` decisions. */
+  const lapsingAbove = (fits: number): typeof putCorpusPacks => {
+    // A refused chunk's other reservations stay active until their lease
+    // ends: only the ones this transfer covers are its chunk's.
+    const earlier = new Set<string>();
+    return async () => {
+      const active = (
+        await db
+          .select({ decisionId: caseLawCorpusUploadIntents.decisionId })
+          .from(caseLawCorpusUploadIntents)
+          .where(
+            eq(
+              caseLawCorpusUploadIntents.status,
+              CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+            ),
+          )
+      ).filter(({ decisionId }) => !earlier.has(decisionId));
+      for (const { decisionId } of active) {
+        earlier.add(decisionId);
+      }
+      const [taken] = active;
+      if (active.length > fits && taken !== undefined) {
+        await db
+          .update(caseLawCorpusUploadIntents)
+          .set({
+            status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+            nextCleanupAt: sql`now()`,
+          })
+          .where(eq(caseLawCorpusUploadIntents.decisionId, taken.decisionId));
+      }
+      return Result.ok(undefined);
+    };
+  };
+  // Every refused chunk took past its lease budget.
+  const chunking = { initial: 4, floor: 1, attempts: 3, leaseBudgetMs: 0 };
+  const fitting = runOptions({ chunking, putPacks: lapsingAbove(2) });
+  const outcome = await runBulkLoadPart(fitting);
+  expect(outcome.type).toBe("loaded");
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+  expect(
+    fitting.logs
+      .filter(({ event }) => event === "case_law.bulk_load.chunk_halved")
+      .map(({ fields }) => [fields["size"], fields["nextSize"]]),
+  ).toEqual([[4, 2]]);
+  expect(
+    fitting.logs
+      .filter(({ event }) => event === "case_law.bulk_load.chunk_committed")
+      .every(
+        ({ fields }) =>
+          Number(fields["toRecord"]) - Number(fields["fromRecord"]) <= 2,
+      ),
+  ).toBe(true);
+
+  // Nothing fits: the chunk halves to the floor, then stops the run there.
+  await clearLoads();
+  const never = runOptions({ chunking, putPacks: lapsingAbove(-1) });
+  const stopped = await runBulkLoadPart(never);
+  expect(stopped.type === "stopped" ? stopped.stop : stopped.type).toEqual({
+    type: "floor-overran",
+    shardId: `${TEST_PART}-00000`,
+    fromRecord: 0,
+    size: 1,
+  });
+  expect(await storedDocuments()).toEqual([]);
+});
+
+test("the shared load governor's stop stops the run before any decision is written", async () => {
+  const held = runOptions({
+    governor: {
+      ...runOptions().governor,
+      readVerdict: async () =>
+        await Promise.resolve<Verdict>({ kind: "stop", signals: [] }),
+    },
+  });
+  const outcome = await runBulkLoadPart(held);
+  expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
+    type: "governor-stopped",
+    verdict: "stop",
+  });
+  expect(await storedDocuments()).toEqual([]);
+  expect(await db.select().from(caseLawCorpusUploadIntents)).toEqual([]);
+});
+
+test("a dry run checks and surveys the part and writes nothing", async () => {
+  let writes = 0;
+  const dry = runOptions({
+    dryRun: true,
+    write: async (work) => {
+      writes += 1;
+      return await opened(work);
+    },
+  });
+  const observationOrder = async () =>
+    (
+      await db
+        .select({ order: caseLawSources.observationOrder })
+        .from(caseLawSources)
+    ).at(0)?.order;
+  const orderBefore = await observationOrder();
+  const outcome = await runBulkLoadPart(dry);
+  expect(outcome.type === "surveyed" ? outcome.survey : outcome).toEqual({
+    shards: 2,
+    decisions: DECISIONS(),
+    loadable: DECISIONS(),
+    exceptions: {},
+    quarantined: expect.objectContaining({
+      "map/CourtListenerRecordRejectedError": expect.any(Number),
+    }),
+  });
+  expect(writes).toBe(0);
+  expect(dry.tagged).toEqual([]);
+  expect(await storedDocuments()).toEqual([]);
+  expect(await ledger()).toEqual([]);
+  expect(await observationOrder()).toBe(orderBefore);
+});
+
+test("a busy maintenance lane is waited out a bounded number of times, then stops the run", async () => {
+  let busy = 2;
+  const contended = runOptions({
+    write: async (work) => {
+      if (busy > 0) {
+        busy -= 1;
+        return { type: "busy" };
+      }
+      return await opened(work);
+    },
+  });
+  expect((await runBulkLoadPart(contended)).type).toBe("loaded");
+
+  await clearLoads();
+  const held = runOptions({
+    write: async () => await Promise.resolve({ type: "busy" as const }),
+  });
+  const outcome = await runBulkLoadPart(held);
+  expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
+    type: "attempts-exhausted",
+    shardId: `${TEST_PART}-00000`,
+    fromRecord: 0,
+    last: "lane-busy",
+  });
+});
+
+test("a part of another adapter's decisions is refused before admission", async () => {
+  const outcome = await runBulkLoadPart(runOptions({ adapterKey: "eu-curia" }));
+  expect(
+    outcome.type === "stopped" && outcome.stop.type === "refused"
+      ? outcome.stop.refusal
+      : outcome.type,
+  ).toEqual({ type: "source-mismatch" });
+  expect(await ledger()).toEqual([]);
+});
+
+test("a chunk the graph stayed locked for is tried again as it is, and one that ran out of time is halved", async () => {
+  let call = 0;
+  const lockTimeout = Object.assign(
+    new Error("canceling statement due to lock timeout"),
+    { code: "55P03" },
+  );
+  // The first write opens the shard; the next two are its first chunk's tries.
+  const failing: BulkLoadWriteDoor = async (work) => {
+    call += 1;
+    if (call === 2) {
+      throw lockTimeout;
+    }
+    if (call === 3) {
+      throw new Error("The chunk failed", {
+        cause: new DOMException(
+          "Maintenance lane work outlived its budget",
+          "TimeoutError",
+        ),
+      });
+    }
+    return await opened(work);
+  };
+  const run = runOptions({ write: failing });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+  const actions: Record<
+    string,
+    (fields: Record<string, unknown>) => unknown[]
+  > = {
+    "case_law.bulk_load.chunk_retried": (fields) => [
+      "retried",
+      fields["reason"],
+      fields["size"],
+    ],
+    "case_law.bulk_load.chunk_halved": (fields) => [
+      "halved",
+      fields["size"],
+      fields["nextSize"],
+    ],
+  };
+  expect(
+    run.logs.flatMap(({ event, fields }) => {
+      const action = actions[event];
+      return action === undefined ? [] : [action(fields)];
+    }),
+  ).toEqual([
+    ["retried", "gate-busy", 3],
+    ["halved", 3, 1],
+  ]);
+});
+
+test("a chunk refused at the same position on every try stops the run after its attempts", async () => {
+  const lost: typeof putCorpusPacks = async () =>
+    await Promise.resolve(
+      Result.err(new CorpusPackError({ message: "connection reset" })),
+    );
+  const outcome = await runBulkLoadPart(runOptions({ putPacks: lost }));
+  expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
+    type: "attempts-exhausted",
+    shardId: `${TEST_PART}-00000`,
+    fromRecord: 0,
+    last: "payloads-unstaged",
+  });
+  expect(await storedDocuments()).toEqual([]);
+});
