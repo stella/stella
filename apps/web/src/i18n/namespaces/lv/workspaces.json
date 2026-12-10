@@ -366,6 +366,8 @@
         "inSync": "Sinhronizēts",
         "nobody": "Netiek pārbaudīts",
         "paused": "Pauzēts, līdz atkārtoti pievienosiet savu Microsoft kontu.",
+        "pushBlocked": "Jaunāka versija gaida saglabāšanu SharePoint.",
+        "pushRefused": "Fails SharePoint mainījās, pirms jaunāko versiju varēja saglabāt. Neviena versija netika pārrakstīta.",
         "remoteAhead": "Jaunāka versija gaida pievienošanu.",
         "remoteUnavailable": "Microsoft konts, kas uztur šo dokumentu aktuālu, neatrod failu. Tas, iespējams, ir pārvietots, izdzēsts vai vairs netiek kopīgots."
       },

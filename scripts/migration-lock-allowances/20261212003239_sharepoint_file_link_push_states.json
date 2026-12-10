@@ -1,0 +1,4 @@
+{
+  "add-constraint": "The widened status checks are added NOT VALID, so neither scans a link; each takes its brief lock under a one-second lock timeout and a five-second statement timeout.",
+  "drop-constraint": "The two status checks are dropped and re-added NOT VALID in the same short catalog-only transaction, under a one-second lock timeout and a five-second statement timeout."
+}

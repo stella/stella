@@ -366,6 +366,8 @@
         "inSync": "Zsynchronizowany",
         "nobody": "Nie jest sprawdzany",
         "paused": "Wstrzymano do czasu ponownego połączenia Twojego konta Microsoft.",
+        "pushBlocked": "Nowsza wersja czeka na zapisanie w SharePoint.",
+        "pushRefused": "Plik zmienił się w SharePoint, zanim można było zapisać nowszą wersję. Żadna z wersji nie została nadpisana.",
         "remoteAhead": "Nowsza wersja czeka na dodanie.",
         "remoteUnavailable": "Konto Microsoft, które aktualizuje ten dokument, nie może znaleźć pliku. Mógł zostać przeniesiony, usunięty lub przestał być udostępniany."
       },

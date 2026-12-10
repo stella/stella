@@ -7,15 +7,14 @@ const TABLE_NAME = "sharepoint_file_links";
 const INTRODUCED_BY = "20261211090622_sharepoint_file_link_pull";
 
 /**
- * The checks migration 20261211090622_sharepoint_file_link_pull adds NOT
- * VALID: the failure-code check, and the two status checks it replaces under
- * their names to admit `pull_failed`. No existing row carries a failure code
- * or that status, so validation has no data work.
+ * The failure-code check migration 20261211090622_sharepoint_file_link_pull
+ * adds NOT VALID. No existing row carries a failure code, so validation has
+ * no data work. The two status checks it replaces to admit `pull_failed` are
+ * re-added by 20261212003239_sharepoint_file_link_push_states, whose
+ * entry validates them.
  */
 export const SHAREPOINT_FILE_LINK_PULL_CONSTRAINTS = [
   "sharepoint_file_links_failure_code_check",
-  "sharepoint_file_links_status_check",
-  "sharepoint_file_links_status_fields_check",
 ].map((constraintName) => ({
   tableName: TABLE_NAME,
   constraintName,

@@ -51,6 +51,10 @@ const STATUS_KEY = {
   [SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable]:
     "sharepoint.link.status.remoteUnavailable",
   [SHAREPOINT_FILE_LINK_STATUS.accessLost]: "sharepoint.link.status.accessLost",
+  [SHAREPOINT_FILE_LINK_STATUS.pushBlocked]:
+    "sharepoint.link.status.pushBlocked",
+  [SHAREPOINT_FILE_LINK_STATUS.pushRefused]:
+    "sharepoint.link.status.pushRefused",
 } as const satisfies Record<
   Exclude<
     SharepointFileLinkStatus,
@@ -120,6 +124,8 @@ const STATUS_TONE = {
   [SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable]: "destructive",
   [SHAREPOINT_FILE_LINK_STATUS.accessLost]: "destructive",
   [SHAREPOINT_FILE_LINK_STATUS.pullFailed]: "destructive",
+  [SHAREPOINT_FILE_LINK_STATUS.pushBlocked]: "warning",
+  [SHAREPOINT_FILE_LINK_STATUS.pushRefused]: "warning",
 } as const satisfies Record<SharepointFileLinkStatus, SharepointLinkTone>;
 
 const foundLine = ({

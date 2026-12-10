@@ -366,6 +366,8 @@
         "inSync": "In sync",
         "nobody": "Not checked",
         "paused": "Paused until you reconnect your Microsoft account.",
+        "pushBlocked": "A newer version is waiting to be saved to SharePoint.",
+        "pushRefused": "The file changed in SharePoint before the newer version could be saved. Neither version was overwritten.",
         "remoteAhead": "A newer version is waiting to be added.",
         "remoteUnavailable": "The Microsoft account that keeps this document up to date cannot find the file. It may have been moved, deleted or no longer shared."
       },

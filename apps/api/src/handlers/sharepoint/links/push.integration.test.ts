@@ -408,7 +408,7 @@ describe("pushing a document to its file", () => {
     expect(operations()).toContain("sharepoint_file_pushed");
   });
 
-  test("a file changed in SharePoint is never overwritten; the link keeps its status", async () => {
+  test("a file changed in SharePoint is never overwritten; the link waits for a person", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
     graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
@@ -423,15 +423,22 @@ describe("pushing a document to its file", () => {
     expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(TAGS.edited.eTag);
     expect(graph.writes()).toBe(0);
     expect(await storedLink(entityId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      status: SHAREPOINT_FILE_LINK_STATUS.pushRefused,
       syncedVersionId: before.syncedVersionId,
     });
     expect(await attemptsOf(entityId)).toMatchObject([
       { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused },
     ]);
+
+    const again = refusalOf(await push(entityId));
+
+    expect(again.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    expect(graph.writes()).toBe(0);
   });
 
-  test("a locked file refuses the push; once it is closed the push writes it", async () => {
+  test("a locked file blocks the push; once it is closed the push writes it", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
     graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
@@ -443,7 +450,7 @@ describe("pushing a document to its file", () => {
       code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
     });
     expect((await storedLink(entityId)).status).toBe(
-      SHAREPOINT_FILE_LINK_STATUS.inSync,
+      SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
     );
 
     graph.refuseItem(DRIVE_ID, ITEM_ID, null);
@@ -524,9 +531,9 @@ describe("a write whose answer never came", () => {
 
     expect(graph.writes()).toBe(1);
     expect(outcome).toMatchObject({ type: "refused" });
-    expect(await attemptsOf(entityId)).toMatchObject([
-      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused },
-    ]);
+    expect((await storedLink(entityId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+    );
   });
 
   test("a lost commit answer recognised as the write settles the link on the file's tags", async () => {

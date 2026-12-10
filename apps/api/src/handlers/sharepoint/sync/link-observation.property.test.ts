@@ -163,6 +163,15 @@ describe("observing a linked item", () => {
             expect(status).toBe(SHAREPOINT_FILE_LINK_STATUS.accessLost);
             return;
           case "present": {
+            // A newer document version waits on the write path, which owns
+            // the link while the file is there.
+            if (
+              link.status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked ||
+              link.status === SHAREPOINT_FILE_LINK_STATUS.pushRefused
+            ) {
+              expect(status).toBe(link.status);
+              return;
+            }
             // Graph answers 304 to the known ETag: a newer file keeps waiting,
             // and a link whose item had gone is back in sync.
             if (readItem(item, link).type === REMOTE_OBSERVATION.notModified) {

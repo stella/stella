@@ -6496,6 +6496,8 @@
   "sharepoint.link.status.inSync": "In sync",
   "sharepoint.link.status.nobody": "Not checked",
   "sharepoint.link.status.paused": "Paused until you reconnect your Microsoft account.",
+  "sharepoint.link.status.pushBlocked": "A newer version is waiting to be saved to SharePoint.",
+  "sharepoint.link.status.pushRefused": "The file changed in SharePoint before the newer version could be saved. Neither version was overwritten.",
   "sharepoint.link.status.remoteAhead": "A newer version is waiting to be added.",
   "sharepoint.link.status.remoteUnavailable": "The Microsoft account that keeps this document up to date cannot find the file. It may have been moved, deleted or no longer shared.",
   "sharepoint.link.stopKeeping": "Stop keeping up to date",

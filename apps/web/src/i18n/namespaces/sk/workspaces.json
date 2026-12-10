@@ -366,6 +366,8 @@
         "inSync": "Synchronizované",
         "nobody": "Nekontroluje sa",
         "paused": "Pozastavené, kým znova nepripojíte svoj účet Microsoft.",
+        "pushBlocked": "Novšia verzia čaká na uloženie do SharePointu.",
+        "pushRefused": "Súbor sa v SharePointe zmenil skôr, ako bolo možné novšiu verziu uložiť. Žiadna z verzií nebola prepísaná.",
         "remoteAhead": "Novšia verzia čaká na pridanie.",
         "remoteUnavailable": "Účet Microsoft, ktorý tento dokument udržiava aktuálny, súbor nenachádza. Mohol byť presunutý, odstránený alebo už nie je zdieľaný."
       },
