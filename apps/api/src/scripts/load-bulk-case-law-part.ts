@@ -1,0 +1,173 @@
+/**
+ * Load one extract part of the bulk case-law transform's output.
+ *
+ * bun /app/load-bulk-case-law-part.js --bucket <bucket>
+ *   --extract-prefix operator-output/<extract prefix>/
+ *   --output-prefix operator-output/us-case-law/transform/
+ *   --part <part> --source-id <uuid> [--dry-run|--apply]
+ *   [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]
+ *
+ * A dry run (the default) checks the part is complete and admitted, and
+ * surveys what a load would write; it writes nothing. `--apply` loads the
+ * part chunk by chunk under the shared load governor, holding the case-law
+ * maintenance lane for one chunk at a time; a stopped load names why, and
+ * running it again resumes from the ledger. Every committed chunk logs
+ * `case_law.bulk_load.chunk_committed`; the run ends with its summary.
+ */
+import { panic } from "better-result";
+
+import { runScriptWithErrorOutput } from "@stll/errors/script-error";
+import { Temporal } from "@stll/time";
+
+import { resolveMaintenanceDatabase } from "@/api/db-url";
+import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import { corpusStorageMode } from "@/api/env-base";
+import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
+import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import { runBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
+import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
+import {
+  enterCaseLawMaintenanceLane,
+  openCaseLawReadOnlySession,
+} from "@/api/lib/case-law/maintenance-lane";
+import { createRdsFreeStorageReader } from "@/api/lib/db/ebs-balance-reader";
+import {
+  CORPUS_UPLOAD_INTENT_LEASE_MS,
+  CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { logger } from "@/api/lib/observability/logger";
+import { brandPersistedCaseLawSourceId } from "@/api/lib/safe-id-boundaries";
+import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
+import {
+  flagInteger,
+  flagUuid,
+  readApplyFlag,
+  rejectUnknownFlags,
+  requiredFlagValue,
+} from "@/api/scripts/repair-flags";
+
+const USAGE =
+  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
+rejectUnknownFlags({
+  known: [
+    "bucket",
+    "extract-prefix",
+    "output-prefix",
+    "part",
+    "source-id",
+    "chunk",
+    "chunk-floor",
+    "attempts",
+    "target-gate-hold-ms",
+  ],
+  usage: USAGE,
+});
+const apply = readApplyFlag(USAGE);
+const bucket = requiredFlagValue({ name: "bucket", usage: USAGE });
+const extractPrefix = requiredFlagValue({
+  name: "extract-prefix",
+  usage: USAGE,
+});
+const outputPrefix = requiredFlagValue({ name: "output-prefix", usage: USAGE });
+const part = requiredFlagValue({ name: "part", usage: USAGE });
+const sourceId = brandPersistedCaseLawSourceId(
+  flagUuid({ name: "source-id", usage: USAGE }) ??
+    panic(`--source-id is required. ${USAGE}`),
+);
+const initial = flagInteger({ name: "chunk", fallback: 500, usage: USAGE });
+const floor = flagInteger({ name: "chunk-floor", fallback: 25, usage: USAGE });
+const attempts = flagInteger({ name: "attempts", fallback: 5, usage: USAGE });
+const config = schedulerBackfillConfig();
+const targetGateHoldMs = flagInteger({
+  name: "target-gate-hold-ms",
+  fallback: config.targetDurationMs,
+  usage: USAGE,
+});
+// The transform names the extract by its prefix's last segment.
+const extract =
+  extractPrefix.split("/").findLast((segment) => segment !== "") ??
+  panic(`--extract-prefix names no extract. ${USAGE}`);
+if (!extractPrefix.endsWith("/")) {
+  panic(`--extract-prefix ends with a slash. ${USAGE}`);
+}
+
+/** Statements of a chunk: the settled writer's set statements for a whole chunk. */
+const CHUNK_STATEMENT_TIMEOUT_MS = 120_000;
+/** How long a chunk waits for the graph, or a row, before it is tried again. */
+const CHUNK_LOCK_TIMEOUT_MS = 30_000;
+/** How long a chunk waits for the maintenance lane before it is tried again. */
+const LANE_WAIT_MS = 10 * 60_000;
+
+await runScriptWithErrorOutput(async () => {
+  const stop = new AbortController();
+  process.once("SIGTERM", () => {
+    stop.abort(new DOMException("The task was stopped", "AbortError"));
+  });
+  const { ebs } = resolveMaintenanceDatabase();
+  const reads = await openCaseLawReadOnlySession();
+  const s3 = s3BulkPartObjects({
+    bucket,
+    extractPrefix,
+    signal: stop.signal,
+  });
+  const clock = () => Temporal.Now.instant().epochMilliseconds;
+  const readVerdict = createDatabaseLoadVerdictReader({
+    db: { transaction: async (work) => await reads.ingestionDb(work) },
+    tableName: "case_law_decisions",
+    config,
+    clock,
+    warn: logger.warn,
+  });
+  const outcome = await runBulkLoadPart({
+    objects: s3.objects,
+    tagLoaded: s3.tagLoaded,
+    readExtractManifest: s3.readExtractManifest,
+    outputPrefix,
+    extract,
+    part,
+    sourceId,
+    adapterKey: courtListenerImport.key,
+    jurisdiction: courtListenerImport.country,
+    mode: corpusStorageMode(),
+    read: reads.ingestionDb,
+    write: async (work) => {
+      const ran = await enterCaseLawMaintenanceLane({
+        mode: "bounded",
+        signal: stop.signal,
+        statementTimeout: CHUNK_STATEMENT_TIMEOUT_MS,
+        lockTimeout: CHUNK_LOCK_TIMEOUT_MS,
+        laneWaitMs: LANE_WAIT_MS,
+        // A chunk that outlives its upload lease is aborted, and halved.
+        workTimeoutMs: CORPUS_UPLOAD_INTENT_LEASE_MS,
+        work: async ({ ingestionDb }) => await work(ingestionDb),
+      });
+      return ran.status === "ran"
+        ? { type: "ran", value: ran.value }
+        : { type: "busy" };
+    },
+    putPacks: putCorpusPacks,
+    prepare: prepareBulkChunk,
+    readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
+    governor: {
+      readVerdict: async () => await readVerdict(),
+      config: { ...config, targetDurationMs: targetGateHoldMs },
+      clock,
+      sleep: async (milliseconds) => await Bun.sleep(milliseconds),
+    },
+    chunking: {
+      initial,
+      floor,
+      attempts,
+      leaseBudgetMs:
+        CORPUS_UPLOAD_INTENT_LEASE_MS - CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
+    },
+    dryRun: !apply,
+    log: (event, fields) => {
+      logger.info(event, { extract, part, ...fields });
+    },
+    signal: stop.signal,
+  });
+  console.info(JSON.stringify({ mode: apply ? "apply" : "dry-run", outcome }));
+  process.exit(outcome.type === "stopped" ? 2 : 0);
+});
