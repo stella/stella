@@ -126,7 +126,15 @@ const browserToolOutputs = (emitted: readonly StreamChunk[]): unknown[] => {
     .getMessages()
     .filter(({ role }) => role === "assistant")
     .flatMap(({ parts }) =>
-      parts.flatMap((part) => (part.type === "tool-call" ? [part.output] : [])),
+      parts.flatMap((part): unknown[] => {
+        if (part.type !== "tool-call") {
+          return [];
+        }
+        // The SDK types a tool call's output loosely; the page reads it as
+        // untrusted, and so does this test.
+        const output: unknown = part.output;
+        return [output];
+      }),
     );
 };
 
