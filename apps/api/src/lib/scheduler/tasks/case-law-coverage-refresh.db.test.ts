@@ -16,6 +16,8 @@ import {
   databaseBackfillStates,
   schedulerJobs,
 } from "@/api/db/schema";
+import { parsePostgresTimeoutMs } from "@/api/db/shared-pool-timeout-policy";
+import type { Transaction } from "@/api/db/types";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import { storedCoverageAnswerReadable } from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -26,6 +28,7 @@ import {
 } from "@/api/lib/case-law/coverage-freshness";
 import type { CaseLawCoveragePart } from "@/api/lib/case-law/coverage-parts";
 import { CASE_LAW_COVERAGE_REFRESH_INTERVAL_MS } from "@/api/lib/case-law/coverage-refresh-interval";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { logger } from "@/api/lib/observability/logger";
@@ -35,12 +38,15 @@ import {
   CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS,
   CASE_LAW_COVERAGE_REFRESH_HOLD_CAP_MS,
   CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS,
+  CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS,
+  CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS,
   caseLawCoverageRefreshConfig,
   createCaseLawCoverageRefreshTask,
   REFRESH_CASE_LAW_COVERAGE_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { isRecord } from "@/api/lib/type-guards";
 import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -325,38 +331,133 @@ test("a failed coverage read rolls back only itself, and the refresh stores the 
   }
 });
 
-test("reads left when the refresh budget is spent go unread, and what was read is stored", async () => {
+/** A refresh run on a clock the test moves; `wait` is spent before its transaction. */
+const refreshOnClock = ({
+  clock,
+  wait,
+  compute,
+}: {
+  clock: () => number;
+  wait: () => void;
+  compute: Parameters<typeof createCaseLawCoverageRefreshTask>[0]["compute"];
+}) =>
+  createCaseLawCoverageRefreshTask({
+    storedAnswerReadable: storedCoverageAnswerReadable,
+    clock,
+    createRuntime: (options) =>
+      createScriptBackfillRuntime({
+        ...onSuppliedSlot(options, {
+          tryAcquire: async () => {
+            wait();
+            return await Promise.resolve(true);
+          },
+          release: () => {},
+        }),
+        clock: () => Date.parse("2026-10-01T12:00:00Z"),
+        readVerdict: async () => ({ kind: "normal", signals: [] }),
+      }),
+    compute,
+  });
+
+/** The deadlines PostgreSQL holds the read's statements to, in ms. */
+const readDeadlines = async (tx: Pick<Transaction, "execute">) => {
+  const row = executedRows(
+    await tx.execute(sql`SELECT
+      current_setting('transaction_timeout') AS transaction,
+      current_setting('statement_timeout') AS statement`),
+  ).at(0);
+  if (
+    !isRecord(row) ||
+    typeof row["transaction"] !== "string" ||
+    typeof row["statement"] !== "string"
+  ) {
+    return panic("PostgreSQL returned no timeouts");
+  }
+  return {
+    transaction: parsePostgresTimeoutMs(row["transaction"]),
+    statement: parsePostgresTimeoutMs(row["statement"]),
+  };
+};
+
+test("a refresh run ends by its deadline: reads are cut before it with the store's reserve left, and later ones go unread", async () => {
   await db
     .delete(databaseBackfillStates)
     .where(eq(databaseBackfillStates.name, SCHEDULER_BACKFILL_IDS.coverage));
   const generatedAt = "2026-10-03T12:00:00.000Z";
-  let started = 0;
+  const start = Date.parse(generatedAt);
+  const slotWaitMs = 20_000;
+  const readsEndAt =
+    start +
+    CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS -
+    CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS;
+  let now = start;
+  const observed: Awaited<ReturnType<typeof readDeadlines>>[] = [];
   let refused: unknown;
-  const spent = createCaseLawCoverageRefreshTask({
-    storedAnswerReadable: storedCoverageAnswerReadable,
-    createRuntime,
-    readBudget: () => AbortSignal.abort(),
+  const refresh = refreshOnClock({
+    clock: () => now,
+    wait: () => {
+      now += slotWaitMs;
+    },
     compute: async (readDb) => {
-      const read = await Result.tryPromise({
-        try: async () =>
-          await readDb(async (tx) => {
-            started += 1;
-            return await tx.execute(sql`SELECT 1`);
-          }),
+      observed.push(await readDb(readDeadlines));
+      // A read starting just before the reads' end is cut there, well inside
+      // its own statement timeout.
+      now = readsEndAt - 1500;
+      observed.push(await readDb(readDeadlines));
+      now = readsEndAt;
+      const late = await Result.tryPromise({
+        try: async () => await readDb(readDeadlines),
         catch: (cause) => cause,
       });
-      if (read.isErr()) {
-        refused = read.error;
+      if (late.isErr()) {
+        refused = late.error;
       }
       return { answer: answerAt(generatedAt, ["courts"]), complete: false };
     },
   });
-  expect(await spent(await refreshContext())).toBeUndefined();
-  expect(started).toBe(0);
+  expect(await refresh(await refreshContext())).toBeUndefined();
+  // The transaction ends at the run's deadline, counted from the run's start:
+  // the slot wait before it is spent from the same deadline.
+  const transaction = CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS - slotWaitMs;
+  expect(observed).toEqual([
+    {
+      transaction,
+      statement: CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS,
+    },
+    { transaction, statement: 1500 },
+  ]);
   expect(refused).toBeInstanceOf(Error);
+  // What was read is stored, naming the part left unread.
   expect((await storedSummary())?.answer).toEqual(
     answerAt(generatedAt, ["courts"]),
   );
+});
+
+test("a refresh whose waits spent its reads' time computes nothing and keeps the stored answer", async () => {
+  await db
+    .delete(databaseBackfillStates)
+    .where(eq(databaseBackfillStates.name, SCHEDULER_BACKFILL_IDS.coverage));
+  const published = await storedSummary();
+  let now = Date.parse("2026-10-03T13:00:00.000Z");
+  let computations = 0;
+  const refresh = refreshOnClock({
+    clock: () => now,
+    wait: () => {
+      now +=
+        CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS -
+        CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS;
+    },
+    compute: async () => {
+      computations += 1;
+      return await Promise.resolve({
+        answer: CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
+        complete: true,
+      });
+    },
+  });
+  expect((await refresh(await refreshContext()))?.isErr()).toBe(true);
+  expect(computations).toBe(0);
+  expect(await storedSummary()).toEqual(published);
 });
 
 test("a held coverage refresh computes nothing and keeps the stored answer", async () => {

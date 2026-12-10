@@ -11,6 +11,10 @@ import {
 } from "@/api/db/backfill-runtime";
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import { caseLawCoverageSummaries } from "@/api/db/schema";
+import {
+  setSharedTransactionLifetime,
+  withTightenedSharedStatementTimeout,
+} from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -43,15 +47,19 @@ export const REFRESH_CASE_LAW_COVERAGE_TASK =
  * read and stored, naming the parts it lacks.
  */
 export const CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS = 30_000;
-/** Reads not started within the run's budget are left unread, not waited on. */
-const CASE_LAW_COVERAGE_REFRESH_RUN_BUDGET_MS = 60_000;
 /**
- * The longest a run takes: the last read may start just before the budget is
- * spent and run to its statement timeout.
+ * The longest a run takes, counted from its start: the waits before its
+ * transaction, its reads and the summary it stores. Its transaction ends at
+ * this deadline (`transaction_timeout`, which counts every statement
+ * together), so a run that has not stored its summary by then stores nothing.
  */
-export const CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS =
-  CASE_LAW_COVERAGE_REFRESH_RUN_BUDGET_MS +
-  CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS;
+export const CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS = 90_000;
+/**
+ * What a run keeps of its deadline for storing the summary: reads end this
+ * long before it. A read is cut at that point whatever is left of its own
+ * statement timeout, and one that would start after it is left unread.
+ */
+export const CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS = 10_000;
 /**
  * A partial answer keeps a complete one only while that one still reads as
  * current when the next run can have landed: the rest of this run, the
@@ -66,7 +74,7 @@ export const CASE_LAW_COVERAGE_KEEP_COMPLETE_WITHIN_MS =
  * How long a run waits for the heavy-work slot. Backfills yield to the
  * refresh when they next ask for the slot; work that does not ask within this
  * wait holds this run, and the next run asks again. The wait is spent from
- * the run's read budget.
+ * the run's deadline.
  */
 const CASE_LAW_COVERAGE_REFRESH_SLOT_WAIT_MS = 10_000;
 /**
@@ -126,8 +134,8 @@ type CoverageRefreshReadDb = <T>(
 
 type CoverageRefreshOptions = {
   createRuntime?: typeof createScriptBackfillRuntime;
-  /** Overrides the run's read budget; tests spend it without waiting. */
-  readBudget?: () => AbortSignal;
+  /** The clock the run's deadline is counted on; tests move it by hand. */
+  clock?: () => number;
   /** Test seam: how a refused corpus schema lane try waits before the next. */
   laneSleep?: (ms: number) => Promise<void>;
   compute: (
@@ -150,30 +158,38 @@ type CoverageRefreshOptions = {
   storedAnswerReadable: (answer: unknown) => boolean;
 };
 
-/** A read the refresh did not start because its budget was spent. */
+/** A read the refresh did not start because its reads' time was spent. */
 class CoverageReadBudgetSpentError extends Error {
   override name = "CoverageReadBudgetSpentError";
 }
 
 /**
  * Runs each read in its own savepoint, one at a time: the connection is
- * shared, and savepoints only nest, so two reads must never interleave.
+ * shared, and savepoints only nest, so two reads must never interleave. A
+ * read that would start at or after `readsEndAt` is refused; one that starts
+ * earlier runs each statement for at most what was then left, so a read of
+ * one statement ends by `readsEndAt`, and one of several that keeps running
+ * past it is ended with the transaction at the run's deadline. The
+ * transaction's own statement timeout comes back after each read, so the
+ * store runs under it.
  */
-const coverageReadQueue = (
-  tx: Transaction,
-  budget: AbortSignal,
-): CoverageRefreshReadDb => {
+const coverageReadQueue = ({
+  tx,
+  readsEndAt,
+  clock,
+  signal,
+}: {
+  tx: Transaction;
+  readsEndAt: number;
+  clock: () => number;
+  signal: AbortSignal;
+}): CoverageRefreshReadDb => {
   let tail: Promise<unknown> = Promise.resolve();
   return async <T>(
     read: (tx: Pick<Transaction, "execute" | "select">) => Promise<T>,
   ): Promise<T> => {
-    const run = async (): Promise<T> => {
-      if (budget.aborted) {
-        return await Promise.reject(
-          new CoverageReadBudgetSpentError("Coverage read budget spent"),
-        );
-      }
-      return await withAggregateSavepoint(tx, async (savepoint) => {
+    const readInSavepoint = async (): Promise<T> =>
+      await withAggregateSavepoint(tx, async (savepoint) => {
         const value = await read(savepoint);
         // Some public readers return a typed failure instead of rejecting;
         // either form rolls back this read alone.
@@ -187,6 +203,18 @@ const coverageReadQueue = (
         }
         return value;
       });
+    const run = async (): Promise<T> => {
+      const remainingMs = Math.ceil(readsEndAt - clock());
+      if (signal.aborted || remainingMs <= 0) {
+        return await Promise.reject(
+          new CoverageReadBudgetSpentError("Coverage read budget spent"),
+        );
+      }
+      return await withTightenedSharedStatementTimeout(
+        tx,
+        remainingMs,
+        readInSavepoint,
+      );
     };
     // The next read waits for this one to settle either way; its failure is
     // this caller's to handle, not the queue's.
@@ -199,20 +227,20 @@ const coverageReadQueue = (
 export const createCaseLawCoverageRefreshTask =
   ({
     createRuntime = createScriptBackfillRuntime,
-    readBudget,
+    // A monotonic clock: the deadline is a duration, never a calendar time.
+    clock = () => performance.now(),
     laneSleep,
     compute,
     storedAnswerReadable,
   }: CoverageRefreshOptions): SchedulerTask =>
   async ({ db, logger, runId, signal }) => {
     signal.throwIfAborted();
-    const budget = AbortSignal.any([
-      signal,
-      readBudget?.() ??
-        AbortSignal.timeout(CASE_LAW_COVERAGE_REFRESH_RUN_BUDGET_MS),
-    ]);
+    // One deadline for the whole run, counted from here: the waits before the
+    // transaction spend it too.
+    const runEndsAt = clock() + CASE_LAW_COVERAGE_REFRESH_RUN_MAX_MS;
+    const readsEndAt = runEndsAt - CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS;
     const runtime = createRuntime({
-      // One transaction reads the corpus for up to the run's budget, so it
+      // One transaction reads the corpus for up to the run's deadline, so it
       // holds the corpus schema lane shared (see `db/corpus-schema-lane.ts`):
       // an upgrade drains it before its DDL instead of queueing behind it.
       db: caseLawRootHandleUnderCorpusSchemaLane(db, {
@@ -239,15 +267,34 @@ export const createCaseLawCoverageRefreshTask =
           return await runtime.step(
             async ({ tx }): Promise<CoverageRefreshBatch> => {
               signal.throwIfAborted();
+              const runLeftMs = Math.ceil(runEndsAt - clock());
+              if (runLeftMs <= CASE_LAW_COVERAGE_REFRESH_STORE_RESERVE_MS) {
+                return {
+                  cursor: null,
+                  done: false,
+                  value: Result.err(
+                    new SchedulerTaskFailure({
+                      message:
+                        "Coverage refresh spent its deadline before reading",
+                      cause: { runLeftMs },
+                    }),
+                  ),
+                };
+              }
+              // The server ends the transaction at the run's deadline, within
+              // a statement or between two: the reads, the store and the
+              // commit all fall inside it, however many statements a read
+              // runs. Reads end earlier, so the store keeps its reserve.
+              await setSharedTransactionLifetime(tx, runLeftMs);
               await lockCaseLawCoverageSnapshot(tx);
               const policy =
                 await readNonRedistributableCaseLawSourceIdsQuery(tx);
               const { answer, complete } = await compute(
-                coverageReadQueue(tx, budget),
+                coverageReadQueue({ tx, readsEndAt, clock, signal }),
                 policy,
               );
-              // Shutdown still abandons the run; a spent budget only left
-              // parts unread, which the answer names.
+              // Shutdown still abandons the run; reads past their deadline
+              // only left parts unread, which the answer names.
               signal.throwIfAborted();
               if ("message" in answer) {
                 return {

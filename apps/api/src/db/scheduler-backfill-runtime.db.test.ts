@@ -551,6 +551,8 @@ describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
       const loop = { stopped: false };
       const { promise: started, resolve: firstBatch } =
         Promise.withResolvers<undefined>();
+      // Resolved by the next batch that asks for the slot and yields.
+      const yields: { next: () => void } = { next: () => {} };
       // A backfill taking the slot again the moment each batch commits.
       const looping = (async () => {
         while (!loop.stopped) {
@@ -564,6 +566,7 @@ describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
               await tx.unsafe("SELECT pg_sleep(0.05)");
             } else {
               counts.yielded += 1;
+              yields.next();
             }
           });
         }
@@ -589,12 +592,14 @@ describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
               slotOptions,
             ),
           ).toBe(true);
-          // While the refresh holds the slot, every backfill batch yields.
+          // While the refresh holds the slot, every backfill batch yields:
+          // wait for the backfill's next ask rather than for a while.
           const batches = counts.batches;
-          const yielded = counts.yielded;
-          await tx.unsafe("SELECT pg_sleep(0.3)");
+          const { promise: yieldedWhileHeld, resolve: yielded } =
+            Promise.withResolvers<undefined>();
+          yields.next = () => yielded(undefined);
+          await yieldedWhileHeld;
           expect(counts.batches).toBe(batches);
-          expect(counts.yielded).toBeGreaterThan(yielded);
         });
         // The backfill stops here: an operator's single try below would
         // otherwise race the batch in flight.
