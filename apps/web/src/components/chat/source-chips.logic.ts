@@ -725,42 +725,62 @@ const sanitizedOrUndefined = (url: string | null): string | undefined =>
 /**
  * The source a step ledger item opens through, the shape the source tray
  * and inline citations already open. A decision keeps its stella id, so it
- * opens in the reader whatever its link says. A matter item carries no id,
- * so it opens nowhere.
+ * opens in the reader whatever its link says. A decision whose answer
+ * carried no link (a read without its details, a search still running) and
+ * a matter item, which carries no id, open nowhere from here.
  */
 export const stepRefSource = (ref: ChatStepRef): ExternalSourceEntry | null => {
   switch (ref.type) {
-    case "decision": {
+    case "decision":
+    case "decisionPassages": {
       const url = sanitizeHref(ref.url ?? ref.sourceUrl ?? "");
       if (!url) {
         return null;
       }
-      const courtShortCode = decisionCitationCourtLabel({
-        court: ref.court,
-        country: ref.country,
-        courtAbbreviation: ref.courtAbbreviation ?? undefined,
-        ecli: ref.ecli,
-      });
-      return {
+      const source = {
         url,
         title: ref.caseNumber,
         sourceUrl: sanitizedOrUndefined(ref.sourceUrl),
+      };
+      const { court } = ref;
+      // A linked decision whose answer named no court opens by its id.
+      if (court === null) {
+        return {
+          ...source,
+          caseLawDecision: {
+            caseNumber: ref.caseNumber,
+            decisionId: ref.decisionId,
+          },
+        };
+      }
+      const courtShortCode =
+        ref.country === null
+          ? (ref.courtAbbreviation ?? court)
+          : decisionCitationCourtLabel({
+              court,
+              country: ref.country,
+              courtAbbreviation: ref.courtAbbreviation ?? undefined,
+              ecli: ref.ecli,
+            });
+      return {
+        ...source,
         caseLawDecision: {
           caseNumber: ref.caseNumber,
           decisionId: ref.decisionId,
           citation: {
-            court: ref.court,
+            court,
             courtShortCode,
             decisionDate: ref.decisionDate,
           },
         },
         caseLaw: {
           caseNumber: ref.caseNumber,
-          court: ref.court,
+          court,
           courtShortCode,
           decisionDate: ref.decisionDate,
           decisionId: ref.decisionId,
-          holding: ref.summary ?? undefined,
+          holding:
+            ref.type === "decision" ? (ref.summary ?? undefined) : undefined,
           tier: courtTierForSource(courtShortCode),
         },
       };

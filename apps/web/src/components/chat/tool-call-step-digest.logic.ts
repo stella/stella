@@ -72,12 +72,6 @@ export type StepDigest = {
   /** Reads the ledger only counted. */
   callsOmitted: number;
   counts: StepDigestCounts;
-  /**
-   * Whether the server recorded what each read found. A direct read's
-   * digest names only the sources its result carries, so an empty one does
-   * not mean nothing matched.
-   */
-  recorded: boolean;
 };
 
 /** A message's ref bindings, by chat ref. */
@@ -96,7 +90,9 @@ const stepLedgerOf = (part: StepToolPart): ChatStepLedger | null =>
 
 const refKey = (ref: ChatStepRef): string => {
   switch (ref.type) {
+    // A search inside a decision found that decision, as a read of it does.
     case "decision":
+    case "decisionPassages":
       return `decision:${ref.decisionId}`;
     case "statute":
       return `statute:${ref.eli}#${ref.anchor ?? ""}@${ref.validFrom ?? ""}`;
@@ -118,6 +114,7 @@ const matterReference = (
 ): StepMatterReference | null => {
   switch (ref.type) {
     case "decision":
+    case "decisionPassages":
     case "statute":
       return null;
     case "document": {
@@ -169,7 +166,9 @@ const countsOf = (calls: readonly StepDigestCall[]): StepDigestCounts => {
     }
   }
   const rows = [...seen.values()];
-  const decisions = rows.filter((row) => row.ref.type === "decision");
+  const decisions = rows.filter(
+    (row) => row.ref.type === "decision" || row.ref.type === "decisionPassages",
+  );
   return {
     decisions: decisions.length,
     decisionsCited: decisions.filter((row) => row.cited).length,
@@ -202,12 +201,12 @@ const sourceRef = (source: ExternalSourceEntry): ChatStepRef | null => {
       type: "decision",
       decisionId: decision.decisionId,
       caseNumber: decision.caseNumber,
-      court: decision.citation?.court ?? source.caseLaw?.court ?? "",
+      court: decision.citation?.court ?? source.caseLaw?.court ?? null,
       courtAbbreviation:
         decision.citation?.courtShortCode ??
         source.caseLaw?.courtShortCode ??
         null,
-      country: "",
+      country: null,
       decisionDate:
         decision.citation?.decisionDate ?? source.caseLaw?.decisionDate ?? null,
       ecli: null,
@@ -253,7 +252,6 @@ export const stepDigestOf = ({
       calls,
       callsOmitted: ledger.callsOmitted,
       counts: countsOf(calls),
-      recorded: true,
     };
   }
   if (isCodeToolName(part.name)) {
@@ -288,6 +286,5 @@ export const stepDigestOf = ({
     calls,
     callsOmitted: 0,
     counts: countsOf(calls),
-    recorded: false,
   };
 };

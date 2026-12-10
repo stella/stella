@@ -1,4 +1,4 @@
-import { EventType, maxIterations } from "@tanstack/ai";
+import { maxIterations } from "@tanstack/ai";
 import type { ModelMessage, StreamChunk } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
@@ -49,6 +49,12 @@ import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 
 import { createChatCodeModeSurface } from "./chat-code-mode";
 import type { ChatCodeModeReadRunner } from "./chat-code-mode";
+import {
+  caseLawHit,
+  caseLawSearchPage,
+  DECISION_ID,
+  runningCaseLawSearch,
+} from "./chat-step-answers.test-helper";
 import { chatStepRefScope } from "./chat-step-ledger";
 import { registerSandboxTestHygiene } from "./sandbox/sandbox-test-hygiene";
 
@@ -57,37 +63,31 @@ import { registerSandboxTestHygiene } from "./sandbox/sandbox-test-hygiene";
 // the registry reads are scripted.
 registerSandboxTestHygiene();
 
-const DECISION_ID = "f46d5994-ab9f-5a53-8172-80d000959426";
+const HIT = caseLawHit(DECISION_ID, "III.ÚS 2429/24");
+const PAGE = caseLawSearchPage([HIT]);
 
-const HIT = {
-  url: "https://app.example.test/law/cze/cases/ustavni-soud/iii-us-2429-24",
-  caseNumber: "III.ÚS 2429/24",
-  country: "CZE",
-  court: "Ústavní soud",
-  courtAbbreviation: "ÚS",
-  decisionDate: "2026-04-15T00:00:00.000Z",
-  decisionId: DECISION_ID,
-  ecli: "ECLI:CZ:US:2026:3.US.2429.24.1",
-  headnote: { type: "present", text: "Zákonný soudce.", truncated: false },
-};
+/**
+ * search_case_law answers `answer`, as the registry would after egress, and
+ * hands the script that same answer; read_case_law_decision fails.
+ */
+const readToolAnswering =
+  (answer: unknown): ChatCodeModeReadRunner =>
+  async (toolName, args, step) => {
+    await Promise.resolve();
+    if (toolName === "search_case_law") {
+      step.answered({ args, data: answer, inputMatterIds: {} });
+      return Result.ok(answer);
+    }
+    return Result.err(
+      new ChatToolError({ kind: "not-found", message: "No such decision." }),
+    );
+  };
 
-/** search_case_law answers one hit; read_case_law_decision fails. */
-const runReadTool: ChatCodeModeReadRunner = async (toolName, args, step) => {
-  await Promise.resolve();
-  if (toolName === "search_case_law") {
-    step.answered({ args, data: { results: [HIT] } });
-    return Result.ok({ results: [HIT] });
-  }
-  return Result.err(
-    new ChatToolError({ kind: "not-found", message: "No such decision." }),
-  );
-};
-
-const surface = () =>
+const surface = (answer: unknown = PAGE) =>
   createChatCodeModeSurface({
     concurrencyKey: "step-ledger-stream-test",
     documentedReads: ["search_case_law", "read_case_law_decision"],
-    runReadTool,
+    runReadTool: readToolAnswering(answer),
   });
 
 const SCRIPT = [
@@ -111,24 +111,31 @@ const toolResultsOf = (messages: readonly ModelMessage[]): unknown[] =>
   });
 
 /**
- * The stream as the run produced it, keeping each tool result it carried:
- * what the page receives live for the step.
- *
- * @yields Every chunk of `source`, unchanged.
+ * What the page shows live for each step: the outputs of the tool calls of
+ * the message its stream processor folds from the chunks the server sent.
  */
-const tapToolResults = async function* <TChunk extends StreamChunk>(
-  source: AsyncIterable<TChunk>,
-  results: unknown[],
-): AsyncIterable<TChunk> {
-  for await (const chunk of source) {
-    if (chunk.type === EventType.TOOL_CALL_RESULT) {
-      const { content } = chunk;
-      const parsed: unknown =
-        typeof content === "string" ? JSON.parse(content) : content;
-      results.push(parsed);
-    }
-    yield chunk;
+const browserToolOutputs = (emitted: readonly StreamChunk[]): unknown[] => {
+  const { processor } = createStreamMessageCapture({
+    initialMessages: [],
+    capture: (message) => message,
+  });
+  for (const chunk of emitted) {
+    processor.processChunk(chunk);
   }
+  return processor
+    .getMessages()
+    .filter(({ role }) => role === "assistant")
+    .flatMap(({ parts }) =>
+      parts.flatMap((part): unknown[] => {
+        if (part.type !== "tool-call") {
+          return [];
+        }
+        // The SDK types a tool call's output loosely; the page reads it as
+        // untrusted, and so does this test.
+        const output: unknown = part.output;
+        return [output];
+      }),
+    );
 };
 
 const runAndStore = async ({
@@ -141,7 +148,7 @@ const runAndStore = async ({
   turns: readonly ScriptedTurn[];
 }) => {
   const requests: (readonly ModelMessage[])[] = [];
-  const toolResults: unknown[] = [];
+  const emitted: StreamChunk[] = [];
   const adapter = withProviderStreamContract({
     ...scriptedAdapterBase,
     async *chatStream({ messages, model, runId, threadId }) {
@@ -168,7 +175,7 @@ const runAndStore = async ({
   });
   const deadline = new AbortController();
   const finished: { message: ChatMessage | null } = { message: null };
-  for await (const _chunk of processServerChatStream({
+  for await (const chunk of processServerChatStream({
     abortSignal: deadline.signal,
     deadlineSignal: deadline.signal,
     getResponseMessage: message,
@@ -178,25 +185,24 @@ const runAndStore = async ({
       finished.message = responseMessage;
     },
     processor,
-    source: tapToolResults(
-      streamChatChunks({
-        threadId: "step-ledger-thread",
-        adapter,
-        agentLoopStrategy: maxIterations(4),
-        messages: guardProviderHistory({
-          messages: initialMessages,
-          workspaceIds: [],
-        }),
-        tools: [tool],
+    source: streamChatChunks({
+      threadId: "step-ledger-thread",
+      adapter,
+      agentLoopStrategy: maxIterations(4),
+      messages: guardProviderHistory({
+        messages: initialMessages,
+        workspaceIds: [],
       }),
-      toolResults,
-    ),
+      tools: [tool],
+    }),
   })) {
-    // Drained so the turn settles and stores its message.
+    // What the server sends the page; drained so the turn settles and
+    // stores its message.
+    emitted.push(chunk);
   }
   return {
     requests,
-    toolResults,
+    live: browserToolOutputs(emitted),
     stored: finished.message ?? panic("The request stored no message"),
   };
 };
@@ -221,7 +227,7 @@ describe("a code step's ledger", () => {
   test(
     "is on the live result and the stored step alike, survives a reload, and never reaches the model",
     async () => {
-      const { requests, toolResults, stored } = await runAndStore({
+      const { requests, live, stored } = await runAndStore({
         history: [question],
         turns: [
           codeCall(SCRIPT),
@@ -247,11 +253,11 @@ describe("a code step's ledger", () => {
                 court: "Ústavní soud",
                 courtAbbreviation: "ÚS",
                 country: "CZE",
-                decisionDate: "2026-04-15",
-                ecli: "ECLI:CZ:US:2026:3.US.2429.24.1",
-                summary: "Zákonný soudce.",
+                decisionDate: "2024-11-12",
+                ecli: "ECLI:CZ:US:2024:3.US.2429.24.1",
+                summary: HIT.headnote.text,
                 url: HIT.url,
-                sourceUrl: null,
+                sourceUrl: HIT.source_url,
               },
             ],
             foundOmitted: 0,
@@ -267,8 +273,8 @@ describe("a code step's ledger", () => {
         ],
         callsOmitted: 0,
       } satisfies ChatStepLedger;
-      // Live: the result the stream carried for the step.
-      expect(toolResults.map(readChatStepLedger)).toEqual([expected]);
+      // Live: the step as the page's stream processor builds it.
+      expect(live.map(readChatStepLedger)).toEqual([expected]);
       // Stored: the step the turn persisted.
       expect(readChatStepLedger(storedCallOutput(stored))).toEqual(expected);
       // Reload: the same step read back from its stored content.
@@ -294,7 +300,7 @@ describe("a code step's ledger", () => {
       const [handed] = toolResultsOf(requests[1] ?? []);
       expect(handed).toMatchObject({
         success: true,
-        result: JSON.stringify({ results: [HIT] }).slice(0, 40),
+        result: JSON.stringify(PAGE).slice(0, 40),
       });
       expect(handed).not.toHaveProperty(CHAT_STEP_LEDGER_KEY);
 
@@ -356,6 +362,76 @@ describe("a code step's ledger", () => {
     },
     propertyTestTimeout(60_000),
   );
+
+  test(
+    "says a search was still running, live, stored and reloaded alike, never that it found nothing",
+    async () => {
+      const { live: liveOutputs, stored } = await runAndStore({
+        history: [question],
+        tool: surface(runningCaseLawSearch).tool,
+        turns: [
+          codeCall(
+            [
+              `const r = await external_search_case_law({ queries: ["dovolání podané neoprávněnou osobou", "zmatečnostní žaloba"], country: "CZE" });`,
+              `return r.status;`,
+            ].join("\n"),
+          ),
+          { type: "text", text: "Hledání ještě běží.", finishReason: "stop" },
+        ],
+      });
+
+      const [live] = liveOutputs.map(readChatStepLedger);
+      expect(live?.calls).toEqual([
+        {
+          tool: "search_case_law",
+          queries: [
+            "dovolání podané neoprávněnou osobou",
+            "zmatečnostní žaloba",
+          ],
+          filters: [{ kind: "country", value: "CZE" }],
+          outcome: "running",
+          // What the phrasing that finished had found by then.
+          found: [
+            {
+              type: "decision",
+              decisionId: DECISION_ID,
+              caseNumber: "III.ÚS 2429/24",
+              court: null,
+              courtAbbreviation: null,
+              country: null,
+              decisionDate: "2024-11-12",
+              ecli: null,
+              summary: null,
+              url: null,
+              sourceUrl: null,
+            },
+          ],
+          foundOmitted: 0,
+        },
+      ]);
+      expect(readChatStepLedger(storedCallOutput(stored))).toEqual(
+        live ?? null,
+      );
+      const row = JSON.stringify(
+        chatMessageContentFromMessage(
+          toPersistableChatMessage({
+            id: STORED_ASSISTANT_ID,
+            parts: stored.parts,
+            role: "assistant",
+          }),
+        ),
+      );
+      const reloaded = chatMessageFromPersisted({
+        content: JSON.parse(row),
+        id: STORED_ASSISTANT_ID,
+        role: "assistant",
+      });
+      expect(readChatStepLedger(storedCallOutput(reloaded))).toEqual(
+        live ?? null,
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
 });
 
 const MATTER_ID = toSafeId<"workspace">("0dc54d0c-10d7-501d-897e-e801dbd0998c");
@@ -381,7 +457,22 @@ const matterHit = ({
   entityId: string;
   workspaceId: string;
   name: string;
-}) => ({ documentId: entityId, matterId: workspaceId, name, kind: "document" });
+}) => ({
+  documentId: entityId,
+  matterId: workspaceId,
+  workspaceName: "Harbrook acquisition",
+  name,
+  kind: "document" as const,
+  headline: null,
+});
+
+const HARBROOK = {
+  name: "Harbrook acquisition",
+  reference: "2026/114",
+  status: "open",
+  lastActivityAt: "2026-12-01T08:00:00.000Z",
+  createdAt: "2026-09-14T10:30:00.000Z",
+};
 
 /**
  * Matter reads in a turn whose registry is `refRegistry` and whose matter is
@@ -401,15 +492,12 @@ const matterReadSurface = (refRegistry: ChatRefRegistry) =>
       if (toolName === "list_matters") {
         step.answered({
           args,
-          data: { matters: [{ id: MATTER_ID, name: "Harbrook acquisition" }] },
+          data: { matters: [{ id: MATTER_ID, ...HARBROOK }], nextCursor: null },
+          inputMatterIds: {},
         });
         return Result.ok({
-          matters: [
-            {
-              id: refRegistry.toMatterRef(MATTER_ID),
-              name: "Harbrook acquisition",
-            },
-          ],
+          matters: [{ id: refRegistry.toMatterRef(MATTER_ID), ...HARBROOK }],
+          nextCursor: null,
         });
       }
       if (toolName === "search_across_matters") {
@@ -425,8 +513,18 @@ const matterReadSurface = (refRegistry: ChatRefRegistry) =>
             name: "Board minutes.docx",
           },
         ];
-        step.answered({ args, data: { hits: found.map(matterHit) } });
+        step.answered({
+          args,
+          data: {
+            totalCount: found.length,
+            nextCursor: null,
+            hits: found.map(matterHit),
+          },
+          inputMatterIds: {},
+        });
         return Result.ok({
+          totalCount: found.length,
+          nextCursor: null,
           hits: found.map((hit) =>
             matterHit({
               entityId: refRegistry.toEntityRef(hit),
@@ -453,7 +551,7 @@ describe("a code step's matter items", () => {
     "are named by the turn's chat refs, which the stored message binds, resolve alike live and after a reload, and replay with no tenant id",
     async () => {
       const refRegistry = createChatRefRegistry();
-      const { toolResults, stored } = await runAndStore({
+      const { live: liveOutputs, stored } = await runAndStore({
         history: [question],
         tool: matterReadSurface(refRegistry).tool,
         turns: [
@@ -462,7 +560,7 @@ describe("a code step's matter items", () => {
         ],
       });
 
-      const [live] = toolResults.map(readChatStepLedger);
+      const [live] = liveOutputs.map(readChatStepLedger);
       expect(live?.calls.map((call) => call.found)).toEqual([
         [{ type: "matter", ref: "mat_1", title: "Harbrook acquisition" }],
         [
@@ -478,7 +576,7 @@ describe("a code step's matter items", () => {
       expect(storedLedger).toEqual(live ?? null);
       // The step names its items by refs alone, live and stored.
       for (const id of TENANT_IDS) {
-        expect(JSON.stringify(toolResults)).not.toContain(id);
+        expect(JSON.stringify(liveOutputs)).not.toContain(id);
         expect(JSON.stringify(stored.parts)).not.toContain(id);
       }
 
