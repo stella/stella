@@ -623,6 +623,7 @@
       "sharepointFileTooLarge": "Ez a fájl túl nagy az importáláshoz.",
       "sharepointInvalidCursor": "A lista megváltozott a böngészés közben. Nyissa meg újra a mappát.",
       "sharepointLinkChanged": "A dokumentum és a fájl közötti kapcsolat épp most megváltozott. Próbálja újra.",
+      "sharepointLocalVersionUnsynced": "Ez a dokumentum olyan módosításokat tartalmaz, amelyek még nincsenek a SharePointban vagy a OneDrive-on. Nem történt mentés.",
       "sharepointNoFileContent": "Ebben a dokumentumban nincs fájl, amelyet a SharePointba vagy a OneDrive-ra lehetne menteni. Adjon hozzá egy fájlt, majd próbálja újra.",
       "sharepointNotAFile": "Csak fájlok importálhatók, mappák és jegyzetfüzetek nem.",
       "sharepointNotConnected": "A SharePoint és a OneDrive használatához csatlakoztassa Microsoft-fiókját.",

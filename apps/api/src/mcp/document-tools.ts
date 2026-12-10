@@ -1621,6 +1621,13 @@ const DELIVERED_VERSION_REFUSALS = {
     code: "validation_error",
     message: "The file exceeds the document size limit.",
   },
+  "external-link-changed": {
+    code: "conflict",
+    message:
+      "The document's SharePoint link changed while the version was saved.",
+    hint: RETRY_HINT,
+    retryable: true,
+  },
   "edit-session-open": {
     code: "conflict",
     message: "The document is open for editing.",

@@ -194,6 +194,7 @@ export default createSafeHandler(
         }
         case "current-version-changed":
         case "edit-session-open":
+        case "external-link-changed":
         case "workspace-not-active": {
           status = 409;
           break;

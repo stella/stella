@@ -10,6 +10,7 @@ import {
   FolioDocxReviewer,
   isFolioAIContentBlock,
 } from "@stll/folio-core/server";
+import { createTestClock } from "@stll/test-kit";
 
 import {
   entities,
@@ -28,6 +29,7 @@ import {
 } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
 import type { CreateAutoApplySuggestChangesToolsProps } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
+import { clearLinkedAgentWrite } from "@/api/handlers/sharepoint/sync/agent-write";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { checkDocxEditRevisions } from "@/api/lib/docx-authoring/check-edit-revisions";
@@ -301,6 +303,12 @@ const buildTx = ({
       },
     },
     select: (selectedFields: SelectedFields) => {
+      // The document has no SharePoint link.
+      if ("driveId" in selectedFields && "generation" in selectedFields) {
+        return {
+          from: () => ({ where: () => ({ limit: async () => [] }) }),
+        };
+      }
       if ("status" in selectedFields || "currentVersionId" in selectedFields) {
         const table = "status" in selectedFields ? workspaces : entities;
         const rows = [
@@ -414,6 +422,24 @@ describe("createAutoApplySuggestChangesTools", () => {
   test("rejects an oversized edited DOCX before writing bytes", async () => {
     const { tx, insertedTables } = buildTx();
     const { safeDb } = createScopedDbMock(tx);
+    const linkedWrite = await clearLinkedAgentWrite({
+      writer: {
+        safeDb,
+        authority: CALLER_AUTHORIZED,
+        organizationId,
+        workspaceId,
+        userId,
+        recordAuditEvent: async () => undefined,
+      },
+      entityId,
+      expectedCurrentVersionId: entityVersionId,
+      filePropertyId: propertyId,
+      bytes: new Uint8Array(1),
+      now: new Date(createTestClock().now()),
+    });
+    if (Result.isError(linkedWrite)) {
+      throw linkedWrite.error;
+    }
 
     const result = await createEntityVersionFromBuffer({
       authority: CALLER_AUTHORIZED,
@@ -434,6 +460,7 @@ describe("createAutoApplySuggestChangesTools", () => {
         expectedCurrentVersionId: entityVersionId,
         filePropertyId: propertyId,
         replacedFileFieldId: fileFieldId,
+        linkedWrite: linkedWrite.value,
       },
     });
 

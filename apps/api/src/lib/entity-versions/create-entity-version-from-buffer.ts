@@ -66,6 +66,7 @@ class EntityVersionTargetError extends TaggedError("EntityVersionTargetError")<{
     | "edit-session-open"
     | "entity-not-found"
     | "entity-read-only"
+    | "external-link-changed"
     | "missing-file-field"
     | "source-version-not-found"
     | "target-file-not-found"
@@ -147,6 +148,8 @@ export type CreateEntityVersionFromBufferResult = Result<
 const ENTITY_VERSION_TARGET_MESSAGES = {
   "entity-not-found": "Entity not found",
   "entity-read-only": "Entity is read-only",
+  "external-link-changed":
+    "The document's SharePoint link changed while the edit was saved; retry against the current version",
   "current-version-not-found": "Current version not found",
   "current-version-changed":
     "The document changed while edits were being applied; retry against the current version",

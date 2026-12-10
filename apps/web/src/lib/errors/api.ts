@@ -423,6 +423,8 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointConflictVersionDeleted",
   [SHAREPOINT_REFUSAL_CODE.conflictNotComparable]:
     "errors.apiCodes.sharepointConflictNotComparable",
+  [SHAREPOINT_REFUSAL_CODE.localVersionUnsynced]:
+    "errors.apiCodes.sharepointLocalVersionUnsynced",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**

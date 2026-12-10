@@ -150,6 +150,7 @@ const VERSION_WRITE_OUTCOME = {
   "edit-session-open": null,
   "entity-not-found": ["base_version_diverged", 404],
   "entity-read-only": ["signing_failed", 409],
+  "external-link-changed": ["base_version_diverged", 409],
   "missing-file-field": ["base_version_diverged", 409],
   "source-version-not-found": ["base_version_diverged", 409],
   "target-file-not-found": ["base_version_diverged", 409],

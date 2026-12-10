@@ -365,6 +365,7 @@ export const FAILURE_TAGS = [
   "LegislationShelfError",
   "LimiterStoreUnavailableError",
   "LinkRecallPayloadError",
+  "LinkedWriteRefusedError",
   "ListReplacementError",
   "ListVerificationAccessRevokedError",
   "LocalModuleLoadError",

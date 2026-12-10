@@ -4,7 +4,7 @@ import type {
 } from "@standard-schema/spec";
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import type { InferErr } from "better-result";
+import type { InferErr, InferOk } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
@@ -22,7 +22,7 @@ import type {
 } from "@stll/folio-agents";
 import type { FolioAgentToolInputByName } from "@stll/folio-agents/tool-contract";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   DOCX_EDIT_REPRESENTATION,
   type DocxEditRepresentation,
@@ -33,6 +33,7 @@ import {
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import { clearLinkedAgentWrite } from "@/api/handlers/sharepoint/sync/agent-write";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -55,11 +56,20 @@ import type {
   CreateEntityVersionFromBufferResult,
   EntityVersionTargetErrorCode,
 } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import {
+  AGENT_WRITE_REFUSAL_CODES,
+  LINKED_WRITE_CLEARANCE,
+  type LinkedWriteClearance,
+  LinkedWriteRefusedError,
+} from "@/api/lib/entity-versions/linked-write";
 import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { resolveDocxEditAuthorName } from "@/api/lib/entity-versions/resolve-docx-edit-author-name";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
-import { ChatToolError } from "@/api/lib/errors/tagged-errors";
-import type { ChatToolErrorKind } from "@/api/lib/errors/tagged-errors";
+import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import type {
+  ChatToolErrorKind,
+  HandlerErrorStatusCode,
+} from "@/api/lib/errors/tagged-errors";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
@@ -88,10 +98,9 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 /**
  * Stable discriminator for the "acting user has no configured author
- * name" outcome. Unlike every other failure on this tool (missing
- * document, all operations skipped, write failure -- all of which throw
- * `ChatToolError` and become opaque model-facing text), this one has a
- * concrete UI remedy: the chat client detects this exact `code` and opens
+ * name" outcome. Unlike the failures that throw `ChatToolError` (missing
+ * document, all operations skipped, write failure -- all of which become
+ * opaque model-facing text), this one has a concrete UI remedy: the chat client detects this exact `code` and opens
  * a "set your name" modal inline, then retries the same tool call, instead
  * of just reporting a generic error to the model.
  */
@@ -249,9 +258,24 @@ const autoApplySuggestChangesAuthorNameRequiredSchema = v.strictObject({
   retryable: v.literal(true),
 });
 
+/**
+ * The document is kept up to date with a SharePoint file that refused the
+ * edit. Nothing was written on either side; the agent reports this instead
+ * of the edits it made.
+ */
+const autoApplySuggestChangesSharepointRefusalSchema = v.strictObject({
+  success: v.literal(false),
+  code: v.picklist(AGENT_WRITE_REFUSAL_CODES),
+  message: v.string(),
+  hint: v.string(),
+});
+
 const outputSchema = v.variant("success", [
   autoApplySuggestChangesSuccessSchema,
-  autoApplySuggestChangesAuthorNameRequiredSchema,
+  v.variant("code", [
+    autoApplySuggestChangesAuthorNameRequiredSchema,
+    autoApplySuggestChangesSharepointRefusalSchema,
+  ]),
 ]);
 
 export type AutoApplySuggestChangesOutput = v.InferOutput<typeof outputSchema>;
@@ -342,7 +366,11 @@ const AUTO_APPLY_DESCRIPTION_SUFFIX =
   "user's chat setting, not chosen per call. Write document prose, not " +
   "markdown: no `#` headings, list dashes, or backticks. For a bold heading " +
   "set `styleId` (e.g. ClauseHeading1). Inserted block `text` may use " +
-  "`**bold**` / `***bold italic***` for inline emphasis.";
+  "`**bold**` / `***bold italic***` for inline emphasis. When the document " +
+  "is kept up to date with a SharePoint file, the edit is saved to " +
+  "SharePoint first; if SharePoint refuses it, nothing is saved and the " +
+  "result's `code`, `message` and `hint` say why: report that to the user, " +
+  "not the edits.";
 
 /**
  * Whether the batch needs a real author before it may be written: every
@@ -380,6 +408,7 @@ const VERSION_WRITE_REFUSAL_KINDS = {
   "edit-session-open": "unavailable",
   "entity-not-found": "not-found",
   "entity-read-only": "invalid-input",
+  "external-link-changed": "invalid-input",
   "missing-file-field": "invalid-input",
   "source-version-not-found": "invalid-input",
   "target-file-not-found": "invalid-input",
@@ -402,6 +431,169 @@ const versionWriteChatToolError = (
     message: error.message,
     cause: error,
   });
+};
+
+/** How a failure to clear the write, other than a refusal, reaches the turn. */
+const SHAREPOINT_FAILURE_KINDS = {
+  400: "server-defect",
+  401: "unavailable",
+  402: "limit",
+  403: "unavailable",
+  404: "unavailable",
+  409: "invalid-input",
+  413: "limit",
+  422: "unavailable",
+  426: "unavailable",
+  428: "invalid-input",
+  429: "transient",
+  500: "server-defect",
+  502: "transient",
+  503: "transient",
+} as const satisfies Record<HandlerErrorStatusCode, ChatToolErrorKind>;
+
+/** A failure to clear the write that is no refusal: Graph, the deployment or the database. */
+const sharepointFailureChatToolError = (
+  error: HandlerError | SafeDbError,
+): ChatToolError => {
+  if (!HandlerError.is(error)) {
+    return new ChatToolError({
+      kind: "server-defect",
+      message: "The document's SharePoint link could not be read",
+      cause: error,
+    });
+  }
+  return new ChatToolError({
+    kind: SHAREPOINT_FAILURE_KINDS[error.status],
+    message: error.message,
+    cause: error,
+  });
+};
+
+/**
+ * SharePoint holds an edit the document could not take: the next check
+ * pulls it in, so a retry would only find the file changed.
+ */
+const afterUploadChatToolError = (
+  clearance: LinkedWriteClearance,
+  failure: ChatToolError,
+): ChatToolError =>
+  clearance.type === LINKED_WRITE_CLEARANCE.uploaded
+    ? new ChatToolError({
+        kind: "unavailable",
+        message: `SharePoint took the edit, but saving it here failed (${failure.message}). The next SharePoint check brings the edit into the document; do not retry.`,
+        cause: failure,
+      })
+    : failure;
+
+/**
+ * A write that was not cleared: SharePoint's refusal is the tool's answer,
+ * for the model to report; anything else fails the call.
+ */
+const unclearedWriteOutcome = (
+  error: InferErr<Awaited<ReturnType<typeof clearLinkedAgentWrite>>>,
+): Result<AutoApplySuggestChangesOutput, ChatToolError> => {
+  if (!LinkedWriteRefusedError.is(error)) {
+    return Result.err(sharepointFailureChatToolError(error));
+  }
+  const { refusal } = error;
+  switch (refusal.type) {
+    case "sharepoint":
+      return Result.ok({
+        success: false,
+        code: refusal.code,
+        message: refusal.message,
+        hint: refusal.hint,
+      });
+    case "document":
+      return Result.err(
+        new ChatToolError({
+          kind: VERSION_WRITE_REFUSAL_KINDS[refusal.code],
+          message: refusal.message,
+        }),
+      );
+    default:
+      refusal satisfies never;
+      return panic("Unhandled linked write refusal");
+  }
+};
+
+type VersionInput = Parameters<typeof createEntityVersionFromBuffer>[0];
+
+type SaveEditedDocumentOptions = {
+  writer: Parameters<typeof clearLinkedAgentWrite>[0]["writer"];
+  createVersion: typeof createEntityVersionFromBuffer;
+  entityId: SafeId<"entity">;
+  expectedCurrentVersionId: SafeId<"entityVersion">;
+  fileFieldId: SafeId<"field">;
+  loaded: { fileName: string; filePropertyId: SafeId<"property"> };
+  edited: VersionInput["buffer"];
+  scanWarnings: VersionInput["scanWarnings"];
+};
+
+type SavedEdit =
+  | { type: "written"; version: InferOk<CreateEntityVersionFromBufferResult> }
+  /** SharePoint refused the edit: the tool answers with the refusal. */
+  | { type: "refused"; output: AutoApplySuggestChangesOutput };
+
+/**
+ * Saves the edited document as a new version, writing it to the document's
+ * SharePoint file first when its link is synced. One writer acts on both
+ * sides.
+ */
+const saveEditedDocument = async ({
+  writer,
+  createVersion,
+  entityId,
+  expectedCurrentVersionId,
+  fileFieldId,
+  loaded,
+  edited,
+  scanWarnings,
+}: SaveEditedDocumentOptions): Promise<Result<SavedEdit, ChatToolError>> => {
+  const cleared = await clearLinkedAgentWrite({
+    writer,
+    entityId,
+    expectedCurrentVersionId,
+    filePropertyId: loaded.filePropertyId,
+    bytes: new Uint8Array(edited),
+    now: new Date(),
+  });
+  if (Result.isError(cleared)) {
+    return unclearedWriteOutcome(cleared.error).map(
+      (output) => ({ type: "refused", output }) satisfies SavedEdit,
+    );
+  }
+  const linkedWrite = cleared.value;
+  const attempt = await Result.tryPromise({
+    try: async () =>
+      await createVersion({
+        ...writer,
+        entityId,
+        buffer: edited,
+        fileName: loaded.fileName,
+        mimeType: DOCX_MIME_TYPE,
+        encryption: serverBuiltFileEncryption(),
+        source: null,
+        writePolicy: {
+          type: "automatic-docx-edit",
+          expectedCurrentVersionId,
+          filePropertyId: loaded.filePropertyId,
+          replacedFileFieldId: fileFieldId,
+          linkedWrite,
+        },
+        scanWarnings,
+      }),
+    catch: (cause) =>
+      new ChatToolError({
+        kind: "server-defect",
+        message: "The edited document could not be persisted",
+        cause,
+      }),
+  });
+  return attempt
+    .andThen((written) => written.mapError(versionWriteChatToolError))
+    .map((version) => ({ type: "written", version }) satisfies SavedEdit)
+    .mapError((error) => afterUploadChatToolError(linkedWrite, error));
 };
 
 export type CreateAutoApplySuggestChangesToolsProps = {
@@ -617,45 +809,30 @@ export const createAutoApplySuggestChangesTools = ({
         }
         const scanWarnings = getWarnings(scanned) ?? undefined;
 
-        const writeAttemptResult = await Result.tryPromise({
-          try: async () =>
-            await createVersion({
-              authority: CALLER_AUTHORIZED,
-              safeDb,
-              organizationId,
-              workspaceId,
-              entityId,
-              userId,
-              recordAuditEvent,
-              buffer: edited,
-              fileName: loaded.fileName,
-              mimeType: DOCX_MIME_TYPE,
-              encryption: serverBuiltFileEncryption(),
-              source: null,
-              writePolicy: {
-                type: "automatic-docx-edit",
-                expectedCurrentVersionId,
-                filePropertyId: loaded.filePropertyId,
-                replacedFileFieldId: fileFieldId,
-              },
-              scanWarnings,
-            }),
-          catch: (cause) =>
-            new ChatToolError({
-              kind: "server-defect",
-              message: "The edited document could not be persisted",
-              cause,
-            }),
+        const saved = await saveEditedDocument({
+          writer: {
+            safeDb,
+            authority: CALLER_AUTHORIZED,
+            organizationId,
+            workspaceId,
+            userId,
+            recordAuditEvent,
+          },
+          createVersion,
+          entityId,
+          expectedCurrentVersionId,
+          fileFieldId,
+          loaded,
+          edited,
+          scanWarnings,
         });
-        if (Result.isError(writeAttemptResult)) {
-          return Result.err(writeAttemptResult.error);
+        if (Result.isError(saved)) {
+          return Result.err(saved.error);
         }
-        const writeAttempt = writeAttemptResult.value;
-        const writtenResult = writeAttempt.mapError(versionWriteChatToolError);
-        if (Result.isError(writtenResult)) {
-          return Result.err(writtenResult.error);
+        if (saved.value.type === "refused") {
+          return Result.ok(saved.value.output);
         }
-        const written = writtenResult.value;
+        const written = saved.value.version;
 
         return Result.ok({
           success: true,
