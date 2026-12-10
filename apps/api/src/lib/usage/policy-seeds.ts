@@ -302,6 +302,7 @@ export const seedPolicies = async ({
           ([, column]) =>
             sql`${column} IS DISTINCT FROM excluded.${sql.identifier(column.name)}`,
         );
+      // db-await-in-loop: one ordered upsert per configured policy, a bounded catalog; a failure names its policy.
       const written = await tx
         .insert(usagePolicies)
         .values(values)
