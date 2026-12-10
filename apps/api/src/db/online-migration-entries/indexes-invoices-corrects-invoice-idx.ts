@@ -8,10 +8,10 @@ export default {
   values: [
     {
       createSql:
-        'CREATE INDEX CONCURRENTLY "invoices_corrects_invoice_idx" ON public."invoices" USING btree ("corrects_invoice_id") WHERE "corrects_invoice_id" IS NOT NULL',
+        'CREATE UNIQUE INDEX CONCURRENTLY "invoices_corrects_invoice_idx" ON public."invoices" USING btree ("corrects_invoice_id") WHERE "corrects_invoice_id" IS NOT NULL',
       definitionBody:
         "ON public.invoices USING btree (corrects_invoice_id) WHERE (corrects_invoice_id IS NOT NULL)",
-      isUnique: false,
+      isUnique: true,
       introducedBy: "20261210155301_invoice_corrections",
       name: "invoices_corrects_invoice_idx",
       tableName: "invoices",

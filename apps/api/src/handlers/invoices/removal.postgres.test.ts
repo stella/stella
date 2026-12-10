@@ -873,7 +873,8 @@ if (!databaseUrl || !runPostgres) {
     const recordSend = async (
       scenario: Scenario,
       invoiceId: SafeId<"invoice">,
-      deliveryStatus: "pending" | "partial" | "failed",
+      deliveryStatus:
+        "pending" | "partial" | "failed" | "withdrawn_in_transport",
     ) => {
       const sendId = createSafeId<"invoiceSend">();
       const recipients = ["client@example.test", "office@example.test"];
@@ -913,6 +914,19 @@ if (!databaseUrl || !runPostgres) {
               })
               .where(eq(invoiceSends.id, sendId));
             break;
+          case "withdrawn_in_transport":
+            // The link was revoked while the provider accepted the email:
+            // completion records `failed` with only the refused recipients,
+            // here none (`recordDelivery` in sends/create.ts).
+            await tx
+              .update(invoiceSends)
+              .set({
+                deliveryStatus: "failed",
+                failedRecipients: [],
+                revokedAt: new Date(testClock.now()),
+              })
+              .where(eq(invoiceSends.id, sendId));
+            break;
           default:
             deliveryStatus satisfies never;
         }
@@ -936,15 +950,43 @@ if (!databaseUrl || !runPostgres) {
       expect(await removalOf(scenario, pending)).toEqual({
         type: "correct-only",
       });
+      expect(
+        await remove(scenario, pending, {
+          reason: "Not sent yet",
+          confirm: "deletable-unsent",
+        }),
+      ).toMatchObject({
+        code: 409,
+        response: { code: "invoice_correction_required" },
+      });
+      expect(await numberOf(pending)).toBe("INV-002");
 
       const partial = await issue(scenario, scenario.vatSeller);
       await recordSend(scenario, partial, "partial");
       expect(await removalOf(scenario, partial)).toEqual({
         type: "correct-only",
       });
+
+      // Recorded failed, yet the provider accepted the email before the
+      // link was withdrawn: the client may have it.
+      const withdrawn = await issue(scenario, scenario.vatSeller);
+      await recordSend(scenario, withdrawn, "withdrawn_in_transport");
+      expect(await removalOf(scenario, withdrawn)).toEqual({
+        type: "correct-only",
+      });
+      expect(
+        await remove(scenario, withdrawn, {
+          reason: "Link withdrawn",
+          confirm: "deletable-unsent",
+        }),
+      ).toMatchObject({
+        code: 409,
+        response: { code: "invoice_correction_required" },
+      });
+      expect(await numberOf(withdrawn)).toBe("INV-004");
     });
 
-    test("the VAT status the invoice was issued with decides, not the seller's current profile", async () => {
+    test("a delivered invoice is withdrawn as a non-VAT payer's only when its lines and its seller both say so", async () => {
       const scenario = await seedScenario();
       const vatInvoice = await issue(scenario, scenario.vatSeller);
       expect(await transition(scenario, vatInvoice, "send")).toEqual({
@@ -953,6 +995,34 @@ if (!databaseUrl || !runPostgres) {
       const plainInvoice = await issue(scenario, scenario.plainSeller);
       expect(await transition(scenario, plainInvoice, "send")).toEqual({
         id: plainInvoice,
+      });
+      expect(await removalOf(scenario, plainInvoice)).toEqual({
+        type: "deletable-sent-non-vat",
+        invoiceNumber: "INV-002",
+        numberRelease: "next_reuses",
+      });
+      // A VAT payer billing every line as not a VAT payer still issues a tax
+      // document.
+      const mislabelled = await seedDraft(scenario, scenario.vatSeller);
+      await scoped(scenario)(async (tx) => {
+        await tx
+          .update(invoiceLines)
+          .set({
+            vatRateBps: 0,
+            vatTreatment: "not_vat_payer",
+            vatAmount: cents(0),
+            grossAmount: cents(10_000),
+          })
+          .where(eq(invoiceLines.invoiceId, mislabelled));
+      });
+      expect(await transition(scenario, mislabelled, "finalize")).toEqual({
+        id: mislabelled,
+      });
+      expect(await transition(scenario, mislabelled, "send")).toEqual({
+        id: mislabelled,
+      });
+      expect(await removalOf(scenario, mislabelled)).toEqual({
+        type: "correct-only",
       });
       // Both sellers change their VAT registration after issue.
       await scoped(scenario)(async (tx) => {
@@ -978,10 +1048,9 @@ if (!databaseUrl || !runPostgres) {
         response: { code: "invoice_correction_required" },
       });
       expect(await numberOf(vatInvoice)).toBe("INV-001");
+      // Its lines say non-payer, but its seller now is a VAT payer: kept.
       expect(await removalOf(scenario, plainInvoice)).toEqual({
-        type: "deletable-sent-non-vat",
-        invoiceNumber: "INV-002",
-        numberRelease: "next_reuses",
+        type: "correct-only",
       });
     });
 

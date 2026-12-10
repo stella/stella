@@ -1274,8 +1274,10 @@ export const invoices = p.pgTable(
         name: "invoices_corrects_invoice_fk",
       })
       .onDelete("set null"),
+    // One replacement per original: only a correction sets the link, and an
+    // original whose credit note is issued is never corrected again.
     p
-      .index("invoices_corrects_invoice_idx")
+      .uniqueIndex("invoices_corrects_invoice_idx")
       .on(table.correctsInvoiceId)
       .where(sql`${table.correctsInvoiceId} IS NOT NULL`),
     // The issued credit of an original sums the credit notes that name it.

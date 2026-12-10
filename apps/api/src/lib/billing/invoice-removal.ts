@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
 import type {
@@ -37,7 +37,7 @@ import {
 } from "@/api/lib/billing/invoice-lines";
 import { hasActiveInvoicePayments } from "@/api/lib/billing/invoice-payments";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
-import { INVOICE_SEND_REACHING_STATUSES } from "@/api/lib/billing/invoice-send-delivery";
+import { invoiceSendMayHaveReachedRecipient } from "@/api/lib/billing/invoice-send-delivery";
 import {
   previewNumberRelease,
   releaseInvoiceNumber,
@@ -120,9 +120,7 @@ const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
         and(
           eq(invoiceSends.organizationId, invoice.organizationId),
           eq(invoiceSends.invoiceId, invoice.id),
-          inArray(invoiceSends.deliveryStatus, [
-            ...INVOICE_SEND_REACHING_STATUSES,
-          ]),
+          invoiceSendMayHaveReachedRecipient(),
         ),
       )
       .limit(1),
@@ -130,16 +128,36 @@ const invoiceReachedClient = async (tx: Transaction, invoice: RemovalSubject) =>
   (await hasActiveInvoicePayments(tx, invoice.id));
 
 /**
- * Whether the invoice was issued as the document of a seller that is not a
- * VAT payer, read from its own lines as they print (released lines too: a
- * void keeps what was issued). The seller profile can change after issue, so
- * it is never read here. An invoice whose lines say nothing counts as a VAT
- * payer's, so an unknown status never loses a tax document.
+ * Whether the invoice may be withdrawn as a non-VAT payer's document. Every
+ * fact stella holds must say so: its own lines as they print (released lines
+ * too: a void keeps what was issued) and its seller profile. Neither alone is
+ * enough: the profile can change after issue, and a VAT payer can bill a line
+ * as `not_vat_payer`. An invoice whose lines say nothing, or that names no
+ * seller, counts as a VAT payer's, so an unknown status never loses a tax
+ * document.
  */
 const issuedAsNonVatPayer = async (
   tx: Transaction,
   invoice: RemovalSubject,
 ) => {
+  if (invoice.sellerProfileId === null) {
+    return false;
+  }
+  const seller = (
+    await tx
+      .select({ vatPayer: sellerProfiles.vatPayer })
+      .from(sellerProfiles)
+      .where(
+        and(
+          eq(sellerProfiles.id, invoice.sellerProfileId),
+          eq(sellerProfiles.organizationId, invoice.organizationId),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  if (seller === undefined || seller.vatPayer) {
+    return false;
+  }
   // An invoice holds at most the line limit, so an overflow is a broken invariant.
   const read = await readBounded(
     tx
