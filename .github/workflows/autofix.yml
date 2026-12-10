@@ -365,7 +365,9 @@ jobs:
       # A devDependency-only bump gets an empty changeset. A same-major runtime
       # bump moves the floor consumers install, so it gets a patch changeset
       # naming the dependency. Peer changes, major floor moves and anything
-      # the fixer cannot compare stay gated for review.
+      # the fixer cannot compare stay gated for review. A branch that already
+      # carries the output is judged without it, and the copy it carries must
+      # match the re-derived changeset byte for byte.
       - name: Add missing Dependabot changeset
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
