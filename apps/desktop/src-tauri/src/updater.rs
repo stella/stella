@@ -230,12 +230,26 @@ impl Handoffs {
     self.in_flight.load(Ordering::SeqCst)
   }
 
-  fn close_for_relaunch(&self) {
+  /// Holds new handoffs back until the returned gate drops, however the
+  /// relaunch check ends: answered, failed, or dropped while it waits.
+  fn close_for_relaunch(&self) -> RelaunchGate<'_> {
     self.relaunch_cleared.store(true, Ordering::SeqCst);
+    RelaunchGate { handoffs: self }
   }
+}
 
-  fn reopen(&self) {
-    self.relaunch_cleared.store(false, Ordering::SeqCst);
+/// New handoffs wait while one is held.
+#[must_use = "new handoffs wait only while the gate is held"]
+struct RelaunchGate<'a> {
+  handoffs: &'a Handoffs,
+}
+
+impl Drop for RelaunchGate<'_> {
+  fn drop(&mut self) {
+    self
+      .handoffs
+      .relaunch_cleared
+      .store(false, Ordering::SeqCst);
   }
 }
 
@@ -452,7 +466,7 @@ pub(crate) fn restart_for_activity(handle: &AppHandle) {
 }
 
 mod clearance {
-  use super::{Handoffs, RelaunchBlocker, UpdaterHost};
+  use super::{RelaunchBlocker, RelaunchGate, UpdaterHost};
   use crate::app_exit::ExitClearance;
 
   /// Proof that nothing blocked a relaunch when the updater last asked. Only
@@ -460,7 +474,7 @@ mod clearance {
   /// installs past a blocker. While it is held no new handoff starts;
   /// dropping it (an install or relaunch that failed) lets them start again.
   pub(crate) struct RelaunchClearance<'a> {
-    handoffs: &'a Handoffs,
+    _gate: RelaunchGate<'a>,
     exit: ExitClearance,
   }
 
@@ -468,12 +482,6 @@ mod clearance {
     /// What lets the relaunch exit the app.
     pub(crate) fn exit_clearance(&self) -> &ExitClearance {
       &self.exit
-    }
-  }
-
-  impl Drop for RelaunchClearance<'_> {
-    fn drop(&mut self) {
-      self.handoffs.reopen();
     }
   }
 
@@ -486,27 +494,21 @@ mod clearance {
   pub(super) async fn ask<Host: UpdaterHost>(
     host: &Host,
   ) -> Result<RelaunchClearance<'_>, RelaunchBlocker> {
-    let handoffs = host.handoffs();
-    handoffs.close_for_relaunch();
-    let blocker = match blocker(host).await {
+    let gate = host.handoffs().close_for_relaunch();
+    Err(match blocker(host).await {
       None => match host.exit_clearance().await {
-        Some(exit) => return Ok(RelaunchClearance { handoffs, exit }),
+        Some(exit) => return Ok(RelaunchClearance { _gate: gate, exit }),
         None => RelaunchBlocker::EditSessions,
       },
       Some(blocker) => blocker,
-    };
-    handoffs.reopen();
-    Err(blocker)
+    })
   }
 
   /// What holds a relaunch now, short of asking the app to exit: for a
   /// check that only decides whether to download.
   pub(super) async fn held<Host: UpdaterHost>(host: &Host) -> Option<RelaunchBlocker> {
-    let handoffs = host.handoffs();
-    handoffs.close_for_relaunch();
-    let blocker = blocker(host).await;
-    handoffs.reopen();
-    blocker
+    let _gate = host.handoffs().close_for_relaunch();
+    blocker(host).await
   }
 
   async fn blocker<Host: UpdaterHost>(host: &Host) -> Option<RelaunchBlocker> {
@@ -1024,6 +1026,8 @@ impl UpdaterBoard {
       ));
     }
 
+    // The app exits asynchronously; no handoff starts before it does.
+    std::mem::forget(clearance);
     CheckOutcome::Installed { version }
   }
 }
@@ -1213,6 +1217,8 @@ mod tests {
     /// Whether the app may exit, per ask, repeating the last answer.
     exits: std::sync::Mutex<VecDeque<bool>>,
     exit_checks: AtomicUsize,
+    /// The app is asked to exit and never answers.
+    exit_unanswered: bool,
     installs: AtomicUsize,
     relaunches: AtomicUsize,
     notices: std::sync::Mutex<Vec<String>>,
@@ -1243,6 +1249,7 @@ mod tests {
         during_edit_check: std::sync::Mutex::new(None),
         exits: std::sync::Mutex::new(VecDeque::from([true])),
         exit_checks: AtomicUsize::new(0),
+        exit_unanswered: false,
         installs: AtomicUsize::new(0),
         relaunches: AtomicUsize::new(0),
         notices: std::sync::Mutex::new(Vec::new()),
@@ -1348,7 +1355,13 @@ mod tests {
           exits.front().copied().unwrap_or(true)
         }
       };
-      std::future::ready(exits.then(crate::app_exit::ExitClearance::for_tests))
+      let answers = !self.exit_unanswered;
+      async move {
+        if !answers {
+          std::future::pending::<()>().await;
+        }
+        exits.then(crate::app_exit::ExitClearance::for_tests)
+      }
     }
 
     async fn blockers_may_have_changed(&self) {
@@ -1468,6 +1481,40 @@ mod tests {
     assert_eq!(FakeHost::count(&host.exit_checks), 2);
     assert_eq!(FakeHost::count(&host.installs), 1);
     assert_eq!(FakeHost::count(&host.relaunches), 1);
+  }
+
+  #[tokio::test]
+  async fn an_install_dropped_while_the_window_is_asked_lets_handoffs_start_again() {
+    use futures_util::FutureExt;
+
+    let board = UpdaterBoard::new();
+    let host = FakeHost {
+      exit_unanswered: true,
+      ..FakeHost::offering("0.9.90")
+    };
+    {
+      let mut install = std::pin::pin!(board.run_check(&host, WhenBlocked::Wait));
+      assert!(install.as_mut().now_or_never().is_none());
+      assert_eq!(FakeHost::count(&host.exit_checks), 1);
+      // While the window is asked, no handoff starts.
+      assert!(host.handoffs.reserve().now_or_never().is_none());
+    }
+    // The install was dropped while it waited.
+    assert!(host.handoffs.reserve().now_or_never().is_some());
+    assert_eq!(FakeHost::count(&host.installs), 0);
+  }
+
+  #[tokio::test]
+  async fn no_handoff_starts_once_the_app_relaunches_into_an_update() {
+    use futures_util::FutureExt;
+
+    let board = UpdaterBoard::new();
+    let host = FakeHost::offering("0.9.90");
+
+    let outcome = board.run_check(&host, WhenBlocked::Wait).await;
+
+    assert!(matches!(outcome, CheckOutcome::Installed { .. }));
+    assert!(host.handoffs.reserve().now_or_never().is_none());
   }
 
   #[tokio::test]
