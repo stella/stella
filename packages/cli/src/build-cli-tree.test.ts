@@ -1,13 +1,25 @@
 import type { Application, Command } from "@stricli/core";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { buildApp, buildFlag } from "./build-cli-tree.js";
+import { readCapabilityCatalog } from "./capability-catalog-data.js";
+import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import type { Context } from "./context.js";
 import { projectDeploymentCommands } from "./deployment-command-projection.js";
 import { flagKey } from "./flag-name.js";
-import { generatedRouteMap } from "./generated/route-map.js";
+import { insertCapabilities } from "./generate-capability-tree.js";
+import { generatedRouteMap as curatedRouteMap } from "./generated/route-map.js";
 import { RESERVED_FLAG_KEYS } from "./reserved-flag-keys.js";
 import type { FlagSpec, RouteNode } from "./route-types.js";
+
+/** The shipped commands plus every capability command a full catalog builds. */
+const generatedRouteMap = insertCapabilities({
+  tree: structuredClone(curatedRouteMap),
+  entries:
+    parseCapabilityCatalog(readCapabilityCatalog()) ??
+    panic("Expected the exported capability catalog"),
+}).tree;
 
 const flagSpec = (overrides: Partial<FlagSpec>): FlagSpec => ({
   flag: "example",

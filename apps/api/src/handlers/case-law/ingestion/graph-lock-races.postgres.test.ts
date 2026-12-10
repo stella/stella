@@ -78,7 +78,6 @@ import {
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 import { processDecision } from "./pipeline/decision";
-import { classifyObservation } from "./pipeline/decision-existing";
 import {
   DECISION_IDENTITY_OUTCOME,
   observeDecision,
@@ -91,6 +90,7 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "./pipeline/dependencies";
+import { classifyObservation } from "./pipeline/observation-shape";
 import {
   languageIdentityForAdapter,
   type SourceContract,
@@ -676,13 +676,14 @@ if (!databaseUrl || !enabled) {
 
     // R2: every graph writer admits the graph before its first decision row
     // lock. A refresh and a writer that locks the same row through the row
-    // owner commit in every interleaving; the opposite order is a deadlock,
-    // which the control shows the harness detects.
+    // owner commit in every interleaving. The opposite order would deadlock
+    // with the refresh; the control shows the lock owners refuse it before
+    // its graph lock is asked for, so the refresh commits.
     for (const rowFirstControl of [false, true]) {
-      // timeout: Real transactions wait on each other's locks; the control waits for deadlock detection.
+      // timeout: Real transactions wait on each other's locks.
       test(
         rowFirstControl
-          ? "R2 control: taking the row before the graph deadlocks with a refresh"
+          ? "R2 control: taking the graph after the row is refused before it can deadlock with a refresh"
           : "R2 row-vs-graph: a refresh and a row-locking graph writer commit in every interleaving",
         async () => {
           let refresh: DecisionRowWrite | undefined;
@@ -785,11 +786,13 @@ if (!databaseUrl || !enabled) {
                 committedBoth(result);
                 return;
               }
-              const statuses = Object.values(result.outcomes).map(
-                ({ status }) => status,
-              );
-              expect(new Set(statuses)).toEqual(
-                new Set(["committed", "deadlock"]),
+              const { a: refreshed, b: inverted } = result.outcomes;
+              expect(refreshed.status).toBe("committed");
+              expect(inverted.status).toBe("app-error");
+              expect(
+                inverted.status === "committed" ? "" : String(inverted.error),
+              ).toContain(
+                "Take the citationGraph lock before the decisionRows lock",
               );
             },
             timeoutMs: 20_000,

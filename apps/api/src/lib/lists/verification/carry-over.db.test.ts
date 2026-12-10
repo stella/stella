@@ -7,9 +7,9 @@
  * twice.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
@@ -32,6 +32,7 @@ import { readVerificationRun } from "@/api/lib/lists/verification/read-run";
 import { foldClaimReview } from "@/api/lib/lists/verification/review-fold";
 import { readReviewHistory } from "@/api/lib/lists/verification/review-history";
 import { completeVerificationRun } from "@/api/lib/lists/verification/run-persistence";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -401,19 +402,8 @@ beforeAll(async () => {
         verdict: supported,
       }),
     ]);
-    // Rows from before reasons were required got past a check that did
-    // not exist yet. The live check is NOT VALID for the same reason, so
-    // the seed lifts it around the insert and puts back its definition.
-    const check = await tx.execute<{ definition: string }>(
-      sql`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = ${REASON_CHECK}`,
-    );
-    const definition =
-      check.rows.at(0)?.definition ?? panic("The reason check is missing");
-    await tx.execute(
-      sql.raw(
-        `ALTER TABLE legal_list_claim_review_events DROP CONSTRAINT ${REASON_CHECK}`,
-      ),
-    );
+    // Rows from before reasons were required: the reason check admits them
+    // by their recorded time, as written.
     await tx.insert(legalListClaimReviewEvents).values(
       seededEvents.map((event) => ({
         id: event.id,
@@ -426,11 +416,6 @@ beforeAll(async () => {
         actorId: reviewerId,
         createdAt: event.createdAt,
       })),
-    );
-    await tx.execute(
-      sql.raw(
-        `ALTER TABLE legal_list_claim_review_events ADD CONSTRAINT ${REASON_CHECK} ${definition.replace(/ NOT VALID$/u, "")} NOT VALID`,
-      ),
     );
   });
 });
@@ -655,4 +640,89 @@ describe("completing the next run of a document", () => {
     expect(written).toBe(0);
     expect(await readEvents(newRunId)).toEqual(before);
   });
+});
+
+// Everything the check decides, on one claim: written inside a transaction
+// that rolls back, so the shared database keeps the constraint as the
+// migrations left it.
+const REASON_CUTOFF = new Date("2026-12-09T00:00:00Z");
+
+test("the reason check validates over earlier events and holds every event to it from the cutoff on", async () => {
+  let checked = false;
+  try {
+    await raw(async (tx) => {
+      const write = async (
+        payload: Record<string, unknown>,
+        createdAt?: Date,
+      ) => {
+        const written = await Result.tryPromise({
+          try: async () =>
+            await tx.transaction(async (savepoint) => {
+              await savepoint.insert(legalListClaimReviewEvents).values({
+                id: createSafeId<"legalListClaimReviewEvent">(),
+                workspaceId,
+                runId: previousRunId,
+                claimId: idOf(previousClaimIds, "legacy"),
+                kind: "override",
+                // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- writes payloads the typed writer cannot, to probe the check
+                payload: payload as never,
+                actorId: reviewerId,
+                ...(createdAt === undefined ? {} : { createdAt }),
+              });
+            }),
+          catch: (cause) => cause,
+        });
+        if (written.isOk()) {
+          return "admitted";
+        }
+        if (
+          !isPgConstraintError(
+            written.error,
+            PG_ERROR.CHECK_VIOLATION,
+            REASON_CHECK,
+          )
+        ) {
+          throw written.error;
+        }
+        return "refused";
+      };
+      const reasonless = { kind: "override", state: "tension" };
+      const blank = { kind: "override", state: "tension", reason: " " };
+      expect({
+        reasonlessBefore: await write(
+          reasonless,
+          new Date(REASON_CUTOFF.getTime() - 1000),
+        ),
+        reasonlessAtCutoff: await write(reasonless, REASON_CUTOFF),
+        reasonlessNow: await write(reasonless),
+        blankBefore: await write(
+          blank,
+          new Date(REASON_CUTOFF.getTime() - 1000),
+        ),
+      }).toEqual({
+        reasonlessBefore: "admitted",
+        reasonlessAtCutoff: "refused",
+        reasonlessNow: "refused",
+        blankBefore: "refused",
+      });
+      await tx.execute(
+        sql.raw(
+          `ALTER TABLE legal_list_claim_review_events VALIDATE CONSTRAINT ${REASON_CHECK}`,
+        ),
+      );
+      const state = await tx.execute<{ isValidated: boolean }>(
+        sql`SELECT convalidated AS "isValidated" FROM pg_constraint
+          WHERE conrelid = 'public.legal_list_claim_review_events'::regclass
+            AND conname = ${REASON_CHECK}`,
+      );
+      expect(state.rows).toEqual([{ isValidated: true }]);
+      checked = true;
+      tx.rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof TransactionRollbackError)) {
+      throw error;
+    }
+  }
+  expect(checked).toBe(true);
 });

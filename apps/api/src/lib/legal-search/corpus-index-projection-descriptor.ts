@@ -13,6 +13,7 @@ import {
   publisherSummaryOf,
 } from "@/api/lib/case-law/publisher-summary";
 import type { CaseLawRankingSignals } from "@/api/lib/legal-search/case-law-ranking-signals";
+import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-content-hash";
 import { UNDATED_DECISION_TIMESTAMP } from "@/api/lib/legal-search/corpus-index-config";
 import {
   type CorpusIndexGroupContract,
@@ -29,7 +30,6 @@ import {
   corpusIndexRankingSignals,
   corpusIndexStemFields,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-storage";
 import {
   type LegislationExpressionClassification,
   typedLegislationClassification,

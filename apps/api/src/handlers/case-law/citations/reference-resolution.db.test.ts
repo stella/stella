@@ -10,7 +10,7 @@ import { panic } from "better-result";
  * outcome, the rule and the target must agree across all three, and so must
  * the walk's cross-border count.
  *
- * The holders are read by `readReferenceHolders`, unfiltered; jurisdiction,
+ * The holders are read by `readReferenceHolders`, resolvable ones only; jurisdiction,
  * time, self, language grouping, the cap and every rule are left to the
  * function.
  */
@@ -19,6 +19,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
+import { ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
@@ -74,10 +75,15 @@ const dbOf = ({ db }: Matrix): Db =>
   db ?? panic("the suite's database is not open");
 
 const sourceId = createSafeId<"caseLawSource">();
-/** The source whose parser moved reference numbers off the file-number type. */
+/**
+ * The source whose parser moved reference numbers off the file-number type,
+ * and whose numbers name one document across kinds.
+ */
 const RETYPE =
   IDENTIFIER_RETYPES.find(
-    ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_UOHS,
+    ({ adapterKey }) =>
+      ACROSS_KINDS_REFERENCE_NUMBER_ADAPTER_KEYS.includes(adapterKey) &&
+      adapterKey === ADAPTER_KEYS.CZ_UOHS,
   ) ?? panic("the ÚOHS retype is declared");
 const retypedSourceId = createSafeId<"caseLawSource">();
 
@@ -105,9 +111,14 @@ type HolderSpec = {
   metadata?: Record<string, unknown>;
   /**
    * Stored by the source whose parser moved reference numbers off the
-   * file-number type, by a parser before or since that move.
+   * file-number type, by a parser before or since that move. That source
+   * numbers every document in one register, so its later holders are the
+   * ones a document number may name past the time rule; the matrix's own
+   * source declares no such register.
    */
   retypedSourceParser?: "unstamped" | "before-retype" | "since-retype";
+  /** Removed by its publisher: the row stays as a tombstone, its text gone. */
+  removed?: true;
 };
 
 type ReferenceSpec = {
@@ -166,6 +177,29 @@ const cases: Case[] = [
   {
     name: "no holder",
     holders: [],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a holder its publisher removed, beside one that remains",
+    holders: [
+      { name: "removed", removed: true },
+      { name: "remaining", decisionDate: "2019-02-01" },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "remaining" },
+  },
+  {
+    name: "a removed holder still holding its typed identifier",
+    holders: [
+      {
+        removed: true,
+        identifiers: [
+          {
+            type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            normalizedValue: "$key",
+          },
+        ],
+      },
+    ],
     expect: { status: "unmatched", blocked: false },
   },
   {
@@ -378,6 +412,7 @@ const cases: Case[] = [
       {
         name: "appeal",
         decisionDate: "2022-01-01",
+        retypedSourceParser: "since-retype",
         identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
       },
     ],
@@ -388,15 +423,30 @@ const cases: Case[] = [
     },
   },
   {
-    name: "a document number held by two later decisions",
+    // The parity source declares no register across kinds: its numbers keep
+    // the time rule.
+    name: "a later holder from a source that numbers each kind apart",
     reference: { identifierType: REFERENCE_NUMBER },
     holders: [
       {
         decisionDate: "2022-01-01",
         identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
       },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a document number held by two later decisions",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
       {
         decisionDate: "2023-01-01",
+        retypedSourceParser: "since-retype",
         identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
       },
     ],
@@ -425,6 +475,7 @@ const cases: Case[] = [
         country: "SVK",
         court: NS_SR,
         decisionDate: "2022-01-01",
+        retypedSourceParser: "since-retype",
         identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
       },
     ],
@@ -494,12 +545,14 @@ const cases: Case[] = [
         group: "one-document",
         language: "cs",
         decisionDate: "2022-01-01",
+        retypedSourceParser: "since-retype",
         identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
       },
       {
         group: "one-document",
         language: "sk",
         decisionDate: "2022-01-01",
+        retypedSourceParser: "since-retype",
         identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
       },
     ],
@@ -1047,7 +1100,9 @@ const writeCase = async (
         holder.decisionType === undefined ? "rozsudek" : holder.decisionType,
       ecli: holder.ecli ?? null,
       languageGroupKey: holder.group ?? id,
-      fulltext: "text",
+      ...(holder.removed === true
+        ? { fulltext: null, redactedAt: new Date("2026-11-02T10:00:00.000Z") }
+        : { fulltext: "text" }),
     });
     if (holder.identifiers !== undefined) {
       await db.insert(caseLawDecisionIdentifiers).values(

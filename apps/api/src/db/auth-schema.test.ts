@@ -1,7 +1,7 @@
 import { oauthProvider as betterAuthOAuthProvider } from "@better-auth/oauth-provider";
 import { twoFactor as betterAuthTwoFactor } from "better-auth/plugins";
 import { describe, expect, test } from "bun:test";
-import { getColumns } from "drizzle-orm";
+import { getColumns, SQL } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { AnyPgTable } from "drizzle-orm/pg-core";
 
@@ -44,6 +44,7 @@ import {
   SSO_SESSION_FIELDS,
 } from "@/api/lib/auth/sso-sign-in";
 import { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
+import { emailColumnFold } from "@/api/lib/email/normalized-email";
 
 const PRODUCT_AUTH_MODEL_NAMES = [
   "twoFactor",
@@ -337,6 +338,14 @@ const HOST_MEMBER_FIELDS = {
     input: "server-managed",
     returned: false,
   }),
+  // Read and written by the AI client policy on the owner connection only;
+  // no Better Auth endpoint takes or returns it.
+  aiClientAccess: hostField("aiClientAccess", "boolean", {
+    databaseDefault: { kind: "literal", value: false },
+    databaseNotNull: true,
+    input: "server-managed",
+    returned: false,
+  }),
 } as const;
 
 // Better Auth declared `issuer` from 1.7.0 to 1.7.2 and retracted it in 1.7.3.
@@ -437,8 +446,14 @@ const normalizeModel = ({
   const dialect = new PgDialect();
   const indexes: BetterAuthIndexContract[] = config.indexes.map((index) => ({
     fields: index.config.columns.map((column) => {
+      // A host expression index (the folded address lookups compare) is
+      // named by its SQL; the contract names only columns, so it can only
+      // match a host extension that spells the same expression.
       if (!("name" in column)) {
-        throw new Error(`Expression index in core auth model ${modelName}`);
+        if (column instanceof SQL) {
+          return dialect.sqlToQuery(column).sql;
+        }
+        throw new Error(`Unnamed indexed column on ${modelName}`);
       }
       const logicalName = logicalNameByColumn.get(column.name);
       if (!logicalName) {
@@ -613,6 +628,14 @@ describe("auth schema", () => {
           user: [
             {
               fields: ["createdAt", "id"],
+              predicate: null,
+              unique: false,
+            },
+            // Account lookups by address compare the folded column.
+            {
+              fields: [
+                new PgDialect().sqlToQuery(emailColumnFold(user.email)).sql,
+              ],
               predicate: null,
               unique: false,
             },

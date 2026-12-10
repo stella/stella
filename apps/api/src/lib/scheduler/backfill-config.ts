@@ -29,8 +29,10 @@ export const SCHEDULER_BACKFILL_IDS = {
   decisionIdentifiers: "caseLaw.reconcileDecisionIdentifiers.minutely",
   provisionState: "caseLaw.backfillProvisionState.minutely",
   parsedInputState: "caseLaw.backfillParsedInputState.fiveMinute",
+  listingOnly: "caseLaw.backfillListingOnly.fiveMinute",
   expressionIds: "legislation.backfillExpressionIds.fiveMinute",
   projectionRevisions: "corpusIndex.sweepSupersededRevisions.minutely",
+  changeLogPrune: "corpusIndex.pruneChangeLog.minutely",
 } as const;
 
 /**

@@ -15,6 +15,7 @@ import { normalizeEntityName } from "@/api/lib/entities/entity-name";
 import { lockWorkspacesForEntityCap } from "@/api/lib/entity-cap-lock";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
@@ -174,15 +175,17 @@ export default createSafeHandler(
       );
     }
 
-    detached(
-      async () =>
-        flushEntitySearchRepairs([entityId]).catch(
-          createErrorCapture(
-            handlerErrorContext("clip.flushEntitySearchRepairs"),
+    afterCommit(() => {
+      detached(
+        async () =>
+          flushEntitySearchRepairs([entityId]).catch(
+            createErrorCapture(
+              handlerErrorContext("clip.flushEntitySearchRepairs"),
+            ),
           ),
-        ),
-      "entities-clip.flush-entity-search-repairs",
-    );
+        "entities-clip.flush-entity-search-repairs",
+      );
+    });
 
     return Result.ok({ entityId });
   },

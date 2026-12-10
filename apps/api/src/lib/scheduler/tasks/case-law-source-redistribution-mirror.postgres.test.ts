@@ -6,7 +6,10 @@ import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import {
   caseLawSources,
   databaseBackfillStates,
@@ -318,9 +321,11 @@ describe.skipIf(!enabled)("case-law source redistribution mirror", () => {
           const task = createCaseLawSourceRedistributionMirrorTask({
             createRuntime: (options) =>
               createScriptBackfillRuntime({
-                ...options,
+                ...onSuppliedSlot(options, {
+                  tryAcquire: async () => true,
+                  release: () => {},
+                }),
                 readVerdict: async () => ({ kind: "normal", signals: [] }),
-                slot: { tryAcquire: async () => true, release: () => {} },
               }),
           });
           const outcome = await task({

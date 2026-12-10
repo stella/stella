@@ -13,6 +13,9 @@ FROM base AS install-inputs
 # Turbo's pruned bun.lock is a generated approximation and can drift from
 # Bun's catalog/resolution semantics.
 COPY . .
+# A context cloned without submodules (Railway) gets the template-pack content
+# at the pinned commit; a context that carries it is left untouched.
+RUN bun scripts/fetch-template-packs-content.ts
 RUN mkdir -p /json && \
     cp bun.lock package.json /json/ && \
     for input in bunfig.toml .npmrc patches; do \
@@ -464,8 +467,9 @@ COPY --chown=stella:stella --from=builder /app/apps/api/src/lib/file-scan/yara /
 RUN ln -s /app/yara /app/runtime/workers/yara
 # Bundled template packs: the manifest is compiled into the binary, the DOCX
 # bytes are read from TEMPLATE_PACKS_CONTENT_DIR when a pack is installed.
-# Copied from the unpruned context stage. A build whose context has no content
-# submodule fails the runtime-asset smoke below.
+# Copied from the unpruned context stage, which fetches the pinned content when
+# the context has no submodule. Incomplete content fails the runtime-asset
+# smoke below.
 COPY --chown=stella:stella --from=install-inputs \
     /app/packages/template-packs/content/ \
     /app/template-packs-content/

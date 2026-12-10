@@ -23,16 +23,19 @@ const CLIENTS = {
     client: { type: "verified", brand: "claude" },
     redirectTargets: ["claude.ai"],
     clientIdHost: "claude.ai",
+    aiClientAccess: "allowed",
   },
   ChatGPT: {
     client: { type: "verified", brand: "chatgpt" },
     redirectTargets: ["chatgpt.com"],
     clientIdHost: null,
+    aiClientAccess: "allowed",
   },
   "Example connector": {
     client: { type: "unverified", name: "Example connector" },
     redirectTargets: ["connector.example"],
     clientIdHost: null,
+    aiClientAccess: "allowed",
   },
 } as const satisfies Record<string, OAuthConsentInfo>;
 

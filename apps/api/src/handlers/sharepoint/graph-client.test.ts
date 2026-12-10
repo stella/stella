@@ -17,15 +17,19 @@ import {
   sharepointSiteIdSchema,
 } from "@/api/handlers/sharepoint/browse-input";
 import {
+  BACKGROUND_RETRY_AFTER_MAX_MS,
   cursorFromNextLink,
   downloadSharepointFile,
+  DRIVE_ITEM_READ,
   fetchAccountLabel,
+  getSharepointDriveItemIfChanged,
   type GraphDriveItem,
   graphRefusal,
   listSharepointChildren,
   listSharepointSites,
   parseRetryAfterMs,
   replayQuery,
+  REQUEST_RETRY_AFTER_MAX_MS as REQUEST_MAX_MS,
   toSharepointDriveItem,
 } from "@/api/handlers/sharepoint/graph-client";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -233,6 +237,7 @@ describe("Graph refusals", () => {
     graphRefusal({
       status,
       retryAfter: null,
+      retryAfterMaxMs: REQUEST_MAX_MS,
       cursorSent: overrides.cursorSent ?? false,
     });
 
@@ -267,17 +272,28 @@ describe("Graph refusals", () => {
     const throttled = graphRefusal({
       status: 429,
       retryAfter: "7",
+      retryAfterMaxMs: REQUEST_MAX_MS,
       cursorSent: false,
     });
     expect(throttled.retryable).toBe(true);
     expect(throttled.retryAfterMs).toBe(7000);
   });
+
+  test("a background caller follows a Retry-After past the request clamp", () => {
+    const throttled = graphRefusal({
+      status: 503,
+      retryAfter: "600",
+      retryAfterMaxMs: BACKGROUND_RETRY_AFTER_MAX_MS,
+      cursorSent: false,
+    });
+    expect(throttled.retryAfterMs).toBe(600_000);
+  });
 });
 
 describe("Retry-After", () => {
   test("reads Graph's delta-seconds", () => {
-    expect(parseRetryAfterMs("3")).toBe(3000);
-    expect(parseRetryAfterMs(" 12 ")).toBe(12_000);
+    expect(parseRetryAfterMs("3", REQUEST_MAX_MS)).toBe(3000);
+    expect(parseRetryAfterMs(" 12 ", REQUEST_MAX_MS)).toBe(12_000);
   });
 
   test("falls back for a missing, zero or unreadable value and clamps a long one", () => {
@@ -290,9 +306,12 @@ describe("Retry-After", () => {
       "1.5",
       "Wed, 11 Nov 2026 12:00:09 GMT",
     ]) {
-      expect(parseRetryAfterMs(header)).toBe(5000);
+      expect(parseRetryAfterMs(header, REQUEST_MAX_MS)).toBe(5000);
     }
-    expect(parseRetryAfterMs("86400")).toBe(120_000);
+    expect(parseRetryAfterMs("86400", REQUEST_MAX_MS)).toBe(REQUEST_MAX_MS);
+    expect(parseRetryAfterMs("86400", BACKGROUND_RETRY_AFTER_MAX_MS)).toBe(
+      BACKGROUND_RETRY_AFTER_MAX_MS,
+    );
   });
 });
 
@@ -694,4 +713,62 @@ test("account label refusals distinguish availability, credentials and request e
       expect(readFailureBrand(result.error)?.reason).toBe(reason);
     }
   }
+});
+
+describe("reading a drive item only if it changed", () => {
+  const read = async (respond: () => Response) => {
+    const sent: Headers[] = [];
+    const urls: URL[] = [];
+    const result = await withTestFetch(
+      Object.assign(
+        async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          urls.push(new URL(input instanceof Request ? input.url : input));
+          sent.push(new Headers(init?.headers));
+          return await Promise.resolve(respond());
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+      async () =>
+        await getSharepointDriveItemIfChanged({
+          accessToken,
+          driveId: "b!drive",
+          itemId: "01FILE",
+          ifNoneMatch: '"{B},2"',
+        }),
+    );
+    return { result, sent, urls };
+  };
+
+  test("sends the known ETag and reads a 304 as unchanged", async () => {
+    const { result, sent, urls } = await read(
+      () => new Response(null, { status: 304 }),
+    );
+    expect(result.unwrap()).toEqual({ type: DRIVE_ITEM_READ.notModified });
+    expect(sent.at(0)?.get("if-none-match")).toBe('"{B},2"');
+    expect(sent.at(0)?.get("authorization")).toBe("Bearer graph-access-token");
+    expect(urls.at(0)?.pathname).toBe("/v1.0/drives/b!drive/items/01FILE");
+    expect(urls.at(0)?.searchParams.get("$select")).toContain("cTag");
+  });
+
+  test("a changed item comes back with both tags", async () => {
+    const { result } = await read(() =>
+      Response.json({ ...file, eTag: '"{B},3"', cTag: '"c:{B},3"' }),
+    );
+    expect(result.unwrap()).toMatchObject({
+      type: DRIVE_ITEM_READ.current,
+      item: { id: "01FILE", eTag: '"{B},3"', cTag: '"c:{B},3"' },
+    });
+  });
+
+  test("throttling keeps a Retry-After longer than a request would wait", async () => {
+    const { result } = await read(
+      () =>
+        new Response(null, { status: 429, headers: { "Retry-After": "900" } }),
+    );
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isError(result)) {
+      expect(result.error.code).toBe(SHAREPOINT_REFUSAL_CODE.throttled);
+      expect(result.error.retryAfterMs).toBe(900_000);
+    }
+  });
 });

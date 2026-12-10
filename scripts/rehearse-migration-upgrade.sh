@@ -16,9 +16,14 @@
 #      the candidate rolls out, and a promotion that fails after its
 #      migrations leaves it serving indefinitely, so what a deploy runs
 #      before its rollout must leave the previous release able to start.
-#   3. The pending online drain (`db:drain-pending-online`): the pending
-#      online entries, which a deploy builds only after its rollout, when no
-#      task of the previous release is left to start.
+#   3. This checkout's own image rolls out against that database and keeps
+#      serving, its scheduler running, as a deploy's rollout leaves it.
+#   4. The pending online drain (`db:drain-pending-online`) builds the
+#      pending online entries beside it: a deploy starts the drain only once
+#      its rollout is accepted, when no task of the previous release is left
+#      and the new release's scheduler runs the workers a pending repair's
+#      admission waits on (the population fold the decision gate reads).
+#      The rollout stops when the drain ends.
 #
 # It then runs the full migrate entrypoint to prove the deploy and its drain
 # left a fixed point with every registered online repair checked, checks that
@@ -55,9 +60,10 @@
 # minutes even when it finishes within its own budget. Exits non-zero when
 # the database is not empty, the base schema cannot be applied, the seed
 # fails, the upgrade or the drain fails or outruns the budget they share, the
-# promoted release does not reach readiness against the database the deploy's
-# migrate produced (the error names its refusing startup check and the
-# migrations this checkout applied), corpus writers were kept out for longer
+# promoted release, or this checkout at its rollout, does not reach readiness
+# against the database the deploy's migrate produced (the error names its
+# refusing startup check and the migrations this checkout applied), the
+# rollout exits during the drain, corpus writers were kept out for longer
 # than the writer gap budget, the rerun changes the applied migrations, a
 # CHECK constraint's validity, or the rows an online repair rewrites, or the
 # schema drifts from schema.ts.
@@ -117,6 +123,7 @@ contender_pid=""
 compose_project=""
 base_container=""
 served_container=""
+rollout_container=""
 checkout_container=""
 checkout_image=""
 compose_files=()
@@ -136,7 +143,7 @@ cleanup() {
   local status=$?
   trap - EXIT
   stop_contender
-  for name in "$base_container" "$served_container" "$checkout_container"; do
+  for name in "$base_container" "$served_container" "$rollout_container" "$checkout_container"; do
     [[ -n "$name" ]] || continue
     if (( status != 0 )); then
       timeout --foreground --kill-after=5 10 docker logs "$name" >&2 || true
@@ -162,6 +169,7 @@ run_id="rehearsal-$(basename "$runtime_dir" | tr '[:upper:].' '[:lower:]-')"
 compose_project="$run_id"
 base_container="${run_id}-base"
 served_container="${run_id}-served"
+rollout_container="${run_id}-rollout"
 checkout_container="${run_id}-candidate"
 checkout_image="stella-api-migration-rehearsal:${run_id}"
 repair_report="$runtime_dir/repairs.jsonl"
@@ -220,6 +228,10 @@ api_env=(
   --env "SMTP_HOST=127.0.0.1"
   --env "SMTP_PORT=1025"
   --env "TRANSACTIONAL_EMAIL_FROM=noreply@example.com"
+  # The release's scheduler runs its maintenance behind the same admission
+  # as this script's migrate and drain; left unset, the gate holds it all.
+  --env DB_LOAD_GATE_EBS_SIGNAL
+  --env DB_LOAD_GATE_BUSY_WINDOWS
 )
 
 boot_api() {
@@ -238,9 +250,10 @@ boot_api() {
   done
 }
 
-# An optional third argument names a function that is handed the failed
-# container's log file and may fail with a more specific explanation.
-boot_until_ready() {
+# Boots an API image and leaves it serving once ready. An optional third
+# argument names a function that is handed the failed container's log file
+# and may fail with a more specific explanation.
+start_until_ready() {
   local image="$1" name="$2" explain="${3:-}"
   if ! timeout --foreground --kill-after=5 120 bash -c "$(declare -p api_env); $(declare -f boot_api); boot_api \"\$1\" \"\$2\"" _ "$image" "$name"; then
     timeout --foreground --kill-after=5 10 docker logs "$name" >"$runtime_dir/$name.log" 2>&1 || true
@@ -248,8 +261,17 @@ boot_until_ready() {
     [[ -z "$explain" ]] || "$explain" "$runtime_dir/$name.log"
     fail "API image ${image} exited or did not answer /ready with its scheduler within 120s."
   fi
-  timeout --foreground --kill-after=5 15 docker stop --time 10 "$name" >/dev/null
-  timeout --foreground --kill-after=5 15 docker rm -f "$name" >/dev/null
+}
+
+stop_api() {
+  timeout --foreground --kill-after=5 15 docker stop --time 10 "$1" >/dev/null
+  timeout --foreground --kill-after=5 15 docker rm -f "$1" >/dev/null
+}
+
+# Boots an API image to readiness, then stops it.
+boot_until_ready() {
+  start_until_ready "$@"
+  stop_api "$2"
 }
 
 log "Applying the base schema from ${base_image}"
@@ -319,6 +341,25 @@ explain_served_refusal() {
 log "Booting the promoted release ${base_ref} against the upgraded database"
 bun "$repo_root/scripts/migration-rehearsal-db.ts" ledger >"$ledger_after"
 boot_until_ready "$base_image" "$served_container" explain_served_refusal
+
+explain_rollout_refusal() {
+  local explanation
+  explanation="$(bun "$repo_root/scripts/migration-rehearsal-startup-refusal.ts" "$1" "$ledger_before" "$ledger_after")" \
+    || explanation="its log could not be classified (see above)"
+  fail "This checkout cannot boot against the database its deploy's migrate leaves at the rollout, before the pending online drain: ${explanation}. A deploy rolls this release out before it builds pending online entries, so its startup checks may require only what migrate --online=finalized completes."
+}
+
+# The drain's units wait on workers only a running release's scheduler runs,
+# so the release a deploy has rolled out serves for as long as the drain runs.
+log "Rolling out this checkout against the upgraded database, as a deploy does before its drain"
+start_until_ready "$checkout_image" "$rollout_container" explain_rollout_refusal
+assert_rollout_alive() {
+  local running
+  running="$(timeout --foreground --kill-after=5 10 docker inspect -f '{{.State.Running}}' "$rollout_container" 2>/dev/null)" || running=""
+  if [[ "$running" != true ]]; then
+    fail "This checkout's rolled-out release exited $1 (its log follows)."
+  fi
+}
 assert_contender_alive "before the pending online drain, so the drain would run without contention."
 
 # The deploy's migrate and its drain together are the upgrade, so the drain
@@ -327,16 +368,20 @@ drain_budget=$(( budget - upgrade_seconds ))
 if (( drain_budget <= 0 )); then
   fail "The upgrade left none of its ${budget}s budget for the pending online drain."
 fi
-log "Draining the pending online entries as a deploy does after its rollout (remaining budget ${drain_budget}s)"
+log "Draining the pending online entries beside the rollout, as a deploy does once its rollout is accepted (remaining budget ${drain_budget}s)"
 drain_started="$(date +%s)"
 if ! (cd "$repo_root/apps/api" && timeout --foreground "$drain_budget" bun run src/scripts/drain-pending-online-units.ts); then
   drain_seconds=$(( $(date +%s) - drain_started ))
+  assert_rollout_alive "during the pending online drain, so the workers the drain waits on stopped"
   if (( drain_seconds >= drain_budget )); then
     fail "The pending online drain did not finish within the ${drain_budget}s the upgrade left of its ${budget}s budget on a scale-shaped database."
   fi
-  fail "The pending online drain failed on a scale-shaped database after ${drain_seconds}s."
+  fail "The pending online drain failed on a scale-shaped database after ${drain_seconds}s; each unit it set aside is named in an online.pending_unit_blocked line above."
 fi
 drain_seconds=$(( $(date +%s) - drain_started ))
+assert_rollout_alive "during the pending online drain"
+# The rerun proves a fixed point, so no scheduler may write beside it.
+stop_api "$rollout_container"
 
 log "Rerunning the upgrade in full: the deploy and its drain must leave a fixed point"
 state_before="$(bun "$repo_root/scripts/migration-rehearsal-db.ts" digest)"
@@ -380,7 +425,8 @@ boot_until_ready "$checkout_image" "$checkout_container"
   echo "| Seed | ${seed_seconds}s |"
   echo "| Upgrade (\`migrate --online=finalized\`) | ${upgrade_seconds}s of ${budget}s, against a contending writer |"
   echo "| \`${base_ref}\` after the upgrade, before the drain | ready |"
-  echo "| Pending online drain | ${drain_seconds}s of the remaining ${drain_budget}s, against a contending writer |"
+  echo "| This checkout rolled out before the drain | ready, serving with its scheduler until the drain ended |"
+  echo "| Pending online drain | ${drain_seconds}s of the remaining ${drain_budget}s, beside the rollout and against a contending writer |"
   echo "| Full rerun | ${rerun_seconds}s, state unchanged |"
   echo "| Writer max gap | ${writer_gap} |"
   echo "| Schema parity | no changes detected |"

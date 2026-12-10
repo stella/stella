@@ -66,6 +66,7 @@ const ALTER_LOCK_PROBE =
   "SET lock_timeout = '100ms';--> statement-breakpoint\n" +
   "ALTER TABLE lock_probe ADD COLUMN reissued boolean;";
 const CORPUS_DIR = nodePath.resolve(import.meta.dir, "../../drizzle");
+const BACKFILL_STATE_MIGRATION = "20261001123000_database_backfill_state";
 const SCRATCH_TEARDOWN_TIMEOUT_MS = 30_000;
 const ONLINE_COMPLETE = {
   type: "complete",
@@ -950,6 +951,17 @@ if (!runPostgresTests || databaseUrl === undefined) {
             folderMillis,
           ]),
         );
+        // The online phase reads the settled-repair record before its first
+        // step, so the table that record lives in comes from its migration.
+        const backfillStates = migrations.find(
+          ({ name }) => name === BACKFILL_STATE_MIGRATION,
+        );
+        if (backfillStates === undefined) {
+          throw new TypeError(`Expected migration ${BACKFILL_STATE_MIGRATION}`);
+        }
+        for (const statement of backfillStates.sql) {
+          await observer.unsafe(statement);
+        }
         await observer.unsafe("CREATE TABLE transaction_probe (id int)");
         const blocker = await openClient().reserve();
         const environmentDirectory = mkdtempSync(

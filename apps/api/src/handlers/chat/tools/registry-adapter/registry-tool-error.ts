@@ -37,6 +37,9 @@ const MCP_CODE_TO_CHAT_KIND = {
   continuation_expired: "transient",
   public_read_unfinished: "transient",
   unknown_tool: "unavailable",
+  // Both refuse a local client's capability call; in-app chat never sends one.
+  capability_catalog_stale: "unavailable",
+  client_too_old: "unavailable",
   internal_error: "server-defect",
 } as const satisfies Record<McpErrorCode, ChatToolErrorKind>;
 

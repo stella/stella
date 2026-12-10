@@ -22,7 +22,6 @@ import { CitationScopesRejectedError } from "@stll/case-law-parsers/citation-sco
 import { createSha256 } from "@stll/sha256/node";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
@@ -43,6 +42,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // What a re-observation of a decision costs in object storage. The bucket
@@ -68,9 +68,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
 const scopedDb: ScopedDb = async (callback) =>
-  // SAFETY: pglite stands in for the transaction the pipeline expects.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the pglite handle is the test's transaction
-  await callback(db as unknown as Transaction);
+  await transactionScopedDb(db)(callback);
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -350,6 +348,8 @@ test.each(["document", "envelope"] as const)(
       status: "retryable",
       inserted: false,
       reason: "source-raw-write",
+      // A refused PUT throws from the store, so it is named as thrown.
+      rawWriteFailure: "thrown",
     });
     expect(puts()).toHaveLength(failedPart === "document" ? 1 : 2);
     expect(await decisionForSource(sourceId)).toEqual(before);

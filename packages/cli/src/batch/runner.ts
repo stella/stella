@@ -63,6 +63,8 @@ export type RunBatchOptions = {
   resume?: string;
   dryRun?: boolean;
   resolve: (command: string) => BatchCommand | undefined;
+  /** Why a command that does not resolve is missing, when that is known. */
+  unavailable?: (command: string) => string | undefined;
   emit?: (result: BatchResult) => void;
   now: () => number;
   sleep: (milliseconds: number) => Promise<void>;
@@ -384,12 +386,19 @@ const createOrderedResults = (emit: RunBatchOptions["emit"]) => {
   return { results, store, flush };
 };
 
+/** Why a batch item names no command this process can run. */
+const unknownCommandMessage = (
+  commandPath: string,
+  unavailable: RunBatchOptions["unavailable"],
+): string => unavailable?.(commandPath) ?? `Unknown command: ${commandPath}`;
+
 export const runBatch = async ({
   source,
   concurrency = DEFAULT_BATCH_CONCURRENCY,
   resume = "",
   dryRun = false,
   resolve,
+  unavailable,
   emit,
   now,
   sleep,
@@ -479,7 +488,7 @@ export const runBatch = async ({
         status: "error",
         error: {
           code: "unknown_command",
-          message: `Unknown command: ${commandPath}`,
+          message: unknownCommandMessage(commandPath, unavailable),
         },
       };
       flush();

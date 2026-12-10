@@ -13,11 +13,17 @@ import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { czCourtFromEcli } from "@/api/lib/case-law/cz-ecli-courts";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import {
   pgTimestampCursorBoundary,
   pgTimestampCursorValue,
 } from "@/api/lib/db-pagination";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
@@ -273,18 +279,29 @@ export const decideCzNsCourtRepair = ({
  * full-text projection runs (`decisions.updated_at > search_documents.updated_at`),
  * and raw SQL does not go through the ORM's own timestamp. It does not reach
  * the corpus index; that is reconciled by the caller, inside the same
- * transaction as this statement.
+ * transaction as this write.
+ *
+ * The court is a resolution input, so the write runs as the decision's
+ * resolution write. True when it wrote.
  */
-// sql-perf-allow: changes court on every row it writes (d.court = from), so the update is never heap-only anyway.
-export const applyCzNsCourtRepairStatement = ({
-  court,
-  from,
-  id,
-}: {
-  court: string;
-  from: string;
-  id: SafeId<"caseLawDecision">;
-}): SQL => sql`
+export const applyCzNsCourtRepairTx = async (
+  tx: CitationGraphTransaction,
+  {
+    court,
+    from,
+    id,
+  }: {
+    court: string;
+    from: string;
+    id: SafeId<"caseLawDecision">;
+  },
+): Promise<boolean> =>
+  (
+    await writeDecisionResolution(tx, [id], async (rowTx) => {
+      // audit: skip — operator repair of a derived attribution
+      const written = executedRows(
+        // sql-perf-allow: changes court on every row it writes (d.court = from), so the update is never heap-only anyway.
+        await rowTx.execute(sql`
   UPDATE case_law_decisions AS d
      SET court = ${court},
          metadata = jsonb_set(
@@ -294,7 +311,14 @@ export const applyCzNsCourtRepairStatement = ({
    WHERE d.id = ${id}::uuid
      AND d.court = ${from}
   RETURNING d.id
-`;
+`),
+      );
+      return {
+        value: written.length > 0,
+        written: writtenDecisions(written.length > 0 ? [{ id }] : []),
+      };
+    })
+  ).value;
 
 /** The source id a lookup answered with, or null when no source matches. */
 export const parseCzNsSourceId = (

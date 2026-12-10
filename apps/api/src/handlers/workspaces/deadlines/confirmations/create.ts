@@ -56,8 +56,6 @@ const confirmMatterDeadlineRoute = createSafeHandler(
         taskFeatures: deployedTaskFeatures(),
       }),
     );
-    // Under a replayable request the confirmation is a savepoint of the
-    // receipt's transaction: a flush before that commits finds no mark.
     afterCommit(() => {
       detached(
         async () =>

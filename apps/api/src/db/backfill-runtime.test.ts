@@ -28,6 +28,7 @@ import {
   createBackfillRuntime,
   createScriptBackfillRuntime,
   decodeCheckpoint,
+  onSuppliedSlot,
 } from "./backfill-runtime";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 import type { Transaction } from "./root";
@@ -55,6 +56,7 @@ test.each([
     let now = 0;
     let workCalls = 0;
     const runtime = createBackfillRuntime({
+      slotPriority: { kind: "backfill" },
       name: "decision-reparse",
       tableName: "case_law_decisions",
       tableContention,
@@ -206,6 +208,7 @@ test.each([
       },
     };
     const runtime = createBackfillRuntime({
+      slotPriority: { kind: "backfill" },
       connection,
       name: "resume-bounds",
       tableName: "rows",
@@ -261,6 +264,7 @@ test("observed completion clears a durable hold without reading load or running 
   let persisted: unknown;
   const records: unknown[] = [];
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: "completed",
     reporting: "changes",
     tableName: "rows",
@@ -360,6 +364,7 @@ test.each(["default", "changes"] as const)(
     const decisions: unknown[] = [];
     const summaries: unknown[] = [];
     const runtime = createBackfillRuntime({
+      slotPriority: { kind: "backfill" },
       name: "changing-policy",
       ...(reporting === "changes" ? { reporting } : {}),
       tableName: "rows",
@@ -470,6 +475,7 @@ test("a quiet multi-unit run retains its first resume transition in the final st
   });
   const summaries: unknown[] = [];
   const runtime = createBackfillRuntime({
+    slotPriority: { kind: "backfill" },
     name: "resuming-pass",
     tableName: "rows",
     initialSize: 1,
@@ -573,6 +579,7 @@ for (const mode of ["database", "script"] as const) {
         return [{ acquired: true }];
       };
       const options = {
+        slotPriority: { kind: "backfill" as const },
         name: `timeout-contract-${mode}`,
         tableName: "rows",
         initialSize: 1,
@@ -601,12 +608,14 @@ for (const mode of ["database", "script"] as const) {
               connection: { query, execute: async () => {} },
             })
           : createScriptBackfillRuntime({
-              ...options,
+              ...onSuppliedSlot(options, {
+                tryAcquire: async () => true,
+                release: () => undefined,
+              }),
               db: {
                 transaction: async (work) => await work(transaction),
                 execute: transaction.execute,
               },
-              slot: { tryAcquire: async () => true, release: () => undefined },
             });
       const cause = new SQL.PostgresError("batch statement timeout", {
         code: "ERR_POSTGRES_SERVER_ERROR",

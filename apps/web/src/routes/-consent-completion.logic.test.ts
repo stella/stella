@@ -4,6 +4,7 @@ import type { ConsentClientIdentity } from "@/components/oauth-consent/client-id
 import { queryView } from "@/lib/query-view.logic";
 import {
   consentCompletion,
+  isConsentAiClientRefused,
   isConsentAllowDisabled,
 } from "@/routes/-consent-completion.logic";
 
@@ -129,6 +130,7 @@ describe("consent Allow", () => {
       isConsentAllowDisabled({
         clientInfoFailed: false,
         clientInfoLoaded: true,
+        aiClientRefused: false,
         session: currentSession,
       }),
     ).toBe(false);
@@ -150,6 +152,7 @@ describe("consent Allow", () => {
       isConsentAllowDisabled({
         clientInfoFailed: false,
         clientInfoLoaded: true,
+        aiClientRefused: false,
         session: staleSession,
       }),
     ).toBe(true);
@@ -168,7 +171,19 @@ describe("consent Allow", () => {
       isConsentAllowDisabled({
         clientInfoFailed: false,
         clientInfoLoaded: true,
+        aiClientRefused: false,
         session: failedSession,
+      }),
+    ).toBe(true);
+  });
+
+  test("stays disabled when the organization does not let the member connect the app", () => {
+    expect(
+      isConsentAllowDisabled({
+        clientInfoFailed: false,
+        clientInfoLoaded: true,
+        aiClientRefused: true,
+        session: currentSession,
       }),
     ).toBe(true);
   });
@@ -178,6 +193,7 @@ describe("consent Allow", () => {
       isConsentAllowDisabled({
         clientInfoFailed: false,
         clientInfoLoaded: false,
+        aiClientRefused: false,
         session: currentSession,
       }),
     ).toBe(true);
@@ -185,8 +201,20 @@ describe("consent Allow", () => {
       isConsentAllowDisabled({
         clientInfoFailed: true,
         clientInfoLoaded: false,
+        aiClientRefused: false,
         session: currentSession,
       }),
     ).toBe(true);
+  });
+});
+
+describe("consent for an organization that limits AI assistants", () => {
+  test("explains a refusal only once the server says the member is not allowed", () => {
+    expect(isConsentAiClientRefused({ aiClientAccess: "not_allowed" })).toBe(
+      true,
+    );
+    expect(isConsentAiClientRefused({ aiClientAccess: "allowed" })).toBe(false);
+    expect(isConsentAiClientRefused(undefined)).toBe(false);
+    expect(isConsentAiClientRefused(null)).toBe(false);
   });
 });

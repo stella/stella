@@ -665,10 +665,12 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/property-testing/src/pinned-seeds.ts",
     "scripts/check-migration-order.test.ts",
     "scripts/check-migration-order.ts",
+    "scripts/migration-order-refs.ts",
     "scripts/migration-stamps.ts",
   ],
   "ci-checks-rest/Check migration identity against the base branch": [
     "scripts/check-migration-order.ts",
+    "scripts/migration-order-refs.ts",
     "scripts/migration-stamps.ts",
   ],
   "ci-checks-rest/Test dead-columns reference matching": [

@@ -274,6 +274,8 @@
       "tokenHelp": "Pieejamie marķieri: '{'SEQ'}' (kārtas numurs), '{'YYYY'}' (gads), '{'YY'}' (2 ciparu gads), '{'MM'}' (mēnesis)"
     },
     "members": {
+      "aiClientAccess": "Atļaut lietotājam {memberName} pievienot AI asistentus",
+      "aiClients": "AI asistenti",
       "billingAccess": "Piekļuve norēķinu datiem",
       "billingAccessDescription": "Ļauj skatīt likmes, summas un rēķinus lietās, kurām šim dalībniekam ir piekļuve. Īpašniekiem un administratoriem šī piekļuve ir vienmēr.",
       "billingAccessIncludedInRole": "Iekļauts lomā",
@@ -576,6 +578,17 @@
     "organization": {
       "activeMembers": "Aktīvie dalībnieki",
       "ai": "AI konfigurācija",
+      "aiClientsAllMembers": "Visi dalībnieki",
+      "aiClientsAllMembersHint": "Dalībnieki, kuriem atļausiet kolonnā AI asistenti tabulā augstāk, saglabās savienojumus arī pēc piekļuves ierobežošanas.",
+      "aiClientsAllowedMembers": "Tikai dalībnieki, kuriem atļaujat",
+      "aiClientsAllowedMembersHint": "Atļaujiet dalībniekiem kolonnā AI asistenti tabulā augstāk. Dalībnieki bez atļaujas zaudē savus pievienotos AI asistentus.",
+      "aiClientsDisconnected": "{count, plural, zero {Atvienoti # AI asistentu savienojumi.} one {Atvienots # AI asistenta savienojums.} other {Atvienoti # AI asistentu savienojumi.}}",
+      "aiClientsLimitConfirm": "Ierobežot piekļuvi",
+      "aiClientsLimitDescription": "{count, plural, =0 {Neviens dalībnieks nezaudēs AI asistenta savienojumu.} zero {# dalībnieki bez atļaujas zaudēs savus pievienotos AI asistentus.} one {# dalībnieks bez atļaujas zaudēs savus pievienotos AI asistentus.} other {# dalībnieki bez atļaujas zaudēs savus pievienotos AI asistentus.}} Jauniem dalībniekiem nav atļaujas, kamēr to nepiešķirat.",
+      "aiClientsLimitGoBack": "Atpakaļ un atļaut dalībniekiem",
+      "aiClientsLimitTitle": "Ierobežot, kas var pievienot AI asistentus?",
+      "aiClientsPolicy": "Kas var pievienot AI asistentus",
+      "aiClientsPolicyDescription": "Izvēlieties, kas var pievienot AI asistentus šīs organizācijas datiem: Claude, ChatGPT, Claude Code, Codex, stella CLI un API atslēgas. Tas neattiecas uz pašas stella lietotnēm. Īpašnieki un administratori tos var pievienot vienmēr.",
       "aiDescription": "Izvēlieties, kā AI darbojas šajā organizācijā.",
       "anonymization": {
         "addPlaceholder": "Termins, kas vienmēr jāmaskē (piem., komandas nosaukums)",
@@ -628,6 +641,14 @@
       "auditLogsResourceTypePlaceholder": "piem., lieta",
       "auditLogsSentenceAccess": "{resource} atvērts.",
       "auditLogsSentenceActivity": "Reģistrēta {resource} darbība.",
+      "auditLogsSentenceAiClientAccessRefused": "Bloķēts AI asistents, kuru dalībnieks nedrīkst pievienot.",
+      "auditLogsSentenceAiClientMemberAccessChanged": "Mainīts, vai dalībnieks var pievienot AI asistentus.",
+      "auditLogsSentenceAiClientPolicyChanged": "Mainīts, kas var pievienot AI asistentus.",
+      "auditLogsSentenceAutoConnectAccountCreated": "Konts izveidots, izmantojot automātisko savienošanu.",
+      "auditLogsSentenceAutoConnectIssuerRemoved": "Claude organizācija vairs nav uzticama automātiskajai savienošanai.",
+      "auditLogsSentenceAutoConnectIssuerTrusted": "Claude organizācija atzīmēta kā uzticama automātiskajai savienošanai.",
+      "auditLogsSentenceAutoConnectMemberActivated": "Dalībnieks pievienots, izmantojot automātisko savienošanu.",
+      "auditLogsSentenceAutoConnectTokenIssued": "Claude savienots, izmantojot automātisko savienošanu.",
       "auditLogsSentenceCancel": "{resource} atcelts.",
       "auditLogsSentenceConfirmationShown": "Parādīts {resource} apstiprinājums.",
       "auditLogsSentenceCreate": "{resource} izveidots.",
@@ -738,6 +759,21 @@
         "work_obligation": "darba pienākums",
         "workspace_contact": "lietas kontaktpersona",
         "workspace_member": "lietas dalībnieks"
+      },
+      "autoConnect": {
+        "add": "Uzticēties",
+        "added": "Claude organizācija atzīmēta kā uzticama",
+        "addedByOn": "Pievienoja {name}, {date}",
+        "addedOn": "Pievienots {date}",
+        "description": "Jūsu Claude organizācijas dalībnieki savieno Claude ar lietotni stella bez pierakstīšanās. Claude administratora iestatījumos ievadiet nomnieka ID, pēc tam ielīmējiet šeit izdevēja URL, ko rāda Claude.",
+        "issuerLabel": "Izdevēja URL",
+        "listTitle": "Uzticamās Claude organizācijas",
+        "removeDescription": "Tās dalībnieki vairs nevarēs savienot Claude ar lietotni stella bez pierakstīšanās. Atvērtie savienojumi beigsies ne vēlāk kā 15 minūšu laikā.",
+        "removeTitle": "Vairs neuzticēties šai Claude organizācijai?",
+        "removed": "Claude organizācija vairs nav uzticama",
+        "tenantId": "Nomnieka ID",
+        "title": "Claude automātiskā savienošana",
+        "warning": "Ja uzticaties Claude organizācijai, tās dalībnieki piekļūst lietotnei stella bez lietotnes stella SSO un divu faktoru autentifikācijas pārbaudēm. Claude pārbauda tikai to, vai viņi pieder jūsu Claude organizācijai."
       },
       "billingDrafts": {
         "description": "Veidojiet darba aprakstus no atlasītajām darbībām un biroja vai klienta zināšanu failiem. Katrs lietotājs arī dod savu piekrišanu. Kad biroja vadlīnijas ir pievienotas, melnraksti tiek pārbaudīti atbilstoši tām.",

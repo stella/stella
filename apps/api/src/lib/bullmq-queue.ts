@@ -10,6 +10,7 @@ import type {
 import type { rootDb } from "@/api/db/root";
 import { captureError } from "@/api/lib/analytics/capture";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
+import { requireCommittedWrites } from "@/api/lib/idempotency/committed-side-effect";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import {
@@ -245,10 +246,48 @@ export const createLazyBullMqQueue = <DataType>({
       storeClass: "durable-coordination",
       overrides: connectionOptions,
     });
-    queue ??= new Queue<DataType>(name, {
-      ...options,
-      connection,
-    });
+    queue ??= requireCommittedEnqueues(
+      new Queue<DataType>(name, {
+        ...options,
+        connection,
+      }),
+      name,
+    );
     return queue;
   };
+};
+
+/**
+ * Make `queue` refuse a job requested while the caller's writes are
+ * uncommitted: a worker can pick it up before they are visible, or after
+ * they roll back. See `requireCommittedWrites`.
+ */
+export const requireCommittedEnqueues = <
+  TQueue extends {
+    add: (...args: never[]) => unknown;
+    addBulk: (...args: never[]) => unknown;
+  },
+>(
+  queue: TQueue,
+  name: string,
+): TQueue => {
+  const add = queue.add.bind(queue);
+  const addBulk = queue.addBulk.bind(queue);
+  Object.defineProperties(queue, {
+    add: {
+      configurable: true,
+      value: (...args: Parameters<typeof add>): unknown => {
+        requireCommittedWrites(`bullmq.${name}.add`);
+        return add(...args);
+      },
+    },
+    addBulk: {
+      configurable: true,
+      value: (...args: Parameters<typeof addBulk>): unknown => {
+        requireCommittedWrites(`bullmq.${name}.addBulk`);
+        return addBulk(...args);
+      },
+    },
+  });
+  return queue;
 };

@@ -59,6 +59,7 @@ export const TAGGED_FAILURE_REASON = {
   BetterAuthMicrosoftIdentityMapError: "tagged_failure",
   BetterAuthMicrosoftIdentityMapInfrastructureError: "tagged_failure",
   BetterAuthOAuthPolicyCensusError: "tagged_failure",
+  BetterAuthOAuthPolicySeedError: "tagged_failure",
   BetterAuthSignInReplayError: "tagged_failure",
   BilingualAIContractError: "tagged_failure",
   BilingualFormattingError: "tagged_failure",
@@ -168,6 +169,8 @@ export const TAGGED_FAILURE_REASON = {
   CorpusIndexProjectionSubjectMissingError: "tagged_failure",
   CorpusIndexReadContractError: "tagged_failure",
   CorpusIndexRetireEngineError: "tagged_failure",
+  CorpusIndexRouteModeRefusedError: "tagged_failure",
+  CorpusIndexWholeGenerationUpsertsError: "tagged_failure",
   CorpusMemberDigestMismatchError: "tagged_failure",
   CorpusMemberTombstonedError: "tagged_failure",
   CorpusPackError: "tagged_failure",
@@ -423,6 +426,7 @@ export const TAGGED_FAILURE_REASON = {
   OcrSearchablePdfError: "tagged_failure",
   OcrSearchablePdfWorkerError: "tagged_failure",
   OfficeEvidenceXlsxError: "tagged_failure",
+  OnlineCompletionReadError: "tagged_failure",
   OnlineConstraintViolatedError: "tagged_failure",
   OnlineIndexCancelledError: "tagged_failure",
   OnlineIndexMonitoringError: "tagged_failure",
@@ -460,6 +464,9 @@ export const TAGGED_FAILURE_REASON = {
   ProviderEventReplayError: "tagged_failure",
   ProvisionBackfillUnitError: "tagged_failure",
   ProvisionWalkIndexNotReadyError: "tagged_failure",
+  // The change-log prune handles statement timeouts before they can escape
+  // as failures.
+  PruneDeleteCanceledError: "tagged_failure",
   PstReadError: "tagged_failure",
   PublicLawStatementError: "tagged_failure",
   PublicReadAdmissionCoordinationError: "tagged_failure",
@@ -612,6 +619,7 @@ export const TAGGED_FAILURE_REASON = {
   ToolOutputContractDegradedError: "tagged_failure",
   TranscriptInputError: "tagged_failure",
   TypstRendererExitError: "tagged_failure",
+  UncommittedSideEffectError: "tagged_failure",
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",
@@ -676,6 +684,8 @@ export const TAGGED_FAILURE_REASON = {
   ScimManagementError: "tagged_failure",
   sso_provisioning_error: "tagged_failure",
   two_factor_policy_error: "tagged_failure",
+  auto_connect_issuer_error: "tagged_failure",
+  ai_client_policy_error: "tagged_failure",
   robots_unavailable: "tagged_failure",
   // Czech Collection of Deeds outcomes. A page the parser cannot read stays a
   // defect so a changed register layout is seen.

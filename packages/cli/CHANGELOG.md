@@ -1,5 +1,25 @@
 # @stll/cli
 
+## 9.1.0
+
+### Minor Changes
+
+- [#10629](https://github.com/stella/stella/pull/10629) [`cf79075`](https://github.com/stella/stella/commit/cf79075f9454e2446171bfb8bbef4b60c9fb6ce2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Organization settings can read Claude auto-connect, trust a Claude organization's issuer and remove one. The audit log filter accepts the auto-connect actions: an issuer trusted or removed, a token issued, an account created and a member activated.
+
+## 9.0.0
+
+### Major Changes
+
+- [#10600](https://github.com/stella/stella/pull/10600) [`6da529d`](https://github.com/stella/stella/commit/6da529d6fe7002083e52d6fc8a01ad37d4003be2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability <domain> <action>` commands are built from the capability catalog the server serves to the signed-in caller, read once and cached under its digest, and read again when the server advertises a new one. Every capability call carries that digest; a call built from an earlier catalog is refused before it runs, and the next command reads the current catalog. The CLI no longer ships capability schemas of its own, so capability commands need a server that serves the catalog.
+
+### Minor Changes
+
+- [#10592](https://github.com/stella/stella/pull/10592) [`5661779`](https://github.com/stella/stella/commit/5661779fe435d5b7552f49896008339cfd1ae6bc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `matters.create` no longer accepts a matter `id`; the server mints it and returns it. `filePropertyName` is optional and defaults to `Documents`.
+
+### Patch Changes
+
+- [#10599](https://github.com/stella/stella/pull/10599) [`5b20ff9`](https://github.com/stella/stella/commit/5b20ff901549b69bb64c45d3565c9007064a70cd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A decision's primary reference may be an authority reference number, as the Polish competition authority numbers its decisions.
+
 ## 8.17.5
 
 ### Patch Changes

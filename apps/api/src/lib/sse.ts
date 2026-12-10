@@ -18,6 +18,7 @@ import {
 import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { connectionErrorFields, errorTag } from "@/api/lib/errors/utils";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
@@ -1177,118 +1178,127 @@ export const broadcastToUser = (
   organizationId: SafeId<"organization">,
   event: UserRealtimeEvent,
 ): void => {
-  const deliveredLocally = !hasAttachedSubscriber();
-  if (deliveredLocally) {
-    queueUserDelivery(userId, async () =>
-      broadcastLocalToUser(userId, organizationId, event),
-    );
-  }
+  afterCommit(() => {
+    const deliveredLocally = !hasAttachedSubscriber();
+    if (deliveredLocally) {
+      queueUserDelivery(userId, async () =>
+        broadcastLocalToUser(userId, organizationId, event),
+      );
+    }
 
-  detached(
-    async () =>
-      activePublisher()
-        .publishUserEvent(userId, organizationId, event, {
-          originInstanceId: INSTANCE_ID,
-          deliveredInline: deliveredLocally,
-        })
-        .catch((error: unknown) => {
-          logger.warn("sse.redis_publish_failed", {
-            "error.type": errorTag(error),
-          });
-          if (!deliveredLocally) {
-            queueUserDelivery(userId, async () =>
-              broadcastLocalToUser(userId, organizationId, event),
-            );
-          }
-        }),
-    "sse.publish-user-event",
-  );
+    detached(
+      async () =>
+        activePublisher()
+          .publishUserEvent(userId, organizationId, event, {
+            originInstanceId: INSTANCE_ID,
+            deliveredInline: deliveredLocally,
+          })
+          .catch((error: unknown) => {
+            logger.warn("sse.redis_publish_failed", {
+              "error.type": errorTag(error),
+            });
+            if (!deliveredLocally) {
+              queueUserDelivery(userId, async () =>
+                broadcastLocalToUser(userId, organizationId, event),
+              );
+            }
+          }),
+      "sse.publish-user-event",
+    );
+  });
 };
 
 /**
  * Broadcast an SSE event to all API instances via Redis pub/sub.
  * Every instance (including this one) receives the message on the
  * subscriber connection and delivers to its local SSE connections.
+ *
+ * Like every broadcast here it goes out once the caller's writes commit
+ * (`afterCommit`): a reader that refetches on it must find them.
  */
 export const broadcast = (
   workspaceId: SafeId<"workspace">,
   event: WorkspaceRealtimeEvent,
   {
-    publishWorkspace: publishWorkspaceOverride,
+    publishWorkspace,
   }: {
     publishWorkspace?:
       SseBroadcastPublisher["publishWorkspaceEvent"] | undefined;
   } = {},
 ): void => {
-  // When this instance has no attached subscriber it never receives its
-  // own published message back through the Redis loopback, so deliver
-  // locally inline. This must not depend on the publisher's health: the
-  // publisher is a separate lazy connection that can be healthy while the
-  // subscriber never attached, in which case a successful publish would
-  // otherwise reach no local client. When a subscriber IS attached, the
-  // loopback (handleMessage → broadcastLocal) delivers locally, so
-  // delivering inline as well would double-deliver — hence the guard on
-  // the attach state evaluated here, at broadcast time. During an attach
-  // window the guard can read "not attached" while Redis has already accepted
-  // our SUBSCRIBE, so the event both delivers inline AND loops back; the
-  // origin metadata below lets handleMessage drop that duplicate loopback copy.
-  const deliveredLocally = !hasAttachedSubscriber();
-  if (deliveredLocally) {
-    queueWorkspaceDelivery(workspaceId, async () =>
-      broadcastLocal(workspaceId, event),
-    );
-  }
+  afterCommit(() => {
+    // When this instance has no attached subscriber it never receives its
+    // own published message back through the Redis loopback, so deliver
+    // locally inline. This must not depend on the publisher's health: the
+    // publisher is a separate lazy connection that can be healthy while the
+    // subscriber never attached, in which case a successful publish would
+    // otherwise reach no local client. When a subscriber IS attached, the
+    // loopback (handleMessage → broadcastLocal) delivers locally, so
+    // delivering inline as well would double-deliver — hence the guard on
+    // the attach state evaluated here, at broadcast time. During an attach
+    // window the guard can read "not attached" while Redis has already accepted
+    // our SUBSCRIBE, so the event both delivers inline AND loops back; the
+    // origin metadata below lets handleMessage drop that duplicate loopback copy.
+    const deliveredLocally = !hasAttachedSubscriber();
+    if (deliveredLocally) {
+      queueWorkspaceDelivery(workspaceId, async () =>
+        broadcastLocal(workspaceId, event),
+      );
+    }
 
-  const publishWorkspace =
-    publishWorkspaceOverride ?? activePublisher().publishWorkspaceEvent;
-  detached(
-    async () =>
-      publishWorkspace(workspaceId, event, {
-        originInstanceId: INSTANCE_ID,
-        deliveredInline: deliveredLocally,
-      }).catch((error: unknown) => {
-        logger.warn("sse.redis_publish_failed", {
-          "error.type": errorTag(error),
-        });
-        // Fallback: deliver locally when Redis is unavailable so
-        // single-instance deployments still get SSE invalidation. Skip it
-        // when we already delivered inline above to avoid double delivery.
-        if (!deliveredLocally) {
-          queueWorkspaceDelivery(workspaceId, async () =>
-            broadcastLocal(workspaceId, event),
-          );
-        }
-      }),
-    "sse.publish-workspace",
-  );
+    const publishWorkspaceEvent =
+      publishWorkspace ?? activePublisher().publishWorkspaceEvent;
+    detached(
+      async () =>
+        publishWorkspaceEvent(workspaceId, event, {
+          originInstanceId: INSTANCE_ID,
+          deliveredInline: deliveredLocally,
+        }).catch((error: unknown) => {
+          logger.warn("sse.redis_publish_failed", {
+            "error.type": errorTag(error),
+          });
+          // Fallback: deliver locally when Redis is unavailable so
+          // single-instance deployments still get SSE invalidation. Skip it
+          // when we already delivered inline above to avoid double delivery.
+          if (!deliveredLocally) {
+            queueWorkspaceDelivery(workspaceId, async () =>
+              broadcastLocal(workspaceId, event),
+            );
+          }
+        }),
+      "sse.publish-workspace",
+    );
+  });
 };
 
 export const broadcastToOrganization = (
   organizationId: SafeId<"organization">,
   event: OrganizationRealtimeEvent,
 ): void => {
-  const deliveredLocally = !hasAttachedSubscriber();
-  if (deliveredLocally) {
-    broadcastLocalToOrganization(organizationId, event);
-  }
+  afterCommit(() => {
+    const deliveredLocally = !hasAttachedSubscriber();
+    if (deliveredLocally) {
+      broadcastLocalToOrganization(organizationId, event);
+    }
 
-  detached(
-    async () =>
-      activePublisher()
-        .publishOrganizationEvent(organizationId, event, {
-          originInstanceId: INSTANCE_ID,
-          deliveredInline: deliveredLocally,
-        })
-        .catch((error: unknown) => {
-          logger.warn("sse.redis_publish_failed", {
-            "error.type": errorTag(error),
-          });
-          if (!deliveredLocally) {
-            broadcastLocalToOrganization(organizationId, event);
-          }
-        }),
-    "sse.publish-organization-event",
-  );
+    detached(
+      async () =>
+        activePublisher()
+          .publishOrganizationEvent(organizationId, event, {
+            originInstanceId: INSTANCE_ID,
+            deliveredInline: deliveredLocally,
+          })
+          .catch((error: unknown) => {
+            logger.warn("sse.redis_publish_failed", {
+              "error.type": errorTag(error),
+            });
+            if (!deliveredLocally) {
+              broadcastLocalToOrganization(organizationId, event);
+            }
+          }),
+      "sse.publish-organization-event",
+    );
+  });
 };
 
 // ── MCP tool projections ────────────────────────────────
@@ -1401,19 +1411,21 @@ const CHAT_TURN_HANDOVER_PUBLISH_FAILURE_SINK = failureSink({
  * whose announcement was lost.
  */
 export const announceChatTurnHandover = (turn: ChatTurnHandover): void => {
-  detached(async () => {
-    const published = await Result.tryPromise(
-      async () =>
-        await activePublisher().publishChatTurnHandover(turn, {
-          originInstanceId: INSTANCE_ID,
-        }),
-    );
-    if (Result.isError(published)) {
-      observeFailure(published.error, {
-        sink: CHAT_TURN_HANDOVER_PUBLISH_FAILURE_SINK,
-      });
-    }
-  }, "sse.publish-chat-turn-handover");
+  afterCommit(() => {
+    detached(async () => {
+      const published = await Result.tryPromise(
+        async () =>
+          await activePublisher().publishChatTurnHandover(turn, {
+            originInstanceId: INSTANCE_ID,
+          }),
+      );
+      if (Result.isError(published)) {
+        observeFailure(published.error, {
+          sink: CHAT_TURN_HANDOVER_PUBLISH_FAILURE_SINK,
+        });
+      }
+    }, "sse.publish-chat-turn-handover");
+  });
 };
 
 // ── Desktop-edit session events ─────────────────────────
@@ -1449,21 +1461,23 @@ export const broadcastSessionEvent = (
   sessionId: SafeId<"desktopEditSession">,
   event: DesktopEditSessionRealtimeEvent,
 ): void => {
-  sessionDeliveryHandler?.(sessionId, event);
+  afterCommit(() => {
+    sessionDeliveryHandler?.(sessionId, event);
 
-  detached(
-    async () =>
-      activePublisher()
-        .publishSessionEvent(sessionId, event, {
-          originInstanceId: INSTANCE_ID,
-        })
-        .catch((error: unknown) => {
-          logger.warn("sse.redis_publish_failed", {
-            "error.type": errorTag(error),
-          });
-        }),
-    "sse.publish-session-event",
-  );
+    detached(
+      async () =>
+        activePublisher()
+          .publishSessionEvent(sessionId, event, {
+            originInstanceId: INSTANCE_ID,
+          })
+          .catch((error: unknown) => {
+            logger.warn("sse.redis_publish_failed", {
+              "error.type": errorTag(error),
+            });
+          }),
+      "sse.publish-session-event",
+    );
+  });
 };
 
 // ── Keep-alive heartbeat ────────────────────────────────

@@ -58,6 +58,7 @@ import {
   wsOrganizationUserPolicies,
   wsPolicies,
 } from "./common";
+import type { AnyPgColumn } from "./common";
 import { workspaces } from "./contacts";
 import { entities } from "./entities";
 
@@ -93,6 +94,10 @@ const ASSERTED_ON_SOURCE_SQL_VALUES = quoted(CLAIM_ASSERTED_ON_SOURCES);
 const DATED_SOURCE_SQL_VALUES = quoted(CLAIM_DATE_SOURCES);
 const DATE_PRECISION_SQL_VALUES = quoted(FACT_DATE_PRECISIONS);
 const NOTE_MAX_SQL = sql.raw(String(VERIFICATION_LIMITS.NOTE_MAX));
+// Every review event recorded from this time on was written under the reason
+// check; only earlier ones may predate it.
+const recordedBeforeReasonCutoff = (createdAt: AnyPgColumn) =>
+  sql`${createdAt} < '2026-12-09 00:00:00+00'::timestamptz`;
 const NOTVERIFIABLE_SQL = sql.raw(`'${CLAIM_STATE.NOTVERIFIABLE}'`);
 const RECORDCONFLICT_SQL = sql.raw(`'${CLAIM_STATE.RECORDCONFLICT}'`);
 const NOCOVER_SQL = sql.raw(`'${CLAIM_STATE.NOCOVER}'`);
@@ -621,16 +626,18 @@ export const legalListClaimReviewEvents = p.pgTable(
       sql`${table.payload}->>'kind' = ${table.kind}`,
     ),
     // A reason, when given, is text with something besides spaces in it;
-    // actions that change the verdict must give one. Added NOT VALID and
-    // never validated: events recorded before reasons were required keep
-    // their payload as written and read back as "no reason recorded". A
-    // carried event is a copy of one of those as written, so it may lack a
-    // reason its kind now requires.
+    // actions that change the verdict must give one. Events recorded without
+    // a reason before reasons were required keep their payload as written and
+    // read back as "no reason recorded": the cutoff exempts them by their
+    // recorded time, later than the release that began requiring reasons, so
+    // the check is validated online. A carried event is a copy of one of
+    // those as written, so it may lack a reason its kind now requires.
     p.check(
       "legal_list_claim_review_events_reason_check",
       sql`CASE WHEN ${table.payload}->'reason' IS NULL
         THEN ${table.kind} NOT IN (${REASON_REQUIRED_KIND_SQL_VALUES})
           OR ${table.carriedFromEventId} IS NOT NULL
+          OR ${recordedBeforeReasonCutoff(table.createdAt)}
         ELSE ${table.kind} IN (${REASON_ALLOWED_KIND_SQL_VALUES})
           AND jsonb_typeof(${table.payload}->'reason') = 'string'
           AND char_length(btrim(${table.payload}->>'reason')) BETWEEN 1 AND ${NOTE_MAX_SQL}

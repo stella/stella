@@ -1105,12 +1105,6 @@
       }
     },
     {
-      "id": "particle-ai/particle-1:free",
-      "reasoning": {
-        "default_effort": "high"
-      }
-    },
-    {
       "id": "perceptron/perceptron-mk1.5",
       "reasoning": {
         "default_effort": "high"
@@ -1238,12 +1232,6 @@
     },
     {
       "id": "tencent/hy4",
-      "reasoning": {
-        "default_effort": "high"
-      }
-    },
-    {
-      "id": "tencent/hy4-preview",
       "reasoning": {
         "default_effort": "high"
       }

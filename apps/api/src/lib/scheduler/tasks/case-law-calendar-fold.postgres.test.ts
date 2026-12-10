@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import {
   caseLawCalendarCounts,
   caseLawCalendarDeltas,
@@ -298,9 +301,11 @@ describe.skipIf(!enabled)("calendar fold (postgres)", () => {
           const task = createCaseLawPopulationFoldTask({
             createRuntime: (options) =>
               createScriptBackfillRuntime({
-                ...options,
+                ...onSuppliedSlot(options, {
+                  tryAcquire: async () => true,
+                  release: () => {},
+                }),
                 readVerdict: async () => ({ kind: "normal", signals: [] }),
-                slot: { tryAcquire: async () => true, release: () => {} },
               }),
           });
           await task({

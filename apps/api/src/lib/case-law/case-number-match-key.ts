@@ -1,5 +1,6 @@
 // parser-output-unchanged: Match keys are read by comparisons only; no adapter or parser writes them, and every stored key keeps its printed form.
-// parser-output-unchanged: adds only SQL comparison fragments and re-exports caseNumberKeysMatch; caseNumberMatchKey is unchanged and no adapter or parser calls the additions.
+// parser-output-unchanged: adds only SQL comparison fragments and re-exports caseNumberMatchKey, unchanged; no adapter or parser calls the additions.
+// parser-output-unchanged: [case-law-citations] drops an unused re-export; caseNumberMatchKey and every key the citation plan stores are unchanged.
 /**
  * The one place a case-number key is compared to another.
  *
@@ -28,11 +29,10 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
   CASE_NUMBER_FULL_YEAR_TAIL_PATTERN,
-  caseNumberKeysMatch,
   caseNumberMatchKey,
 } from "@stll/api-contract/case-number-match-key";
 
-export { caseNumberKeysMatch, caseNumberMatchKey };
+export { caseNumberMatchKey };
 
 // The pattern is a constant holding no quote, so it is spelled as a literal.
 const PATTERN_LITERAL = sql.raw(`'${CASE_NUMBER_FULL_YEAR_TAIL_PATTERN}'`);

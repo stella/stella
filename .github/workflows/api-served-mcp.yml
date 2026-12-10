@@ -87,7 +87,7 @@ jobs:
       # The development stack's Postgres (non-superuser owner, production
       # parity settings) and Valkey, from the CI image mirror when available.
       - name: Start Postgres and Valkey
-        timeout-minutes: 5
+        timeout-minutes: 6
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: |

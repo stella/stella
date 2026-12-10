@@ -32,6 +32,7 @@ import { Temporal } from "@stll/time";
 import {
   createScriptBackfillHealthReader,
   createScriptBackfillRuntime,
+  onSuppliedSlot,
 } from "@/api/db/backfill-runtime";
 import { withLongRunningConnection } from "@/api/db/long-running-connection";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -117,9 +118,11 @@ const runVersionChangesPass = async (
           };
           return {
             ...createScriptBackfillRuntime({
-              ...options,
+              ...onSuppliedSlot(options, {
+                tryAcquire: acquire,
+                release: slot.release,
+              }),
               db: rootDb,
-              slot: { tryAcquire: acquire, release: slot.release },
             }),
             acquire,
             release: slot.release,

@@ -17,6 +17,7 @@ import {
 import type { FlowRunCompletionNotice } from "@/api/lib/flows/flow-run-actor";
 import { notifyFlowRunActorOfCompletion } from "@/api/lib/flows/flow-run-completion-notice";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
@@ -152,17 +153,19 @@ export const createUpdateKanbanPlacement = ({
       );
 
       if (body.fields.length > 0) {
-        detached(
-          async () =>
-            flushSearchRepairs([body.entityId]).catch(
-              createErrorCapture(
-                handlerErrorContext(
-                  "createUpdateKanbanPlacement.flushSearchRepairs",
+        afterCommit(() => {
+          detached(
+            async () =>
+              flushSearchRepairs([body.entityId]).catch(
+                createErrorCapture(
+                  handlerErrorContext(
+                    "createUpdateKanbanPlacement.flushSearchRepairs",
+                  ),
                 ),
               ),
-            ),
-          "kanban-placement-update.flush-search-repairs",
-        );
+            "kanban-placement-update.flush-search-repairs",
+          );
+        });
       }
       return Result.ok({});
     },

@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import {
+  createScriptBackfillRuntime,
+  onSuppliedSlot,
+} from "@/api/db/backfill-runtime";
 import {
   caseLawCitationHostReopens,
   caseLawDecisions,
@@ -118,9 +121,11 @@ const runTask = async (
     const task = createCaseLawCitationHostReopenDrainTask({
       createRuntime: (options) =>
         createScriptBackfillRuntime({
-          ...options,
+          ...onSuppliedSlot(options, {
+            tryAcquire: async () => true,
+            release: () => {},
+          }),
           readVerdict: async () => ({ kind: verdict, signals: [] }),
-          slot: { tryAcquire: async () => true, release: () => {} },
         }),
     });
     const outcome = await task({

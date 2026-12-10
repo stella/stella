@@ -8,7 +8,12 @@ import {
   combine,
 } from "@stll/db-load-gate/health";
 import { ebsBalance } from "@stll/db-load-gate/indicators";
-import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
+import {
+  createHeavyWorkSlot,
+  type HeavyWorkSession,
+  tryAcquireBackfillTransactionSlot,
+  tryAcquireRefreshTransactionSlot,
+} from "@stll/db-load-gate/slot";
 
 import {
   SCHEDULER_BACKFILL_IDS,
@@ -102,6 +107,7 @@ const withFixture = async (
         const session = await openClient().sql.reserve();
         await session.unsafe(`SET search_path TO ${schema}, public`);
         const runtime = createBackfillRuntime({
+          slotPriority: { kind: "backfill" },
           connection: {
             execute: async (statement, parameters = []) => {
               await session.unsafe(statement, [...parameters]);
@@ -526,3 +532,185 @@ describe.skipIf(!enabled)(
     });
   },
 );
+
+const transactionSession = (tx: SQL): HeavyWorkSession => ({
+  query: async (statement, parameters) =>
+    await tx.unsafe<{ acquired: boolean }[]>(statement, [...parameters]),
+});
+
+describe.skipIf(!enabled)("refresh transaction slot on PostgreSQL 18", () => {
+  test("a refresh outranks a backfill batching back to back and waits only for its batch in flight", async () => {
+    if (databaseUrl === undefined) {
+      panic("DATABASE_URL required");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const bulk = openClient({ max: 1 }).sql;
+      const refresh = openClient({ max: 1 }).sql;
+      const operatorClient = openClient({ max: 1 }).sql;
+      const counts = { batches: 0, yielded: 0 };
+      const loop = { stopped: false };
+      const { promise: started, resolve: firstBatch } =
+        Promise.withResolvers<undefined>();
+      // Resolved by the next batch that asks for the slot and yields.
+      const yields: { next: () => void } = { next: () => {} };
+      // A backfill taking the slot again the moment each batch commits.
+      const looping = (async () => {
+        while (!loop.stopped) {
+          // db-await-in-loop: each batch starts the moment the previous one commits.
+          await bulk.begin(async (tx) => {
+            if (
+              await tryAcquireBackfillTransactionSlot(transactionSession(tx))
+            ) {
+              counts.batches += 1;
+              firstBatch(undefined);
+              await tx.unsafe("SELECT pg_sleep(0.05)");
+            } else {
+              counts.yielded += 1;
+              yields.next();
+            }
+          });
+        }
+      })();
+      try {
+        await started;
+        // Each poll is paced by its own round trips; the wait is bounded by
+        // its count, as the clock never moves here.
+        const polls = { count: 0 };
+        const slotOptions = {
+          waitMs: 1_000_000,
+          pollMs: 1,
+          sleep: async () => {
+            polls.count += 1;
+            await Promise.resolve();
+          },
+          clock: () => 0,
+        };
+        await refresh.begin(async (tx) => {
+          expect(
+            await tryAcquireRefreshTransactionSlot(
+              transactionSession(tx),
+              slotOptions,
+            ),
+          ).toBe(true);
+          // While the refresh holds the slot, every backfill batch yields.
+          // Wait for the backfill's asks rather than for a while: the first
+          // yield may have been decided before the refresh took the slot, so
+          // the second is the one asked wholly while it is held.
+          const batches = counts.batches;
+          const { promise: yieldedWhileHeld, resolve: yielded } =
+            Promise.withResolvers<undefined>();
+          let asks = 0;
+          yields.next = () => {
+            asks += 1;
+            if (asks === 2) {
+              yielded(undefined);
+            }
+          };
+          await Promise.race([
+            yieldedWhileHeld,
+            looping.then(() =>
+              panic("The backfill stopped asking while the refresh held"),
+            ),
+          ]);
+          expect(counts.batches).toBe(batches);
+        });
+        // The backfill stops here: an operator's single try below would
+        // otherwise race the batch in flight.
+        loop.stopped = true;
+        await looping;
+
+        // Index, repair and operator sessions keep their intents registered
+        // for their whole life, hours for an index build, so an intent alone
+        // does not hold a refresh; only their holding the work lock does, and
+        // then the refresh does not wait at all.
+        const operatorSession = await operatorClient.reserve();
+        const operator = createHeavyWorkSlot({
+          kind: "operator_job",
+          session: {
+            query: async (statement, parameters) =>
+              await operatorSession.unsafe<{ acquired: boolean }[]>(statement, [
+                ...parameters,
+              ]),
+          },
+        });
+        try {
+          expect((await operator.tryAcquire()).unwrap()).toBe(true);
+          await operator.release();
+          await refresh.begin(async (tx) => {
+            expect(
+              await tryAcquireRefreshTransactionSlot(
+                transactionSession(tx),
+                slotOptions,
+              ),
+            ).toBe(true);
+          });
+          expect((await operator.tryAcquire()).unwrap()).toBe(true);
+          polls.count = 0;
+          await refresh.begin(async (tx) => {
+            expect(
+              await tryAcquireRefreshTransactionSlot(
+                transactionSession(tx),
+                slotOptions,
+              ),
+            ).toBe(false);
+          });
+          expect(polls.count).toBe(0);
+        } finally {
+          await operator.close();
+          await operatorSession.release();
+        }
+      } finally {
+        loop.stopped = true;
+        await looping;
+      }
+    });
+  });
+
+  test("a session backfill holding the work lock across batches releases it to a refresh at its next ask", async () => {
+    if (databaseUrl === undefined) {
+      panic("DATABASE_URL required");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const holderClient = openClient({ max: 1 }).sql;
+      const refresh = openClient({ max: 1 }).sql;
+      const holderSession = await holderClient.reserve();
+      const holder = createHeavyWorkSlot({
+        kind: "backfill_batch",
+        session: {
+          query: async (statement, parameters) =>
+            await holderSession.unsafe<{ acquired: boolean }[]>(statement, [
+              ...parameters,
+            ]),
+        },
+      });
+      try {
+        expect((await holder.tryAcquire()).unwrap()).toBe(true);
+        // A holder asking at each fence while nothing outranks it keeps the
+        // lock it has.
+        expect((await holder.tryAcquire()).unwrap()).toBe(true);
+        const { promise: registered, resolve: polled } =
+          Promise.withResolvers<undefined>();
+        const refreshing = refresh.begin(
+          async (tx) =>
+            await tryAcquireRefreshTransactionSlot(transactionSession(tx), {
+              waitMs: 1_000_000,
+              pollMs: 1,
+              // The refresh has registered its intent before its first poll.
+              sleep: async () => {
+                polled(undefined);
+                await Promise.resolve();
+              },
+              clock: () => 0,
+            }),
+        );
+        await registered;
+        // The holder's next fence sees the refresh and lets the lock go.
+        expect((await holder.tryAcquire()).unwrap()).toBe(false);
+        expect(await refreshing).toBe(true);
+      } finally {
+        await holder.close();
+        await holderSession.release();
+      }
+    });
+  });
+});

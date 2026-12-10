@@ -37,6 +37,12 @@ const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 const DRIVE_ID = "b!matterDocuments";
 
+/** These writes leave every link in sync, so no transition is audited. */
+const linkWrite = {
+  remoteCtag: null,
+  recordAuditEvent: async () => undefined,
+};
+
 type Document = {
   entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
@@ -179,6 +185,7 @@ const raceOnItem = async ({
     entityVersionId: document.entityVersionId,
     source: sourceFor(itemId),
     userId: matter.userId,
+    ...linkWrite,
   });
   const written = Promise.withResolvers<undefined>();
   const release = Promise.withResolvers<undefined>();
@@ -369,6 +376,7 @@ if (!databaseUrl || !runPostgresTests) {
                   entityVersionId: document.entityVersionId,
                   source: sourceFor("01RENTREVIEW"),
                   userId: matter.userId,
+                  ...linkWrite,
                 }),
             ),
           ).toBe(LINK_RECORD_OUTCOME.recorded);
@@ -420,6 +428,7 @@ if (!databaseUrl || !runPostgresTests) {
                     entityVersionId: matter.documents[1].entityVersionId,
                     source: sourceFor("01SUBLETTINGCONSENT"),
                     userId: colleague,
+                    ...linkWrite,
                   }),
               ),
           );
