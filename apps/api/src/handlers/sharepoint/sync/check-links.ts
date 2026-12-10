@@ -9,8 +9,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
-  sharepointFileLinks,
-} from "@/api/db/schema";
+} from "@stll/api-contract/sharepoint";
+
+import { sharepointFileLinks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";

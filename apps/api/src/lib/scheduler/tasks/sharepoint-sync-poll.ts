@@ -7,11 +7,9 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 
-import {
-  SHAREPOINT_FILE_LINK_MODE,
-  sharepointConnections,
-  sharepointFileLinks,
-} from "@/api/db/schema";
+import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
+
+import { sharepointConnections, sharepointFileLinks } from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import {

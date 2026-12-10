@@ -18,6 +18,12 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  type SharepointFileLinkMode,
+  type SharepointFileLinkStatus,
+} from "@stll/api-contract/sharepoint";
 import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 
@@ -27,12 +33,8 @@ import {
   entities,
   entityVersions,
   organizationSettings,
-  SHAREPOINT_FILE_LINK_MODE,
-  SHAREPOINT_FILE_LINK_STATUS,
   sharepointConnections,
-  type SharepointFileLinkMode,
   sharepointFileLinks,
-  type SharepointFileLinkStatus,
   workspaceMembers,
 } from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";

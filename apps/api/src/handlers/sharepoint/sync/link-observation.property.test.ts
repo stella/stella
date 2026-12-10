@@ -2,12 +2,12 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "@stll/property-testing";
-
 import {
   SHAREPOINT_FILE_LINK_STATUS,
   type SharepointFileLinkStatus,
-} from "@/api/db/schema";
+} from "@stll/api-contract/sharepoint";
+import { assertProperty } from "@stll/property-testing";
+
 import {
   knownEtagOf,
   LINK_CHANGE,

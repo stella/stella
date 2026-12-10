@@ -6,14 +6,14 @@ import { panic } from "better-result";
  */
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
 import {
-  entityVersions,
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
-  sharepointFileLinks,
   type SharepointFileLinkStatus,
-} from "@/api/db/schema";
+} from "@stll/api-contract/sharepoint";
+
+import type { SafeDb } from "@/api/db/safe-db-types";
+import { entityVersions, sharepointFileLinks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";

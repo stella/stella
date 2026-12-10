@@ -21,6 +21,38 @@ export const SHAREPOINT_REFUSAL_CODE = {
   fileTooLarge: "sharepoint_file_too_large",
 } as const;
 
+/**
+ * Whether a linked document follows its SharePoint file. A `snapshot` link
+ * only records where an import came from; a `synced` link is checked in the
+ * background as the member who chose to keep it up to date.
+ */
+export const SHAREPOINT_FILE_LINK_MODE = {
+  snapshot: "snapshot",
+  synced: "synced",
+} as const;
+export type SharepointFileLinkMode =
+  (typeof SHAREPOINT_FILE_LINK_MODE)[keyof typeof SHAREPOINT_FILE_LINK_MODE];
+
+/**
+ * What the last check of a linked file found, against the bytes the document
+ * last took from it. A snapshot link is never checked and stays `in_sync`.
+ */
+export const SHAREPOINT_FILE_LINK_STATUS = {
+  inSync: "in_sync",
+  /** SharePoint holds a newer file than the document. */
+  remoteAhead: "remote_ahead",
+  /**
+   * Graph answers that the checking member has no such file: it was deleted,
+   * moved out of their reach, or no longer shared with them. One answer cannot
+   * tell which, so nothing may treat it as a deletion.
+   */
+  remoteUnavailable: "remote_unavailable",
+  /** The checking member can no longer read the file. */
+  accessLost: "access_lost",
+} as const;
+export type SharepointFileLinkStatus =
+  (typeof SHAREPOINT_FILE_LINK_STATUS)[keyof typeof SHAREPOINT_FILE_LINK_STATUS];
+
 /** How many files one SharePoint import request may name. */
 export const SHAREPOINT_IMPORT_MAX_ITEMS = 10;
 

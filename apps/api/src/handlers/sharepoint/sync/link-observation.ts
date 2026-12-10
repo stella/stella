@@ -8,7 +8,8 @@ import { panic } from "better-result";
 import {
   SHAREPOINT_FILE_LINK_STATUS,
   type SharepointFileLinkStatus,
-} from "@/api/db/schema";
+} from "@stll/api-contract/sharepoint";
+
 import {
   REMOTE_OBSERVATION,
   type RemoteItemObservation,

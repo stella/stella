@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
+import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
 import { Temporal } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -8,7 +9,6 @@ import { stella } from "@/api/db/rls";
 import {
   entities,
   organizationSettings,
-  SHAREPOINT_FILE_LINK_MODE,
   sharepointConnections,
   sharepointFileLinks,
   workspaceMembers,
