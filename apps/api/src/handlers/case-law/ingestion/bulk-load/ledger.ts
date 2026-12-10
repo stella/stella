@@ -133,7 +133,6 @@ export const openBulkLoadShardTx = async (
       quarantined.map((record, line) => ({ record, line })),
       QUARANTINE_INSERT_BATCH,
     )) {
-      // db-await-in-loop: bounded batches of one shard's quarantine lines, a few dozen per shard.
       // audit: skip — bulk load exception bookkeeping for public case-law data
       await tx.insert(caseLawBulkLoadExceptions).values(
         batch.map(({ record, line }) => ({

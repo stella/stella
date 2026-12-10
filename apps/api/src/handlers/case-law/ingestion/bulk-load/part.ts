@@ -133,13 +133,13 @@ export const readBulkLoadPart = async ({
    */
   extractManifest: Uint8Array;
 }): Promise<Result<AdmittedBulkPart, BulkLoadRefusedError>> => {
-  if (!v.is(OUTPUT_PREFIX, outputPrefix)) {
+  if (!v.safeParse(OUTPUT_PREFIX, outputPrefix).success) {
     return refused(
       `The transform output prefix ${outputPrefix} must be empty or end with a slash`,
     );
   }
   // The part names shard ids and keys below: one plain key segment only.
-  if (!v.is(BULK_NAME, part)) {
+  if (!v.safeParse(BULK_NAME, part).success) {
     return refused(`${part} is not a part name`);
   }
   const claimKey = bulkPartClaimKey(outputPrefix, extract, part);
@@ -188,7 +188,6 @@ export const readBulkLoadPart = async ({
       shardId,
       BULK_SHARD_FILES.MANIFEST,
     );
-    // db-await-in-loop: one small object per shard, read in order; a part holds a few hundred.
     const bytes = await objects.read(key);
     if (bytes === null) {
       return refused(`Shard ${shardId}'s manifest went away while it was read`);

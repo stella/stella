@@ -146,7 +146,8 @@ export const admitBulkLoad = async ({
   if (routes.isErr()) {
     const refusal = generationRefusalOf(routes.error);
     if (refusal === null) {
-      throw routes.error;
+      // Neither refusal: the database failed the read. Stop the load loudly.
+      return panic("The whole-generation check failed to run", routes.error);
     }
     return Result.err(refusal);
   }

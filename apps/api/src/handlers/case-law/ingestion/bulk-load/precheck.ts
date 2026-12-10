@@ -34,7 +34,7 @@ export type BulkPrecheckExceptionKind = Extract<
   | "slugs-exhausted"
 >;
 
-export type BulkPrecheckException = {
+type BulkPrecheckException = {
   line: number;
   sourceDocumentId: string;
   kind: BulkPrecheckExceptionKind;

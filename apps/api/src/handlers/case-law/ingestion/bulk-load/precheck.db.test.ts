@@ -315,7 +315,7 @@ test("a survey reads every shard and counts what a load would start from, writin
   ).unwrap("the part is loadable");
   const first = admitted.at(0) ?? expect.unreachable();
   if (first.type !== "admitted") {
-    return expect.unreachable();
+    expect.unreachable();
   }
   await storeDecision(1, { sourceDocumentId: first.record.sourceDocumentId });
   const decisionsBefore = await db.$count(caseLawDecisions);
