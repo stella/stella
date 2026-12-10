@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import {
   useInfiniteQuery,
@@ -17,13 +17,6 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPopup,
-  DialogTitle,
-} from "@stll/ui/dialog";
 import { Form } from "@stll/ui/form";
 import { BookmarkIcon, BookmarkPlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -42,14 +35,28 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
 
+import {
+  narrativeOneLine,
+  SAVED_NARRATIVE_NAME_MAX_LENGTH,
+  suggestNarrativeName,
+} from "./saved-time-narratives.logic";
+
 const PAGE_SIZE = 25;
-const NAME_MAX_LENGTH = 128;
 export const savedTimeNarrativesKeys = {
   list: (organizationId: string, userId: string) => [
     "saved-time-narratives",
     organizationId,
     userId,
   ],
+};
+
+// The save popover opens on a suggested name, selected so the first keystroke
+// replaces it the way a rename field does. `autoFocus` only places the caret.
+// The ref callback runs when the input attaches, which is when the popup
+// opens; it lives at module scope so its identity never changes, or React
+// would re-run it on every render and re-select under the typist's caret.
+const selectSuggestedName = (node: HTMLInputElement | null) => {
+  node?.select();
 };
 
 type SavedNarrativePage = NonNullable<
@@ -73,7 +80,6 @@ export const SavedTimeNarratives = ({
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
-  const [name, setName] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<SavedNarrative | null>(null);
   const queryKey = savedTimeNarrativesKeys.list(activeOrganizationId, userId);
 
@@ -104,26 +110,6 @@ export const SavedTimeNarratives = ({
     });
     notifyUserError(error, t("common.somethingWentWrong"));
   };
-  const submitIntent = useIdempotentSubmit();
-  const create = useMutation({
-    mutationFn: async (savedName: string) =>
-      unwrapApiResponse(
-        await submitIntent.run({
-          operation: "saved-time-narratives.create",
-          body: {
-            name: savedName,
-            narrative,
-            narrativeLanguage,
-          },
-          send: api["saved-time-narratives"].post,
-        }),
-      ),
-    onSuccess: async () => {
-      setName(null);
-      await queryClient.invalidateQueries({ queryKey });
-    },
-    onError: reportError,
-  });
   const remove = useMutation({
     mutationFn: async (id: SavedNarrative["id"]) =>
       unwrapApiResponse(await api["saved-time-narratives"]({ id }).delete()),
@@ -232,85 +218,12 @@ export const SavedTimeNarratives = ({
           </ScrollArea>
         </PopoverPopup>
       </Popover>
-      <Button
-        aria-label={t("billing.savedNarratives.save")}
-        disabled={narrative.trim().length === 0 || create.isPending}
-        disabledReason={
-          create.isPending ? t("common.saving") : t("billing.enterNarrative")
-        }
-        onClick={() => setName("")}
-        size="icon-sm"
-        title={t("billing.savedNarratives.save")}
-        type="button"
-        variant="ghost"
-      >
-        <BookmarkPlusIcon className="size-4" />
-      </Button>
-
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open && !create.isPending) {
-            setName(null);
-          }
-        }}
-        open={name !== null}
-      >
-        <DialogPopup>
-          <DialogHeader>
-            <DialogTitle>{t("billing.savedNarratives.save")}</DialogTitle>
-          </DialogHeader>
-          <Form
-            density="compact"
-            dirty={name !== null && name !== ""}
-            onDiscard={() => {
-              setName(null);
-            }}
-            onSubmit={(event) => {
-              event.preventDefault();
-              const trimmedName = name?.trim();
-              if (trimmedName) {
-                create.mutate(trimmedName);
-              }
-            }}
-          >
-            {/* The compact form's row gap and this inset together keep the
-                footer at its old distance from the field. */}
-            <div className="px-6 pb-4">
-              <Label className="sr-only" htmlFor="saved-narrative-name">
-                {t("common.name")}
-              </Label>
-              <Input
-                autoFocus
-                id="saved-narrative-name"
-                maxLength={NAME_MAX_LENGTH}
-                onChange={(event) => setName(event.currentTarget.value)}
-                required
-                value={name ?? ""}
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                onClick={() => setName(null)}
-                type="button"
-                variant="ghost"
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                disabled={!name?.trim() || create.isPending}
-                disabledReason={
-                  create.isPending
-                    ? t("common.saving")
-                    : t("billing.enterNarrativeName")
-                }
-                type="submit"
-              >
-                {t("common.save")}
-              </Button>
-            </DialogFooter>
-          </Form>
-        </DialogPopup>
-      </Dialog>
+      <SaveNarrativePopover
+        narrative={narrative}
+        narrativeLanguage={narrativeLanguage}
+        onError={reportError}
+        queryKey={queryKey}
+      />
 
       <AlertDialog
         onOpenChange={(open) => {
@@ -353,5 +266,161 @@ export const SavedTimeNarratives = ({
         </AlertDialogPopup>
       </AlertDialog>
     </>
+  );
+};
+
+type SaveNarrativePopoverProps = {
+  narrative: string;
+  narrativeLanguage: string | null;
+  onError: (error: Error) => void;
+  queryKey: ReturnType<typeof savedTimeNarrativesKeys.list>;
+};
+
+/** Keeps the current narrative for reuse under a name, from a popover on the
+ *  save button rather than a dialog stacked on the time entry's. */
+const SaveNarrativePopover = ({
+  narrative,
+  narrativeLanguage,
+  onError,
+  queryKey,
+}: SaveNarrativePopoverProps) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const [isSaveOpen, setIsSaveOpen] = useState(false);
+  const [name, setName] = useState("");
+  const nameInputId = useId();
+  const previewId = useId();
+  const submitIntent = useIdempotentSubmit();
+  const create = useMutation({
+    mutationFn: async (savedName: string) =>
+      unwrapApiResponse(
+        await submitIntent.run({
+          operation: "saved-time-narratives.create",
+          body: {
+            name: savedName,
+            narrative,
+            narrativeLanguage,
+          },
+          send: api["saved-time-narratives"].post,
+        }),
+      ),
+    onSuccess: async () => {
+      setIsSaveOpen(false);
+      await queryClient.invalidateQueries({ queryKey });
+    },
+    onError,
+  });
+  const narrativeText = narrativeOneLine(narrative);
+  const suggestedName = suggestNarrativeName(narrative);
+
+  return (
+    <Popover
+      onOpenChange={(open) => {
+        if (open) {
+          setName(suggestedName);
+          setIsSaveOpen(true);
+          return;
+        }
+        if (!create.isPending) {
+          setIsSaveOpen(false);
+        }
+      }}
+      open={isSaveOpen}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={t("billing.savedNarratives.save")}
+            disabled={narrativeText.length === 0 || create.isPending}
+            disabledReason={
+              create.isPending
+                ? t("common.saving")
+                : t("billing.enterNarrative")
+            }
+            size="icon-sm"
+            title={t("billing.savedNarratives.save")}
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <BookmarkPlusIcon className="size-4" />
+      </PopoverTrigger>
+      <PopoverPopup
+        align="end"
+        aria-label={t("billing.savedNarratives.save")}
+        className="w-80"
+        side="bottom"
+      >
+        {/* No `dirty`: a name is cheap to retype, and a dirty source here
+            would register with the time entry dialog's unsaved-changes
+            guard. */}
+        <Form
+          density="snug"
+          dirty={name.trim() !== "" && name !== suggestedName}
+          onDiscard={() => {
+            setIsSaveOpen(false);
+          }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            // The popup is portalled, but React still bubbles the submit to
+            // the time entry form this field sits in.
+            event.stopPropagation();
+            const trimmedName = name.trim();
+            if (trimmedName !== "" && !create.isPending) {
+              create.mutate(trimmedName);
+            }
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={nameInputId}>{t("common.name")}</Label>
+            <Input
+              aria-describedby={previewId}
+              autoComplete="off"
+              autoFocus
+              id={nameInputId}
+              maxLength={SAVED_NARRATIVE_NAME_MAX_LENGTH}
+              onChange={(event) => setName(event.currentTarget.value)}
+              ref={selectSuggestedName}
+              required
+              size="sm"
+              value={name}
+            />
+            {/* What gets saved, so the name is not chosen blind. */}
+            <TruncatedText
+              className="text-muted-foreground text-xs"
+              id={previewId}
+              render={<bdi />}
+            >
+              {narrativeText}
+            </TruncatedText>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              disabled={create.isPending}
+              disabledReason={t("common.saving")}
+              onClick={() => setIsSaveOpen(false)}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              disabled={name.trim() === "" || create.isPending}
+              disabledReason={
+                create.isPending
+                  ? t("common.saving")
+                  : t("billing.enterNarrativeName")
+              }
+              size="sm"
+              type="submit"
+            >
+              {t("common.save")}
+            </Button>
+          </div>
+        </Form>
+      </PopoverPopup>
+    </Popover>
   );
 };
