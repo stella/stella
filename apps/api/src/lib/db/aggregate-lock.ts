@@ -97,6 +97,7 @@ import {
   DOCUMENT_REVIEW_RUN_ACTIVE_STATUSES,
   DOCUMENT_REVIEW_RUN_EXECUTOR,
 } from "@/api/lib/document-review/run-contract";
+import { openTransactionCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
@@ -861,6 +862,10 @@ export const withExecutorSavepoint = async <T>(
     return panic("Await the executor savepoint before reusing its transaction");
   }
   executorSavepoints.add(tx);
+  // Effects requested inside wait for the enclosing COMMIT and drop when the
+  // savepoint rolls back, as a driver savepoint's do.
+  const effects = openTransactionCommitEffects({ independent: false });
+  let released = false;
   const name = sql.identifier(
     `stella_scope_${Bun.randomUUIDv7().replaceAll("-", "")}`,
   );
@@ -871,7 +876,7 @@ export const withExecutorSavepoint = async <T>(
         await withSharedTransactionTimeoutRestoration(tx, async (previous) => {
           await tx.execute(sql`SAVEPOINT ${name}`);
           const outcome = await Result.tryPromise({
-            try: async () => await run(previous),
+            try: async () => await effects.run(async () => await run(previous)),
             catch: (cause) =>
               new ExecutorSavepointError({
                 message: "Executor savepoint callback failed",
@@ -887,6 +892,7 @@ export const withExecutorSavepoint = async <T>(
           if (outcome.isErr()) {
             return abortTransaction(outcome.error);
           }
+          released = outcome.value.type === "commit";
           return outcome.value.value;
         }),
       catch: (cause) =>
@@ -901,6 +907,7 @@ export const withExecutorSavepoint = async <T>(
     return scope;
   } finally {
     executorSavepoints.delete(tx);
+    effects.settle(released);
   }
 };
 

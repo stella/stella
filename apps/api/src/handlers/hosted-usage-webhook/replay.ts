@@ -1,11 +1,20 @@
-import { Result, TaggedError } from "better-result";
-import { and, eq, notInArray, or, sql } from "drizzle-orm";
+import { panic, Result, TaggedError } from "better-result";
+import {
+  and,
+  eq,
+  notInArray,
+  or,
+  sql,
+  TransactionRollbackError,
+} from "drizzle-orm";
 import * as v from "valibot";
 
 import { hostedUsageWebhookEvents, usageEntitlements } from "@/api/db/schema";
 import type { UsageProviderWebhookResult } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { dispatchEvent } from "@/api/handlers/hosted-usage-webhook/dispatch";
+import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { renderIgnoredEventReason } from "@/api/lib/hosted-usage-provider/dispatch-outcome";
 import type { DispatchOutcome } from "@/api/lib/hosted-usage-provider/dispatch-outcome";
 import { hostedUsageWebhookEventSchema } from "@/api/lib/hosted-usage-provider/event-schemas";
@@ -66,6 +75,31 @@ type ReplayReceiptOptions = ReplayContext & {
 
 /** Receipt locks serialize attempts; dispatch's entitlement locks retain
  * live delivery ordering. Related identifiers are queried through partial indexes. */
+/**
+ * Runs `preview` in a savepoint that always rolls back, so a preview leaves
+ * neither its writes nor the effects they requested.
+ */
+const inRolledBackSavepoint = async <T>(
+  tx: Transaction,
+  preview: (savepoint: Transaction) => Promise<T>,
+): Promise<T> => {
+  let previewed: { value: T } | undefined;
+  const ended = await Result.tryPromise(
+    async () =>
+      await withAggregateSavepoint(tx, async (savepoint) => {
+        previewed = { value: await preview(savepoint) };
+        return savepoint.rollback();
+      }),
+  );
+  if (ended.isOk()) {
+    return panic("A preview savepoint must roll back");
+  }
+  return previewed !== undefined &&
+    ended.error.cause instanceof TransactionRollbackError
+    ? previewed.value
+    : abortTransaction(ended.error.cause);
+};
+
 const replayReceiptInTx = async ({
   tx,
   eventId,
@@ -256,24 +290,23 @@ export const replayProviderEvent = async (
         if (options.mode === "apply") {
           return Result.ok(await replayReceiptInTx({ ...options, tx }));
         }
-        await tx.execute(sql`SAVEPOINT provider_event_replay_preview`);
-        const evaluated = await Result.tryPromise({
-          try: async () =>
-            await tx.transaction(
-              async (nested) =>
-                await replayReceiptInTx({ ...options, tx: nested }),
-            ),
-          catch: (cause) =>
-            new ProviderEventReplayError({
-              message: "Provider event replay preview failed",
-              cause,
+        return await inRolledBackSavepoint(
+          tx,
+          async (preview) =>
+            await Result.tryPromise({
+              try: async () =>
+                await withAggregateSavepoint(
+                  preview,
+                  async (nested) =>
+                    await replayReceiptInTx({ ...options, tx: nested }),
+                ),
+              catch: (cause) =>
+                new ProviderEventReplayError({
+                  message: "Provider event replay preview failed",
+                  cause,
+                }),
             }),
-        });
-        await tx.execute(
-          sql`ROLLBACK TO SAVEPOINT provider_event_replay_preview`,
         );
-        await tx.execute(sql`RELEASE SAVEPOINT provider_event_replay_preview`);
-        return evaluated;
       }),
     catch: (cause) =>
       new ProviderEventReplayError({
@@ -361,15 +394,16 @@ export const replayProviderEventsBatch = async ({
       if (context.mode === "apply") {
         return await run(runTransaction);
       }
-      return await runTransaction(async (tx) => {
-        await tx.execute(sql`SAVEPOINT provider_event_replay_batch`);
-        const rows = await run(async (fn) => await tx.transaction(fn));
-        await tx.execute(
-          sql`ROLLBACK TO SAVEPOINT provider_event_replay_batch`,
-        );
-        await tx.execute(sql`RELEASE SAVEPOINT provider_event_replay_batch`);
-        return rows;
-      });
+      return await runTransaction(
+        async (tx) =>
+          await inRolledBackSavepoint(
+            tx,
+            async (preview) =>
+              await run(
+                async (fn) => await withAggregateSavepoint(preview, fn),
+              ),
+          ),
+      );
     },
     catch: (cause) => {
       const error = new ProviderEventReplayError({

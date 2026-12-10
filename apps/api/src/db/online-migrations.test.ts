@@ -192,6 +192,23 @@ const statementTimeout = () =>
 /** The budget a repair's completion probe runs under before a walk. */
 const PROBE_BUDGET_SQL = `SET statement_timeout = '${String(loadGateHealthConfig().readTimeoutMs)}ms'`;
 
+/** A statement that opens, ends or marks a transaction, sent as text. */
+const TRANSACTION_CONTROL_SQL =
+  /^\s*(?:BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE)\b/iu;
+
+/**
+ * A probe that ran out of its budget ends no transaction, since the walk's
+ * session holds none: the next statement puts the walk's budget back.
+ */
+const expectTimedOutProbeRestoresBudget = (statements: readonly string[]) => {
+  expect(statements.at(statements.indexOf(PROBE_BUDGET_SQL) + 1)).toBe(
+    "SET statement_timeout = '0'",
+  );
+  expect(
+    statements.filter((statement) => TRANSACTION_CONTROL_SQL.test(statement)),
+  ).toEqual([]);
+};
+
 /** Relations a catalog statement may read. */
 const CATALOG_RELATION = /^(?:pg_catalog\.\w+|drizzle\.__drizzle_migrations)$/u;
 /**
@@ -1560,7 +1577,7 @@ describe("online migrations", () => {
             budgetMs: loadGateHealthConfig().readTimeoutMs,
           },
         ]);
-        expect(harness.statements).toContain("ROLLBACK");
+        expectTimedOutProbeRestoresBudget(harness.statements);
         expect(harness.released()).toBe(true);
       });
 
@@ -3363,7 +3380,7 @@ describe("online migrations", () => {
         budgetMs: loadGateHealthConfig().readTimeoutMs,
       },
     ]);
-    expect(harness.statements).toContain("ROLLBACK");
+    expectTimedOutProbeRestoresBudget(harness.statements);
     expect(harness.released()).toBe(true);
   });
 

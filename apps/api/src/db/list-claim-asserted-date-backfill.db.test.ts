@@ -12,6 +12,7 @@ import { sql, type SQLChunk, TransactionRollbackError } from "drizzle-orm";
 
 import type { Verdict } from "@stll/db-load-gate/health";
 
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import {
   assertedDateColumns,
   claimAssertedDate,
@@ -24,7 +25,6 @@ import {
   type TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
-import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
 import { createListClaimAssertedDateBackfill } from "./list-claim-asserted-date-backfill";
 
 let database: TestDatabase;

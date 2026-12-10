@@ -62,6 +62,8 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { linkOwnNativeClientResources } from "../lib/auth/oauth-own-client-links";
 import { assertBetterAuthOAuthPolicyCensus } from "../lib/db/better-auth-oauth-policy-census";
 import { executedRows } from "../lib/db/executed-rows";
+import { runRawTransaction } from "../lib/db/raw-transaction";
+import { abortTransaction } from "../lib/db/transaction-abort";
 import { isRecord } from "../lib/type-guards";
 import {
   buildBetterAuthOAuthResources,
@@ -380,13 +382,12 @@ const repair = async (connection: OnlineMigrationConnection): Promise<void> => {
   }
   const expectedResources = buildBetterAuthOAuthResources(origin);
 
-  await connection.execute("BEGIN");
   // Transaction boundary on a raw connection: a failure is rolled back so the
   // session stays usable for the lock release, then rethrown to fail the
   // migrate task. Seeding and linking share one transaction because a resource
   // that exists while no client is linked to it fails the census, and the
   // deploy should not be able to stop between the two.
-  try {
+  const repaired = await runRawTransaction(connection, "BEGIN", async () => {
     await connection.execute(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
     await connection.execute(
       `SET LOCAL statement_timeout = '${STATEMENT_TIMEOUT}'`,
@@ -413,11 +414,10 @@ const repair = async (connection: OnlineMigrationConnection): Promise<void> => {
     }
 
     await linkOwnNativeClientResources(transaction, origin);
-
-    await connection.execute("COMMIT");
-  } catch (error: unknown) {
-    await connection.execute("ROLLBACK");
-    throw error;
+    return { end: "commit", value: undefined };
+  });
+  if (repaired.isErr()) {
+    abortTransaction(repaired.error);
   }
 };
 
