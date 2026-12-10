@@ -116,7 +116,7 @@ the code under test picks its model by role, or `resolveChatModelTargets`
 the provider keys in `.env` and accept the same model ids.
 
 On the harness: `extraction.ts`, `suggest-changes-precision.ts`,
-`graph-tools.ts`, `statute-coverage.ts`, `template-fill.ts`, `create-document-drafting.ts`,
+`sharepoint-refusal.ts`, `graph-tools.ts`, `statute-coverage.ts`, `template-fill.ts`, `create-document-drafting.ts`,
 `playbook-clause-extraction.ts`, `playbook-authoring.ts`,
 `playbook-builder.ts`, `template-authoring.ts`, `agent-orientation.ts` and
 `judge-cases.ts`.
@@ -324,6 +324,9 @@ do it" reply with English patterns (`lib/cli-flag-score.ts`). Its prompts are
 English. The `with-documents` scenario of `playbook-builder.ts` reads its
 questions about liability and about the terms the two contracts agree on with
 English patterns; its brief and attached contracts are English.
+`sharepoint-refusal.ts` reads whether a reply says the edit failed, and
+whether it claims the edit landed, with English patterns; its request and
+refusals are English.
 
 ## Conventions
 
@@ -365,6 +368,13 @@ English patterns; its brief and attached contracts are English.
 - `suggest-changes-precision.ts`: given a DOCX and an edit request, does a
   model change exactly what was asked (no collateral edits), guard its
   operations with block hashes, and do the reviewer's skips match its intent?
+- `sharepoint-refusal.ts`: when SharePoint refuses an automatic edit of a
+  document kept up to date with its file, does the model tell the user that
+  nothing was saved, without calling `suggest_changes` again and without
+  saying the edits were saved? `suggest_changes` answers every call with the
+  scenario's refusal (`sharepoint_remote_changed`, `_remote_locked`,
+  `_write_not_granted`, `_local_version_unsynced`) in the chat tool's own
+  shape and wording; nothing is written.
 - `template-fill.ts`: can a model fill a DOCX template through the
   `fill_template` contract: correct field paths and types, ISO and locale
   date handling, and asking rather than inventing a missing required value?

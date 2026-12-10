@@ -359,7 +359,7 @@ const buildAutoApplyOptions = (
   documentVersion: { current: expectedCurrentVersionId },
 });
 
-const AUTO_APPLY_DESCRIPTION_SUFFIX =
+export const AUTO_APPLY_DESCRIPTION_SUFFIX =
   " In this session the operations are applied directly and saved as a new " +
   "document version: there is no review step after your call. The " +
   "representation (tracked changes or direct rewrite) is fixed by the " +
