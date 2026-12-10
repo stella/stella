@@ -389,6 +389,10 @@ const attemptChunk = async (
     case "ledger-mismatch":
     case "raw-unpackable":
       return { type: "stopped", stop: refusedStop(loaded.error) };
+    default: {
+      refusal satisfies never;
+      return panic("Unhandled bulk load refusal", refusal);
+    }
   }
 };
 
