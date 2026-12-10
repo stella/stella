@@ -1249,6 +1249,8 @@ describe("createAutoApplySuggestChangesTools", () => {
     expect(rejection instanceof Error ? rejection.message : "").toMatch(
       /active edit session/iu,
     );
+    // The session can close; this is no defect the turn should stop retrying.
+    expect(rejection).toMatchObject({ kind: "unavailable" });
     expect(insertedTables).toEqual([
       expect.objectContaining({ table: pendingUploads }),
     ]);
@@ -1309,6 +1311,7 @@ describe("createAutoApplySuggestChangesTools", () => {
     expect(rejection instanceof Error ? rejection.message : "").toMatch(
       /changed while edits were being applied/iu,
     );
+    expect(rejection).toMatchObject({ kind: "invalid-input" });
     expect(insertedTables).toEqual([
       expect.objectContaining({ table: pendingUploads }),
     ]);

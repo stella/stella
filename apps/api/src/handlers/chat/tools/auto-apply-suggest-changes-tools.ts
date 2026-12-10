@@ -4,6 +4,7 @@ import type {
 } from "@standard-schema/spec";
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
+import type { InferErr } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
@@ -50,6 +51,10 @@ import type {
 } from "@/api/lib/entities/authorize-document-write";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import type {
+  CreateEntityVersionFromBufferResult,
+  EntityVersionTargetErrorCode,
+} from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { resolveDocxEditAuthorName } from "@/api/lib/entity-versions/resolve-docx-edit-author-name";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
@@ -59,6 +64,10 @@ import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import {
+  OrganizationFileUsageError,
+  organizationFileUsageHandlerError,
+} from "@/api/lib/files/organization-file-usage";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -359,6 +368,42 @@ const requiresAuthor = (
   );
 };
 
+/**
+ * How the model should treat each refusal of the version write. None is a
+ * defect: each names document state the model can report or work around, so
+ * none may trip the turn's no-retry memo for server defects.
+ */
+const VERSION_WRITE_REFUSAL_KINDS = {
+  "current-version-changed": "invalid-input",
+  "current-version-not-found": "invalid-input",
+  "document-too-large": "limit",
+  "edit-session-open": "unavailable",
+  "entity-not-found": "not-found",
+  "entity-read-only": "invalid-input",
+  "missing-file-field": "invalid-input",
+  "source-version-not-found": "invalid-input",
+  "target-file-not-found": "invalid-input",
+  "workspace-not-active": "unavailable",
+} as const satisfies Record<EntityVersionTargetErrorCode, ChatToolErrorKind>;
+
+const versionWriteChatToolError = (
+  error: InferErr<CreateEntityVersionFromBufferResult>,
+): ChatToolError => {
+  if (error instanceof OrganizationFileUsageError) {
+    const mapped = organizationFileUsageHandlerError(error);
+    return new ChatToolError({
+      kind: mapped.status === 503 ? "server-defect" : "limit",
+      message: mapped.message,
+      cause: error,
+    });
+  }
+  return new ChatToolError({
+    kind: VERSION_WRITE_REFUSAL_KINDS[error.code],
+    message: error.message,
+    cause: error,
+  });
+};
+
 export type CreateAutoApplySuggestChangesToolsProps = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
@@ -606,14 +651,7 @@ export const createAutoApplySuggestChangesTools = ({
           return Result.err(writeAttemptResult.error);
         }
         const writeAttempt = writeAttemptResult.value;
-        const writtenResult = writeAttempt.mapError(
-          (error) =>
-            new ChatToolError({
-              kind: "server-defect",
-              message: error.message,
-              cause: error,
-            }),
-        );
+        const writtenResult = writeAttempt.mapError(versionWriteChatToolError);
         if (Result.isError(writtenResult)) {
           return Result.err(writtenResult.error);
         }
