@@ -83,11 +83,12 @@ export const publisherCellText = (
 };
 
 /**
- * Two words a publisher prints on either side of a break, with nothing else.
- * A match starts only where a word does, so a failed try never re-walks it.
+ * Words a publisher prints with only breaks between them. A match starts only
+ * where a word does, so a failed try never re-walks it.
  */
-const BREAK_BETWEEN_WORDS =
-  /(?<![\p{L}\p{M}])(\p{L}[\p{L}\p{M}]*)(?:<br\s*\/?>)+(?=(\p{L}[\p{L}\p{M}]*))/giu;
+const WORDS_BETWEEN_BREAKS =
+  /(?<![\p{L}\p{M}])\p{L}[\p{L}\p{M}]*(?:(?:<br\s*\/?>)+\p{L}[\p{L}\p{M}]*)+/giu;
+const BREAKS = /(?:<br\s*\/?>)+/iu;
 const ANY_BREAK = /<br\s*\/?>/giu;
 
 type StoredTextField = {
@@ -124,10 +125,17 @@ export const droppedBreaksIn = (
   sources: readonly string[],
   fields: readonly StoredTextField[],
 ): DroppedBreak[] => {
+  // Every run of two or more neighbouring words in a chain: a reader that
+  // drops all of a chain's breaks joins all of its words at once.
   const joined = new Set<string>();
   for (const source of sources) {
-    for (const match of source.matchAll(BREAK_BETWEEN_WORDS)) {
-      joined.add(`${match[1] ?? ""}${match[2] ?? ""}`);
+    for (const [chain] of source.matchAll(WORDS_BETWEEN_BREAKS)) {
+      const words = chain.split(BREAKS);
+      for (let first = 0; first < words.length - 1; first += 1) {
+        for (let last = first + 2; last <= words.length; last += 1) {
+          joined.add(words.slice(first, last).join(""));
+        }
+      }
     }
   }
   if (joined.size === 0) {

@@ -4,6 +4,7 @@ import nodePath from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { repoRelativePath } from "@stll/portable-path";
+import { parseSource } from "@stll/scripts/src/syntax-tree";
 
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -104,9 +105,19 @@ const READS_WITHOUT_BREAKS = {
   },
 } as const satisfies Record<string, { calls: number; reason: string }>;
 
-/** A comment is free to name `.text()`; only a call reads markup. */
-const withoutComments = (source: string): string =>
-  source.replaceAll(/\/\*[\s\S]*?\*\//gu, "").replaceAll(/\/\/[^\n]*/gu, "");
+/**
+ * A comment is free to name `.text()`; only a call reads markup. The parser
+ * finds the comments, so `//` inside a string or a URL never hides code.
+ */
+const withoutComments = (fileName: string, source: string): string => {
+  let code = "";
+  let from = 0;
+  for (const { start, end } of parseSource(fileName, source).comments) {
+    code += source.slice(from, start);
+    from = end;
+  }
+  return code + source.slice(from);
+};
 
 const TEXT_CALL = /\.text\(\)/gu;
 /** `await response.text()`, `await archive.entry(path)?.text()`: a body, not markup. */
@@ -156,7 +167,10 @@ const rawTextLinted = (entry: string): boolean =>
   );
 
 const codeOf = async (entry: string): Promise<string> =>
-  withoutComments(await Bun.file(nodePath.resolve(repoRoot, entry)).text());
+  withoutComments(
+    entry,
+    await Bun.file(nodePath.resolve(repoRoot, entry)).text(),
+  );
 
 describe("publisher markup is read with its line breaks", () => {
   test("the patterns match the copies they replace and spare body reads", () => {
@@ -178,8 +192,19 @@ describe("publisher markup is read with its line breaks", () => {
       0,
     );
     expect(
-      markupTextCalls(withoutComments("// Cheerio's .text() drops breaks")),
+      markupTextCalls(
+        withoutComments("probe.ts", "// Cheerio's .text() drops breaks"),
+      ),
     ).toBe(0);
+    // A URL in a string is not a comment: the read after it still counts.
+    expect(
+      markupTextCalls(
+        withoutComments(
+          "probe.ts",
+          'const url = "https://example.invalid"; const title = $("h1").text();',
+        ),
+      ),
+    ).toBe(1);
   });
 
   test("the scan covers the crawl, the roster import and the parser packages", () => {

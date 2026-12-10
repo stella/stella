@@ -163,6 +163,26 @@ test("a word joined across a source break is found in any script", () => {
   );
 });
 
+test("words joined across consecutive source breaks are found as one", () => {
+  assertProperty(
+    "words joined across consecutive source breaks are found as one",
+    fc.property(word, word, word, (first, second, third) => {
+      const source = `${first}<br>${second}<br/>${third}`;
+      const all = `${first}${second}${third}`;
+      expect(
+        droppedBreaksIn([source], [{ field: "abstract", value: `x ${all} y` }]),
+      ).toEqual([{ field: "abstract", joined: all }]);
+      expect(
+        droppedBreaksIn(
+          [source],
+          [{ field: "abstract", value: `x ${first}\n${second}${third} y` }],
+        ),
+      ).toEqual([{ field: "abstract", joined: `${second}${third}` }]);
+    }),
+    { numRuns: 200 },
+  );
+});
+
 test("a join the publisher prints itself is not a dropped break", () => {
   const source = "<p>McDonald<br>Corp</p><p>McDonaldCorp holds the mark.</p>";
   expect(
