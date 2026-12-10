@@ -2,11 +2,14 @@
 //! dropped file or one chosen in the native picker.
 //!
 //! The window closes, and the app exits, only once the page has finished
-//! writing the speaker's changes to the transcript history: a close or an
-//! exit asks the page first (`CLOSE_EVENT`), and goes on when the page
-//! answers `transcribe_close_answer`. A page that does not say it heard
-//! within `UNHEARD` holds nothing; one that heard but never answers holds
-//! a close only until the next close asked for after `UNANSWERED`.
+//! writing the speaker's changes to the transcript history: a close, or an
+//! exit asked through `app_exit`, asks the page first (`CLOSE_EVENT`) and
+//! waits in `finish_writes` until the page answers
+//! `transcribe_close_answer`. A page that does not say it heard within
+//! `UNHEARD` holds nothing. One that heard but never answers holds what the
+//! speaker asked for only until they ask again after `UNANSWERED`, and an
+//! update only `UNANSWERED` long; an update leaves a window the speaker
+//! kept open alone until it closes.
 
 use std::{
   sync::{Mutex, OnceLock, PoisonError},
@@ -17,9 +20,11 @@ use tauri::{
   AppHandle, DragDropEvent, Emitter, LogicalSize, Manager, Window, WindowEvent,
   webview::PageLoadEvent,
 };
+use tokio::sync::oneshot;
 
 use crate::{
-  transcribe_recording, transcribe_recording::TRANSCRIBE_WINDOW_LABEL, window_placement,
+  app_exit::Asker, transcribe_recording, transcribe_recording::TRANSCRIBE_WINDOW_LABEL,
+  window_placement,
 };
 
 const WINDOW_WIDTH: f64 = 1120.0;
@@ -28,37 +33,28 @@ const WINDOW_HEIGHT: f64 = 720.0;
 /// Asks the page to finish its writes before the window closes.
 const CLOSE_EVENT: &str = "transcribe-close-requested";
 
-/// How long a close waits on a page that does not answer before another
-/// close goes through.
+/// How long the page may take to answer: after it, the speaker's next ask
+/// goes through, and an update stops waiting.
 const UNANSWERED: Duration = Duration::from_secs(15);
 
 /// How long a close waits for the page to say it heard: a page still
 /// loading, or gone, holds nothing.
 const UNHEARD: Duration = Duration::from_secs(2);
 
-/// What a close or an exit goes on with once the page answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Then {
-  Close,
-  Exit(i32),
-  Restart,
-}
-
-impl Then {
-  /// An exit asked for while a close waits is what follows the answer.
-  fn stronger(self, other: Self) -> Self {
-    if other == Self::Close { self } else { other }
-  }
-}
-
-/// Whether a close asked for goes through now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whether a close or an exit asked for goes through now.
+#[derive(Debug)]
 enum Request {
-  /// Nothing holds it: the page answered, or did not answer in time.
+  /// Nothing holds it.
   Proceed,
-  /// Held until the page answers. `first` when the page is asked now; the
-  /// ask is `id`, for the wait on its acknowledgement.
-  Ask { id: u64, first: bool },
+  /// The speaker kept the window open: an update waits until it closes.
+  Held,
+  /// Held until `answer` says whether it goes on. `first` when the page is
+  /// asked now; the ask is `id`, for the wait on its acknowledgement.
+  Ask {
+    id: u64,
+    first: bool,
+    answer: oneshot::Receiver<bool>,
+  },
 }
 
 /// The page's answer to `CLOSE_EVENT`.
@@ -73,12 +69,16 @@ pub enum CloseAnswer {
   Stay,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct Asking {
   id: u64,
   at: Duration,
+  /// When the speaker first asked while this ask waits; an update's ask
+  /// never cuts the speaker's wait short.
+  speaker_at: Option<Duration>,
   acknowledged: bool,
-  then: Then,
+  /// Everything held by this ask, told whether it goes on.
+  waiters: Vec<oneshot::Sender<bool>>,
 }
 
 /// Holds a close of the window, or an exit of the app, until the page has
@@ -86,73 +86,113 @@ struct Asking {
 #[derive(Debug, Default)]
 struct CloseGate {
   asking: Option<Asking>,
-  /// The page answered that the window may close.
-  released: bool,
+  /// The speaker chose to keep the window open.
+  kept_open: bool,
   asks: u64,
+  /// Raised for each window opened, so a close waits for its own window.
+  opened: u64,
 }
 
 impl CloseGate {
-  fn request(&mut self, now: Duration, then: Then) -> Request {
-    if self.released {
-      return Request::Proceed;
+  fn request(&mut self, now: Duration, asker: Asker) -> Request {
+    if asker == Asker::Update && self.kept_open {
+      return Request::Held;
     }
+    let (waiter, answer) = oneshot::channel();
     if let Some(asking) = &mut self.asking {
-      // A page that heard but never answered holds a close only so long.
-      if now.saturating_sub(asking.at) >= UNANSWERED {
-        self.asking = None;
-        self.released = true;
-        return Request::Proceed;
+      let unanswered = |since: Duration| now.saturating_sub(since) >= UNANSWERED;
+      match asker {
+        // A page that heard but never answered holds the speaker only so
+        // long.
+        Asker::Speaker => {
+          if asking.speaker_at.is_some_and(unanswered) {
+            self.settle(true);
+            return Request::Proceed;
+          }
+          asking.speaker_at.get_or_insert(now);
+        }
+        // Nor does an update wait again on it.
+        Asker::Update => {
+          if asking.acknowledged && unanswered(asking.at) {
+            return Request::Held;
+          }
+        }
       }
-      asking.then = asking.then.stronger(then);
+      asking.waiters.retain(|waiter| !waiter.is_closed());
+      asking.waiters.push(waiter);
       return Request::Ask {
         id: asking.id,
         first: false,
+        answer,
       };
     }
     self.asks += 1;
     self.asking = Some(Asking {
       id: self.asks,
       at: now,
+      speaker_at: (asker == Asker::Speaker).then_some(now),
       acknowledged: false,
-      then,
+      waiters: vec![waiter],
     });
     Request::Ask {
       id: self.asks,
       first: true,
+      answer,
+    }
+  }
+
+  /// Tells everything the ask holds whether it goes on.
+  fn settle(&mut self, go_on: bool) {
+    let Some(asking) = self.asking.take() else {
+      return;
+    };
+    for waiter in asking.waiters {
+      if waiter.send(go_on).is_err() {
+        tracing::debug!("an update stopped waiting for the transcribe window");
+      }
     }
   }
 
   /// A page that never heard ask `id` (still loading, or gone) holds
-  /// nothing: what was asked for goes on.
-  fn unheard(&mut self, id: u64) -> Option<Then> {
-    let asking = self
+  /// nothing.
+  fn unheard(&mut self, id: u64) {
+    if self
       .asking
-      .filter(|asking| asking.id == id && !asking.acknowledged)?;
-    self.asking = None;
-    self.released = true;
-    Some(asking.then)
+      .as_ref()
+      .is_some_and(|asking| asking.id == id && !asking.acknowledged)
+    {
+      self.settle(true);
+    }
   }
 
-  /// The page's answer. Returns what to go on with; an answer nothing
-  /// asked for changes nothing.
-  fn answer(&mut self, answer: CloseAnswer) -> Option<Then> {
-    let asking = self.asking.as_mut()?;
+  /// The page's answer; one nothing asked for changes nothing.
+  fn answer(&mut self, answer: CloseAnswer) {
+    let Some(asking) = self.asking.as_mut() else {
+      return;
+    };
     match answer {
-      CloseAnswer::Writing => {
-        asking.acknowledged = true;
-        None
-      }
+      CloseAnswer::Writing => asking.acknowledged = true,
       CloseAnswer::Close => {
-        let then = asking.then;
-        self.asking = None;
-        self.released = true;
-        Some(then)
+        self.kept_open = false;
+        self.settle(true);
       }
       CloseAnswer::Stay => {
-        self.asking = None;
-        None
+        self.kept_open = true;
+        self.settle(false);
       }
     }
+  }
+
+  /// The window is gone: nothing waits on its writes any more.
+  fn gone(&mut self) {
+    self.kept_open = false;
+    self.settle(true);
+  }
+
+  /// A new window has written nothing yet.
+  fn opened(&mut self) {
+    self.gone();
+    self.opened += 1;
   }
 }
 
@@ -171,71 +211,52 @@ fn with_gate<T>(apply: impl FnOnce(&mut CloseGate) -> T) -> T {
   apply(&mut gate().lock().unwrap_or_else(PoisonError::into_inner))
 }
 
-/// Holds what was asked for until the page answers: asks the page first
-/// time, and goes on if the page does not hear it in time. Returns whether
-/// it may go on now.
-fn hold(app: &AppHandle, then: Then) -> bool {
-  let Request::Ask { id, first } = with_gate(|gate| gate.request(since_start(), then))
-  else {
-    return true;
-  };
-  if first {
-    if app
-      .emit_to(TRANSCRIBE_WINDOW_LABEL, CLOSE_EVENT, ())
-      .is_err()
-    {
-      tracing::warn!("transcribe window could not be asked to finish its writes");
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-      tokio::time::sleep(UNHEARD).await;
-      if let Some(then) = with_gate(|gate| gate.unheard(id)) {
-        go_on(&app, then);
-      }
-    });
-  }
-  false
-}
-
-/// Whether an exit of the app goes on now. While the window is open, it
-/// waits until the page has finished its writes, then goes on from
-/// `transcribe_close_answer`.
-pub fn exit_may_proceed(app: &AppHandle, code: i32) -> bool {
+/// Whether the window may close, or the app exit, now that the page has
+/// finished writing the speaker's changes. Asks the page the first time,
+/// and goes on if the page does not hear it in time. Only `app_exit` and
+/// the window's own close ask.
+pub(crate) async fn finish_writes(app: &AppHandle, asker: Asker) -> bool {
   if app.get_webview_window(TRANSCRIBE_WINDOW_LABEL).is_none() {
     return true;
   }
-  hold(
-    app,
-    if code == tauri::RESTART_EXIT_CODE {
-      Then::Restart
-    } else {
-      Then::Exit(code)
-    },
-  )
+  let answer = match with_gate(|gate| gate.request(since_start(), asker)) {
+    Request::Proceed => return true,
+    Request::Held => return false,
+    Request::Ask { id, first, answer } => {
+      if first {
+        ask_page(app, id);
+      }
+      answer
+    }
+  };
+  // An ask dropped without an answer was for a window that is gone.
+  match asker {
+    Asker::Speaker => answer.await.unwrap_or(true),
+    Asker::Update => tokio::time::timeout(UNANSWERED, answer)
+      .await
+      .is_ok_and(|answered| answered.unwrap_or(true)),
+  }
+}
+
+fn ask_page(app: &AppHandle, id: u64) {
+  if app
+    .emit_to(TRANSCRIBE_WINDOW_LABEL, CLOSE_EVENT, ())
+    .is_err()
+  {
+    tracing::warn!("transcribe window could not be asked to finish its writes");
+  }
+  tauri::async_runtime::spawn(async move {
+    tokio::time::sleep(UNHEARD).await;
+    with_gate(|gate| gate.unheard(id));
+  });
 }
 
 /// The page's answer to `CLOSE_EVENT`.
 #[tauri::command]
-pub fn transcribe_close_answer(
-  app: AppHandle,
-  window: Window,
-  answer: CloseAnswer,
-) -> Result<(), String> {
+pub fn transcribe_close_answer(window: Window, answer: CloseAnswer) -> Result<(), String> {
   transcribe_recording::require_window(&window)?;
-  if let Some(then) = with_gate(|gate| gate.answer(answer)) {
-    go_on(&app, then);
-  }
+  with_gate(|gate| gate.answer(answer));
   Ok(())
-}
-
-/// Closes the window, then exits the app if that was asked for.
-fn go_on(app: &AppHandle, then: Then) {
-  destroy(app);
-  match then {
-    Then::Close => {}
-    Then::Exit(code) => app.exit(code),
-    Then::Restart => app.request_restart(),
-  }
 }
 
 fn destroy(app: &AppHandle) {
@@ -297,8 +318,10 @@ pub fn show(app: &AppHandle) {
     return;
   };
   transcribe_recording::window_opened(app);
-  // A new window has written nothing yet.
-  with_gate(|gate| *gate = CloseGate::default());
+  let opened = with_gate(|gate| {
+    gate.opened();
+    gate.opened
+  });
   // The dropped path is read here, natively; the page only learns the
   // file's name.
   let handle = app.clone();
@@ -307,11 +330,18 @@ pub fn show(app: &AppHandle) {
       transcribe_recording::dropped(&handle, paths);
     }
     WindowEvent::CloseRequested { api, .. } => {
-      if !hold(&handle, Then::Close) {
-        api.prevent_close();
-      }
+      api.prevent_close();
+      let handle = handle.clone();
+      tauri::async_runtime::spawn(async move {
+        if finish_writes(&handle, Asker::Speaker).await
+          && with_gate(|gate| gate.opened) == opened
+        {
+          destroy(&handle);
+        }
+      });
     }
     WindowEvent::Destroyed => {
+      with_gate(CloseGate::gone);
       crate::transcribe_history::window_closed(&handle);
       transcribe_recording::window_closed(&handle);
     }
@@ -330,92 +360,153 @@ pub fn close(app: &AppHandle) {
 mod tests {
   use super::*;
 
-  const FIRST: Request = Request::Ask { id: 1, first: true };
-  const AGAIN: Request = Request::Ask {
-    id: 1,
-    first: false,
-  };
+  struct Asked {
+    id: u64,
+    first: bool,
+    answer: oneshot::Receiver<bool>,
+  }
+
+  impl Asked {
+    /// What the ask was told so far: go on, hold, or nothing yet.
+    fn told(&mut self) -> Option<bool> {
+      self.answer.try_recv().ok()
+    }
+  }
+
+  fn asked(request: Request) -> Asked {
+    match request {
+      Request::Ask { id, first, answer } => Asked { id, first, answer },
+      other => panic!("expected the page to be asked, got {other:?}"),
+    }
+  }
+
+  const NOW: Duration = Duration::ZERO;
 
   #[test]
   fn a_close_waits_for_the_page_to_finish_its_writes() {
-    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
-    assert_eq!(gate.request(now, Then::Close), FIRST);
-    assert_eq!(gate.answer(CloseAnswer::Writing), None);
-    // Heard: the wait for a page that never heard lets nothing through.
-    assert_eq!(gate.unheard(1), None);
-    // Asked again while the page writes: still held, not asked twice.
-    assert_eq!(
-      gate.request(now + Duration::from_secs(5), Then::Close),
-      AGAIN
-    );
-    assert_eq!(gate.answer(CloseAnswer::Close), Some(Then::Close));
-    // What follows the answer goes through.
-    assert_eq!(
-      gate.request(now + Duration::from_secs(6), Then::Exit(0)),
-      Request::Proceed
-    );
-  }
-
-  #[test]
-  fn keep_open_drops_what_was_asked_and_holds_the_next_close_again() {
-    let now = Duration::ZERO;
-    let mut gate = CloseGate::default();
-    assert_eq!(gate.request(now, Then::Exit(0)), FIRST);
+    let mut close = asked(gate.request(NOW, Asker::Speaker));
+    assert_eq!((close.id, close.first), (1, true));
     gate.answer(CloseAnswer::Writing);
-    assert_eq!(gate.answer(CloseAnswer::Stay), None);
-    assert_eq!(gate.unheard(1), None);
-    assert_eq!(
-      gate.request(now + Duration::from_secs(1), Then::Close),
-      Request::Ask { id: 2, first: true }
-    );
-    assert_eq!(gate.answer(CloseAnswer::Close), Some(Then::Close));
+    // Heard: the wait for a page that never heard lets nothing through.
+    gate.unheard(1);
+    assert_eq!(close.told(), None);
+    // Asked again while the page writes: still held, not asked twice.
+    let mut again = asked(gate.request(NOW + Duration::from_secs(5), Asker::Speaker));
+    assert_eq!((again.id, again.first), (1, false));
+    gate.answer(CloseAnswer::Close);
+    assert_eq!(close.told(), Some(true));
+    assert_eq!(again.told(), Some(true));
+    // The answer is for that ask only: edits made after it are asked for
+    // again.
+    let next = asked(gate.request(NOW + Duration::from_secs(6), Asker::Speaker));
+    assert_eq!((next.id, next.first), (2, true));
   }
 
   #[test]
-  fn an_exit_asked_while_a_close_waits_goes_on_after_the_answer() {
-    let now = Duration::ZERO;
+  fn everything_asked_while_the_page_writes_goes_on_with_its_answer() {
     let mut gate = CloseGate::default();
-    assert_eq!(gate.request(now, Then::Close), FIRST);
-    assert_eq!(gate.request(now, Then::Restart), AGAIN);
-    // A later close never weakens the exit waiting.
-    assert_eq!(gate.request(now, Then::Close), AGAIN);
-    assert_eq!(gate.answer(CloseAnswer::Close), Some(Then::Restart));
+    let mut close = asked(gate.request(NOW, Asker::Speaker));
+    let mut update = asked(gate.request(NOW, Asker::Update));
+    assert!(!update.first);
+    gate.answer(CloseAnswer::Close);
+    assert_eq!(close.told(), Some(true));
+    assert_eq!(update.told(), Some(true));
+  }
+
+  #[test]
+  fn keep_open_holds_an_update_until_the_window_closes_but_asks_the_speaker_again() {
+    let mut gate = CloseGate::default();
+    let mut quit = asked(gate.request(NOW, Asker::Speaker));
+    gate.answer(CloseAnswer::Writing);
+    gate.answer(CloseAnswer::Stay);
+    assert_eq!(quit.told(), Some(false));
+    gate.unheard(1);
+    // An update leaves the window alone; the page is not asked.
+    assert!(matches!(
+      gate.request(NOW, Asker::Update),
+      Request::Held
+    ));
+    // The speaker is asked again.
+    let mut close = asked(gate.request(NOW, Asker::Speaker));
+    assert_eq!((close.id, close.first), (2, true));
+    gate.answer(CloseAnswer::Close);
+    assert_eq!(close.told(), Some(true));
+    assert!(asked(gate.request(NOW, Asker::Update)).first);
+    // Kept open again, then the window goes away.
+    gate.answer(CloseAnswer::Stay);
+    gate.gone();
+    assert!(asked(gate.request(NOW, Asker::Update)).first);
   }
 
   #[test]
   fn a_page_that_never_heard_holds_nothing() {
-    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
-    assert_eq!(gate.request(now, Then::Exit(0)), FIRST);
-    assert_eq!(gate.unheard(1), Some(Then::Exit(0)));
-    assert_eq!(gate.request(now, Then::Exit(0)), Request::Proceed);
+    let mut exit = asked(gate.request(NOW, Asker::Speaker));
+    gate.unheard(exit.id);
+    assert_eq!(exit.told(), Some(true));
     // A late answer changes nothing.
-    assert_eq!(gate.answer(CloseAnswer::Stay), None);
+    gate.answer(CloseAnswer::Stay);
+    assert!(asked(gate.request(NOW, Asker::Update)).first);
   }
 
   #[test]
-  fn a_page_that_heard_but_never_answers_holds_a_close_only_so_long() {
-    let now = Duration::ZERO;
+  fn a_page_that_heard_but_never_answers_holds_the_speaker_only_so_long() {
     let mut gate = CloseGate::default();
-    assert_eq!(gate.request(now, Then::Close), FIRST);
+    let mut close = asked(gate.request(NOW, Asker::Speaker));
     gate.answer(CloseAnswer::Writing);
-    assert_eq!(
-      gate.request(now + UNANSWERED - Duration::from_millis(1), Then::Close),
-      AGAIN
-    );
-    assert_eq!(
-      gate.request(now + UNANSWERED, Then::Close),
+    let early = NOW + UNANSWERED - Duration::from_millis(1);
+    assert!(!asked(gate.request(early, Asker::Speaker)).first);
+    assert_eq!(close.told(), None);
+    assert!(matches!(
+      gate.request(NOW + UNANSWERED, Asker::Speaker),
       Request::Proceed
-    );
+    ));
+    assert_eq!(close.told(), Some(true));
+  }
+
+  #[test]
+  fn an_update_that_stopped_waiting_never_cuts_the_speakers_wait_short() {
+    let mut gate = CloseGate::default();
+    let update = asked(gate.request(NOW, Asker::Update));
+    gate.answer(CloseAnswer::Writing);
+    // The update gave up after its own wait.
+    drop(update);
+    // Nor does it wait again on a page that heard but never answered.
+    assert!(matches!(
+      gate.request(NOW + UNANSWERED, Asker::Update),
+      Request::Held
+    ));
+    // The speaker's first close, long after, still waits for the answer.
+    let later = NOW + UNANSWERED * 2;
+    let mut close = asked(gate.request(later, Asker::Speaker));
+    assert!(!close.first);
+    assert_eq!(close.told(), None);
+    assert_eq!(gate.asking.as_ref().map(|asking| asking.waiters.len()), Some(1));
+    assert!(matches!(
+      gate.request(later + UNANSWERED, Asker::Speaker),
+      Request::Proceed
+    ));
+    assert_eq!(close.told(), Some(true));
   }
 
   #[test]
   fn an_answer_nothing_asked_for_changes_nothing() {
-    let now = Duration::ZERO;
     let mut gate = CloseGate::default();
-    assert_eq!(gate.answer(CloseAnswer::Close), None);
-    assert_eq!(gate.request(now, Then::Close), FIRST);
+    gate.answer(CloseAnswer::Close);
+    gate.answer(CloseAnswer::Stay);
+    let update = asked(gate.request(NOW, Asker::Update));
+    assert_eq!((update.id, update.first), (1, true));
+  }
+
+  #[test]
+  fn a_window_that_goes_away_lets_what_waits_on_it_go_on() {
+    let mut gate = CloseGate::default();
+    let mut exit = asked(gate.request(NOW, Asker::Speaker));
+    gate.answer(CloseAnswer::Writing);
+    gate.opened();
+    assert_eq!(exit.told(), Some(true));
+    assert_eq!(gate.opened, 1);
   }
 
   #[test]
