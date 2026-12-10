@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, Manager};
 
-use crate::{app_lifecycle, transcribe_recording::TRANSCRIBE_WINDOW_LABEL, transcribe_window};
+use crate::{
+  app_lifecycle, transcribe_recording::TRANSCRIBE_WINDOW_LABEL, transcribe_window,
+};
 
 /// Who asks for the exit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

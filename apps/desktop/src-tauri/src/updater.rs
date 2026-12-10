@@ -1436,8 +1436,7 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn a_window_still_writing_holds_the_install_and_is_asked_only_when_nothing_else_does()
-  {
+  async fn a_window_still_writing_is_asked_last_and_holds_the_install() {
     let board = UpdaterBoard::new();
     let host = FakeHost::offering("0.9.90")
       .blocked_by(&[Some(RelaunchBlocker::AgentRuns), None])

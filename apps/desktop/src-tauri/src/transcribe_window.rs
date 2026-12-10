@@ -253,7 +253,10 @@ fn ask_page(app: &AppHandle, id: u64) {
 
 /// The page's answer to `CLOSE_EVENT`.
 #[tauri::command]
-pub fn transcribe_close_answer(window: Window, answer: CloseAnswer) -> Result<(), String> {
+pub fn transcribe_close_answer(
+  window: Window,
+  answer: CloseAnswer,
+) -> Result<(), String> {
   transcribe_recording::require_window(&window)?;
   with_gate(|gate| gate.answer(answer));
   Ok(())
@@ -423,10 +426,7 @@ mod tests {
     assert_eq!(quit.told(), Some(false));
     gate.unheard(1);
     // An update leaves the window alone; the page is not asked.
-    assert!(matches!(
-      gate.request(NOW, Asker::Update),
-      Request::Held
-    ));
+    assert!(matches!(gate.request(NOW, Asker::Update), Request::Held));
     // The speaker is asked again.
     let mut close = asked(gate.request(NOW, Asker::Speaker));
     assert_eq!((close.id, close.first), (2, true));
@@ -482,7 +482,10 @@ mod tests {
     let mut close = asked(gate.request(later, Asker::Speaker));
     assert!(!close.first);
     assert_eq!(close.told(), None);
-    assert_eq!(gate.asking.as_ref().map(|asking| asking.waiters.len()), Some(1));
+    assert_eq!(
+      gate.asking.as_ref().map(|asking| asking.waiters.len()),
+      Some(1)
+    );
     assert!(matches!(
       gate.request(later + UNANSWERED, Asker::Speaker),
       Request::Proceed
