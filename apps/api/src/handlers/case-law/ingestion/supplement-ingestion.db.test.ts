@@ -1378,6 +1378,7 @@ describe("the reasons' stored payload", () => {
       panic("no pointer");
 
     const erased = await redactCaseLawDecision({
+      reason: "takedown",
       decisionId: standalone.id,
       scopedDb,
     });
@@ -1424,6 +1425,7 @@ describe("the reasons' stored payload", () => {
     await advanceSourceCounter(fixture.sourceId);
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -1502,6 +1504,7 @@ describe("the reasons' stored payload", () => {
     let redactionStarted = false;
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -1598,6 +1601,7 @@ describe("the reasons' stored payload", () => {
       canonicalDecisionId: canonicalReasons.id,
     });
     const result = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: canonicalReasons.id,
       scopedDb,
       readStoredRaw,
@@ -1634,6 +1638,7 @@ describe("the reasons' stored payload", () => {
     const ruling = await decisionBy(fixture.sourceId, "339002");
     let withdrawals = 0;
     const result = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -1707,6 +1712,7 @@ describe("the reasons' stored payload", () => {
       panic("Missing prior retry");
     const interruption = await rejectionOf(
       redactCaseLawDecisionWithSupplementHolders({
+        reason: "takedown",
         decisionId: absorbed.id,
         scopedDb,
         readStoredRaw,
@@ -1756,6 +1762,7 @@ describe("the reasons' stored payload", () => {
     let withdrawals = 0;
     const resume = async () =>
       await redactCaseLawDecisionWithSupplementHolders({
+        reason: "takedown",
         decisionId: absorbed.id,
         scopedDb,
         readStoredRaw,
@@ -1800,6 +1807,7 @@ describe("the reasons' stored payload", () => {
     let rulingId: SafeId<"caseLawDecision"> | undefined;
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: standalone.id,
       scopedDb,
       readStoredRaw,
@@ -1846,6 +1854,7 @@ describe("the reasons' stored payload", () => {
       | undefined;
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: standaloneId,
       scopedDb,
       readStoredRaw,
@@ -1913,6 +1922,7 @@ describe("the reasons' stored payload", () => {
     await advanceSourceCounter(fixture.sourceId);
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -1945,6 +1955,7 @@ describe("the reasons' stored payload", () => {
     const standaloneId = (await decisionBy(fixture.sourceId, "339001")).id;
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: standaloneId,
       scopedDb,
       readStoredRaw: async () => await Promise.resolve(Result.ok(null)),
@@ -1993,6 +2004,7 @@ describe("the reasons' stored payload", () => {
 
     // The fixture source's adapter key names no registered adapter.
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -2036,6 +2048,7 @@ describe("the reasons' stored payload", () => {
     const instants: string[] = [];
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -2079,6 +2092,7 @@ describe("the reasons' stored payload", () => {
     const instants: string[] = [];
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -2130,6 +2144,7 @@ describe("the reasons' stored payload", () => {
     const outcomes: string[] = [];
 
     const erased = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -2182,6 +2197,7 @@ describe("the reasons' stored payload", () => {
     await advanceSourceCounter(fixture.sourceId);
 
     const first = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -2229,6 +2245,7 @@ describe("the reasons' stored payload", () => {
     });
 
     const resumed = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -2266,6 +2283,7 @@ describe("the reasons' stored payload", () => {
       panic("no pointer");
 
     const erased = await redactCaseLawDecision({
+      reason: "takedown",
       decisionId: ruling.id,
       scopedDb,
     });
@@ -2386,6 +2404,7 @@ test("snapshot discovery and erasure discover the same composed fixture holder",
   expect(discovered.map((row) => row.id)).toEqual([ruling.id]);
   await advanceSourceCounter(fixture.sourceId);
   const erased = await redactCaseLawDecisionWithSupplementHolders({
+    reason: "takedown",
     decisionId: absorbed.id,
     scopedDb,
     readStoredRaw,
@@ -2442,6 +2461,7 @@ const resumeErasure = async (
     return panic("The accepted erasure must retain its evidence");
   }
   return await redactCaseLawDecisionWithSupplementHolders({
+    reason: "takedown",
     decisionId,
     scopedDb,
     readStoredRaw,
@@ -2506,6 +2526,7 @@ describe("two erasures of reasons one ruling composes", () => {
       const { fixture, ruling } = await twoReasons();
       for (const sourceDocumentId of order) {
         const erased = await redactCaseLawDecisionWithSupplementHolders({
+          reason: "takedown",
           decisionId: (await decisionBy(fixture.sourceId, sourceDocumentId)).id,
           scopedDb,
           readStoredRaw,
@@ -2533,6 +2554,7 @@ describe("two erasures of reasons one ruling composes", () => {
       let nested = false;
 
       const erased = await redactCaseLawDecisionWithSupplementHolders({
+        reason: "takedown",
         decisionId: outerId,
         scopedDb,
         readStoredRaw,
@@ -2543,6 +2565,7 @@ describe("two erasures of reasons one ruling composes", () => {
             // The first erasure holds the source's lease: the second's
             // rebuild waits, and its hold joins the same instant.
             const waiting = await redactCaseLawDecisionWithSupplementHolders({
+              reason: "takedown",
               decisionId: innerId,
               scopedDb,
               readStoredRaw,
@@ -2599,6 +2622,7 @@ describe("two erasures of reasons one ruling composes", () => {
       const laterId = reasons[inner].id;
 
       const deferred = await redactCaseLawDecisionWithSupplementHolders({
+        reason: "takedown",
         decisionId: deferredId,
         scopedDb,
         readStoredRaw,
@@ -2612,6 +2636,7 @@ describe("two erasures of reasons one ruling composes", () => {
 
       const instants: string[] = [];
       const later = await redactCaseLawDecisionWithSupplementHolders({
+        reason: "takedown",
         decisionId: laterId,
         scopedDb,
         readStoredRaw,
@@ -2650,6 +2675,7 @@ describe("an erasure's retry", () => {
 
     // The rebuild fails; the ruling stays withdrawn under the erasure's hold.
     const first = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -2701,6 +2727,7 @@ describe("an erasure's retry", () => {
     await advanceSourceCounter(fixture.sourceId);
 
     await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,
@@ -2717,6 +2744,7 @@ describe("an erasure's retry", () => {
 
     // The rebuild fails again: the item stays, the hold stays pending.
     const resumed = await redactCaseLawDecisionWithSupplementHolders({
+      reason: "takedown",
       decisionId: absorbed.id,
       scopedDb,
       readStoredRaw,

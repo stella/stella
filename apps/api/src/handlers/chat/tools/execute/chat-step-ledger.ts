@@ -1,6 +1,6 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
-import * as v from "valibot";
+import type * as v from "valibot";
 
 import {
   CHAT_STEP_LEDGER_LIMITS,
@@ -12,14 +12,21 @@ import {
   type ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 
-import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
-import type {
-  READ_CONTENT_ACROSS_MATTERS_PROJECTION,
-  READ_DOCUMENT_PROJECTION,
-  SEARCH_ACROSS_MATTERS_PROJECTION,
-} from "@/api/lib/chat/projections";
+import {
+  type ChatProjectableToolName,
+  READ_TOOL_REF_FIELD_MAP,
+  type RegistryReadToolName,
+} from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
+import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
+import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
+import {
+  PROVISION_STATUS,
+  PROVISION_UNCOVERED_DATE_REASON,
+} from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -44,15 +51,9 @@ import { isRecord } from "@/api/lib/type-guards";
  * opens the item later.
  */
 
-/** What one registry read answered: its normalized arguments and payload. */
-type ChatStepReadAnswer = {
-  args: Record<string, unknown>;
-  data: unknown;
-};
-
 /** Where one read of a script leaves its answer for the ledger. */
 export type ChatStepCallSink = {
-  answered: (answer: ChatStepReadAnswer) => void;
+  answered: (answer: RegistryReadAnswer) => void;
 };
 
 /** A sink that keeps nothing, for reads outside a recorded step. */
@@ -119,236 +120,469 @@ type FoundItem = { key: string } & (
   | { type: "matter"; matterId: string; title: string }
 );
 
-type StepRefReader = (answer: ChatStepReadAnswer) => FoundItem[];
+/** What one answer says it found. */
+type StepReading =
+  /**
+   * A complete answer and everything it names; an empty list is the answer
+   * itself stating that nothing matched.
+   */
+  | { type: "complete"; items: readonly FoundItem[] }
+  /**
+   * An answer that is not the whole of what was asked: a later page, a page
+   * with more after it or cut short, or a batch with entries it could not
+   * answer. It names what it holds and states nothing about the rest.
+   */
+  | { type: "part"; items: readonly FoundItem[] }
+  /** Still running when the step went on: what had finished by then. */
+  | { type: "running"; items: readonly FoundItem[] }
+  /**
+   * An answer that answers nothing that was asked: a search declined for a
+   * country whose law is not served here, or a batch none of whose entries
+   * could be answered. It names nothing and states nothing about what would
+   * match, so the read is recorded as not through.
+   */
+  | { type: "unanswered" };
 
 const clip = (value: string): string =>
   value.length <= CHAT_STEP_LEDGER_LIMITS.textLength
     ? value
     : `${value.slice(0, CHAT_STEP_LEDGER_LIMITS.textLength - 1)}…`;
 
-const text = v.pipe(v.string(), v.trim(), v.nonEmpty(), v.transform(clip));
-const optionalText = v.fallback(v.optional(v.nullable(text), null), null);
+/** A value an answer may leave out, or state blank, as the ledger keeps it. */
+const textOrNull = (value: string | null | undefined): string | null => {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length === 0 ? null : clip(trimmed);
+};
 
-/** Lenient readers: a field a payload lacks reads as null, an entry with no
- *  identity is skipped. They strip every field they do not name. */
-const decisionFields = v.object({
-  decisionId: text,
-  caseNumber: text,
-  court: text,
-  courtAbbreviation: optionalText,
-  country: text,
-  decisionDate: optionalText,
-  ecli: optionalText,
-  url: optionalText,
-  source_url: optionalText,
-  headnote: v.fallback(
-    v.optional(v.nullable(v.object({ text: optionalText })), null),
-    null,
-  ),
-  metadata: v.fallback(
-    v.optional(v.nullable(v.object({ popularName: optionalText })), null),
-    null,
-  ),
+type DecisionIdentity = Omit<
+  Extract<ChatStepRef, { type: "decision" }>,
+  "type" | "summary"
+>;
+
+/**
+ * A decision as an answer names it, from whatever the answer carries: a
+ * search hit names its court and links, a read that left out the details
+ * and a search still running name its id and case number alone.
+ */
+const decisionIdentity = (decision: {
+  decisionId: string;
+  caseNumber: string;
+  court?: string | null | undefined;
+  courtAbbreviation?: string | null | undefined;
+  country?: string | null | undefined;
+  decisionDate?: string | null | undefined;
+  ecli?: string | null | undefined;
+  url?: string | null | undefined;
+  source_url?: string | null | undefined;
+}): DecisionIdentity => ({
+  decisionId: clip(decision.decisionId),
+  caseNumber: clip(decision.caseNumber),
+  court: textOrNull(decision.court),
+  courtAbbreviation: textOrNull(decision.courtAbbreviation),
+  country: textOrNull(decision.country),
+  // A search hit dates its decision as an instant at midnight UTC.
+  decisionDate: textOrNull(decision.decisionDate)?.slice(0, 10) ?? null,
+  ecli: textOrNull(decision.ecli),
+  url: textOrNull(decision.url),
+  sourceUrl: textOrNull(decision.source_url),
 });
 
-const toDecisionRef = (
-  value: v.InferOutput<typeof decisionFields>,
+const foundDecision = (
+  identity: DecisionIdentity,
+  summary: string | null,
 ): FoundItem => ({
-  key: `decision:${value.decisionId}`,
+  key: `decision:${identity.decisionId}`,
   type: "public",
-  ref: {
-    type: "decision",
-    decisionId: value.decisionId,
-    caseNumber: value.caseNumber,
-    court: value.court,
-    courtAbbreviation: value.courtAbbreviation,
-    country: value.country,
-    // A search hit dates its decision as an instant at midnight UTC.
-    decisionDate: value.decisionDate?.slice(0, 10) ?? null,
-    ecli: value.ecli,
-    summary: value.metadata?.popularName ?? value.headnote?.text ?? null,
-    url: value.url,
-    sourceUrl: value.source_url,
+  ref: { type: "decision", ...identity, summary },
+});
+
+const foundPassages = (
+  identity: DecisionIdentity,
+  hitCount: number,
+): FoundItem => ({
+  key: `decision:${identity.decisionId}`,
+  type: "public",
+  ref: { type: "decisionPassages", ...identity, hitCount },
+});
+
+/** A decision's popular name, where its publisher metadata states one. */
+const popularNameOf = (metadata: unknown): string | null => {
+  const value = isRecord(metadata) ? metadata["popularName"] : undefined;
+  return typeof value === "string" ? textOrNull(value) : null;
+};
+
+const foundStatute = (statute: {
+  eli: string;
+  anchor?: string | null | undefined;
+  citation?: string | null | undefined;
+  title?: string | null | undefined;
+  versionValidFrom: string | null;
+  versionValidTo: string | null;
+  url: string | null;
+  source_url?: string | undefined;
+}): FoundItem => {
+  const eli = clip(statute.eli);
+  const anchor = textOrNull(statute.anchor);
+  const validFrom = textOrNull(statute.versionValidFrom);
+  return {
+    key: `statute:${eli}#${anchor ?? ""}@${validFrom ?? ""}`,
+    type: "public",
+    ref: {
+      type: "statute",
+      eli,
+      anchor,
+      label:
+        textOrNull(statute.citation) ??
+        textOrNull(statute.title) ??
+        anchor ??
+        eli,
+      validFrom,
+      validTo: textOrNull(statute.versionValidTo),
+      url: textOrNull(statute.url),
+      sourceUrl: textOrNull(statute.source_url),
+    },
+  };
+};
+
+const foundDocument = (document: {
+  documentId: string;
+  matterId: string;
+  name: string;
+  kind: string | null;
+}): FoundItem => ({
+  key: `document:${document.matterId}:${document.documentId}`,
+  type: "document",
+  entityId: document.documentId,
+  matterId: document.matterId,
+  title: clip(document.name),
+  kind: textOrNull(document.kind),
+});
+
+/** The matter a ref the read was called with resolved to, by input path. */
+const inputMatterOf = (
+  answer: Pick<RegistryReadAnswer, "inputMatterIds">,
+  path: string,
+): string =>
+  answer.inputMatterIds[path] ??
+  panic(`A read named its matter by ${path} without resolving it`);
+
+/** One read's answer, as its tool's own output contract types it. */
+type StepReadAnswer<TData> = Omit<RegistryReadAnswer, "data"> & {
+  data: TData;
+};
+
+/** How a step reads one tool's answers, bound to that tool's projection. */
+type StepRecordReader<TProjection extends v.GenericSchema> = {
+  readonly projection: TProjection;
+  readonly read: (answer: RegistryReadAnswer) => StepReading;
+};
+
+/**
+ * A step reader over `projection`, the output contract its tool's answers
+ * are projected for the model by. It sees each answer as that contract
+ * types it, so it cannot require a field the tool may leave out, and it
+ * decides for every branch of the contract what the answer found.
+ */
+const stepReader = <TProjection extends v.GenericSchema>(
+  projection: TProjection,
+  read: (answer: StepReadAnswer<v.InferOutput<TProjection>>) => StepReading,
+): StepRecordReader<TProjection> => ({
+  projection,
+  read: (answer) => {
+    // The parse the model's projection of the same answer passes
+    // (`projectForChat`) before the read resolves; an answer that fails it
+    // fails the read, whose entry then keeps no answer.
+    const parsed = parseStrippingUndeclaredKeys(projection, answer.data);
+    return Result.isOk(parsed)
+      ? read({ ...answer, data: parsed.value.output })
+      : panic("A read answered outside its own output contract");
   },
 });
 
-const statuteFields = v.object({
-  eli: text,
-  anchor: optionalText,
-  citation: optionalText,
-  title: optionalText,
-  versionValidFrom: optionalText,
-  versionValidTo: optionalText,
-  url: optionalText,
-  source_url: optionalText,
-});
+const isAbsent = (value: unknown): boolean =>
+  value === undefined || value === null;
 
-const toStatuteRef = (
-  value: v.InferOutput<typeof statuteFields>,
-): FoundItem => ({
-  key: `statute:${value.eli}#${value.anchor ?? ""}@${value.versionValidFrom ?? ""}`,
-  type: "public",
-  ref: {
-    type: "statute",
-    eli: value.eli,
-    anchor: value.anchor,
-    label: value.citation ?? value.title ?? value.anchor ?? value.eli,
-    validFrom: value.versionValidFrom,
-    validTo: value.versionValidTo,
-    url: value.url,
-    sourceUrl: value.source_url,
+/**
+ * What a page of a paged answer found. Only a first page with nothing
+ * after it, read to the end, is the whole answer, so only there does an
+ * empty page state that nothing matched. A call that carries a
+ * continuation token collects the work stored under it, which may be a
+ * later page whatever this call's own arguments say, so it is never taken
+ * for a first page.
+ */
+const pageReading = (
+  args: RegistryReadAnswer["args"],
+  page: {
+    nextCursor: string | null;
+    paginationOutcome?: { type: string } | undefined;
   },
-});
+  items: readonly FoundItem[],
+): StepReading => {
+  const firstPage =
+    isAbsent(args["cursor"]) && isAbsent(args["continuation_token"]);
+  const readToTheEnd =
+    page.paginationOutcome === undefined ||
+    page.paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type;
+  return firstPage && page.nextCursor === null && readToTheEnd
+    ? { type: "complete", items }
+    : { type: "part", items };
+};
 
-/** Each entry of `list` that `schema` reads, mapped; the rest skipped. */
-const readEach = <TSchema extends v.GenericSchema>(
-  list: unknown,
-  schema: TSchema,
-  map: (value: v.InferOutput<TSchema>) => FoundItem | null,
-): FoundItem[] =>
-  Array.isArray(list)
-    ? list.flatMap((entry: unknown) => {
-        const parsed = v.safeParse(schema, entry);
-        const ref = parsed.success ? map(parsed.output) : null;
-        return ref === null ? [] : [ref];
-      })
-    : [];
+/**
+ * What a batch read found, from whether each of its entries was answered:
+ * every entry answered is the whole answer, some is a part of it, and none
+ * is a read that answered nothing asked. An answered entry may find
+ * nothing; an unanswered one (never looked up, or not readable) states
+ * nothing either way.
+ */
+const batchReading = (
+  answered: readonly boolean[],
+  items: readonly FoundItem[],
+): StepReading => {
+  if (answered.every(Boolean)) {
+    return { type: "complete", items };
+  }
+  return answered.some(Boolean)
+    ? { type: "part", items }
+    : { type: "unanswered" };
+};
 
-const field = (value: unknown, key: string): unknown =>
-  isRecord(value) ? value[key] : undefined;
+/** Whether a batch decision read answered an entry with each status. */
+const DECISION_ENTRY_ANSWERED = {
+  [DECISION_READ_STATUS.found]: true,
+  // The answer that no decision the public may read has the id.
+  [DECISION_READ_STATUS.notFound]: true,
+  [DECISION_READ_STATUS.pending]: false,
+  [DECISION_READ_STATUS.readFailed]: false,
+} as const satisfies Record<
+  (typeof DECISION_READ_STATUS)[keyof typeof DECISION_READ_STATUS],
+  boolean
+>;
 
-const stringArg = (
-  args: Record<string, unknown>,
-  key: string,
-): string | null => {
-  const value = args[key];
-  return typeof value === "string" && value.trim().length > 0
-    ? value.trim()
+/** Whether an `uncovered_date` provision entry with each reason answered. */
+const UNCOVERED_DATE_ANSWERED = {
+  // The work has no text on that date.
+  [PROVISION_UNCOVERED_DATE_REASON.noVersionInForce]: true,
+  // Whether a version applies could not be said.
+  [PROVISION_UNCOVERED_DATE_REASON.publisherWindowInconsistent]: false,
+} as const satisfies Record<
+  (typeof PROVISION_UNCOVERED_DATE_REASON)[keyof typeof PROVISION_UNCOVERED_DATE_REASON],
+  boolean
+>;
+
+type ProjectedReadName = ChatProjectableToolName<
+  typeof READ_TOOL_REF_FIELD_MAP
+>;
+type ReadProjection<TName extends ProjectedReadName> =
+  (typeof READ_TOOL_REF_FIELD_MAP)[TName]["projection"];
+
+/**
+ * What each read's answer names, by tool, each over its own projection.
+ * Exhaustive over the read catalog, so a new read cannot ship without
+ * deciding what its step row shows; `null` records the call (what was
+ * asked, whether it went through) with nothing found and nothing stated,
+ * for reads whose answer is not a citable item.
+ */
+type StepReaders = {
+  [TName in RegistryReadToolName]: TName extends ProjectedReadName
+    ? StepRecordReader<ReadProjection<TName>> | null
     : null;
 };
 
-type SearchHit = NonNullable<
-  v.InferOutput<typeof SEARCH_ACROSS_MATTERS_PROJECTION>["hits"]
->[number];
-type ReadContent = v.InferOutput<typeof READ_CONTENT_ACROSS_MATTERS_PROJECTION>;
-type ReadDocument = v.InferOutput<typeof READ_DOCUMENT_PROJECTION>;
-
-/**
- * A document as the reads answer it, keyed as their chat projections name
- * each id: a key renamed there fails to compile here instead of every
- * answer parsing to nothing.
- */
-const documentFields = v.object({
-  documentId: text,
-  matterId: text,
-  name: text,
-  kind: optionalText,
-} satisfies Record<keyof SearchHit & keyof ReadContent & DocumentKey, unknown>);
-type DocumentKey = "documentId" | "matterId" | "name" | "kind";
-
-const toDocumentRef = (
-  value: v.InferOutput<typeof documentFields>,
-): FoundItem => ({
-  key: `document:${value.matterId}:${value.documentId}`,
-  type: "document",
-  entityId: value.documentId,
-  matterId: value.matterId,
-  title: value.name,
-  kind: value.kind,
-});
-
-const readFoundDecisions: StepRefReader = ({ data }) =>
-  readEach(
-    field(data, "items"),
-    v.object({ decision: decisionFields }),
-    (item) => toDecisionRef(item.decision),
-  );
-
-const readMatterDocuments: StepRefReader = ({ args, data }) => {
-  const matterId = stringArg(args, "matter_id");
-  return matterId === null
-    ? []
-    : readEach(
-        field(data, "documents"),
-        v.object({ id: text, name: text, kind: optionalText }),
-        (document) =>
-          toDocumentRef({
+export const STEP_RECORD_READERS = {
+  search_case_law: stepReader(
+    READ_TOOL_REF_FIELD_MAP.search_case_law.projection,
+    ({ args, data }) => {
+      if (!("status" in data)) {
+        return pageReading(
+          args,
+          data,
+          data.results.map((hit) =>
+            foundDecision(
+              decisionIdentity(hit),
+              textOrNull(hit.headnote?.text),
+            ),
+          ),
+        );
+      }
+      switch (data.status) {
+        case "running":
+          // Nothing had finished yet: no partial answer to name from.
+          if (data.partial === null) {
+            return { type: "running", items: [] };
+          }
+          return {
+            type: "running",
+            items: data.partial.decisions.map((decision) =>
+              foundDecision(decisionIdentity(decision), null),
+            ),
+          };
+        case "unavailable":
+          return { type: "unanswered" };
+        default:
+          data satisfies never;
+          return panic("Unhandled case-law search answer");
+      }
+    },
+  ),
+  read_case_law_decision: stepReader(
+    READ_TOOL_REF_FIELD_MAP.read_case_law_decision.projection,
+    ({ data }) =>
+      batchReading(
+        // A decision not fetched yet, or whose read failed, is not an
+        // answer that it holds nothing.
+        data.items.map(({ status }) => DECISION_ENTRY_ANSWERED[status]),
+        data.items.flatMap((item) => {
+          if (item.status !== DECISION_READ_STATUS.found) {
+            return [];
+          }
+          const { decision } = item;
+          const identity = decisionIdentity(decision);
+          // A read with `query` answers the passages that hold its words.
+          if (decision.matches !== undefined) {
+            return decision.matches.hitCount > 0
+              ? [foundPassages(identity, decision.matches.hitCount)]
+              : [];
+          }
+          return [
+            foundDecision(
+              identity,
+              popularNameOf(decision.metadata) ??
+                textOrNull(decision.textFields?.headnote),
+            ),
+          ];
+        }),
+      ),
+  ),
+  search_legislation: stepReader(
+    READ_TOOL_REF_FIELD_MAP.search_legislation.projection,
+    ({ args, data }) => {
+      if (!("status" in data)) {
+        return pageReading(args, data, data.results.map(foundStatute));
+      }
+      switch (data.status) {
+        case "running":
+          return { type: "running", items: [] };
+        case "unavailable":
+          return { type: "unanswered" };
+        default:
+          data satisfies never;
+          return panic("Unhandled legislation search answer");
+      }
+    },
+  ),
+  read_statute: stepReader(
+    READ_TOOL_REF_FIELD_MAP.read_statute.projection,
+    ({ data }) => ({
+      type: "complete",
+      // A read with `query` that no provision holds found nothing in the act.
+      items:
+        data.statute.matches?.hitCount === 0
+          ? []
+          : [foundStatute(data.statute)],
+    }),
+  ),
+  read_statute_provisions: stepReader(
+    READ_TOOL_REF_FIELD_MAP.read_statute_provisions.projection,
+    ({ data }) => {
+      const entries = data.items.map(
+        (item): { answered: boolean; found: readonly FoundItem[] } => {
+          switch (item.status) {
+            case PROVISION_STATUS.found:
+              return { answered: true, found: [foundStatute(item)] };
+            // The provision is there; only its wording does not travel.
+            case PROVISION_STATUS.textWithheld:
+              return {
+                answered: true,
+                found: [
+                  foundStatute({
+                    ...item,
+                    url: item.url ?? null,
+                    versionValidFrom: null,
+                    versionValidTo: null,
+                  }),
+                ],
+              };
+            case PROVISION_STATUS.notFound:
+            case PROVISION_STATUS.provisionNotFound:
+              return { answered: true, found: [] };
+            // A date no version covers is an answer; publisher dates that
+            // leave the version undecided are not.
+            case PROVISION_STATUS.uncoveredDate:
+              return {
+                answered: UNCOVERED_DATE_ANSWERED[item.reason],
+                found: [],
+              };
+            // An entry its input refused was never looked up.
+            case PROVISION_STATUS.invalid:
+              return { answered: false, found: [] };
+            default:
+              item satisfies never;
+              return panic("Unhandled provision read entry");
+          }
+        },
+      );
+      return batchReading(
+        entries.map(({ answered }) => answered),
+        entries.flatMap(({ found }) => found),
+      );
+    },
+  ),
+  search_across_matters: stepReader(
+    READ_TOOL_REF_FIELD_MAP.search_across_matters.projection,
+    ({ args, data }) => pageReading(args, data, data.hits.map(foundDocument)),
+  ),
+  read_content_across_matters: stepReader(
+    READ_TOOL_REF_FIELD_MAP.read_content_across_matters.projection,
+    ({ data }) => ({ type: "complete", items: [foundDocument(data)] }),
+  ),
+  list_documents: stepReader(
+    READ_TOOL_REF_FIELD_MAP.list_documents.projection,
+    (answer) => {
+      const matterId = inputMatterOf(answer, "matter_id");
+      return pageReading(
+        answer.args,
+        answer.data,
+        answer.data.documents.map((document) =>
+          foundDocument({
             documentId: document.id,
             matterId,
             name: document.name,
             kind: document.kind,
           }),
+        ),
       );
-};
-
-type ReadDocumentKey = "documentId" | "name";
-
-const readOneDocument: StepRefReader = ({ args, data }) => {
-  const matterId = stringArg(args, "matter_id");
-  const parsed = v.safeParse(
-    v.object({
-      ...({ documentId: text, name: text } satisfies Record<
-        keyof ReadDocument & ReadDocumentKey,
-        unknown
-      >),
-      // Only some answers name a kind.
-      kind: optionalText,
-    }),
-    data,
-  );
-  return matterId === null || !parsed.success
-    ? []
-    : [
-        toDocumentRef({
-          documentId: parsed.output.documentId,
-          matterId,
-          name: parsed.output.name,
-          kind: parsed.output.kind,
+    },
+  ),
+  read_document: stepReader(
+    READ_TOOL_REF_FIELD_MAP.read_document.projection,
+    (answer) => ({
+      type: "complete",
+      items: [
+        foundDocument({
+          documentId: answer.data.documentId,
+          matterId: inputMatterOf(answer, "document_id"),
+          name: answer.data.name,
+          // Only the current version's answer names a kind.
+          kind: "kind" in answer.data ? answer.data.kind : null,
         }),
-      ];
-};
-
-/**
- * What each read's answer names, by tool. Exhaustive over the read catalog,
- * so a new read cannot ship without deciding what its step row shows; `null`
- * records the call (what was asked, whether it went through) with nothing
- * found, for reads whose answer is not a citable item.
- */
-const STEP_REF_READERS = {
-  search_case_law: ({ data }) =>
-    readEach(field(data, "results"), decisionFields, toDecisionRef),
-  read_case_law_decision: readFoundDecisions,
-  search_legislation: ({ data }) =>
-    readEach(field(data, "results"), statuteFields, (hit) =>
-      toStatuteRef({ ...hit, anchor: null, citation: null }),
-    ),
-  read_statute: ({ data }) =>
-    readEach([field(data, "statute")], statuteFields, (statute) =>
-      toStatuteRef({ ...statute, anchor: null, citation: null }),
-    ),
-  read_statute_provisions: ({ data }) =>
-    readEach(
-      field(data, "items"),
-      v.object({ ...statuteFields.entries, status: v.literal("found") }),
-      toStatuteRef,
-    ),
-  search_across_matters: ({ data }) =>
-    readEach(field(data, "hits"), documentFields, toDocumentRef),
-  read_content_across_matters: ({ data }) =>
-    readEach([data], documentFields, toDocumentRef),
-  list_documents: readMatterDocuments,
-  read_document: readOneDocument,
-  list_matters: ({ data }) =>
-    readEach(
-      field(data, "matters"),
-      v.object({ id: text, name: text }),
-      (matter): FoundItem => ({
-        key: `matter:${matter.id}`,
-        type: "matter",
-        matterId: matter.id,
-        title: matter.name,
-      }),
-    ),
+      ],
+    }),
+  ),
+  list_matters: stepReader(
+    READ_TOOL_REF_FIELD_MAP.list_matters.projection,
+    ({ args, data }) =>
+      pageReading(
+        args,
+        data,
+        data.matters.map((matter): FoundItem => ({
+          key: `matter:${matter.id}`,
+          type: "matter",
+          matterId: matter.id,
+          title: clip(matter.name),
+        })),
+      ),
+  ),
   fetch: null,
   search: null,
   list_contacts: null,
@@ -389,7 +623,7 @@ const STEP_REF_READERS = {
   compare_documents_download: null,
   read_file_delivery_text: null,
   reformat_into_template_download: null,
-} as const satisfies Record<RegistryReadToolName, StepRefReader | null>;
+} as const satisfies StepReaders;
 
 /** The arguments a person recognises as a filter, by argument name. */
 const FILTER_ARGS = [
@@ -462,18 +696,53 @@ const keptRef = (
   }
 };
 
-const STEP_REF_READER_BY_TOOL: ReadonlyMap<string, StepRefReader | null> =
-  new Map(Object.entries(STEP_REF_READERS));
+const STEP_RECORD_READER_BY_TOOL: ReadonlyMap<
+  string,
+  { readonly read: (answer: RegistryReadAnswer) => StepReading } | null
+> = new Map(Object.entries(STEP_RECORD_READERS));
 
-const readerOf = (tool: string): StepRefReader | null =>
-  STEP_REF_READER_BY_TOOL.get(tool) ?? null;
+/** What `tool`'s answer says, or null for a read that names nothing. */
+const readingOf = (
+  tool: string,
+  answer: RegistryReadAnswer,
+): StepReading | null =>
+  STEP_RECORD_READER_BY_TOOL.get(tool)?.read(answer) ?? null;
+
+/** How a read settled: whether what it resolved with reached the script. */
+type ChatStepSettlement = "ok" | "error";
+
+/** A call's outcome, from how it settled and what its answer says. */
+const outcomeOf = (
+  settlement: ChatStepSettlement,
+  reading: StepReading | null,
+): ChatStepCallOutcome => {
+  if (settlement === "error") {
+    return "error";
+  }
+  switch (reading?.type) {
+    case undefined:
+      return "ok";
+    // The read went through but answered nothing that was asked.
+    case "unanswered":
+      return "error";
+    case "part":
+      return "ok";
+    case "complete":
+      return reading.items.length === 0 ? "nothingFound" : "ok";
+    case "running":
+      return "running";
+    default:
+      reading satisfies never;
+      return panic("Unhandled step reading");
+  }
+};
 
 type RecordStepCallProps = {
   tool: string;
   /** The arguments the script passed, for a read that never answered. */
   callArgs: unknown;
-  answer: ChatStepReadAnswer | undefined;
-  outcome: ChatStepCallOutcome;
+  answer: RegistryReadAnswer | undefined;
+  outcome: ChatStepSettlement;
 };
 
 /** One step's ledger, filled as its reads settle. */
@@ -494,12 +763,15 @@ export const createChatStepLedgerRecorder = (
         return;
       }
       const args = answer?.args ?? (isRecord(callArgs) ? callArgs : {});
-      const reader = readerOf(tool);
+      const reading =
+        outcome === "ok" && answer !== undefined
+          ? readingOf(tool, answer)
+          : null;
       const seen = new Set<string>();
       const named =
-        answer === undefined || reader === null
+        reading === null || reading.type === "unanswered"
           ? []
-          : reader(answer).filter((item) => {
+          : reading.items.filter((item) => {
               if (!isInScope(item, scope) || seen.has(item.key)) {
                 return false;
               }
@@ -510,7 +782,7 @@ export const createChatStepLedgerRecorder = (
         tool: clip(tool),
         queries: readQueries(args),
         filters: readFilters(args),
-        outcome,
+        outcome: outcomeOf(outcome, reading),
         // Only a kept item is given a ref; one past the limit is counted.
         found: named
           .slice(0, CHAT_STEP_LEDGER_LIMITS.refsPerCall)
@@ -544,7 +816,7 @@ export const runRecordedStepCall = async <T>({
   callArgs: unknown;
   run: () => Promise<T>;
 }): Promise<T> => {
-  let answer: ChatStepReadAnswer | undefined;
+  let answer: RegistryReadAnswer | undefined;
   const sink: ChatStepCallSink = {
     answered: (value) => {
       answer = value;
@@ -553,7 +825,7 @@ export const runRecordedStepCall = async <T>({
   // The read's own settlement decides its entry; whatever it resolves or
   // rejects with reaches the script untouched. A read that rejected never
   // got here, so its entry keeps no answer.
-  const settled: { outcome: ChatStepCallOutcome } = { outcome: "error" };
+  const settled: { outcome: ChatStepSettlement } = { outcome: "error" };
   return await currentStepCall
     .run(sink, run)
     .then((value) => {

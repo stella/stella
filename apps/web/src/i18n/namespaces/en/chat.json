@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {# more lookup not shown} other {# more lookups not shown}}",
       "notRecorded": "This step ran before stella recorded what each step looks up.",
       "nothingFound": "Nothing matched.",
+      "passagesMatched": "{count, plural, one {# matching passage} other {# matching passages}}",
+      "stillRunning": "Still running. A later lookup collects the results.",
       "technicalDetails": "Technical details",
       "usedInAnswer": "Used in the answer",
       "versionFrom": "Version from {date}"

@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {További # lekérdezés nem látható} other {További # lekérdezés nem látható}}",
       "notRecorded": "Ez a lépés még azelőtt futott, hogy a stella rögzítette volna, mit keres az egyes lépés.",
       "nothingFound": "Nincs találat.",
+      "passagesMatched": "{count, plural, one {# egyező szakasz} other {# egyező szakasz}}",
+      "stillRunning": "Még fut. Az eredményeket egy későbbi lekérdezés hozza.",
       "technicalDetails": "Technikai részletek",
       "usedInAnswer": "Szerepel a válaszban",
       "versionFrom": "{date} óta hatályos szöveg"

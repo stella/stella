@@ -44,7 +44,6 @@ import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { reconcileQueuedRuns } from "@/api/lib/queue-reconcile-scan";
 import type { ReconcileQueuedRunsResult } from "@/api/lib/queue-reconcile-scan";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import type { ConcurrencyOnlyActionKind } from "@/api/lib/rate-limit/action-kinds";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
@@ -363,6 +362,7 @@ const startDocumentRunWorker = <
       });
     },
     {
+      errorLog: { event: "document_run.worker_error", fields: { queue: name } },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -399,13 +399,6 @@ const startDocumentRunWorker = <
       },
     });
   });
-
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("document_run.worker_error", {
-      queue: name,
-    }),
-  );
 
   logger.info("document_run.worker_started", {
     queue: name,

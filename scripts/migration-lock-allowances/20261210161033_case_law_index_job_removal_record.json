@@ -1,0 +1,4 @@
+{
+  "add-column": "Three nullable columns without defaults on case_law_index_jobs are catalog-only changes: no rewrite and no scan. The ACCESS EXCLUSIVE lock is held for the catalog update only, the corpus schema lane has drained the corpus writers, and the 1s lock_timeout fails the migration rather than stalling traffic.",
+  "add-constraint": "Each check is added NOT VALID, so the ACCESS EXCLUSIVE lock covers the catalog update and no row scan; new writes are checked at once and the registered online validations run after the schema locks are released. The operation check widens an IN list, as the earlier withdraw widening did. The corpus schema lane has drained the corpus writers, and the 1s lock_timeout bounds the wait."
+}

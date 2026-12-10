@@ -1,0 +1,5 @@
+{
+  "row-level-security": "ENABLE RLS applies only to the new empty removed-decisions table before any code reads or writes it, under the 1s lock_timeout and 5s statement_timeout.",
+  "create-policy": "The ingestion policy is installed on the new empty removed-decisions table before any code reads or writes it, under the 1s lock_timeout and 5s statement_timeout.",
+  "replace-view": "Replacing case_law_withdrawal_status keeps its columns and grants and rewrites only the catalog; the 1s lock_timeout bounds the wait for readers of the view."
+}

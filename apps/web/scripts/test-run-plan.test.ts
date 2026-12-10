@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { planTestRuns } from "./test-run-plan";
+import { planTestRuns, runCoversFile, withJunitReport } from "./test-run-plan";
 import type { PathKind } from "./test-run-plan";
 
 const ON_DISK: Readonly<Record<string, PathKind>> = {
@@ -21,14 +21,19 @@ const DIRECTORY_FILES: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
-const planWithMissing = (argv: readonly string[]) =>
+const planWithMissing = (
+  argv: readonly string[],
+  packageRoot = "/repo/apps/web",
+) =>
   planTestRuns({
     argv,
+    packageRoot,
     pathKind: (arg) => ON_DISK[arg] ?? "missing",
     testFilesIn: (directory) => DIRECTORY_FILES[directory] ?? [],
   });
 
-const plan = (argv: readonly string[]) => planWithMissing(argv).runs;
+const plan = (argv: readonly string[], packageRoot?: string) =>
+  planWithMissing(argv, packageRoot).runs;
 
 describe("planTestRuns", () => {
   test("without paths, runs every kind and passes flags to each", () => {
@@ -42,7 +47,11 @@ describe("planTestRuns", () => {
 
   test("with a file, runs only that file", () => {
     expect(plan(["src/features/avt/verdict.test.ts"])).toEqual([
-      { label: "unit", args: ["./src/features/avt/verdict.test.ts"] },
+      {
+        label: "unit",
+        args: ["./src/features/avt/verdict.test.ts"],
+        scope: { kind: "files", files: ["src/features/avt/verdict.test.ts"] },
+      },
     ]);
   });
 
@@ -55,8 +64,13 @@ describe("planTestRuns", () => {
       "formats",
     ]);
 
+    // `-t` leaves tests of each file out, so no run vouches for a file.
     expect(runs).toEqual([
-      { label: "unit", args: ["./src/lib/format.test.ts", "-t", "formats"] },
+      {
+        label: "unit",
+        args: ["./src/lib/format.test.ts", "-t", "formats"],
+        scope: { kind: "filtered" },
+      },
       {
         label: "dom",
         args: [
@@ -65,6 +79,7 @@ describe("planTestRuns", () => {
           "-t",
           "formats",
         ],
+        scope: { kind: "filtered" },
       },
       {
         label: "e2e-unit",
@@ -74,7 +89,19 @@ describe("planTestRuns", () => {
           "-t",
           "formats",
         ],
+        scope: { kind: "filtered" },
       },
+    ]);
+    expect(
+      plan([
+        "./src/lib/format.test.ts",
+        "src/components/editor.dom.test.tsx",
+        "e2e/unit/network-metrics.test.ts",
+      ]).map((run) => run.scope),
+    ).toEqual([
+      { kind: "files", files: ["src/lib/format.test.ts"] },
+      { kind: "files", files: ["src/components/editor.dom.test.tsx"] },
+      { kind: "files", files: ["e2e/unit/network-metrics.test.ts"] },
     ]);
   });
 
@@ -86,6 +113,13 @@ describe("planTestRuns", () => {
           "./src/features/avt/verdict.test.ts",
           "./src/features/avt/claim-review.logic.test.ts",
         ],
+        scope: {
+          kind: "files",
+          files: [
+            "src/features/avt/verdict.test.ts",
+            "src/features/avt/claim-review.logic.test.ts",
+          ],
+        },
       },
     ]);
   });
@@ -99,22 +133,112 @@ describe("planTestRuns", () => {
     }
   });
 
-  test("keeps absolute paths as given", () => {
-    expect(plan(["/repo/apps/web/e2e/unit/deferred-cleanup.test.ts"])).toEqual([
+  // The scope holds paths as the matrix names them, relative to apps/web.
+  test("keeps absolute paths as given, and scopes them to the package", () => {
+    const runs = plan(["/repo/apps/web/e2e/unit/deferred-cleanup.test.ts"]);
+    expect(runs).toEqual([
       {
         label: "e2e-unit",
         args: [
           "--parallel=2",
           "/repo/apps/web/e2e/unit/deferred-cleanup.test.ts",
         ],
+        scope: {
+          kind: "files",
+          files: ["e2e/unit/deferred-cleanup.test.ts"],
+        },
+      },
+    ]);
+    expect(
+      runCoversFile(
+        runs[0]?.scope ?? { kind: "filtered" },
+        "e2e/unit/deferred-cleanup.test.ts",
+      ),
+    ).toBe(true);
+  });
+
+  test("keeps drive-rooted absolute paths as given, and scopes them to the package", () => {
+    expect(
+      plan(
+        ["C:\\repo\\apps\\web\\src\\lib\\format.test.ts"],
+        "C:\\repo\\apps\\web",
+      ),
+    ).toEqual([
+      {
+        label: "unit",
+        args: ["C:/repo/apps/web/src/lib/format.test.ts"],
+        scope: { kind: "files", files: ["src/lib/format.test.ts"] },
       },
     ]);
   });
 
-  test("keeps drive-rooted absolute paths as given", () => {
-    expect(plan(["C:\\repo\\apps\\web\\src\\lib\\format.test.ts"])).toEqual([
-      { label: "unit", args: ["C:/repo/apps/web/src/lib/format.test.ts"] },
-    ]);
+  test("a relative path with `..` or `./` segments scopes to the file it names", () => {
+    const scopeOf = (arg: string, packageRoot: string) =>
+      planTestRuns({
+        argv: [arg],
+        packageRoot,
+        pathKind: () => "file",
+        testFilesIn: () => [],
+      }).runs.map((run) => run.scope);
+
+    for (const arg of [
+      "../web/src/components/chat/x.dom.test.tsx",
+      "src/components/../components/chat/x.dom.test.tsx",
+      "././src/components/chat/x.dom.test.tsx",
+    ]) {
+      const scopes = scopeOf(arg, "/repo/apps/web");
+      expect(scopes, arg).toEqual([
+        { kind: "files", files: ["src/components/chat/x.dom.test.tsx"] },
+      ]);
+      expect(
+        runCoversFile(
+          scopes[0] ?? { kind: "filtered" },
+          "src/components/chat/x.dom.test.tsx",
+        ),
+        arg,
+      ).toBe(true);
+    }
+    expect(
+      scopeOf("..\\web\\.\\src\\lib\\format.test.ts", "C:\\repo\\apps\\web"),
+    ).toEqual([{ kind: "files", files: ["src/lib/format.test.ts"] }]);
+  });
+
+  test("an absolute directory scopes its files to the package", () => {
+    expect(
+      planTestRuns({
+        argv: ["/repo/apps/web/src/features/avt"],
+        packageRoot: "/repo/apps/web",
+        pathKind: () => "directory",
+        testFilesIn: (directory) => [`${directory}/verdict.test.ts`],
+      }).runs.map((run) => run.scope),
+    ).toEqual([{ kind: "files", files: ["src/features/avt/verdict.test.ts"] }]);
+  });
+
+  test("a caller flag that leaves files or tests out narrows every run, unlike the unit run's own ignore patterns", () => {
+    for (const flags of [
+      ["--changed"],
+      ["--changed=origin/main"],
+      ["--path-ignore-patterns=src/lib/**"],
+      ["--path-ignore-patterns", "src/lib/**"],
+      ["--only"],
+      ["--shard=1/2"],
+      ["--test-name-pattern=formats"],
+    ]) {
+      for (const runs of [
+        plan(flags),
+        plan(["src/features/avt/verdict.test.ts", ...flags]),
+      ]) {
+        expect(runs.length).toBeGreaterThan(0);
+        for (const run of runs) {
+          expect(run.scope).toEqual({ kind: "filtered" });
+        }
+      }
+    }
+    const unit = plan([]).find((run) => run.label === "unit");
+    expect(
+      unit?.args.some((arg) => arg.startsWith("--path-ignore-patterns=")),
+    ).toBe(true);
+    expect(unit?.scope).toEqual({ kind: "suite", suite: "unit" });
   });
 
   test("a directory without test files plans nothing to run", () => {
@@ -169,15 +293,86 @@ describe("planTestRuns", () => {
           "./src/features/avt/verdict.test.ts",
           "--reporter-outfile=results.xml",
         ],
+        scope: { kind: "files", files: ["src/features/avt/verdict.test.ts"] },
       },
     ]);
   });
 
-  test("a bare name that is not a path stays a filter", () => {
+  test("a bare name that is not a path stays a filter, and the suite runs it narrows vouch for no file", () => {
     const { runs, missingPaths } = planWithMissing(["verdict"]);
 
     expect(missingPaths).toEqual([]);
     expect(runs.map((run) => run.label)).toEqual(["unit", "dom", "e2e-unit"]);
+    for (const run of runs) {
+      expect(run.scope).toEqual({ kind: "filtered" });
+      expect(runCoversFile(run.scope, "src/features/avt/verdict.test.ts")).toBe(
+        false,
+      );
+    }
+    expect(plan([]).map((run) => run.scope)).toEqual([
+      { kind: "suite", suite: "unit" },
+      { kind: "suite", suite: "dom" },
+      { kind: "suite", suite: "e2e-unit" },
+    ]);
+  });
+
+  test("a JUnit report reuses the outfile the caller gave, or adds one", () => {
+    expect(withJunitReport(["./a.test.ts"], "/tmp/r.xml")).toEqual({
+      args: [
+        "./a.test.ts",
+        "--reporter=junit",
+        "--reporter-outfile=/tmp/r.xml",
+      ],
+      junitPath: "/tmp/r.xml",
+    });
+    for (const args of [
+      ["--reporter=junit", "--reporter-outfile=out/web.dom-1.xml"],
+      ["--reporter", "junit", "--reporter-outfile", "out/web.dom-1.xml"],
+    ]) {
+      expect(withJunitReport(args, "/tmp/r.xml")).toEqual({
+        args,
+        junitPath: "out/web.dom-1.xml",
+      });
+    }
+    expect(
+      withJunitReport(["--reporter-outfile=out/web.xml"], "/tmp/r.xml"),
+    ).toEqual({
+      args: ["--reporter-outfile=out/web.xml", "--reporter=junit"],
+      junitPath: "out/web.xml",
+    });
+    expect(withJunitReport(["--reporter=dots"], "/tmp/r.xml")).toBeUndefined();
+  });
+
+  // Bun applies the last `--reporter` and `--reporter-outfile` it is given.
+  test("a JUnit report follows the last reporter and outfile the caller gave", () => {
+    expect(
+      withJunitReport(["--reporter=junit", "--reporter=dots"], "/tmp/r.xml"),
+    ).toBeUndefined();
+    expect(
+      withJunitReport(
+        ["--reporter", "dots", "--reporter=junit", "--reporter-outfile=a.xml"],
+        "/tmp/r.xml",
+      ),
+    ).toEqual({
+      args: [
+        "--reporter",
+        "dots",
+        "--reporter=junit",
+        "--reporter-outfile=a.xml",
+      ],
+      junitPath: "a.xml",
+    });
+    expect(
+      withJunitReport(
+        [
+          "--reporter=junit",
+          "--reporter-outfile=a.xml",
+          "--reporter-outfile",
+          "b.xml",
+        ],
+        "/tmp/r.xml",
+      )?.junitPath,
+    ).toBe("b.xml");
   });
 
   test("splits the full-suite DOM run across domShards round-robin and schedules them first", () => {
@@ -250,6 +445,14 @@ describe("planTestRuns", () => {
         const fileRuns = runsOf(runs, file);
         expect(fileRuns).toHaveLength(1);
         expect(fileRuns[0]?.args).toContain("--isolate");
+      }
+      // A run's scope names exactly the files its arguments run.
+      for (const file of files) {
+        expect(
+          runs
+            .filter((run) => runCoversFile(run.scope, file))
+            .map((run) => run.label),
+        ).toEqual(runsOf(runs, file).map((run) => run.label));
       }
     }
   });

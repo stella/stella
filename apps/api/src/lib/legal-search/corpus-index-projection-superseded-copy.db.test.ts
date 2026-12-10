@@ -337,10 +337,12 @@ describe("the claim's decision about a drifted copy a state still names", () => 
     await run(sql`
       DELETE FROM case_law_decisions WHERE id = ${served.entityId}
     `);
+    // The audit trail outlives the decision; its withdrawal no longer proves
+    // anything about the copy.
     const trail = await db.execute(sql`
       SELECT 1 FROM case_law_index_jobs WHERE decision_id = ${served.entityId}
     `);
-    expect(trail.rows).toEqual([]);
+    expect(trail.rows.length).toBeGreaterThan(0);
     await expectClaimedUnproven(served);
   });
 

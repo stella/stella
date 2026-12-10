@@ -47,6 +47,8 @@ export type AppOnlyWriteId =
   | "organization-settings.sso.saml.parse-metadata.post"
   | "organization-settings.sso.scim-tokens.post"
   | "organization-settings.sso.scim-tokens.delete"
+  | "organization-settings.two-factor.members.reset.post"
+  | "organization-settings.two-factor.policy.put"
   | "case-law.anchor-redirects.read"
   | "case-law.citations.check"
   | "case-law.citing-decisions.read"

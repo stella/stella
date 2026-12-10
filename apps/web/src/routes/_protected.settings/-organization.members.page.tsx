@@ -16,6 +16,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { UserIdentity } from "@/components/user-avatar";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
@@ -36,6 +37,7 @@ import { MemberAiClientAccessCell } from "@/routes/_protected.settings/organizat
 import { MemberBillingAccessCell } from "@/routes/_protected.settings/organization/-components/organization/member-billing-access-cell";
 import { RoleCell } from "@/routes/_protected.settings/organization/-components/organization/member-role-cell";
 import { filterOrganizationLists } from "@/routes/_protected.settings/organization/-components/organization/members-search.logic";
+import { ResetMemberTwoFactorDialog } from "@/routes/_protected.settings/organization/-components/two-factor/reset-member-two-factor-dialog";
 
 import {
   INITIAL_MEMBERS_SORT,
@@ -105,6 +107,11 @@ export const MembersPage = () => {
   })();
 
   const removeMember = useRemoveMember();
+  const [twoFactorReset, setTwoFactorReset] = useState<{
+    memberId: string;
+    memberName: string;
+  } | null>(null);
+  const canResetTwoFactor = usePermissions({ member: ["update"] });
   const cancelInvitation = useCancelInvitation();
   const timeBilling = useTimeBillingPreviewEnabled();
   const inviteMember = useInviteMember();
@@ -191,6 +198,18 @@ export const MembersPage = () => {
         const rowActions: readonly EntityAction[] = isSelf
           ? []
           : [
+              ...(canResetTwoFactor
+                ? [
+                    {
+                      label: t("settings.organization.twoFactor.resetAction"),
+                      onClick: () =>
+                        setTwoFactorReset({
+                          memberId: member.id,
+                          memberName: member.user.name,
+                        }),
+                    },
+                  ]
+                : []),
               {
                 label: t("common.removeMember"),
                 variant: "destructive",
@@ -263,6 +282,18 @@ export const MembersPage = () => {
             {t("organization.members.noMembersFound")}
           </TableCell>
         </TableRow>
+      )}
+      {twoFactorReset !== null && (
+        <ResetMemberTwoFactorDialog
+          memberId={twoFactorReset.memberId}
+          memberName={twoFactorReset.memberName}
+          onOpenChange={(open) => {
+            if (!open) {
+              setTwoFactorReset(null);
+            }
+          }}
+          open
+        />
       )}
     </MembersShell>
   );

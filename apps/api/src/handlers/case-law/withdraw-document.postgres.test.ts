@@ -129,6 +129,7 @@ if (!databaseUrl || !runPostgresTests) {
       const id = await seedDecision();
 
       const outcome = await redactCaseLawDecision({
+        reason: "takedown",
         decisionId: id,
         scopedDb,
         sweepRaw: async () => ({ type: "swept", legacy: "none" }),

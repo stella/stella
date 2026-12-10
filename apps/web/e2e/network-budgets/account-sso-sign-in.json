@@ -1,16 +1,22 @@
 {
   "route": "/settings/account/security",
-  "reason": "Security settings reads SSO sign-in methods and the bounded metadata-only recent security email verification log for the authenticated account.",
+  "reason": "Security settings reads SSO sign-in methods and the bounded metadata-only recent security email verification log for the authenticated account. The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
   "budget": {
     "depth": 0,
-    "requests": ["GET /v1/me/sso-sign-in", "GET /v1/me/security-emails"],
+    "requests": [
+      "GET /v1/me/security-emails",
+      "GET /v1/me/sso-sign-in",
+      "GET /v1/me/two-factor-requirement"
+    ],
     "dbQueries": {
+      "GET /v1/me/security-emails": 4,
       "GET /v1/me/sso-sign-in": 6,
-      "GET /v1/me/security-emails": 4
+      "GET /v1/me/two-factor-requirement": 2
     },
     "responseSizes": {
+      "GET /v1/me/security-emails": 2048,
       "GET /v1/me/sso-sign-in": 1024,
-      "GET /v1/me/security-emails": 2048
+      "GET /v1/me/two-factor-requirement": 1024
     }
   }
 }

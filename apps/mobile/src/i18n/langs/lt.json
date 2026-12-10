@@ -755,7 +755,9 @@
     "outdated": "Serveris atsakė formatu, kurio ši programėlės versija nesupranta. Atnaujinkite programėlę arba serverį, jei jį administruojate.",
     "refused": "Serveris atmetė užklausą (klaidos kodas {status}).",
     "server": "Serveryje įvyko klaida (klaidos kodas {status}). Netrukus bandykite dar kartą.",
-    "session": "Jūsų prisijungimas baigėsi. Prisijunkite iš naujo."
+    "session": "Jūsų prisijungimas baigėsi. Prisijunkite iš naujo.",
+    "twoFactor": "Ši organizacija reikalauja dviejų veiksnių autentifikavimo. Paskyros saugos nustatymuose nustatykite autentifikavimo programėlę ir bandykite dar kartą.",
+    "twoFactorSetUp": "Nustatyti dviejų veiksnių autentifikavimą"
   },
   "mailbox": {
     "back": "Grįžti į laiškus",

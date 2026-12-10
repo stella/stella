@@ -57,6 +57,12 @@ disallowed-methods = [
   { path = "tokio::fs::File::set_permissions", reason = "create private desktop files through local_store" },
   { path = "tokio::fs::copy", reason = "create private desktop files through local_store" },
 
+  # A save dialog's destination is the user's folder, not application data:
+  # `local_store::pick_save_path` hands out a `PickedSavePath` that only
+  # `write_user_picked_atomic` writes.
+  { path = "tauri_plugin_dialog::FileDialogBuilder::save_file", reason = "pick and write save dialog destinations through local_store" },
+  { path = "tauri_plugin_dialog::FileDialogBuilder::blocking_save_file", reason = "pick and write save dialog destinations through local_store" },
+
   { path = "tauri::webview::WebviewWindowBuilder::new", reason = "use app_window::builder so every window stays on the app origin" },
   { path = "tauri::webview::WebviewWindowBuilder::from_config", reason = "use app_window::builder so every window stays on the app origin" },
   { path = "tauri::webview::WebviewBuilder::new", reason = "use app_window::builder so every window stays on the app origin" },

@@ -10,6 +10,10 @@ import { availableParallelism, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 
 import { PROPERTY_TEST_TIMEOUT_BASE_MS_ENV } from "@stll/property-testing";
+import {
+  matrixScenariosToCheck,
+  verifyMatrixScenarios,
+} from "@stll/scripts/src/chat-matrix-scenarios";
 
 import { API_TEST_TIMEOUT_MS } from "../src/tests/test-timeouts";
 import { buildApiTestCommand } from "./api-test-command";
@@ -150,6 +154,13 @@ if (strayTestPaths.length > 0) {
 // scripts/test-path-filters.ts for why appending would defeat the batcher.
 const { bunArguments, patterns } = partitionRunnerArguments(forwardedArguments);
 const selectedTestPaths = selectTestPaths(testPaths, patterns);
+// Every batch runs its files in full, so its JUnit report shows whether each
+// chat mutation matrix entry of those files still names a test that runs.
+const matrixScenarios = matrixScenariosToCheck({
+  args: bunArguments,
+  propertyRun: propertyOnly,
+  testPackage: "api",
+});
 
 if (selectedTestPaths?.size === 0) {
   console.error(`No test files match: ${patterns.join(", ")}`);
@@ -484,16 +495,13 @@ const runTests = async ({
   }
   testArguments.push(...bunArguments);
   const startedAt = performance.now();
-  const { exitCode, usage, output } = await processSupervisor.run({
-    command: (junitPath) =>
+  const { exitCode, junitPath, usage, output } = await processSupervisor.run({
+    command: (reportPath) =>
       buildApiTestCommand({
         bunExecutable: process.execPath,
         bunRuntimeArguments: ["--smol"],
-        testArguments: [
-          ...testArguments,
-          "--reporter=junit",
-          `--reporter-outfile=${junitPath}`,
-        ],
+        junitPath: reportPath,
+        testArguments,
         testFiles,
       }),
     cwd: apiRoot,
@@ -556,6 +564,17 @@ const runTests = async ({
   if (rssMode.mode === "measure-rss" && !usage) {
     log.err(`No subprocess peak RSS reported for ${testFiles.join(", ")}`);
     return 1;
+  }
+  if (exitCode === 0 && junitPath !== undefined) {
+    const matrixFailure = verifyMatrixScenarios({
+      junitPath,
+      ranFiles: new Set(testFiles),
+      scenarios: matrixScenarios,
+    });
+    if (matrixFailure !== undefined) {
+      log.err(matrixFailure);
+      return 1;
+    }
   }
   return exitCode;
 };

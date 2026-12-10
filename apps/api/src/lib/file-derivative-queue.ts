@@ -88,7 +88,6 @@ import {
   derivativeDeferRssBytes,
   readProcessMemoryLimit,
 } from "@/api/lib/observability/process-memory-limit";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { createRootSafeDb, createRootScopedDb } from "@/api/lib/root-scoped-db";
@@ -444,6 +443,7 @@ export const initFileDerivativeWorker = () => {
       processThumbnail: processImageThumbnailJob,
     }),
     {
+      errorLog: { event: "file_derivative.worker_error" },
       connection: workerConnection,
       concurrency: FILE_DERIVATIVE_WORKER_CONCURRENCY,
     },
@@ -535,11 +535,6 @@ export const initFileDerivativeWorker = () => {
       workspaceId: job?.data.workspaceId ?? "",
     });
   });
-
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("file_derivative.worker_error"),
-  );
 
   logger.info("file_derivative.worker_started", {
     concurrency: String(FILE_DERIVATIVE_WORKER_CONCURRENCY),

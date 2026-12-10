@@ -67,7 +67,6 @@ import {
   scanPendingRows,
 } from "@/api/lib/queue-reconcile-scan";
 import type { ReconcileScanResult } from "@/api/lib/queue-reconcile-scan";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { runBackgroundJob } from "@/api/lib/rate-limit/queued-action-admission";
 import { createBullMqConnection } from "@/api/lib/redis-client";
@@ -930,6 +929,10 @@ export const initFactExtractionRunWorker = () => {
       });
     },
     {
+      errorLog: {
+        event: "list_fact_extraction_run.worker_error",
+        fields: { queue: QUEUE_NAME },
+      },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -963,13 +966,6 @@ export const initFactExtractionRunWorker = () => {
       },
     });
   });
-
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("list_fact_extraction_run.worker_error", {
-      queue: QUEUE_NAME,
-    }),
-  );
 
   logger.info("list_fact_extraction_run.worker_started", {
     concurrency: String(WORKER_CONCURRENCY),

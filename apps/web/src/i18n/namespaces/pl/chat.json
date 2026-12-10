@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {Nie pokazano # zapytania} few {Nie pokazano # zapytań} many {Nie pokazano # zapytań} other {Nie pokazano # zapytania}}",
       "notRecorded": "Ten krok został wykonany, zanim stella zaczęła zapisywać, czego szuka każdy krok.",
       "nothingFound": "Brak wyników.",
+      "passagesMatched": "{count, plural, one {# pasujący fragment} few {# pasujące fragmenty} many {# pasujących fragmentów} other {# pasującego fragmentu}}",
+      "stillRunning": "Nadal trwa. Wyniki pobierze kolejne zapytanie.",
       "technicalDetails": "Szczegóły techniczne",
       "usedInAnswer": "Użyte w odpowiedzi",
       "versionFrom": "Wersja od {date}"

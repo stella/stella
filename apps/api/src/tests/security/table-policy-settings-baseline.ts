@@ -55,6 +55,7 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "case_law_provision_citations",
   "case_law_raw_sweeps",
   "case_law_reconciliation_items",
+  "case_law_removed_decisions",
   "case_law_research_answers",
   "case_law_research_columns",
   "case_law_search_document_preview_passages",

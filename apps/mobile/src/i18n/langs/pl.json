@@ -755,7 +755,9 @@
     "outdated": "Serwer odpowiedział w formacie, którego ta wersja aplikacji nie rozumie. Zaktualizuj aplikację lub serwer, jeśli nim zarządzasz.",
     "refused": "Serwer odrzucił żądanie (błąd {status}).",
     "server": "Na serwerze wystąpił problem (błąd {status}). Spróbuj ponownie za chwilę.",
-    "session": "Twoja sesja wygasła. Zaloguj się ponownie."
+    "session": "Twoja sesja wygasła. Zaloguj się ponownie.",
+    "twoFactor": "Ta organizacja wymaga uwierzytelniania dwuskładnikowego. Skonfiguruj aplikację uwierzytelniającą w zabezpieczeniach konta i spróbuj ponownie.",
+    "twoFactorSetUp": "Skonfiguruj uwierzytelnianie dwuskładnikowe"
   },
   "mailbox": {
     "back": "Wróć do wiadomości",

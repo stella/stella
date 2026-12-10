@@ -135,6 +135,7 @@ if (!databaseUrl || !enabled) {
         );
         await linkReady;
         const erasingAfterLink = redactCaseLawDecision({
+          reason: "takedown",
           decisionId: canonicalId,
           scopedDb: directScopedDb,
           sweepRaw,
@@ -204,6 +205,7 @@ if (!databaseUrl || !enabled) {
             }),
         );
         const heldErasure = redactCaseLawDecision({
+          reason: "takedown",
           decisionId: canonicalId,
           scopedDb: heldScopedDb,
           sweepRaw,
