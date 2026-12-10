@@ -11,6 +11,7 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import {
   BackfillLockWaitError,
   createScriptBackfillRuntime,
+  onSuppliedSlot,
 } from "@/api/db/backfill-runtime";
 import { CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL } from "@/api/db/corpus-schema-lane";
 import {
@@ -907,10 +908,12 @@ const runTask = async ({
       laneSleep: async () => {},
       createRuntime: (options) => {
         const runtime = createScriptBackfillRuntime({
-          ...options,
-          readVerdict,
           // Embedded PostgreSQL owns one session; PostgreSQL tests cover the shared slot.
-          slot: { tryAcquire: async () => true, release: () => {} },
+          ...onSuppliedSlot(options, {
+            tryAcquire: async () => true,
+            release: () => {},
+          }),
+          readVerdict,
         });
         return {
           ...runtime,

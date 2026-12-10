@@ -443,6 +443,9 @@ export const createCaseLawSitemapShardFilesTask =
       sitemapRefreshBudget(poolIdleTimeoutS);
     const healthConfig = loadGateHealthConfig();
     const runtime = createRuntime({
+      // Fill work: a shard with no current file is read live meanwhile, so
+      // the renderer yields the slot to refreshes whose readers wait on them.
+      slotPriority: { kind: "backfill" },
       db: underCorpusSchemaLane(db, { signal: boundedSignal, laneSleep }),
       name: SCHEDULER_BACKFILL_IDS.sitemapFiles,
       tableName: "case_law_sitemap_shard_files",
