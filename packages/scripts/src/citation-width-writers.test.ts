@@ -63,17 +63,17 @@ const declarations: Record<string, Declaration> = {
       disposition: "bounded",
       reason: "insertedRowValues carries decisionDocketColumns",
     },
-  "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts:writeSettledDecisions:orm-values-caseLawDecisions:1":
+  "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts:placeSettledRowsTx:orm-values-caseLawDecisions:1":
     {
       disposition: "bounded",
       reason: "settledRowValues derives decisionDocketColumns from the row",
     },
-  "src/handlers/case-law/ingestion/pipeline/decision-row.ts:writeDecisionRow:orm-set-caseLawDecisions:1":
+  "src/handlers/case-law/ingestion/pipeline/decision-row.ts:refreshDecisionRowTx:orm-set-caseLawDecisions:1":
     {
       disposition: "bounded",
       reason: "row update carries planned docket columns",
     },
-  "src/handlers/case-law/ingestion/pipeline/decision-row.ts:writeDecisionRow:orm-set-caseLawDecisions:2":
+  "src/handlers/case-law/ingestion/pipeline/decision-row.ts:refreshDecisionRowTx:orm-set-caseLawDecisions:2":
     {
       disposition: "copy",
       reason: "corpus payload columns contain no citation identity",
@@ -83,9 +83,9 @@ const declarations: Record<string, Declaration> = {
       disposition: "bounded",
       reason: "settled citationRowOf projections check all storage fields",
     },
-  "src/handlers/case-law/ingestion/supplement-absorption.ts:absorbStandaloneSupplementRow:orm-set-caseLawDecisions:1":
+  "src/handlers/case-law/ingestion/supplement-absorption.ts:absorbDecisionRowTx:orm-set-caseLawDecisions:1":
     { disposition: "null", reason: "absorbed rows clear their citation key" },
-  "src/scripts/backfill-citation-keys.ts:step:sql:1": {
+  "src/scripts/backfill-citation-keys.ts:writeDecisionKeysTx:sql:1": {
     disposition: "bounded",
     reason: "missing decision keys derive from decisionDocketColumns",
   },
@@ -94,8 +94,10 @@ const declarations: Record<string, Declaration> = {
       disposition: "bounded",
       reason: "review insertion checks each key interpolation",
     },
-  "src/scripts/normalize-case-numbers-sql.ts:normalizeSheetNumbersStatement:sql:1":
-    { disposition: "null", reason: "normalization clears stale key" },
+  "src/scripts/normalize-case-numbers-sql.ts:normalizeSheetNumbersTx:sql:1": {
+    disposition: "null",
+    reason: "normalization clears stale key",
+  },
   "src/scripts/seed-migration-rehearsal-plan.ts:case_law_decisions:sql:1": {
     disposition: "synthetic",
     reason: "integer generated short docket and key",
@@ -127,7 +129,7 @@ const declarations: Record<string, Declaration> = {
     reason:
       "metadata or document payload update; no citation identity assignment",
   },
-  "src/lib/legal-search/sk-document-backfill.ts:applyStoredPayload:orm-set-caseLawDecisions:1":
+  "src/lib/legal-search/sk-document-backfill.ts:writeOwnedPayloadTx:orm-set-caseLawDecisions:1":
     {
       disposition: "copy",
       reason:
@@ -800,10 +802,10 @@ const boundedPayloadProblems = (members: readonly Writer[]): string[] =>
     if (writer.id.includes(":insertDecisionRowTx:")) {
       expected =
         /^insertedRowValues\(write,\s*slugLadder\((?:attempt|finalAttempt)\)\)$/u;
-    } else if (writer.id.includes(":writeSettledDecisions:")) {
+    } else if (writer.id.includes(":placeSettledRowsTx:")) {
       expected =
-        /^pending\.map\(\(settled\)\s*=>\s*settledRowValues\(settled,\s*mode,\s*projectionLock !== null,\s*attempt\),?\s*\)$/u;
-    } else if (writer.id.includes(":writeDecisionRow:")) {
+        /^pending\.map\(\(settled\)\s*=>\s*settledRowValues\(settled,\s*mode,\s*projected,\s*attempt\),?\s*\)$/u;
+    } else if (writer.id.includes(":refreshDecisionRowTx:")) {
       expected = /^set$/u;
     } else if (writer.id.includes(":writeDecisionCitations:")) {
       expected = /^settled$/u;
@@ -1317,7 +1319,7 @@ test("a producer bypass cannot hide behind a registered writer", () => {
   );
   expect(changedSink).not.toBe(sourceRow);
   expect(boundedPayloadProblems(discoverWriters(rowFile, changedSink))).toEqual(
-    [`${rowFile}:writeDecisionRow:orm-set-caseLawDecisions:1`],
+    [`${rowFile}:refreshDecisionRowTx:orm-set-caseLawDecisions:1`],
   );
   const file = "src/handlers/case-law/ingestion/pipeline/citations.ts";
   const source = sources.get(file);

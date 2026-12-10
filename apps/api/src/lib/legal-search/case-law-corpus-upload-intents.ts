@@ -719,7 +719,14 @@ export const recordCorpusPackRefsTx = async (
 export type CaseLawCorpusUploadApplyResult =
   { type: "applied" } | { type: "superseded" };
 
-type SettleReservedCaseLawCorpusUploadOptions = {
+/**
+ * `TTx` is what the caller's runner opens: a caller that writes resolution
+ * inputs opens a graph-admitted transaction, so the gate is taken before the
+ * projection lock and the decision row this settlement locks.
+ */
+type SettleReservedCaseLawCorpusUploadOptions<
+  TTx extends Transaction = Transaction,
+> = {
   /**
    * Row CAS for the settled state. `written` is null when the batch
    * concluded the payload carries no document, in which case the CAS
@@ -727,13 +734,13 @@ type SettleReservedCaseLawCorpusUploadOptions = {
    */
   apply: (args: {
     projectionLock: ActiveCorpusProjectionSourceLock | null;
-    tx: Transaction;
+    tx: TTx;
     written: WriteCorpusResult | null;
   }) => Promise<CaseLawCorpusUploadApplyResult>;
   decisionId: SafeId<"caseLawDecision">;
   intentId: SafeId<"caseLawCorpusUploadIntent">;
-  preflight: (tx: Transaction) => Promise<boolean>;
-  scopedDb: ScopedDb;
+  preflight: (tx: TTx) => Promise<boolean>;
+  scopedDb: ScopedDb<TTx>;
   signal?: AbortSignal;
   /** The durable addresses this settlement records, or null for none. */
   written: WriteCorpusResult | null;
@@ -753,7 +760,9 @@ export type SettleReservedCaseLawCorpusUploadResult =
  * here, under a reservation that owns the addresses if this settlement never
  * happens. The active intent disappears in the same commit as the pointers.
  */
-export const settleReservedCaseLawCorpusUpload = async ({
+export const settleReservedCaseLawCorpusUpload = async <
+  TTx extends Transaction = Transaction,
+>({
   apply,
   decisionId,
   intentId,
@@ -761,7 +770,7 @@ export const settleReservedCaseLawCorpusUpload = async ({
   scopedDb,
   signal,
   written,
-}: SettleReservedCaseLawCorpusUploadOptions): Promise<SettleReservedCaseLawCorpusUploadResult> =>
+}: SettleReservedCaseLawCorpusUploadOptions<TTx>): Promise<SettleReservedCaseLawCorpusUploadResult> =>
   await scopedDb(async (tx) => {
     signal?.throwIfAborted();
     const sourceLock = await Result.tryPromise({

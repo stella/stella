@@ -24,7 +24,6 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCorpusUploadIntents,
@@ -61,8 +60,10 @@ import {
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { executeChangingNothing } from "@/api/tests/helpers/decision-resolution-snapshot-double";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 beforeEach(() => {
   putPacksMock.mockReset();
@@ -250,16 +251,18 @@ const dialect = new PgDialect();
  * The raw statements the pipeline runs beside the decision row, answered as
  * a database would when they change nothing. The transitions owner's
  * statement always returns its one aggregate row (zero rows, no sampled
- * keys); every other statement here returns no rows.
+ * keys), and the resolution snapshot one row per declared decision; every
+ * other statement here returns no rows.
  */
 const executedNothing = async (statement: SQLWrapper | string) => {
   const text =
     typeof statement === "string"
       ? statement
       : dialect.sqlToQuery(statement.getSQL()).sql;
-  return await Promise.resolve(
-    /\bAS sampled\b/u.test(text) ? [{ count: 0, sampled: [] }] : [],
-  );
+  if (/\bAS sampled\b/u.test(text)) {
+    return [{ count: 0, sampled: [] }];
+  }
+  return await executeChangingNothing(statement);
 };
 
 /**
@@ -451,10 +454,9 @@ const scopedDb: ScopedDb = async (callback) => {
     }),
   };
 
-  // SAFETY: the double implements exactly the chains this insert path
-  // walks; anything else would throw and fail the test loudly.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return await callback(tx as unknown as Transaction);
+  // The double implements exactly the chains this insert path walks;
+  // anything else would throw and fail the test loudly.
+  return await callback(transactionDouble(tx));
 };
 
 describe("processDecision — canonical storage mode", () => {

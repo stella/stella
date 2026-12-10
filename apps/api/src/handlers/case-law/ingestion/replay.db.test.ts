@@ -24,6 +24,7 @@ import {
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
@@ -62,8 +63,8 @@ import {
   RAW_SOURCE_FAMILY,
   sourceBinaryRef,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { autocommitScopedDb } from "@/api/tests/helpers/autocommit-scoped-db";
 import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // The walk's boundary is the thing under test. Postgres stores `timestamptz`
@@ -86,8 +87,8 @@ const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
-// The walk only issues reads under this test.
-const scopedDb = autocommitScopedDb(() => db);
+const scopedDb: ScopedDb = async (callback) =>
+  await transactionScopedDb(db)(callback);
 
 /** A preflight for a run over the whole scope from its start. */
 const WHOLE_RUN = { after: null, bound: { type: "all" } } as const;

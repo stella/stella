@@ -15,7 +15,8 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  *
  * `citation_key` is cleared in the same statement, since it derives from the
  * case number and would otherwise keep pointing at the un-normalized form, and
- * the citations resolved to those decisions are reopened with it.
+ * the citations resolved to those decisions or keyed on that form are decided
+ * again with it.
  *
  * Idempotent: a row already split no longer matches the pattern.
  *
@@ -28,7 +29,7 @@ import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import {
-  normalizeSheetNumbersStatement,
+  normalizeSheetNumbersTx,
   sheetNumberSurveyStatement,
 } from "@/api/scripts/normalize-case-numbers-sql";
 
@@ -66,14 +67,13 @@ await runScriptWithErrorOutput(async () => {
     // db-await-in-loop: bounded batch per iteration under the graph lock
     const result = await runExclusiveCitationGraphTransaction(
       rootDb.transaction.bind(rootDb),
-      async (tx) => await tx.execute(normalizeSheetNumbersStatement(BATCH)),
+      async (tx) => await normalizeSheetNumbersTx(tx, BATCH),
     );
-    const batch = firstNumber(result, "normalized");
-    if (batch === 0) {
+    if (result.normalized === 0) {
       break;
     }
-    normalized += batch;
-    reopened += firstNumber(result, "reopened");
+    normalized += result.normalized;
+    reopened += result.reopened;
     console.info(`${normalized.toLocaleString()} normalized`);
   }
 

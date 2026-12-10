@@ -1,12 +1,12 @@
 import { Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { searchHandler } from "@/api/handlers/search/search";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import { LIMITS } from "@/api/lib/limits";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const searchMock = mock();
 
@@ -69,8 +69,8 @@ const createWorkspaceLookupScopedDb =
       },
     };
 
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test fixture only implements workspaces.findMany
-    return await callback(tx as unknown as Transaction);
+    // The double implements only workspaces.findMany.
+    return await callback(transactionDouble(tx));
   };
 
 describe("search handler workspace scoping", () => {

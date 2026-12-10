@@ -5,9 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { CensusListingIdentity } from "@stll/case-law-ingestion-core/ingestion-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { observedCensusCourt } from "@/api/lib/case-law/census-listing-identity";
@@ -19,6 +17,7 @@ import {
   readStoredListingIdentities,
 } from "@/api/lib/case-law/stored-listing-identities";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // Leases are checked against the database clock, so a held one expires far ahead of it.
@@ -30,8 +29,7 @@ test("court evidence distinguishes equal dockets and leaves unknown court observ
   const sourceId = createSafeId<"caseLawSource">();
   const leaseToken = createSafeId<"caseLawSourceIngestionLease">();
   const scope = { first: "2026", last: "2026", expectedSlices: 1 };
-  const scopedDb: ScopedDb = async (read) =>
-    await db.transaction(async (tx) => await read(asTestRaw<Transaction>(tx)));
+  const scopedDb = transactionScopedDb(db);
   try {
     await db.insert(caseLawSources).values({
       id: sourceId,
@@ -51,17 +49,20 @@ test("court evidence distinguishes equal dockets and leaves unknown court observ
     });
     expect(
       await rejectionOf(
-        readStoredListingIdentities({
-          tx: asTestRaw<Transaction>(db),
-          sourceId,
-          identities: Array.from(
-            { length: CENSUS_IDENTITY_BATCH_SIZE + 1 },
-            (_, index) => ({
-              type: "document",
-              sourceDocumentId: `oversized-${index}`,
+        scopedDb(
+          async (tx) =>
+            await readStoredListingIdentities({
+              tx,
+              sourceId,
+              identities: Array.from(
+                { length: CENSUS_IDENTITY_BATCH_SIZE + 1 },
+                (_, index) => ({
+                  type: "document",
+                  sourceDocumentId: `oversized-${index}`,
+                }),
+              ),
             }),
-          ),
-        }),
+        ),
       ),
     ).toMatchObject({
       _tag: "Panic",

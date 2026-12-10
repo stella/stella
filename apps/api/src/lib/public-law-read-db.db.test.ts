@@ -10,6 +10,7 @@ import {
   setSharedTransactionTimeouts,
   withSharedStatementTimeout,
   withSharedTransactionTimeoutRestoration,
+  withTightenedSharedStatementTimeout,
 } from "@/api/db/shared-pool-timeouts";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -342,6 +343,41 @@ test.each([
         expect(await readSetting(tx, "statement_timeout")).toBe("100ms");
         expect(await readSetting(tx, "lock_timeout")).toBe("50ms");
       });
+      expect(await readSetting(tx, "statement_timeout")).toBe(statementTimeout);
+      expect(await readSetting(tx, "lock_timeout")).toBe(lockTimeout);
+    });
+  },
+);
+
+test.each([
+  { statementTimeoutMs: 0, lockTimeoutMs: 0, tightened: "3s" },
+  { statementTimeoutMs: 2000, lockTimeoutMs: 1000, tightened: "2s" },
+  { statementTimeoutMs: 3000, lockTimeoutMs: 0, tightened: "3s" },
+  { statementTimeoutMs: 10_000, lockTimeoutMs: 1000, tightened: "3s" },
+])(
+  "a tightened deadline keeps the tighter one and restores $statementTimeoutMs/$lockTimeoutMs",
+  async ({ tightened, ...previous }) => {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT
+      set_config('statement_timeout', ${`${previous.statementTimeoutMs}ms`}, true),
+      set_config('lock_timeout', ${`${previous.lockTimeoutMs}ms`}, true)`);
+      const statementTimeout = await readSetting(tx, "statement_timeout");
+      const lockTimeout = await readSetting(tx, "lock_timeout");
+      const rejection: unknown = await withTightenedSharedStatementTimeout(
+        tx,
+        3000,
+        async () => {
+          expect(await readSetting(tx, "statement_timeout")).toBe(tightened);
+          expect(await readSetting(tx, "lock_timeout")).toBe(lockTimeout);
+          throw new Error("tightened read failed");
+        },
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(rejection instanceof Error ? rejection.message : rejection).toBe(
+        "tightened read failed",
+      );
       expect(await readSetting(tx, "statement_timeout")).toBe(statementTimeout);
       expect(await readSetting(tx, "lock_timeout")).toBe(lockTimeout);
     });

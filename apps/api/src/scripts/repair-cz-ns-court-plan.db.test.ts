@@ -18,9 +18,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
-  applyCzNsCourtRepairStatement,
+  applyCzNsCourtRepairTx,
   CZ_NS_COURT_REPAIR_OUTCOMES,
   czNsSourceIdStatement,
   decideCzNsCourtRepair,
@@ -278,6 +279,15 @@ describe("the walk", () => {
 });
 
 describe("the write", () => {
+  /** One row's write in a graph-admitted transaction, as the run does. */
+  const reattribute = async (
+    repair: Parameters<typeof applyCzNsCourtRepairTx>[1],
+  ): Promise<boolean> =>
+    await runCitationGraphTransaction(
+      db.transaction.bind(db),
+      async (tx) => await applyCzNsCourtRepairTx(tx, repair),
+    );
+
   test("writes the court and the copy the row's metadata carries", async () => {
     const { rows } = await walk(50);
     for (const row of rows) {
@@ -285,16 +295,13 @@ describe("the write", () => {
       if (repair.outcome !== CZ_NS_COURT_REPAIR_OUTCOMES.REATTRIBUTED) {
         throw new Error(`Expected a re-attribution, got ${repair.outcome}`);
       }
-      const written = executedRows(
-        await db.execute(
-          applyCzNsCourtRepairStatement({
-            court: repair.court,
-            from: repair.from,
-            id: repair.id,
-          }),
-        ),
-      );
-      expect(written).toHaveLength(1);
+      expect(
+        await reattribute({
+          court: repair.court,
+          from: repair.from,
+          id: repair.id,
+        }),
+      ).toBe(true);
 
       const stored = (
         await db
@@ -328,15 +335,11 @@ describe("the write", () => {
       throw new Error("Expected a row to write");
     }
     expect(
-      executedRows(
-        await db.execute(
-          applyCzNsCourtRepairStatement({
-            court: "Krajský soud v Brně",
-            from: PUBLISHER_COURT,
-            id: row.id,
-          }),
-        ),
-      ),
-    ).toEqual([]);
+      await reattribute({
+        court: "Krajský soud v Brně",
+        from: PUBLISHER_COURT,
+        id: row.id,
+      }),
+    ).toBe(false);
   });
 });

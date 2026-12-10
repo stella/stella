@@ -3146,7 +3146,8 @@ export const lockCaseLawCitationHostReopen = async ({
 /**
  * The case-law corpus write locks, in the one order every transaction takes
  * them: the object-store addresses of a staged upload (`corpusAddress` keys),
- * the citation graph gate, decision rows, then upload reservations.
+ * the citation graph gate, a deferred document's source ownership
+ * (`lockCaseLawSourceOwnership`), decision rows, then upload reservations.
  *
  * A stage reserves under its addresses before the graph, so it never holds
  * the graph while it waits for a cleanup deleting those addresses, and under
@@ -3154,7 +3155,7 @@ export const lockCaseLawCitationHostReopen = async ({
  * flight (every one runs admitted to the graph) is committed before it looks.
  * Cleanup takes the addresses before the decision rows it checks.
  *
- * The owners of the first three record them per transaction and refuse to
+ * The owners of the first four record them per transaction and refuse to
  * wait for one after a later one (`enterCaseLawCorpusLockStep`); asking for
  * the gate in a mode it is already held in, or taking a lock without
  * waiting, is no wait. A savepoint is its own transaction object here, so a
@@ -3170,6 +3171,7 @@ export const lockCaseLawCitationHostReopen = async ({
 const CASE_LAW_CORPUS_LOCK_ORDER = [
   "corpusAddress",
   "citationGraph",
+  "sourceOwnership",
   "decisionRows",
   "uploadIntents",
 ] as const;
@@ -4835,6 +4837,35 @@ export const lockCaseLawSourceRows = async ({
   ).map(({ id }) => id);
   recordCaseLawSourceLocks(tx, locked, strength);
   return locked;
+};
+
+/**
+ * Hold one case-law source row exclusively as a deferred document's
+ * ownership fence; answers whether the row exists. Ranked after the citation
+ * graph gate (`CASE_LAW_CORPUS_LOCK_ORDER`): a graph writer holding the gate
+ * takes a share lock on the same source through the projection sync, so a
+ * fence that held the row and then waited for the gate would wait on it in a
+ * cycle. Taking it again in the same transaction is no wait.
+ */
+export const lockCaseLawSourceOwnership = async ({
+  tx,
+  sourceId,
+}: {
+  tx: Pick<Transaction, "select">;
+  sourceId: SafeId<"caseLawSource">;
+}): Promise<boolean> => {
+  const held = caseLawSourceLockState(tx).sources.get(sourceId) === "update";
+  enterCaseLawCorpusLockStep(
+    tx,
+    { step: "sourceOwnership" },
+    held ? "nowait" : "block",
+  );
+  const locked = await lockCaseLawSourceRows({
+    tx,
+    sourceIds: [sourceId],
+    strength: "update",
+  });
+  return locked.length > 0;
 };
 
 /**

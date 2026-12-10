@@ -43,6 +43,7 @@ import {
   caseLawDecisions,
   caseLawDecisionSupplements,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import {
@@ -51,20 +52,20 @@ import {
 } from "@/api/handlers/case-law/withdraw-document";
 import type { OwnsWithdrawnRow } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
-  reopenCitationsForKeys,
-  settleReopenedCitations,
-} from "@/api/lib/case-law/citation-resolution";
-import {
-  recordCitationReopenRun,
-  reopenCitationsResolvedTo,
-} from "@/api/lib/case-law/citation-resolution-transitions";
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import {
   decisionAbsorptionSql,
   metadataWithDecisionAbsorption,
   readDecisionAbsorption,
 } from "@/api/lib/case-law/decision-absorption";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -458,6 +459,57 @@ const withdrawFromAbsorptionMark = async ({
   return Result.ok({ type: "withdraw-incomplete", decisionId: rowId });
 };
 
+/**
+ * The absorbed row's own writes: it leaves its docket and identities, keeps
+ * no judges or publisher hash, and records the judgment it went into.
+ */
+const absorbDecisionRowTx = async (
+  tx: DecisionResolutionWriteTransaction<
+    ExclusiveCitationGraphTransaction<Transaction>
+  >,
+  {
+    decisionId,
+    judgmentId,
+    kind,
+    sourceDocumentId,
+    observationOrder,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    judgmentId: SafeId<"caseLawDecision">;
+    kind: DecisionSupplementKind;
+    sourceDocumentId: string;
+    observationOrder: bigint;
+  },
+): Promise<void> => {
+  // audit: skip — background case-law ingestion; public case-law data
+  await tx
+    .delete(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId));
+  await replaceDecisionJudges(tx, { decisionId, judges: [] });
+  const write = replayWrite(
+    caseLawDecisions,
+    {
+      citationKey: null,
+      docketFamilyKey: null,
+      sourceHash: null,
+      sourceObservationOrder: observationOrder,
+      sourceRawS3Key: null,
+      sourceRawContentType: null,
+      metadata: metadataWithDecisionAbsorption(
+        metadataMarkedListingOnly(caseLawDecisions.metadata),
+        { decisionId: judgmentId, kind, sourceDocumentId },
+      ),
+    },
+    {
+      modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() },
+    },
+  );
+  await tx
+    .update(caseLawDecisions)
+    .set(write.set)
+    .where(and(write.setWhere, eq(caseLawDecisions.id, decisionId)));
+};
+
 export const absorbStandaloneSupplementRow = async ({
   scopedDb,
   sourceId,
@@ -591,38 +643,25 @@ export const absorbStandaloneSupplementRow = async ({
       await tx
         .delete(caseLawCitations)
         .where(eq(caseLawCitations.citingDecisionId, row.id));
-      const incoming = await reopenCitationsResolvedTo(tx, [row.id], {
-        reason: "supplement-absorbed",
-        recordReopened: recordCitationReopenRun,
-      });
-      // audit: skip — background case-law ingestion; public case-law data
-      await tx
-        .delete(caseLawDecisionIdentifiers)
-        .where(eq(caseLawDecisionIdentifiers.decisionId, row.id));
-      await replaceDecisionJudges(tx, { decisionId: row.id, judges: [] });
-      // audit: skip — background case-law ingestion; public case-law data
-      const write = replayWrite(
-        caseLawDecisions,
-        {
-          citationKey: null,
-          docketFamilyKey: null,
-          sourceHash: null,
-          sourceObservationOrder: observationOrder,
-          sourceRawS3Key: null,
-          sourceRawContentType: null,
-          metadata: metadataWithDecisionAbsorption(
-            metadataMarkedListingOnly(caseLawDecisions.metadata),
-            { decisionId: judgmentId, kind, sourceDocumentId },
-          ),
+      // The row leaves its docket and identities under its resolution write,
+      // which decides again what pointed here and what the docket's other
+      // holders now answer alone; the rest wait, hidden, for the host reopen
+      // drain.
+      await writeDecisionResolution(
+        tx,
+        [row.id],
+        async (rowTx) => {
+          await absorbDecisionRowTx(rowTx, {
+            decisionId: row.id,
+            judgmentId,
+            kind,
+            sourceDocumentId,
+            observationOrder,
+          });
+          return { value: undefined, written: writtenDecisions([row]) };
         },
-        {
-          modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() },
-        },
+        { reopenReason: "supplement-absorbed" },
       );
-      await tx
-        .update(caseLawDecisions)
-        .set(write.set)
-        .where(and(write.setWhere, eq(caseLawDecisions.id, row.id)));
       // The hold is the record the revert reads; an absorption into another
       // judgment the supplement left holds the row no longer.
       const hold = {
@@ -632,14 +671,6 @@ export const absorbStandaloneSupplementRow = async ({
       };
       await markAbsorptionHoldAbsorbedTx(tx, hold);
       await releaseOtherAbsorptionHoldsTx(tx, hold);
-      // Leaving the docket is what can make the judgment its only holder:
-      // citations that gave up on the key as ambiguous are asked again.
-      if (locked.citationKey !== null) {
-        await reopenCitationsForKeys(tx, [locked.citationKey]);
-      }
-      // The absorbed row is stored, so the edges reopened inline are decided
-      // now; the rest wait, hidden, for the host reopen drain.
-      await settleReopenedCitations(tx, [incoming]);
       return "written";
     },
   );

@@ -3767,9 +3767,14 @@ export const caseLawCitationArrivals = p.pgTable(
   "case_law_citation_arrivals",
   {
     id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
-    decisionId: safeUuid<"caseLawDecision">("decision_id")
-      .notNull()
-      .references(() => caseLawDecisions.id, { onDelete: "cascade" }),
+    /**
+     * The decision that holds the identifier now; NULL for an identifier its
+     * decision gave up or took with it, which nothing holds any more.
+     */
+    decisionId: safeUuid<"caseLawDecision">("decision_id").references(
+      () => caseLawDecisions.id,
+      { onDelete: "cascade" },
+    ),
     identifierType: p
       .varchar("identifier_type", { length: 32 })
       .$type<DecisionIdentifierType>()

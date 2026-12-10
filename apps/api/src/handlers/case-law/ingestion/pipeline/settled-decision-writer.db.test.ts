@@ -3,27 +3,41 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createSha256 } from "@stll/sha256/node";
 
+import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCitationArrivals,
+  caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawDecisionSourceIdentities,
   caseLawSources,
   corpusIndexGenerations,
   corpusIndexProjectionStates,
+  relations,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { CITATION_ARRIVAL_DRAIN_OWNER } from "@/api/handlers/case-law/citation-arrivals";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
 import type { CaseLawDecisionSlugAllocationAttempt } from "@/api/handlers/case-law/decisions/slug";
+import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
+import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   SETTLED_DECISION_CHUNK_MAX,
   writeSettledDecisions,
@@ -33,9 +47,18 @@ import type {
   SettledDecisionRow,
   WriteSettledDecisionsResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
+import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
+import type { CitationResolutionCursor } from "@/api/lib/case-law/citation-resolution";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
+import { CITATION_ARRIVAL_SETTLE_CAP } from "@/api/lib/case-law/citation-resolution-transitions";
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@/api/lib/case-law/decision-text";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -49,7 +72,11 @@ import type {
   CorpusPackStageEntry,
   StagedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-pack-batch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -75,11 +102,8 @@ let scopedDb: ScopedDb;
 
 beforeAll(async () => {
   client = await createTestPglite();
-  db = drizzle({ client });
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-  );
+  db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
+  scopedDb = transactionScopedDb(db);
 });
 
 afterAll(async () => {
@@ -129,6 +153,9 @@ const stage = async (
   });
 
 const caseNumberOf = (index: number) => `4 As ${index}/2008`;
+
+/** The court every test decision is from. */
+const COURT = "Nejvyšší správní soud";
 
 /** The publisher document a test decision was read from. */
 const documentOf = (decisionId: SafeId<"caseLawDecision">) =>
@@ -202,8 +229,7 @@ const write = async (
   ) => Promise<void> = async () => await Promise.resolve(),
 ): Promise<WriteSettledDecisionsResult> =>
   await runExclusiveCitationGraphTransaction(
-    async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
-      await db.transaction(async (tx) => await run(asTestRaw(tx))),
+    scopedDb,
     async (tx) =>
       await writeSettledDecisions({
         tx,
@@ -215,7 +241,7 @@ const write = async (
         }),
         rows,
         mode,
-        dependents: async (inserted) => await dependents(tx, inserted),
+        dependents,
       }),
   );
 
@@ -451,6 +477,304 @@ test("one row at a time or the whole chunk writes the same rows", async () => {
       mode === "dual-write" ? [0, 1, 2].map(textOf) : [null, null, null],
     );
   }
+});
+
+/**
+ * A citing decision whose citations name each new decision's docket, with
+ * the given statuses per decision: unmatched where the walk found no
+ * decision before this one existed, pending where it has not come round.
+ */
+const citingCorpus = async (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  statuses: readonly (
+    | typeof CITATION_RESOLUTION_STATUS.UNMATCHED
+    | typeof CITATION_RESOLUTION_STATUS.PENDING
+  )[],
+) => {
+  const citing = toSafeId<"caseLawDecision">(
+    "0198e331-e578-7000-8000-0000000004b0",
+  );
+  await db.insert(caseLawDecisions).values({
+    id: citing,
+    sourceId: SOURCE_ID,
+    caseNumber: "9 As 9/2024",
+    court: COURT,
+    country: "CZE",
+    language: "cs",
+    decisionDate: "2024-01-01",
+    slug: "rozsudek-citing",
+  });
+  const citations = decisionIds.flatMap((_, index) =>
+    statuses.map((resolutionStatus, variant) => ({
+      id: toSafeId<"caseLawCitation">(
+        `0198e331-e578-7000-8000-${(0x4c_00_00 + index * statuses.length + variant).toString(16).padStart(12, "0")}`,
+      ),
+      citingDecisionId: citing,
+      citationText: caseNumberOf(index),
+      citationKey: citationFixtureKeyOf(docketKeyOf(index)),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedIdentifierValue: docketKeyOf(index),
+      resolutionStatus,
+    })),
+  );
+  await db.insert(caseLawCitations).values(citations);
+  return citations.map(({ id }) => id);
+};
+
+/** The key a test decision's docket is stored and cited under. */
+const docketKeyOf = (index: number) => `4as/${String(index)}/2008`;
+
+/** A test decision's date: before the citing one, so a citation may name it. */
+const decisionDateOf = (index: number) => `2008-05-${String(10 + index)}`;
+
+/** Each new decision's docket as its identifier, as the loader writes it. */
+const docketIdentifiers = async (
+  tx: Transaction,
+  inserted: readonly SafeId<"caseLawDecision">[],
+) => {
+  const index = new Map(DECISION_IDS.map((id, at) => [id, at]));
+  await tx.insert(caseLawDecisionIdentifiers).values(
+    inserted.map((decisionId) => {
+      const at =
+        index.get(decisionId) ?? panic(`Unknown test decision ${decisionId}`);
+      return {
+        decisionId,
+        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        value: caseNumberOf(at),
+        normalizedValue: docketKeyOf(at),
+      };
+    }),
+  );
+};
+
+/** A chunk row for a test decision, its document kept in the row. */
+const datedRow = (index: number): SettledDecisionRow => {
+  const settled = settledRow(decisionAt(index), index, { type: "inline" });
+  return {
+    ...settled,
+    row: { ...settled.row, decisionDate: decisionDateOf(index) },
+  };
+};
+
+/** The same decision as its source publishes it, for the pipeline. */
+const observationOf = (index: number): IngestionResult =>
+  plainTextIngestionResult({
+    caseNumber: caseNumberOf(index),
+    sourceDocumentId: documentOf(decisionAt(index)),
+    court: COURT,
+    country: "CZE",
+    language: "cs",
+    decisionDate: decisionDateOf(index),
+    decisionType: "judgment",
+    fulltext: textOf(index),
+    metadata: {},
+    textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+    rawHash: createSha256()
+      .update(`settled-parity\u0000${String(index)}`)
+      .digest("hex"),
+    documentAst: EMPTY_AST,
+  });
+
+/** A decision's document stays in its row; no pack is transferred. */
+const INLINE_CORPUS = {
+  mode: "off",
+  transfer: {
+    layout: "packs",
+    putPacks: () => {
+      throw new TypeError("an inline decision must not transfer packs");
+    },
+  },
+} satisfies CaseLawCorpusDependencies;
+
+/**
+ * Write each decision as a page of the pipeline writes newly observed ones:
+ * one row at a time through the decision row writer and its own resolution
+ * write, the queued arrivals left for the page to drain once after.
+ */
+const writeOneRowAtATime = async (count: number) => {
+  for (const index of Array.from({ length: count }, (_, at) => at)) {
+    const outcome = (
+      await processDecision(
+        {
+          input: observationOf(index),
+          sourceId: SOURCE_ID,
+          scopedDb,
+          observedAt: new Date(Date.UTC(2026, 10, 2, 9, 0, index)),
+          observationOrder: BigInt(index + 1),
+          corpus: INLINE_CORPUS,
+          citationArrivals: CITATION_ARRIVAL_DRAIN_OWNER.PAGE,
+        },
+        async () => await Promise.resolve(sourceContractForAdapter("cz-ns")),
+      )
+    ).unwrap();
+    expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+  }
+};
+
+/**
+ * What the citation graph holds after a write, named by docket so the
+ * pipeline's own decision ids compare: links and queued arrivals.
+ */
+const graphAfter = async (
+  citationIds: readonly SafeId<"caseLawCitation">[],
+) => {
+  const docketOf = new Map(
+    (
+      await db
+        .select({
+          id: caseLawDecisions.id,
+          caseNumber: caseLawDecisions.caseNumber,
+        })
+        .from(caseLawDecisions)
+    ).map(({ id, caseNumber }) => [id, caseNumber]),
+  );
+  const docket = (decisionId: SafeId<"caseLawDecision">) =>
+    docketOf.get(decisionId) ?? panic(`No row for decision ${decisionId}`);
+  const citations = await db
+    .select({
+      id: caseLawCitations.id,
+      status: caseLawCitations.resolutionStatus,
+      cited: caseLawCitations.citedDecisionId,
+    })
+    .from(caseLawCitations)
+    .where(inArray(caseLawCitations.id, [...citationIds]))
+    .orderBy(caseLawCitations.id);
+  return {
+    citations: citations.map(({ id, status, cited }) => ({
+      id,
+      status,
+      cited: cited === null ? null : docket(cited),
+    })),
+    arrivals: await db
+      .select({
+        docket: caseLawDecisions.caseNumber,
+        identifierType: caseLawCitationArrivals.identifierType,
+        matchKey: caseLawCitationArrivals.matchKey,
+      })
+      .from(caseLawCitationArrivals)
+      .leftJoin(
+        caseLawDecisions,
+        eq(caseLawDecisions.id, caseLawCitationArrivals.decisionId),
+      )
+      .orderBy(
+        caseLawDecisions.caseNumber,
+        caseLawCitationArrivals.identifierType,
+        caseLawCitationArrivals.matchKey,
+      ),
+  };
+};
+
+/** Clear the graph and the decisions, then cite the test decisions again. */
+const freshCitingCorpus = async (
+  count: number,
+  statuses: Parameters<typeof citingCorpus>[1],
+) => {
+  await db.delete(caseLawCitationArrivals).where(sql`true`);
+  await db.delete(caseLawCitations).where(sql`true`);
+  await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
+  await db.delete(caseLawDecisionSourceIdentities).where(sql`true`);
+  await db.delete(caseLawDecisions).where(sql`true`);
+  return await citingCorpus(DECISION_IDS.slice(0, count), statuses);
+};
+
+/** Run the standing walk from the start to its end. */
+const walkToEnd = async () => {
+  let after: CitationResolutionCursor | null = null;
+  do {
+    const batch = await resolveCitationBatch(scopedDb, { limit: 50, after });
+    ({ cursor: after } = batch);
+  } while (after !== null);
+};
+
+test("a chunk answers the citations its decisions can answer as the pipeline's one-row writes of the same decisions do", async () => {
+  const count = 3;
+  const statuses = [
+    CITATION_RESOLUTION_STATUS.UNMATCHED,
+    CITATION_RESOLUTION_STATUS.PENDING,
+  ] as const;
+  const rows = Array.from({ length: count }, (_, index) => datedRow(index));
+  // The citations name each decision by the key its row is stored under.
+  expect(rows.map(({ row }) => decisionDocketColumns(row).citationKey)).toEqual(
+    rows.map((_, index) => docketKeyOf(index)),
+  );
+
+  const citationIds = await freshCitingCorpus(count, statuses);
+  await write(rows, "off", docketIdentifiers);
+  const chunk = await graphAfter(citationIds);
+
+  await freshCitingCorpus(count, statuses);
+  await writeOneRowAtATime(count);
+  expect(await graphAfter(citationIds)).toEqual(chunk);
+
+  // Each unmatched citation now resolves to the decision that answers it,
+  // in the write's own commit; a pending one is still the walk's.
+  expect(
+    chunk.citations.map(({ status, cited }) => ({ status, cited })),
+  ).toEqual(
+    rows.flatMap((_, index) => [
+      {
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: caseNumberOf(index),
+      },
+      { status: CITATION_RESOLUTION_STATUS.PENDING, cited: null },
+    ]),
+  );
+  // And each decision's docket is queued as an arrival under it.
+  expect(chunk.arrivals).toEqual(
+    rows.map((_, index) => ({
+      docket: caseNumberOf(index),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      matchKey: expect.any(String),
+    })),
+  );
+});
+
+test("a chunk reopening more citations than one write answers settles the cap in its commit, and after the walk links as one-row writes do", async () => {
+  const count = 3;
+  // Each decision alone stays under the cap; the chunk together exceeds it.
+  const perDecision = Math.ceil((CITATION_ARRIVAL_SETTLE_CAP + 10) / count);
+  const statuses = Array.from(
+    { length: perDecision },
+    () => CITATION_RESOLUTION_STATUS.UNMATCHED,
+  );
+  const rows = Array.from({ length: count }, (_, index) => datedRow(index));
+  const statusCounts = (graph: Awaited<ReturnType<typeof graphAfter>>) =>
+    Object.groupBy(graph.citations, ({ status }) => status);
+
+  const citationIds = await freshCitingCorpus(count, statuses);
+  expect(citationIds.length).toBeGreaterThan(CITATION_ARRIVAL_SETTLE_CAP);
+  await write(rows, "off", docketIdentifiers);
+  const chunkCommitted = statusCounts(await graphAfter(citationIds));
+  expect(chunkCommitted[CITATION_RESOLUTION_STATUS.RESOLVED]).toHaveLength(
+    CITATION_ARRIVAL_SETTLE_CAP,
+  );
+  expect(chunkCommitted[CITATION_RESOLUTION_STATUS.PENDING]).toHaveLength(
+    citationIds.length - CITATION_ARRIVAL_SETTLE_CAP,
+  );
+  await walkToEnd();
+  const chunk = await graphAfter(citationIds);
+
+  await freshCitingCorpus(count, statuses);
+  await writeOneRowAtATime(count);
+  // Each one-row write is under the cap and answers all its citations.
+  expect(
+    statusCounts(await graphAfter(citationIds))[
+      CITATION_RESOLUTION_STATUS.RESOLVED
+    ],
+  ).toHaveLength(citationIds.length);
+  await walkToEnd();
+  expect(await graphAfter(citationIds)).toEqual(chunk);
+
+  expect(
+    chunk.citations.map(({ status, cited }) => ({ status, cited })),
+  ).toEqual(
+    rows.flatMap((_, index) =>
+      statuses.map(() => ({
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: caseNumberOf(index),
+      })),
+    ),
+  );
 });
 
 test("a decision written inline that another writer staged leaves no reservation active beside its row", async () => {
@@ -969,22 +1293,18 @@ test("the desired states a chunk commits already read what its dependents wrote"
   expect(committed).toHaveLength(ids.length * 3);
 
   // Deriving the states again from the committed rows changes none of them.
-  await runExclusiveCitationGraphTransaction(
-    async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
-      await db.transaction(async (tx) => await run(asTestRaw(tx))),
-    async (tx) => {
-      const lock =
-        (await lockActiveCorpusProjectionSourceByIdTx(tx, {
-          family: "case_law",
-          sourceId: SOURCE_ID,
-        })) ?? panic("No active projection source");
-      await synchronizeLockedCaseLawProjectionBatchTx(tx, {
-        lock,
+  await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
+    const lock =
+      (await lockActiveCorpusProjectionSourceByIdTx(tx, {
+        family: "case_law",
         sourceId: SOURCE_ID,
-        decisionIds: ids,
-      });
-    },
-  );
+      })) ?? panic("No active projection source");
+    await synchronizeLockedCaseLawProjectionBatchTx(tx, {
+      lock,
+      sourceId: SOURCE_ID,
+      decisionIds: ids,
+    });
+  });
   expect(await fullStatesOf(ids)).toEqual(committed);
 });
 
@@ -1043,7 +1363,7 @@ const registerUsLoadGenerations = async () => {
   );
   const set = await db.transaction(
     async (tx) =>
-      await setCorpusIndexRouteModeTx(asTestRaw(tx), {
+      await setCorpusIndexRouteModeTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v11",
         jurisdiction: "USA",

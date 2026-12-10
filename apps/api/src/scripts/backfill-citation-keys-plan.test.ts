@@ -5,8 +5,8 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import {
-  citationKeysToReopen,
   decisionKeysToWrite,
+  rowKeysChange,
 } from "@/api/scripts/backfill-citation-keys-plan";
 import type {
   DecisionKeyChange,
@@ -82,7 +82,8 @@ describe("decisionKeysToWrite", () => {
   });
 });
 
-describe("citationKeysToReopen", () => {
+// The rows a batch writes, and so the rows its resolution write reopens for.
+describe("rowKeysChange", () => {
   const unchanged: DecisionKeyChange = {
     key: "6 ads 21/2026",
     stored: "6 ads 21/2026",
@@ -90,28 +91,16 @@ describe("citationKeysToReopen", () => {
     storedFamily: "6 ads 21/2026",
   };
 
-  test("a row whose keys are unchanged reopens nothing", () => {
-    expect(citationKeysToReopen([unchanged])).toEqual([]);
+  test("a row whose keys are unchanged is not written", () => {
+    expect(rowKeysChange(unchanged)).toBe(false);
   });
 
-  test("filling a case-file key reopens the unchanged citation key", () => {
-    expect(
-      citationKeysToReopen([{ ...unchanged, storedFamily: null }]),
-    ).toEqual(["6 ads 21/2026"]);
+  test("filling or clearing a case-file key alone is written", () => {
+    expect(rowKeysChange({ ...unchanged, storedFamily: null })).toBe(true);
+    expect(rowKeysChange({ ...unchanged, family: null })).toBe(true);
   });
 
-  test("clearing a case-file key reopens the unchanged citation key", () => {
-    expect(citationKeysToReopen([{ ...unchanged, family: null }])).toEqual([
-      "6 ads 21/2026",
-    ]);
-  });
-
-  test("a rewritten citation key reopens its old and new spelling once", () => {
-    expect(
-      citationKeysToReopen([
-        { ...unchanged, stored: "old" },
-        { ...unchanged, key: "old", stored: null },
-      ]),
-    ).toEqual(["6 ads 21/2026", "old"]);
+  test("a rewritten citation key is written", () => {
+    expect(rowKeysChange({ ...unchanged, stored: "old" })).toBe(true);
   });
 });

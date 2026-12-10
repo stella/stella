@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] moved from the ingestion handlers unchanged; every jurisdiction keeps its citation mode.
 import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
 
 /**

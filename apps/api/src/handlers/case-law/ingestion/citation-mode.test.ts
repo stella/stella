@@ -6,7 +6,7 @@ import { writeRewritesCitations } from "@/api/handlers/case-law/ingestion/citati
 import {
   CITATION_MODE,
   citationModeOf,
-} from "@/api/handlers/case-law/ingestion/citation-mode";
+} from "@/api/lib/case-law/citation-mode";
 
 describe("citation mode", () => {
   test("US reporter citations live in the document's annotations only", () => {

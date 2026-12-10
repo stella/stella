@@ -40,6 +40,15 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type ExclusiveCitationGraphTransaction,
+  runExclusiveCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
+import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -72,21 +81,82 @@ await runScriptWithErrorOutput(async () => {
     updated: number;
   };
 
-  const repairBatch = async (
-    cursorId: string | null,
-  ): Promise<BatchResult | null> => {
+  const repairBatch = async (cursorId: string | null): Promise<BatchResult> => {
     const cursorClause = cursorId ? sql`WHERE id > ${cursorId}::uuid` : sql``;
 
-    const rows = await withAggregateTransaction(rootDb, async (tx) => {
-      await setSharedStatementTimeout(tx, STATEMENT_TIMEOUT_MS);
-      const repaired = await tx.execute(
-        sql`
+    // Exclusive, as every repair: the metadata it unwraps holds what
+    // resolution reads (its sheet number), so the batch is a resolution write.
+    return await runExclusiveCitationGraphTransaction(
+      async <T>(run: (tx: Transaction) => Promise<T>) =>
+        await withAggregateTransaction(rootDb, run),
+      async (tx) => {
+        await setSharedStatementTimeout(tx, STATEMENT_TIMEOUT_MS);
+        // The batch, and which of its rows hold a string-wrapped column:
+        // those are the rows the resolution write declares. The update
+        // re-checks each row, so one repaired since is left as it is.
+        const batch = await tx.execute(
+          sql`
+    SELECT id::text AS id,
+      (
+        jsonb_typeof(document_ast) = 'string'
+        OR jsonb_typeof(metadata) = 'string'
+        OR (sections IS NOT NULL AND jsonb_typeof(sections) = 'string')
+        OR (analysis IS NOT NULL AND jsonb_typeof(analysis) = 'string')
+      ) AS wrapped
+    FROM case_law_decisions
+    ${cursorClause}
+    ORDER BY id
+    LIMIT ${BATCH_SIZE}
+    `,
+          "objects",
+        );
+        const wrappedIds = batch.flatMap((row) => {
+          const id = row["id"];
+          if (typeof id !== "string") {
+            return panic("Decision JSONB repair read an invalid ID");
+          }
+          return row["wrapped"] === true
+            ? [brandPersistedCaseLawDecisionId(id)]
+            : [];
+        });
+        const last = batch.at(-1)?.["id"];
+        const scan = {
+          next_cursor: typeof last === "string" ? last : null,
+          scanned: batch.length,
+        };
+        if (wrappedIds.length === 0) {
+          return { ...scan, updated: 0 };
+        }
+        const { value: updated } = await writeDecisionResolution(
+          tx,
+          wrappedIds,
+          async (repairTx) => {
+            const ids = await unwrapJsonbColumnsTx(repairTx, wrappedIds);
+            await extendRepairedAt(repairTx, ids);
+            return {
+              value: ids.length,
+              written: writtenDecisions(ids.map((id) => ({ id }))),
+            };
+          },
+          { holderReopen: "keep-links" },
+        );
+        return { ...scan, updated };
+      },
+    );
+  };
+
+  /** Unwrap the declared rows' string-wrapped columns; the ids it wrote. */
+  const unwrapJsonbColumnsTx = async (
+    tx: DecisionResolutionWriteTransaction<
+      ExclusiveCitationGraphTransaction<Transaction>
+    >,
+    wrappedIds: readonly SafeId<"caseLawDecision">[],
+  ): Promise<SafeId<"caseLawDecision">[]> => {
+    // audit: skip — operator repair of public case-law storage encoding
+    const repaired = await tx.execute(
+      sql`
     WITH batch AS (
-      SELECT id
-      FROM case_law_decisions
-      ${cursorClause}
-      ORDER BY id
-      LIMIT ${BATCH_SIZE}
+      SELECT unnest(string_to_array(${wrappedIds.join(",")}, ',')::uuid[]) AS id
     ),
     updated AS (
       UPDATE case_law_decisions d
@@ -129,40 +199,20 @@ await runScriptWithErrorOutput(async () => {
         )
       RETURNING d.id
     )
-    SELECT
-      (SELECT id::text FROM batch ORDER BY id DESC LIMIT 1) AS next_cursor,
-      (SELECT count(*)::int FROM batch) AS scanned,
-      (SELECT count(*)::int FROM updated) AS updated,
-      ARRAY(SELECT id::text FROM updated) AS updated_ids
+    SELECT ARRAY(SELECT id::text FROM updated) AS updated_ids
     `,
-        "objects",
-      );
-      const ids = repaired.at(0)?.["updated_ids"];
-      if (!Array.isArray(ids)) {
-        panic("Decision JSONB repair did not return its written IDs");
-      }
-      await extendRepairedAt(
-        tx,
-        ids.map((id: unknown) => {
-          if (typeof id !== "string") {
-            return panic("Decision JSONB repair returned an invalid ID");
-          }
-          return brandPersistedCaseLawDecisionId(id);
-        }),
-      );
-      return repaired;
-    });
-
-    const row = rows.at(0);
-    if (!row) {
-      return null;
+      "objects",
+    );
+    const ids = repaired.at(0)?.["updated_ids"];
+    if (!Array.isArray(ids)) {
+      return panic("Decision JSONB repair did not return its written IDs");
     }
-    return {
-      next_cursor:
-        typeof row["next_cursor"] === "string" ? row["next_cursor"] : null,
-      scanned: Number(row["scanned"] ?? 0),
-      updated: Number(row["updated"] ?? 0),
-    };
+    return ids.map((id: unknown) => {
+      if (typeof id !== "string") {
+        return panic("Decision JSONB repair returned an invalid ID");
+      }
+      return brandPersistedCaseLawDecisionId(id);
+    });
   };
 
   const formatDuration = (ms: number): string => {
@@ -190,7 +240,7 @@ await runScriptWithErrorOutput(async () => {
       // db-await-in-loop: keyset batch per iteration; each batch is one set-based repair statement
       const result = await repairBatch(cursor);
 
-      if (!result || result.scanned === 0) {
+      if (result.scanned === 0) {
         break;
       }
 
