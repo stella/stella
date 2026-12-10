@@ -62,7 +62,7 @@ CREATE TABLE "case_law_bulk_load_exceptions" (
     FOREIGN KEY ("source_id", "run_id", "shard_id")
     REFERENCES "case_law_bulk_load_shards"("source_id", "run_id", "shard_id") ON DELETE RESTRICT,
   CONSTRAINT "case_law_bulk_load_exceptions_kind_values" CHECK (
-    "kind" IN ('stored', 'redacted', 'identity-reserved', 'identity-retired', 'identity-legacy', 'slugs-exhausted', 'row-exists', 'identity-held', 'reservation-lapsed', 'quarantined')
+    "kind" IN ('stored', 'redacted', 'identity-reserved', 'identity-retired', 'identity-legacy', 'slugs-exhausted', 'row-exists', 'identity-held', 'quarantined')
   ),
   CONSTRAINT "case_law_bulk_load_exceptions_line_file_values" CHECK (
     "line_file" IN ('decisions', 'quarantine')
