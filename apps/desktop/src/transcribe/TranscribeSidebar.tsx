@@ -48,7 +48,7 @@ const RowBody = ({
 }) => (
   <span
     className={cn(
-      "hover:bg-muted/70 flex min-w-0 flex-col items-start rounded-lg px-2.5 py-2 transition-colors",
+      "hover:bg-muted/70 flex min-w-0 flex-col items-start rounded-lg px-2.5 py-2",
       current && "bg-muted",
       hasActions && "pe-9",
     )}

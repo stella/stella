@@ -8,17 +8,17 @@ import { Result } from "better-result";
 import { isTranscribeFailure } from "./transcribe-logic";
 import type { Paragraph, TranscribeFailure } from "./transcribe-logic";
 
-export type HistoryOutcome = "done" | "stopped" | "failed";
+type HistoryOutcome = "done" | "stopped" | "failed";
 
 /** The AI text, the dictation's instructions, and the speaker's edits. */
-export type HistoryCleaned = {
+type HistoryCleaned = {
   markdown: string;
   instructions: readonly string[];
   /** The text as the speaker edited it; `null` while unedited. */
   edited: string | null;
 };
 
-export type HistorySavedToMatter = {
+type HistorySavedToMatter = {
   matterId: string;
   matterName: string;
   folderName: string;
@@ -106,7 +106,7 @@ const isMatter = (value: unknown): value is { id: string; name: string } =>
   typeof value["id"] === "string" &&
   typeof value["name"] === "string";
 
-export const isHistoryListItem = (value: unknown): value is HistoryListItem =>
+const isHistoryListItem = (value: unknown): value is HistoryListItem =>
   isRecord(value) &&
   typeof value["id"] === "string" &&
   isMillis(value["createdAt"]) &&

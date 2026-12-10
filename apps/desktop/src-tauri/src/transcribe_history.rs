@@ -1498,7 +1498,10 @@ mod tests {
     let with_edits = edited("# Memo", Some("# Memo\n\nSplatnost do 30 dnů."));
     let kept = History::open(&mut vault, NOW + 1)
       .unwrap()
-      .put(update(&first.id, Some(first.revision), with_edits.clone()), NOW + 1)
+      .put(
+        update(&first.id, Some(first.revision), with_edits.clone()),
+        NOW + 1,
+      )
       .unwrap()
       .unwrap();
     let view = History::open(&mut vault, NOW + 2)
@@ -1537,7 +1540,10 @@ mod tests {
     // no revision are all refused.
     for stale in [Some(first.revision), None, Some(newer.revision + 1)] {
       assert_eq!(
-        history.put(update(&first.id, stale, edited("# Memo", Some("A"))), NOW + 2),
+        history.put(
+          update(&first.id, stale, edited("# Memo", Some("A"))),
+          NOW + 2
+        ),
         Err(CHANGED.to_string()),
         "{stale:?}"
       );
@@ -1577,7 +1583,11 @@ mod tests {
     assert!(
       history
         .put(
-          update(&first.id, Some(first.revision), edited("# Memo", Some(&huge))),
+          update(
+            &first.id,
+            Some(first.revision),
+            edited("# Memo", Some(&huge))
+          ),
           NOW + 1,
         )
         .is_err()
@@ -1615,7 +1625,10 @@ mod tests {
     // An id that is no UUID never reaches a file name.
     assert!(
       history
-        .put(update("../../etc/passwd", None, transcript("a.wav", "x")), NOW)
+        .put(
+          update("../../etc/passwd", None, transcript("a.wav", "x")),
+          NOW
+        )
         .is_err()
     );
     assert_eq!(history.get("../../etc/passwd").unwrap_err(), NOT_FOUND);
@@ -2148,7 +2161,10 @@ mod tests {
     assert_eq!(request.id, "0198d1a4-5b2e-7c3f-8a1d-6e5f4a3b2c1d");
     assert_eq!(request.revision, None);
     assert_eq!(
-      request.transcript.cleaned.and_then(|cleaned| cleaned.edited),
+      request
+        .transcript
+        .cleaned
+        .and_then(|cleaned| cleaned.edited),
       Some("Hello".to_string())
     );
     assert_eq!(request.transcript.failure, Some(Failure::TooLong));

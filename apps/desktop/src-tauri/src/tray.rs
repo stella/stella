@@ -1645,12 +1645,18 @@ mod tests {
     );
     let ranks = shown
       .iter()
-      .map(|entry| shared.iter().position(|feature| *feature == entry.feature()))
+      .map(|entry| {
+        shared
+          .iter()
+          .position(|feature| *feature == entry.feature())
+      })
       .collect::<Vec<_>>();
     assert!(ranks.iter().all(Option::is_some));
     assert!(ranks.windows(2).all(|pair| pair[0] <= pair[1]));
     // Transcribe sits right below Dictate.
-    let dictate = shown.iter().position(|entry| *entry == TrayFeature::Dictation);
+    let dictate = shown
+      .iter()
+      .position(|entry| *entry == TrayFeature::Dictation);
     let transcribe = shown
       .iter()
       .position(|entry| *entry == TrayFeature::Transcribe);
