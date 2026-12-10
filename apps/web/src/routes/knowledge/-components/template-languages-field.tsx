@@ -14,13 +14,13 @@ import { XIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 
 import Tooltip from "@/components/tooltip";
-import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
 import {
   languagePickerLabel,
   languagePickerOptions,
   matchesLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
+import { useMessageLocale } from "@/i18n/message-locale";
 
 const MAX_TEMPLATE_LANGUAGES = 4;
 
@@ -42,7 +42,8 @@ export const TemplateLanguagesField = ({
   onChange,
 }: TemplateLanguagesFieldProps) => {
   const t = useTranslations();
-  const lang = useI18nStore(selectLang);
+  // Labels follow the catalogue on screen, not a language still loading.
+  const lang = useMessageLocale();
 
   const selectedCodes = new Set(languages);
   // Offer the short list of languages stella ships plus the saved ones,

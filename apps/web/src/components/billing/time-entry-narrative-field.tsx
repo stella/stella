@@ -66,9 +66,12 @@ export const TimeEntryNarrativeField = ({
   // did; cleared once the member edits it.
   const [polishedOn, setPolishedOn] = useState<AgentHarness | null>(null);
   const getLatestValue = useLatestCallback(() => value);
+  // The language saved when the form opened stays pickable after the member
+  // switches away from it, so an out-of-list language can be chosen again.
+  const [savedLanguage] = useState(narrativeLanguage);
   const languageOptions = languagePickerOptions({
     displayLocale: locale,
-    keep: [narrativeLanguage],
+    keep: [savedLanguage, narrativeLanguage],
   });
   const selectedLanguage = selectedLanguagePickerOption(
     languageOptions,

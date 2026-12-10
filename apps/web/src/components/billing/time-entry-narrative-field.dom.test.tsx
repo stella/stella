@@ -161,5 +161,20 @@ describe("time entry narrative language", () => {
     });
     expect(changes).toEqual(["cs"]);
     expect(input.value).toBe("Czech");
+
+    // The language saved when the form opened can be picked again.
+    await openList(input);
+    await testing.waitFor(() => expect(optionTexts(ui)).toContain("Italianit"));
+    const italian = ui
+      .queryAllByRole("option")
+      .find((option) => option.textContent === "Italianit");
+    if (italian === undefined) {
+      throw new TypeError("Expected the saved Italian option");
+    }
+    await testing.act(async () => {
+      testing.fireEvent.click(italian);
+    });
+    expect(changes).toEqual(["cs", "it"]);
+    expect(input.value).toBe("Italian");
   });
 });

@@ -36,8 +36,8 @@ import type {
   TemplateDensity,
   TemplateRowActions,
 } from "@/features/knowledge/views/templates/templates-seam";
-import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
+import { useMessageLocale } from "@/i18n/message-locale";
 import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
 
@@ -142,7 +142,8 @@ export const TemplateRowView = ({
   children,
 }: TemplateRowViewProps) => {
   const t = useTranslations();
-  const lang = useI18nStore(selectLang);
+  // Labels follow the catalogue on screen, not a language still loading.
+  const lang = useMessageLocale();
   const nameId = useId();
   const usageId = useId();
   const usageLabel = useLibraryUsageLabel();

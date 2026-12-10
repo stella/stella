@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { toLanguageCode } from "@stll/locales";
@@ -11,13 +13,13 @@ import {
 } from "@stll/ui/combobox";
 import { Label } from "@stll/ui/label";
 
-import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
 import {
   languagePickerOptions,
   matchesLanguagePickerOption,
   selectedLanguagePickerOption,
 } from "@/i18n/language-picker-options.logic";
+import { useMessageLocale } from "@/i18n/message-locale";
 
 // ── Language field (searchable single-select over the shipped languages) ─
 
@@ -39,9 +41,16 @@ export const ClauseLanguageField = ({
   onSave: (language: string | null) => void;
 }) => {
   const t = useTranslations();
-  const lang = useI18nStore(selectLang);
+  // Labels follow the catalogue on screen, not a language still loading.
+  const lang = useMessageLocale();
 
-  const options = languagePickerOptions({ displayLocale: lang, keep: [value] });
+  // The language saved when the clause opened stays pickable after a re-pick
+  // or a clear, so an out-of-list language can be chosen again.
+  const [savedLanguage] = useState(value);
+  const options = languagePickerOptions({
+    displayLocale: lang,
+    keep: [savedLanguage, value],
+  });
   const selected = selectedLanguagePickerOption(options, value);
 
   const handleChange = (pick: LanguagePickerOption | null) => {

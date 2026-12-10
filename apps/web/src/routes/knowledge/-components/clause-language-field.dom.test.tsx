@@ -129,4 +129,21 @@ describe("clause language field", () => {
     // A fallback to `null` would ask to save an empty language here.
     expect(saves).toEqual([]);
   });
+
+  test("a saved language outside the list stays pickable after a re-pick", async () => {
+    const { input, saves, ui } = renderField("it");
+    expect(input.value).toBe("Italian");
+    await openList(input);
+    await testing.waitFor(() =>
+      expect(optionTexts(ui)).toHaveLength(UI_LANGUAGES.length + 1),
+    );
+    await clickOption(ui, (text) => text === "Czechcs");
+    expect(saves).toEqual(["cs"]);
+
+    await openList(input);
+    await testing.waitFor(() => expect(optionTexts(ui)).toContain("Italianit"));
+    await clickOption(ui, (text) => text === "Italianit");
+    expect(saves).toEqual(["cs", "it"]);
+    expect(input.value).toBe("Italian");
+  });
 });
