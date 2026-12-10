@@ -43,6 +43,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { toSafeId } from "@/api/lib/branded-types";
+import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -375,7 +376,9 @@ test("a replayed chunk, or one whose payloads did not land, commits nothing, and
     ).at(0)?.order;
   const orderBefore = await observationOrder();
   const lost: typeof putCorpusPacks = async () =>
-    await Promise.resolve(Result.err(new Error("connection reset")));
+    await Promise.resolve(
+      Result.err(new CorpusPackError({ message: "connection reset" })),
+    );
   expect(refusalOf(await load(await decoded(2, 4), lost))).toBe(
     "payloads-unstaged",
   );
