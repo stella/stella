@@ -75,16 +75,18 @@ export const formattedLikeRepository = async (
   return artifacts.at(0)?.contents ?? panic("Missing formatted artifact");
 };
 
-// The formatter's answer for a file type it has no language for, such as
-// TOML. `bun fmt --check` does not check those files, so contents stand as is.
-const NO_FORMATTER_LANGUAGE = /No parser could be inferred/u;
+// Committed file types the formatter has no language for. `bun fmt --check`
+// does not check them, so their contents stand as written. Any other type
+// that the formatter refuses fails closed below.
+const UNFORMATTED_EXTENSIONS: ReadonlySet<string> = new Set([".toml"]);
+const FORMAT_TIMEOUT_MS = 60_000;
 
 /**
  * `contents` as `bun fmt --check` expects the committed file `file`, relative
  * to `repositoryRoot`. Unlike a generated artifact it is formatted at its real
  * path, so ignore patterns and path-scoped .editorconfig sections apply as
  * they do to the committed file. A file type the formatter has no language
- * for comes back unchanged; contents it cannot parse panic. Synchronous for
+ * for comes back unchanged; any formatter failure panics. Synchronous for
  * callers that recompute an edit and compare it byte for byte.
  */
 export const formattedAtRepositoryPath = (
@@ -92,15 +94,17 @@ export const formattedAtRepositoryPath = (
   contents: string,
   repositoryRoot: string,
 ): string => {
-  const child = Bun.spawnSync({
-    ...formatterRun(file, contents, repositoryRoot),
-    stderr: "pipe",
-  });
-  if (child.exitCode === 0) {
-    return child.stdout.toString();
-  }
-  if (NO_FORMATTER_LANGUAGE.test(child.stderr.toString())) {
+  if (UNFORMATTED_EXTENSIONS.has(path.extname(file))) {
     return contents;
   }
-  return panic(`bun fmt cannot format ${file}`);
+  const child = Bun.spawnSync({
+    ...formatterRun(file, contents, repositoryRoot),
+    stderr: "inherit",
+    timeout: FORMAT_TIMEOUT_MS,
+    killSignal: "SIGKILL",
+  });
+  if (child.exitCode !== 0) {
+    return panic(`bun fmt cannot format ${file}`);
+  }
+  return child.stdout.toString();
 };

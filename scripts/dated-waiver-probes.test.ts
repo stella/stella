@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { formattedAtRepositoryPath } from "../packages/scripts/src/generated-artifact-format";
 import { parseSource } from "../packages/scripts/src/syntax-tree";
 import {
   AUTOMATIC_REMOVAL_ALLOWED,
@@ -727,14 +728,10 @@ const repositoryFormatter = (file: string, contents: string) => {
       cwd: repositoryRoot,
       stdin: Buffer.from(contents),
       stdout: "pipe",
-      stderr: "pipe",
+      stderr: "ignore",
     },
   );
-  return {
-    exitCode: result.exitCode,
-    stdout: result.stdout.toString(),
-    stderr: result.stderr.toString(),
-  };
+  return { exitCode: result.exitCode, stdout: result.stdout.toString() };
 };
 
 test("a guard rollout removal is laid out as the repository formatter writes it", () => {
@@ -890,18 +887,27 @@ test("every automatic removal kind writes files the formatter leaves unchanged",
       ),
     ),
   );
-  const unformattable: string[] = [];
+  // Only the TOML owner may be refused: the format check does not cover it.
+  const refused: string[] = [];
   for (const { entry, files } of fixtures) {
     for (const change of removeWaiver(entry, reader(files))) {
       const formatted = repositoryFormatter(change.source, change.after);
-      if (formatted.exitCode !== 0) {
-        // The format check skips a file type the formatter has no language for.
-        expect(formatted.stderr).toContain("No parser could be inferred");
-        unformattable.push(change.source);
-        continue;
+      if (formatted.exitCode === 0) {
+        expect(change.after).toBe(formatted.stdout);
+      } else {
+        refused.push(change.source);
       }
-      expect(change.after).toBe(formatted.stdout);
     }
   }
-  expect(unformattable).toEqual(["bunfig.toml"]);
+  expect(refused).toEqual(["bunfig.toml"]);
+});
+
+test("contents the formatter refuses fail closed whatever its diagnostics echo", () => {
+  // The formatter echoes the failing source line, so no diagnostic text can
+  // tell a refused file type from a syntax error.
+  const broken = 'const message = "No parser could be inferred" + ;\n';
+  expect(repositoryFormatter("broken.ts", broken).exitCode).not.toBe(0);
+  expect(() =>
+    formattedAtRepositoryPath("broken.ts", broken, repositoryRoot),
+  ).toThrow("bun fmt cannot format broken.ts");
 });

@@ -10,6 +10,7 @@ import {
   DOC_SOURCE_EXCLUSIONS,
   type NoLlmsTxtExclusion,
 } from "../.claude/mcp/doc-sources";
+import { staticPropertyName } from "../packages/scripts/src/syntax-tree";
 import type { FixEvidence } from "./dated-waiver-fix-task";
 import {
   applyHealing,
@@ -20,6 +21,7 @@ import {
   RENEWAL_FAILURE_KEY,
   renewalRecords,
 } from "./dated-waiver-healing";
+import { readDocumentationOwner } from "./dated-waiver-owners";
 import { removeWaiver, runWaiverProbe } from "./dated-waiver-probes";
 import {
   type PublishedRemoval,
@@ -121,34 +123,32 @@ export const DOC_SOURCE_EXCLUSIONS = GROUP.map(fromGroup).concat(
 );
 `;
 
-const importModule = async (source: string): Promise<unknown> => {
+const importOwner = async (
+  source: string,
+): Promise<readonly NoLlmsTxtExclusion[]> => {
   const directory = mkdtempSync(path.join(tmpdir(), "doc-renewal-"));
   try {
     const file = path.join(directory, "doc-sources.ts");
     writeFileSync(file, source);
     const module: unknown = await import(file);
-    return module;
+    return v.parse(
+      v.object({
+        DOC_SOURCE_EXCLUSIONS: v.array(
+          v.object({
+            checkedAt: v.string(),
+            dependency: v.string(),
+            explanation: v.string(),
+            expiresAt: v.string(),
+            reason: v.literal("no-llms-txt"),
+          }),
+        ),
+      }),
+      module,
+    ).DOC_SOURCE_EXCLUSIONS;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 };
-const importOwner = async (
-  source: string,
-): Promise<readonly NoLlmsTxtExclusion[]> =>
-  v.parse(
-    v.object({
-      DOC_SOURCE_EXCLUSIONS: v.array(
-        v.object({
-          checkedAt: v.string(),
-          dependency: v.string(),
-          explanation: v.string(),
-          expiresAt: v.string(),
-          reason: v.literal("no-llms-txt"),
-        }),
-      ),
-    }),
-    await importModule(source),
-  ).DOC_SOURCE_EXCLUSIONS;
 const datesOf = (exclusions: readonly NoLlmsTxtExclusion[]) =>
   Object.fromEntries(
     exclusions.map(({ dependency, checkedAt, expiresAt }) => [
@@ -563,53 +563,44 @@ test("the public renewal body lists probed URLs and provenance, never probe outp
 
 // The real owner: every waiver resolves to one removable site, and renewing
 // all of them changes exactly the dates the module exports.
-const REAL_OWNER_SWEEP_TIMEOUT_MS = 120_000;
-// timeout: each removal runs the repository formatter over the whole owner, once per real waiver.
-test(
-  "every real documentation waiver can be removed or renewed through the owner AST",
-  async () => {
-    const source = readFileSync(
-      new URL(`../${DOC_SOURCE_FILE}`, import.meta.url),
-      "utf-8",
+test("every real documentation waiver can be removed or renewed through the owner AST", async () => {
+  const source = readFileSync(
+    new URL(`../${DOC_SOURCE_FILE}`, import.meta.url),
+    "utf-8",
+  );
+  const entries = DOC_SOURCE_EXCLUSIONS.map((exclusion) =>
+    docWaiver(
+      exclusion.dependency,
+      exclusion,
+      docProbeUrl(exclusion.explanation),
+    ),
+  );
+  for (const entry of entries) {
+    const after = removeWaiver(entry, () => source).at(0)?.after ?? "";
+    // Read the edit through the owner AST, whatever layout the formatter chose.
+    const { registry, sites } = readDocumentationOwner(after);
+    const registered = registry.properties.flatMap((member) =>
+      member.type === "Property" && staticPropertyName(member) === entry.id
+        ? [
+            after
+              .slice(member.value.start, member.value.end)
+              .replaceAll(/\s/gu, "")
+              .replaceAll(/,(?=[\]}])/gu, ""),
+          ]
+        : [],
     );
-    const entries = DOC_SOURCE_EXCLUSIONS.map((exclusion) =>
-      docWaiver(
-        exclusion.dependency,
-        exclusion,
-        docProbeUrl(exclusion.explanation),
-      ),
-    );
-    for (const entry of entries) {
-      const [change] = removeWaiver(entry, () => source);
-      const removed = v.parse(
-        v.object({
-          DOC_SOURCES: v.record(
-            v.string(),
-            v.object({ dependencies: v.array(v.string()), url: v.string() }),
-          ),
-          DOC_SOURCE_EXCLUSIONS: v.array(v.object({ dependency: v.string() })),
-        }),
-        await importModule(change?.after ?? ""),
-      );
-      expect(removed.DOC_SOURCES[entry.id]).toEqual({
-        dependencies: [entry.id],
-        url: entry.probe.command.at(3) ?? "",
-      });
-      expect(
-        removed.DOC_SOURCE_EXCLUSIONS.map(({ dependency }) => dependency),
-      ).not.toContain(entry.id);
-    }
-    const now = new Date(
-      Math.min(...entries.map(({ checkedAt }) => Date.parse(checkedAt ?? ""))),
-    );
-    const plan = planDocRenewal({ source, absent: entries, now });
-    expect(plan.held).toEqual([]);
-    const renewed = datesOf(
-      await importOwner(plan.files[DOC_SOURCE_FILE] ?? ""),
-    );
-    expect(renewed).toEqual(
-      Object.fromEntries(entries.map(({ id }) => [id, renewalDates(now)])),
-    );
-  },
-  REAL_OWNER_SWEEP_TIMEOUT_MS,
-);
+    expect(registered).toEqual([
+      `{dependencies:[${JSON.stringify(entry.id)}],url:${JSON.stringify(entry.probe.command.at(3))}}`,
+    ]);
+    expect(sites.map(({ dependency }) => dependency)).not.toContain(entry.id);
+  }
+  const now = new Date(
+    Math.min(...entries.map(({ checkedAt }) => Date.parse(checkedAt ?? ""))),
+  );
+  const plan = planDocRenewal({ source, absent: entries, now });
+  expect(plan.held).toEqual([]);
+  const renewed = datesOf(await importOwner(plan.files[DOC_SOURCE_FILE] ?? ""));
+  expect(renewed).toEqual(
+    Object.fromEntries(entries.map(({ id }) => [id, renewalDates(now)])),
+  );
+});
