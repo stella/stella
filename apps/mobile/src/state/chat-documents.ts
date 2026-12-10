@@ -10,7 +10,7 @@ import {
   type DraftVerification,
   draftVerificationSchema,
 } from "@stll/api-contract/chat-draft-verification";
-import { compileLegalSourceToDocument } from "@stll/docx-core";
+import { compileLegalSourceDraft } from "@stll/docx-authoring/legal-source";
 
 /** A draft the model wrote with `create-document`, as a thread shows it. */
 export type ChatDraftDocument = {
@@ -52,7 +52,7 @@ export const compileDraftDocument = (
   input: CreateDocumentInput,
   failedMessage: string,
 ): CreateDocumentOutput => {
-  const compiled = compileLegalSourceToDocument(input.source, {
+  const compiled = compileLegalSourceDraft(input.source, {
     titleFallback: draftTitleFallback(input.name),
   });
   return compiled.status === "ok"

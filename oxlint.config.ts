@@ -7760,6 +7760,12 @@ const config = defineConfig({
         // The web app's browser suites and their helpers drive the same
         // pickers, so the owned capabilities stay confined there too.
         "apps/web/e2e/**/*.{ts,tsx}",
+        // The native and add-in interfaces render the same pickers, labels
+        // and documents as the web app, so an owner they bypassed would
+        // confine nothing on the surfaces a person uses away from a browser.
+        "apps/mobile/src/**/*.{ts,tsx}",
+        "apps/desktop/src/**/*.{ts,tsx}",
+        "apps/outlook/src/**/*.{ts,tsx}",
         ".oxlint-plugins/__fixtures__/confine-owner.fixture.ts",
       ],
       excludeFiles: [
@@ -7770,6 +7776,9 @@ const config = defineConfig({
         "apps/web/src/**/*.test.{ts,tsx}",
         "packages/*/src/**/*.test.{ts,tsx}",
         "apps/landing/src/**/*.test.{ts,tsx}",
+        "apps/mobile/src/**/*.test.{ts,tsx}",
+        "apps/desktop/src/**/*.test.{ts,tsx}",
+        "apps/outlook/src/**/*.test.{ts,tsx}",
       ],
       rules: {
         "confine-owner/confine-owner": [

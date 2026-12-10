@@ -6,6 +6,7 @@ import {
   AGENT_HARNESS_NAMES,
   type AIRanOn,
 } from "@stll/api-contract/ai-execution";
+import { copyToClipboard } from "@stll/clipboard";
 import { Button } from "@stll/ui/components/button";
 import { Skeleton } from "@stll/ui/components/skeleton";
 import { Textarea } from "@stll/ui/components/textarea";
@@ -45,11 +46,7 @@ const KIND_ICON = {
 } as const satisfies Record<AssistKind, unknown>;
 
 const copyText = async (value: string): Promise<boolean> =>
-  Result.isOk(
-    await Result.tryPromise(
-      async () => await navigator.clipboard.writeText(value),
-    ),
-  );
+  Result.isOk(await copyToClipboard(value));
 
 /**
  * Plain-text paragraphs: blank lines split them, single breaks stay. Each

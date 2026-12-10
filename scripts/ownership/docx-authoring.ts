@@ -17,7 +17,9 @@ export default {
     "`legalSourceToDocx`, a model built in this repository through " +
     "`stellaDocument` and `documentToDocx`, and AI edits through " +
     "`applyAiEditsToDocx`. The web owner compiles legal source for the " +
-    "in-browser draft preview. None of this patches an existing template.",
+    "in-browser draft preview; the mobile app reports on and packs a draft " +
+    "through `compileLegalSourceDraft` and `compileLegalSourceDraftToDocx` " +
+    "in the package. None of this patches an existing template.",
   enforcement: {
     kind: "import",
     specifiers: [

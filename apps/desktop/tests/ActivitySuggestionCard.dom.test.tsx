@@ -8,6 +8,7 @@ GlobalRegistrator.register({ url: "http://localhost/" });
 const testing = await import("@testing-library/react");
 const { useState } = await import("react");
 const { Temporal } = await import("@stll/time");
+const { AI_DISCLOSURES } = await import("@stll/api-contract/ai-disclosure");
 const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
 const { manualSuggestion } =
   await import("../src/activity/activity-calendar-logic");
@@ -639,6 +640,19 @@ describe("a draft in place", () => {
 
     await renderAssist(ready("cs"));
     expect(testing.screen.getByRole("button", languageChip)).toBeDefined();
+  });
+
+  test("marks the draft with the shared billing drafts disclosure", async () => {
+    await renderAssist(ready("en"));
+    expect(testing.screen.queryByText(messages.aiDraftDisclosure)).toBeNull();
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", { name: messages.aiDraftLabel }),
+      );
+    });
+    expect(
+      await testing.screen.findByText(AI_DISCLOSURES.billingDrafts.text),
+    ).toBeDefined();
   });
 
   test("keeps the description above every stella AI control", async () => {

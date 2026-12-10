@@ -11,8 +11,10 @@ export default {
     "every locale and returned to agents beside the content. Surfaces name a " +
     "context through `ReaderAiLabel`, which reads the sentence from the host's " +
     "reader messages (the web app provides them app-wide, the MCP reader app " +
-    "from its generated catalogue); it is the only module that turns a " +
-    "context into a sentence.",
+    "from its generated catalogue). A surface outside the reader, such as " +
+    "the desktop's billing drafts, names its context through `HostAiLabel` " +
+    "and hands over its catalogue's sentence under that context's message " +
+    "key. The module is the only one that turns a context into a sentence.",
   enforcement: {
     kind: "import",
     specifiers: ["@stll/ui/ai-label", "@stll/ui/components/ai-label"],

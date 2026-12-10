@@ -11,7 +11,7 @@ import type {
   DesktopTimeEntryClassification,
   DesktopTimeEntryMatterCandidate,
 } from "@stll/api-contract/desktop-time-entries";
-import { AiLabel } from "@stll/ui/ai-label";
+import { HostAiLabel } from "@stll/decision-reader/reader-ai-label";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import {
@@ -788,9 +788,12 @@ const DraftAssistStrip = ({
           <div className="flex flex-wrap items-center gap-1">
             {view.draft === null ? null : (
               <span className="text-muted-foreground me-1">
-                <AiLabel
-                  disclosure={t("aiDraftDisclosure")}
+                <HostAiLabel
+                  context="billingDrafts"
                   label={t("aiDraftLabel")}
+                  messages={{
+                    "aiDisclosure.billingDrafts": t("aiDraftDisclosure"),
+                  }}
                 />
               </span>
             )}

@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import type { DOMProps } from "expo/dom";
 
-import { compileLegalSourceToDocx } from "@stll/docx-core";
+import { compileLegalSourceDraftToDocx } from "@stll/docx-authoring/legal-source";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { useDomAppearance } from "@/components/dom-theme";
@@ -89,7 +89,9 @@ const buildDraft = async (
   | { readonly built: true; readonly bytes: Uint8Array }
   | { readonly built: false; readonly reason: string }
 > => {
-  const compiled = await compileLegalSourceToDocx(source, { titleFallback });
+  const compiled = await compileLegalSourceDraftToDocx(source, {
+    titleFallback,
+  });
   return compiled.status === "ok"
     ? { built: true, bytes: new Uint8Array(compiled.buffer) }
     : {
