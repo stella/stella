@@ -877,6 +877,11 @@
       "continueWithSso": "Continuar com SSO",
       "signInRequiredDescription": "Esta organização exige login pelo provedor de identidade. Suas sessões em outras organizações permanecem ativas.",
       "signInRequiredTitle": "Login com SSO obrigatório"
+    },
+    "twoFactor": {
+      "setUp": "Configurar autenticação em dois fatores",
+      "setupRequiredDescription": "Esta organização exige autenticação em dois fatores. Configure um aplicativo autenticador para continuar. Suas outras organizações não são afetadas.",
+      "setupRequiredTitle": "Autenticação em dois fatores obrigatória"
     }
   },
   "success": {

@@ -71,7 +71,6 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { hasCurrentMemberPermission } from "@/api/lib/permission-authorization";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { openS3StreamingUpload, writeS3ObjectWithRetry } from "@/api/lib/s3";
@@ -815,6 +814,7 @@ export const initDataExportWorker = (_context: BullMqWorkerContext) => {
       }
     },
     {
+      errorLog: { event: "data_export.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -836,7 +836,6 @@ export const initDataExportWorker = (_context: BullMqWorkerContext) => {
       });
     },
   );
-  worker.on("error", createQueueWorkerErrorLogger("data_export.worker_error"));
   logger.info("data_export.worker_started", {
     concurrency: String(WORKER_CONCURRENCY),
   });

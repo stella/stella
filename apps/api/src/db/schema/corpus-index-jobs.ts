@@ -37,6 +37,42 @@ export type CorpusIndexJobStatus = (typeof CORPUS_INDEX_JOB_STATUSES)[number];
 export const CORPUS_INDEX_JOB_OPERATION_SQL_VALUES =
   CORPUS_INDEX_JOB_OPERATIONS.map((operation) => sql.raw(`'${operation}'`));
 
+/**
+ * The case-law trail adds `remove`: the removal of an erased decision row
+ * whose erasure was an import rollback (`removeErasedCaseLawDecisionTx`).
+ * The trail outlives the row, so the row's id stays on every record of what
+ * left the corpus. Legislation has no such removal.
+ */
+export const CASE_LAW_INDEX_JOB_OPERATIONS = [
+  ...CORPUS_INDEX_JOB_OPERATIONS,
+  "remove",
+] as const;
+
+export type CaseLawIndexJobOperation =
+  (typeof CASE_LAW_INDEX_JOB_OPERATIONS)[number];
+
+export const CASE_LAW_INDEX_JOB_OPERATION_SQL_VALUES =
+  CASE_LAW_INDEX_JOB_OPERATIONS.map((operation) => sql.raw(`'${operation}'`));
+
+/**
+ * Why a case-law decision was erased, recorded on each of its `redact` rows.
+ * A publisher's takedown and an erasure of personal data are final; only an
+ * import rolled back leaves a row that may be removed, so a fresh import of
+ * the same record can write it again. Erasures recorded before the reason
+ * existed carry none, and are not removable.
+ */
+export const CASE_LAW_ERASURE_REASONS = [
+  "import_rollback",
+  "personal_data",
+  "takedown",
+] as const;
+
+export type CaseLawErasureReason = (typeof CASE_LAW_ERASURE_REASONS)[number];
+
+export const CASE_LAW_ERASURE_REASON_SQL_VALUES = CASE_LAW_ERASURE_REASONS.map(
+  (reason) => sql.raw(`'${reason}'`),
+);
+
 export const CORPUS_INDEX_JOB_STATUS_SQL_VALUES = CORPUS_INDEX_JOB_STATUSES.map(
   (status) => sql.raw(`'${status}'`),
 );

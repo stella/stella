@@ -755,7 +755,9 @@
     "outdated": "Votre serveur a répondu dans un format que cette version de l’app ne comprend pas. Mettez à jour l’app, ou le serveur si vous l’administrez.",
     "refused": "Votre serveur a refusé la requête (erreur {status}).",
     "server": "Votre serveur a rencontré un problème (erreur {status}). Réessayez dans un instant.",
-    "session": "Votre session a expiré. Reconnectez-vous."
+    "session": "Votre session a expiré. Reconnectez-vous.",
+    "twoFactor": "Cette organisation exige l'authentification à deux facteurs. Configurez une application d'authentification dans la sécurité de votre compte, puis réessayez.",
+    "twoFactorSetUp": "Configurer l'authentification à deux facteurs"
   },
   "mailbox": {
     "back": "Retour aux messages",

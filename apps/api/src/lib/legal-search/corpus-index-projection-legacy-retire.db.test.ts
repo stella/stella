@@ -599,7 +599,7 @@ describe("the one-off pass over copies the previous release left served", () => 
     expect((await pass(instant, null, 16)).scanned).toBe(0);
   });
 
-  test("keeps the copy of a deleted decision unproven: its erasure record goes with the decision", async () => {
+  test("keeps the copy of a deleted decision unproven: its erasure record no longer counts", async () => {
     const orphaned = await erasedThenUndone(fingerprint(1));
     const legacy = await erasedThenUndone(fingerprint(2));
     await run(sql`
@@ -607,9 +607,9 @@ describe("the one-off pass over copies the previous release left served", () => 
     `);
     const instant = await cutoverAt();
 
-    // No erasure of a deleted decision stays on record, so the pass never
-    // writes its state, which the state guard would refuse without a
-    // canonical row.
+    // The erasure record outlives the deleted decision but counts only while
+    // the decision exists, so the pass never writes its state, which the
+    // state guard would refuse without a canonical row.
     const first = await pass(instant, null, 16);
     expect(first.outcomes).toMatchObject({ retired: 1 });
     expect(first.keptUnproven).toBe(1);

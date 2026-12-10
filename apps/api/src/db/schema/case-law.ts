@@ -237,13 +237,15 @@ import type {
 } from "./common";
 import { workspaces } from "./contacts";
 import {
-  CORPUS_INDEX_JOB_OPERATION_SQL_VALUES,
+  CASE_LAW_ERASURE_REASON_SQL_VALUES,
+  CASE_LAW_INDEX_JOB_OPERATION_SQL_VALUES,
   CORPUS_INDEX_JOB_STATUS_SQL_VALUES,
   CORPUS_INDEX_JOB_SUCCEEDED_CHECKS,
   CORPUS_INDEX_JOB_SUCCEEDED_SQL_VALUE,
 } from "./corpus-index-jobs";
 import type {
-  CorpusIndexJobOperation,
+  CaseLawErasureReason,
+  CaseLawIndexJobOperation,
   CorpusIndexJobStatus,
 } from "./corpus-index-jobs";
 /** The declaration the column's `enum` and the CHECK both derive from. */
@@ -5286,9 +5288,14 @@ export const caseLawMatterLinks = p.pgTable(
   "case_law_matter_links",
   {
     id: pUuid<"caseLawMatterLink">().primaryKey(),
+    /**
+     * The linked decision. Its key restricts deletes: a link and its note are
+     * the user's, so removing a decision row refuses while one names it
+     * (`decisionMatterLinkExistsSql`) rather than cascading them away.
+     */
     decisionId: safeUuid<"caseLawDecision">("decision_id")
       .notNull()
-      .references(() => caseLawDecisions.id, { onDelete: "cascade" }),
+      .references(() => caseLawDecisions.id, { onDelete: "restrict" }),
     workspaceId: safeWorkspaceId("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
@@ -5949,12 +5956,12 @@ export const caseLawIndexJobs = p.pgTable(
   "case_law_index_jobs",
   {
     id: pUuid<"caseLawIndexJob">().primaryKey(),
-    decisionId: safeUuid<"caseLawDecision">("decision_id").references(
-      () => caseLawDecisions.id,
-      {
-        onDelete: "cascade",
-      },
-    ),
+    /**
+     * The decision the row records work on. No foreign key: the trail is the
+     * append-only record of what left the corpus, so it outlives a removed
+     * row, whose id `case_law_removed_decisions` keeps meaningful.
+     */
+    decisionId: safeUuid<"caseLawDecision">("decision_id"),
     /**
      * The generation an operation targeted, where it targeted one. An erasure
      * or a withdrawal targets whichever generations hold the document, so it
@@ -5964,8 +5971,16 @@ export const caseLawIndexJobs = p.pgTable(
     operation: p
       .varchar({ length: 16 })
       .notNull()
-      .$type<CorpusIndexJobOperation>(),
+      .$type<CaseLawIndexJobOperation>(),
     status: p.varchar({ length: 16 }).notNull().$type<CorpusIndexJobStatus>(),
+    /** Why a `redact` row's erasure happened; none on rows recorded before. */
+    erasureReason: p
+      .varchar("erasure_reason", { length: 32 })
+      .$type<CaseLawErasureReason>(),
+    /** The run that removed the row, on a `remove` row only. */
+    runId: safeUuid<"systemScriptRun">("run_id"),
+    /** The succeeded `redact` row a `remove` row relied on. */
+    erasureJobId: safeUuid<"caseLawIndexJob">("erasure_job_id"),
     contentHash: p.varchar("content_hash", { length: 64 }),
     errorMessage: p.varchar("error_message", { length: 2048 }),
     /**
@@ -5986,7 +6001,17 @@ export const caseLawIndexJobs = p.pgTable(
       .where(sql`${t.operation} = 'redact' AND ${t.decisionId} IS NOT NULL`),
     p.check(
       "case_law_index_jobs_operation_values",
-      sql`${t.operation} IN (${sql.join(CORPUS_INDEX_JOB_OPERATION_SQL_VALUES, sql.raw(","))})`,
+      sql`${t.operation} IN (${sql.join(CASE_LAW_INDEX_JOB_OPERATION_SQL_VALUES, sql.raw(","))})`,
+    ),
+    p.check(
+      "case_law_index_jobs_erasure_reason_values",
+      sql`${t.erasureReason} IS NULL OR (${t.operation} = 'redact' AND ${t.erasureReason} IN (${sql.join(CASE_LAW_ERASURE_REASON_SQL_VALUES, sql.raw(","))}))`,
+    ),
+    // A removal names its decision, its run and the erasure it relied on;
+    // no other row names a run or an erasure.
+    p.check(
+      "case_law_index_jobs_removal_shape",
+      sql`(${t.operation} <> 'remove' AND ${t.runId} IS NULL AND ${t.erasureJobId} IS NULL) OR (${t.operation} = 'remove' AND ${t.status} = 'succeeded' AND ${t.decisionId} IS NOT NULL AND ${t.runId} IS NOT NULL AND ${t.erasureJobId} IS NOT NULL)`,
     ),
     p.check(
       "case_law_index_jobs_status_values",

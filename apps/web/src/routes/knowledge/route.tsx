@@ -1,6 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
-import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { pageTitle } from "@/lib/page-title";
 import {
   APP_FRAME_SCOPE,
@@ -12,6 +11,7 @@ import {
 } from "@/routes/-protected-guard";
 import { LeafPendingView } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
+import { isKnowledgeSignedInOnly } from "@/routes/-signed-in-guard-routes";
 
 // Knowledge sits beside the signed-in routes rather than under them, so it can
 // be readable without an account. Until that is switched on it keeps exactly
@@ -19,7 +19,7 @@ import { routePresentation } from "@/routes/-route-presentation";
 // pick one, and nothing renders on the server. Once it is on, the layout does
 // no data work at all; each section picks what to show after the session is
 // known, and the root picks the frame the same way.
-const guarded = !isPublicKnowledgeEnabled();
+const guarded = isKnowledgeSignedInOnly();
 
 export const Route = createFileRoute("/knowledge")({
   staticData: {

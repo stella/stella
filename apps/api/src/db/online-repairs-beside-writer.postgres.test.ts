@@ -15,6 +15,7 @@ import {
   caseLawCitationResolutionCensus,
   caseLawDecisionIdentifiers,
   caseLawIndexJobs,
+  caseLawMatterLinks,
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
@@ -438,6 +439,17 @@ const withLinkParents = async (client: SQL) => {
   await withoutFixtureGuards(client, ["legislation_documents"], async () => {
     await client.unsafe(FIXTURE_LEGISLATION_DOCUMENT);
   });
+};
+
+/** A matter, its member and the decision a case-law link names. */
+const withCaseLawLinkParents = async (client: SQL) => {
+  await exec(client, [
+    FIXTURE_ORGANIZATION,
+    FIXTURE_USER,
+    FIXTURE_WORKSPACE,
+    FIXTURE_CASE_LAW_SOURCE,
+    FIXTURE_CASE_LAW_DECISION,
+  ]);
 };
 
 const legislationLinkSeed = (constraint: string) =>
@@ -1747,6 +1759,41 @@ const SEEDS = {
   ),
   expenses_workspace_organization_fk: expenseFkSeed(
     "expenses_workspace_organization_fk",
+  ),
+  case_law_matter_links_decision_id_case_law_decisions_id_fkey: typedNoRowSeed(
+    caseLawMatterLinks,
+    "case_law_matter_links_decision_id_case_law_decisions_id_fkey",
+    {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      workspaceId: toSafeId(WORKSPACE_ID),
+      note: "Cited in the appeal",
+      linkedBy: "user",
+    },
+    { parents: withCaseLawLinkParents },
+  ),
+  case_law_index_jobs_erasure_reason_values: typedNoRowSeed(
+    caseLawIndexJobs,
+    "case_law_index_jobs_erasure_reason_values",
+    {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      operation: "redact",
+      status: "succeeded",
+      erasureReason: "import_rollback",
+    },
+  ),
+  case_law_index_jobs_removal_shape: typedNoRowSeed(
+    caseLawIndexJobs,
+    "case_law_index_jobs_removal_shape",
+    {
+      id: toSafeId(ID),
+      decisionId: toSafeId(ID_2),
+      operation: "remove",
+      status: "succeeded",
+      runId: toSafeId(ID_3),
+      erasureJobId: toSafeId(ID_3),
+    },
   ),
   case_law_identifier_retry_shape: noRowSeed(
     "case_law_decision_identifier_backfills",

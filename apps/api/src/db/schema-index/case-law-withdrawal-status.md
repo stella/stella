@@ -4,12 +4,21 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## case_law_withdrawal_status · `caseLawWithdrawalStatus` · case-law-withdrawal-status.ts:15
+## case_law_removed_decisions · `caseLawRemovedDecisions` · case-law-withdrawal-status.ts:16 · rls
 
-Only the withdrawal state crosses the public reader boundary: a redacted decision, or one whose document was taken back, from the moment the withdrawal starts.
+Each decision row the removal owner deleted, kept so every copy that names the decision stays withdrawn once the row is gone.
 
 ```text
-case_law_withdrawal_status.decision_id   safeUuid     not null  case-law-withdrawal-status.ts:16
-case_law_withdrawal_status.status        text         not null  case-law-withdrawal-status.ts:17
-case_law_withdrawal_status.withdrawn_at  timestamptz  not null  case-law-withdrawal-status.ts:18
+case_law_removed_decisions.decision_id  safeUuid     pk,not null       case-law-withdrawal-status.ts:19
+case_law_removed_decisions.removed_at   timestamptz  default,not null  case-law-withdrawal-status.ts:20
+```
+
+## case_law_withdrawal_status · `caseLawWithdrawalStatus` · case-law-withdrawal-status.ts:34
+
+Only the withdrawal state crosses the public reader boundary: a redacted decision, or one whose document was taken back, from the moment the withdrawal starts,…
+
+```text
+case_law_withdrawal_status.decision_id   safeUuid     not null  case-law-withdrawal-status.ts:35
+case_law_withdrawal_status.status        text         not null  case-law-withdrawal-status.ts:36
+case_law_withdrawal_status.withdrawn_at  timestamptz  not null  case-law-withdrawal-status.ts:37
 ```

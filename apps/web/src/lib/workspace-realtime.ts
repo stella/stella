@@ -332,6 +332,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   saveOrganizationSsoPolicy: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
+  // An administrator requires two-factor of every member or stops
+  // requiring it; the organization's two-factor settings read shows it.
+  saveOrganizationTwoFactorPolicy: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  // An administrator removes the two-factor of a member who lost their
+  // authenticator; the settings read lists who has it set up.
+  resetOrganizationMemberTwoFactor: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   registerOidcSsoProvider: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },

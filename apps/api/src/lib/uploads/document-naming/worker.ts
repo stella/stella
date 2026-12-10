@@ -4,7 +4,6 @@ import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import {
   DOCUMENT_NAMING_QUEUE_NAME,
@@ -30,6 +29,7 @@ export const initDocumentNamingWorker = ({ db }: BullMqWorkerContext) => {
       }
     },
     {
+      errorLog: { event: "document_naming.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -42,10 +42,6 @@ export const initDocumentNamingWorker = ({ db }: BullMqWorkerContext) => {
       ctx: job === undefined ? {} : { runId: job.data.runId },
     });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("document_naming.worker_error"),
-  );
   return {
     queues: [DOCUMENT_NAMING_QUEUE_NAME] as const,
     close: async (): Promise<void> => {

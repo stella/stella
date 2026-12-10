@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {# consulta más sin mostrar} many {# consultas más sin mostrar} other {# consultas más sin mostrar}}",
       "notRecorded": "Este paso se ejecutó antes de que stella registrara lo que consulta cada paso.",
       "nothingFound": "Sin resultados.",
+      "passagesMatched": "{count, plural, one {# pasaje coincidente} many {# pasajes coincidentes} other {# pasajes coincidentes}}",
+      "stillRunning": "Aún en curso. Una consulta posterior recoge los resultados.",
       "technicalDetails": "Detalles técnicos",
       "usedInAnswer": "Usada en la respuesta",
       "versionFrom": "Versión desde {date}"

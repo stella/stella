@@ -148,7 +148,6 @@ pub async fn dictation_words_save_file(
     return Err(WordsFileError::TooLarge);
   }
   let extension = request.format.extension();
-  let (picked, answer) = tokio::sync::oneshot::channel();
   let mut dialog = app
     .dialog()
     .file()
@@ -160,20 +159,15 @@ pub async fn dictation_words_save_file(
   if let Some(parent) = app.get_webview_window(MAIN_WINDOW_LABEL) {
     dialog = dialog.set_parent(&parent);
   }
-  dialog.save_file(move |file| {
-    if picked.send(file).is_err() {
-      tracing::debug!("custom words save finished after its command ended");
-    }
-  });
-  let Ok(Some(file)) = answer.await else {
+  let Some(destination) = crate::local_store::pick_save_path(dialog)
+    .await
+    .map_err(|_unusable| WordsFileError::Unwritable)?
+  else {
     return Ok(false);
   };
-  let path = file
-    .into_path()
-    .map_err(|_unreadable| WordsFileError::Unwritable)?;
   let bytes = request.text.into_bytes();
   tauri::async_runtime::spawn_blocking(move || {
-    crate::local_store::write_private_atomic(&path, &bytes)
+    crate::local_store::write_user_picked_atomic(&destination, &bytes)
   })
   .await
   .map_err(|_join| WordsFileError::Unwritable)?

@@ -79,7 +79,11 @@ describe.skipIf(!enabled)("classified clients over Valkey", () => {
       async () => {
         executed += 1;
       },
-      { connection: workerConnection, autorun: false },
+      {
+        errorLog: { event: "test.worker_error" },
+        connection: workerConnection,
+        autorun: false,
+      },
     );
     const errors: unknown[] = [];
     queue.on("error", (error) => {

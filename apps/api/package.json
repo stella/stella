@@ -228,7 +228,7 @@
     "asn1js": "4.1.0",
     "better-auth": "catalog:",
     "better-result": "catalog:",
-    "bullmq": "^6.7.10",
+    "bullmq": "6.7.10",
     "d3-scale": "catalog:",
     "diff": "catalog:",
     "disposable-email-domains-js": "catalog:",

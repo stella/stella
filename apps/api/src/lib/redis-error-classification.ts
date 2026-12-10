@@ -1,8 +1,16 @@
-import { safeErrorCode } from "@/api/lib/errors/utils";
+import { failureGradeOf } from "@stll/errors";
+import type { FailureReason } from "@stll/errors";
+
+import { safeErrorCode, safeErrorMessage } from "@/api/lib/errors/utils";
 import {
   REDIS_CONNECTION_ERROR_CODES,
   REDIS_POLL_BLIP_ERROR_CODE,
+  REDIS_REPLY_CODE_REASON,
 } from "@/api/lib/observability/failure";
+import {
+  REDIS_SERVER_ERROR_CODE,
+  redisReplyFrom,
+} from "@/api/lib/observability/failure-evidence";
 
 /**
  * Which Valkey failures are expected operational transients.
@@ -13,6 +21,9 @@ import {
  * Valkey stays reviewable, and a pure predicate is not such a thing.
  * `redis-client.ts` re-exports both predicates, so existing callers are
  * unaffected.
+ *
+ * It also holds how long a queue worker waits after an error reply
+ * (`redisReplyBackoffMs`), so the worker and its error log read one ladder.
  */
 
 // Bun's experimental BullMQ Redis adapter intermittently fails to parse a reply
@@ -52,3 +63,83 @@ const TRANSIENT_REDIS_CONNECTION_ERROR_CODES: ReadonlySet<string> = new Set(
 export const isTransientRedisConnectionError = (error: unknown): boolean =>
   error instanceof Error &&
   TRANSIENT_REDIS_CONNECTION_ERROR_CODES.has(safeErrorCode(error) ?? "");
+
+/**
+ * The server answered the command with an error reply, as opposed to the
+ * connection failing under it. Retrying the same command at once meets the
+ * same reply: whatever refused it (a missing ACL grant, a dataset still
+ * loading, a script error) does not change between two polls.
+ */
+export const isRedisServerReplyError = (error: unknown): boolean =>
+  error instanceof Error && safeErrorCode(error) === REDIS_SERVER_ERROR_CODE;
+
+const REDIS_REPLY_REASONS: ReadonlyMap<string, FailureReason> = new Map(
+  Object.entries(REDIS_REPLY_CODE_REASON),
+);
+
+/**
+ * The failure reason of a Valkey error reply, or undefined for any other
+ * error. It reads the error as raised, with the grader's own reply parser and
+ * reason table, so a reply named here is one every failure sink grades the
+ * same way. A worker can see one per fetch, so it reads two properties rather
+ * than walking the whole error.
+ */
+export const redisReplyReasonOf = (
+  error: unknown,
+): FailureReason | undefined => {
+  // The grader reads a reply only from an untagged error (failure-evidence.ts
+  // `redisReply`); a tagged error is graded by its tag, so it is not one here.
+  if (
+    !(error instanceof Error) ||
+    ("_tag" in error &&
+      typeof error._tag === "string" &&
+      "toJSON" in error &&
+      typeof error.toJSON === "function")
+  ) {
+    return undefined;
+  }
+  const code = safeErrorCode(error);
+  if (code !== REDIS_SERVER_ERROR_CODE) {
+    return undefined;
+  }
+  const reply = redisReplyFrom(code, safeErrorMessage(error));
+  return reply === undefined ? undefined : REDIS_REPLY_REASONS.get(reply);
+};
+
+/**
+ * A reply the grader grades transient (LOADING): the server refuses commands
+ * for a bounded while and then serves them again on its own.
+ */
+export const isTransientRedisReplyReason = (
+  reason: FailureReason | undefined,
+): boolean => reason !== undefined && failureGradeOf(reason) === "transient";
+
+export const isTransientRedisReplyError = (error: unknown): boolean =>
+  isTransientRedisReplyReason(redisReplyReasonOf(error));
+
+/**
+ * NOPERM, NOAUTH, WRONGPASS: the connection's ACL user is refused. It lasts
+ * until a grant or a credential changes, so every retry until then fails the
+ * same way.
+ */
+export const isRedisAccessDeniedError = (error: unknown): boolean =>
+  redisReplyReasonOf(error) === "redis_access_denied";
+
+/**
+ * How long a queue worker waits before its next fetch after Valkey answered
+ * one of its fetch commands with an error reply: the first wait, doubled per
+ * consecutive reply up to the cap. The cap bounds how long a worker stays idle
+ * after the cause is fixed (a grant added, the dataset loaded).
+ *
+ * The worker error log reads the cap too: a worker at the cap reports one
+ * error per window, and the log must still read those as one episode.
+ */
+export const REDIS_REPLY_BACKOFF_INITIAL_MS = 1000;
+export const REDIS_REPLY_BACKOFF_MAX_MS = 60 * 1000;
+
+export const redisReplyBackoffMs = (consecutiveReplies: number): number =>
+  Math.min(
+    REDIS_REPLY_BACKOFF_MAX_MS,
+    REDIS_REPLY_BACKOFF_INITIAL_MS *
+      2 ** Math.min(Math.max(consecutiveReplies - 1, 0), 30),
+  );

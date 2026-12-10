@@ -346,8 +346,10 @@ jobs:
         run: docker logout ghcr.io
 
       # CI rehearses this same runtime contract before a VERSION bump merges.
+      # The smoke bounds each migrate run by its progress; this deadline is
+      # only the backstop.
       - name: Smoke release artifact
-        timeout-minutes: 2
+        timeout-minutes: 10
         run: bash scripts/smoke-api-image.sh stella-api:smoke
 
   build:

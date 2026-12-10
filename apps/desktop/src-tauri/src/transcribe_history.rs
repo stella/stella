@@ -1,8 +1,10 @@
-//! The transcripts the "Transcribe a recording" window keeps on this
-//! computer, so the user can open a past one again: each finished or
-//! stopped transcription, with its cleaned version and where it was saved
-//! once those exist. The recording itself is never kept here, only its
-//! name, format and length.
+//! The transcripts the Transcribe window keeps on this computer, so the
+//! user can open and revise a past one: each finished or stopped
+//! transcription, with its cleaned version, the speaker's edits to it and
+//! where it was saved once those exist. Every update names the revision it
+//! was made on, so a late or replayed write never replaces a newer one.
+//! The recording itself is never kept here, only its name, format and
+//! length.
 //!
 //! Each linked account has its own history under its local data namespace,
 //! encrypted at rest under its own keychain key like the other local stores
@@ -70,8 +72,11 @@ const DEBUG_PERSISTENCE_ENV: &str =
   "STELLA_ENABLE_DEBUG_TRANSCRIBE_HISTORY_PERSISTENCE";
 
 const NO_ACCOUNT: &str = "transcript history needs a linked account";
+const ACCOUNT_CHANGED: &str =
+  "the linked account changed; open the Transcribe window again";
 const NOT_FOUND: &str = "this transcript is no longer kept";
 const LOCKED: &str = "transcript history cannot be opened on this computer";
+const CHANGED: &str = "this transcript changed since it was opened";
 
 /// One paragraph of the raw transcript, where it starts in the recording.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,13 +93,31 @@ pub struct MatterRef {
   name: String,
 }
 
-/// The transcript after AI cleanup, and what the user asked cleanup to do.
+/// One part of the cleaned-up text, as cleanup ran it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanedPart {
+  markdown: String,
+  /// False for a part cleanup could not clean: its transcript text as is.
+  cleaned: bool,
+}
+
+/// The transcript after AI cleanup, what the user asked cleanup to do, and
+/// the speaker's own edits to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Cleaned {
+  /// The AI text, kept apart so the speaker can bring it back.
   markdown: String,
   #[serde(default)]
   instructions: Vec<String>,
+  /// The text as the speaker edited it; none while unedited.
+  #[serde(default)]
+  edited: Option<String>,
+  /// The AI text part by part, as it was cleaned up: read apart, so a list
+  /// in one part never continues another's numbering.
+  #[serde(default)]
+  parts: Vec<CleanedPart>,
 }
 
 /// Where the transcript was saved in stella.
@@ -143,6 +166,9 @@ pub struct Transcript {
 pub struct Entry {
   id: String,
   created_at: i64,
+  /// Counts the updates: an update names the revision it was made on.
+  #[serde(default)]
+  revision: u64,
   #[serde(flatten)]
   transcript: Transcript,
 }
@@ -178,9 +204,15 @@ pub struct ListItem {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PutRequest {
-  /// The transcript to update in place; none keeps a new one.
+  /// The transcript's id, a UUID the window mints once for a new one: a
+  /// new transcript sent twice is kept once.
+  id: String,
+  /// The revision the update was made on, as the last read or put returned
+  /// it; none keeps a new transcript. An update made on an older revision
+  /// is refused, never written over a newer one, and one that already
+  /// landed is answered as it was.
   #[serde(default)]
-  id: Option<String>,
+  revision: Option<u64>,
   #[serde(flatten)]
   transcript: Transcript,
 }
@@ -189,6 +221,7 @@ pub struct PutRequest {
 #[serde(rename_all = "camelCase")]
 pub struct Kept {
   id: String,
+  revision: u64,
   expires_at: i64,
 }
 
@@ -223,6 +256,8 @@ struct Summary {
   cleaned: bool,
   saved_matter_name: Option<String>,
   bytes: u64,
+  #[serde(default)]
+  revision: u64,
 }
 
 impl Summary {
@@ -235,11 +270,18 @@ impl Summary {
       .sum::<usize>()
       + transcript.cleaned.as_ref().map_or(0, |cleaned| {
         cleaned.markdown.len()
+          + cleaned.edited.as_ref().map_or(0, String::len)
+          + cleaned
+            .parts
+            .iter()
+            .map(|part| part.markdown.len())
+            .sum::<usize>()
           + cleaned.instructions.iter().map(String::len).sum::<usize>()
       });
     Self {
       id: entry.id.clone(),
       created_at: entry.created_at,
+      revision: entry.revision,
       file_name: transcript.file_name.clone(),
       duration_ms: transcript.duration_ms,
       cleaned: transcript.cleaned.is_some(),
@@ -485,7 +527,19 @@ fn normalized(mut transcript: Transcript) -> Result<Transcript, String> {
     return Err("the transcript is too large to keep".to_string());
   }
   if let Some(cleaned) = &mut transcript.cleaned {
-    if cleaned.markdown.len() > MAX_TEXT_BYTES {
+    if cleaned.markdown.len() > MAX_TEXT_BYTES
+      || cleaned
+        .edited
+        .as_ref()
+        .is_some_and(|edited| edited.len() > MAX_TEXT_BYTES)
+      || cleaned.parts.len() > MAX_PARAGRAPHS
+      || cleaned
+        .parts
+        .iter()
+        .map(|part| part.markdown.len())
+        .sum::<usize>()
+        > MAX_TEXT_BYTES
+    {
       return Err("the cleaned transcript is too large to keep".to_string());
     }
     if cleaned.instructions.len() > MAX_INSTRUCTIONS
@@ -724,34 +778,51 @@ impl<'v> History<'v> {
     }
   }
 
-  /// Keeps a transcript, or updates the one `id` names; none while the
-  /// account keeps no history.
+  /// Keeps a new transcript, or updates the one `id` names when it is still
+  /// at the revision the update was made on. A request that already landed
+  /// (its answer lost to a failure after the write) is answered again, not
+  /// written twice. None while the account keeps no history. An update of
+  /// a transcript no longer kept is refused, never kept again.
   fn put(&mut self, request: PutRequest, now: i64) -> Result<Option<Kept>, String> {
     if self.settings.retention_days == 0 {
       return Ok(None);
     }
     let transcript = normalized(request.transcript)?;
-    let updates = request.id.is_some();
-    let entry = match request.id {
-      Some(id) => {
-        let id = parse_id(&id)?;
-        let summary = self
-          .index
-          .entries
-          .iter()
-          .find(|summary| summary.id == id)
-          .ok_or_else(|| NOT_FOUND.to_string())?;
-        Entry {
-          id,
-          created_at: summary.created_at,
-          transcript,
-        }
+    let id = uuid::Uuid::parse_str(&request.id)
+      .map(|id| id.hyphenated().to_string())
+      .map_err(|_invalid| "this transcript has no valid id".to_string())?;
+    let stored = self
+      .index
+      .entries
+      .iter()
+      .find(|summary| summary.id == id)
+      .map(|summary| (summary.created_at, summary.revision));
+    let (created_at, revision) = match (stored, request.revision) {
+      (None, None) => (now, 0),
+      // Deleted, expired or pruned since it was opened: the window keeps
+      // the change and says it was not kept, never that it was.
+      (None, Some(_)) => return Err(NOT_FOUND.to_string()),
+      (Some((created_at, at)), Some(made_on)) if made_on == at => {
+        (created_at, at.saturating_add(1))
       }
-      None => Entry {
-        id: uuid::Uuid::new_v4().hyphenated().to_string(),
-        created_at: now,
-        transcript,
-      },
+      (Some((created_at, at)), made_on) => {
+        let landed = made_on.map_or(0, |made_on| made_on.saturating_add(1));
+        if at == landed && self.stored_transcript(&id)? == Some(transcript) {
+          return Ok(Some(Kept {
+            expires_at: self.expires(created_at),
+            revision: at,
+            id,
+          }));
+        }
+        return Err(CHANGED.to_string());
+      }
+    };
+    let updates = revision > 0;
+    let entry = Entry {
+      id,
+      created_at,
+      revision,
+      transcript,
     };
     if updates {
       // The index names the update before the transcript changes: one cut
@@ -773,8 +844,21 @@ impl<'v> History<'v> {
     }
     Ok(Some(Kept {
       expires_at: self.expires(entry.created_at),
+      revision: entry.revision,
       id: entry.id,
     }))
+  }
+
+  /// The transcript kept under `id`, as stored; none when it cannot be read.
+  fn stored_transcript(&self, id: &str) -> Result<Option<Transcript>, String> {
+    match self.vault.load_entry(id) {
+      Ok(Some(entry)) if entry.id == id => Ok(Some(entry.transcript)),
+      Ok(_)
+      | Err(EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_)) => {
+        Ok(None)
+      }
+      Err(EncryptedReadError::Unavailable(error)) => Err(error),
+    }
   }
 
   fn delete(&mut self, id: &str) -> Result<(), String> {
@@ -944,6 +1028,22 @@ struct Stores {
 #[derive(Default)]
 pub struct TranscribeHistoryState {
   stores: Mutex<Stores>,
+  /// The account the open window was created for. Every history request
+  /// from it must still be for that account, so a transcript read or
+  /// written for one account never reaches another's history.
+  window_account: Mutex<Option<(u64, String)>>,
+}
+
+/// Whether a window created for `window` may reach the history of the
+/// account bound now.
+fn same_account(
+  window: Option<&(u64, String)>,
+  current: &(u64, String),
+) -> Result<(), String> {
+  match window {
+    Some(window) if window == current => Ok(()),
+    _ => Err(ACCOUNT_CHANGED.to_string()),
+  }
 }
 
 /// Moves a history kept in memory to disk once the keychain holds its key:
@@ -1143,6 +1243,15 @@ async fn run<T: Send + 'static>(
   apply: impl FnOnce(&mut History<'_>, i64) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
   let (generation, namespace) = binding(&app)?;
+  same_account(
+    app
+      .state::<TranscribeHistoryState>()
+      .window_account
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .as_ref(),
+    &(generation, namespace.clone()),
+  )?;
   tauri::async_runtime::spawn_blocking(move || {
     let now = now_ms();
     let root = storage_root();
@@ -1182,6 +1291,26 @@ pub(crate) fn start_retention_sweep(app: AppHandle) {
 /// The window opened: expired transcripts go before it lists any.
 pub(crate) fn window_opened(app: &AppHandle) {
   sweep_now(app);
+}
+
+/// The window was created: its history is the account bound now.
+pub(crate) fn window_created(app: &AppHandle) {
+  if let Some(state) = app.try_state::<TranscribeHistoryState>() {
+    *state
+      .window_account
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner) = binding(app).ok();
+  }
+}
+
+/// The window closed: a request it left on its way reaches no history.
+pub(crate) fn window_closed(app: &AppHandle) {
+  if let Some(state) = app.try_state::<TranscribeHistoryState>() {
+    *state
+      .window_account
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner) = None;
+  }
 }
 
 /// Deletes the history of an account being disconnected.
@@ -1232,16 +1361,38 @@ pub async fn transcribe_history_get(
   run(app, move |history, _now| history.get(&id)).await
 }
 
-/// Keeps a transcript, or updates the one the request names; `null` while
-/// the account keeps no history.
+/// What a write of a transcript came to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum PutAnswer {
+  Kept {
+    kept: Kept,
+  },
+  /// The account keeps no history.
+  Off,
+  /// The transcript an update names is no longer kept (deleted or
+  /// expired): the window keeps the change for the speaker to copy.
+  Gone,
+}
+
+fn put_answer(answer: Result<Option<Kept>, String>) -> Result<PutAnswer, String> {
+  match answer {
+    Ok(Some(kept)) => Ok(PutAnswer::Kept { kept }),
+    Ok(None) => Ok(PutAnswer::Off),
+    Err(error) if error == NOT_FOUND => Ok(PutAnswer::Gone),
+    Err(error) => Err(error),
+  }
+}
+
+/// Keeps a transcript, or updates the one the request names.
 #[tauri::command]
 pub async fn transcribe_history_put(
   app: AppHandle,
   window: Window,
   entry: PutRequest,
-) -> Result<Option<Kept>, String> {
+) -> Result<PutAnswer, String> {
   require(&app, &window)?;
-  run(app, move |history, now| history.put(entry, now)).await
+  put_answer(run(app, move |history, now| history.put(entry, now)).await)
 }
 
 #[tauri::command]
@@ -1314,7 +1465,8 @@ mod tests {
 
   fn new(transcript: Transcript) -> PutRequest {
     PutRequest {
-      id: None,
+      id: uuid::Uuid::new_v4().to_string(),
+      revision: None,
       transcript,
     }
   }
@@ -1362,6 +1514,8 @@ mod tests {
     cleaned.cleaned = Some(Cleaned {
       markdown: "# Memo\n\nDobrý den.".to_string(),
       instructions: vec!["headings".to_string()],
+      edited: None,
+      parts: Vec::new(),
     });
     cleaned.saved_to_matter = Some(SavedToMatter {
       matter_id: "m-1".to_string(),
@@ -1372,15 +1526,19 @@ mod tests {
     let updated = history
       .put(
         PutRequest {
-          id: Some(first.id.clone()),
+          id: first.id.clone(),
+          revision: Some(first.revision),
           transcript: cleaned.clone(),
         },
         NOW + 5,
       )
       .unwrap()
       .unwrap();
-    // Updating keeps the id and the retention counted from the start.
-    assert_eq!(updated, first);
+    // Updating keeps the id and the retention counted from the start, and
+    // moves the revision on.
+    assert_eq!(updated.id, first.id);
+    assert_eq!(updated.expires_at, first.expires_at);
+    assert_eq!(updated.revision, first.revision + 1);
     let list = history.list();
     assert_eq!(list.len(), 1);
     assert!(list[0].cleaned);
@@ -1410,6 +1568,151 @@ mod tests {
     fs::remove_dir_all(directory).unwrap();
   }
 
+  fn update(id: &str, revision: Option<u64>, transcript: Transcript) -> PutRequest {
+    PutRequest {
+      id: id.to_string(),
+      revision,
+      transcript,
+    }
+  }
+
+  fn edited(ai: &str, edited: Option<&str>) -> Transcript {
+    let mut kept = transcript("memo.m4a", "Dobrý den, píšu ohledně smlouvy.");
+    kept.cleaned = Some(Cleaned {
+      markdown: ai.to_string(),
+      instructions: vec!["File it in the matter.".to_string()],
+      edited: edited.map(str::to_string),
+      parts: vec![CleanedPart {
+        markdown: ai.to_string(),
+        cleaned: true,
+      }],
+    });
+    kept
+  }
+
+  #[test]
+  fn the_speakers_edits_are_kept_beside_the_ai_text_and_read_back_encrypted() {
+    let directory = temp_directory();
+    let mut vault = disk(&directory, "a");
+    let first = put(&mut vault, edited("# Memo", None), NOW);
+    let with_edits = edited("# Memo", Some("# Memo\n\nSplatnost do 30 dnů."));
+    let kept = History::open(&mut vault, NOW + 1)
+      .unwrap()
+      .put(
+        update(&first.id, Some(first.revision), with_edits.clone()),
+        NOW + 1,
+      )
+      .unwrap()
+      .unwrap();
+    let view = History::open(&mut vault, NOW + 2)
+      .unwrap()
+      .get(&first.id)
+      .unwrap();
+    assert_eq!(view.entry.transcript, with_edits);
+    assert_eq!(view.entry.revision, kept.revision);
+    // The edits count toward the space the history takes.
+    assert!(
+      Summary::of(&view.entry).bytes
+        > Summary::of(&Entry {
+          transcript: edited("# Memo", None),
+          ..view.entry.clone()
+        })
+        .bytes
+    );
+    let bytes = fs::read(vault.entry(&first.id).path()).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("Splatnost"));
+    fs::remove_dir_all(directory).unwrap();
+  }
+
+  #[test]
+  fn an_update_made_on_an_older_revision_is_refused_and_never_overwrites() {
+    let mut vault = MemoryVault::default();
+    let first = put(&mut vault, edited("# Memo", None), NOW);
+    let mut history = History::open(&mut vault, NOW + 1).unwrap();
+    let newer = history
+      .put(
+        update(&first.id, Some(first.revision), edited("# Memo", Some("B"))),
+        NOW + 1,
+      )
+      .unwrap()
+      .unwrap();
+    // The same request again, an older one arriving late, and one naming
+    // no revision are all refused.
+    for stale in [Some(first.revision), None, Some(newer.revision + 1)] {
+      assert_eq!(
+        history.put(
+          update(&first.id, stale, edited("# Memo", Some("A"))),
+          NOW + 2
+        ),
+        Err(CHANGED.to_string()),
+        "{stale:?}"
+      );
+    }
+    let view = history.get(&first.id).unwrap();
+    assert_eq!(view.entry.transcript, edited("# Memo", Some("B")));
+    assert_eq!(view.entry.revision, newer.revision);
+  }
+
+  #[test]
+  fn the_window_reaches_only_the_history_of_the_account_it_was_opened_for() {
+    let a = (3, "a".repeat(64));
+    let b = (4, "b".repeat(64));
+    assert_eq!(same_account(Some(&a), &a), Ok(()));
+    // Another account linked, the same account linked again (a new
+    // generation), or a window already closed: all refused.
+    assert_eq!(same_account(Some(&a), &b), Err(ACCOUNT_CHANGED.to_string()));
+    assert_eq!(
+      same_account(Some(&a), &(4, a.1.clone())),
+      Err(ACCOUNT_CHANGED.to_string())
+    );
+    assert_eq!(same_account(None, &a), Err(ACCOUNT_CHANGED.to_string()));
+  }
+
+  #[test]
+  fn a_request_that_already_landed_is_answered_again_and_written_once() {
+    let mut vault = MemoryVault::default();
+    let mut history = History::open(&mut vault, NOW).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let create = update(&id, None, edited("# Memo", None));
+    let first = history.put(create.clone(), NOW).unwrap().unwrap();
+    assert_eq!(history.put(create, NOW + 1), Ok(Some(first.clone())));
+    let change = update(&id, Some(first.revision), edited("# Memo", Some("B")));
+    let newer = history.put(change.clone(), NOW + 2).unwrap().unwrap();
+    assert_eq!(newer.revision, first.revision + 1);
+    assert_eq!(history.put(change, NOW + 3), Ok(Some(newer.clone())));
+    assert_eq!(history.list().len(), 1);
+    assert_eq!(history.get(&id).unwrap().entry.revision, newer.revision);
+    // A new transcript under an id already kept with other text is refused.
+    assert_eq!(
+      history.put(update(&id, None, edited("# Other", None)), NOW + 4),
+      Err(CHANGED.to_string())
+    );
+  }
+
+  #[test]
+  fn edits_too_large_to_keep_are_refused_whole() {
+    let mut vault = MemoryVault::default();
+    let first = put(&mut vault, edited("# Memo", None), NOW);
+    let huge = "x".repeat(MAX_TEXT_BYTES + 1);
+    let mut history = History::open(&mut vault, NOW + 1).unwrap();
+    assert!(
+      history
+        .put(
+          update(
+            &first.id,
+            Some(first.revision),
+            edited("# Memo", Some(&huge))
+          ),
+          NOW + 1,
+        )
+        .is_err()
+    );
+    assert_eq!(
+      history.get(&first.id).unwrap().entry.transcript,
+      edited("# Memo", None)
+    );
+  }
+
   #[test]
   fn the_list_is_newest_first_and_carries_no_text() {
     let mut vault = MemoryVault::default();
@@ -1425,14 +1728,29 @@ mod tests {
   }
 
   #[test]
-  fn an_update_of_an_unknown_transcript_is_refused() {
+  fn an_update_of_a_transcript_no_longer_kept_is_refused_and_never_recreates_it() {
     let mut vault = MemoryVault::default();
     let mut history = History::open(&mut vault, NOW).unwrap();
-    let request = PutRequest {
-      id: Some(uuid::Uuid::new_v4().to_string()),
-      transcript: transcript("a.wav", "x"),
-    };
-    assert_eq!(history.put(request, NOW), Err(NOT_FOUND.to_string()));
+    let id = uuid::Uuid::new_v4().to_string();
+    let gone = history.put(update(&id, Some(0), transcript("a.wav", "x")), NOW);
+    assert_eq!(gone, Err(NOT_FOUND.to_string()));
+    // The window hears it apart from a history that is off.
+    assert_eq!(put_answer(gone), Ok(PutAnswer::Gone));
+    assert_eq!(put_answer(Ok(None)), Ok(PutAnswer::Off));
+    assert_eq!(
+      serde_json::to_value(PutAnswer::Gone).unwrap(),
+      serde_json::json!({ "status": "gone" })
+    );
+    assert!(history.list().is_empty());
+    // An id that is no UUID never reaches a file name.
+    assert!(
+      history
+        .put(
+          update("../../etc/passwd", None, transcript("a.wav", "x")),
+          NOW
+        )
+        .is_err()
+    );
     assert_eq!(history.get("../../etc/passwd").unwrap_err(), NOT_FOUND);
     assert!(history.delete("../../etc/passwd").is_ok());
   }
@@ -1557,6 +1875,8 @@ mod tests {
     cleaned.cleaned = Some(Cleaned {
       markdown: too_big,
       instructions: Vec::new(),
+      edited: None,
+      parts: Vec::new(),
     });
     assert!(history.put(new(cleaned), NOW).is_err());
     let mut failed = transcript("a.wav", "ok");
@@ -1622,6 +1942,7 @@ mod tests {
     let orphan = Entry {
       id: uuid::Uuid::new_v4().to_string(),
       created_at: NOW + 3,
+      revision: 0,
       transcript: transcript("orphan.wav", "o"),
     };
     vault.save_entry(&orphan).unwrap();
@@ -1891,6 +2212,8 @@ mod tests {
     cleaned.cleaned = Some(Cleaned {
       markdown: "# Memo\n\nDobrý den.".to_string(),
       instructions: Vec::new(),
+      edited: None,
+      parts: Vec::new(),
     });
     // The process stops after the transcript is written, before the index
     // catches up.
@@ -1900,13 +2223,14 @@ mod tests {
       stops_after_entry: true,
       entry_written: false,
     };
-    let update = History::open(&mut faulty, NOW + 1).unwrap().put(
-      PutRequest {
-        id: Some(first.id.clone()),
-        transcript: cleaned.clone(),
-      },
-      NOW + 1,
-    );
+    let request = PutRequest {
+      id: first.id.clone(),
+      revision: Some(first.revision),
+      transcript: cleaned.clone(),
+    };
+    let update = History::open(&mut faulty, NOW + 1)
+      .unwrap()
+      .put(request.clone(), NOW + 1);
     assert!(update.is_err());
     assert_eq!(
       History::open(&mut vault, NOW + 2)
@@ -1929,25 +2253,42 @@ mod tests {
       bytes,
       Summary::of(&vault.load_entry(&first.id).unwrap().unwrap()).bytes
     );
+    // The window, never told the update landed, sends it again: it is
+    // answered with the revision it reached, not refused.
+    let again = History::open(&mut vault, NOW + 3)
+      .unwrap()
+      .put(request, NOW + 3)
+      .unwrap()
+      .unwrap();
+    assert_eq!(again.revision, first.revision + 1);
     fs::remove_dir_all(directory).unwrap();
   }
 
   #[test]
   fn the_window_sends_camel_case_and_ids_stay_out_of_paths() {
     let request: PutRequest = serde_json::from_value(serde_json::json!({
+      "id": "0198d1a4-5b2e-7c3f-8a1d-6e5f4a3b2c1d",
       "fileName": "memo.m4a",
       "format": "m4a",
       "durationMs": 1000,
       "model": "thisComputer",
       "matter": { "id": "m_1", "name": "Matter" },
       "paragraphs": [{ "startMs": 0, "text": "Hi" }],
-      "cleaned": { "markdown": "Hi", "instructions": [] },
+      "cleaned": { "markdown": "Hi", "instructions": [], "edited": "Hello" },
       "savedToMatter": null,
       "outcome": "failed",
       "failure": "tooLong"
     }))
     .unwrap();
-    assert_eq!(request.id, None);
+    assert_eq!(request.id, "0198d1a4-5b2e-7c3f-8a1d-6e5f4a3b2c1d");
+    assert_eq!(request.revision, None);
+    assert_eq!(
+      request
+        .transcript
+        .cleaned
+        .and_then(|cleaned| cleaned.edited),
+      Some("Hello".to_string())
+    );
     assert_eq!(request.transcript.failure, Some(Failure::TooLong));
     assert!(parse_id("../x").is_err());
     assert!(is_namespace(&"a".repeat(64)));

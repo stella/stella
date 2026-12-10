@@ -42,7 +42,7 @@
     "apps/web/src/components/billing/manual-time-entry-form.tsx:ManualTimeEntryForm:useTimeEntryRate:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/billing/manual-time-entry-form.tsx:useTimeEntryRate/rateQuery:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/billing/matter-combobox.tsx:MatterCombobox:useSuspenseQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/components/billing/saved-time-narratives.tsx:SavedTimeNarratives/create:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
+    "apps/web/src/components/billing/saved-time-narratives.tsx:SaveNarrativePopover/create:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/components/billing/saved-time-narratives.tsx:SavedTimeNarratives/remove:useMutation:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/components/billing/saved-time-narratives.tsx:SavedTimeNarratives/savedQuery:useInfiniteQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/components/breadcrumbs/chat-breadcrumb.tsx:ChatBreadcrumb/groupedQuery:useInfiniteQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",

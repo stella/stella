@@ -3,11 +3,9 @@ import { parseArgs } from "node:util";
 
 import { env } from "@/api/env";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
+import { USAGE_POLICY_SEED_MODES } from "@/api/lib/usage/policy-seeds";
 
-import {
-  runSeedReport,
-  USAGE_POLICY_SEED_MODES,
-} from "./seed-usage-policies-runner";
+import { runSeedReport } from "./seed-usage-policies-runner";
 
 const run = async () => {
   const { values } = parseArgs({

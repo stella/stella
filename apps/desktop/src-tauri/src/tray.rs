@@ -565,29 +565,61 @@ fn activity_binding(app: &AppHandle) -> Option<(u64, String)> {
     .account_binding(crate::feature_gate::DesktopFeature::ActivityTimeline)
 }
 
-/// The features the menu has an entry for. They appear in the one order
-/// every surface lists the features in (`crate::desktop_features`).
+/// The entries the menu lists for the features. They appear in the one order
+/// every surface lists the features in (`crate::desktop_features`); an entry
+/// that belongs to a feature, as Transcribe belongs to dictation, follows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TrayFeature {
   Clipboard,
   Dictation,
+  Transcribe,
   Activity,
 }
 
 impl TrayFeature {
-  const ALL: [Self; 3] = [Self::Clipboard, Self::Dictation, Self::Activity];
+  const ALL: [Self; 4] = [
+    Self::Clipboard,
+    Self::Dictation,
+    Self::Transcribe,
+    Self::Activity,
+  ];
 
   const fn feature(self) -> Feature {
     match self {
       Self::Clipboard => Feature::Clipboard,
-      Self::Dictation => Feature::Dictation,
+      // Recording transcription shares dictation's gate and settings.
+      Self::Dictation | Self::Transcribe => Feature::Dictation,
       Self::Activity => Feature::Activity,
     }
   }
 
-  fn in_order() -> [Self; 3] {
+  fn in_order() -> [Self; 4] {
     in_feature_order(Self::ALL, |item| Some(item.feature()))
   }
+}
+
+/// The feature entries the menu shows, in order: Clipboard unless the
+/// organization turned it off, Dictate and Transcribe wherever Settings has
+/// the Dictation page, Activity while it has an entry. Transcribe stays
+/// while dictation is only switched off; recording transcription is turned
+/// off with dictation by the organization.
+fn shown_features(
+  clipboard_enabled: bool,
+  dictation: Option<&DictationMenu>,
+  activity: bool,
+) -> Vec<TrayFeature> {
+  TrayFeature::in_order()
+    .into_iter()
+    .filter(|feature| match feature {
+      TrayFeature::Clipboard => clipboard_enabled,
+      TrayFeature::Dictation => dictation.is_some(),
+      TrayFeature::Transcribe => matches!(
+        dictation,
+        Some(DictationMenu::Off | DictationMenu::On { .. })
+      ),
+      TrayFeature::Activity => activity,
+    })
+    .collect()
 }
 
 fn build_tray_menu_with_activity(
@@ -642,29 +674,32 @@ fn build_tray_menu_with_activity(
     DICTATION_FROM_MENU,
     active_locale(),
   );
-  for feature in TrayFeature::in_order() {
-    match feature {
-      TrayFeature::Clipboard => {
-        if clipboard_enabled {
-          builder = builder.item(
-            &MenuItemBuilder::with_id(OPEN_CLIPBOARD_ACTION, t("clipboard.title"))
-              .build(app)?,
-          );
-        }
+  let features =
+    shown_features(clipboard_enabled, dictation.as_ref(), activity.is_some());
+  for feature in &features {
+    match (feature, &dictation, activity) {
+      (TrayFeature::Clipboard, _, _) => {
+        builder = builder.item(
+          &MenuItemBuilder::with_id(OPEN_CLIPBOARD_ACTION, t("clipboard.title"))
+            .build(app)?,
+        );
       }
-      TrayFeature::Dictation => {
-        if let Some(dictation) = &dictation {
-          builder = builder.item(&build_dictation_menu(app, dictation)?);
-        }
+      (TrayFeature::Dictation, Some(dictation), _) => {
+        builder = builder.item(&build_dictation_menu(app, dictation)?);
       }
-      TrayFeature::Activity => {
-        if let Some(activity) = activity {
-          builder = builder.item(&build_activity_menu(app, activity)?);
-        }
+      (TrayFeature::Transcribe, _, _) => {
+        builder = builder.item(
+          &MenuItemBuilder::with_id(OPEN_TRANSCRIBE_ACTION, t("tray.transcribe"))
+            .build(app)?,
+        );
       }
+      (TrayFeature::Activity, _, Some(activity)) => {
+        builder = builder.item(&build_activity_menu(app, activity)?);
+      }
+      (TrayFeature::Dictation, None, _) | (TrayFeature::Activity, _, None) => {}
     }
   }
-  if clipboard_enabled || activity.is_some() || dictation.is_some() {
+  if !features.is_empty() {
     builder = builder.separator();
   }
 
@@ -734,18 +769,13 @@ fn build_dictation_menu(
   app: &AppHandle,
   dictation: &DictationMenu,
 ) -> tauri::Result<Submenu<Wry>> {
-  let menu = SubmenuBuilder::new(app, t("tray.dictation"));
-  // The Transcribe window has the same gate as dictation itself.
-  let transcribe =
-    MenuItemBuilder::with_id(OPEN_TRANSCRIBE_ACTION, t("tray.transcribeRecording"))
-      .build(app)?;
+  let menu = SubmenuBuilder::new(app, t("tray.dictate"));
   let settings = MenuItemBuilder::with_id(
     OPEN_DICTATION_SETTINGS_ACTION,
     t("tray.dictationSettings"),
   )
   .build(app)?;
   match dictation {
-    // Recording transcription is turned off with dictation.
     DictationMenu::Managed => menu
       .item(
         &MenuItemBuilder::with_id(DICTATION_STATUS_ITEM, t("tray.dictationManaged"))
@@ -754,17 +784,13 @@ fn build_dictation_menu(
       )
       .separator()
       .item(&settings),
-    // Transcribing a recording does not need dictation switched on.
-    DictationMenu::Off => menu
-      .item(
-        &MenuItemBuilder::with_id(
-          OPEN_DICTATION_SETTINGS_ACTION,
-          t("tray.dictationTurnOn"),
-        )
-        .build(app)?,
+    DictationMenu::Off => menu.item(
+      &MenuItemBuilder::with_id(
+        OPEN_DICTATION_SETTINGS_ACTION,
+        t("tray.dictationTurnOn"),
       )
-      .separator()
-      .item(&transcribe),
+      .build(app)?,
+    ),
     DictationMenu::On {
       control,
       hint,
@@ -787,7 +813,6 @@ fn build_dictation_menu(
       )
       .item(&build_dictation_language_menu(app, languages)?)
       .separator()
-      .item(&transcribe)
       .item(&settings),
   }
   .build()
@@ -1591,11 +1616,75 @@ mod tests {
   }
 
   #[test]
-  fn the_dictation_submenu_opens_the_transcribe_window() {
+  fn the_transcribe_entry_opens_the_transcribe_window() {
     assert!(matches!(
       handle_menu_action(OPEN_TRANSCRIBE_ACTION),
       MenuAction::OpenTranscribe
     ));
+  }
+
+  fn dictation_on() -> DictationMenu {
+    DictationMenu::On {
+      control: Some(DictationControl::Start),
+      hint: "Hold fn to dictate".to_string(),
+      can_retype: false,
+      languages: Vec::new(),
+    }
+  }
+
+  #[test]
+  fn transcribe_follows_dictate_in_the_shared_feature_order() {
+    let on = dictation_on();
+    let shown = shown_features(true, Some(&on), true);
+    assert_eq!(shown.len(), TrayFeature::ALL.len());
+    // The entries follow the shared order, read from its owner, whatever
+    // order it names the features in.
+    let shared = crate::desktop_features::in_feature_order(
+      [Feature::Activity, Feature::Dictation, Feature::Clipboard],
+      Some,
+    );
+    let ranks = shown
+      .iter()
+      .map(|entry| {
+        shared
+          .iter()
+          .position(|feature| *feature == entry.feature())
+      })
+      .collect::<Vec<_>>();
+    assert!(ranks.iter().all(Option::is_some));
+    assert!(ranks.windows(2).all(|pair| pair[0] <= pair[1]));
+    // Transcribe sits right below Dictate.
+    let dictate = shown
+      .iter()
+      .position(|entry| *entry == TrayFeature::Dictation);
+    let transcribe = shown
+      .iter()
+      .position(|entry| *entry == TrayFeature::Transcribe);
+    assert_eq!(dictate.map(|at| at + 1), transcribe);
+  }
+
+  #[test]
+  fn transcribe_shows_while_dictation_is_on_or_switched_off() {
+    for dictation in [dictation_on(), DictationMenu::Off] {
+      assert!(
+        shown_features(false, Some(&dictation), false)
+          .contains(&TrayFeature::Transcribe),
+        "{dictation:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn transcribe_goes_with_dictation_turned_off_by_the_organization() {
+    assert_eq!(
+      shown_features(true, Some(&DictationMenu::Managed), false),
+      [TrayFeature::Clipboard, TrayFeature::Dictation]
+    );
+    assert_eq!(
+      shown_features(true, None, true),
+      [TrayFeature::Clipboard, TrayFeature::Activity]
+    );
+    assert!(shown_features(false, None, false).is_empty());
   }
 
   #[test]
@@ -1609,7 +1698,8 @@ mod tests {
   #[test]
   fn dictation_entries_have_translations_in_every_locale() {
     for key in [
-      "tray.dictation",
+      "tray.dictate",
+      "tray.transcribe",
       "tray.dictationHint",
       "tray.dictationRetype",
       "tray.dictationFix",

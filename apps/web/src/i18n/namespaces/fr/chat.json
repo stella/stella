@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {# requête de plus non affichée} many {# requêtes de plus non affichées} other {# requêtes de plus non affichées}}",
       "notRecorded": "Cette étape a eu lieu avant que stella n’enregistre ce que chaque étape consulte.",
       "nothingFound": "Aucun résultat.",
+      "passagesMatched": "{count, plural, one {# passage correspondant} many {# passages correspondants} other {# passages correspondants}}",
+      "stillRunning": "Toujours en cours. Une recherche ultérieure en récupère les résultats.",
       "technicalDetails": "Détails techniques",
       "usedInAnswer": "Utilisée dans la réponse",
       "versionFrom": "Version en vigueur depuis le {date}"

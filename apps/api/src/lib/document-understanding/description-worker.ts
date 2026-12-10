@@ -7,7 +7,6 @@ import {
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { createQueueWorkerErrorLogger } from "@/api/lib/queue-worker-error-log";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 
 const DESCRIPTION_JOB_SINK = failureSink({
@@ -31,6 +30,7 @@ export const initDocumentDescriptionWorker = ({ db }: BullMqWorkerContext) => {
       await processDocumentDescriptionRun({ database: db, runId: data.runId });
     },
     {
+      errorLog: { event: "document_description.worker_error" },
       connection: createBullMqConnection({
         storeClass: "durable-coordination",
       }),
@@ -42,10 +42,6 @@ export const initDocumentDescriptionWorker = ({ db }: BullMqWorkerContext) => {
   worker.on("failed", (_job, error) => {
     observeFailure(error, { sink: DESCRIPTION_JOB_SINK });
   });
-  worker.on(
-    "error",
-    createQueueWorkerErrorLogger("document_description.worker_error"),
-  );
 
   logger.info("document_description.worker_started", {
     concurrency: String(DOCUMENT_DESCRIPTION_WORKER_CONCURRENCY),
