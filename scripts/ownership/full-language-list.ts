@@ -11,7 +11,7 @@ export default {
     "picker: a person choosing a language would scroll past Afar and " +
     "Avestan to find their own. A picker offers a bounded list it can act " +
     "on: `languagePickerOptions` in " +
-    "`apps/web/src/lib/language-picker-options.logic.ts` (the languages " +
+    "`apps/web/src/i18n/language-picker-options.logic.ts` (the languages " +
     "stella ships, from `UI_LANGUAGES`), a provider's supported targets, or " +
     "the languages a record actually has. The rule below keeps the full " +
     "list out of the interface; servers and parsers that validate codes " +

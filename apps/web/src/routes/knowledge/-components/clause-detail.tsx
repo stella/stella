@@ -427,6 +427,22 @@ export const DetailContent = ({
     });
   };
 
+  // The clause language autosaves on pick; clearing it saves `null`.
+  const saveLanguage = async (language: string | null) => {
+    const response = await api.clauses({ clauseId }).post({ language });
+
+    if (response.error) {
+      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
+        description: userErrorMessage(
+          response.error,
+          t("common.unexpectedError"),
+        ),
+      });
+      return;
+    }
+
+    onRefresh();
+  };
   return (
     <div className="mx-auto w-full max-w-2xl p-6">
       <ClauseHeader
@@ -487,8 +503,9 @@ export const DetailContent = ({
         />
         <ClauseLanguageField
           canEdit={canEdit}
-          clauseId={clauseId}
-          onRefresh={onRefresh}
+          onSave={(language) => {
+            detached(saveLanguage(language), "clause-detail.save");
+          }}
           value={detail.language}
         />
       </div>

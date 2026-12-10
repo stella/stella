@@ -37,8 +37,8 @@ import type {
   TemplateRowActions,
 } from "@/features/knowledge/views/templates/templates-seam";
 import { selectLang, useI18nStore } from "@/i18n/i18n-store";
+import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
 import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
-import { languagePickerLabel } from "@/lib/language-picker-options.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
 
 type TemplateRowViewProps = {

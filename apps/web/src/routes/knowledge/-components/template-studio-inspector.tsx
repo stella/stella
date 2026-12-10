@@ -68,6 +68,7 @@ import Tooltip from "@/components/tooltip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { selectLang, useI18nStore } from "@/i18n/i18n-store";
+import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
 import { api } from "@/lib/api";
 import { optionalArray, optionalReadonlyArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -88,7 +89,6 @@ import {
   templateFillDiscoverOptions,
   templateRecipesOptions,
 } from "@/lib/knowledge/queries";
-import { languagePickerLabel } from "@/lib/language-picker-options.logic";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";

@@ -12,17 +12,12 @@ import {
 import { Label } from "@stll/ui/label";
 
 import { selectLang, useI18nStore } from "@/i18n/i18n-store";
-import { api } from "@/lib/api";
-import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
-import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
+import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
 import {
   languagePickerOptions,
   matchesLanguagePickerOption,
   selectedLanguagePickerOption,
-} from "@/lib/language-picker-options.logic";
+} from "@/i18n/language-picker-options.logic";
 
 // ── Language field (searchable single-select over the shipped languages) ─
 
@@ -34,36 +29,20 @@ import {
  *  re-picks. */
 export const ClauseLanguageField = ({
   value,
-  clauseId,
   canEdit,
-  onRefresh,
+  onSave,
 }: {
   value: string | null;
-  clauseId: string;
   canEdit: boolean;
-  onRefresh: () => void;
+  /** Saves the picked language, `null` when cleared; never called for a pick
+   *  that leaves the stored value unchanged. */
+  onSave: (language: string | null) => void;
 }) => {
   const t = useTranslations();
   const lang = useI18nStore(selectLang);
 
   const options = languagePickerOptions({ displayLocale: lang, keep: [value] });
   const selected = selectedLanguagePickerOption(options, value);
-
-  const save = async (next: string | null) => {
-    const response = await api.clauses({ clauseId }).post({ language: next });
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
-          t("common.unexpectedError"),
-        ),
-      });
-      return;
-    }
-
-    onRefresh();
-  };
 
   const handleChange = (pick: LanguagePickerOption | null) => {
     // A kept legacy value has no base code; re-picking it keeps it as stored.
@@ -72,7 +51,7 @@ export const ClauseLanguageField = ({
     if (next === value) {
       return;
     }
-    detached(save(next), "clause-language-field.save");
+    onSave(next);
   };
 
   if (!canEdit) {

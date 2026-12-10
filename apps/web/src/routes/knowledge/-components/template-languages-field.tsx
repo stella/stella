@@ -15,12 +15,12 @@ import { Label } from "@stll/ui/label";
 
 import Tooltip from "@/components/tooltip";
 import { selectLang, useI18nStore } from "@/i18n/i18n-store";
-import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
+import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
 import {
   languagePickerLabel,
   languagePickerOptions,
   matchesLanguagePickerOption,
-} from "@/lib/language-picker-options.logic";
+} from "@/i18n/language-picker-options.logic";
 
 const MAX_TEMPLATE_LANGUAGES = 4;
 

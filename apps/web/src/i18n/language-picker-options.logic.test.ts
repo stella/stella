@@ -8,7 +8,7 @@ import {
   languagePickerOptions,
   matchesLanguagePickerOption,
   selectedLanguagePickerOption,
-} from "@/lib/language-picker-options.logic";
+} from "@/i18n/language-picker-options.logic";
 
 const codes = (options: readonly { code: string }[]) =>
   options.map(({ code }) => code).toSorted();

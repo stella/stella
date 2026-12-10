@@ -8,54 +8,46 @@ GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
 // Assertions compare strings, never DOM nodes: a failing match on a node makes
 // the runner print the whole document graph.
 
-// The clause save is the field's only request; record its path and body.
-const saves: { path: string; body: unknown }[] = [];
-globalThis.fetch = Object.assign(
-  async (input: string | URL | Request, init?: RequestInit) => {
-    const request = new Request(input, init);
-    saves.push({
-      path: new URL(request.url).pathname,
-      body: await request.json(),
-    });
-    return Response.json({});
-  },
-  { preconnect: () => undefined },
-);
-
 const testing = await import("@testing-library/react");
+const { useState } = await import("react");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { ClauseLanguageField } = await import("./clause-language-field");
 
-const CLAUSE_ID = "00000000-0000-7000-8000-0000000000d1";
-
 afterEach(() => {
   testing.cleanup();
-  saves.length = 0;
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
 const renderField = (value: string | null) => {
-  let refreshes = 0;
-  const ui = testing.render(
-    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+  // Every language the field asks its owner to save.
+  const saves: (string | null)[] = [];
+  // The owner saves and hands the stored value back, as the clause page does.
+  const Host = () => {
+    const [stored, setStored] = useState(value);
+    return (
       <ClauseLanguageField
         canEdit
-        clauseId={CLAUSE_ID}
-        onRefresh={() => {
-          refreshes += 1;
+        onSave={(language) => {
+          saves.push(language);
+          setStored(language);
         }}
-        value={value}
+        value={stored}
       />
+    );
+  };
+  const ui = testing.render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <Host />
     </IntlProvider>,
   );
   const input = ui.getByRole("combobox", { name: messages.common.language });
   if (!(input instanceof HTMLInputElement)) {
     throw new TypeError("Expected the clause language combobox input");
   }
-  return { input, refreshes: () => refreshes, ui };
+  return { input, saves, ui };
 };
 
 const openList = async (input: HTMLInputElement) => {
@@ -96,7 +88,7 @@ const clickOption = async (
 
 describe("clause language field", () => {
   test("offers the shipped languages and saves the picked base code", async () => {
-    const { input, refreshes, ui } = renderField(null);
+    const { input, saves, ui } = renderField(null);
     await openList(input);
 
     await testing.waitFor(() =>
@@ -105,12 +97,15 @@ describe("clause language field", () => {
     expect(optionTexts(ui).some((text) => text.startsWith("Afar"))).toBe(false);
     await clickOption(ui, (text) => text === "Czechcs");
 
-    await testing.waitFor(() =>
-      expect(saves).toEqual([
-        { path: `/v1/clauses/${CLAUSE_ID}`, body: { language: "cs" } },
-      ]),
-    );
-    await testing.waitFor(() => expect(refreshes()).toBe(1));
+    expect(saves).toEqual(["cs"]);
+
+    // Clearing the field saves no language.
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        ui.getByRole("button", { name: messages.common.clearSelection }),
+      );
+    });
+    expect(saves).toEqual(["cs", null]);
   });
 
   test("finds a language by its own name or its code", async () => {
@@ -122,7 +117,7 @@ describe("clause language field", () => {
   });
 
   test("re-picking a legacy free-text value keeps it rather than clearing it", async () => {
-    const { input, ui } = renderField("Italian");
+    const { input, saves, ui } = renderField("Italian");
     await openList(input);
 
     await testing.waitFor(() =>
@@ -131,7 +126,7 @@ describe("clause language field", () => {
     // The legacy row carries the stored text as its code.
     await clickOption(ui, (text) => text.endsWith("Italian"));
 
-    // A fallback to `null` would save an empty language here.
+    // A fallback to `null` would ask to save an empty language here.
     expect(saves).toEqual([]);
   });
 });

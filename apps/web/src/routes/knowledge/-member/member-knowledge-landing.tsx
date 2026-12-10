@@ -21,6 +21,7 @@ import { IntelligenceLibraryPendingView } from "@/features/knowledge/views/intel
 import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -54,7 +55,6 @@ import {
 } from "@/lib/knowledge/library-queries";
 import type { LibraryBatch } from "@/lib/knowledge/library-queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
-import { languagePickerLabel } from "@/lib/language-picker-options.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceQueryOptions } from "@/lib/workspace-realtime";

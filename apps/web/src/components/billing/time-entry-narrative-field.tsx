@@ -19,18 +19,18 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import { SavedTimeNarratives } from "@/components/billing/saved-time-narratives";
+import type { LanguagePickerOption } from "@/i18n/language-picker-options.logic";
+import {
+  languagePickerOptions,
+  matchesLanguagePickerOption,
+  selectedLanguagePickerOption,
+} from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { harnessName } from "@/lib/ai-execution/harness-name";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import type { LanguagePickerOption } from "@/lib/language-picker-options.logic";
-import {
-  languagePickerOptions,
-  matchesLanguagePickerOption,
-  selectedLanguagePickerOption,
-} from "@/lib/language-picker-options.logic";
 import { polishTimeEntryNarrative } from "@/lib/workspaces/time-entries-api";
 
 type TimeEntryNarrativeFieldProps = {
