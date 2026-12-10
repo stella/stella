@@ -62,8 +62,8 @@ const APP_STATE = {
 
 const ACCOUNT = {
   account: {
-    email: "eliska.novakova@example.test",
-    name: "Eliška Nováková",
+    email: "zkusebni.ucet@example.test",
+    name: "Zkušební Účet",
     verifiedAt: "2026-10-27T07:30:00.000Z",
   },
   expiresAt: "2099-11-26T07:30:00.000Z",
