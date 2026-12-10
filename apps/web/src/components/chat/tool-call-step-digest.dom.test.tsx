@@ -416,6 +416,119 @@ describe("an opened code step reads as research, not code", () => {
   });
 });
 
+describe("what a lookup found, as its own answer says it", () => {
+  // A decision as a read names it without its details: no court, no link.
+  const readDecision = {
+    decisionId: DECISION_ID,
+    caseNumber: "III.ÚS 2429/24",
+    court: null,
+    courtAbbreviation: null,
+    country: null,
+    decisionDate: null,
+    ecli: null,
+    url: null,
+    sourceUrl: null,
+  } as const;
+
+  test("a decision read without its details, the passages a search inside it matched and a search still running each show what they found", async () => {
+    const view = await renderCard({
+      locale: "cs",
+      card: (
+        <ToolCallCard
+          activeOrganizationId="test-org"
+          failureOutcome="recovered"
+          part={codeStep({
+            calls: [
+              {
+                tool: "read_case_law_decision",
+                queries: [],
+                filters: [],
+                outcome: "ok",
+                found: [{ type: "decision", ...readDecision, summary: null }],
+                foundOmitted: 0,
+              },
+              {
+                tool: "read_case_law_decision",
+                queries: ["zákonný soudce"],
+                filters: [],
+                outcome: "ok",
+                found: [
+                  { type: "decisionPassages", ...readDecision, hitCount: 3 },
+                ],
+                foundOmitted: 0,
+              },
+              {
+                tool: "search_case_law",
+                queries: ["zmatečnostní žaloba"],
+                filters: [],
+                outcome: "running",
+                found: [decisionRef(1)],
+                foundOmitted: 0,
+              },
+            ],
+            callsOmitted: 0,
+          })}
+        />
+      ),
+    });
+    await openStep("cs");
+
+    const text = view.container.textContent;
+    expect(screen.getAllByText("III.ÚS 2429/24")).toHaveLength(2);
+    expect(screen.getByText("3 odpovídající pasáže")).toBeDefined();
+    expect(screen.getByText("I.ÚS 1/26 · 15. 4. 2026")).toBeDefined();
+    expect(
+      screen.getByText(csMessages.chat.stepDigest.stillRunning),
+    ).toBeDefined();
+    // The decision a search inside it matched counts once with its read.
+    expect(screen.getByText("2 rozhodnutí nalezena")).toBeDefined();
+    expect(text).not.toContain(csMessages.chat.stepDigest.nothingFound);
+  });
+
+  test("says nothing matched only where the answer said so, not for a lookup that names nothing citable", async () => {
+    const view = await renderCard({
+      locale: "cs",
+      card: (
+        <ToolCallCard
+          activeOrganizationId="test-org"
+          failureOutcome="recovered"
+          part={codeStep({
+            calls: [
+              {
+                tool: "search_guidance",
+                queries: ["náhrada nemajetkové újmy"],
+                filters: [],
+                outcome: "ok",
+                found: [],
+                foundOmitted: 0,
+              },
+              {
+                tool: "read_case_law_decision",
+                queries: ["rozhodčí doložka"],
+                filters: [],
+                outcome: "nothingFound",
+                found: [],
+                foundOmitted: 0,
+              },
+            ],
+            callsOmitted: 0,
+          })}
+        />
+      ),
+    });
+    await openStep("cs");
+
+    expect(view.container.textContent).toContain("náhrada nemajetkové újmy");
+    expect(
+      screen.getAllByText(csMessages.chat.stepDigest.nothingFound),
+    ).toHaveLength(1);
+    const [nothing] = screen.getAllByText(
+      csMessages.chat.stepDigest.nothingFound,
+    );
+    expect(nothing?.closest("li")?.textContent).toContain("rozhodčí doložka");
+  });
+});
+
 describe("the technical details setting", () => {
   test("keeps today's code and output behind a collapsed section", async () => {
     const view = await renderCard({

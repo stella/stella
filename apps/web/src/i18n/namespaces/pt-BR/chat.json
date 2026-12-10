@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {Mais # consulta não exibida} many {Mais # consultas não exibidas} other {Mais # consultas não exibidas}}",
       "notRecorded": "Esta etapa foi executada antes de a stella registrar o que cada etapa consulta.",
       "nothingFound": "Nenhum resultado.",
+      "passagesMatched": "{count, plural, one {# trecho correspondente} many {# trechos correspondentes} other {# trechos correspondentes}}",
+      "stillRunning": "Ainda em andamento. Uma consulta posterior traz os resultados.",
       "technicalDetails": "Detalhes técnicos",
       "usedInAnswer": "Usada na resposta",
       "versionFrom": "Versão desde {date}"

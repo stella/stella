@@ -2236,6 +2236,8 @@
   "chat.stepDigest.moreLookups": "{count, plural, one {# more lookup not shown} other {# more lookups not shown}}",
   "chat.stepDigest.notRecorded": "This step ran before stella recorded what each step looks up.",
   "chat.stepDigest.nothingFound": "Nothing matched.",
+  "chat.stepDigest.passagesMatched": "{count, plural, one {# matching passage} other {# matching passages}}",
+  "chat.stepDigest.stillRunning": "Still running. A later lookup collects the results.",
   "chat.stepDigest.technicalDetails": "Technical details",
   "chat.stepDigest.usedInAnswer": "Used in the answer",
   "chat.stepDigest.versionFrom": "Version from {date}",

@@ -906,6 +906,8 @@
       "moreLookups": "{count, plural, one {Veel # päringut pole näidatud} other {Veel # päringut pole näidatud}}",
       "notRecorded": "See samm tehti enne, kui stella hakkas salvestama, mida iga samm otsib.",
       "nothingFound": "Vasteid ei leitud.",
+      "passagesMatched": "{count, plural, one {# sobiv lõik} other {# sobivat lõiku}}",
+      "stillRunning": "Veel käib. Tulemused toob hilisem päring.",
       "technicalDetails": "Tehnilised üksikasjad",
       "usedInAnswer": "Kasutati vastuses",
       "versionFrom": "Redaktsioon alates {date}"

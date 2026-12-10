@@ -6,7 +6,7 @@ import { useTranslations } from "use-intl";
 import type { ChatStepFilter } from "@stll/api-contract/chat-step-ledger";
 import { BidiText } from "@stll/ui/bidi-text";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
-import { CircleOffIcon, SearchIcon } from "@stll/ui/icons";
+import { CircleOffIcon, ClockIcon, SearchIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -39,11 +39,7 @@ export const ToolCallStepDigest = ({ digest }: { digest: StepDigest }) => {
       <StepDigestCountsLine counts={digest.counts} />
       <ul className="space-y-2.5">
         {digest.calls.map((call) => (
-          <StepDigestCallView
-            call={call}
-            key={call.key}
-            recorded={digest.recorded}
-          />
+          <StepDigestCallView call={call} key={call.key} />
         ))}
       </ul>
       {digest.callsOmitted > 0 && (
@@ -89,21 +85,26 @@ const StepDigestCountsLine = ({ counts }: { counts: StepDigestCounts }) => {
   );
 };
 
-const StepDigestCallView = ({
-  call,
-  recorded,
-}: {
-  call: StepDigestCall;
-  recorded: boolean;
-}) => {
+/**
+ * Whether a call that searched for nothing and named nothing (a list of
+ * tasks, a usage figure, a decision read by an id that is not there) has
+ * nothing a person would read here: true unless its outcome itself says
+ * something.
+ */
+const QUIET_WHEN_EMPTY = {
+  ok: true,
+  nothingFound: true,
+  running: false,
+  error: false,
+} as const satisfies Record<StepDigestCall["outcome"], boolean>;
+
+const StepDigestCallView = ({ call }: { call: StepDigestCall }) => {
   const t = useTranslations("chat.stepDigest");
-  // A read that searched for nothing and named nothing (a list of tasks, a
-  // usage figure) has nothing a person would read here.
   if (
     call.queries.length === 0 &&
     call.rows.length === 0 &&
     call.omitted === 0 &&
-    call.outcome === "ok"
+    QUIET_WHEN_EMPTY[call.outcome]
   ) {
     return null;
   }
@@ -137,25 +138,7 @@ const StepDigestCallView = ({
           ))}
         </div>
       )}
-      {call.outcome === "error" && (
-        // A lookup that did not go through is part of the work, not an
-        // alarm: it reads in the same quiet tone as one that matched nothing.
-        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-          <CircleOffIcon
-            aria-hidden="true"
-            className="text-foreground-ghost size-3 shrink-0"
-          />
-          {t("lookupDidNotGoThrough")}
-        </p>
-      )}
-      {recorded &&
-        call.outcome === "ok" &&
-        call.rows.length === 0 &&
-        call.queries.length > 0 && (
-          <p className="text-muted-foreground ps-4.5 text-xs">
-            {t("nothingFound")}
-          </p>
-        )}
+      <StepCallOutcomeLine outcome={call.outcome} />
       {call.rows.length > 0 && (
         <ul
           className={cn(
@@ -175,6 +158,53 @@ const StepDigestCallView = ({
       )}
     </li>
   );
+};
+
+/**
+ * What a call's outcome says beside what it found, in the same quiet tone
+ * whatever it says: a lookup that did not go through or is still running is
+ * part of the work, not an alarm. "Nothing matched" only where the answer
+ * itself said so.
+ */
+const StepCallOutcomeLine = ({
+  outcome,
+}: {
+  outcome: StepDigestCall["outcome"];
+}) => {
+  const t = useTranslations("chat.stepDigest");
+  switch (outcome) {
+    case "ok":
+      return null;
+    case "nothingFound":
+      return (
+        <p className="text-muted-foreground ps-4.5 text-xs">
+          {t("nothingFound")}
+        </p>
+      );
+    case "running":
+      return (
+        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+          <ClockIcon
+            aria-hidden="true"
+            className="text-foreground-ghost size-3 shrink-0"
+          />
+          {t("stillRunning")}
+        </p>
+      );
+    case "error":
+      return (
+        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+          <CircleOffIcon
+            aria-hidden="true"
+            className="text-foreground-ghost size-3 shrink-0"
+          />
+          {t("lookupDidNotGoThrough")}
+        </p>
+      );
+    default:
+      outcome satisfies never;
+      return panic("Unhandled step call outcome");
+  }
 };
 
 // A date range reads the way the matter filters word it.
@@ -241,8 +271,15 @@ const StepRefLabel = ({ row }: { row: StepDigestRow }) => {
           timeZone: "UTC",
         });
   switch (ref.type) {
-    case "decision": {
+    case "decision":
+    case "decisionPassages": {
       const date = formatDate(ref.decisionDate);
+      // A decision's one line, or how many of its passages a search inside
+      // it matched.
+      const note =
+        ref.type === "decision"
+          ? ref.summary
+          : t("passagesMatched", { count: ref.hitCount });
       // The citation chip's anatomy: the court's identity badge, then the
       // case number and date; the decision's one line follows it, quiet.
       const label = (
@@ -261,7 +298,7 @@ const StepRefLabel = ({ row }: { row: StepDigestRow }) => {
               courtTier: source?.caseLaw?.tier,
             }}
             size="inline"
-            title={ref.court}
+            title={ref.court ?? undefined}
           />
           {source === null ? (
             label
@@ -276,12 +313,12 @@ const StepRefLabel = ({ row }: { row: StepDigestRow }) => {
               {label}
             </LegalCitationLink>
           )}
-          {ref.summary !== null && (
+          {note !== null && (
             <TruncatedText
               className="text-muted-foreground min-w-32 flex-1"
               render={<BidiText as="span" />}
             >
-              {ref.summary}
+              {note}
             </TruncatedText>
           )}
         </>

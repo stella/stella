@@ -57,28 +57,47 @@ const chatStepFilterSchema = v.strictObject({
   value: boundedText,
 });
 
+const countSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
+
+/**
+ * A case-law decision as an answer names it. Only its stella id and case
+ * number are always there: a read that left out the decision's details, or
+ * a search still running, names no court, and the step keeps what the
+ * answer said rather than leaving the decision out.
+ */
+const decisionIdentityEntries = {
+  decisionId: boundedText,
+  caseNumber: boundedText,
+  court: nullableText,
+  courtAbbreviation: nullableText,
+  country: nullableText,
+  decisionDate: nullableText,
+  ecli: nullableText,
+  /** The stella reader. */
+  url: nullableText,
+  /** The publisher's page. */
+  sourceUrl: nullableText,
+} as const;
+
 /**
  * A found item, named the way chat names it in citations: a case-law
- * decision by its stella id and citation parts, a statute (or one provision
- * of it) by ELI and anchor with the version it was read in, and a matter
- * document or matter by its title.
+ * decision by its stella id and citation parts, the passages of one
+ * decision a search inside it matched, a statute (or one provision of it)
+ * by ELI and anchor with the version it was read in, and a matter document
+ * or matter by its title.
  */
 const chatStepRefSchema = v.variant("type", [
   v.strictObject({
     type: v.literal("decision"),
-    decisionId: boundedText,
-    caseNumber: boundedText,
-    court: boundedText,
-    courtAbbreviation: nullableText,
-    country: boundedText,
-    decisionDate: nullableText,
-    ecli: nullableText,
+    ...decisionIdentityEntries,
     /** The decision's headnote or popular name, one line. */
     summary: nullableText,
-    /** The stella reader. */
-    url: nullableText,
-    /** The publisher's page. */
-    sourceUrl: nullableText,
+  }),
+  v.strictObject({
+    type: v.literal("decisionPassages"),
+    ...decisionIdentityEntries,
+    /** How many of its passages held the words searched for. */
+    hitCount: v.pipe(countSchema, v.minValue(1)),
   }),
   v.strictObject({
     type: v.literal("statute"),
@@ -110,7 +129,32 @@ const chatStepRefSchema = v.variant("type", [
   }),
 ]);
 
-const countSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
+/**
+ * How one read ended, as its own answer says:
+ *
+ * - `ok`: it answered; `found` names what it found that a person can open,
+ *   which for some reads (a task list, a usage figure) is nothing.
+ * - `nothingFound`: its answer itself states that nothing matched: a
+ *   complete answer with no results, no passage holding the words, no
+ *   requested item there.
+ * - `running`: it was still running when the step went on, so a later call
+ *   collects its answer; `found` names what had finished by then.
+ * - `error`: it did not go through.
+ */
+const CHAT_STEP_CALL_OUTCOMES = [
+  "ok",
+  "nothingFound",
+  "running",
+  "error",
+] as const;
+
+/** Whether a read with each outcome went through. */
+export const CHAT_STEP_CALL_ANSWERED = {
+  ok: true,
+  nothingFound: true,
+  running: true,
+  error: false,
+} as const satisfies Record<(typeof CHAT_STEP_CALL_OUTCOMES)[number], boolean>;
 
 const chatStepCallSchema = v.strictObject({
   /** The read's registry name (`search_case_law`). */
@@ -123,7 +167,7 @@ const chatStepCallSchema = v.strictObject({
     v.array(chatStepFilterSchema),
     v.maxLength(CHAT_STEP_LEDGER_LIMITS.filtersPerCall),
   ),
-  outcome: v.picklist(["ok", "error"]),
+  outcome: v.picklist(CHAT_STEP_CALL_OUTCOMES),
   found: v.pipe(
     v.array(chatStepRefSchema),
     v.maxLength(CHAT_STEP_LEDGER_LIMITS.refsPerCall),
