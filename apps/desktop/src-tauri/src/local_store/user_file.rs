@@ -182,27 +182,21 @@ fn plain_sync(_file: &fs::File, full: io::Error) -> io::Result<()> {
   Err(full)
 }
 
-#[cfg(unix)]
+/// Renames the flushed temporary file over the destination; an existing file
+/// there is replaced on both platforms. On Windows, a scanner or indexer
+/// briefly holding the new file is waited out.
 fn replace(source: &Path, destination: &Path) -> io::Result<()> {
-  fs::rename(source, destination)
-}
-
-#[cfg(windows)]
-fn replace(source: &Path, destination: &Path) -> io::Result<()> {
-  let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
-  let source = source.to_str().ok_or_else(invalid)?;
-  let destination = destination.to_str().ok_or_else(invalid)?;
-  super::contended_rename::retrying(
-    || {
-      winsafe::MoveFileEx(
-        source,
-        Some(destination),
-        winsafe::co::MOVEFILE::REPLACE_EXISTING | winsafe::co::MOVEFILE::WRITE_THROUGH,
-      )
-      .map_err(|error| io::Error::from_raw_os_error(error.raw() as i32))
-    },
-    std::thread::sleep,
-  )
+  #[cfg(windows)]
+  {
+    super::contended_rename::retrying(
+      || fs::rename(source, destination),
+      std::thread::sleep,
+    )
+  }
+  #[cfg(unix)]
+  {
+    fs::rename(source, destination)
+  }
 }
 
 /// Makes the rename itself durable. The file is already saved under its name
@@ -217,7 +211,7 @@ fn sync_directory(directory: &Path) {
   }
 }
 
-/// `MOVEFILE_WRITE_THROUGH` already returned after the rename reached the disk.
+/// Windows offers no folder flush; the file system journals the rename.
 #[cfg(windows)]
 fn sync_directory(_directory: &Path) {}
 
