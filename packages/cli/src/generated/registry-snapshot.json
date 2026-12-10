@@ -21,7 +21,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26935,
+          "maxLength": 26987,
           "description": "nextCursor from the previous page"
         }
       }
