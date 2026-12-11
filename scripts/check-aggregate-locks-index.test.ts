@@ -25,7 +25,12 @@ test("both inventory modes require conflicts to be resolved and staged before co
     BASE_SHA: "HEAD",
   };
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd, env, encoding: "utf-8" });
+    execFileSync("git", args, {
+      cwd,
+      env,
+      encoding: "utf-8",
+      maxBuffer: 1024 * 1024,
+    });
   const inventory = (...args: string[]) =>
     Bun.spawnSync(
       [
