@@ -129,8 +129,9 @@ pub(crate) fn ends_with_question(text: &str) -> bool {
 }
 
 /// Finds adjacent seam windows starting at a non-final chunk ending in `?`
-/// or `？` and extending through the next non-`?` chunk (or the final chunk
-/// when a trailing run of `?` chunks has at least two chunks).
+/// or `？` and extending through the next non-empty non-`?` chunk (including
+/// any intervening empty-text audio chunks, or through the final chunk when
+/// trailing chunks are empty or end in `?`).
 pub(crate) fn question_seam_windows(entries: &[(usize, &str)]) -> Vec<Vec<usize>> {
   let mut windows = Vec::new();
   let mut cursor = 0;
@@ -146,7 +147,8 @@ pub(crate) fn question_seam_windows(entries: &[(usize, &str)]) -> Vec<Vec<usize>
     cursor += 1;
     while cursor < entries.len() {
       window.push(entries[cursor].0);
-      let continues = ends_with_question(entries[cursor].1);
+      let text = entries[cursor].1.trim();
+      let continues = text.is_empty() || ends_with_question(text);
       cursor += 1;
       if !continues {
         break;
@@ -190,11 +192,10 @@ impl Transcripts {
       .join(" ")
   }
 
-  fn non_empty_entries(&self) -> Vec<(usize, &str)> {
+  fn entries(&self) -> Vec<(usize, &str)> {
     self
       .0
       .iter()
-      .filter(|(_, text)| !text.is_empty())
       .map(|(&index, text)| (index, text.as_str()))
       .collect()
   }
@@ -430,6 +431,8 @@ impl<T: Transcribe> Transcription<T> {
         return;
       }
     }
+    // Clear discarded cloud preview if local replay produced only empty text.
+    self.refresh_preview();
   }
 
   fn local(&mut self, index: usize, samples: &[f32], gated_only: bool) {
@@ -449,7 +452,7 @@ impl<T: Transcribe> Transcription<T> {
     gated_only: bool,
   ) {
     let trimmed = text.trim();
-    if trimmed.is_empty() || (gated_only && is_silence_hallucination(trimmed)) {
+    if gated_only && is_silence_hallucination(trimmed) {
       return;
     }
     let follows_question = self.texts.last_non_empty_ends_with_question();
@@ -467,7 +470,7 @@ impl<T: Transcribe> Transcription<T> {
   /// Re-decodes any adjacent seam window where a non-final chunk ended in `?`
   /// or `？`, splicing the corrected text in place of the split chunks.
   fn repair_question_seams(&mut self) {
-    let windows = question_seam_windows(&self.texts.non_empty_entries());
+    let windows = question_seam_windows(&self.texts.entries());
     if windows.is_empty() {
       self.seam_audio.clear();
       self.seam_audio_samples = 0;
@@ -1779,5 +1782,60 @@ mod tests {
     let (result, scripted) = transcription.finish();
     assert_eq!(result, Ok("Long first part? long second part.".to_string()));
     assert_eq!(scripted.local_lengths.len(), 2);
+  }
+
+  #[test]
+  fn question_seam_includes_intervening_and_trailing_empty_audio_chunks() {
+    assert_eq!(
+      question_seam_windows(&[(0, "Please send?"), (1, ""), (2, "tomorrow.")]),
+      vec![vec![0, 1, 2]]
+    );
+    assert_eq!(
+      question_seam_windows(&[(0, "Please send?"), (1, "")]),
+      vec![vec![0, 1]]
+    );
+
+    let scripted = Scripted::new([
+      Some("Please send?"),
+      Some(""),
+      Some("tomorrow."),
+      Some("Please send it tomorrow."),
+    ]);
+    let mut transcription = Transcription::new(scripted, Destination::Local, true);
+    transcription.add(0, speech(1, SECOND), Speech::Sustained);
+    transcription.add(1, speech(2, SECOND), Speech::Sustained);
+    transcription.add(2, speech(3, SECOND), Speech::Sustained);
+    let (result, scripted) = transcription.finish();
+    assert_eq!(result, Ok("Please send it tomorrow.".to_string()));
+    // Re-decode clip includes all three chunks (0, 1, and 2).
+    assert_eq!(
+      scripted.local_lengths,
+      vec![SECOND, SECOND, SECOND, 3 * SECOND]
+    );
+  }
+
+  #[test]
+  fn fallback_clears_discarded_cloud_preview_when_local_replay_is_empty() {
+    let fake = Fake {
+      cloud_fails: vec![2],
+      said: vec![(1, ""), (2, "")],
+      ..Fake::default()
+    };
+    let mut transcription = Transcription::new(fake, Destination::Cloud, true);
+    // First upload succeeds on cloud with text, updating preview.
+    transcription.transcriber.said.clear();
+    transcription.add(0, long(1), Speech::Sustained);
+    transcription.upload_due();
+    assert_eq!(transcription.transcriber.previews, previews(&["cloud1"]));
+    // Second upload fails on cloud and local replay returns empty strings.
+    transcription.transcriber.said = vec![(1, ""), (2, "")];
+    transcription.add(1, long(2), Speech::Sustained);
+    transcription.upload_due();
+    assert_eq!(
+      transcription.transcriber.previews,
+      previews(&["cloud1", ""])
+    );
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok(String::new()));
   }
 }

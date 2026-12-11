@@ -1052,13 +1052,24 @@ pub(crate) struct RecordingPiece<'a> {
 }
 
 /// Why a recording's piece has no text.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PieceFailure {
   /// The dictation account is no longer the one the recording started
   /// for; nothing was sent.
   AccountChanged,
+  /// The API refused the recording's model; later pieces with the same model
+  /// will be refused too.
+  ModelRefused,
   /// stella AI did not transcribe it; trying again may.
   Failed(String),
+}
+
+fn classify_piece_error(error: String) -> PieceFailure {
+  if error == MODEL_REFUSED {
+    PieceFailure::ModelRefused
+  } else {
+    PieceFailure::Failed(error)
+  }
 }
 
 /// The longest reply a saved transcript sends back.
@@ -1185,7 +1196,7 @@ pub(crate) async fn transcribe_recording_piece(
   )
   .await;
   drop(account);
-  text.map_err(PieceFailure::Failed)
+  text.map_err(classify_piece_error)
 }
 
 /// What is left of a piece's budget for its upload once it had to wait for
@@ -2107,6 +2118,18 @@ mod tests {
         r#"{"models":[{"id":"x"}],"defaultModelId":null,"unavailable":null}"#
       )
       .is_err()
+    );
+  }
+
+  #[test]
+  fn model_refusal_is_classified_separately_from_transient_piece_failure() {
+    assert_eq!(
+      classify_piece_error(MODEL_REFUSED.to_string()),
+      PieceFailure::ModelRefused
+    );
+    assert_eq!(
+      classify_piece_error("request timed out".to_string()),
+      PieceFailure::Failed("request timed out".to_string())
     );
   }
 }

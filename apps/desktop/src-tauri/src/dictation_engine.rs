@@ -1554,6 +1554,7 @@ impl Recorder {
       limit,
       device,
       missing,
+      ..
     } = started.recv().ok().flatten()?;
     Some(Self {
       stop: StopOnDrop(signals_tx),
@@ -1625,6 +1626,9 @@ struct Opened {
   channels: usize,
   rate: u32,
   limit: usize,
+  /// Stable OS device id of the opened microphone, so transient reopens stay
+  /// on the same device instead of silently switching to another microphone.
+  device_id: Option<String>,
   device: Option<String>,
   missing: Option<String>,
 }
@@ -1650,39 +1654,56 @@ enum BridgeOutcome<S> {
 }
 
 /// Pure bounded-reopen state machine: attempts to reopen a stream after a
-/// recoverable error for up to `budget`, waking early if recording stops.
+/// recoverable error until `now() + budget`, counting probe and reopen work
+/// against the deadline and waking early if recording stops.
 fn bridge_stream<S>(
   kind: cpal::ErrorKind,
   reopens_so_far: usize,
   budget: Duration,
   poll: Duration,
-  mut try_open: impl FnMut() -> Option<S>,
+  mut now: impl FnMut() -> Instant,
+  mut try_open: impl FnMut(Instant) -> Option<S>,
   mut wait_for_stop: impl FnMut(Duration) -> bool,
 ) -> BridgeOutcome<S> {
   if !may_recover(kind) || reopens_so_far >= MAX_STREAM_REOPENS {
     return BridgeOutcome::Lost;
   }
-  let mut elapsed = Duration::ZERO;
+  let deadline = now() + budget;
   loop {
-    if let Some(stream) = try_open() {
+    if wait_for_stop(Duration::ZERO) {
+      return BridgeOutcome::Stopped;
+    }
+    if let Some(stream) = try_open(deadline) {
       return BridgeOutcome::Reopened(stream);
     }
-    if elapsed >= budget {
+    let remaining = deadline.saturating_duration_since(now());
+    if remaining.is_zero() {
       return BridgeOutcome::Lost;
     }
-    let step = poll
-      .min(budget.saturating_sub(elapsed))
-      .max(Duration::from_millis(1));
+    let step = poll.min(remaining);
     if wait_for_stop(step) {
       return BridgeOutcome::Stopped;
     }
-    elapsed = elapsed.saturating_add(step);
+    if now() >= deadline {
+      return BridgeOutcome::Lost;
+    }
   }
 }
 
-/// Waits up to `wait` for a stop signal, ignoring stale stream-error signals
-/// queued while reopening.
+/// Waits up to `wait` for a stop signal (or polls without blocking when
+/// `wait` is zero), ignoring stale stream-error signals queued while reopening.
 fn wait_for_stop(signals: &Receiver<CaptureSignal>, wait: Duration) -> bool {
+  if wait.is_zero() {
+    loop {
+      match signals.try_recv() {
+        Ok(CaptureSignal::Stop) | Err(mpsc::TryRecvError::Disconnected) => {
+          return true;
+        }
+        Ok(CaptureSignal::StreamError { .. }) => {}
+        Err(mpsc::TryRecvError::Empty) => return false,
+      }
+    }
+  }
   let deadline = Instant::now() + wait;
   loop {
     let remaining = deadline.saturating_duration_since(Instant::now());
@@ -1715,6 +1736,7 @@ fn capture(
     channels: opened.channels,
     rate: opened.rate,
     limit: opened.limit,
+    device_id: opened.device_id.clone(),
     device: opened.device.clone(),
     missing: opened.missing.clone(),
   });
@@ -1764,16 +1786,19 @@ fn capture(
           reopens,
           STREAM_REOPEN_BUDGET,
           STREAM_REOPEN_POLL,
-          || {
+          Instant::now,
+          |deadline| {
             reopen_stream_into_tape(
-              choice,
+              opened.device_id.as_deref(),
               &opened.tape,
               opened.channels,
               opened.rate,
               opened.limit,
               metered,
               &signals_tx,
+              signals_rx,
               next_generation,
+              deadline,
             )
           },
           |wait| wait_for_stop(signals_rx, wait),
@@ -1999,6 +2024,7 @@ fn open_stream(
     |format| {
       let (stream, mut opened) =
         open_in(&device, format, metered, signals, generation)?;
+      opened.device_id.clone_from(&key);
       opened.device.clone_from(&name);
       opened.missing.clone_from(&missing);
       Some((stream, opened))
@@ -2021,22 +2047,76 @@ fn open_stream(
   Some(settled.stream)
 }
 
-/// Reopens `choice` into the existing `tape` after a transient stream error,
-/// adapting sample rate or channel count if the device switched profile (for
-/// example Bluetooth A2DP to HFP call mode).
+/// Looks up the exact microphone `device_id` that started recording so a
+/// transient reopen never silently switches to another microphone.
+fn pick_same_device(device_id: Option<&str>) -> Option<cpal::Device> {
+  let id = device_id?.parse::<cpal::DeviceId>().ok()?;
+  cpal::default_host().device_by_id(&id)
+}
+
+/// Chooses the first candidate that opens and either was already proven for
+/// this device or delivers non-zero sound before `wait_for_sound` gives up.
+fn select_reopened_candidate<S>(
+  candidates: impl IntoIterator<Item = dictation_stream_format::Candidate>,
+  mut open: impl FnMut(Format) -> Option<(S, Arc<std::sync::atomic::AtomicBool>)>,
+  mut wait_for_sound: impl FnMut(&std::sync::atomic::AtomicBool) -> bool,
+) -> Option<(S, Format, bool)> {
+  for dictation_stream_format::Candidate { format, proven } in candidates {
+    let Some((stream, heard_sound)) = open(format) else {
+      continue;
+    };
+    if proven {
+      return Some((stream, format, false));
+    }
+    if wait_for_sound(&heard_sound) {
+      return Some((stream, format, true));
+    }
+    drop(stream);
+  }
+  None
+}
+
+/// Waits until `heard_sound` observes a non-zero sample or `deadline` passes
+/// (or recording stops).
+fn wait_for_reopened_sound(
+  heard_sound: &std::sync::atomic::AtomicBool,
+  signals_rx: &Receiver<CaptureSignal>,
+  deadline: Instant,
+) -> bool {
+  loop {
+    if heard_sound.load(std::sync::atomic::Ordering::Relaxed) {
+      return true;
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+      return false;
+    }
+    if wait_for_stop(signals_rx, PROBE_POLL.min(remaining)) {
+      return false;
+    }
+  }
+}
+
+/// Reopens the same microphone `device_id` into the existing `tape` after a
+/// transient stream error, adapting sample rate or channel count if the
+/// device switched profile (for example Bluetooth A2DP to HFP call mode).
+/// Unproven formats (such as a new default after a macOS rate change) must
+/// deliver non-zero audio before `deadline` to count as recovered.
 #[allow(clippy::too_many_arguments)]
 fn reopen_stream_into_tape(
-  choice: Option<&Choice>,
+  device_id: Option<&str>,
   tape: &Shared,
   target_channels: usize,
   target_rate: u32,
   limit: usize,
   metered: bool,
   signals: &Sender<CaptureSignal>,
+  signals_rx: &Receiver<CaptureSignal>,
   generation: u64,
+  deadline: Instant,
 ) -> Option<cpal::Stream> {
-  let (device, _) = pick_device(choice)?;
-  let key = device.id().ok().map(|id| id.to_string());
+  let device = pick_same_device(device_id)?;
+  let key = device_id.map(str::to_string);
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
   let system = device.default_input_config().ok();
   let candidates =
@@ -2046,22 +2126,27 @@ fn reopen_stream_into_tape(
         .map(Iterator::collect)
         .unwrap_or_default()
     });
-  for candidate in candidates {
-    if let Some(stream) = open_into_tape(
-      &device,
-      candidate.format,
-      tape,
-      target_channels,
-      target_rate,
-      limit,
-      metered,
-      signals,
-      generation,
-    ) {
-      return Some(stream);
-    }
+  let (stream, format, learned) = select_reopened_candidate(
+    candidates,
+    |format| {
+      open_into_tape(
+        &device,
+        format,
+        tape,
+        target_channels,
+        target_rate,
+        limit,
+        metered,
+        signals,
+        generation,
+      )
+    },
+    |heard_sound| wait_for_reopened_sound(heard_sound, signals_rx, deadline),
+  )?;
+  if learned && let Some(key) = key {
+    dictation_stream_format::remember(key, format);
   }
-  None
+  Some(stream)
 }
 
 /// A playing stream on `device` in `format`, recording onto a tape of its
@@ -2077,7 +2162,7 @@ fn open_in(
   let rate = format.rate;
   let limit = MAX_RECORDING_SECONDS * rate as usize * channels;
   let tape = Shared::default();
-  let stream = open_into_tape(
+  let (stream, _heard_sound) = open_into_tape(
     device, format, &tape, channels, rate, limit, metered, signals, generation,
   )?;
   Some((
@@ -2087,6 +2172,7 @@ fn open_in(
       channels,
       rate,
       limit,
+      device_id: None,
       device: None,
       missing: None,
     },
@@ -2104,12 +2190,13 @@ fn open_into_tape(
   metered: bool,
   signals: &Sender<CaptureSignal>,
   generation: u64,
-) -> Option<cpal::Stream> {
+) -> Option<(cpal::Stream, Arc<std::sync::atomic::AtomicBool>)> {
   let stream_config = cpal::StreamConfig {
     channels: format.channels,
     sample_rate: format.rate,
     buffer_size: cpal::BufferSize::Default,
   };
+  let heard_sound = Arc::new(std::sync::atomic::AtomicBool::new(false));
   let target = TapeTarget {
     tape: Arc::clone(tape),
     source_channels: usize::from(format.channels),
@@ -2120,6 +2207,7 @@ fn open_into_tape(
     metered,
     signals: signals.clone(),
     generation,
+    heard_sound: Arc::clone(&heard_sound),
   };
   let stream = match format.sample {
     Sample::F32 => build::<f32>(device, &stream_config, target),
@@ -2131,7 +2219,7 @@ fn open_into_tape(
     tracing::warn!(%error, "dictation microphone stream did not start");
     return None;
   }
-  Some(stream)
+  Some((stream, heard_sound))
 }
 
 /// What the first second of a fresh stream delivered, listened to until it
@@ -2219,6 +2307,7 @@ struct TapeTarget {
   metered: bool,
   signals: Sender<CaptureSignal>,
   generation: u64,
+  heard_sound: Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn build<T>(
@@ -2240,6 +2329,7 @@ where
     metered,
     signals,
     generation,
+    heard_sound,
   } = target;
   let sink = Arc::clone(&tape);
   let failed = tape;
@@ -2248,6 +2338,11 @@ where
     .build_input_stream(
       *config,
       move |data: &[T], _info: &cpal::InputCallbackInfo| {
+        if !heard_sound.load(std::sync::atomic::Ordering::Relaxed)
+          && data.iter().any(|sample| sample.to_sample::<f32>() != 0.0)
+        {
+          heard_sound.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         let mut tape = lock(&sink);
         // The limit counts everything recorded, taken or not.
         let room = limit.saturating_sub(tape.taken + tape.samples.len());
@@ -2659,6 +2754,7 @@ mod tests {
       cpal::ErrorKind::StreamInvalidated,
       cpal::ErrorKind::DeviceNotAvailable,
     ] {
+      let clock = std::cell::Cell::new(Instant::now());
       let mut attempts = 0usize;
       let mut waited = Duration::ZERO;
       let outcome = bridge_stream(
@@ -2666,13 +2762,15 @@ mod tests {
         0,
         STREAM_REOPEN_BUDGET,
         STREAM_REOPEN_POLL,
-        || {
+        || clock.get(),
+        |_deadline| {
           attempts += 1;
           // Device comes back on the 5th attempt (~200 ms into the 500 ms budget).
           (attempts == 5).then_some("reopened-stream")
         },
         |step| {
           waited += step;
+          clock.set(clock.get() + step);
           false
         },
       );
@@ -2683,16 +2781,48 @@ mod tests {
   }
 
   #[test]
+  fn bridge_counts_probe_work_toward_500_ms_monotonic_budget() {
+    let start = Instant::now();
+    let clock = std::cell::Cell::new(start);
+    let mut attempts = 0usize;
+    let outcome: BridgeOutcome<()> = bridge_stream(
+      cpal::ErrorKind::StreamInvalidated,
+      0,
+      STREAM_REOPEN_BUDGET,
+      STREAM_REOPEN_POLL,
+      || clock.get(),
+      |_deadline| {
+        attempts += 1;
+        // Each failed probe consumes 100 ms of wall time.
+        clock.set(clock.get() + Duration::from_millis(100));
+        None
+      },
+      |step| {
+        clock.set(clock.get() + step);
+        false
+      },
+    );
+    assert_eq!(outcome, BridgeOutcome::Lost);
+    // 4 attempts * 100 ms + 3 * 50 ms waits = 550 ms on the 4th probe, never
+    // running 11 attempts like a wait-only counter would.
+    assert!(attempts <= 4, "attempts={attempts}");
+    assert!(clock.get().duration_since(start) >= STREAM_REOPEN_BUDGET);
+  }
+
+  #[test]
   fn bridge_marks_lost_once_500_ms_budget_elapses_or_error_is_fatal() {
+    let clock = std::cell::Cell::new(Instant::now());
     let mut waited = Duration::ZERO;
     let outcome: BridgeOutcome<()> = bridge_stream(
       cpal::ErrorKind::StreamInvalidated,
       0,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
-      || None,
+      || clock.get(),
+      |_deadline| None,
       |step| {
         waited += step;
+        clock.set(clock.get() + step);
         false
       },
     );
@@ -2706,7 +2836,8 @@ mod tests {
       0,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
-      || {
+      Instant::now,
+      |_deadline| {
         attempts += 1;
         Some(())
       },
@@ -2721,7 +2852,8 @@ mod tests {
       MAX_STREAM_REOPENS,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
-      || Some(()),
+      Instant::now,
+      |_deadline| Some(()),
       |_| false,
     );
     assert_eq!(outcome, BridgeOutcome::Lost);
@@ -2729,20 +2861,72 @@ mod tests {
 
   #[test]
   fn bridge_exits_early_when_recording_stops_during_reopen() {
+    let clock = std::cell::Cell::new(Instant::now());
     let mut polls = 0usize;
     let outcome: BridgeOutcome<()> = bridge_stream(
       cpal::ErrorKind::DeviceNotAvailable,
       0,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
-      || None,
-      |_| {
+      || clock.get(),
+      |_deadline| None,
+      |step| {
+        if step.is_zero() {
+          return false;
+        }
         polls += 1;
+        clock.set(clock.get() + step);
         polls == 2
       },
     );
     assert_eq!(outcome, BridgeOutcome::Stopped);
     assert_eq!(polls, 2);
+  }
+
+  #[test]
+  fn reopened_unproven_zero_only_format_is_rejected_for_working_alternative() {
+    use dictation_stream_format::Candidate;
+
+    let zero_only = Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::F32,
+    };
+    let working = Format {
+      channels: 1,
+      rate: 16_000,
+      sample: Sample::I16,
+    };
+    let selected = select_reopened_candidate(
+      [
+        Candidate {
+          format: zero_only,
+          proven: false,
+        },
+        Candidate {
+          format: working,
+          proven: false,
+        },
+      ],
+      |format| {
+        let heard = Arc::new(std::sync::atomic::AtomicBool::new(format == working));
+        Some((format, heard))
+      },
+      |heard| heard.load(std::sync::atomic::Ordering::Relaxed),
+    );
+    assert_eq!(selected, Some((working, working, true)));
+
+    // If every unproven candidate stays silent, recovery fails rather than
+    // accepting `play()` alone.
+    let none = select_reopened_candidate(
+      [Candidate {
+        format: zero_only,
+        proven: false,
+      }],
+      |format| Some((format, Arc::new(std::sync::atomic::AtomicBool::new(false)))),
+      |heard| heard.load(std::sync::atomic::Ordering::Relaxed),
+    );
+    assert_eq!(none, None);
   }
 
   #[test]

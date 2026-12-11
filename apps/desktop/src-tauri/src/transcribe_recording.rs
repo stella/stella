@@ -1184,6 +1184,10 @@ async fn cloud_text(
         tracing::info!("the dictation account changed during a recording");
         return Err(CloudError::Fatal(Failure::Cloud));
       }
+      Err(dictation_cloud::PieceFailure::ModelRefused) => {
+        tracing::warn!("stella AI refused the recording model; stopping recording");
+        return Err(CloudError::Fatal(Failure::Cloud));
+      }
       Err(dictation_cloud::PieceFailure::Failed(error)) => {
         tracing::info!(%error, attempt, "a recording piece was not transcribed");
       }
