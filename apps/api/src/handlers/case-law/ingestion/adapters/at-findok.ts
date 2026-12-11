@@ -270,9 +270,18 @@ const manifestItem = (value: unknown): FindokDocumentItem | undefined => {
     return undefined;
   }
   const stem = String(stammNr);
-  const zipPattern = new RegExp(`^\\d{1,3}/${stem}/${stem}\\.zip$`, "u");
-  const pdfPattern = new RegExp(`^\\d{1,3}/${stem}/${stem}\\.1\\.pdf$`, "u");
-  if (!zipPattern.test(item.pathZip) || !pdfPattern.test(item.pathPdf)) {
+  const zipParts = item.pathZip.split("/");
+  const pdfParts = item.pathPdf.split("/");
+  if (
+    zipParts.length !== 3 ||
+    pdfParts.length !== 3 ||
+    !/^\d{1,3}$/u.test(zipParts[0] ?? "") ||
+    !/^\d{1,3}$/u.test(pdfParts[0] ?? "") ||
+    zipParts[1] !== stem ||
+    zipParts[2] !== `${stem}.zip` ||
+    pdfParts[1] !== stem ||
+    pdfParts[2] !== `${stem}.1.pdf`
+  ) {
     return undefined;
   }
   const quarantineId = `${QUARANTINE_ID_PREFIX}${hashContent(

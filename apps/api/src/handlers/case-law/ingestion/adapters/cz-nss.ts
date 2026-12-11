@@ -305,12 +305,18 @@ const statedResultCount = (html: string): number | null => {
 /** Default lookback when no cursor is provided. */
 const DEFAULT_LOOKBACK_DAYS = 30;
 
+const hiddenFieldPatternCache = new Map<string, RegExp>();
+
 /** Extract a hidden input value from HTML by field name. */
 const extractHiddenField = (html: string, name: string): string | undefined => {
-  const pattern = new RegExp(
-    `<input[^>]*name=["']${name}["'][^>]*value=["']([^"']*)["']`,
-    "iu",
-  );
+  let pattern = hiddenFieldPatternCache.get(name);
+  if (pattern === undefined) {
+    pattern = new RegExp(
+      `<input[^>]*name=["']${name}["'][^>]*value=["']([^"']*)["']`,
+      "iu",
+    );
+    hiddenFieldPatternCache.set(name, pattern);
+  }
   const match = html.match(pattern);
   return match?.[1];
 };
@@ -428,14 +434,21 @@ const unescapeJsStringLiteral = (value: string): string => {
  * would truncate a value containing an escaped apostrophe and post a prefix
  * of the query, which the endpoint does not recognise.
  */
+const scriptStringPatternCache = new Map<string, RegExp>();
+
 const extractScriptString = (
   html: string,
   name: string,
 ): string | undefined => {
-  const match = new RegExp(
-    `var\\s+${name}\\s*=\\s*'(?<value>(?:\\\\.|[^'\\\\])*)'`,
-    "u",
-  ).exec(html);
+  let pattern = scriptStringPatternCache.get(name);
+  if (pattern === undefined) {
+    pattern = new RegExp(
+      `var\\s+${name}\\s*=\\s*'(?<value>(?:\\\\.|[^'\\\\])*)'`,
+      "u",
+    );
+    scriptStringPatternCache.set(name, pattern);
+  }
+  const match = pattern.exec(html);
   const value = match?.groups?.["value"];
   return value === undefined ? undefined : unescapeJsStringLiteral(value);
 };
