@@ -22,6 +22,7 @@ import { writeScalingScenarios } from "@/api/tests/read-scaling/write-scenarios"
 const testState = createTestState({ file: import.meta.path, config: env });
 
 const scenarioBudget = (scenario: {
+  name: string;
   budget?: ScalingAbsoluteBudget | undefined;
 }): ScalingAbsoluteBudget | undefined => scenario.budget;
 
