@@ -31,6 +31,7 @@ import {
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -369,6 +370,7 @@ import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-men
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
 import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { FileScanRejectedError } from "@/api/lib/file-scan/scan-upload";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
@@ -4021,7 +4023,40 @@ export const createSendMessage = (
                   ),
                   ...(body.consult === undefined
                     ? {}
-                    : { consult: body.consult }),
+                    : {
+                        consult: body.consult,
+                        consultLocal: {
+                          localAgentsEnabled:
+                            validationThreadState.writeAccess.runTargets !==
+                              "cloud_only" &&
+                            isFeatureEnabled(
+                              featureAccessSnapshot,
+                              DESKTOP_RUNNER_FEATURE_ID,
+                              {
+                                organizationId: session.activeOrganizationId,
+                                userId: user.id,
+                              },
+                            ),
+                          readDesktopAIActionPolicy: async () =>
+                            await readDesktopAIActionPolicy(
+                              safeDb,
+                              session.activeOrganizationId,
+                            ),
+                          recordAudit: async (record) => {
+                            await safeDb(async (tx) => {
+                              await recordAuditEvent(tx, {
+                                action: AUDIT_ACTION.UPDATE,
+                                resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+                                resourceId: body.threadId,
+                                workspaceId,
+                                metadata: {
+                                  localConsult: record,
+                                },
+                              });
+                            });
+                          },
+                        },
+                      }),
                   usageLane: turnLane.lane,
                   decisionPassageStamper: createTurnDecisionPassageStamper({
                     caseLawDb: dependencies.caseLawDb,

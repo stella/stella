@@ -65,6 +65,7 @@ const passthroughSafeDb: SafeDb = async (fn) =>
 const makePlan = (): ChatConsultPlan => ({
   workers: [
     {
+      kind: "cloud",
       id: "worker-1",
       target: {
         kind: "cloud",
@@ -75,16 +76,22 @@ const makePlan = (): ChatConsultPlan => ({
       model: makeStubModel("anthropic", "claude-sonnet-5"),
     },
     {
+      kind: "cloud",
       id: "worker-2",
-      target: { kind: "cloud", provider: "openai", modelId: "gpt-6-astra" },
-      encodedModelId: "openai::gpt-6-astra",
-      model: makeStubModel("openai", "gpt-6-astra"),
+      target: { kind: "cloud", provider: "openai", modelId: "gpt-5.4" },
+      encodedModelId: "openai::gpt-5.4",
+      model: makeStubModel("openai", "gpt-5.4"),
     },
   ],
   synthesizer: {
-    target: { kind: "cloud", provider: "anthropic", modelId: "claude-opus-5" },
-    encodedModelId: "anthropic::claude-opus-5",
-    model: makeStubModel("anthropic", "claude-opus-5"),
+    kind: "cloud",
+    target: {
+      kind: "cloud",
+      provider: "anthropic",
+      modelId: "claude-sonnet-4-6",
+    },
+    encodedModelId: "anthropic::claude-sonnet-4-6",
+    model: makeStubModel("anthropic", "claude-sonnet-4-6"),
   },
 });
 
@@ -104,7 +111,7 @@ describe("resolveChatConsultPlan", () => {
       consult: {
         workers: [
           { kind: "cloud", provider: "anthropic", modelId: "claude-sonnet-5" },
-          { kind: "cloud", provider: "openai", modelId: "gpt-6-astra" },
+          { kind: "cloud", provider: "openai", modelId: "gpt-5.4" },
         ],
       },
       isLocalRunRequested: false,
@@ -114,7 +121,7 @@ describe("resolveChatConsultPlan", () => {
       managedAIResidency: "eu",
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-opus-5"),
+      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
@@ -130,7 +137,7 @@ describe("resolveChatConsultPlan", () => {
       consult: {
         workers: [
           { kind: "cloud", provider: "anthropic", modelId: "claude-sonnet-5" },
-          { kind: "cloud", provider: "openai", modelId: "gpt-6-astra" },
+          { kind: "cloud", provider: "openai", modelId: "gpt-5.4" },
         ],
       },
       isLocalRunRequested: true,
@@ -140,7 +147,7 @@ describe("resolveChatConsultPlan", () => {
       managedAIResidency: "eu",
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-opus-5"),
+      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
@@ -154,8 +161,8 @@ describe("resolveChatConsultPlan", () => {
     const result = await resolveChatConsultPlan({
       consult: {
         workers: [
-          { kind: "cloud", provider: "openai", modelId: "gpt-6-astra" },
-          { kind: "cloud", provider: "openai", modelId: "gpt-6-astra" },
+          { kind: "cloud", provider: "openai", modelId: "gpt-5.4" },
+          { kind: "cloud", provider: "openai", modelId: "gpt-5.4" },
         ],
       },
       isLocalRunRequested: false,
@@ -165,7 +172,7 @@ describe("resolveChatConsultPlan", () => {
       managedAIResidency: "eu",
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("openai", "gpt-6-astra"),
+      primaryModel: makeStubModel("openai", "gpt-5.4"),
       safeDb: passthroughSafeDb,
     });
 
@@ -191,7 +198,7 @@ describe("resolveChatConsultPlan", () => {
       consult: {
         workers: [
           { kind: "cloud", provider: "anthropic", modelId: "claude-sonnet-5" },
-          { kind: "cloud", provider: "openai", modelId: "gpt-6-astra" },
+          { kind: "cloud", provider: "openai", modelId: "gpt-5.4" },
         ],
       },
       isLocalRunRequested: false,
@@ -201,7 +208,7 @@ describe("resolveChatConsultPlan", () => {
       managedAIResidency: "eu",
       modelTier: MANAGED_MODEL_TIER.standard,
       organizationId: ORG_ID,
-      primaryModel: makeStubModel("anthropic", "claude-opus-5"),
+      primaryModel: makeStubModel("anthropic", "claude-sonnet-4-6"),
       safeDb: passthroughSafeDb,
     });
 
@@ -251,7 +258,7 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
       },
       {
         id: "worker-2",
-        target: { kind: "cloud", provider: "openai", modelId: "gpt-6-astra" },
+        target: { kind: "cloud", provider: "openai", modelId: "gpt-5.4" },
         status: CHAT_CONSULT_WORKER_STATUS.error,
         errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
         message: "The model timed out before completing a response.",
@@ -265,7 +272,7 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     expect(answerIndex).toBeGreaterThan(openIndex);
     expect(closeIndex).toBeGreaterThan(answerIndex);
     expect(prompt).toContain("Unavailable participants:");
-    expect(prompt).toContain("openai:gpt-6-astra");
+    expect(prompt).toContain("openai:gpt-5.4");
     expect(prompt).toContain("timeout");
   });
 });
@@ -481,7 +488,7 @@ describe("runConsultWorkers", () => {
         messageId: step.value.messageId,
         snapshot: step.value.snapshot,
         actualProvider: "anthropic",
-        actualModelId: "claude-opus-5",
+        actualModelId: "claude-sonnet-4-6",
         abortSignal: new AbortController().signal,
       })) {
         synthEvents.push(chunk.type);

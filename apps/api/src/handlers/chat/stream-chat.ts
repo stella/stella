@@ -180,12 +180,18 @@ import {
   shouldSurfaceFinalContentLoop,
 } from "@/api/handlers/chat/loop-detector";
 import {
+  buildConsultEvidenceSnapshot,
   type ChatConsultPlan,
   createDefaultCloudConsultWorkerExecutor,
   resolveChatConsultPlan,
   runConsultWorkers,
   withConsultTerminalSnapshot,
 } from "@/api/handlers/chat/multi-model-consult";
+import {
+  createDefaultLocalConsultDeps,
+  type LocalConsultAuditRecord,
+  streamLocalConsultSynthesis,
+} from "@/api/handlers/chat/multi-model-consult-local";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
 import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
@@ -464,6 +470,14 @@ type StreamChatProps = {
   localRun?: LocalChatRun | undefined;
   /** One-shot multi-model consult request; never persisted on the thread. */
   consult?: ChatConsultRequest | undefined;
+  /** Org policy and audit hooks for local harness consult participants. */
+  consultLocal?:
+    | {
+        localAgentsEnabled: boolean;
+        readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
+        recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
+      }
+    | undefined;
   /** Budget lane the pre-flight resolved for this turn. */
   usageLane: UsageEventLane;
   /**
@@ -705,6 +719,7 @@ export const observeChatOutputStages = async function* ({
 
 const resolveOptionalConsultPlan = async ({
   consult,
+  consultLocal,
   localRun,
   sandboxRun,
   thirdPartyBoundary,
@@ -716,6 +731,13 @@ const resolveOptionalConsultPlan = async ({
   safeDb,
 }: {
   consult: ChatConsultRequest | undefined;
+  consultLocal?:
+    | {
+        localAgentsEnabled: boolean;
+        readDesktopAIActionPolicy: () => Promise<Result<"on" | "off", unknown>>;
+        recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
+      }
+    | undefined;
   localRun: unknown;
   sandboxRun: unknown;
   thirdPartyBoundary: ChatThirdPartyBoundary;
@@ -743,6 +765,8 @@ const resolveOptionalConsultPlan = async ({
     organizationId,
     primaryModel,
     safeDb,
+    localAgentsEnabled: consultLocal?.localAgentsEnabled,
+    readDesktopAIActionPolicy: consultLocal?.readDesktopAIActionPolicy,
   });
   if (Result.isError(planResult)) {
     return {
@@ -782,6 +806,7 @@ export const streamChat = async ({
   sandboxRun,
   localRun,
   consult,
+  consultLocal,
   usageLane,
   decisionPassageStamper = knownDecisionPassageStamper(
     NO_DECISION_PASSAGE_NUMBERS,
@@ -1035,6 +1060,7 @@ export const streamChat = async ({
 
   const consultPlanOutcome = await resolveOptionalConsultPlan({
     consult,
+    consultLocal,
     localRun,
     sandboxRun,
     thirdPartyBoundary,
@@ -1131,6 +1157,7 @@ export const streamChat = async ({
       sandboxRun,
       localRun,
       consultPlan,
+      consultLocalAudit: consultLocal?.recordAudit,
       chatTurnId: run.execution.id,
       usageLane,
       runId,
@@ -2032,6 +2059,8 @@ type RunChatAttemptsProps = {
   sandboxRun: StellaSandboxRunInput | undefined;
   localRun: LocalChatRun | undefined;
   consultPlan: ChatConsultPlan | undefined;
+  consultLocalAudit:
+    ((record: LocalConsultAuditRecord) => Promise<void> | void) | undefined;
   /** The turn this attempt produces for. */
   chatTurnId: SafeId<"chatTurn">;
   /** Budget lane the pre-flight resolved for this turn. */
@@ -2176,6 +2205,7 @@ const runConsultChatAttempt = async function* ({
   parentRunId,
   promptCacheKey,
   promptCachingEnabled,
+  consultLocalAudit,
   runId,
   safeDb,
   surfaces,
@@ -2189,6 +2219,18 @@ const runConsultChatAttempt = async function* ({
 }: RunChatAttemptsProps & {
   consultPlan: ChatConsultPlan;
 }): AsyncIterable<PublicStreamChunk> {
+  const usesLocal =
+    consultPlan.workers.some((worker) => worker.kind === "local") ||
+    consultPlan.synthesizer.kind === "local";
+  const localDeps = usesLocal
+    ? createDefaultLocalConsultDeps({
+        owner: { organizationId, userId },
+        ...(consultLocalAudit === undefined
+          ? {}
+          : { recordAudit: consultLocalAudit }),
+      })
+    : undefined;
+
   const workerStream = runConsultWorkers({
     plan: consultPlan,
     runId,
@@ -2207,6 +2249,7 @@ const runConsultChatAttempt = async function* ({
       sessionId: threadId,
       traceId: runId,
     }),
+    localDeps,
   });
   let next = await workerStream.next();
   while (!next.done) {
@@ -2215,6 +2258,30 @@ const runConsultChatAttempt = async function* ({
   }
   const consultOutcome = next.value;
   if (consultOutcome.outcome !== "ready_to_synthesize") {
+    return;
+  }
+
+  if (consultOutcome.synthesizer.kind === "local") {
+    if (localDeps === undefined) {
+      return;
+    }
+    onAttemptStarted();
+    yield* withConsultTerminalSnapshot({
+      stream: streamLocalConsultSynthesis({
+        deps: localDeps,
+        target: consultOutcome.synthesizer.target,
+        instructions: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+        evidence: buildConsultEvidenceSnapshot(surfaces.messages),
+        runId,
+        threadId,
+        abortSignal: abortController.signal,
+        timeoutMs: 90_000,
+      }),
+      messageId: consultOutcome.messageId,
+      snapshot: consultOutcome.snapshot,
+      actualModelId: consultOutcome.synthesizer.target.modelId,
+      abortSignal: abortController.signal,
+    });
     return;
   }
 

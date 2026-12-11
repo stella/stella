@@ -2818,6 +2818,25 @@ const renderConsultWorkerStatusIcon = (
   );
 };
 
+const formatConsultWorkerLabel = (
+  worker: NonNullable<
+    ReturnType<typeof parseChatConsultActivityContent>
+  >["workers"][number],
+): string => {
+  const modelId =
+    worker.status === CHAT_CONSULT_WORKER_STATUS.done
+      ? worker.actualModelId
+      : worker.target.modelId;
+  if (worker.target.kind === "local") {
+    return `${worker.target.harness}:${modelId}`;
+  }
+  const provider =
+    worker.status === CHAT_CONSULT_WORKER_STATUS.done
+      ? (worker.actualProvider ?? worker.target.provider)
+      : worker.target.provider;
+  return `${provider}:${modelId}`;
+};
+
 const ChatActivityPart = ({ part }: ChatActivityPartProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -2857,9 +2876,7 @@ const ChatActivityPart = ({ part }: ChatActivityPartProps) => {
                   lines={1}
                   render={<span />}
                 >
-                  {worker.status === CHAT_CONSULT_WORKER_STATUS.done
-                    ? `${worker.actualProvider}:${worker.actualModelId}`
-                    : `${worker.target.provider}:${worker.target.modelId}`}
+                  {formatConsultWorkerLabel(worker)}
                 </TruncatedText>
                 {renderConsultWorkerStatusIcon(worker.status)}
               </li>

@@ -24,6 +24,14 @@ export const CHAT_CONSULT_CLOUD_PROVIDERS = [
 export type ChatConsultCloudProvider =
   (typeof CHAT_CONSULT_CLOUD_PROVIDERS)[number];
 
+/**
+ * Local harnesses that truthfully support tool-free, network-closed
+ * completions (`startCompletion`).
+ */
+export const CHAT_CONSULT_LOCAL_HARNESSES = ["codex", "claude-code"] as const;
+export type ChatConsultLocalHarness =
+  (typeof CHAT_CONSULT_LOCAL_HARNESSES)[number];
+
 export const CHAT_CONSULT_STATUS = {
   running: "running",
   synthesizing: "synthesizing",
@@ -47,6 +55,8 @@ export const CHAT_CONSULT_ERROR_CODE = {
   entitlementDenied: "entitlement_denied",
   unsupportedAttachment: "unsupported_attachment",
   emptyResponse: "empty_response",
+  desktopUnavailable: "desktop_unavailable",
+  desktopBusy: "desktop_busy",
 } as const;
 export type ChatConsultErrorCode =
   (typeof CHAT_CONSULT_ERROR_CODE)[keyof typeof CHAT_CONSULT_ERROR_CODE];
@@ -66,8 +76,19 @@ export type ChatConsultCloudTarget = v.InferOutput<
   typeof chatConsultCloudTargetSchema
 >;
 
+export const chatConsultLocalTargetSchema = v.strictObject({
+  kind: v.literal("local"),
+  harness: v.picklist(CHAT_CONSULT_LOCAL_HARNESSES),
+  modelId: consultModelIdSchema,
+  desktopId: v.optional(v.pipe(v.string(), v.uuid())),
+});
+export type ChatConsultLocalTarget = v.InferOutput<
+  typeof chatConsultLocalTargetSchema
+>;
+
 export const chatConsultWorkerTargetSchema = v.variant("kind", [
   chatConsultCloudTargetSchema,
+  chatConsultLocalTargetSchema,
 ]);
 export type ChatConsultWorkerTarget = v.InferOutput<
   typeof chatConsultWorkerTargetSchema
@@ -79,7 +100,7 @@ export const chatConsultRequestSchema = v.strictObject({
     v.minLength(CHAT_CONSULT_MIN_WORKERS),
     v.maxLength(CHAT_CONSULT_MAX_WORKERS),
   ),
-  synthesizer: v.optional(chatConsultCloudTargetSchema),
+  synthesizer: v.optional(chatConsultWorkerTargetSchema),
 });
 export type ChatConsultRequest = v.InferOutput<typeof chatConsultRequestSchema>;
 
@@ -97,8 +118,9 @@ const chatConsultWorkingWorkerSchema = v.strictObject({
 const chatConsultDoneWorkerSchema = v.strictObject({
   id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   target: chatConsultWorkerTargetSchema,
-  actualProvider: v.picklist(CHAT_CONSULT_CLOUD_PROVIDERS),
+  actualProvider: v.optional(v.picklist(CHAT_CONSULT_CLOUD_PROVIDERS)),
   actualModelId: consultModelIdSchema,
+  desktopId: v.optional(v.pipe(v.string(), v.uuid())),
   status: v.literal(CHAT_CONSULT_WORKER_STATUS.done),
   answer: v.pipe(v.string(), v.maxLength(CHAT_CONSULT_MAX_ANSWER_CHARS)),
   usage: v.optional(chatConsultWorkerUsageSchema),
@@ -115,6 +137,8 @@ const chatConsultErrorWorkerSchema = v.strictObject({
     CHAT_CONSULT_ERROR_CODE.entitlementDenied,
     CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
     CHAT_CONSULT_ERROR_CODE.emptyResponse,
+    CHAT_CONSULT_ERROR_CODE.desktopUnavailable,
+    CHAT_CONSULT_ERROR_CODE.desktopBusy,
   ]),
   message: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
 });
@@ -128,13 +152,26 @@ export type ChatConsultWorkerRecord = v.InferOutput<
   typeof chatConsultWorkerRecordSchema
 >;
 
-export const chatConsultSynthesizerRecordSchema = v.strictObject({
+const chatConsultCloudSynthesizerRecordSchema = v.strictObject({
   kind: v.literal("cloud"),
   provider: v.picklist(CHAT_CONSULT_CLOUD_PROVIDERS),
   requestedModelId: consultModelIdSchema,
   actualProvider: v.optional(v.picklist(CHAT_CONSULT_CLOUD_PROVIDERS)),
   actualModelId: v.optional(consultModelIdSchema),
 });
+
+const chatConsultLocalSynthesizerRecordSchema = v.strictObject({
+  kind: v.literal("local"),
+  harness: v.picklist(CHAT_CONSULT_LOCAL_HARNESSES),
+  requestedModelId: consultModelIdSchema,
+  actualModelId: v.optional(consultModelIdSchema),
+  desktopId: v.optional(v.pipe(v.string(), v.uuid())),
+});
+
+export const chatConsultSynthesizerRecordSchema = v.variant("kind", [
+  chatConsultCloudSynthesizerRecordSchema,
+  chatConsultLocalSynthesizerRecordSchema,
+]);
 export type ChatConsultSynthesizerRecord = v.InferOutput<
   typeof chatConsultSynthesizerRecordSchema
 >;
