@@ -91,6 +91,14 @@ const lockSelectedMatters = async (
   );
 };
 
+const intersectIdSet = <T extends string>(
+  ids: readonly T[],
+  allowed: readonly T[] | undefined,
+): T[] => {
+  const allowedSet = new Set(allowed);
+  return ids.filter((id) => allowedSet.has(id));
+};
+
 export function guardRunningTimeEntries(
   options: InvoiceRunningGuardOptions,
 ): Promise<Result<AcquiredInvoiceMatterLocks, HandlerError>>;
@@ -269,7 +277,7 @@ export async function guardRunningTimeEntries(
   }
   const runningIds =
     selection.type === "invoice" && selection.runningCheck === "additional"
-      ? ids.filter((id) => selection.additionalIds?.includes(id) === true)
+      ? intersectIdSet(ids, selection.additionalIds)
       : ids;
   const [blocked] = await tx
     .select({ id: timeEntries.id })

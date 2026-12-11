@@ -87,6 +87,7 @@ const callIdsOf = (messages: readonly ModelMessage[]): string[] =>
  */
 export class ToolCallIdLedger {
   readonly #taken: Set<string>;
+  readonly #nextSuffix = new Map<string, number>();
 
   constructor(threadCallIds: Iterable<string>) {
     this.#taken = new Set(threadCallIds);
@@ -98,6 +99,18 @@ export class ToolCallIdLedger {
 
   take(id: string): void {
     this.#taken.add(id);
+  }
+
+  /** Allocate and take `id` with the first numeric suffix not yet in this ledger. */
+  takeFresh(id: string): string {
+    for (let suffix = this.#nextSuffix.get(id) ?? 2; ; suffix += 1) {
+      const candidate = `${id}_${String(suffix)}`;
+      if (!this.#taken.has(candidate)) {
+        this.#taken.add(candidate);
+        this.#nextSuffix.set(id, suffix + 1);
+        return candidate;
+      }
+    }
   }
 }
 
@@ -117,31 +130,12 @@ const ledgerFor = ({ ledger, messages }: ToolCallIdRequest) => {
   return taken;
 };
 
-/** `id` with the first numeric suffix no call in `taken` holds. */
-const freshCallId = (id: string, taken: ToolCallIdLedger): string => {
-  for (let suffix = 2; ; suffix += 1) {
-    const candidate = `${id}_${String(suffix)}`;
-    if (!taken.has(candidate)) {
-      return candidate;
-    }
-  }
-};
-
-/**
- * `chunks` with every tool call id unique within the thread `request` belongs
- * to: a call whose id the run's ledger, the request's history, or an earlier
- * call of this response already holds gets a fresh one, and every later chunk
- * that names it follows.
- *
- * @yields Each chunk of `chunks`, its call ids unique within the thread.
- */
 export const withUniqueToolCallIds = async function* (
   chunks: AsyncIterable<StreamChunk>,
   request: ToolCallIdRequest,
 ): AsyncIterable<StreamChunk> {
   const taken = ledgerFor(request);
   const renamed = new Map<string, string>();
-  const idOf = (id: string): string => renamed.get(id) ?? id;
   for await (const chunk of chunks) {
     // A type the installed SDK does not name carries no call id it knows.
     const carrier = callIdCarrier(chunk.type);
@@ -155,8 +149,7 @@ export const withUniqueToolCallIds = async function* (
           yield chunk;
           break;
         }
-        const fresh = freshCallId(chunk.toolCallId, taken);
-        taken.take(fresh);
+        const fresh = taken.takeFresh(chunk.toolCallId);
         renamed.set(chunk.toolCallId, fresh);
         yield { ...chunk, toolCallId: fresh };
         break;
@@ -169,7 +162,10 @@ export const withUniqueToolCallIds = async function* (
         ) {
           panic(`${chunk.type} does not name a tool call`);
         }
-        yield { ...chunk, toolCallId: idOf(chunk.toolCallId) };
+        const replacement = renamed.get(chunk.toolCallId);
+        yield replacement === undefined
+          ? chunk
+          : { ...chunk, toolCallId: replacement };
         break;
       }
       case "value": {
@@ -180,8 +176,10 @@ export const withUniqueToolCallIds = async function* (
         const toolCallId: unknown = isRecord(value)
           ? value["toolCallId"]
           : undefined;
-        yield typeof toolCallId === "string" && isRecord(value)
-          ? { ...chunk, value: { ...value, toolCallId: idOf(toolCallId) } }
+        const replacement =
+          typeof toolCallId === "string" ? renamed.get(toolCallId) : undefined;
+        yield replacement !== undefined && isRecord(value)
+          ? { ...chunk, value: { ...value, toolCallId: replacement } }
           : chunk;
         break;
       }
