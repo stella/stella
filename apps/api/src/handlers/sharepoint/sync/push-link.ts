@@ -344,9 +344,14 @@ const claimPush = async ({
       .limit(1);
     const open = started.at(0);
     if (open !== undefined) {
+      const { baseEtag } = open;
+      if (baseEtag === null) {
+        // The kind check requires it on every attempt that names a link.
+        return panic("A SharePoint update attempt has no base tag");
+      }
       return withinPushLease(open.updatedAt, now)
         ? { type: CLAIM.busy }
-        : { type: CLAIM.unresolved, attempt: open };
+        : { type: CLAIM.unresolved, attempt: { ...open, baseEtag } };
     }
     const [entityRow] = await tx
       .select({ currentVersionId: entities.currentVersionId })

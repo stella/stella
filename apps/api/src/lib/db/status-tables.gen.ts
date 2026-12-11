@@ -649,7 +649,7 @@ export const ENUM_COLUMNS = {
   session: ["refresh_mode"],
   session_sign_ins: ["location_kind", "review"],
   sharepoint_file_links: ["entity_feature_gate", "failure_code", "mode"],
-  sharepoint_push_attempts: ["entity_feature_gate", "error_code"],
+  sharepoint_push_attempts: ["entity_feature_gate", "error_code", "kind"],
   sharepoint_sync_conflicts: ["entity_feature_gate", "reason", "resolution"],
   signal_events: ["type"],
   signals: ["kind", "origin", "severity"],
