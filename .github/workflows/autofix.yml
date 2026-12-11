@@ -584,7 +584,17 @@ jobs:
           path: .workflow-tooling
           persist-credentials: false
           sparse-checkout: |
+            packages/portable-path/package.json
+            packages/portable-path/src/
+            packages/scripts/src/generated-artifact-format.ts
             packages/scripts/src/generated-files.ts
+            packages/scripts/src/glossary-gen.ts
+            packages/scripts/src/i18n-catalog-paths.ts
+            packages/scripts/src/i18n-check.ts
+            packages/scripts/src/i18n-lint.ts
+            packages/scripts/src/i18n-usage.ts
+            packages/text-normalize/package.json
+            packages/text-normalize/src/
             scripts/autofix-protected-paths.ts
             scripts/baseline-paths.ts
             scripts/bun-lock-text.ts
@@ -718,6 +728,20 @@ jobs:
             [[ -f "$app/.env" ]] || cp "$app/.env.example" "$app/.env"
           done
 
+      # Keep workspace imports on the workflow revision. Only third-party
+      # modules come from the isolated install in the pull request checkout.
+      - name: Link catalog fixer dependencies
+        if: steps.preflight.outputs.run == 'true'
+        run: |
+          tooling="$RUNNER_TEMP/workflow-tooling"
+          modules="$tooling/node_modules"
+          installed="$GITHUB_WORKSPACE/packages/scripts/node_modules"
+          mkdir -p "$modules/@stll" "$modules/@formatjs"
+          ln -s "$tooling/packages/portable-path" "$modules/@stll/portable-path"
+          ln -s "$tooling/packages/text-normalize" "$modules/@stll/text-normalize"
+          ln -s "$installed/@formatjs/icu-messageformat-parser" "$modules/@formatjs/icu-messageformat-parser"
+          ln -s "$installed/better-result" "$modules/better-result"
+
       - name: Fix stella prepositions in changed catalogs
         if: steps.preflight.outputs.run == 'true'
         env:
@@ -726,7 +750,7 @@ jobs:
           set -euo pipefail
           paths=()
           while IFS= read -r -d '' path; do paths+=("$path"); done < "$RUNNER_TEMP/autofix-format-paths"
-          bun packages/scripts/src/i18n-lint.ts --fix ${paths[@]+"${paths[@]}"}
+          bun --no-install --no-env-file "$RUNNER_TEMP/workflow-tooling/packages/scripts/src/i18n-lint.ts" --fix ${paths[@]+"${paths[@]}"}
 
       # Generated exports must exist before the compiler can check source fixes.
       # Regenerate again below because lint may rewrite generator inputs.

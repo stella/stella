@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import portablePath from "../packages/portable-path/package.json" with { type: "json" };
+import { repoRelativePath } from "../packages/portable-path/src/index";
+import textNormalize from "../packages/text-normalize/package.json" with { type: "json" };
 import { SAFE_AUTOFIX_RULES, safeAutofixRuleArgs } from "./autofix-safe-rules";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
 import {
@@ -371,6 +372,63 @@ describe("Dependabot Bun autofix boundary", () => {
   });
 });
 
+// Every module a script loads at run time, from Bun's own import scan:
+// static, side-effect, re-export and literal dynamic imports. A call it
+// cannot follow (a computed import or a require) and undeclared
+// package imports fail, so no loaded module goes unlisted.
+const transpiler = new Bun.Transpiler({ loader: "ts" });
+const importClosure = (
+  entry: string,
+  root = path.resolve(import.meta.dir, ".."),
+  packages = new Map<string, string | null>(),
+) => {
+  const seen = new Set<string>();
+  const pending = [entry];
+  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+    if (seen.has(file)) {
+      continue;
+    }
+    seen.add(file);
+    if (!file.endsWith(".ts")) {
+      continue;
+    }
+    const text = readFileSync(path.join(root, file), "utf-8");
+    const { imports } = transpiler.scan(text);
+    const calls = [...text.matchAll(/\b(?:import|require)\s*\(/gu)].length;
+    const followed = imports.filter(
+      ({ kind }) => kind === "dynamic-import",
+    ).length;
+    if (calls !== followed) {
+      throw new TypeError(
+        `${file} loads ${calls - followed} module(s) the closure cannot follow`,
+      );
+    }
+    for (const { path: specifier } of imports) {
+      if (/^(?:node|bun):/u.test(specifier)) {
+        continue;
+      }
+      const dependency = packages.get(specifier);
+      if (dependency !== undefined) {
+        if (dependency !== null) {
+          pending.push(dependency);
+        }
+        continue;
+      }
+      if (!/^\.{1,2}\//u.test(specifier)) {
+        throw new TypeError(
+          `${file} imports ${specifier}, outside the repository`,
+        );
+      }
+      const resolved = Bun.resolveSync(
+        specifier,
+        path.join(root, path.dirname(file)),
+      );
+      pending.push(repoRelativePath(root, resolved));
+    }
+  }
+  return [...seen].toSorted();
+};
+
 describe("Dependabot image autofix boundary", () => {
   const JOB = "dependabot-docker-autofix";
   const INVENTORY = "scripts/ci-service-images.json";
@@ -398,60 +456,6 @@ describe("Dependabot image autofix boundary", () => {
       throw new TypeError(`${name} must run a command`);
     }
     return run;
-  };
-
-  // Every module a script loads at run time, from Bun's own import scan:
-  // static, side-effect, re-export and literal dynamic imports. A call it
-  // cannot follow (a computed import or a require) and any import that is
-  // neither relative nor built in fail, so no loaded module goes unlisted.
-  const transpiler = new Bun.Transpiler({ loader: "ts" });
-  const importClosure = (
-    entry: string,
-    root = path.resolve(import.meta.dir, ".."),
-  ) => {
-    const seen = new Set<string>();
-    const pending = [entry];
-    for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
-      if (seen.has(file)) {
-        continue;
-      }
-      seen.add(file);
-      if (!file.endsWith(".ts")) {
-        continue;
-      }
-      const text = readFileSync(path.join(root, file), "utf-8");
-      const { imports } = transpiler.scan(text);
-      const calls = [...text.matchAll(/\b(?:import|require)\s*\(/gu)].length;
-      const followed = imports.filter(
-        ({ kind }) => kind === "dynamic-import",
-      ).length;
-      if (calls !== followed) {
-        throw new TypeError(
-          `${file} loads ${calls - followed} module(s) the closure cannot follow`,
-        );
-      }
-      for (const { path: specifier } of imports) {
-        if (/^(?:node|bun):/u.test(specifier)) {
-          continue;
-        }
-        if (!/^\.{1,2}\//u.test(specifier)) {
-          throw new TypeError(
-            `${file} imports ${specifier}, outside the repository`,
-          );
-        }
-        const target = path.join(path.dirname(file), specifier);
-        const resolved = [target, `${target}.ts`, `${target}/index.ts`].find(
-          (candidate) =>
-            existsSync(path.join(root, candidate)) &&
-            statSync(path.join(root, candidate)).isFile(),
-        );
-        if (resolved === undefined) {
-          throw new TypeError(`${file} imports a missing ${specifier}`);
-        }
-        pending.push(resolved);
-      }
-    }
-    return [...seen].toSorted();
   };
 
   test("the import closure follows every import form and refuses what it cannot follow", () => {
@@ -756,7 +760,7 @@ describe("changed-file autofix boundary", () => {
       ({ write }) => write.join(" "),
     );
     const sourceFixer =
-      /\boxlint\b[^\n]*--fix\b|\bbun fmt\b|scripts\/fix-[\w-]+\.ts|scripts\/i18n-lint\.ts --fix\b|scripts\/typecheck-coverage\.ts[^\n]*--autofix\b/u;
+      /\boxlint\b[^\n]*--fix\b|\bbun fmt\b|scripts\/fix-[\w-]+\.ts|i18n-lint\.ts"? --fix\b|scripts\/typecheck-coverage\.ts[^\n]*--autofix\b/u;
     const isGenerator = (run: string) =>
       /scripts\/autofix-plan\.ts run\b/u.test(run) ||
       generatorCommands.some((command) => run.includes(command));
@@ -1014,7 +1018,6 @@ describe("changed-file autofix boundary", () => {
       job.indexOf("- name: Prepare selected MCP app exports"),
     );
     expect(catalogFix).toContain('done < "$RUNNER_TEMP/autofix-format-paths"');
-    expect(catalogFix).toContain("bun packages/scripts/src/i18n-lint.ts --fix");
     expect(fix).toContain(
       `bun --bun oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --type-aware --fix "\${safe_rule_args[@]}" "\${lint_paths[@]}"`,
     );
@@ -1210,7 +1213,7 @@ test("source fixes use only the documented safe-rule allowlist and never save PR
   );
 });
 
-test("runs lockfile tooling from the workflow revision, not the pull request", () => {
+test("runs lockfile and catalog tooling from the workflow revision, not the pull request", () => {
   const steps = workflowJobSteps(
     Bun.YAML.parse(readFileSync(WORKFLOW_URL, "utf-8")),
     "regenerate-derived-files",
@@ -1244,6 +1247,51 @@ test("runs lockfile tooling from the workflow revision, not the pull request", (
       "Preserve lockfile tooling across source checkout",
     )["run"],
   ).toContain('rm -rf "$GITHUB_WORKSPACE/.workflow-tooling"');
+
+  const fixer = "packages/scripts/src/i18n-lint.ts";
+  const catalogRun = String(
+    workflowStepByName(steps, "Fix stella prepositions in changed catalogs")[
+      "run"
+    ],
+  );
+  expect(catalogRun).toContain(
+    `bun --no-install --no-env-file "$RUNNER_TEMP/workflow-tooling/${fixer}" --fix`,
+  );
+  expect(catalogRun).not.toMatch(
+    /(?:^|\s)\.?\/?packages\/scripts\/src\/i18n-lint\.ts/u,
+  );
+
+  // This guard runs before installation. Follow the workflow's workspace links
+  // and leave only third-party packages to the isolated Bun install.
+  const links = String(
+    workflowStepByName(steps, "Link catalog fixer dependencies")["run"],
+  );
+  const packages = new Map<string, string | null>();
+  const listed = sparseCheckout.split("\n");
+  for (const manifest of [portablePath, textNormalize]) {
+    const name = manifest.name.replace(/^@stll\//u, "");
+    expect(links).toContain(
+      `ln -s "$tooling/packages/${name}" "$modules/@stll/${name}"`,
+    );
+    expect(listed).toContain(`packages/${name}/package.json`);
+    packages.set(
+      manifest.name,
+      path.join("packages", name, manifest.exports["."]),
+    );
+  }
+  for (const name of ["@formatjs/icu-messageformat-parser", "better-result"]) {
+    expect(links).toContain(`ln -s "$installed/${name}" "$modules/${name}"`);
+    packages.set(name, null);
+  }
+  for (const file of importClosure(fixer, undefined, packages)) {
+    expect(
+      listed.some(
+        (entry) =>
+          entry === file || (entry.endsWith("/") && file.startsWith(entry)),
+      ),
+      file,
+    ).toBe(true);
+  }
 
   for (const name of ["Refresh merged lockfile", "Restrict autofix changes"]) {
     const run = String(workflowStepByName(steps, name)["run"]);
