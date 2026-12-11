@@ -33,6 +33,7 @@ export const SCHEDULER_BACKFILL_IDS = {
   expressionIds: "legislation.backfillExpressionIds.fiveMinute",
   projectionRevisions: "corpusIndex.sweepSupersededRevisions.minutely",
   changeLogPrune: "corpusIndex.pruneChangeLog.minutely",
+  intentRetention: "corpusIndex.pruneCancelledIntents.minutely",
 } as const;
 
 /**

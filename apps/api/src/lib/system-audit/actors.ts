@@ -43,6 +43,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-population-fold": ["deltas", "calendarDeltas"],
   "system:corpus-projection-revision-sweep": ["deletedRevisions"],
   "system:corpus-change-log-prune": ["deletedChanges"],
+  "system:corpus-projection-intent-retention": ["deletedIntents"],
   "system:corpus-projection-requeue": ["requeuedCleanups"],
   "system:case-law-population-seed": ["projectedDecisions"],
   "system:case-law-source-redistribution-mirror": [

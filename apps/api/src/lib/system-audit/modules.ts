@@ -32,6 +32,8 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:corpus-projection-revision-sweep",
   "apps/api/src/lib/scheduler/tasks/corpus-change-log-prune.ts":
     "system:corpus-change-log-prune",
+  "apps/api/src/lib/scheduler/tasks/corpus-projection-intent-retention.ts":
+    "system:corpus-projection-intent-retention",
   "apps/api/src/lib/scheduler/tasks/case-law-population-seed.ts":
     "system:case-law-population-seed",
   "apps/api/src/lib/scheduler/tasks/case-law-source-redistribution-mirror.ts":

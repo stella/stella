@@ -2962,3 +2962,31 @@ export const installPgliteCorpusChangeLog = async (
     await db.execute(sql.raw(statement));
   }
 };
+
+const CORPUS_PROJECTION_INTENT_RETENTION_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261211184610_corpus_index_projection_intent_retention",
+  "migration.sql",
+);
+
+/**
+ * Apply what schema push omits from the intent retention migration: the
+ * revision bump that skips cancelled intents, the history delete guard that
+ * lets them go (its triggers stay uninstalled, as for the retire migration),
+ * and the page function the retention walk deletes through.
+ */
+export const installPgliteCorpusProjectionIntentRetention = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CORPUS_PROJECTION_INTENT_RETENTION_MIGRATION_PATH,
+  ).filter((statement) => !executableSql(statement).startsWith("SET LOCAL"));
+  if (statements.length !== 5) {
+    panic(
+      `Corpus projection intent retention migration statements changed: ${statements.length}`,
+    );
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
