@@ -262,6 +262,7 @@ describe("the ruling's text as blocks", () => {
     expect(headings).toEqual([
       "1 WYROK",
       "2 orzeka:",
+      "2 ponadto postanawia:",
       "1 Uzasadnienie",
       "2 I",
       "2 II",
@@ -281,6 +282,7 @@ describe("the ruling's text as blocks", () => {
     expect(roleOf("umorzyć postępowanie w pozostałym zakresie")).toBe(
       "holding",
     );
+    expect(roleOf("Orzeczenie zapadło większością głosów.")).toBe("closing");
     expect(roleOf("Z powyższych przyczyn zdecydowałem się")).toBe("dissent");
   });
 
@@ -529,6 +531,71 @@ const everyRuling = async (name: string) => {
     return [{ documentId, ruling, blocks: documentAst.blocks }];
   });
 };
+
+describe("operative headings and the vote", () => {
+  test("keeps both orders between their headings and the recorded vote", async () => {
+    const [judgment] = await everyRuling("pl-tk-case-sk-68-25.html.gz");
+    expect(judgment).toBeDefined();
+    const blocks = judgment?.blocks ?? [];
+    const start = blocks.findIndex((block) => block.plainText === "orzeka:");
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(blocks.slice(start, start + 5)).toMatchObject([
+      { type: "heading", role: "section-heading", plainText: "orzeka:" },
+      { type: "paragraph", role: "holding" },
+      {
+        type: "heading",
+        role: "section-heading",
+        plainText: "ponadto postanawia:",
+      },
+      {
+        type: "paragraph",
+        role: "holding",
+        plainText: "umorzyć postępowanie w pozostałym zakresie.",
+      },
+      {
+        type: "paragraph",
+        role: "closing",
+        plainText: "Orzeczenie zapadło większością głosów.",
+      },
+    ]);
+  });
+
+  test("a vote is closing only as a complete unnumbered line in the operative part", () => {
+    const vote = "Orzeczenie zapadło jednogłośnie.";
+    const order = `Umorzyć postępowanie. ${vote}`;
+    const page = parsePlTkPage(`<div id="sprawaForm:tabView:dok_1">
+      <div id="tekst_1">
+        <div class="wyrok_sentencja">
+          <div>${order}</div>
+          <div class="wyrok_akapitCaly">
+            <div class="wyrok_akapitNr"><a name="akapit1">1</a></div>
+            <div class="wyrok_akapitNumerowany">${vote}</div>
+          </div>
+          <div>${vote}</div>
+        </div>
+        <div class="wyrok_uzasadnienie"><div>${vote}</div></div>
+      </div>
+    </div>`);
+    const ruling = readPlTkRuling(page, "1");
+    const { documentAst } = parsePlTkText({
+      page,
+      caseNumber: "SK 37/19",
+      court: "Trybunał Konstytucyjny",
+      decisionDate: undefined,
+      decisionType: undefined,
+      documentId: "1",
+      sourceUrl: "https://ipo.trybunal.gov.pl/ipo/Sprawa",
+      documentUrl: undefined,
+      textHtml: ruling?.textHtml ?? "",
+    });
+    expect(documentAst.blocks).toMatchObject([
+      { type: "paragraph", role: "holding", plainText: order },
+      { type: "paragraph", role: "holding", number: 1, plainText: vote },
+      { type: "paragraph", role: "closing", plainText: vote },
+      { type: "paragraph", role: "argumentation", plainText: vote },
+    ]);
+  });
+});
 
 const textLeaves = (inlines: readonly Inline[]): string[] =>
   inlines.flatMap((inline) => {
