@@ -24,8 +24,8 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { corpusProjectionAppendGateIsClear } from "@/api/lib/db/aggregate-lock";
 import {
+  corpusProjectionAppendGateIsClear,
   corpusProjectionReservationQueue,
   type CorpusProjectionReservationQueueKey,
   lockCorpusProjectionAcceptedRows,

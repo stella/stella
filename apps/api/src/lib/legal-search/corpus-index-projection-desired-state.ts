@@ -32,7 +32,6 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
-  corpusProjectionQueryOnlyReplacementClaimQuery,
   lockCaseLawProjectionRepairIdentifiers,
   lockCaseLawProjectionRepairRows,
   lockCaseLawProjectionRepairSources,
@@ -43,6 +42,7 @@ import {
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
 import {
+  corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
   corpusProjectionStateNamesStalledCopy,
   lockCorpusProjectionRepairStates,

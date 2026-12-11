@@ -27,8 +27,8 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockCorpusProjectionDeleteTask } from "@/api/lib/db/aggregate-lock";
 import {
+  lockCorpusProjectionDeleteTask,
   lockCorpusProjectionServingStatesForCleanup,
   lockCorpusProjectionStatesOfRevisions,
   lockFreeCorpusProjectionDeleteTasks,

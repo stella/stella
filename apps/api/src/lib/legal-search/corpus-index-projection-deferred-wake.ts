@@ -23,8 +23,10 @@ import { sql } from "drizzle-orm";
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import { setSharedLockTimeout } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
-import { corpusProjectionDeferredAppendStates } from "@/api/lib/db/aggregate-lock";
-import { wakeCorpusProjectionStatesQuery } from "@/api/lib/db/aggregate-lock/corpus-projection";
+import {
+  corpusProjectionDeferredAppendStates,
+  wakeCorpusProjectionStatesQuery,
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";

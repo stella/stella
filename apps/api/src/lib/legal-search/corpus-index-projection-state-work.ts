@@ -11,8 +11,10 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { corpusProjectionStateNamesStalledCopy } from "@/api/lib/db/aggregate-lock";
-import { lockCorpusProjectionNamedCopiesForShare } from "@/api/lib/db/aggregate-lock/corpus-projection";
+import {
+  corpusProjectionStateNamesStalledCopy,
+  lockCorpusProjectionNamedCopiesForShare,
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import {
   defineScopedTransitions,
   transitionScopedBatch,
