@@ -19,7 +19,7 @@ import type { ScopedDb } from "../apps/api/src/db/safe-db-types";
 import { metadataUrlSchemaForAdapter } from "../apps/api/src/handlers/case-law/ingestion/metadata-url-schemas";
 import { citationRowsOf } from "../apps/api/src/handlers/case-law/ingestion/pipeline/citations";
 import type { CitationPlan } from "../apps/api/src/handlers/case-law/ingestion/pipeline/citations";
-import { planDecisionDerivations } from "../apps/api/src/handlers/case-law/ingestion/pipeline/decision-plan";
+import { planDecisionDerivations } from "../apps/api/src/handlers/case-law/ingestion/pipeline/decision-derivations";
 import { planDecisionProjection } from "../apps/api/src/handlers/case-law/ingestion/pipeline/decision-projection";
 import { languageIdentityForAdapter } from "../apps/api/src/handlers/case-law/ingestion/pipeline/source-contract";
 import { compileRules } from "../apps/api/src/handlers/case-law/polarity/rule-engine";
