@@ -35,6 +35,8 @@ export const invoicesKeys = {
   ],
 };
 
+export const INVOICES_PAGE_SIZE = 50;
+
 /** One page of a matter's invoices; a null type lists every document. */
 export const invoicesInfiniteOptions = (
   workspaceId: string,

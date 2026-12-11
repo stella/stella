@@ -9,10 +9,13 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { ensureMemberPermission } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { prefetchNonCriticalInfiniteQuery } from "@/lib/react-query";
-import { invoicesInfiniteOptions } from "@/lib/workspaces/queries/invoices";
+import {
+  INVOICES_PAGE_SIZE,
+  invoicesInfiniteOptions,
+} from "@/lib/workspaces/queries/invoices";
 import { routeSearchSchema } from "@/route-search-params";
 
-import { INVOICES_PAGE_SIZE, InvoicesPage } from "./-invoices.page";
+import { InvoicesPage } from "./-invoices.page";
 import { InvoicesPending } from "./-invoices.pending";
 
 const searchSchema = routeSearchSchema({

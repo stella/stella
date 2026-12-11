@@ -30,7 +30,10 @@ import {
 } from "@/components/billing/invoice-document-type";
 import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
-import { invoicesInfiniteOptions } from "@/lib/workspaces/queries/invoices";
+import {
+  INVOICES_PAGE_SIZE,
+  invoicesInfiniteOptions,
+} from "@/lib/workspaces/queries/invoices";
 import { AdvanceInvoiceDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog";
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { isPartiallyPaid } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
@@ -171,8 +174,6 @@ const DocumentTypeFilter = ({
     </Select>
   );
 };
-
-export const INVOICES_PAGE_SIZE = 50;
 
 type InvoiceListItem = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoicesInfiniteOptions>["queryFn"]>>
