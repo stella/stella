@@ -117,9 +117,9 @@ type RehomeSupplementRawOptions = {
  * judgment held is deleted: a correction that moved the supplement leaves
  * nothing of it under its former owner. A copy under the supplement's own
  * standalone row is removed with that row's absorption, and one in the
- * source-wide older layout is shared and left to the legacy sweep. A source
- * that is not stored cannot be copied now or later; the pointer is cleared,
- * and the supplement's next observation stores its payload again.
+ * source-wide older layout is shared and left to the legacy sweep. A packed
+ * address stays on the supplement so erasure can tombstone it with that row.
+ * An absent standalone object leaves the pointer clear until the next observation.
  */
 export const rehomeSupplementRaw = async ({
   scopedDb,
@@ -183,7 +183,11 @@ export const rehomeSupplementRaw = async ({
     sourceId,
     documentId: judgmentId,
   } as const;
-  if (classifyCaseLawRawKey(from, owner) === RAW_KEY_OWNERSHIP.OWN) {
+  const ownership = classifyCaseLawRawKey(from, owner);
+  if (
+    ownership === RAW_KEY_OWNERSHIP.OWN ||
+    ownership === RAW_KEY_OWNERSHIP.PACKED
+  ) {
     return Result.ok(undefined);
   }
   const signal = AbortSignal.timeout(SUPPLEMENT_RAW_IO_TIMEOUT_MS);

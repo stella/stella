@@ -10,7 +10,7 @@ import {
 import type { NewDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import { publisherIdentifiedFallbackColumnsSchema } from "@/api/lib/case-law/fallback-decision-identity";
 import { persistedCorpusAstSchema } from "@/api/lib/legal-search/corpus-ast";
-import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
+import { CORPUS_PAYLOAD_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
 
 /**
  * The new-row columns of a decision named by the publisher's id: neither a
@@ -61,15 +61,14 @@ const MEMBER_RANGE = {
 
 /** A pack member's exact stored bytes: already a zstd frame, as stored. */
 const BULK_PACK_MEMBER = v.strictObject({
-  kind: v.picklist(PACK_MEMBER_KINDS),
+  kind: v.picklist(CORPUS_PAYLOAD_MEMBER_KINDS),
   ...MEMBER_RANGE,
 });
 export type BulkPackMember = v.InferOutput<typeof BULK_PACK_MEMBER>;
 
 /**
- * The raw envelope, stored uncompressed, so it travels as one zstd frame of
- * the stored bytes: the loader decodes it, checks `decodedBytes`, and
- * stores what it decoded.
+ * The raw envelope travels as a zstd frame. The pack keeps the frame
+ * unchanged and records the digest of the decoded envelope in its footer.
  */
 const BULK_RAW_MEMBER = v.strictObject({
   kind: v.literal("raw"),
@@ -216,13 +215,13 @@ const BULK_DECISION_RECORD_FIELDS = v.strictObject({
       type: v.literal("corpus"),
       contentHash: SHA256,
       fulltextBytes: v.nullable(COUNT),
-      /** text, sections and ast, in that order: the members a pack takes. */
+      /** Canonical payload members, in order. The envelope travels in `raw`. */
       members: v.pipe(
         v.array(BULK_PACK_MEMBER),
         v.check(
           (members) =>
             members.map(({ kind }) => kind).join(",") ===
-            PACK_MEMBER_KINDS.join(","),
+            CORPUS_PAYLOAD_MEMBER_KINDS.join(","),
           "A payload carries exactly the text, sections and ast members",
         ),
       ),

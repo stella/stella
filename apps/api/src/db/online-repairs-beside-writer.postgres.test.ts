@@ -13,6 +13,7 @@ import { systemClock } from "@stll/test-kit";
 import {
   bilingualTranslationRows,
   caseLawCitationResolutionCensus,
+  caseLawCorpusPackRefs,
   caseLawDecisionIdentifiers,
   caseLawIndexJobs,
   caseLawMatterLinks,
@@ -1805,6 +1806,16 @@ const SEEDS = {
       linkedBy: "user",
     },
     { parents: withCaseLawLinkParents },
+  ),
+  case_law_corpus_pack_refs_kind_values: typedNoRowSeed(
+    caseLawCorpusPackRefs,
+    "case_law_corpus_pack_refs_kind_values",
+    {
+      decisionId: toSafeId(ID_2),
+      kind: "raw",
+      packKey: "legal-corpus/packs/jurisdiction=CZE/ruling.stlpack",
+      location: `pack:legal-corpus/packs/jurisdiction=CZE/ruling.stlpack@0+16#${"a".repeat(64)}`,
+    },
   ),
   case_law_index_jobs_erasure_reason_values: typedNoRowSeed(
     caseLawIndexJobs,

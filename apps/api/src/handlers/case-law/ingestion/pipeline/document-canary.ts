@@ -48,7 +48,6 @@ import { readServedDecisionText } from "@/api/handlers/case-law/decisions/served
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { withPublisherPartProbe } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { publisherPartRecoveryFor } from "@/api/handlers/case-law/ingestion/pipeline/publisher-part-recovery";
-import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   decisionTextAvailabilitySelection,
@@ -72,6 +71,7 @@ import {
   prefetchCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";

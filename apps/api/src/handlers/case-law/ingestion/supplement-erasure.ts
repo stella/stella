@@ -54,7 +54,6 @@ import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipelin
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { rebuildStoredJudgment } from "@/api/handlers/case-law/ingestion/pipeline/stored-judgment";
-import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { runWithReplayLease } from "@/api/handlers/case-law/ingestion/replay";
 import {
   discoverDecisionSupplementHolders,
@@ -78,6 +77,7 @@ import type {
   OwnedErasureRecovery,
   RemovalRetryItem,
 } from "@/api/lib/legal-search/removal-reconciliation-store";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import {
   CANNOT_REBUILD_REASON,
   WITHDRAWAL_HOLD_OWNER,

@@ -98,6 +98,9 @@ export const replayFailure = (code: ReplayFailure["code"]): ReplayFailure => ({
 const tagOf = (value: Record<string, unknown>) =>
   value["_tag"] ?? value["name"];
 
+const isStoredPayloadBudgetTag = (tag: unknown): boolean =>
+  tag === "StoredRawBudgetError" || tag === "S3ObjectBudgetError";
+
 /**
  * The class of a storage read in the cause chain that got no answer: a
  * timeout, or a read error the store did not mark permanent. An object past
@@ -110,7 +113,7 @@ const unansweredStoreRead = (cause: unknown): ReplayFailure | null => {
   let current = cause;
   for (let depth = 0; depth < 6 && isRecord(current); depth++) {
     const tag = tagOf(current);
-    if (tag === "S3ObjectBudgetError") {
+    if (isStoredPayloadBudgetTag(tag)) {
       return null;
     }
     if (tag === "TimeoutError") {
@@ -152,10 +155,7 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
     if (!isRecord(current)) {
       break;
     }
-    if (
-      current["name"] === "S3ObjectBudgetError" ||
-      current["_tag"] === "S3ObjectBudgetError"
-    ) {
+    if (isStoredPayloadBudgetTag(tagOf(current))) {
       return replayFailure("stored-raw-too-large");
     }
     if (

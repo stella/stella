@@ -51,6 +51,7 @@ import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import {
   caseLawCorpusTombstoneWriter,
   CORPUS_TOMBSTONE_REASON,
+  writeCaseLawRawTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneWriter } from "@/api/lib/legal-search/corpus-tombstones";
 import {
@@ -461,7 +462,12 @@ const withdrawRetiredIsirAliasTx = async (
     .returning({
       sourceId: caseLawDecisionSourceIdentities.sourceId,
       sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+      raw: caseLawDecisionSourceIdentities.sourceRawS3Key,
     });
+  await writeCaseLawRawTombstonesTx(tx, {
+    decisionId: retiredId,
+    addresses: withdrawn.map(({ raw }) => raw),
+  });
   await eraseDecisionReconciliationPayloadsTx(tx, withdrawn);
   const removedAliases = executedRows(
     await tx.execute(sql`
@@ -522,6 +528,66 @@ const resolveRedactionGroupTx = async (
     decisionIds,
     detachedCanonicalId: detachIsirAlias ? aliasForRequestedId.id : null,
   };
+};
+
+type SupplementErasureDecision = Pick<
+  typeof caseLawDecisions.$inferSelect,
+  | "id"
+  | "sourceId"
+  | "sourceDocumentId"
+  | "sourceRawS3Key"
+  | "parsedSourceRawS3Key"
+>;
+
+const eraseFencedRawPointersTx = async (
+  tx: Transaction,
+  decision: SupplementErasureDecision,
+): Promise<string[]> => {
+  // A supplement observed after this point finds its judgment or its own
+  // row redacted and is not kept.
+  // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
+  const erased = await tx
+    .delete(caseLawDecisionSupplements)
+    .where(
+      or(
+        eq(caseLawDecisionSupplements.decisionId, decision.id),
+        decision.sourceDocumentId === null
+          ? undefined
+          : and(
+              eq(caseLawDecisionSupplements.sourceId, decision.sourceId),
+              eq(
+                caseLawDecisionSupplements.sourceDocumentId,
+                decision.sourceDocumentId,
+              ),
+            ),
+      ),
+    )
+    .returning({ key: caseLawDecisionSupplements.sourceRawS3Key });
+  const identities = await tx
+    .select({ raw: caseLawDecisionSourceIdentities.sourceRawS3Key })
+    .from(caseLawDecisionSourceIdentities)
+    .where(eq(caseLawDecisionSourceIdentities.decisionId, decision.id));
+  // Packed addresses must be denied at the same commit that redacts the row.
+  await writeCaseLawRawTombstonesTx(tx, {
+    decisionId: decision.id,
+    addresses: [
+      decision.sourceRawS3Key,
+      decision.parsedSourceRawS3Key,
+      ...identities.map(({ raw }) => raw),
+      ...erased.map(({ key }) => key),
+    ],
+  });
+  // The decision's own prefix is swept separately.
+  return erased.flatMap(({ key }) =>
+    key !== null &&
+    classifyCaseLawRawKey(key, {
+      sourceId: decision.sourceId,
+      documentId: decision.id,
+    }) === RAW_KEY_OWNERSHIP.FOREIGN &&
+    key.startsWith(`case-law/raw/${decision.sourceId}/documents/`)
+      ? [key]
+      : [],
+  );
 };
 
 const fenceRedactionTx = async (
@@ -596,6 +662,7 @@ const fenceRedactionTx = async (
       normalizedS3Key: caseLawDecisions.normalizedS3Key,
       astS3Key: caseLawDecisions.astS3Key,
       sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+      parsedSourceRawS3Key: caseLawDecisions.parsedSourceRawS3Key,
       redactedAt: caseLawDecisions.redactedAt,
       sourceDocumentId: caseLawDecisions.sourceDocumentId,
       sourceObservedAt: caseLawDecisions.sourceObservedAt,
@@ -673,29 +740,7 @@ const fenceRedactionTx = async (
           );
         }
 
-        // Supplements carry the same personal text: those merged into this
-        // decision, and the one this row stands for. Payloads under this
-        // decision's prefix go with the sweep below; one its judgment holds is
-        // deleted by key. A supplement observed after this point finds its
-        // judgment or its own row redacted and is not kept.
-        // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
-        const erasedSupplements = await tx
-          .delete(caseLawDecisionSupplements)
-          .where(
-            or(
-              eq(caseLawDecisionSupplements.decisionId, decision.id),
-              decision.sourceDocumentId === null
-                ? undefined
-                : and(
-                    eq(caseLawDecisionSupplements.sourceId, decision.sourceId),
-                    eq(
-                      caseLawDecisionSupplements.sourceDocumentId,
-                      decision.sourceDocumentId,
-                    ),
-                  ),
-            ),
-          )
-          .returning({ key: caseLawDecisionSupplements.sourceRawS3Key });
+        const supplementRawKeys = await eraseFencedRawPointersTx(tx, decision);
         // A doctrine review quotes the citing decision's own text as evidence,
         // so it goes with that text. Re-reviewing a redacted decision has no
         // text to quote from, so nothing re-creates it. Covered by this fence's
@@ -709,16 +754,6 @@ const fenceRedactionTx = async (
         // takedown. Covered by this fence's redaction exemption, recorded
         // in case_law_index_jobs below.
         await parkAttachmentsOfErasedDecisionTx(tx, decision.id);
-        const supplementRawKeys = erasedSupplements.flatMap(({ key }) =>
-          key !== null &&
-          classifyCaseLawRawKey(key, {
-            sourceId: decision.sourceId,
-            documentId: decision.id,
-          }) === RAW_KEY_OWNERSHIP.FOREIGN &&
-          key.startsWith(`case-law/raw/${decision.sourceId}/documents/`)
-            ? [key]
-            : [],
-        );
         // The raw prefix is swept below and again once every write that could
         // have started before this fence is over.
         await enqueueCaseLawRawSweepTx(tx, {

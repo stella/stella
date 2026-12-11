@@ -96,7 +96,6 @@ import {
   isHeldPublisherPartDeferral,
   withPublisherPartSourceKey,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
-import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { publisherRefusalHoldUntil } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
@@ -143,6 +142,7 @@ import {
   refreshTrackedReconciliationItems,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { logger } from "@/api/lib/observability/logger";
 import { MissingCorpusObjectError } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";

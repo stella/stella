@@ -31,7 +31,7 @@ export type PackedCorpusLocation = {
 
 export type CorpusLocation = ObjectCorpusLocation | PackedCorpusLocation;
 
-const PACKED_LOCATION_PREFIX = "pack:";
+export const PACKED_LOCATION_PREFIX = "pack:";
 
 // The pack key may itself contain `@` or `+`; the anchored groups at the end
 // make the last `@<digits>+<digits>#<hex>` the address suffix regardless.

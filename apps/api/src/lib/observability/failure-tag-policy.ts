@@ -589,6 +589,7 @@ export const TAGGED_FAILURE_REASON = {
   StoredCorpusValidationError: "tagged_failure",
   StoredAstDegradedError: "stored_ast_degraded",
   StoredDerivationRefusedError: "tagged_failure",
+  StoredRawBudgetError: "tagged_failure",
   StoredRawReadError: "tagged_failure",
   StragglerCatchUpError: "tagged_failure",
   StreamDeadlineError: "tagged_failure",

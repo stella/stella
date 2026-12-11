@@ -58,9 +58,9 @@ import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombst
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import {
-  readS3ObjectBoundedIfPresent,
-  S3ObjectBudgetError,
-} from "@/api/lib/s3";
+  readStoredRawFromS3,
+  StoredRawBudgetError,
+} from "@/api/lib/legal-search/stored-raw";
 
 import {
   EU_COMPLETION_LIMITS,
@@ -256,24 +256,19 @@ const storedInput = (
 const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
   await Result.gen(async function* () {
     yield* Result.await(ensure());
-    const read = await legacyOperation(async () => {
-      if (row.sourceRawS3Key !== null) {
-        const boundedSignal = AbortSignal.any([
-          signal,
-          AbortSignal.timeout(30_000),
-        ]);
-        const value = await readS3ObjectBoundedIfPresent({
-          key: row.sourceRawS3Key,
-          maxBytes: EU_COMPLETION_LIMITS.maxBytes,
-          signal: boundedSignal,
-          s3Policy: { mode: "replay-strict", signal: boundedSignal },
-        });
-        return value === null ? null : new Uint8Array(value);
-      }
-      return row.sourceRaw === null
-        ? null
-        : new TextEncoder().encode(row.sourceRaw);
-    });
+    const read =
+      row.sourceRawS3Key === null
+        ? Result.ok(
+            row.sourceRaw === null
+              ? null
+              : new TextEncoder().encode(row.sourceRaw),
+          )
+        : await readStoredRawFromS3(
+            row.sourceRawS3Key,
+            EU_COMPLETION_LIMITS.maxBytes,
+            signal,
+            { mode: "replay-strict", signal },
+          );
     if (read.isErr() && signal.aborted) {
       return Result.err(
         new EuCompletionStop({
@@ -282,7 +277,7 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
         }),
       );
     }
-    if (read.isErr() && read.error instanceof S3ObjectBudgetError) {
+    if (read.isErr() && StoredRawBudgetError.is(read.error.cause)) {
       return Result.err(
         new CompletionPayloadTooLarge({
           message: "Stored raw exceeds the document byte limit",

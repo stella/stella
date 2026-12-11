@@ -28,12 +28,12 @@ import { decisionRecordQuery } from "@/api/handlers/case-law/decisions/get";
 import { FORMEX_ARCHIVE_PREFIX } from "@/api/handlers/case-law/ingestion/parsers/eu-ecj-formex-parts";
 import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { createSafeId } from "@/api/lib/branded-types";
+import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   createStoredRawS3Reader,
   type readStoredRawFromS3,
-} from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
-import { createSafeId } from "@/api/lib/branded-types";
-import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+} from "@/api/lib/legal-search/stored-raw";
 import {
   createS3CredentialGuard,
   type S3CredentialRefreshOptions,

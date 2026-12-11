@@ -31,7 +31,7 @@ import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
  * mistaken for one that never will.
  *
  * The row side, rows whose payload or files are not stored, is walked by
- * `case-law-raw-layout.ts`.
+ * `case-law-raw-layout.ts`. Packed payloads are counted there as pack-owned.
  */
 
 /**
