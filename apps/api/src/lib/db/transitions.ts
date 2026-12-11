@@ -1420,7 +1420,7 @@ export const withRetainedEvidenceTransitions = async <T>(
       transitionRetainedEvidenceRetry({ ...options, ...context }),
     classify: (options) => classifyRetainedEvidence({ ...options, ...context }),
   });
-  await recordSystemAudit(tx, RETAINED_EVIDENCE_ACTOR, {
+  await recordSystemAudit(tx, "system:case-law-retained-evidence-transition", {
     subject: createSafeId<"systemScriptRun">(),
     counts,
   });

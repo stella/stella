@@ -326,8 +326,9 @@ const transitionScopes = async (
   const changedScopes = executedRows(
     await statement.execute({ kind: "session", connection }),
   ).length;
+  const auditConnection = provisionAuditConnection(connection);
   await recordSystemAudit(
-    provisionAuditConnection(connection),
+    auditConnection,
     "system:case-law-provision-admission",
     {
       subject: createSafeId<"systemScriptRun">(),
@@ -426,8 +427,9 @@ const scopeSeedStep = (admission: Admission): ProvisionBackfillStep => ({
         const appliedRevisions = executedRows(
           await statement.execute({ kind: "session", connection }),
         ).length;
+        const auditConnection = provisionAuditConnection(connection);
         await recordSystemAudit(
-          provisionAuditConnection(connection),
+          auditConnection,
           "system:case-law-provision-admission",
           {
             subject: createSafeId<"systemScriptRun">(),
