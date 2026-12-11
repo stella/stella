@@ -29,8 +29,13 @@ export const TextMark = ({
   />
 );
 
+/**
+ * `fill` is a wash over the words; `tint` a lighter one, for words that carry
+ * something beside them (a comment) rather than a reader's own highlight. The
+ * rest draw a line under or through the words.
+ */
 export type TextMarkVariant =
-  "fill" | "underline" | "dotted" | "wavy" | "strike";
+  "fill" | "tint" | "underline" | "dotted" | "wavy" | "strike";
 
 export type TextMarkTone =
   | "warning"
@@ -45,10 +50,11 @@ export type TextMarkTone =
   | "option-purple";
 
 /**
- * `matched` is a line mark picked out by a filter: it gains a faint wash of
- * its hue. A fill mark is already a wash, so it looks the same at rest and
- * matched. `active` is the one mark being pointed at (the current find hit,
- * the selected claim): a stronger wash of the same hue and a ring of it.
+ * `matched` is a mark picked out by a filter or the pointer: a line mark
+ * gains a faint wash of its hue and a tint deepens. A fill mark is already a
+ * full wash, so it looks the same at rest and matched. `active` is the one
+ * mark being pointed at (the current find hit, the selected claim or
+ * comment): a stronger wash of the same hue and a ring of it.
  */
 export type TextMarkState = "rest" | "matched" | "active";
 
@@ -97,7 +103,7 @@ export const textMarkClass = ({
     TEXT_MARK_BASE_CLASS,
     VARIANT_CLASS[variant],
     TONE_CLASS[tone],
-    WASH_CLASS[variant === "fill" ? "fill" : "line"][state],
+    WASH_CLASS[VARIANT_LAYER[variant]][state],
     WEIGHT_CLASS[weight],
   ]
     .filter((part) => part !== "")
@@ -117,7 +123,7 @@ export const textMarkBoxClass = ({
   [
     BOX_LINE_CLASS[variant],
     TONE_CLASS[tone],
-    WASH_CLASS[variant === "fill" ? "fill" : "line"][state],
+    WASH_CLASS[VARIANT_LAYER[variant]][state],
   ]
     .filter((part) => part !== "")
     .join(" ");
@@ -155,8 +161,7 @@ export const textMarkHighlightRule = ({
   state,
 }: TextMarkHighlightRuleOptions): string => {
   const color = TEXT_MARK_TONE_COLOR[tone];
-  const { light, dark } =
-    HIGHLIGHT_WASH_PERCENT[variant === "fill" ? "fill" : "line"][state];
+  const { light, dark } = HIGHLIGHT_WASH_PERCENT[VARIANT_LAYER[variant]][state];
   const wash = (percent: number) =>
     percent === 0
       ? "transparent"
@@ -179,6 +184,7 @@ const LINE_CLASS =
 
 const VARIANT_CLASS = {
   fill: "text-foreground",
+  tint: "text-inherit",
   underline: LINE_CLASS,
   dotted: `${LINE_CLASS} decoration-dotted`,
   wavy: `${LINE_CLASS} decoration-wavy`,
@@ -188,6 +194,7 @@ const VARIANT_CLASS = {
 
 const BOX_LINE_CLASS = {
   fill: "",
+  tint: "",
   underline: "border-b-2 border-(--text-mark)",
   dotted: "border-b-2 border-dotted border-(--text-mark)",
   wavy: "border-b-2 border-dashed border-(--text-mark)",
@@ -210,7 +217,17 @@ const TONE_CLASS = {
   "option-purple": "[--text-mark:var(--option-purple)]",
 } as const satisfies Record<TextMarkTone, string>;
 
-type TextMarkLayer = "fill" | "line";
+/** Which wash each variant takes: a fill's, a tint's or a line's. */
+const VARIANT_LAYER = {
+  fill: "fill",
+  tint: "tint",
+  underline: "line",
+  dotted: "line",
+  wavy: "line",
+  strike: "line",
+} as const satisfies Record<TextMarkVariant, string>;
+
+type TextMarkLayer = (typeof VARIANT_LAYER)[TextMarkVariant];
 
 const WASH_CLASS = {
   fill: {
@@ -218,6 +235,12 @@ const WASH_CLASS = {
     matched: "bg-(--text-mark)/30 dark:bg-(--text-mark)/20",
     active:
       "bg-(--text-mark)/45 dark:bg-(--text-mark)/35 ring-1 ring-(--text-mark)",
+  },
+  tint: {
+    rest: "bg-(--text-mark)/15",
+    matched: "bg-(--text-mark)/25",
+    active:
+      "bg-(--text-mark)/35 dark:bg-(--text-mark)/30 ring-1 ring-(--text-mark)",
   },
   line: {
     rest: "bg-transparent",
@@ -235,6 +258,11 @@ const HIGHLIGHT_WASH_PERCENT = {
     matched: { light: 30, dark: 20 },
     active: { light: 45, dark: 35 },
   },
+  tint: {
+    rest: { light: 15, dark: 15 },
+    matched: { light: 25, dark: 25 },
+    active: { light: 35, dark: 30 },
+  },
   line: {
     rest: { light: 0, dark: 0 },
     matched: { light: 15, dark: 15 },
@@ -248,6 +276,7 @@ const HIGHLIGHT_WASH_PERCENT = {
 /** Each variant's line, as `VARIANT_CLASS` draws it; a fill has none. */
 const HIGHLIGHT_LINE = {
   fill: null,
+  tint: null,
   underline: { line: "underline", style: "solid" },
   dotted: { line: "underline", style: "dotted" },
   wavy: { line: "underline", style: "wavy" },
