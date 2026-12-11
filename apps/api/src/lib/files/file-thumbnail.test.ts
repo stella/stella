@@ -2,10 +2,18 @@ import { PDF, rgb } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { waitFor } from "@stll/test-kit";
+
 import { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import { generateFileThumbnail } from "@/api/lib/files/file-thumbnail";
 import { PDF_WORKER_PARSE_ERROR_EXIT_CODE } from "@/api/lib/files/pdf-worker-protocol";
 import { readPngPixels } from "@/api/lib/files/png-pixels";
+import { LIMITS } from "@/api/lib/limits";
+import {
+  admitWork,
+  readWorkPoolMetrics,
+  WorkRefusal,
+} from "@/api/lib/load/work-admission";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const PNG_PLACEHOLDER_PREFIX = "data:image/png;base64,";
@@ -75,6 +83,47 @@ describe("generateFileThumbnail", () => {
     expect(SubprocessError.is(error) ? error.exitCode : null).toBe(
       PDF_WORKER_PARSE_ERROR_EXIT_CODE,
     );
+  });
+
+  test("a PDF refused a render slot gets no thumbnail, as a WorkRefusal", async () => {
+    const pool = () => readWorkPoolMetrics()["pdf-render"];
+    const release = Promise.withResolvers<undefined>();
+    // Fill the slot and every waiting place with renders held open.
+    const held = Array.from(
+      {
+        length:
+          LIMITS.workPoolPdfRenderSlots + LIMITS.workPoolPdfRenderMaxWaiters,
+      },
+      async () =>
+        await admitWork({
+          pool: "pdf-render",
+          kind: "held-render",
+          run: async () => await release.promise,
+        }),
+    );
+    // Released on every exit: the pool is the process's, shared with later tests.
+    const result = await (async () => {
+      try {
+        await waitFor(
+          () =>
+            pool().queued === LIMITS.workPoolPdfRenderMaxWaiters
+              ? true
+              : undefined,
+          { description: "the held renders to fill the pdf-render pool" },
+        );
+        return await generateFileThumbnail({
+          bytes: await topHalfBlackPdf(),
+          mimeType: PDF_MIME_TYPE,
+        });
+      } finally {
+        release.resolve(undefined);
+        await Promise.all(held);
+      }
+    })();
+
+    const error = Result.isError(result) ? result.error : null;
+    expect(WorkRefusal.is(error) ? error.reason : null).toBe("busy");
+    expect(pool()).toMatchObject({ inFlight: 0, queued: 0 });
   });
 
   test("gives a type with no thumbnail none", async () => {

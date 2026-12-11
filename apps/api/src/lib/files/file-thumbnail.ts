@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, type UnhandledException } from "better-result";
 
 import type { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -10,11 +10,14 @@ import type {
   ImageDerivativeError,
   ImageThumbnailResult,
 } from "@/api/lib/files/image-derivative";
+import { pdfRenderBudget } from "@/api/lib/files/pdf-render-budget";
 import {
   PDF_WORKER_OPERATION,
   pdfWorkerPath,
 } from "@/api/lib/files/pdf-worker-protocol";
 import { LIMITS } from "@/api/lib/limits";
+import { admitWork, WorkRefusal } from "@/api/lib/load/work-admission";
+import { readProcessMemoryLimit } from "@/api/lib/observability/process-memory-limit";
 import { spawnBinaryWorker } from "@/api/lib/subprocess";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 
@@ -40,8 +43,57 @@ const FIRST_PAGE_PNG_MAX_BYTES = THUMBNAIL_MAX_EDGE * THUMBNAIL_MAX_EDGE * 4;
 
 type FileThumbnailResult = Result<
   ImageThumbnailResult | null,
-  ImageDerivativeError | SubprocessError
+  ImageDerivativeError | SubprocessError | UnhandledException | WorkRefusal
 >;
+
+/**
+ * A PDF's first page as a PNG, rendered in the PDF worker under the
+ * process's `pdf-render` work pool, like every other PDF worker render: one
+ * worker at a time, each started only when the container has room for its
+ * ceiling (`pdf-render-budget.ts`). A refusal is a `WorkRefusal`; the file
+ * then gets no thumbnail.
+ */
+const renderFirstPage = async (
+  bytes: Uint8Array,
+): Promise<
+  Result<Uint8Array, SubprocessError | UnhandledException | WorkRefusal>
+> => {
+  const admitted = await admitWork({
+    pool: "pdf-render",
+    kind: "pdf-first-page-thumbnail",
+    bytes: bytes.byteLength,
+    run: async ({ signal }) => {
+      // Read as the render starts: the parent's RSS is what it is now.
+      const budget = pdfRenderBudget({
+        limit: readProcessMemoryLimit(),
+        parentRssBytes: process.memoryUsage.rss(),
+      });
+      if (budget === null) {
+        return Result.err(
+          new WorkRefusal({
+            message:
+              "The container has too little memory left for a first-page render now",
+            reason: "memory",
+            retryAfterMs: 0,
+          }),
+        );
+      }
+      return await spawnBinaryWorker({
+        workerPath: pdfWorkerPath(),
+        args: [PDF_WORKER_OPERATION.thumbnail],
+        stdin: new Blob([new Uint8Array(bytes)]),
+        timeoutMs: LIMITS.pdfThumbnailTimeoutMs,
+        signal,
+        maxOutputBytes: FIRST_PAGE_PNG_MAX_BYTES,
+        maxRssBytes: Math.min(
+          LIMITS.pdfThumbnailWorkerRssMaxBytes,
+          budget.workerRssMaxBytes,
+        ),
+      });
+    },
+  });
+  return Result.isError(admitted) ? Result.err(admitted.error) : admitted.value;
+};
 
 /**
  * The WebP thumbnail and blur placeholder of an unencrypted file, or null
@@ -64,14 +116,7 @@ export const generateFileThumbnail = async ({
     case FILE_THUMBNAIL_SOURCE.image:
       return await generateImageThumbnail(bytes);
     case FILE_THUMBNAIL_SOURCE.pdfFirstPage: {
-      const png = await spawnBinaryWorker({
-        workerPath: pdfWorkerPath(),
-        args: [PDF_WORKER_OPERATION.thumbnail],
-        stdin: new Blob([new Uint8Array(bytes)]),
-        timeoutMs: LIMITS.pdfThumbnailTimeoutMs,
-        maxOutputBytes: FIRST_PAGE_PNG_MAX_BYTES,
-        maxRssBytes: LIMITS.pdfThumbnailWorkerRssMaxBytes,
-      });
+      const png = await renderFirstPage(bytes);
       if (Result.isError(png)) {
         return Result.err(png.error);
       }
