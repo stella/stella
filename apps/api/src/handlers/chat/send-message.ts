@@ -507,13 +507,25 @@ const config = {
   mcp: { type: "internal", reason: "realtime_stream" },
   body: agUiSendMessageBodySchema,
   requiresUsage: { actionType: "chat", laneRouting: true },
-  skipUsageForBody: (body) =>
-    typeof body === "object" &&
-    body !== null &&
-    "consult" in body &&
-    isAllLocalConsultRequest(
-      v.is(chatConsultRequestSchema, body.consult) ? body.consult : undefined,
-    ),
+  skipUsageForBody: (body) => {
+    if (typeof body !== "object" || body === null) {
+      return false;
+    }
+    const forwardedProps =
+      "forwardedProps" in body ? body.forwardedProps : undefined;
+    if (
+      typeof forwardedProps !== "object" ||
+      forwardedProps === null ||
+      !("consult" in forwardedProps)
+    ) {
+      return false;
+    }
+    return isAllLocalConsultRequest(
+      v.is(chatConsultRequestSchema, forwardedProps.consult)
+        ? forwardedProps.consult
+        : undefined,
+    );
+  },
 } satisfies HandlerConfig;
 
 /**

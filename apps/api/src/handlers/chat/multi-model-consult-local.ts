@@ -527,8 +527,22 @@ export const executeLocalConsultCompletion = async ({
     };
   }
 
+  let binaryEvidenceCount = 0;
+  for (const message of evidence.messages) {
+    for (const part of message.parts) {
+      if (part.type === "image" || part.type === "document") {
+        binaryEvidenceCount += 1;
+      }
+    }
+  }
   const hasAttachments =
-    evidence.hasImages || evidence.documentMimeTypes.length > 0;
+    binaryEvidenceCount > 0 ||
+    evidence.hasImages ||
+    evidence.documentMimeTypes.length > 0;
+  const requiredAttachments = Math.max(
+    binaryEvidenceCount,
+    hasAttachments ? 1 : 0,
+  );
   const picked = await pickReadyCompletionDesktop({
     deps,
     target,
@@ -557,11 +571,12 @@ export const executeLocalConsultCompletion = async ({
   }
 
   // Forward audited attachments only to harnesses that advertise
-  // `completion_attachments`; refuse explicitly otherwise so attachments are
-  // never silently dropped.
+  // `completion_attachments`, and require complete coverage of every binary
+  // evidence part so uncovered fallback PDFs/images are never silently dropped.
   if (
     hasAttachments &&
-    (!picked.supportsAttachments || (deps.attachments?.length ?? 0) === 0)
+    (!picked.supportsAttachments ||
+      (deps.attachments?.length ?? 0) < requiredAttachments)
   ) {
     await emitAudit(
       CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
