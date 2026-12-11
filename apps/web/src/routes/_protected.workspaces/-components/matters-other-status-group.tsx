@@ -13,8 +13,7 @@ import {
   SearchMissRow,
 } from "@/components/search-miss-elsewhere";
 import type { TranslationKey } from "@/i18n/types";
-import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 import type { QueryView } from "@/lib/query-view.logic";
 import type { Workspace } from "@/lib/workspaces/types";
 
@@ -54,14 +53,15 @@ export const MattersOtherStatusGroup = ({
           media={<MatterIcon className="size-5" matter={matter} />}
           meta={null}
           onOpen={() =>
-            detached(
+            detachedUserAction(
               navigate({
                 to: "/workspaces/$workspaceId",
                 params: { workspaceId: matter.id },
-              }).catch((error: unknown) => {
-                notifyUserError(error, t("common.somethingWentWrong"));
               }),
-              "search-miss.open-matter",
+              {
+                context: "search-miss.open-matter",
+                failureMessage: t("common.somethingWentWrong"),
+              },
             )
           }
           title={matter.name}

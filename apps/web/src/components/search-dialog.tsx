@@ -1086,8 +1086,9 @@ export const SearchDialog = ({
   // the result/search handlers below, so this is guarded against the last-seen
   // key rather than read unconditionally: an unguarded render-time read would
   // re-run on every render and clobber those in-session mutations. SearchDialog
-  // itself never unmounts (both call sites render it unconditionally and
-  // control visibility via `open`), so there is no mount to hang this off of.
+  // stays mounted between opens (visibility follows `open`; only a page's
+  // query hand-off remounts it, and a fresh mount starts from a null key and
+  // reads afresh), so there is no mount to hang this off of.
   const recentsSnapshotKey = getRecentsSnapshotKey(open, searchRecentsScope);
   const [lastRecentsSnapshotKey, setLastRecentsSnapshotKey] = useState<
     string | null

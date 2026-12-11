@@ -44,7 +44,7 @@ import { useStorageOwner } from "@/lib/account/use-owner-scoped-state";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { detachedUserAction } from "@/lib/errors/user-toast";
 import { searchInfiniteOptions } from "@/lib/search";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -353,7 +353,7 @@ const MissFooter = ({
   // One live region that stays mounted, so each change of state is announced.
   return (
     <div className="flex items-center gap-3">
-      <p className="text-muted-foreground text-sm empty:hidden" role="status">
+      <p className="text-muted-foreground text-sm" role="status">
         {FOOTER_LINES[state] === null ? null : t(FOOTER_LINES[state])}
       </p>
       {state === "failed" && (
@@ -453,12 +453,10 @@ const HitRow = ({ hit }: { hit: GlobalSearchHit }): ReactNode => {
         </span>
       }
       onOpen={() =>
-        detached(
-          openHit(hit).catch((error: unknown) => {
-            notifyUserError(error, t("common.somethingWentWrong"));
-          }),
-          "search-miss.open-hit",
-        )
+        detachedUserAction(openHit(hit), {
+          context: "search-miss.open-hit",
+          failureMessage: t("common.somethingWentWrong"),
+        })
       }
       title={hit.title || hit.id}
     />

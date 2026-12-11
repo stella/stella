@@ -17,7 +17,7 @@ type SearchDialogState =
  * keeps the id (the mounted dialog stays, and its close actions run) but
  * drops the query, so a later remount never replays it.
  */
-export type SearchDialogHandOff = {
+type SearchDialogHandOff = {
   readonly id: number;
   readonly query: string;
 };
