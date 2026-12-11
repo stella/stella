@@ -1339,6 +1339,11 @@
     "referenceRetired": "Des documents sont enregistrés sous {reference} dans un autre dossier ; elle ne peut donc pas être réutilisée.",
     "referenceTaken": "Ce numéro de référence est déjà utilisé",
     "reviewDecisionPermissionRequired": "Vous devez avoir l’autorisation de décider de ces suggestions.",
+    "searchMiss": {
+      "activeMatters": "Dossiers actifs",
+      "archivedMatters": "Dossiers archivés",
+      "mattersByContent": "Dossiers par partie ou contenu"
+    },
     "sections": {
       "parties": "Parties"
     },

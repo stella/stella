@@ -809,6 +809,17 @@
       "task": "Tarea"
     },
     "mimeType": "Tipo de archivo",
+    "miss": {
+      "failed": "No se pudo buscar en el resto de stella.",
+      "groups": {
+        "chats": "Chats",
+        "folders": "Carpetas"
+      },
+      "hitMeta": "{matter} · {date}",
+      "nothingElsewhere": "Tampoco hay coincidencias en el resto de stella.",
+      "searching": "Buscando en el resto de stella…",
+      "showAll": "Ver todos los resultados en la búsqueda"
+    },
     "noResults": "Sin resultados para \"{query}\".",
     "noUpcomingDeadlines": "No hay próximos plazos",
     "openMatter": "Abrir asunto <bdi>{name}</bdi>",

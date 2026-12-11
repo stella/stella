@@ -1,8 +1,13 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/shallow";
 
@@ -18,9 +23,15 @@ import { PlusIcon } from "@stll/ui/icons";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { EmptyScreen } from "@/components/empty-screen";
+import {
+  SEARCH_MISS_PER_GROUP,
+  SearchMissElsewhere,
+  type SearchMissLeadStatus,
+} from "@/components/search-miss-elsewhere";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { type QueryView, queryView } from "@/lib/query-view.logic";
 import {
   isMatterInStatusView,
   matterCardDragMode,
@@ -36,6 +47,7 @@ import { AlphabetIndex } from "@/routes/_protected.workspaces/-components/alphab
 import { ClientGroupSection } from "@/routes/_protected.workspaces/-components/client-group-section";
 import { MatterCard } from "@/routes/_protected.workspaces/-components/matter-card";
 import { MATTER_CARD_GRID_CLASS } from "@/routes/_protected.workspaces/-components/matter-card.pending";
+import { MattersOtherStatusGroup } from "@/routes/_protected.workspaces/-components/matters-other-status-group";
 import { MattersTable } from "@/routes/_protected.workspaces/-components/matters-table";
 import { MattersToolbar } from "@/routes/_protected.workspaces/-components/matters-toolbar";
 import { ActiveFilterChips } from "@/routes/_protected.workspaces/-filters/active-filter-chips";
@@ -155,6 +167,28 @@ const MattersContent = ({
   const searched = filterWorkspacesBySearch(workspaces, query);
 
   const filtered = applyMattersFilters(searched, filters);
+  const otherStatus =
+    status === WORKSPACE_STATUS.active
+      ? WORKSPACE_STATUS.archived
+      : WORKSPACE_STATUS.active;
+  const searchMissed =
+    query !== "" && searched.length === 0 && workspaces.length > 0;
+  const otherStatusView = queryView(
+    useQuery({
+      ...workspacesRouteOptions(activeOrganizationId, otherStatus),
+      enabled: searchMissed,
+    }),
+  );
+  const otherStatusMatters =
+    otherStatusView.type === "items"
+      ? filterWorkspacesBySearch(
+          otherStatusView.items.workspaces.filter((matter) =>
+            isMatterInStatusView(matter.status, otherStatus),
+          ),
+          query,
+        )
+      : [];
+  const shownOtherStatus = otherStatusMatters.slice(0, SEARCH_MISS_PER_GROUP);
 
   const sorted = filtered.toSorted((a, b) => {
     const cmp = compareWorkspacesByKey(a, b, sortKey, locale);
@@ -290,6 +324,39 @@ const MattersContent = ({
                 active: isMattersFiltersActive(filters),
                 onClear: clearAllMattersFilters,
               }}
+              elsewhere={
+                searchMissed ? (
+                  <SearchMissElsewhere
+                    field={searchRef}
+                    lead={{
+                      status: otherStatusLeadStatus(
+                        otherStatusView,
+                        shownOtherStatus.length,
+                      ),
+                      shownMatterIds: new Set(
+                        shownOtherStatus.map((matter) => matter.id),
+                      ),
+                      groups: (
+                        <MattersOtherStatusGroup
+                          matters={shownOtherStatus}
+                          title={
+                            otherStatus === WORKSPACE_STATUS.archived
+                              ? "workspaces.searchMiss.archivedMatters"
+                              : "workspaces.searchMiss.activeMatters"
+                          }
+                          view={otherStatusView}
+                        />
+                      ),
+                    }}
+                    own={{
+                      kind: "matter",
+                      placement: "first",
+                      title: "workspaces.searchMiss.mattersByContent",
+                    }}
+                    query={query}
+                  />
+                ) : null
+              }
               layout="page"
               noRecords={
                 status === WORKSPACE_STATUS.active ? (
@@ -456,4 +523,23 @@ const MattersContentView = ({
       })()}
     </div>
   );
+};
+
+/** Where the other status view's matching matters stand for a search miss. */
+const otherStatusLeadStatus = (
+  view: QueryView<unknown, unknown>,
+  rows: number,
+): SearchMissLeadStatus => {
+  switch (view.type) {
+    case "pending":
+      return { type: "pending" };
+    case "error":
+      return { type: "failed" };
+    case "items":
+    case "empty":
+      return { type: "ready", rows };
+    default:
+      view satisfies never;
+      return panic("Unhandled query view");
+  }
 };

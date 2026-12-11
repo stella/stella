@@ -461,6 +461,7 @@ const MatterPickerSection = ({
               <div className="py-2">
                 <CollectionEmpty
                   filters={null}
+                  elsewhere={null}
                   layout="inline"
                   noRecords={t("inspector.matterPicker.empty")}
                   search={{

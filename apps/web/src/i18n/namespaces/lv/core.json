@@ -809,6 +809,17 @@
       "task": "Uzdevums"
     },
     "mimeType": "Faila tips",
+    "miss": {
+      "failed": "Neizdevās meklēt pārējā stella daļā.",
+      "groups": {
+        "chats": "Tērzēšanas",
+        "folders": "Mapes"
+      },
+      "hitMeta": "{matter} · {date}",
+      "nothingElsewhere": "Arī citur stella nekas neatbilst.",
+      "searching": "Meklē pārējā stella daļā…",
+      "showAll": "Rādīt visus rezultātus meklēšanā"
+    },
     "noResults": "Nav rezultātu meklēšanai \"{query}\".",
     "noUpcomingDeadlines": "Nav gaidāmu termiņu",
     "openMatter": "Atvērt lietu <bdi>{name}</bdi>",

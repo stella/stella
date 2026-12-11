@@ -1339,6 +1339,11 @@
     "referenceRetired": "Pod numerem {reference} zarejestrowano dokumenty w innej sprawie, więc nie można go użyć ponownie.",
     "referenceTaken": "Ten numer referencyjny jest już w użyciu",
     "reviewDecisionPermissionRequired": "Do podjęcia decyzji w sprawie tych sugestii potrzebujesz uprawnień.",
+    "searchMiss": {
+      "activeMatters": "Aktywne sprawy",
+      "archivedMatters": "Zarchiwizowane sprawy",
+      "mattersByContent": "Sprawy według strony lub treści"
+    },
     "sections": {
       "parties": "Strony"
     },
