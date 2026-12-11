@@ -192,17 +192,33 @@ type FontStyleRange = BoldRange & {
 // ── Text normalization ───────────────────────────────────
 
 /**
+ * Symbol and Wingdings Private-Use Area bullet codepoints emitted by PDF
+ * fonts that map legacy symbol encodings into U+F000..U+F0FF.
+ */
+const PUA_BULLET_MAP: Record<string, string> = {
+  "\uF02D": "–",
+  "\uF076": "❖",
+  "\uF0A7": "▪",
+  "\uF0A8": "▫",
+  "\uF0B7": "•",
+  "\uF0FC": "✓",
+};
+const PUA_BULLET_RE = /[\uF02D\uF076\uF0A7\uF0A8\uF0B7\uF0FC]/gu;
+
+/**
  * Normalize text from libpdf/core spans.
  *
  * - Replace \u00A0 (non-breaking space) with regular space.
  *   libpdf uses &nbsp; within lines, which prevents the
  *   browser from wrapping at natural word boundaries.
+ * - Map Symbol/Wingdings Private-Use Area bullet codepoints to standard Unicode.
  * - Collapse multiple spaces to single.
  * - Trim whitespace.
  */
 export const normalizeSpanText = (text: string): string =>
   text
     .replace(/\u00A0/gu, " ")
+    .replace(PUA_BULLET_RE, (ch) => PUA_BULLET_MAP[ch] ?? ch)
     .replace(/ {2,}/gu, " ")
     .trim();
 

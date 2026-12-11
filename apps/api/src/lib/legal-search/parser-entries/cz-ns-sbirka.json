@@ -2,7 +2,7 @@
   "type": "parser",
   "name": "CZ_NS_SBIRKA",
   "key": "cz-ns-sbirka",
-  "parserVersion": 3,
+  "parserVersion": 4,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",

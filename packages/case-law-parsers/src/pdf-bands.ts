@@ -1349,7 +1349,7 @@ const setSmall = (line: PdfTextLine, bodySize: number): boolean => {
  * heading sits within two of the paragraph it opens and a table's repeated
  * head row within one of its first row.
  */
-const BAND_GAP_PITCHES = 2;
+const BAND_GAP_PITCHES = 1.75;
 
 /**
  * A line a letterhead prints to reach the office: an e-mail address, a web
@@ -1362,7 +1362,7 @@ const CONTACT_LINE =
  * A Code 39 barcode as its font prints it: the payload between the
  * asterisks that start and stop the code.
  */
-const BARCODE_LINE = /^\*(?<payload>[\dA-Z\-. $/+%]+)\*$/u;
+const BARCODE_LINE = /^\*(?<payload>[\dA-Z\-. $/+%]+)\*$/iu;
 
 const inEdgeZone = (line: PdfTextLine, height: number): boolean =>
   line.bbox.y < height * EDGE_ZONE_RATIO ||
@@ -1454,7 +1454,10 @@ const pageBandsOf = (
       printedByHeight.at(page) ?? panic("Every page has its printed lines");
     const at = printed.indexOf(line);
     const below = at > 0 ? printed.at(at - 1) : undefined;
-    return below !== undefined && normalizeSpanText(below.text) === payload;
+    return (
+      below !== undefined &&
+      normalizeSpanText(below.text).toUpperCase() === payload.toUpperCase()
+    );
   };
   return { outermost, firstPageFooter, isBarcode };
 };

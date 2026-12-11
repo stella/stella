@@ -83,3 +83,67 @@ describe("an order published only as the Court's HTML", () => {
     );
   });
 });
+
+describe("CURIA HTML signature tables and legacy CSS classes", () => {
+  test("preserves left-column cells in 3-column signature tables and classifies legacy CURIA blocks", () => {
+    const curiaHtml = `<html><body>
+      <p class="C19Centre">BESCHLUSS DES PRÄSIDENTEN DES GERICHTS</p>
+      <p class="C75Debutdesmotifs"><b>Beschluss</b></p>
+      <p class="C04Titre1"><b>Sachverhalt</b></p>
+      <p class="C01PointnumeroteAltN"><a name="point1">1</a>&nbsp;&nbsp;Erster Absatz.</p>
+      <p class="C08Dispositif">1. <b>Der Antrag wird zurückgewiesen.</b></p>
+      <table width="100%"><tr>
+        <td width="33%"><p class="C77Signatures">Der Kanzler</p></td>
+        <td width="33%">&nbsp;</td>
+        <td width="33%"><p class="C77Signatures">Der Präsident</p></td>
+      </tr></table>
+      <table width="100%"><tr>
+        <td width="33%"><p class="C77SignaturesAlinea">A. Registrar</p></td>
+        <td width="33%">&nbsp;</td>
+        <td width="33%"><p class="C77SignaturesAlinea">B. President</p></td>
+      </tr></table>
+    </body></html>`;
+    const result = parseEcjDecisionHtml({
+      html: curiaHtml,
+      caseNumber: "T-1/20",
+      ecli: "ECLI:EU:T:2020:1",
+      court: "General Court",
+      decisionDate: "2020-12-31",
+      decisionType: "order",
+      sourceUrl: "https://example.test/t-1-20",
+      language: "de",
+      celex: "62020TO0001",
+    });
+    expect(result.fulltext).toContain("Der Kanzler");
+    expect(result.fulltext).toContain("A. Registrar");
+    expect(result.fulltext).toContain("Der Präsident");
+    expect(result.fulltext).toContain("B. President");
+    const blocks = result.documentAst.blocks;
+    const first = blocks.at(0);
+    expect(first?.type).toBe("heading");
+    expect(first?.type === "heading" ? first.role : undefined).toBe(
+      "decision-title",
+    );
+    expect(
+      blocks.some(
+        (b) =>
+          b.type === "heading" &&
+          b.role === "section-heading" &&
+          b.plainText === "Sachverhalt",
+      ),
+    ).toBe(true);
+    const point1 = blocks.find((b) => b.type === "paragraph" && b.number === 1);
+    expect(point1?.plainText).toBe("Erster Absatz.");
+    expect(
+      blocks.some((b) => b.type === "paragraph" && b.role === "holding"),
+    ).toBe(true);
+    expect(
+      blocks.some(
+        (b) =>
+          b.type === "paragraph" &&
+          b.role === "signature" &&
+          b.plainText === "Der Kanzler",
+      ),
+    ).toBe(true);
+  });
+});

@@ -565,7 +565,28 @@ const SIGNATURE_BLANK_RE = /^[.…]{3,}$/u;
 /** Whether a line signs the decision: a bench's names or a signing label. */
 export const isPlSignatureLine = (text: string): boolean => {
   const line = grammarLine(text);
-  return isTitledSignatureLine(line) || SIGNING_LABEL_RE.test(line);
+  if (isTitledSignatureLine(line) || SIGNING_LABEL_RE.test(line)) {
+    return true;
+  }
+  if (!text.includes("\n")) {
+    return false;
+  }
+  const sublines = text
+    .split("\n")
+    .map((part) => grammarLine(part))
+    .filter((part) => part.length > 0);
+  if (sublines.length < 2) {
+    return false;
+  }
+  let hasLabelOrTitle = false;
+  for (const sub of sublines) {
+    if (isTitledSignatureLine(sub) || SIGNING_LABEL_RE.test(sub)) {
+      hasLabelOrTitle = true;
+    } else if (!SIGNATURE_BLANK_RE.test(sub.replaceAll(" ", ""))) {
+      return false;
+    }
+  }
+  return hasLabelOrTitle;
 };
 
 /** Whether a line is the blank a signature is written on. */
