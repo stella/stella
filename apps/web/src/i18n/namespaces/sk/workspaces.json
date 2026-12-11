@@ -328,6 +328,7 @@
       "choose": "Vybrať",
       "compareDescription": "Uložiť porovnanie verzie zo SharePointu s verziou uloženou tu ako verziu na kontrolu. Aktuálna verzia sa nemení.",
       "compared": "Porovnanie bolo uložené ako verzia {versionNumber, number}.",
+      "copyNotSaved": "Kópia nebola uložená do SharePointu",
       "dismiss": "Ponechať aktuálnu verziu",
       "dismissDescription": "Dokument zostane tak, ako je teraz. Vaša verzia zostáva v histórii verzií.",
       "dismissWaitingDescription": "Dokument zostane tak, ako je, kým ho niekto upravuje; potom sa doň pridá verzia zo SharePointu. Vaša verzia zostáva v histórii verzií.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "Skopírovať verziu uloženú tu do nového dokumentu v tomto spise. Tento dokument zostane tak, ako je teraz.",
       "keepBothWaitingDescription": "Skopírovať verziu uloženú tu do nového dokumentu v tomto spise. Verzia zo SharePointu sa do tohto dokumentu pridá, keď ho nikto nebude upravovať.",
       "keptBoth": "Vaša verzia bola skopírovaná do nového dokumentu.",
+      "keptBothSaved": "Vaša verzia bola skopírovaná do nového dokumentu a uložená do SharePointu vedľa pôvodného súboru.",
       "later": "Rozhodnúť neskôr",
       "locked": "Súbor je v SharePointe uzamknutý, napríklad je otvorený vo Worde alebo rezervovaný. Vaša verzia zostáva tu a do SharePointu nebola odoslaná.",
       "notSavedTitle": "Neuložené do SharePointu",
@@ -343,6 +345,7 @@
       "notice": "Verzia uložená tu sa do SharePointu nedostala.",
       "pushFailed": "Uloženie do SharePointu zlyhalo",
       "refusedTitle": "SharePoint si ponechal svoju verziu",
+      "saveCopyBeside": "Uložiť kópiu aj do SharePointu vedľa pôvodného súboru",
       "title": "Vyberte, čo ponechať",
       "waiting": "Súbor sa v SharePointe zmenil skôr, ako sa doň dostala verzia uložená tu. Verzia zo SharePointu sa pridá do dokumentu, keď ho nikto nebude upravovať; verzia uložená tu zostáva v histórii verzií."
     },
@@ -427,6 +430,23 @@
       "title": "Import zo služby SharePoint alebo OneDrive"
     },
     "reconnectRequired": "Prihlásenie vypršalo",
+    "save": {
+      "chooseFolder": "Vybrať tento priečinok",
+      "confirm": "Uložiť aktuálnu verziu ako nový súbor do priečinka <bdi>{folder}</bdi>?",
+      "description": "Vyberte priečinok pre <bdi>{fileName}</bdi>. Ďalšie verzie tohto dokumentu sa ukladajú do toho istého súboru.",
+      "failed": "Uloženie do SharePointu alebo OneDrivu zlyhalo",
+      "fileName": "Názov súboru",
+      "nameProblem": {
+        "edgeSpace": "Odstráňte medzery na začiatku alebo na konci názvu.",
+        "empty": "Zadajte názov nového súboru.",
+        "forbiddenCharacter": "Názov súboru nesmie obsahovať {characters} ani riadiace znaky.",
+        "reservedName": "Tento názov si vyhradzuje SharePoint a Windows. Zvoľte iný názov.",
+        "trailingDot": "Názov súboru nesmie končiť bodkou."
+      },
+      "openFolderFirst": "Najprv otvorte Môj OneDrive alebo knižnicu dokumentov.",
+      "saved": "Uložené do SharePointu alebo OneDrivu a prepojené s týmto dokumentom.",
+      "title": "Uložiť do SharePointu alebo OneDrivu"
+    },
     "sync": {
       "consent": "Aplikácia stella číta súbory udržiavané aktuálne na pozadí pomocou vášho účtu Microsoft, aj keď ste preč.",
       "keepUpToDate": "Udržiavať aktuálne"

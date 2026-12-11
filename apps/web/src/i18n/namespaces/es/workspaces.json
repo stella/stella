@@ -328,6 +328,7 @@
       "choose": "Elegir",
       "compareDescription": "Guarda una comparación de la versión de SharePoint con la versión guardada aquí como una versión para revisar. La versión actual no cambia.",
       "compared": "Comparación guardada como versión {versionNumber, number}.",
+      "copyNotSaved": "La copia no se guardó en SharePoint",
       "dismiss": "Mantener la versión actual",
       "dismissDescription": "El documento queda como está ahora. Tu versión permanece en el historial de versiones.",
       "dismissWaitingDescription": "El documento queda como está mientras alguien lo edite; después se le añade la versión de SharePoint. Tu versión permanece en el historial de versiones.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "Copia la versión guardada aquí en un documento nuevo de este asunto. Este documento queda como está ahora.",
       "keepBothWaitingDescription": "Copia la versión guardada aquí en un documento nuevo de este asunto. La versión de SharePoint se añadirá a este documento cuando nadie lo esté editando.",
       "keptBoth": "Tu versión se copió en un documento nuevo.",
+      "keptBothSaved": "Tu versión se copió en un documento nuevo y se guardó en SharePoint junto al archivo original.",
       "later": "Decidir más tarde",
       "locked": "El archivo está bloqueado en SharePoint, por ejemplo abierto en Word o desprotegido. Tu versión se conserva aquí y no se envió a SharePoint.",
       "notSavedTitle": "No se guardó en SharePoint",
@@ -343,6 +345,7 @@
       "notice": "Una versión guardada aquí no llegó a SharePoint.",
       "pushFailed": "No se pudo guardar en SharePoint",
       "refusedTitle": "SharePoint conservó su propia versión",
+      "saveCopyBeside": "Guardar también la copia en SharePoint, junto al archivo original",
       "title": "Elige qué conservar",
       "waiting": "El archivo cambió en SharePoint antes de que llegara allí una versión guardada aquí. La versión de SharePoint se añadirá al documento cuando nadie lo esté editando; la versión guardada aquí permanece en el historial de versiones."
     },
@@ -427,6 +430,23 @@
       "title": "Importar desde SharePoint u OneDrive"
     },
     "reconnectRequired": "Inicio de sesión caducado",
+    "save": {
+      "chooseFolder": "Elegir esta carpeta",
+      "confirm": "¿Guardar la versión actual como archivo nuevo en <bdi>{folder}</bdi>?",
+      "description": "Elige una carpeta para <bdi>{fileName}</bdi>. Las versiones posteriores de este documento se guardan en el mismo archivo.",
+      "failed": "No se pudo guardar en SharePoint u OneDrive",
+      "fileName": "Nombre del archivo",
+      "nameProblem": {
+        "edgeSpace": "Quita los espacios al principio o al final del nombre.",
+        "empty": "Escribe un nombre para el archivo nuevo.",
+        "forbiddenCharacter": "Un nombre de archivo no puede contener {characters} ni caracteres de control.",
+        "reservedName": "SharePoint y Windows reservan este nombre. Elige otro nombre.",
+        "trailingDot": "Un nombre de archivo no puede terminar en punto."
+      },
+      "openFolderFirst": "Abre primero Mi OneDrive o una biblioteca de documentos.",
+      "saved": "Guardado en SharePoint u OneDrive y vinculado a este documento.",
+      "title": "Guardar en SharePoint u OneDrive"
+    },
     "sync": {
       "consent": "stella lee en segundo plano, con tu cuenta de Microsoft, los archivos que se mantienen actualizados, también cuando no estás.",
       "keepUpToDate": "Mantener actualizado"

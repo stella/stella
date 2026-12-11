@@ -328,6 +328,7 @@
       "choose": "Choisir",
       "compareDescription": "Enregistrer une comparaison entre la version de SharePoint et la version enregistrée ici comme version à examiner. La version actuelle ne change pas.",
       "compared": "Comparaison enregistrée comme version {versionNumber, number}.",
+      "copyNotSaved": "La copie n’a pas été enregistrée dans SharePoint",
       "dismiss": "Conserver la version actuelle",
       "dismissDescription": "Le document reste tel qu’il est maintenant. Votre version reste dans l’historique des versions.",
       "dismissWaitingDescription": "Le document reste tel qu’il est tant que quelqu’un le modifie ; ensuite, la version de SharePoint y est ajoutée. Votre version reste dans l’historique des versions.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "Copier la version enregistrée ici dans un nouveau document de ce dossier. Ce document reste tel qu’il est maintenant.",
       "keepBothWaitingDescription": "Copier la version enregistrée ici dans un nouveau document de ce dossier. La version de SharePoint sera ajoutée à ce document dès que plus personne ne le modifie.",
       "keptBoth": "Votre version a été copiée dans un nouveau document.",
+      "keptBothSaved": "Votre version a été copiée dans un nouveau document et enregistrée dans SharePoint à côté du fichier d’origine.",
       "later": "Décider plus tard",
       "locked": "Le fichier est verrouillé dans SharePoint, par exemple ouvert dans Word ou extrait. Votre version est conservée ici et n’a pas été envoyée à SharePoint.",
       "notSavedTitle": "Non enregistré dans SharePoint",
@@ -343,6 +345,7 @@
       "notice": "Une version enregistrée ici n’est pas parvenue à SharePoint.",
       "pushFailed": "Impossible d’enregistrer dans SharePoint",
       "refusedTitle": "SharePoint a gardé sa propre version",
+      "saveCopyBeside": "Enregistrer aussi la copie dans SharePoint, à côté du fichier d’origine",
       "title": "Choisir ce qui est conservé",
       "waiting": "Le fichier a été modifié dans SharePoint avant qu’une version enregistrée ici n’y parvienne. La version de SharePoint sera ajoutée au document dès que plus personne ne le modifie ; la version enregistrée ici reste dans l’historique des versions."
     },
@@ -427,6 +430,23 @@
       "title": "Importer depuis SharePoint ou OneDrive"
     },
     "reconnectRequired": "Connexion expirée",
+    "save": {
+      "chooseFolder": "Choisir ce dossier",
+      "confirm": "Enregistrer la version actuelle comme nouveau fichier dans <bdi>{folder}</bdi> ?",
+      "description": "Choisissez un dossier pour <bdi>{fileName}</bdi>. Les versions suivantes de ce document sont enregistrées dans le même fichier.",
+      "failed": "Impossible d’enregistrer dans SharePoint ou OneDrive",
+      "fileName": "Nom du fichier",
+      "nameProblem": {
+        "edgeSpace": "Supprimez les espaces au début ou à la fin du nom.",
+        "empty": "Saisissez un nom pour le nouveau fichier.",
+        "forbiddenCharacter": "Un nom de fichier ne peut contenir ni {characters} ni caractères de contrôle.",
+        "reservedName": "SharePoint et Windows réservent ce nom. Choisissez-en un autre.",
+        "trailingDot": "Un nom de fichier ne peut pas se terminer par un point."
+      },
+      "openFolderFirst": "Ouvrez d’abord Mon OneDrive ou une bibliothèque de documents.",
+      "saved": "Enregistré dans SharePoint ou OneDrive et lié à ce document.",
+      "title": "Enregistrer dans SharePoint ou OneDrive"
+    },
     "sync": {
       "consent": "stella lit en arrière-plan, avec votre compte Microsoft, les fichiers maintenus à jour, y compris en votre absence.",
       "keepUpToDate": "Maintenir à jour"

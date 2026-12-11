@@ -328,6 +328,7 @@
       "choose": "Kiválasztás",
       "compareDescription": "A SharePoint-verzió és az itt mentett verzió összehasonlítása áttekinthető verzióként menthető. Az aktuális verzió nem változik.",
       "compared": "Az összehasonlítás {versionNumber, number}. verzióként mentve.",
+      "copyNotSaved": "A másolatot nem sikerült menteni a SharePointba",
       "dismiss": "A jelenlegi verzió megtartása",
       "dismissDescription": "A dokumentum a jelenlegi állapotában marad. Az Ön verziója a verzióelőzményekben marad.",
       "dismissWaitingDescription": "A dokumentum a jelenlegi állapotában marad, amíg szerkesztik; utána bekerül a SharePoint-verzió. Az Ön verziója a verzióelőzményekben marad.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "Az itt mentett verzió egy új dokumentumba másolható ebben az ügyben. Ez a dokumentum a jelenlegi állapotában marad.",
       "keepBothWaitingDescription": "Az itt mentett verzió egy új dokumentumba másolható ebben az ügyben. A SharePoint-verzió bekerül ebbe a dokumentumba, amint senki sem szerkeszti.",
       "keptBoth": "Az Ön verziója egy új dokumentumba került.",
+      "keptBothSaved": "Az Ön verziója egy új dokumentumba került, amely a SharePointban is megtalálható az eredeti fájl mellett.",
       "later": "Döntés később",
       "locked": "A fájl zárolva van a SharePointban, például meg van nyitva Wordben vagy ki van véve. Az Ön verziója itt megmaradt, és nem lett elküldve a SharePointba.",
       "notSavedTitle": "Nincs mentve a SharePointba",
@@ -343,6 +345,7 @@
       "notice": "Egy itt mentett verzió nem került be a SharePointba.",
       "pushFailed": "Nem sikerült menteni a SharePointba",
       "refusedTitle": "A SharePoint megtartotta a saját verzióját",
+      "saveCopyBeside": "A másolat mentése a SharePointba is, az eredeti fájl mellé",
       "title": "Mi maradjon meg?",
       "waiting": "A fájl megváltozott a SharePointban, mielőtt egy itt mentett verzió odakerült volna. A SharePoint-verzió bekerül a dokumentumba, amint senki sem szerkeszti; az itt mentett verzió a verzióelőzményekben marad."
     },
@@ -427,6 +430,23 @@
       "title": "Importálás SharePointból vagy OneDrive-ból"
     },
     "reconnectRequired": "A bejelentkezés lejárt",
+    "save": {
+      "chooseFolder": "Mappa kiválasztása",
+      "confirm": "Menti az aktuális verziót új fájlként ide: <bdi>{folder}</bdi>?",
+      "description": "Válasszon mappát a(z) <bdi>{fileName}</bdi> fájlnak. A dokumentum későbbi verziói ugyanabba a fájlba kerülnek.",
+      "failed": "Nem sikerült menteni a SharePointba vagy a OneDrive-ra",
+      "fileName": "Fájlnév",
+      "nameProblem": {
+        "edgeSpace": "Törölje a szóközöket a név elejéről vagy végéről.",
+        "empty": "Adja meg az új fájl nevét.",
+        "forbiddenCharacter": "A fájlnév nem tartalmazhat vezérlőkaraktereket és a következő karaktereket: {characters}",
+        "reservedName": "Ezt a nevet a SharePoint és a Windows foglalja le. Válasszon másik nevet.",
+        "trailingDot": "A fájlnév nem végződhet ponttal."
+      },
+      "openFolderFirst": "Előbb nyissa meg a Saját OneDrive-ot vagy egy dokumentumtárat.",
+      "saved": "Mentve a SharePointba vagy a OneDrive-ra, és összekapcsolva ezzel a dokumentummal.",
+      "title": "Mentés a SharePointba vagy a OneDrive-ra"
+    },
     "sync": {
       "consent": "A stella a háttérben, az Ön Microsoft-fiókjával olvassa a naprakészen tartott fájlokat, akkor is, amikor Ön nincs jelen.",
       "keepUpToDate": "Naprakészen tartás"

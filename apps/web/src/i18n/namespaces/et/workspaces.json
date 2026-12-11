@@ -328,6 +328,7 @@
       "choose": "Vali",
       "compareDescription": "Salvestage SharePointi versiooni ja siin salvestatud versiooni võrdlus ülevaatamiseks versioonina. Kehtiv versioon ei muutu.",
       "compared": "Võrdlus salvestati versioonina {versionNumber, number}.",
+      "copyNotSaved": "Koopiat ei salvestatud SharePointi",
       "dismiss": "Säilita praegune versioon",
       "dismissDescription": "Dokument jääb praegusele kujule. Teie versioon jääb versiooniajalukku.",
       "dismissWaitingDescription": "Dokument jääb praegusele kujule seni, kuni seda redigeeritakse; seejärel lisatakse sellesse SharePointi versioon. Teie versioon jääb versiooniajalukku.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "Kopeerige siin salvestatud versioon selle toimiku uude dokumenti. See dokument jääb praegusele kujule.",
       "keepBothWaitingDescription": "Kopeerige siin salvestatud versioon selle toimiku uude dokumenti. SharePointi versioon lisatakse sellesse dokumenti, kui keegi seda enam ei redigeeri.",
       "keptBoth": "Teie versioon kopeeriti uude dokumenti.",
+      "keptBothSaved": "Teie versioon kopeeriti uude dokumenti ja salvestati SharePointi algse faili kõrvale.",
       "later": "Otsusta hiljem",
       "locked": "Fail on SharePointis lukus, näiteks avatud Wordis või välja registreeritud. Teie versioon on siin alles ja seda ei saadetud SharePointi.",
       "notSavedTitle": "SharePointi ei salvestatud",
@@ -343,6 +345,7 @@
       "notice": "Siin salvestatud versioon ei jõudnud SharePointi.",
       "pushFailed": "SharePointi salvestamine ebaõnnestus",
       "refusedTitle": "SharePoint jättis alles oma versiooni",
+      "saveCopyBeside": "Salvesta koopia ka SharePointi, algse faili kõrvale",
       "title": "Valige, mis alles jääb",
       "waiting": "Fail muutus SharePointis enne, kui siin salvestatud versioon sinna jõudis. SharePointi versioon lisatakse dokumenti, kui keegi seda enam ei redigeeri; siin salvestatud versioon jääb versiooniajalukku."
     },
@@ -427,6 +430,23 @@
       "title": "Impordi SharePointist või OneDrive'ist"
     },
     "reconnectRequired": "Sisselogimine aegus",
+    "save": {
+      "chooseFolder": "Vali see kaust",
+      "confirm": "Kas salvestada praegune versioon uue failina kausta <bdi>{folder}</bdi>?",
+      "description": "Valige kaust failile <bdi>{fileName}</bdi>. Selle dokumendi järgmised versioonid salvestatakse samasse faili.",
+      "failed": "SharePointi või OneDrive'i salvestamine ebaõnnestus",
+      "fileName": "Faili nimi",
+      "nameProblem": {
+        "edgeSpace": "Eemaldage tühikud nime algusest või lõpust.",
+        "empty": "Sisestage uue faili nimi.",
+        "forbiddenCharacter": "Faili nimi ei tohi sisaldada märke {characters} ega juhtmärke.",
+        "reservedName": "SharePoint ja Windows kasutavad seda nime ise. Valige muu nimi.",
+        "trailingDot": "Faili nimi ei tohi lõppeda punktiga."
+      },
+      "openFolderFirst": "Avage kõigepealt Minu OneDrive või dokumenditeek.",
+      "saved": "Salvestatud SharePointi või OneDrive'i ja seotud selle dokumendiga.",
+      "title": "Salvesta SharePointi või OneDrive'i"
+    },
     "sync": {
       "consent": "stella loeb ajakohasena hoitavaid faile taustal teie Microsofti kontoga, ka siis, kui te eemal olete.",
       "keepUpToDate": "Hoia ajakohasena"

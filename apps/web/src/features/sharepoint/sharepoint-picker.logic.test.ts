@@ -5,6 +5,7 @@ import {
   SHAREPOINT_IMPORT_MAX_ITEMS,
   SHAREPOINT_ITEM_KIND,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_ROOT_ITEM_ID,
 } from "@stll/api-contract/sharepoint";
 
 import {
@@ -15,7 +16,9 @@ import {
   SHAREPOINT_PICKER_START,
   sharepointBreadcrumb,
   sharepointBrowseRefusal,
+  sharepointFolderDestination,
   sharepointFolderId,
+  sharepointFolderName,
   sharepointItemAction,
   type SharepointPickerLocation,
   type SharepointSelectedFile,
@@ -361,5 +364,34 @@ describe("SharePoint browse refusals", () => {
     expect(
       sharepointBrowseRefusal({ code: undefined, retryAfterMs: undefined }),
     ).toEqual({ type: "other" });
+  });
+});
+
+describe("SharePoint save destination", () => {
+  test("every folder reached saves into that folder of its drive", () => {
+    for (const location of reachableLocations()) {
+      if (location.type !== "folder") {
+        continue;
+      }
+      const open = location.path.at(-1);
+      expect(sharepointFolderDestination(location)).toEqual({
+        driveId: drive.id,
+        parentItemId: open?.id ?? SHAREPOINT_ROOT_ITEM_ID,
+      });
+      expect(sharepointFolderName(location)).toBe(open?.name ?? drive.name);
+    }
+  });
+
+  test("the drive's top level is named by the drive", () => {
+    const root = folderAt(
+      openSharepointDrive(
+        drivesAt(openSharepointSource({ type: "site", site })),
+        drive,
+      ),
+    );
+    expect(sharepointFolderDestination(root).parentItemId).toBe(
+      SHAREPOINT_ROOT_ITEM_ID,
+    );
+    expect(sharepointFolderName(root)).toBe(drive.name);
   });
 });

@@ -1,0 +1,452 @@
+import { type ReactNode, useState } from "react";
+
+import { panic } from "better-result";
+import { useTranslations } from "use-intl";
+
+import { SHAREPOINT_LINK_DESTINATION } from "@stll/api-contract/sharepoint";
+import {
+  checkSharepointFileName,
+  SHAREPOINT_FILE_NAME_FORBIDDEN_CHARACTERS,
+  SHAREPOINT_FILE_NAME_MAX_LENGTH,
+} from "@stll/api-contract/sharepoint-file-name";
+import { BidiText } from "@stll/ui/bidi-text";
+import { Button } from "@stll/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogFormState,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@stll/ui/field";
+import { Input } from "@stll/ui/input";
+import {
+  ListItem,
+  ListItemContent,
+  ListItemMedia,
+  ListItemTitle,
+} from "@stll/ui/list";
+import { stellaToast } from "@stll/ui/toast";
+
+import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
+import {
+  SHAREPOINT_ACCESS,
+  SHAREPOINT_WRITE_ACCESS,
+  sharepointWriteAccess,
+} from "@/features/sharepoint/sharepoint-access.logic";
+import {
+  ConnectAction,
+  PanelLoader,
+  PanelMessage,
+  SharepointBreadcrumb,
+  SharepointLocationList,
+  useSharepointPlaceName,
+} from "@/features/sharepoint/sharepoint-browser";
+import { useSharepointAccess } from "@/features/sharepoint/sharepoint-hooks";
+import {
+  SHAREPOINT_PICKER_START,
+  sharepointBreadcrumb,
+  sharepointFolderDestination,
+  sharepointFolderName,
+  type SharepointPickerLocation,
+} from "@/features/sharepoint/sharepoint-picker.logic";
+import type {
+  SharepointChildItem,
+  SharepointDocumentRef,
+} from "@/features/sharepoint/sharepoint-queries";
+import type { TranslationKey } from "@/i18n/types";
+import { useAnalytics } from "@/lib/analytics/provider";
+import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { useResourceMutation } from "@/lib/workspace-realtime";
+
+import {
+  SHAREPOINT_FILE_NAME_PROBLEM_KEY,
+  sharepointNameRefusalKey,
+} from "./sharepoint-save.logic";
+
+type CreateLinkBody = Parameters<
+  ReturnType<ReturnType<typeof api.sharepoint.links>>["post"]
+>[0];
+
+/**
+ * Saves a document's current version as a new SharePoint or OneDrive file
+ * and links the document to it, kept up to date by the caller.
+ */
+export const postSharepointLink = async ({
+  workspaceId,
+  entityId,
+  body,
+}: SharepointDocumentRef & { body: CreateLinkBody }) =>
+  await invokeCapability("sharepoint.links.create", async (request) =>
+    unwrapApiResponse(
+      await api.sharepoint
+        .links({ workspaceId })({ entityId })
+        .post(body, request),
+    ),
+  );
+
+type FolderLocation = Extract<SharepointPickerLocation, { type: "folder" }>;
+
+type SaveVariables = SharepointDocumentRef & {
+  folder: FolderLocation;
+  fileName: string;
+};
+
+/** A name SharePoint refused, kept until the name changes. */
+type RefusedName = { fileName: string; messageKey: TranslationKey };
+
+type SharepointSaveDialogProps = SharepointDocumentRef & {
+  /** The current version's file name, offered as the new file's name. */
+  fileName: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+export const SharepointSaveDialog = ({
+  workspaceId,
+  entityId,
+  fileName,
+  open,
+  onOpenChange,
+}: SharepointSaveDialogProps) => {
+  const t = useTranslations();
+  const analytics = useAnalytics();
+  const [refusedName, setRefusedName] = useState<RefusedName | null>(null);
+  const save = useResourceMutation({
+    resource: { mutation: "createSharepointLink" },
+    mutationFn: async ({
+      folder,
+      fileName: name,
+      ...document
+    }: SaveVariables) =>
+      await postSharepointLink({
+        ...document,
+        body: {
+          destination: {
+            type: SHAREPOINT_LINK_DESTINATION.folder,
+            ...sharepointFolderDestination(folder),
+          },
+          fileName: name,
+        },
+      }),
+    onSuccess: () => {
+      stellaToast.add({
+        type: "success",
+        title: t("sharepoint.save.saved"),
+      });
+      onOpenChange(false);
+    },
+    onError: (error, { fileName: name }) => {
+      const messageKey = APIError.is(error)
+        ? sharepointNameRefusalKey(error.code)
+        : null;
+      if (messageKey !== null) {
+        setRefusedName({ fileName: name, messageKey });
+        return;
+      }
+      notifyUserError(error, t("sharepoint.save.failed"));
+      analytics.captureError(error, {
+        fingerprintKey: "SharepointSaveDialog:failure",
+        scope: { type: "handler", handlerId: "SharepointSaveDialog:failure" },
+      });
+    },
+  });
+  // A running save keeps the dialog open: its outcome lands in it.
+  const requestOpenChange = (next: boolean) => {
+    if (!next && save.isPending) {
+      return;
+    }
+    if (!next) {
+      setRefusedName(null);
+    }
+    onOpenChange(next);
+  };
+  return (
+    <Dialog onOpenChange={requestOpenChange} open={open}>
+      {/* Mount only while open so each open starts at the site list. */}
+      {open ? (
+        <SaveDialogBody
+          fileName={fileName}
+          pending={save.isPending}
+          refusedName={refusedName}
+          save={(variables) =>
+            save.mutate({ workspaceId, entityId, ...variables })
+          }
+        />
+      ) : null}
+    </Dialog>
+  );
+};
+
+type SaveDialogBodyProps = {
+  fileName: string;
+  pending: boolean;
+  refusedName: RefusedName | null;
+  save: (variables: { folder: FolderLocation; fileName: string }) => void;
+};
+
+const SaveDialogBody = (props: SaveDialogBodyProps) => {
+  const t = useTranslations();
+  const access = useSharepointAccess();
+  const body = (() => {
+    if (access.type === "error") {
+      return (
+        <PanelMessage>
+          <QueryViewFeedback view={access} />
+        </PanelMessage>
+      );
+    }
+    if (access.type !== "items") {
+      return <PanelLoader />;
+    }
+    if (access.items.type !== SHAREPOINT_ACCESS.enabled) {
+      return (
+        <PanelMessage>
+          <p className="text-sm text-pretty">{t("sharepoint.askAdmin")}</p>
+        </PanelMessage>
+      );
+    }
+    const write = sharepointWriteAccess(access.items.connection);
+    switch (write) {
+      case SHAREPOINT_WRITE_ACCESS.notConnected:
+        return (
+          <PanelMessage>
+            <ConnectAction refusal={{ type: "not-connected" }} />
+          </PanelMessage>
+        );
+      case SHAREPOINT_WRITE_ACCESS.reconnectRequired:
+        return (
+          <PanelMessage>
+            <ConnectAction refusal={{ type: "reconnect-required" }} />
+          </PanelMessage>
+        );
+      case SHAREPOINT_WRITE_ACCESS.notGranted:
+        return (
+          <PanelMessage>
+            <p className="text-sm text-pretty">
+              {t("errors.apiCodes.sharepointWriteNotGranted")}
+            </p>
+          </PanelMessage>
+        );
+      case SHAREPOINT_WRITE_ACCESS.granted:
+        return <SaveSteps {...props} />;
+      default:
+        write satisfies never;
+        return panic("Unknown SharePoint write access");
+    }
+  })();
+  return (
+    <DialogPopup size="lg">
+      <DialogHeader>
+        <DialogTitle>{t("sharepoint.save.title")}</DialogTitle>
+        <DialogDescription>
+          {t.rich("sharepoint.save.description", {
+            fileName: props.fileName,
+            bdi: (chunks: ReactNode) => <BidiText>{chunks}</BidiText>,
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      {body}
+    </DialogPopup>
+  );
+};
+
+type SaveStep =
+  | { type: "browse"; location: SharepointPickerLocation }
+  | { type: "confirm"; folder: FolderLocation };
+
+const SaveSteps = ({
+  fileName,
+  pending,
+  refusedName,
+  save,
+}: SaveDialogBodyProps) => {
+  const [step, setStep] = useState<SaveStep>({
+    type: "browse",
+    location: SHAREPOINT_PICKER_START,
+  });
+  const [name, setName] = useState(fileName);
+  const dirty = (
+    <DialogFormState dirty={step.type === "confirm" || name !== fileName} />
+  );
+  switch (step.type) {
+    case "browse":
+      return (
+        <>
+          {dirty}
+          <BrowseStep
+            location={step.location}
+            onChoose={(folder) => setStep({ type: "confirm", folder })}
+            onNavigate={(location) => setStep({ type: "browse", location })}
+          />
+        </>
+      );
+    case "confirm":
+      return (
+        <>
+          {dirty}
+          <ConfirmStep
+            folder={step.folder}
+            name={name}
+            onBack={() => setStep({ type: "browse", location: step.folder })}
+            onNameChange={setName}
+            onSave={() => save({ folder: step.folder, fileName: name })}
+            pending={pending}
+            refusedName={refusedName}
+          />
+        </>
+      );
+    default:
+      step satisfies never;
+      return panic("Unknown SharePoint save step");
+  }
+};
+
+const BrowseStep = ({
+  location,
+  onNavigate,
+  onChoose,
+}: {
+  location: SharepointPickerLocation;
+  onNavigate: (location: SharepointPickerLocation) => void;
+  onChoose: (folder: FolderLocation) => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <>
+      <DialogPanel className="flex min-h-80 flex-col gap-3">
+        <SharepointBreadcrumb location={location} onNavigate={onNavigate} />
+        <SharepointLocationList
+          location={location}
+          onNavigate={onNavigate}
+          renderItem={(item) => <FolderContentRow item={item} />}
+        />
+      </DialogPanel>
+      <DialogFooter>
+        <DialogClose render={<Button variant="ghost" />}>
+          {t("common.cancel")}
+        </DialogClose>
+        <Button
+          disabled={location.type !== "folder"}
+          disabledReason={t("sharepoint.save.openFolderFirst")}
+          onClick={() => {
+            if (location.type === "folder") {
+              onChoose(location);
+            }
+          }}
+        >
+          {t("sharepoint.save.chooseFolder")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};
+
+/** What the folder holds besides folders, so a taken name shows before saving. */
+const FolderContentRow = ({ item }: { item: SharepointChildItem }) => (
+  <ListItem>
+    <ListItemMedia>
+      <EntityKindIcon
+        fileName={item.name}
+        kind="document"
+        mimeType={item.mimeType}
+      />
+    </ListItemMedia>
+    <ListItemContent>
+      <ListItemTitle>
+        <bdi>{item.name}</bdi>
+      </ListItemTitle>
+    </ListItemContent>
+  </ListItem>
+);
+
+const ConfirmStep = ({
+  folder,
+  name,
+  pending,
+  refusedName,
+  onNameChange,
+  onBack,
+  onSave,
+}: {
+  folder: FolderLocation;
+  name: string;
+  pending: boolean;
+  refusedName: RefusedName | null;
+  onNameChange: (name: string) => void;
+  onBack: () => void;
+  onSave: () => void;
+}) => {
+  const t = useTranslations();
+  const placeName = useSharepointPlaceName();
+  const path = sharepointBreadcrumb(folder)
+    .slice(1)
+    .map((crumb) => placeName(crumb.label));
+  const checked = checkSharepointFileName(name);
+  const nameError = (() => {
+    if (checked.type === "invalid") {
+      return t(SHAREPOINT_FILE_NAME_PROBLEM_KEY[checked.problem], {
+        limit: SHAREPOINT_FILE_NAME_MAX_LENGTH,
+        characters: SHAREPOINT_FILE_NAME_FORBIDDEN_CHARACTERS.join(" "),
+      });
+    }
+    return refusedName?.fileName === name ? t(refusedName.messageKey) : null;
+  })();
+  return (
+    <>
+      <DialogPanel className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <p className="text-sm text-pretty">
+            {t.rich("sharepoint.save.confirm", {
+              folder: sharepointFolderName(folder),
+              bdi: (chunks: ReactNode) => <BidiText>{chunks}</BidiText>,
+            })}
+          </p>
+          <p className="text-muted-foreground text-xs">
+            <BidiText>{path.join(" / ")}</BidiText>
+          </p>
+        </div>
+        <Field invalid={nameError !== null} name="fileName">
+          <FieldLabel>{t("sharepoint.save.fileName")}</FieldLabel>
+          <Input
+            disabled={pending}
+            onChange={(event) => onNameChange(event.target.value)}
+            value={name}
+          />
+          <FieldError match={nameError !== null} role="alert">
+            {nameError}
+          </FieldError>
+        </Field>
+        <p className="text-muted-foreground text-xs text-pretty">
+          {t("sharepoint.sync.consent")}
+        </p>
+      </DialogPanel>
+      <DialogFooter>
+        <Button
+          disabled={pending}
+          disabledReason={t("common.saving")}
+          onClick={onBack}
+          variant="ghost"
+        >
+          {t("common.back")}
+        </Button>
+        <Button
+          disabled={checked.type === "invalid"}
+          disabledReason={nameError}
+          loading={pending}
+          onClick={onSave}
+        >
+          {t("common.save")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};

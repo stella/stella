@@ -41,6 +41,7 @@ const ENTITY_ID = "019a0000-0000-7000-8000-000000000003";
 const VIEWER = "user";
 const MEMBER = "member";
 const WEB_URL = "https://contoso.sharepoint.com/Engagement%20letter.docx";
+const FILE_NAME = "Engagement letter.docx";
 
 const linkOf = (syncUserId: string) => ({
   entityId: ENTITY_ID,
@@ -57,7 +58,7 @@ const linkOf = (syncUserId: string) => ({
 
 type Stored = ReturnType<typeof linkOf> | "not-linked";
 
-const mount = (stored: Stored) => {
+const mount = (stored: Stored, currentFileName: string | null = FILE_NAME) => {
   const writes: { method: string; path: string; body: unknown }[] = [];
   let current = stored;
   let linkReads = 0;
@@ -70,7 +71,8 @@ const mount = (stored: Stored) => {
           connection: {
             id: "connection",
             status: "connected",
-            scope: "Files.Read.All",
+            scope: "Files.ReadWrite.All",
+            capabilities: ["files.read", "files.readwrite"],
             accountLabel: "lawyer@example.test",
             expiresAt: null,
             lastUsedAt: null,
@@ -146,6 +148,7 @@ const mount = (stored: Stored) => {
             }}
           >
             <SharepointLinkStatus
+              currentFileName={currentFileName}
               entityId={ENTITY_ID}
               workspaceId={WORKSPACE_ID}
             />
@@ -200,8 +203,20 @@ test("another member's link names them and can be taken over, beside what that l
   expect(await screen.findByText(link.keeping.viewer)).toBeDefined();
 });
 
-test("a document without a link shows nothing", async () => {
-  const server = mount("not-linked");
+test("a published document without a link offers to save it to SharePoint", async () => {
+  mount("not-linked");
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.sharepoint.save.title }),
+  );
+
+  expect(
+    await screen.findByRole("dialog", { name: messages.sharepoint.save.title }),
+  ).toBeDefined();
+});
+
+test("a document without a link or a published version shows nothing", async () => {
+  const server = mount("not-linked", null);
 
   await waitFor(() => expect(server.linkReads()).toBe(1));
   expect(server.view.container.textContent).toBe("");

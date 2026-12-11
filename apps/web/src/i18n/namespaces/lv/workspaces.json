@@ -328,6 +328,7 @@
       "choose": "Izvēlēties",
       "compareDescription": "Saglabāt SharePoint versijas un šeit saglabātās versijas salīdzinājumu kā versiju pārskatīšanai. Pašreizējā versija nemainās.",
       "compared": "Salīdzinājums saglabāts kā versija {versionNumber, number}.",
+      "copyNotSaved": "Kopija netika saglabāta pakalpojumā SharePoint",
       "dismiss": "Paturēt pašreizējo versiju",
       "dismissDescription": "Dokuments paliek tāds, kāds tas ir tagad. Jūsu versija paliek versiju vēsturē.",
       "dismissWaitingDescription": "Dokuments paliek tāds, kāds tas ir, kamēr kāds to rediģē; pēc tam tam tiks pievienota SharePoint versija. Jūsu versija paliek versiju vēsturē.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "Kopēt šeit saglabāto versiju jaunā dokumentā šajā lietā. Šis dokuments paliek tāds, kāds tas ir tagad.",
       "keepBothWaitingDescription": "Kopēt šeit saglabāto versiju jaunā dokumentā šajā lietā. SharePoint versija tiks pievienota šim dokumentam, kad neviens to vairs nerediģēs.",
       "keptBoth": "Jūsu versija nokopēta jaunā dokumentā.",
+      "keptBothSaved": "Jūsu versija nokopēta jaunā dokumentā un saglabāta pakalpojumā SharePoint blakus sākotnējam failam.",
       "later": "Izlemt vēlāk",
       "locked": "Fails SharePoint ir bloķēts, piemēram, atvērts programmā Word vai izrakstīts. Jūsu versija ir saglabāta šeit un netika nosūtīta uz SharePoint.",
       "notSavedTitle": "Nav saglabāts SharePoint",
@@ -343,6 +345,7 @@
       "notice": "Šeit saglabāta versija nenonāca SharePoint.",
       "pushFailed": "Neizdevās saglabāt SharePoint",
       "refusedTitle": "SharePoint paturēja savu versiju",
+      "saveCopyBeside": "Saglabāt kopiju arī pakalpojumā SharePoint blakus sākotnējam failam",
       "title": "Izvēlieties, ko paturēt",
       "waiting": "Fails SharePoint mainījās, pirms tajā nonāca šeit saglabāta versija. SharePoint versija tiks pievienota dokumentam, kad neviens to vairs nerediģēs; šeit saglabātā versija paliek versiju vēsturē."
     },
@@ -427,6 +430,23 @@
       "title": "Importēt no SharePoint vai OneDrive"
     },
     "reconnectRequired": "Pierakstīšanās beidzās",
+    "save": {
+      "chooseFolder": "Izvēlēties šo mapi",
+      "confirm": "Vai saglabāt pašreizējo versiju kā jaunu failu mapē <bdi>{folder}</bdi>?",
+      "description": "Izvēlieties mapi failam <bdi>{fileName}</bdi>. Šī dokumenta nākamās versijas tiek saglabātas tajā pašā failā.",
+      "failed": "Neizdevās saglabāt pakalpojumā SharePoint vai OneDrive",
+      "fileName": "Faila nosaukums",
+      "nameProblem": {
+        "edgeSpace": "Noņemiet atstarpes nosaukuma sākumā vai beigās.",
+        "empty": "Ievadiet jaunā faila nosaukumu.",
+        "forbiddenCharacter": "Faila nosaukumā nedrīkst būt {characters} un vadības rakstzīmes.",
+        "reservedName": "Šo nosaukumu rezervē SharePoint un Windows. Izvēlieties citu nosaukumu.",
+        "trailingDot": "Faila nosaukums nedrīkst beigties ar punktu."
+      },
+      "openFolderFirst": "Vispirms atveriet Mans OneDrive vai dokumentu bibliotēku.",
+      "saved": "Saglabāts pakalpojumā SharePoint vai OneDrive un saistīts ar šo dokumentu.",
+      "title": "Saglabāt pakalpojumā SharePoint vai OneDrive"
+    },
     "sync": {
       "consent": "stella fonā ar jūsu Microsoft kontu nolasa failus, kas tiek uzturēti aktuāli, arī tad, kad neesat klāt.",
       "keepUpToDate": "Uzturēt aktuālu"

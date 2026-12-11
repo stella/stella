@@ -328,6 +328,7 @@
       "choose": "Choose",
       "compareDescription": "Save a comparison of SharePoint's version with the version saved here as a version to review. The current version does not change.",
       "compared": "Comparison saved as version {versionNumber, number}.",
+      "copyNotSaved": "The copy was not saved to SharePoint",
       "dismiss": "Keep the current version",
       "dismissDescription": "The document stays as it is now. Your version stays in the version history.",
       "dismissWaitingDescription": "The document stays as it is while it is edited; SharePoint's version is added after that. Your version stays in the version history.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "Copy the version saved here into a new document in this matter. This document stays as it is now.",
       "keepBothWaitingDescription": "Copy the version saved here into a new document in this matter. SharePoint's version is added to this document once nobody edits it.",
       "keptBoth": "Your version was copied into a new document.",
+      "keptBothSaved": "Your version was copied into a new document and saved to SharePoint next to the original file.",
       "later": "Decide later",
       "locked": "The file is locked in SharePoint, for example open in Word or checked out. Your version is kept here and was not sent to SharePoint.",
       "notSavedTitle": "Not saved to SharePoint",
@@ -343,6 +345,7 @@
       "notice": "A version saved here did not reach SharePoint.",
       "pushFailed": "Couldn't save to SharePoint",
       "refusedTitle": "SharePoint kept its own version",
+      "saveCopyBeside": "Also save the copy to SharePoint, next to the original file",
       "title": "Choose what to keep",
       "waiting": "The file changed in SharePoint before a version saved here reached it. SharePoint's version is added to the document once nobody edits it; the version saved here stays in the version history."
     },
@@ -427,6 +430,23 @@
       "title": "Import from SharePoint or OneDrive"
     },
     "reconnectRequired": "Sign-in expired",
+    "save": {
+      "chooseFolder": "Choose this folder",
+      "confirm": "Save the current version as a new file in <bdi>{folder}</bdi>?",
+      "description": "Choose a folder for <bdi>{fileName}</bdi>. Later versions of this document are saved to the same file.",
+      "failed": "Couldn't save to SharePoint or OneDrive",
+      "fileName": "File name",
+      "nameProblem": {
+        "edgeSpace": "Remove the spaces at the start or end of the name.",
+        "empty": "Enter a name for the new file.",
+        "forbiddenCharacter": "A file name cannot contain {characters} or control characters.",
+        "reservedName": "SharePoint and Windows reserve this name. Choose another name.",
+        "trailingDot": "A file name cannot end with a dot."
+      },
+      "openFolderFirst": "Open My OneDrive or a document library first.",
+      "saved": "Saved to SharePoint or OneDrive and linked to this document.",
+      "title": "Save to SharePoint or OneDrive"
+    },
     "sync": {
       "consent": "stella reads files kept up to date in the background with your Microsoft account, also while you are away.",
       "keepUpToDate": "Keep up to date"

@@ -328,6 +328,7 @@
       "choose": "اختر",
       "compareDescription": "احفظ مقارنة بين إصدار SharePoint والإصدار المحفوظ هنا كإصدار للمراجعة. لا يتغيّر الإصدار الحالي.",
       "compared": "حُفظت المقارنة كالإصدار {versionNumber, number}.",
+      "copyNotSaved": "لم تُحفظ النسخة في SharePoint",
       "dismiss": "الإبقاء على الإصدار الحالي",
       "dismissDescription": "يبقى المستند كما هو الآن. ويبقى إصدارك في سجل الإصدارات.",
       "dismissWaitingDescription": "يبقى المستند كما هو ما دام قيد التحرير، ثم يُضاف إليه إصدار SharePoint. ويبقى إصدارك في سجل الإصدارات.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "انسخ الإصدار المحفوظ هنا إلى مستند جديد في هذا الملف القانوني. يبقى هذا المستند كما هو الآن.",
       "keepBothWaitingDescription": "انسخ الإصدار المحفوظ هنا إلى مستند جديد في هذا الملف القانوني. سيُضاف إصدار SharePoint إلى هذا المستند حين يتوقف الجميع عن تحريره.",
       "keptBoth": "نُسخ إصدارك إلى مستند جديد.",
+      "keptBothSaved": "نُسخ إصدارك إلى مستند جديد وحُفظ في SharePoint بجانب الملف الأصلي.",
       "later": "قرّر لاحقًا",
       "locked": "الملف مقفل في SharePoint، مثلًا لأنه مفتوح في Word أو مسحوب للتحرير. إصدارك محفوظ هنا ولم يُرسل إلى SharePoint.",
       "notSavedTitle": "لم يُحفظ في SharePoint",
@@ -343,6 +345,7 @@
       "notice": "لم يصل إصدار محفوظ هنا إلى SharePoint.",
       "pushFailed": "تعذّر الحفظ في SharePoint",
       "refusedTitle": "احتفظ SharePoint بإصداره",
+      "saveCopyBeside": "حفظ النسخة أيضًا في SharePoint بجانب الملف الأصلي",
       "title": "اختر ما تحتفظ به",
       "waiting": "تغيّر الملف في SharePoint قبل أن يصل إليه إصدار محفوظ هنا. سيُضاف إصدار SharePoint إلى المستند حين يتوقف الجميع عن تحريره، ويبقى الإصدار المحفوظ هنا في سجل الإصدارات."
     },
@@ -427,6 +430,23 @@
       "title": "استيراد من SharePoint أو OneDrive"
     },
     "reconnectRequired": "انتهت صلاحية تسجيل الدخول",
+    "save": {
+      "chooseFolder": "اختيار هذا المجلد",
+      "confirm": "هل تريد حفظ الإصدار الحالي كملف جديد في <bdi>{folder}</bdi>؟",
+      "description": "اختر مجلدًا للملف <bdi>{fileName}</bdi>. تُحفظ الإصدارات اللاحقة من هذا المستند في الملف نفسه.",
+      "failed": "تعذّر الحفظ في SharePoint أو OneDrive",
+      "fileName": "اسم الملف",
+      "nameProblem": {
+        "edgeSpace": "احذف المسافات من بداية الاسم أو نهايته.",
+        "empty": "أدخل اسمًا للملف الجديد.",
+        "forbiddenCharacter": "لا يمكن أن يحتوي اسم الملف على {characters} أو على أحرف تحكم.",
+        "reservedName": "هذا الاسم محجوز في SharePoint وWindows. اختر اسمًا آخر.",
+        "trailingDot": "لا يمكن أن ينتهي اسم الملف بنقطة."
+      },
+      "openFolderFirst": "افتح OneDrive الخاص بي أو مكتبة مستندات أولًا.",
+      "saved": "حُفظ في SharePoint أو OneDrive ورُبط بهذا المستند.",
+      "title": "الحفظ في SharePoint أو OneDrive"
+    },
     "sync": {
       "consent": "تقرأ stella في الخلفية الملفات التي تُبقى محدّثة باستخدام حساب Microsoft الخاص بك، حتى أثناء غيابك.",
       "keepUpToDate": "إبقاء محدّثًا"

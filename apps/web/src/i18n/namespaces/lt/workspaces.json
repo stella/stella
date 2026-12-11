@@ -328,6 +328,7 @@
       "choose": "Pasirinkti",
       "compareDescription": "Išsaugoti SharePoint versijos ir čia išsaugotos versijos palyginimą kaip versiją peržiūrai. Dabartinė versija nesikeičia.",
       "compared": "Palyginimas išsaugotas kaip versija {versionNumber, number}.",
+      "copyNotSaved": "Kopija neišsaugota SharePoint",
       "dismiss": "Palikti dabartinę versiją",
       "dismissDescription": "Dokumentas lieka toks, koks yra dabar. Jūsų versija lieka versijų istorijoje.",
       "dismissWaitingDescription": "Dokumentas lieka toks, koks yra, kol jį kas nors redaguoja; paskui prie jo bus pridėta SharePoint versija. Jūsų versija lieka versijų istorijoje.",
@@ -336,6 +337,7 @@
       "keepBothDescription": "Nukopijuoti čia išsaugotą versiją į naują šios bylos dokumentą. Šis dokumentas lieka toks, koks yra dabar.",
       "keepBothWaitingDescription": "Nukopijuoti čia išsaugotą versiją į naują šios bylos dokumentą. SharePoint versija bus pridėta prie šio dokumento, kai jo niekas neredaguos.",
       "keptBoth": "Jūsų versija nukopijuota į naują dokumentą.",
+      "keptBothSaved": "Jūsų versija nukopijuota į naują dokumentą ir išsaugota SharePoint šalia pradinio failo.",
       "later": "Nuspręsti vėliau",
       "locked": "Failas SharePoint užrakintas, pavyzdžiui, atidarytas Word arba paimtas redaguoti. Jūsų versija išsaugota čia ir nebuvo išsiųsta į SharePoint.",
       "notSavedTitle": "Neišsaugota SharePoint",
@@ -343,6 +345,7 @@
       "notice": "Čia išsaugota versija nepateko į SharePoint.",
       "pushFailed": "Nepavyko išsaugoti SharePoint",
       "refusedTitle": "SharePoint paliko savo versiją",
+      "saveCopyBeside": "Taip pat išsaugoti kopiją SharePoint šalia pradinio failo",
       "title": "Pasirinkite, ką palikti",
       "waiting": "Failas SharePoint pasikeitė anksčiau, nei ten pateko čia išsaugota versija. SharePoint versija bus pridėta prie dokumento, kai jo niekas neredaguos; čia išsaugota versija lieka versijų istorijoje."
     },
@@ -427,6 +430,23 @@
       "title": "Importuoti iš SharePoint arba OneDrive"
     },
     "reconnectRequired": "Prisijungimas nebegalioja",
+    "save": {
+      "chooseFolder": "Pasirinkti šį aplanką",
+      "confirm": "Išsaugoti dabartinę versiją kaip naują failą aplanke <bdi>{folder}</bdi>?",
+      "description": "Pasirinkite aplanką failui <bdi>{fileName}</bdi>. Vėlesnės šio dokumento versijos išsaugomos tame pačiame faile.",
+      "failed": "Nepavyko išsaugoti SharePoint arba OneDrive",
+      "fileName": "Failo pavadinimas",
+      "nameProblem": {
+        "edgeSpace": "Pašalinkite tarpus pavadinimo pradžioje arba pabaigoje.",
+        "empty": "Įveskite naujo failo pavadinimą.",
+        "forbiddenCharacter": "Failo pavadinime negali būti {characters} ir valdymo simbolių.",
+        "reservedName": "Šį pavadinimą rezervuoja SharePoint ir Windows. Pasirinkite kitą pavadinimą.",
+        "trailingDot": "Failo pavadinimas negali baigtis tašku."
+      },
+      "openFolderFirst": "Pirmiausia atidarykite Mano OneDrive arba dokumentų biblioteką.",
+      "saved": "Išsaugota SharePoint arba OneDrive ir susieta su šiuo dokumentu.",
+      "title": "Išsaugoti SharePoint arba OneDrive"
+    },
     "sync": {
       "consent": "stella fone jūsų Microsoft paskyra skaito nuolat atnaujinamus failus, net kai jūsų nėra.",
       "keepUpToDate": "Nuolat atnaujinti"

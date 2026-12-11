@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import type { SharepointSyncAvailability } from "@stll/api-contract/sharepoint";
 
 import type { SharepointConnection } from "./sharepoint-queries";
@@ -86,5 +87,42 @@ export const sharepointConnectionState = (
       return panic(
         `Unknown SharePoint connection status: ${String(connection.status)}`,
       );
+  }
+};
+
+const FILE_WRITE_CAPABILITY =
+  "files.readwrite" satisfies Microsoft365Capability;
+
+/** Whether the member's own Microsoft grant writes files, or what is missing. */
+export const SHAREPOINT_WRITE_ACCESS = {
+  granted: "granted",
+  /** Connected without the file write grant. */
+  notGranted: "not-granted",
+  notConnected: SHAREPOINT_CONNECTION_STATE.notConnected,
+  reconnectRequired: SHAREPOINT_CONNECTION_STATE.reconnectRequired,
+} as const;
+
+export type SharepointWriteAccess =
+  (typeof SHAREPOINT_WRITE_ACCESS)[keyof typeof SHAREPOINT_WRITE_ACCESS];
+
+export const sharepointWriteAccess = (
+  connection: {
+    status: SharepointConnection["status"];
+    capabilities: readonly Microsoft365Capability[];
+  } | null,
+): SharepointWriteAccess => {
+  const state = sharepointConnectionState(connection);
+  switch (state) {
+    case SHAREPOINT_CONNECTION_STATE.notConnected:
+      return SHAREPOINT_WRITE_ACCESS.notConnected;
+    case SHAREPOINT_CONNECTION_STATE.reconnectRequired:
+      return SHAREPOINT_WRITE_ACCESS.reconnectRequired;
+    case SHAREPOINT_CONNECTION_STATE.connected:
+      return connection?.capabilities.includes(FILE_WRITE_CAPABILITY) === true
+        ? SHAREPOINT_WRITE_ACCESS.granted
+        : SHAREPOINT_WRITE_ACCESS.notGranted;
+    default:
+      state satisfies never;
+      return panic("Unknown SharePoint connection state");
   }
 };
