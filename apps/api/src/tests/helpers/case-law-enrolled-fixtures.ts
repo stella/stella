@@ -144,10 +144,8 @@ import type { ParserParityIdentity } from "@/api/handlers/case-law/ingestion/par
 import { planUnreadItems } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@/api/lib/errors/read-outcome";
 import { readGzipJson } from "@/api/lib/gzip-json";
-import {
-  RAW_SOURCE_FAMILY,
-  sourceBinaryRef,
-} from "@/api/lib/legal-search/raw-source-storage";
+import { sourceBinaryRef } from "@/api/lib/legal-search/raw-source-address";
+import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { buildCzIsirFixtureDecision } from "@/api/tests/helpers/cz-isir-fixture";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
