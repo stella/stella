@@ -2,6 +2,9 @@ import { panic, TaggedError } from "better-result";
 import { Buffer } from "node:buffer";
 
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import { normalizeNumericIndices } from "@stll/text-normalize";
+
+import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 
 /**
  * Passage chunking for the corpus search projection.
@@ -21,7 +24,7 @@ import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
  * Two rules keep the output faithful to the source:
  *
  * - A block is never split. Concatenating every passage's text reproduces the
- *   document exactly, so no sentence is lost and none is indexed twice
+ *   document's corpus text, so no sentence is lost and none is indexed twice
  *   (`chunking.test.ts` asserts this as an equality, not a spot check). A
  *   single oversized block therefore becomes an oversized passage rather than
  *   being cut mid-sentence.
@@ -144,6 +147,8 @@ const createChunkAccumulator = () => {
 
   type AddOptions = {
     text: string;
+    /** Existing indexes addressed this block using its stored text length. */
+    boundaryChars?: number;
     anchorId: string | null;
     headingPath: string[];
     /** Headings open a passage; they never close one, and never stand alone. */
@@ -152,6 +157,7 @@ const createChunkAccumulator = () => {
 
   const add = ({
     text,
+    boundaryChars = text.length,
     anchorId,
     headingPath,
     isHeading,
@@ -166,7 +172,10 @@ const createChunkAccumulator = () => {
       if (open.hasBody && open.chars >= CHUNK_MIN_CHARS) {
         flush();
       }
-    } else if (open.hasBody && open.chars + text.length > CHUNK_TARGET_CHARS) {
+    } else if (
+      open.hasBody &&
+      open.chars + boundaryChars > CHUNK_TARGET_CHARS
+    ) {
       // Closing before the block that would overflow keeps passages inside the
       // band; a block that exceeds the band on its own lands in an empty
       // passage and stays whole.
@@ -183,7 +192,7 @@ const createChunkAccumulator = () => {
       open.headingPath = headingPath;
     }
     open.texts.push(text);
-    open.chars += text.length;
+    open.chars += boundaryChars;
     open.hasBody ||= !isHeading;
   };
 
@@ -284,7 +293,10 @@ const CHUNKABLE_BLOCK_TYPES = {
 const isChunkableBlockType = (type: string): type is Block["type"] =>
   Object.hasOwn(CHUNKABLE_BLOCK_TYPES, type);
 
-const chunkBlocks = (blocks: readonly Block[]): CorpusChunk[] => {
+const chunkBlocks = (
+  blocks: readonly Block[],
+  textOf: (block: Block) => string,
+): CorpusChunk[] => {
   if (blocks.length > MAX_CHUNK_BLOCKS) {
     throw new ChunkBudgetError({
       message: `Document has ${blocks.length} blocks; ceiling is ${MAX_CHUNK_BLOCKS}`,
@@ -298,21 +310,23 @@ const chunkBlocks = (blocks: readonly Block[]): CorpusChunk[] => {
   // like the plain-text path's input.
   let totalChars = 0;
   for (const block of blocks) {
-    totalChars += block.plainText.length;
+    const text = textOf(block);
+    totalChars += text.length;
     if (totalChars > MAX_CHUNK_INPUT_CHARS) {
       throw new ChunkBudgetError({
         message: `Document text exceeds the ${MAX_CHUNK_INPUT_CHARS}-char ceiling`,
       });
     }
-    if (isBlank(block.plainText)) {
+    if (isBlank(text)) {
       continue;
     }
     const isHeading = block.type === "heading";
     if (isHeading) {
-      headings.push(block.level, block.plainText);
+      headings.push(block.level, text);
     }
     accumulator.add({
-      text: block.plainText,
+      text,
+      boundaryChars: block.plainText.length,
       anchorId: block.anchorId,
       headingPath: headings.path(),
       isHeading,
@@ -361,6 +375,16 @@ export type ChunkDocumentInput = {
   fallbackText: string;
 };
 
+const assertChunkBlockLimit = (ast: DocumentAst | null): void => {
+  // The ceiling applies before the conformance scan: `every` is linear too,
+  // so a many-million-block junk array must be rejected before any walk.
+  if (ast !== null && ast.blocks.length > MAX_CHUNK_BLOCKS) {
+    throw new ChunkBudgetError({
+      message: `Document has ${ast.blocks.length} blocks; ceiling is ${MAX_CHUNK_BLOCKS}`,
+    });
+  }
+};
+
 /**
  * Split one corpus document into ordered passages.
  *
@@ -373,19 +397,15 @@ export const chunkDocument = ({
   ast,
   fallbackText,
 }: ChunkDocumentInput): CorpusChunk[] => {
-  // The ceiling applies before the conformance scan: `every` is linear too,
-  // so a many-million-block junk array must be rejected before any walk.
-  if (ast !== null && ast.blocks.length > MAX_CHUNK_BLOCKS) {
-    throw new ChunkBudgetError({
-      message: `Document has ${ast.blocks.length} blocks; ceiling is ${MAX_CHUNK_BLOCKS}`,
-    });
-  }
+  assertChunkBlockLimit(ast);
   // A single non-conforming block condemns the whole AST rather than being
   // skipped: the canonical text is complete, so degrading to it keeps every
   // word, while dropping bad blocks would silently lose whatever they held.
   // The structure is what is untrustworthy here, not the content.
   const fromAst =
-    ast?.blocks.every(isChunkableBlock) === true ? chunkBlocks(ast.blocks) : [];
+    ast?.blocks.every(isChunkableBlock) === true
+      ? chunkBlocks(ast.blocks, corpusBlockTextProjection(ast.blocks))
+      : [];
   if (fromAst.length > 0) {
     return fromAst;
   }
@@ -397,6 +417,40 @@ export const chunkDocument = ({
     return fromText;
   }
   return [{ seq: 0, text: "", anchorId: null, headingPath: [] }];
+};
+
+/** Index text normalizes numeric indices even when it came from stored text. */
+export const caseLawIndexedPassageText = normalizeNumericIndices;
+
+/** Compare the passages an existing index copy and its replacement would hold. */
+export const caseLawNoteCallProjectionChanges = (ast: DocumentAst): boolean => {
+  assertChunkBlockLimit(ast);
+  const { blocks } = ast;
+  if (
+    !blocks.some(
+      (block) =>
+        (block.type === "paragraph" || block.type === "table") &&
+        block.note !== undefined,
+    ) ||
+    !blocks.every(isChunkableBlock)
+  ) {
+    return false;
+  }
+
+  const legacy = chunkBlocks(blocks, (block) => block.plainText);
+  const projected = chunkBlocks(blocks, corpusBlockTextProjection(blocks));
+  return (
+    legacy.length !== projected.length ||
+    projected.some((chunk, index) => {
+      const previous = legacy[index];
+      return (
+        previous === undefined ||
+        previous.anchorId !== chunk.anchorId ||
+        caseLawIndexedPassageText(previous.text) !==
+          caseLawIndexedPassageText(chunk.text)
+      );
+    })
+  );
 };
 
 /** Joins a heading path into the single string the index stores. */

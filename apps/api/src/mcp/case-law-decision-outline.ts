@@ -5,6 +5,7 @@ import { headingPathsByAnchor } from "@stll/legal-ast";
 import { courtParagraphNumber } from "@stll/legal-ast/court-paragraph-number";
 import type { Block } from "@stll/legal-ast/document-ast";
 
+import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 import { resolveTextWindowBounds } from "@/api/mcp/tool-utils";
 
 const OUTLINE_LIMIT = 100;
@@ -138,20 +139,22 @@ export const locateDecisionBlocks = (
   const located: LocatedDecisionBlock[] = [];
   const paths = headingPathsByAnchor(blocks);
   const courtNumbers = courtNumbersOf(blocks);
+  const project = corpusBlockTextProjection(blocks);
   let offset = 0;
   for (const block of blocks) {
-    const found = text.indexOf(block.plainText, offset);
-    if (block.plainText.length === 0 || found === -1) {
+    const blockText = project(block);
+    const found = text.indexOf(blockText, offset);
+    if (blockText.length === 0 || found === -1) {
       continue;
     }
-    offset = found + block.plainText.length;
+    offset = found + blockText.length;
     const number = courtParagraphNumber(block);
     located.push({
       anchorId: block.anchorId,
       ...(number === null ? {} : { number }),
       end: offset,
       start: found,
-      text: block.plainText,
+      text: blockText,
       type: block.type,
       headingPath: (
         paths.get(block.anchorId) ??

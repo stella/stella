@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/scripts/refresh-case-law-note-call-projections.ts",
+  "delta": 1,
+  "reason": "One-shot operator maintenance script commits one guarded projection transaction per planned decision inside a bounded maintenance lane."
+}

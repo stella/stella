@@ -23,6 +23,11 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  corpusBlockTextProjection,
+  type CorpusPlainTextBlock,
+  projectCorpusFulltext,
+} from "@/api/lib/case-law/corpus-plain-text";
+import {
   servedBlockText,
   type ServedTextBlock,
 } from "@/api/lib/case-law/served-paragraph-number";
@@ -1036,20 +1041,24 @@ export const toPlainCorpusText = ({
   blocks,
   fulltext,
 }: {
-  blocks: readonly ServedTextBlock[] | null;
+  blocks: readonly (ServedTextBlock & CorpusPlainTextBlock)[] | null;
   fulltext: string | null;
 }): string | null => {
   if (typeof fulltext === "string" && fulltext.length > 0) {
-    return fulltext;
+    return blocks === null ? fulltext : projectCorpusFulltext(blocks, fulltext);
   }
   if (blocks === null) {
     return null;
   }
 
+  const textOf = corpusBlockTextProjection(blocks);
   return blocks
-    .flatMap((block, index) =>
-      block.plainText === "" ? [] : [servedBlockText(block, blocks[index - 1])],
-    )
+    .flatMap((block, index) => {
+      const plainText = textOf(block);
+      return plainText === ""
+        ? []
+        : [servedBlockText({ ...block, plainText }, blocks[index - 1])];
+    })
     .join("\n\n");
 };
 

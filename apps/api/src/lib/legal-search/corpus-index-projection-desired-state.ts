@@ -2654,6 +2654,101 @@ export const reconcileCorpusProjectionDesiredStateTx = async (
   });
 };
 
+type CaseLawProjectionTextRefresh =
+  | { type: "refreshed"; epoch: bigint; generationCount: number }
+  | { type: "stale" }
+  | { type: "no-eligible-projection" };
+
+/**
+ * Rebuild a decision whose captured payload yields different indexed text.
+ * The observed epoch and hash fence the plan against concurrent writes and
+ * make a successful plan entry safe to retry. An applied upsert that still
+ * matches its desired and canonical descriptor gets a fresh epoch with the
+ * same digest. Pending work will use the current projection when it runs.
+ */
+export const refreshCaseLawProjectionTextTx = async (
+  tx: Transaction,
+  {
+    decisionId,
+    expectedEpoch,
+    expectedContentHash,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    expectedEpoch: bigint;
+    expectedContentHash: string;
+  },
+): Promise<
+  Result<CaseLawProjectionTextRefresh, CorpusProjectionServedCopyHold>
+> => {
+  const subject = { family: "case_law", entityId: decisionId } as const;
+  const locked = await Result.tryPromise({
+    try: async () => await lockCaseLawProjectionInput(tx, subject),
+    catch: (cause) => cause,
+  });
+  if (locked.isErr()) {
+    return locked.error instanceof CorpusIndexProjectionSubjectMissingError
+      ? Result.ok({ type: "stale" })
+      : abortTransaction(locked.error);
+  }
+  const gate = locked.value.row.gate();
+  if (
+    !gate.ok ||
+    gate.value.contentHash !== expectedContentHash ||
+    locked.value.epoch !== expectedEpoch
+  ) {
+    return Result.ok({ type: "stale" });
+  }
+
+  const owed = await subjectProjectionsTx(tx, subject, locked.value);
+  const upserts = owed.projections.filter(
+    ({ descriptor }) => descriptor.action === "upsert",
+  );
+  if (upserts.length === 0) {
+    return Result.ok({ type: "no-eligible-projection" });
+  }
+  const states = await lockCorpusProjectionRepairStates(tx, {
+    family: subject.family,
+    entityIds: [decisionId],
+    generations: upserts.map(({ generation }) => generation),
+  });
+  const existing = new Map(states.map((state) => [state.generation, state]));
+  const epoch = expectedEpoch + 1n;
+  const values = upserts.flatMap(({ generation, descriptor }) => {
+    const state = existing.get(generation);
+    if (
+      state === undefined ||
+      state.appliedAction !== "upsert" ||
+      state.appliedEpoch !== state.desiredEpoch ||
+      state.appliedFingerprint !== state.desiredFingerprint ||
+      state.appliedIndexId !== state.desiredIndexId ||
+      !corpusProjectionDesiredStateHolds(state, expectedEpoch, descriptor)
+    ) {
+      return [];
+    }
+    return [
+      buildCorpusIndexProjectionDesiredStateValues({
+        subject,
+        generation,
+        epoch,
+        descriptor,
+      }),
+    ];
+  });
+  if (values.length === 0) {
+    return Result.ok({ type: "no-eligible-projection" });
+  }
+
+  const written = await writeRepairedCorpusProjectionDesiredStatesTx(tx, {
+    epochs: projectionEpochUpdate(subject, epoch),
+    values,
+  });
+  return written.map(() => ({
+    type: "refreshed",
+    epoch,
+    generationCount: values.length,
+  }));
+};
+
 /**
  * Reconcile in the transaction that changed the canonical row: the desired
  * state follows the change at once, an undone erasure included. A generation

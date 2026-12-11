@@ -1,10 +1,15 @@
 import { panic } from "better-result";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import type {
+  Block,
+  DocumentAst,
+  ParagraphBlock,
+} from "@stll/legal-ast/document-ast";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
+  caseLawNoteCallProjectionChanges,
   chunkDocument,
   chunkLegislationDocument,
   formatHeadingPath,
@@ -24,7 +29,7 @@ afterEach(() => {
 
 const SEPARATOR = "\n\n";
 
-const paragraph = (index: number, plainText: string): Block => ({
+const paragraph = (index: number, plainText: string): ParagraphBlock => ({
   id: `p${index}`,
   anchorId: `p${index}-anchor`,
   type: "paragraph",
@@ -58,6 +63,72 @@ const astOf = (blocks: Block[]): DocumentAst => ({
     statutes: [],
   },
   blocks,
+});
+
+test("rendering a note label at a passage boundary keeps its anchor and order", () => {
+  const text = "word ".repeat(317);
+  const body: Block = {
+    ...paragraph(1, `${text}20315`),
+    inlines: [
+      { type: "text", text: `${text}2031` },
+      {
+        type: "link",
+        href: "#p3-anchor",
+        children: [{ type: "text", text: "5" }],
+      },
+    ],
+  };
+  const following = paragraph(2, "Next text");
+  const note: Block = {
+    ...paragraph(3, "See the file."),
+    note: { type: "footnote", label: "5", noteId: "5" },
+  };
+  const legacy = chunkDocument({
+    ast: astOf([body, following, paragraph(3, note.plainText)]),
+    fallbackText: "",
+  });
+  const projected = chunkDocument({
+    ast: astOf([body, following, note]),
+    fallbackText: "",
+  });
+  expect(projected.map(({ anchorId, seq }) => [anchorId, seq])).toEqual(
+    legacy.map(({ anchorId, seq }) => [anchorId, seq]),
+  );
+  expect(projected[0]?.text).toEndWith("2031[5]\n\nNext text");
+});
+
+test("a note call refreshes only decisions whose indexed passage changes", () => {
+  const note: ParagraphBlock = {
+    ...paragraph(2, "See the file."),
+    note: { type: "footnote", label: "5", noteId: "5" },
+  };
+  const linked = (
+    storedText: string,
+    textBeforeLink: string,
+    linkText: string,
+    href = "#p2-anchor",
+  ): ParagraphBlock => ({
+    ...paragraph(1, storedText),
+    inlines: [
+      { type: "text", text: textBeforeLink },
+      { type: "link", href, children: [{ type: "text", text: linkText }] },
+    ],
+  });
+
+  const bodyWithCall = linked("17. 4. 20315", "17. 4. 2031", "5");
+  expect(caseLawNoteCallProjectionChanges(astOf([bodyWithCall, note]))).toBe(
+    true,
+  );
+  for (const body of [
+    paragraph(1, "A note follows."),
+    linked("17. 4. 2031[5]", "17. 4. 2031", "[5]"),
+    linked("The court says see note 5", "The court says ", "see note 5"),
+    linked("17. 4. 20315", "17. 4. 2031", "5", "#p3-anchor"),
+    linked("At 4²[5]", "At 4^2", "[5]"),
+  ]) {
+    expect(caseLawNoteCallProjectionChanges(astOf([body, note]))).toBe(false);
+  }
+  expect(caseLawNoteCallProjectionChanges(astOf([bodyWithCall]))).toBe(false);
 });
 
 /**
@@ -631,6 +702,9 @@ describe("structural budget", () => {
     expect(() =>
       chunkDocument({ ast: astOf(blocks), fallbackText: "" }),
     ).toThrow(/ceiling/u);
+    expect(() => caseLawNoteCallProjectionChanges(astOf(blocks))).toThrow(
+      /ceiling/u,
+    );
   });
 
   test("fallback text past the ceiling throws instead of splitting", () => {

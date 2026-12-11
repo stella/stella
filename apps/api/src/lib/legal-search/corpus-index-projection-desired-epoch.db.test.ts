@@ -18,7 +18,7 @@
  */
 import { panic } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -50,6 +50,7 @@ import {
   ensureCorpusProjectionDesiredStateTx,
   lockActiveCorpusProjectionSourceByIdTx,
   reconcileCorpusProjectionDesiredStateTx,
+  refreshCaseLawProjectionTextTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
@@ -106,8 +107,8 @@ const runInTransaction = async <T>(work: (tx: Transaction) => Promise<T>) =>
   await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
 
 const reset = async (): Promise<void> => {
-  await db.delete(corpusIndexProjectionIntents).where(sql`true`);
   await db.delete(corpusIndexProjectionStates).where(sql`true`);
+  await db.delete(corpusIndexProjectionIntents).where(sql`true`);
   await db.delete(caseLawRankingSignalChanges).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
   await db.delete(legislationDocuments).where(sql`true`);
@@ -252,6 +253,85 @@ const synchronizeBatch = async (): Promise<void> => {
     });
   });
 };
+
+test("a text refresh advances an existing upsert once and keeps its served copy", async () => {
+  const refresh = async (expectedContentHash: string) =>
+    await runInTransaction(
+      async (tx) =>
+        await refreshCaseLawProjectionTextTx(tx, {
+          decisionId: DECISION_ID,
+          expectedEpoch: 1n,
+          expectedContentHash,
+        }),
+    );
+  await synchronizeBatch();
+  const pending = await statesOf();
+  expect((await refresh("a".repeat(64))).unwrap()).toEqual({
+    type: "no-eligible-projection",
+  });
+  expect(await statesOf()).toEqual(pending);
+  // The ranking sweep has changed one generation's canonical descriptor.
+  // Normal reconciliation owns that drift and the text repair skips it.
+  await setAuthority(AUTHORITIES[2]);
+  const drifted = await stateOf(SIGNALLED);
+  const { desiredFingerprint, desiredIndexId } = await stateOf(PLAIN);
+  await db.insert(corpusIndexProjectionIntents).values({
+    id: INTENT_ID,
+    family: "case_law",
+    generation: PLAIN,
+    entityId: DECISION_ID,
+    epoch: 1n,
+    fingerprint: desiredFingerprint ?? panic("Expected an upsert"),
+    indexId: desiredIndexId ?? panic("Expected an upsert"),
+    status: "applied",
+    appendStartedAt: FRESHNESS,
+    appendCommittedAt: FRESHNESS,
+    expectedDocumentCount: 1,
+    appliedAt: FRESHNESS,
+  });
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({
+      appliedAction: "upsert",
+      appliedEpoch: 1n,
+      appliedRevision: INTENT_ID,
+      appliedFingerprint: desiredFingerprint,
+      appliedIndexId: desiredIndexId,
+      appliedAt: FRESHNESS,
+    })
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.entityId, DECISION_ID),
+        eq(corpusIndexProjectionStates.generation, PLAIN),
+      ),
+    );
+
+  const before = await statesOf();
+  expect((await refresh("b".repeat(64))).unwrap()).toEqual({ type: "stale" });
+  expect(await statesOf()).toEqual(before);
+  expect((await refresh("a".repeat(64))).unwrap()).toEqual({
+    type: "refreshed",
+    epoch: 2n,
+    generationCount: 1,
+  });
+
+  const refreshed = await statesOf();
+  expect(refreshed).toHaveLength(2);
+  expect(await stateOf(PLAIN)).toMatchObject({
+    generation: PLAIN,
+    desiredAction: "upsert",
+    desiredEpoch: 2n,
+    desiredIndexId,
+    desiredFingerprint,
+    appliedAction: "upsert",
+    appliedEpoch: 1n,
+    appliedRevision: INTENT_ID,
+  });
+  expect(await stateOf(SIGNALLED)).toEqual(drifted);
+  expect(await decisionRow()).toEqual({ epoch: 2n, updatedAt: FRESHNESS });
+  expect((await refresh("a".repeat(64))).unwrap()).toEqual({ type: "stale" });
+  expect(await statesOf()).toEqual(refreshed);
+});
 
 test("writing the projection epoch never moves the canonical row's freshness", async () => {
   // Bootstrap lifts a never-projected row from epoch 0.
