@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "@stll/png-encode is a new workspace package; it declares bun-types for its own typecheck, like every package the new-package scaffold creates."
+}
