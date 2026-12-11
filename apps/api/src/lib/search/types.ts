@@ -69,7 +69,7 @@ export const findExtractionFileField = (
   return field?.content ?? null;
 };
 
-export type SearchResultMode = "full" | "hits_and_total" | "hits_only";
+type SearchResultMode = "full" | "hits_and_total" | "hits_only";
 
 type SearchQueryBase = {
   query: string;
