@@ -4256,7 +4256,14 @@ export const readActiveOrganizationTwoFactorAccess = async ({
 }: {
   headers: Headers;
   responseHeaders: ResponseHeaders;
-}): Promise<Result<TwoFactorAccess, unknown>> => {
+}): Promise<
+  Result<
+    TwoFactorAccess & {
+      professionalUse?: UserProfessionalUseState | undefined;
+    },
+    unknown
+  >
+> => {
   const { sessionResult, memberAuthorizationResult } =
     await getSessionAndMemberAuthorization({ headers, responseHeaders });
   if (Result.isError(sessionResult)) {
@@ -4265,11 +4272,14 @@ export const readActiveOrganizationTwoFactorAccess = async ({
   if (Result.isError(memberAuthorizationResult)) {
     return Result.err(memberAuthorizationResult.error);
   }
-  return Result.ok(
-    memberAuthorizationResult.value?.twoFactorAccess ?? {
-      status: TWO_FACTOR_ACCESS_STATUS.notRequired,
-    },
-  );
+  const authorization = memberAuthorizationResult.value;
+  if (authorization === null) {
+    return Result.ok({ status: TWO_FACTOR_ACCESS_STATUS.notRequired });
+  }
+  return Result.ok({
+    ...authorization.twoFactorAccess,
+    professionalUse: authorization.professionalUse,
+  });
 };
 
 /**

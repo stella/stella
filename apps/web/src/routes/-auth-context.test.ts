@@ -183,18 +183,18 @@ describe("the signed-in frame's two-factor requirement read", () => {
     return { started, requirementStarted, finish };
   };
 
-  test("starts beside the professional-use read for the signed-in frame", async () => {
+  test("reads the two-factor requirement first for the signed-in frame and falls back to professional-use only when absent", async () => {
     const { started, requirementStarted, finish } =
       guardWithHeldStatement(true);
     try {
       await settledWithin(requirementStarted.promise, {
-        description: "the requirement read while the statement is held",
+        description: "the requirement read before falling back to statement",
       });
-      expect(started).toContain(statementKey);
       expect(started).toContain(requirementKey);
     } finally {
       await finish();
     }
+    expect(started).toContain(statementKey);
   });
 
   test("is not read for a page outside the signed-in frame", async () => {

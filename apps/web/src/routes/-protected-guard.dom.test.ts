@@ -238,4 +238,105 @@ describe("signed-in route guard", () => {
       }
     }
   });
+
+  test("reuses professional-use state returned by two-factor-requirement without a second request", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const requestedPaths: string[] = [];
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: Parameters<typeof globalThis.fetch>[0]) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          requestedPaths.push(url.pathname);
+          if (url.pathname === "/v1/me/two-factor-requirement") {
+            return Response.json({
+              status: "not_required",
+              professionalUse: { status: "required" },
+            });
+          }
+          return panic(`unexpected request ${url.pathname}`);
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    try {
+      const guarded = await Result.tryPromise({
+        try: async () =>
+          await loadProtectedContext({
+            context: { queryClient },
+            location: { hash: "", pathname: "/workspaces", searchStr: "" },
+          }),
+        catch: (thrown) => thrown,
+      });
+      const thrown = Result.isError(guarded) ? guarded.error : undefined;
+      expect(isRedirect(thrown)).toBe(true);
+      expect(thrown).toMatchObject({
+        options: { to: "/auth/professional-use" },
+      });
+      expect(requestedPaths).toEqual(["/v1/me/two-factor-requirement"]);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  });
+
+  test("honors accepted professional-use cache even when two-factor-requirement cached required earlier", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const { professionalUseOptions } = await import("@/lib/auth-queries");
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: Parameters<typeof globalThis.fetch>[0]) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          if (url.pathname === "/v1/me/two-factor-requirement") {
+            return Response.json({
+              status: "not_required",
+              professionalUse: { status: "required" },
+            });
+          }
+          return Response.json({});
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    try {
+      // First load caches two-factor-requirement with professionalUse: required.
+      const first = await Result.tryPromise({
+        try: async () =>
+          await loadProtectedContext({
+            context: { queryClient },
+            location: { hash: "", pathname: "/workspaces", searchStr: "" },
+          }),
+        catch: (thrown) => thrown,
+      });
+      expect(isRedirect(Result.isError(first) ? first.error : undefined)).toBe(
+        true,
+      );
+
+      // User accepts on /auth/professional-use, updating professionalUseOptions.
+      queryClient.setQueryData(
+        professionalUseOptions(MEMBER_SESSION.session.userId).queryKey,
+        {
+          status: "accepted",
+          statementVersion: "fixture",
+          termsVersion: "fixture",
+          acceptedAt: SIGNED_AT.toISOString(),
+        },
+      );
+
+      // Navigating back to /workspaces must admit the user instead of looping.
+      const second = await loadProtectedContext({
+        context: { queryClient },
+        location: { hash: "", pathname: "/workspaces", searchStr: "" },
+      });
+      expect(second.user.id).toBe(MEMBER_SESSION.session.userId);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  });
 });
