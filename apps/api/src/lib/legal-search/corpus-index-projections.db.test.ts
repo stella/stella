@@ -34,7 +34,7 @@ const LATEST_TRANSITION_MIGRATION_URL = new URL(
   import.meta.url,
 );
 const LATEST_HISTORY_DELETE_GUARD_MIGRATION_URL = new URL(
-  "../../../drizzle/20261117203000_corpus_index_generation_retire/migration.sql",
+  "../../../drizzle/20261211221707_corpus_index_projection_intent_retention/migration.sql",
   import.meta.url,
 );
 const SOURCE_ID = "0198e331-e578-7000-8000-000000000001";

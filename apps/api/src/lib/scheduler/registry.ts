@@ -140,6 +140,10 @@ import {
   backfillCorpusIndexJobDetail,
 } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
 import {
+  RETAIN_CORPUS_PROJECTION_INTENTS_TASK,
+  retainCorpusProjectionIntentsTask,
+} from "@/api/lib/scheduler/tasks/corpus-projection-intent-retention";
+import {
   SWEEP_CORPUS_PROJECTION_REVISIONS_TASK,
   sweepCorpusProjectionRevisionsTask,
 } from "@/api/lib/scheduler/tasks/corpus-projection-revision-sweep";
@@ -378,6 +382,7 @@ const SCHEDULER_TASKS = {
   [FOLD_CASE_LAW_POPULATION_COUNTS_TASK]: foldCaseLawPopulationCountsTask,
   [SWEEP_CORPUS_PROJECTION_REVISIONS_TASK]: sweepCorpusProjectionRevisionsTask,
   [PRUNE_CORPUS_CHANGE_LOG_TASK]: pruneCorpusChangeLogTask,
+  [RETAIN_CORPUS_PROJECTION_INTENTS_TASK]: retainCorpusProjectionIntentsTask,
   [SEED_CASE_LAW_POPULATION_COUNTS_TASK]: seedCaseLawPopulationCountsTask,
   [MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK]:
     mirrorCaseLawSourceRedistributionTask,

@@ -8350,6 +8350,8 @@
         "function:public.lock_corpus_projection_mutations_shared():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.lock_decision_citation_stats(target uuid):EXECUTE:EFFECTIVE",
         "function:public.lock_decision_citation_stats(target uuid):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+        "function:public.prune_cancelled_corpus_index_projection_intents(from_page bigint, page_count integer):EXECUTE:EFFECTIVE",
+        "function:public.prune_cancelled_corpus_index_projection_intents(from_page bigint, page_count integer):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.purge_rebuilding_corpus_index_projection_history(target_family text, target_generation text, max_entities integer):EXECUTE:EFFECTIVE",
         "function:public.purge_rebuilding_corpus_index_projection_history(target_family text, target_generation text, max_entities integer):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.purge_retired_corpus_index_generation_bookkeeping(target_family text, target_generation text, task_index_ids text[], task_opstamps bigint[], revisions bigint[]):EXECUTE:EFFECTIVE",
