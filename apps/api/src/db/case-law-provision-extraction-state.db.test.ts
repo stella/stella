@@ -1016,14 +1016,18 @@ describe("scope and revision guards", () => {
       await run(
         sql`SELECT set_case_law_provision_extraction_revision('SVK', ${desired}, ${minCurrent})`,
       );
-    await setRevision(2, 1);
+    // The first registration sets the floor; later calls never raise it.
+    await setRevision(2, 2);
     await setRevision(3, 2);
     expect(await refusal(setRevision(2, 2))).toMatch(/never decrease/u);
     expect(await refusal(setRevision(3, 1))).toMatch(/never decrease/u);
+    expect(await refusal(setRevision(3, 3))).toMatch(
+      /does not rise to 3 until a revision sweep/u,
+    );
     // The floor never passes the desired revision, and an unregistered
     // revision cannot be desired.
     expect(await refusal(setRevision(3, 4))).toMatch(/revisions_floor/u);
-    expect(await refusal(setRevision(9, 3))).toMatch(/revisions_registry_fk/u);
+    expect(await refusal(setRevision(9, 2))).toMatch(/revisions_registry_fk/u);
     expect(
       await refusal(
         run(
@@ -1453,6 +1457,10 @@ describe("revision advance", () => {
       pending_count: "0",
     });
 
+    // The walk finished well before the advance, whatever the clock's
+    // resolution between statements.
+    await run(sql`UPDATE case_law_provision_repair_cursors
+      SET completed_at = completed_at - interval '1 second' WHERE name = 'state-seed'`);
     await advance("ZZY", 2, 1);
 
     // The seed walk never reruns once complete, so nothing could release a
@@ -1470,39 +1478,18 @@ describe("revision advance", () => {
     });
   });
 
-  test("a floor raise refuses to strand an unqueued extraction below it", async () => {
-    await setScope("ZZX", "zz", "active");
+  test("an existing floor never rises until a revision sweep exists", async () => {
     await register("ZZX", 1);
     await register("ZZX", 2);
     await advance("ZZX", 1, 1);
-    const published = await insertDecision({ country: "ZZX", language: "zz" });
-    await run(sql`UPDATE case_law_provision_extractions
-      SET due_at = NULL, generation = 1, outcome = 'extracted_zero', published_at = now(),
-        published_input_digest = desired_input_digest, published_jurisdiction = 'ZZX',
-        published_revision = 1, published_projection_digest = sha256('projection'::bytea),
-        row_count = 0, rows_digest = ${"3".repeat(64)}
-      WHERE decision_id = ${published}`);
-    expect(await clock("ZZX")).toEqual({
-      availability: "available",
-      pending_count: "0",
-    });
-
+    // Nothing queues extractions published below a raised floor.
     expect(await refusal(advance("ZZX", 2, 2))).toMatch(
-      /published below revision 2 are not queued/u,
+      /floor of ZZX does not rise to 2 until a revision sweep/u,
     );
-    // Raising only the desired revision leaves the extraction current.
     await advance("ZZX", 2, 1);
     expect(
       await one(sql`SELECT desired_revision AS desired, min_current_revision AS "minCurrent"
         FROM case_law_provision_extraction_revisions WHERE jurisdiction = 'ZZX'`),
     ).toEqual({ desired: 2, minCurrent: 1 });
-
-    await run(sql`UPDATE case_law_provision_extractions SET due_at = now()
-      WHERE decision_id = ${published}`);
-    await advance("ZZX", 2, 2);
-    expect(await clock("ZZX")).toEqual({
-      availability: "available",
-      pending_count: "1",
-    });
   });
 });

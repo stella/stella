@@ -9,8 +9,9 @@
  * this repository, so the operator passes it and the run checks it against
  * the registry: an existing row must match exactly, a missing one is
  * inserted. The pending clock reads the seed walk's completion only, so an
- * advance never reopens it; the setter refuses a floor raise that would leave
- * an extraction below the floor without queued work.
+ * advance never reopens it. The floor is set by a jurisdiction's first
+ * registration and, until a revision sweep queues the extractions below a
+ * raised floor, never rises after it.
  */
 import { panic, Result, TaggedError } from "better-result";
 import { sql } from "drizzle-orm";
@@ -203,8 +204,6 @@ type ProvisionRevisionAdvancePlan = {
     | { type: "matches" }
     | { type: "differs"; registered: ProvisionRevisionTuple };
   cursors: Cursor[];
-  /** Extractions published below the new floor with no queued work. */
-  stranded: number;
   refusal: string | null;
 };
 
@@ -298,27 +297,12 @@ const readPlan = async (
     name: textField(row, "name"),
     completedAt: nullableTextField(row, "completedAt"),
   }));
-  const raisesFloor = command.minCurrent > (current?.minCurrent ?? 0);
-  const stranded = raisesFloor
-    ? integerField(
-        (
-          await rowsOf(
-            tx,
-            sql`SELECT count(*)::integer AS stranded FROM case_law_provision_extractions
-            WHERE published_jurisdiction = ${command.jurisdiction}
-              AND published_revision < ${command.minCurrent} AND due_at IS NULL`,
-          )
-        ).at(0),
-        "stranded",
-      )
-    : 0;
   const registry = registryState(registered, command);
   return {
     current,
     registry,
     cursors,
-    stranded,
-    refusal: refusalOf({ command, current, registry, stranded }),
+    refusal: refusalOf({ command, current, registry }),
   };
 };
 
@@ -338,7 +322,6 @@ const refusalOf = ({
   command,
   current,
   registry,
-  stranded,
 }: Omit<ProvisionRevisionAdvancePlan, "cursors" | "refusal"> & {
   command: ProvisionRevisionAdvanceCommand;
 }): string | null => {
@@ -351,8 +334,8 @@ const refusalOf = ({
   if (current !== null && command.minCurrent < current.minCurrent) {
     return `the current floor never decreases (now ${String(current.minCurrent)})`;
   }
-  return stranded > 0
-    ? `${String(stranded)} extractions published below revision ${String(command.minCurrent)} have no queued work`
+  return current !== null && command.minCurrent > current.minCurrent
+    ? `the current floor stays at ${String(current.minCurrent)}: a floor raise waits for a revision sweep that queues the extractions below it`
     : null;
 };
 
@@ -398,6 +381,7 @@ const registryLine = (
         ...tupleFields(registry.registered),
       ]);
     default:
+      registry satisfies never;
       return panic("Unhandled registry state");
   }
 };
@@ -421,7 +405,6 @@ const describePlan = (
       ["change", "none"],
     ]),
   ),
-  line("STRANDED", [["below_floor_unqueued", plan.stranded]]),
   line("RESULT", [
     ["desired", command.revision],
     ["min_current", command.minCurrent],

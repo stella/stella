@@ -60,9 +60,12 @@ BEGIN
 END;
 $function$;--> statement-breakpoint
 
--- Raising the floor turns every extraction published below it stale. The
--- clock counts only queued work, so a raise that would leave such a row
--- unqueued is refused; queued rows are already counted and re-extracted.
+-- Raising the floor turns every extraction published below it stale, and
+-- nothing queues those for re-extraction yet, so the pending count would
+-- miss them. Until a revision sweep owns that work, an existing
+-- jurisdiction's floor never rises; its first registration sets it. The
+-- conflict WHERE reads the locked row, so a concurrent first insert cannot
+-- slip a raise past it.
 CREATE OR REPLACE FUNCTION public.set_case_law_provision_extraction_revision(
   target_jurisdiction varchar,
   desired integer,
@@ -72,26 +75,16 @@ RETURNS void
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
 AS $function$
-DECLARE
-  previous_floor integer;
 BEGIN
-  SELECT revision.min_current_revision INTO previous_floor
-  FROM public.case_law_provision_extraction_revisions revision
-  WHERE revision.jurisdiction = target_jurisdiction
-  FOR UPDATE;
   INSERT INTO public.case_law_provision_extraction_revisions AS revision
     ("jurisdiction", "desired_revision", "min_current_revision")
   VALUES (target_jurisdiction, desired, min_current)
   ON CONFLICT ON CONSTRAINT "case_law_provision_extraction_revisions_pkey" DO UPDATE
   SET "desired_revision" = EXCLUDED."desired_revision",
-      "min_current_revision" = EXCLUDED."min_current_revision";
-  IF min_current > coalesce(previous_floor, 0) AND EXISTS (
-    SELECT 1 FROM public.case_law_provision_extractions state
-    WHERE state.published_jurisdiction = target_jurisdiction
-      AND state.published_revision < min_current
-      AND state.due_at IS NULL
-  ) THEN
-    RAISE EXCEPTION 'provision extractions of % published below revision % are not queued for re-extraction',
+      "min_current_revision" = EXCLUDED."min_current_revision"
+  WHERE revision."min_current_revision" >= EXCLUDED."min_current_revision";
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'the provision extraction floor of % does not rise to % until a revision sweep queues the extractions below it',
       target_jurisdiction, min_current
       USING ERRCODE = 'object_not_in_prerequisite_state';
   END IF;

@@ -4,7 +4,6 @@ import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { createSafeId } from "@/api/lib/branded-types";
 import type {
   ProvisionRevisionAdvanceCommand,
   ProvisionRevisionAdvanceDb,
@@ -213,28 +212,13 @@ describe("advance", () => {
     expect(await stored()).toEqual(before);
   });
 
-  test("a floor raise that would strand an unqueued extraction is refused", async () => {
-    const sourceId = createSafeId<"caseLawSource">();
-    const decisionId = createSafeId<"caseLawDecision">();
-    await db.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name)
-      VALUES (${sourceId}, 'provision-revision-advance', 'Test source')`);
-    await db.execute(sql`INSERT INTO case_law_decisions (id, source_id, court, case_number,
-        metadata, content_hash, decision_date, country, language)
-      VALUES (${decisionId}, ${sourceId}, 'Court', '1', '{}'::jsonb, ${"d".repeat(64)},
-        '2020-03-01', 'CZE', 'cs')`);
-    await db.execute(sql`UPDATE case_law_provision_extractions
-      SET due_at = NULL, generation = 1, outcome = 'extracted_zero', published_at = now(),
-        published_input_digest = desired_input_digest, published_jurisdiction = 'CZE',
-        published_revision = 1, published_projection_digest = sha256('projection'::bytea),
-        row_count = 0, rows_digest = ${"e".repeat(64)}
-      WHERE decision_id = ${decisionId}`);
+  test("a floor raise is refused until a revision sweep exists", async () => {
     const before = await stored();
-
     const raise = await run(argv(2, 2, { apply: true }));
     expect(raise.error).toMatch(
-      /1 extractions published below revision 2 have no queued work/u,
+      /floor stays at 1: a floor raise waits for a revision sweep/u,
     );
-    expect(raise.lines).toContain("STRANDED below_floor_unqueued=1");
+    expect(raise.lines).toContain("RESULT desired=2 min_current=2");
     expect(await stored()).toEqual(before);
   });
 });
