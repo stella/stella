@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-type ScalingAbsoluteBudget = {
+export type ScalingAbsoluteBudget = {
   maxStatements?: number | undefined;
   maxTransactionRoundTrips?: number | undefined;
 };
