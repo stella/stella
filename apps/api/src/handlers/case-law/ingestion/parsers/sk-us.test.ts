@@ -72,7 +72,7 @@ test("runs spanning formatting collapse only in prose", () => {
     .integer({ min: 1, max: 8 })
     .map((length) => " ".repeat(length));
   assertProperty(
-    "sk-us layout spaces collapse only in prose",
+    "runs spanning formatting collapse only in prose",
     fc.property(spaces, spaces, (before, after) => {
       const gap = before + after;
       const { fulltext } = parse(

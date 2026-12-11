@@ -53,11 +53,13 @@ const withoutEmptyWrappers = (inlines: readonly Inline[]): Inline[] =>
 export const collapseInlineLayoutSpaces = (
   inlines: readonly Inline[],
 ): Inline[] => {
-  let changed = false;
+  const state = { changed: false };
   const collapsed = rewriteInlineWhitespace(inlines, (text) => {
     const normalized = text.replaceAll(/ {2,}/gu, " ");
-    changed = normalized !== text;
+    if (normalized !== text) {
+      state.changed = true;
+    }
     return normalized;
   });
-  return changed ? withoutEmptyWrappers(collapsed) : collapsed;
+  return state.changed ? withoutEmptyWrappers(collapsed) : collapsed;
 };
