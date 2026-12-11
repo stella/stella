@@ -367,8 +367,7 @@ type GenerateRefinedSearchQueryOptions = {
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
-  safeDb: SafeDb;
-  completionDeps: SearchCompletionDeps;
+  resolvedCompletionDeps: ReturnType<SearchCompletionDeps>;
 };
 
 type SearchQueryValidation =
@@ -408,8 +407,7 @@ const generateRefinedSearchQuery = async ({
   admission,
   orgAIConfig,
   managedAIResidency,
-  safeDb,
-  completionDeps,
+  resolvedCompletionDeps,
 }: GenerateRefinedSearchQueryOptions) =>
   await Result.tryPromise({
     try: async () =>
@@ -441,7 +439,7 @@ const generateRefinedSearchQuery = async ({
         {
           generateObject: async (cloud) =>
             await generateTanStackObjectForTask(cloud),
-          ...completionDeps(safeDb),
+          ...resolvedCompletionDeps,
         },
       ),
     catch: (error: unknown) => error,
@@ -479,6 +477,7 @@ export const refineSearchQuery = async ({
     traceId: Bun.randomUUIDv7(),
   });
 
+  const resolvedCompletionDeps = completionDeps(safeDb);
   let lastValidationError: string | null = null;
 
   for (let attempt = 1; attempt <= SEARCH_REFINE_MAX_ATTEMPTS; attempt++) {
@@ -496,8 +495,7 @@ export const refineSearchQuery = async ({
         task: "short-text",
         scopeKey: null,
       }),
-      safeDb,
-      completionDeps,
+      resolvedCompletionDeps,
     });
 
     if (result.isErr()) {
