@@ -6,7 +6,11 @@ import fc from "fast-check";
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { assertProperty } from "@stll/property-testing";
 
-import { buildTurnParts, buildTurnPrompt } from "./transcript-handoff";
+import {
+  boundHarnessTranscript,
+  buildTurnParts,
+  buildTurnPrompt,
+} from "./transcript-handoff";
 
 const user = (content: string): ModelMessage => ({ role: "user", content });
 
@@ -257,5 +261,243 @@ describe("turn prompt from the portable transcript", () => {
     expect(toolResult(split)).toContain(
       `[tool result ${"a".repeat(2047)} [truncated]]`,
     );
+  });
+});
+
+describe("bounded transcript selection for wire admission", () => {
+  const serializedBytes = (messages: readonly ModelMessage[]) =>
+    new TextEncoder().encode(JSON.stringify(messages)).byteLength;
+
+  test("bounded transcript keeps latest request intact, respects count and byte budgets, preserves complete turns, and is idempotent", () => {
+    assertProperty(
+      "bounded transcript keeps latest request intact, respects count and byte budgets, preserves complete turns, and is idempotent",
+      fc.property(
+        fc.array(
+          fc.record({
+            userText: fc.string({ minLength: 1, maxLength: 600 }),
+            assistantText: fc.string({ minLength: 1, maxLength: 600 }),
+            toolResult: fc.string({ minLength: 0, maxLength: 4000 }),
+            withThinking: fc.boolean(),
+          }),
+          { minLength: 1, maxLength: 25 },
+        ),
+        fc.integer({ min: 1, max: 30 }),
+        fc.integer({ min: 400, max: 20_000 }),
+        (turns, maxMessages, maxBytes) => {
+          const history: ModelMessage[] = [];
+          for (const [index, turn] of turns.entries()) {
+            const callId = `call_${index}`;
+            history.push(user(`U${index}: ${turn.userText}`));
+            history.push({
+              role: "assistant",
+              content: `A${index}: ${turn.assistantText}`,
+              ...(turn.withThinking
+                ? { thinking: [{ content: `secret-thinking-${index}` }] }
+                : {}),
+              ...(turn.toolResult.length > 0
+                ? {
+                    toolCalls: [
+                      {
+                        id: callId,
+                        type: "function",
+                        function: {
+                          name: "mcp__stella__read_document",
+                          arguments: JSON.stringify({ id: `doc-${index}` }),
+                        },
+                      },
+                    ],
+                  }
+                : {}),
+            });
+            if (turn.toolResult.length > 0) {
+              history.push({
+                role: "tool",
+                toolCallId: callId,
+                content: turn.toolResult,
+              });
+            }
+          }
+          const latest = user("Latest question about § 2201?");
+          const messages = [...history, latest];
+          const fits = (candidate: readonly ModelMessage[]) =>
+            serializedBytes(candidate) <= maxBytes;
+
+          const first = boundHarnessTranscript({
+            messages,
+            maxMessages,
+            fits,
+          });
+          const second = boundHarnessTranscript({
+            messages,
+            maxMessages,
+            fits,
+          });
+          // Determinism.
+          expect(first).toEqual(second);
+          // Latest request is always preserved intact at the end.
+          expect(first.messages.at(-1)).toEqual(latest);
+
+          if (fits([latest])) {
+            expect(first.messages.length).toBeLessThanOrEqual(maxMessages);
+            expect(fits(first.messages)).toBe(true);
+            // Idempotence when the latest request fits.
+            const rebounded = boundHarnessTranscript({
+              messages: first.messages,
+              maxMessages,
+              fits,
+            });
+            expect(rebounded).toEqual({
+              messages: first.messages,
+              trimmed: false,
+            });
+          }
+
+          // No provider reasoning EVER leaks from historical assistant messages
+          // (even on the fast path when trimmed is false).
+          for (const msg of first.messages.slice(0, -1)) {
+            if (msg.role === "assistant") {
+              expect("thinking" in msg ? msg.thinking : undefined).toBe(
+                undefined,
+              );
+            }
+          }
+
+          // When history was compacted/trimmed, no orphan tool results start
+          // the transcript.
+          if (first.trimmed && first.messages.length > 1) {
+            expect(first.messages[0]?.role).toBe("user");
+          }
+
+          // Monotonicity: a strictly larger byte budget never retains fewer messages.
+          const largerBudget = boundHarnessTranscript({
+            messages,
+            maxMessages,
+            fits: (candidate) => serializedBytes(candidate) <= maxBytes + 4096,
+          });
+          expect(largerBudget.messages.length).toBeGreaterThanOrEqual(
+            first.messages.length,
+          );
+        },
+      ),
+      { numRuns: 50 },
+    );
+  });
+
+  test("bounded transcript compacts oversized tool payloads and media attachments before dropping turns", () => {
+    const messages: ModelMessage[] = [
+      {
+        role: "user",
+        content: [
+          { type: "text", content: "Check the scanned exhibit." },
+          {
+            type: "image",
+            source: {
+              type: "data",
+              value: `data:image/png;base64,${"A".repeat(25_000)}`,
+              mimeType: "image/png",
+            },
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: "Reading exhibit.",
+        thinking: [{ content: "private reasoning" }],
+        toolCalls: [
+          {
+            id: "c1",
+            type: "function",
+            function: {
+              name: "mcp__stella__read_document",
+              arguments: JSON.stringify({ payload: "x".repeat(10_000) }),
+            },
+          },
+          {
+            id: "steer_1",
+            type: "function",
+            function: {
+              name: CHAT_LOCAL_RUN_STEER_TOOL,
+              arguments: JSON.stringify({ text: "Focus on clause 4." }),
+            },
+          },
+        ],
+      },
+      { role: "tool", toolCallId: "c1", content: "y".repeat(20_000) },
+      {
+        role: "tool",
+        toolCallId: "steer_1",
+        content: '{"status":"delivered"}',
+      },
+      user("What did clause 4 say?"),
+    ];
+    const bounded = boundHarnessTranscript({
+      messages,
+      maxMessages: 100,
+      fits: (candidate) => serializedBytes(candidate) <= 10_000,
+    });
+    expect(bounded.trimmed).toBe(true);
+    // All turns survive because compacting media + tool payload brought it under budget.
+    expect(bounded.messages.length).toBe(4); // steer receipt dropped
+    expect(bounded.messages.at(-1)).toEqual(user("What did clause 4 say?"));
+    const rendered = prompt(bounded.messages, "standalone");
+    expect(rendered).toContain("User: Focus on clause 4.");
+    expect(rendered).toContain("[image attachment not carried over]");
+    expect(rendered).not.toContain("private reasoning");
+  });
+
+  test("bounded transcript drops oldest complete turns when message count exceeds limit", () => {
+    const history: ModelMessage[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      history.push(user(`Turn ${i}`));
+      history.push({ role: "assistant", content: `Answer ${i}` });
+    }
+    const latest = user("Current question");
+    const bounded = boundHarnessTranscript({
+      messages: [...history, latest],
+      maxMessages: 5,
+    });
+    expect(bounded.trimmed).toBe(true);
+    // 2 complete historical turns (4 messages) + latest = 5 messages.
+    expect(bounded.messages).toEqual([
+      user("Turn 4"),
+      { role: "assistant", content: "Answer 4" },
+      user("Turn 5"),
+      { role: "assistant", content: "Answer 5" },
+      latest,
+    ]);
+  });
+
+  test("bounded transcript strips duplicate structuredOutput and leading orphan tool results", () => {
+    const messages: ModelMessage[] = [
+      { role: "tool", toolCallId: "orphan_1", content: "orphan tool output" },
+      user("Summarize the judgment."),
+      {
+        role: "assistant",
+        content: "Short summary.",
+        thinking: [{ content: "hidden chain of thought" }],
+        structuredOutput: {
+          type: "structured-output",
+          status: "complete",
+          raw: "x".repeat(50_000),
+          data: { huge: "y".repeat(50_000) },
+        },
+      },
+      user("Follow-up question?"),
+    ];
+    const bounded = boundHarnessTranscript({
+      messages,
+      maxMessages: 100,
+      fits: (candidate) => serializedBytes(candidate) <= 4000,
+    });
+    expect(bounded.trimmed).toBe(true);
+    expect(bounded.messages[0]?.role).toBe("user");
+    expect(bounded.messages).toHaveLength(3);
+    expect(bounded.messages.at(-1)).toEqual(user("Follow-up question?"));
+    const assistant = bounded.messages[1];
+    expect(assistant?.role).toBe("assistant");
+    expect(assistant !== undefined && "structuredOutput" in assistant).toBe(
+      false,
+    );
+    expect(assistant !== undefined && "thinking" in assistant).toBe(false);
   });
 });
