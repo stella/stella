@@ -13,6 +13,7 @@ import { copyRichToClipboard, copyToClipboard } from "@stll/clipboard";
 import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
 import { CopyFeedback, useCopiedFeedback } from "@stll/ui/copy-button";
+import type { CopyFeedbackLabelWidth } from "@stll/ui/copy-button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import type { CopyToClipboardIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
@@ -344,7 +345,12 @@ type CopyButtonElementProps = Omit<
   "aria-label" | "children" | "onClick"
 >;
 
-type CopyFeedbackOptions = Omit<CopyControlFeedbackProps, "control">;
+// The label's width is the action row's to choose (`ActionRowCopyControl`);
+// a standalone copy control always reserves the wider label.
+type CopyFeedbackOptions = Omit<
+  CopyControlFeedbackProps,
+  "control" | "labelWidth"
+>;
 
 type CopyButtonProps = CopyButtonElementProps & CopyFeedbackOptions;
 

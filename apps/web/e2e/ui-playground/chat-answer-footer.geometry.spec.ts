@@ -109,7 +109,11 @@ for (const viewport of ROW_VIEWPORTS) {
             footer.locator("[data-chat-turn-duration]"),
           ).toBeVisible();
           await page.clock.pauseAt(PAGE_CLOCK_PAUSE_MS);
-          await footer.locator("[data-ui-row-item]").first().click();
+          // The copy control is the item that announces its state.
+          await footer
+            .locator("[data-ui-row-item]")
+            .filter({ has: page.locator("[aria-live]") })
+            .click();
           await expect(footer.locator("[data-copied]")).toBeVisible();
           await expectUniformRow(page, footer, { sampling: "driver-polls" });
         });

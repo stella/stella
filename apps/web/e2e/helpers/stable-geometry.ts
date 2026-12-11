@@ -295,6 +295,7 @@ export const expectUniformRow = async (
         if (
           style.display === "none" ||
           style.visibility === "hidden" ||
+          style.visibility === "collapse" ||
           Number.parseFloat(style.opacity) === 0 ||
           box.width <= 1 ||
           box.height <= 1
@@ -316,8 +317,11 @@ export const expectUniformRow = async (
         ) {
           continue;
         }
+        // The words only: whitespace around them paints nothing.
+        const text = node.textContent ?? "";
         const range = document.createRange();
-        range.selectNodeContents(node);
+        range.setStart(node, text.length - text.trimStart().length);
+        range.setEnd(node, text.trimEnd().length);
         rects.push(...range.getClientRects());
       }
       for (const glyph of item.querySelectorAll("svg")) {
@@ -325,18 +329,32 @@ export const expectUniformRow = async (
           rects.push(glyph.getBoundingClientRect());
         }
       }
-      const painted = rects.filter((rect) => rect.width > 1 && rect.height > 1);
-      // A divider is a rule with no glyphs or text: its box is its ink.
-      return painted.length > 0 ? painted : [item.getBoundingClientRect()];
+      // A drawn border (an outline button) is ink too.
+      const style = getComputedStyle(item);
+      const border = (width: string, color: string) =>
+        Number.parseFloat(width) > 0 &&
+        color !== "transparent" &&
+        !/^rgba\(.*,\s*0\)$/u.test(color);
+      if (
+        border(style.borderLeftWidth, style.borderLeftColor) ||
+        border(style.borderRightWidth, style.borderRightColor)
+      ) {
+        rects.push(item.getBoundingClientRect());
+      }
+      return rects.filter((rect) => rect.width > 1 && rect.height > 1);
     };
     const spaced = own("[data-ui-row-item], [data-ui-row-separator]").map(
       (element) => {
         const box = element.getBoundingClientRect();
-        const rects = ink(element);
+        // A divider is a rule with no glyphs or text: its box is its ink.
+        const rects = element.matches("[data-ui-row-separator]")
+          ? [box]
+          : ink(element);
         return {
           centre: box.top + box.height / 2,
           end: Math.max(...rects.map((rect) => rect.right)),
           label: (element.textContent ?? "").trim() || "|",
+          painted: rects.length > 0,
           start: Math.min(...rects.map((rect) => rect.left)),
         };
       },
@@ -347,6 +365,10 @@ export const expectUniformRow = async (
   if (first === undefined || measured.items.length < 2) {
     throw new Error("The row must hold at least two items to compare");
   }
+  // An item that paints nothing has no visible edge to measure a gap from.
+  expect(
+    measured.spaced.filter((box) => !box.painted).map((box) => box.label),
+  ).toEqual([]);
   for (const item of measured.items) {
     expect(Math.abs(item.fontSize - first.fontSize)).toBeLessThanOrEqual(
       tolerancePx,

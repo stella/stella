@@ -35,13 +35,14 @@ const TEXT_CLASS = {
 /**
  * A labelled control in the row: the `xs` button's box at one fixed height
  * and type. Icons are sized here, sized or not, so a glyph a child brings at
- * its own size still matches the row's.
+ * its own size still matches the row's, and sit flush with the inset (no
+ * optical pull-in), so a glyph is as far from a neighbour as a word.
  */
 const CONTROL_CLASS = {
   compact:
-    "h-6 sm:h-6 gap-1 text-xs sm:text-xs [&_svg]:size-3.5 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5",
+    "h-6 sm:h-6 gap-1 [&_svg]:mx-0 text-xs sm:text-xs [&_svg]:size-3.5 [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5",
   default:
-    "h-7 sm:h-7 gap-1.5 text-sm sm:text-sm [&_svg]:size-4 [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-4",
+    "h-7 sm:h-7 gap-1.5 [&_svg]:mx-0 text-sm sm:text-sm [&_svg]:size-4 [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-4",
 } as const satisfies Record<ActionRowDensity, string>;
 
 /**
