@@ -235,6 +235,8 @@ type StartCompletionRunInput = {
    */
   attachments?: readonly LocalRunAttachment[];
   outputSchema?: CompletionRunStart["outputSchema"];
+  /** Optional override for interactive consult runs so they do not starve background actions. */
+  maxOpenCompletions?: number;
 };
 
 type StartCompletionRunOutcome =
@@ -632,7 +634,13 @@ const startCompletionRun = async (
         harnessVersion: input.harnessVersion,
         model: input.model,
         reasoningEffort: input.reasoningEffort,
-        run: { kind: "completion", attachments: attachments !== null },
+        run: {
+          kind: "completion",
+          attachments: attachments !== null,
+          ...(input.maxOpenCompletions === undefined
+            ? {}
+            : { maxOpenCompletions: input.maxOpenCompletions }),
+        },
         // No MCP token reaches a completion run, so it reaches no workspace.
         workspaceIds: [],
         linkedFolderId: null,
