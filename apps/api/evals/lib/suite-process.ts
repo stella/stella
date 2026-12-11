@@ -105,6 +105,43 @@ type LoggedCommandEnd = { lastErrorLine: string } & (
   { type: "exited"; exitCode: number } | { type: "timed-out" }
 );
 
+/** Largest signed 32-bit delay accepted by `setTimeout` before clamping to 1 ms. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/** Schedules `onTimeout` after `delayMs`, chaining timers past the 32-bit `setTimeout` cap. */
+const scheduleDeadline = (
+  delayMs: number,
+  onTimeout: () => void,
+): (() => void) => {
+  let remaining = Math.max(0, delayMs);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let cancelled = false;
+  const arm = () => {
+    if (cancelled) {
+      return;
+    }
+    const step = Math.min(remaining, MAX_TIMEOUT_MS);
+    remaining -= step;
+    timer = setTimeout(() => {
+      if (cancelled) {
+        return;
+      }
+      if (remaining > 0) {
+        arm();
+      } else {
+        onTimeout();
+      }
+    }, step);
+  };
+  arm();
+  return () => {
+    cancelled = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  };
+};
+
 export const runLoggedCommand = async ({
   command,
   cwd,
@@ -120,10 +157,10 @@ export const runLoggedCommand = async ({
     stderr: "pipe",
   });
   const limit = { passed: false };
-  const timer = setTimeout(() => {
+  const cancelDeadline = scheduleDeadline(timeLimitMs, () => {
     limit.passed = true;
     child.kill();
-  }, timeLimitMs);
+  });
   const decoder = new TextDecoder();
   let lastErrorLine = "";
   for await (const chunk of child.stderr) {
@@ -137,7 +174,7 @@ export const runLoggedCommand = async ({
         ?.trim() ?? lastErrorLine;
   }
   const exitCode = await child.exited;
-  clearTimeout(timer);
+  cancelDeadline();
   return limit.passed
     ? { type: "timed-out", lastErrorLine }
     : { type: "exited", exitCode, lastErrorLine };
