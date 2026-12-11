@@ -619,7 +619,7 @@ describe("renderLookupOutput", () => {
     "renders the declined ORSR court token from %s",
     (courtName, court, genitive) => {
       const company = {
-        ico: "98173529",
+        ico: "98004310",
         name: "Dunajská logistika, s.r.o.",
         legalForm: "Spoločnosť s ručením obmedzeným",
         address: null,
@@ -632,7 +632,7 @@ describe("renderLookupOutput", () => {
         status: { type: "active" },
         statutoryBodies: [],
         stakeholders: [],
-        registryUrl: "https://example.invalid/sk/98173529",
+        registryUrl: "https://example.invalid/sk/98004310",
       } satisfies OrsrCompany;
       const hit = {
         registry: "orsr",
@@ -647,7 +647,7 @@ describe("renderLookupOutput", () => {
         renderLookupOutput("v Obchodnom registri [court genitive]", hit),
       ).toBe(`v Obchodnom registri ${genitive}`.trim());
       expect(renderLookupOutput("IČO: [registry number spaced]", hit)).toBe(
-        "IČO: 98 173 529",
+        "IČO: 98 004 310",
       );
     },
   );
@@ -1823,7 +1823,7 @@ describe("built-in party clauses", () => {
         };
 
   const ORSR_COMPANY = {
-    ico: "98173529",
+    ico: "98004310",
     name: "Dunajská logistika, s.r.o.",
     legalForm: "Spoločnosť s ručením obmedzeným",
     address: null,
@@ -1841,7 +1841,7 @@ describe("built-in party clauses", () => {
     status: { type: "active" },
     statutoryBodies: [],
     stakeholders: [],
-    registryUrl: "https://example.invalid/sk/98173529",
+    registryUrl: "https://example.invalid/sk/98004310",
   } satisfies OrsrCompany;
 
   const orsrHit = (
@@ -1864,20 +1864,20 @@ describe("built-in party clauses", () => {
         orsrHit(ORSR_COMPANY, "Tematínska 9, Bratislava"),
       ),
     ).toBe(
-      "**Dunajská logistika, s.r.o.**, so sídlom Tematínska 9, Bratislava, IČO: 98 173 529, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 48217/B",
+      "**Dunajská logistika, s.r.o.**, so sídlom Tematínska 9, Bratislava, IČO: 98 004 310, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 48217/B",
     );
   });
 
   test("ORSR drops the address and the citation when they are absent", () => {
     expect(renderLookupOutput(null, orsrHit(ORSR_COMPANY, null))).toBe(
-      "**Dunajská logistika, s.r.o.**, IČO: 98 173 529, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 48217/B",
+      "**Dunajská logistika, s.r.o.**, IČO: 98 004 310, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 48217/B",
     );
     expect(
       renderLookupOutput(
         null,
         orsrHit({ ...ORSR_COMPANY, courtFile: null }, null),
       ),
-    ).toBe("**Dunajská logistika, s.r.o.**, IČO: 98 173 529");
+    ).toBe("**Dunajská logistika, s.r.o.**, IČO: 98 004 310");
   });
 
   test("ORSR drops the citation when the court is not a known one", () => {
@@ -1896,7 +1896,7 @@ describe("built-in party clauses", () => {
           null,
         ),
       ),
-    ).toBe("**Dunajská logistika, s.r.o.**, IČO: 98 173 529");
+    ).toBe("**Dunajská logistika, s.r.o.**, IČO: 98 004 310");
   });
 
   test("ORSR cites the court file in the register's own order", () => {

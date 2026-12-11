@@ -280,17 +280,19 @@ describe("ORSR lookup detail", () => {
     data: [
       {
         id: 1,
-        registrationNumber: "31333532",
-        fileReference: { section: "Sro", insertNumber: 3586, court: "B" },
+        registrationNumber: "98004310",
+        fileReference: { section: "Sro", insertNumber: 48_217, court: "B" },
       },
     ],
   };
   const EXTRACT = {
-    fileReference: { section: "Sro", insertNumber: 3586, court: "B" },
+    fileReference: { section: "Sro", insertNumber: 48_217, court: "B" },
     legalPerson: {
-      id: [{ identifierType: { item: "IČO" }, identifierValue: "31333532" }],
+      id: [{ identifierType: { item: "IČO" }, identifierValue: "98004310" }],
       corporateBody: {
-        corporateBodyFullName: [{ current: true, value: "ESET, spol. s r.o." }],
+        corporateBodyFullName: [
+          { current: true, value: "Dunajská logistika, s.r.o." },
+        ],
       },
     },
   };
@@ -305,7 +307,7 @@ describe("ORSR lookup detail", () => {
   const lookupWith = async (
     detail: "standard" | "full" | undefined,
     refusedExtract?: Response,
-    query = "31333532",
+    query = "98004310",
   ): Promise<{ paths: string[]; result: unknown }> => {
     const paths: string[] = [];
     const original = globalThis.fetch;
@@ -352,7 +354,11 @@ describe("ORSR lookup detail", () => {
   });
 
   test("requires an IČO before sending an ORSR request", async () => {
-    const { paths, result } = await lookupWith("full", undefined, "ESET");
+    const { paths, result } = await lookupWith(
+      "full",
+      undefined,
+      "Dunajská logistika",
+    );
     expect(paths).toEqual([]);
     expect(result).toMatchObject({
       code: "name_search_unsupported",
@@ -392,7 +398,7 @@ describe("ORSR lookup detail", () => {
     ]);
     expect(result).toMatchObject({
       hit: {
-        name: "ESET, spol. s r.o.",
+        name: "Dunajská logistika, s.r.o.",
         details: {
           registry: "orsr",
           detail: "full",
@@ -442,19 +448,19 @@ describe("jurisdiction routing", () => {
 
   test("ORSR requires full detail or an explicit current-extract request", () => {
     expect(
-      validateRegistryLookupSelection("orsr", undefined, "31333532"),
+      validateRegistryLookupSelection("orsr", undefined, "98004310"),
     ).toMatchObject({ status: 400, code: "validation_error" });
     expect(
-      validateRegistryLookupSelection("orsr", "standard", "31333532"),
+      validateRegistryLookupSelection("orsr", "standard", "98004310"),
     ).toMatchObject({ status: 400, code: "validation_error" });
     expect(
-      validateRegistryLookupSelection("orsr", "full", "31333532"),
+      validateRegistryLookupSelection("orsr", "full", "98004310"),
     ).toBeUndefined();
     expect(
       validateRegistryLookupSelection(
         "orsr",
         "standard",
-        "31333532",
+        "98004310",
         "commercial-register-extract",
       ),
     ).toBeUndefined();
@@ -462,7 +468,7 @@ describe("jurisdiction routing", () => {
       validateRegistryLookupSelection(
         "orsr",
         "standard",
-        "ESET",
+        "Dunajská logistika",
         "commercial-register-extract",
       ),
     ).toMatchObject({ status: 400, code: "validation_error" });
@@ -471,8 +477,8 @@ describe("jurisdiction routing", () => {
   test("RPO treats any eight digits as an IČO, checksum or not", () => {
     const { isCanonicalId } = BUSINESS_REGISTRY_DISPATCH.rpo;
     expect(isCanonicalId("11111111")).toBe(true);
-    expect(isCanonicalId("31 333 532")).toBe(true);
-    expect(isCanonicalId("ESET")).toBe(false);
+    expect(isCanonicalId("98 004 310")).toBe(true);
+    expect(isCanonicalId("Dunajská logistika")).toBe(false);
   });
 });
 
