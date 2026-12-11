@@ -423,6 +423,11 @@ const COMPLETED_TURN_FOLLOW_UPS_FAILED = failureSink({
   expected: [],
 });
 
+const LOCAL_CONSULT_AUDIT_FAILED = failureSink({
+  event: "chat.local_consult.audit_failed",
+  expected: [],
+});
+
 /** The audit of a turn refused under the network policy was not written. */
 const NETWORK_REFUSAL_AUDIT_FAILED = failureSink({
   event: "chat.local_run.network_refusal_audit_failed",
@@ -4055,13 +4060,10 @@ export const createSendMessage = (
                               });
                             });
                             if (auditResult.isErr()) {
-                              captureError(
-                                auditResult.error,
-                                handlerErrorContext(
-                                  "chat.localConsult.recordAudit_error",
-                                  { threadId: body.threadId },
-                                ),
-                              );
+                              observeFailure(auditResult.error, {
+                                sink: LOCAL_CONSULT_AUDIT_FAILED,
+                                ctx: { threadId: body.threadId },
+                              });
                             }
                           },
                         },
