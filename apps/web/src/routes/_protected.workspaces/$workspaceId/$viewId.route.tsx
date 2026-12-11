@@ -129,24 +129,25 @@ export const Route = createFileRoute(
         return;
       }
 
-      await ensureRouteQueryData(
-        queryClient,
-        overviewOptions({
-          workspaceId,
-          organizationId: context.user.activeOrganizationId,
-        }),
-      );
-
-      if (
-        !(await isTimeBillingRouteEnabled(queryClient, {
+      const [, timeBillingEnabled, role] = await Promise.all([
+        ensureRouteQueryData(
+          queryClient,
+          overviewOptions({
+            workspaceId,
+            organizationId: context.user.activeOrganizationId,
+          }),
+        ),
+        isTimeBillingRouteEnabled(queryClient, {
           userId: context.user.id,
           organizationId: context.user.activeOrganizationId,
-        }))
-      ) {
+        }),
+        ensureRouteQueryData(queryClient, roleOptions),
+      ]);
+
+      if (!timeBillingEnabled) {
         return;
       }
 
-      const role = await ensureRouteQueryData(queryClient, roleOptions);
       const canReadTimeEntries = authClient.organization.checkRolePermission({
         role,
         permissions: { timeEntry: ["read"] },

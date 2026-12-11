@@ -210,6 +210,10 @@ export const startSignedInShellRequests = ({
     });
   };
   detached(
+    prefetchRouteQuery(queryClient, roleOptions, onPrefetchError),
+    "protected-layout.role-prefetch",
+  );
+  detached(
     prefetchRouteQuery(
       queryClient,
       aiAvailabilityOptions({ organizationId }),

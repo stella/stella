@@ -120,10 +120,9 @@ export const Route = createFileRoute(
       "document.prefetch",
     );
 
-    const entity = await entityPromise;
-
     // useSyncJustifications mounts with entityIds=[deps.entity] as soon as the
-    // component renders; warm the same query so it's a cache hit. The hook
+    // component renders; warm the same query in the first wave alongside
+    // entity + versions so it does not wait on `await entityPromise`. The hook
     // normalizes entityIds (dedupe + sort) before building the key, but for a
     // single-element array that's a no-op, so the key matches exactly.
     detached(
@@ -148,6 +147,8 @@ export const Route = createFileRoute(
       ),
       "document.prefetch",
     );
+
+    const entity = await entityPromise;
 
     // `field` is the fieldId FullscreenPdfViewer eventually reads via
     // usePDFStore, but on a cold navigation that store is only just created
