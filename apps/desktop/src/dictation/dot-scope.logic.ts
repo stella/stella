@@ -14,7 +14,7 @@ export const DOT_SCOPE_PHASES = {
 
 export type DotScopePhase = keyof typeof DOT_SCOPE_PHASES;
 
-export type DotSpringSpec = {
+type DotSpringSpec = {
   readonly duration: number;
   readonly bounce: number;
 };
@@ -194,7 +194,7 @@ const clamp = (value: number, low: number, high: number): number =>
 
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 
-export const smoothstep = (edge0: number, edge1: number, x: number): number => {
+const smoothstep = (edge0: number, edge1: number, x: number): number => {
   const span = edge1 - edge0;
   if (Math.abs(span) < 1e-6) {
     return x < edge0 ? 0 : 1;
