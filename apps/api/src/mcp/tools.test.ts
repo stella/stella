@@ -4841,7 +4841,7 @@ describe("OpenAI-compatible MCP tools", () => {
       });
 
       for (const caseLawVisibilityRevision of [undefined, "42"]) {
-        test(`collects a 26-second corpus search using its retry cursor (revision ${caseLawVisibilityRevision})`, async () => {
+        test(`collects a 26-second corpus search using its retry cursor (revision ${caseLawVisibilityRevision ?? "none"})`, async () => {
           const { store, hasAnyFinished } = createFakeContinuationStore();
           const deadlineStarted = Promise.withResolvers<number>();
           const deadlinePassed = Promise.withResolvers<undefined>();

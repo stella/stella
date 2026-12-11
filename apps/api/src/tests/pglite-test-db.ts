@@ -1499,6 +1499,14 @@ export const capturePgliteDatabaseBaseline = async (
 const objectKey = ({ identity, kind }: PgliteStructuralObject) =>
   `${kind}:${identity}`;
 
+/** Populated singleton baseline tables with deterministic reset SQL. */
+const RESTORABLE_BASELINE_TABLES = new Map<string, string>([
+  [
+    "public.case_law_visibility_revision",
+    `DELETE FROM "public"."case_law_visibility_revision"; INSERT INTO "public"."case_law_visibility_revision" ("id", "revision") VALUES (1, 0)`,
+  ],
+]);
+
 /** Restore a captured schema-only baseline without scanning application rows. */
 export const resetPgliteDatabase = async (
   client: PGlite,
@@ -1511,8 +1519,10 @@ export const resetPgliteDatabase = async (
     readStructuralFingerprint(client),
   ]);
   const writtenTables = writtenRows.map(({ identity }) => identity);
-  const populatedWrite = writtenTables.find((identity) =>
-    baseline.populatedTables.has(identity),
+  const populatedWrite = writtenTables.find(
+    (identity) =>
+      baseline.populatedTables.has(identity) &&
+      !RESTORABLE_BASELINE_TABLES.has(identity),
   );
   if (populatedWrite !== undefined) {
     panic(
@@ -1586,10 +1596,22 @@ export const resetPgliteDatabase = async (
       `ALTER TABLE ${quoteSqlIdentifier(schemaName)}.${quoteSqlIdentifier(tableName)} ${action} TRIGGER ${quoteSqlIdentifier(triggerName)}`,
     );
   }
-  if (writtenTables.length > 0) {
+  const truncatableTables = writtenTables.filter(
+    (identity) => !RESTORABLE_BASELINE_TABLES.has(identity),
+  );
+  const restorableTables = writtenTables.filter((identity) =>
+    RESTORABLE_BASELINE_TABLES.has(identity),
+  );
+  if (truncatableTables.length > 0) {
     statements.push(
-      `TRUNCATE ${writtenTables.map(quoteQualifiedName).join(", ")} RESTART IDENTITY CASCADE`,
+      `TRUNCATE ${truncatableTables.map(quoteQualifiedName).join(", ")} RESTART IDENTITY CASCADE`,
     );
+  }
+  for (const identity of restorableTables) {
+    const restoreSql = RESTORABLE_BASELINE_TABLES.get(identity);
+    if (restoreSql !== undefined) {
+      statements.push(restoreSql);
+    }
   }
   statements.push(`TRUNCATE ${RESET_SCHEMA}.written_tables`);
   await client.exec(`${statements.join(";\n")};`);
