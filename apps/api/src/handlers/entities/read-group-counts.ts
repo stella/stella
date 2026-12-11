@@ -6,9 +6,9 @@ import * as v from "valibot";
 import { TASK_STATUSES } from "@stll/api-contract";
 
 import { assertIdentifierLiteral } from "@/api/db/json-utils";
-import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, properties } from "@/api/db/schema";
 import type { EntityKind } from "@/api/db/schema-validators";
+import type { Transaction } from "@/api/db/types";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -145,9 +145,9 @@ const readGroupCounts = createSafeHandler(
     // frontend already hides non-select groupings, but this read endpoint is a
     // boundary: grouping a large free-form (text/date/int) column would bucket
     // every distinct value into an unbounded, expensive response.
-    const propertyRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const countsResult = yield* Result.await(
+      safeDb(async (tx) => {
+        const propertyRows = await tx
           .select({ content: properties.content })
           .from(properties)
           .where(
@@ -156,35 +156,36 @@ const readGroupCounts = createSafeHandler(
               eq(properties.workspaceId, workspaceId),
             ),
           )
-          .limit(1),
-      ),
+          .limit(1);
+        const property = propertyRows.at(0);
+        if (
+          !property ||
+          (property.content.type !== "single-select" &&
+            property.content.type !== "multi-select")
+        ) {
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Group counts are only supported for select properties",
+            }),
+          );
+        }
+        return await readPropertyGroupCounts({
+          tx,
+          baseConditions: documentConditions,
+          propertyId,
+          // Configured option values are kept regardless of the bucket cap; only
+          // stale (out-of-options) values are capped.
+          optionValues: property.content.options.map((option) => option.value),
+        });
+      }),
     );
-    const property = propertyRows.at(0);
-    if (
-      !property ||
-      (property.content.type !== "single-select" &&
-        property.content.type !== "multi-select")
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Group counts are only supported for select properties",
-        }),
-      );
-    }
-    return yield* readPropertyGroupCounts({
-      safeDb,
-      baseConditions: documentConditions,
-      propertyId,
-      // Configured option values are kept regardless of the bucket cap; only
-      // stale (out-of-options) values are capped.
-      optionValues: property.content.options.map((option) => option.value),
-    });
+    return countsResult;
   },
 );
 
 type ReadPropertyGroupCountsArgs = {
-  safeDb: SafeDb;
+  tx: Transaction;
   baseConditions: SQL | undefined;
   propertyId: string;
   optionValues: string[];
@@ -197,53 +198,49 @@ type ReadPropertyGroupCountsArgs = {
 // uncategorized (null) bucket is computed separately as the count of base
 // entities with no non-empty value for the property — the NOT EXISTS form from
 // kanban-group-condition — and appended only when non-zero.
-async function* readPropertyGroupCounts({
-  safeDb,
+const readPropertyGroupCounts = async ({
+  tx,
   baseConditions,
   propertyId,
   optionValues,
-}: ReadPropertyGroupCountsArgs) {
+}: ReadPropertyGroupCountsArgs) => {
   const baseWhere = baseConditions ?? sql`true`;
   const optionArray = buildOptionArraySql(optionValues);
 
-  const valueRows = yield* Result.await(
-    safeDb((tx) =>
-      tx.execute<GroupCountRow>(sql`
-        SELECT group_value AS "value", count(*)::int AS "count"
-        FROM ${entities}
-        CROSS JOIN LATERAL (
-          SELECT elem AS group_value
-          FROM fields f
-          CROSS JOIN LATERAL jsonb_array_elements_text(
-            -- Guard the unnest against scalars: the planner may evaluate this
-            -- LATERAL before the WHERE filters non-array rows, so feed an empty
-            -- array for non-arrays instead of letting Postgres raise "cannot
-            -- extract elements from a scalar".
-            CASE
-              WHEN jsonb_typeof(f.content->'value') = 'array'
-              THEN f.content->'value'
-              ELSE '[]'::jsonb
-            END
-          ) AS elem
-          WHERE f.workspace_id = ${entities.workspaceId}
-            AND f.entity_version_id = ${entities.currentVersionId}
-            AND f.property_id = ${propertyId}
-            AND jsonb_typeof(f.content->'value') = 'array'
-          UNION ALL
-          SELECT f.content->>'value' AS group_value
-          FROM fields f
-          WHERE f.workspace_id = ${entities.workspaceId}
-            AND f.entity_version_id = ${entities.currentVersionId}
-            AND f.property_id = ${propertyId}
-            AND jsonb_typeof(f.content->'value') != 'array'
-            AND COALESCE(f.content->>'value', '') != ''
-        ) AS group_values
-        WHERE ${baseWhere}
-          AND group_value = ANY(${optionArray})
-        GROUP BY group_value
-      `),
-    ),
-  );
+  const valueRows = await tx.execute<GroupCountRow>(sql`
+    SELECT group_value AS "value", count(*)::int AS "count"
+    FROM ${entities}
+    CROSS JOIN LATERAL (
+      SELECT elem AS group_value
+      FROM fields f
+      CROSS JOIN LATERAL jsonb_array_elements_text(
+        -- Guard the unnest against scalars: the planner may evaluate this
+        -- LATERAL before the WHERE filters non-array rows, so feed an empty
+        -- array for non-arrays instead of letting Postgres raise "cannot
+        -- extract elements from a scalar".
+        CASE
+          WHEN jsonb_typeof(f.content->'value') = 'array'
+          THEN f.content->'value'
+          ELSE '[]'::jsonb
+        END
+      ) AS elem
+      WHERE f.workspace_id = ${entities.workspaceId}
+        AND f.entity_version_id = ${entities.currentVersionId}
+        AND f.property_id = ${propertyId}
+        AND jsonb_typeof(f.content->'value') = 'array'
+      UNION ALL
+      SELECT f.content->>'value' AS group_value
+      FROM fields f
+      WHERE f.workspace_id = ${entities.workspaceId}
+        AND f.entity_version_id = ${entities.currentVersionId}
+        AND f.property_id = ${propertyId}
+        AND jsonb_typeof(f.content->'value') != 'array'
+        AND COALESCE(f.content->>'value', '') != ''
+    ) AS group_values
+    WHERE ${baseWhere}
+      AND group_value = ANY(${optionArray})
+    GROUP BY group_value
+  `);
 
   // Uncategorized = no value matching a current option (so stale and empty
   // cells fold here). Reuse the kanban-group condition so the count matches the
@@ -257,14 +254,10 @@ async function* readPropertyGroupCounts({
     return Result.err(uncategorizedResult.error);
   }
   const uncategorizedCondition = uncategorizedResult.value;
-  const uncategorizedRows = yield* Result.await(
-    safeDb((tx) =>
-      tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(entities)
-        .where(and(baseWhere, uncategorizedCondition)),
-    ),
-  );
+  const uncategorizedRows = await tx
+    .select({ count: sql<number>`count(*)::int` })
+    .from(entities)
+    .where(and(baseWhere, uncategorizedCondition));
 
   const counts: GroupCount[] = valueRows.map((row) => ({
     value: row.value,
@@ -276,6 +269,6 @@ async function* readPropertyGroupCounts({
   }
 
   return Result.ok({ counts });
-}
+};
 
 export default readGroupCounts;

@@ -300,9 +300,9 @@ const calendarTasks = createSafeHandler(
       dateClause,
     );
     const limit = LIMITS.calendarTasksMax;
-    const taskIdRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const loaded = yield* Result.await(
+      safeDb(async (tx) => {
+        const taskIdRows = await tx
           .select({ id: entities.id })
           .from(entities)
           .where(whereClause)
@@ -312,11 +312,62 @@ const calendarTasks = createSafeHandler(
               session.activeOrganizationId,
             ),
           )
-          .limit(limit + 1),
-      ),
+          .limit(limit + 1);
+
+        if (taskIdRows.length > limit) {
+          return { status: "limit-exceeded" as const };
+        }
+
+        const taskIds = taskIdRows.map((row) => row.id);
+        if (taskIds.length === 0) {
+          return { status: "empty" as const };
+        }
+
+        const idFilter = inArray(entities.id, taskIds);
+        const taskRows = await tx
+          .select({
+            id: entities.id,
+            name: entities.name,
+            status: entities.status,
+            createdAt: entities.createdAt,
+            updatedAt: entities.updatedAt,
+            dueDate: entities.dueDate,
+            startAt: entities.startAt,
+            endAt: entities.endAt,
+            occurredAt: entities.occurredAt,
+          })
+          .from(entities)
+          .where(idFilter);
+        const fieldRows =
+          fieldPropertyIds.length === 0
+            ? []
+            : await tx
+                .select({
+                  entityId: entities.id,
+                  id: fields.id,
+                  propertyId: fields.propertyId,
+                  content: fields.content,
+                })
+                .from(fields)
+                .innerJoin(
+                  entities,
+                  and(
+                    eq(fields.entityVersionId, entities.currentVersionId),
+                    idFilter,
+                  ),
+                )
+                .where(
+                  and(
+                    eq(fields.workspaceId, workspaceId),
+                    inArray(fields.propertyId, fieldPropertyIds),
+                    sql`${fields.content}->>'type' = 'date'`,
+                  ),
+                );
+        return { status: "ok" as const, taskIds, taskRows, fieldRows };
+      }),
     );
 
-    if (taskIdRows.length > limit) {
+    if (loaded.status === "limit-exceeded") {
       return Result.err(
         new HandlerError({
           status: 422,
@@ -324,58 +375,10 @@ const calendarTasks = createSafeHandler(
         }),
       );
     }
-
-    const taskIds = taskIdRows.map((row) => row.id);
-    if (taskIds.length === 0) {
+    if (loaded.status === "empty") {
       return Result.ok({ tasks: [] });
     }
-
-    const idFilter = inArray(entities.id, taskIds);
-    const [taskRows, fieldRows] = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await Promise.all([
-            tx
-              .select({
-                id: entities.id,
-                name: entities.name,
-                status: entities.status,
-                createdAt: entities.createdAt,
-                updatedAt: entities.updatedAt,
-                dueDate: entities.dueDate,
-                startAt: entities.startAt,
-                endAt: entities.endAt,
-                occurredAt: entities.occurredAt,
-              })
-              .from(entities)
-              .where(idFilter),
-            fieldPropertyIds.length === 0
-              ? Promise.resolve([])
-              : tx
-                  .select({
-                    entityId: entities.id,
-                    id: fields.id,
-                    propertyId: fields.propertyId,
-                    content: fields.content,
-                  })
-                  .from(fields)
-                  .innerJoin(
-                    entities,
-                    and(
-                      eq(fields.entityVersionId, entities.currentVersionId),
-                      idFilter,
-                    ),
-                  )
-                  .where(
-                    and(
-                      eq(fields.workspaceId, workspaceId),
-                      inArray(fields.propertyId, fieldPropertyIds),
-                      sql`${fields.content}->>'type' = 'date'`,
-                    ),
-                  ),
-          ]),
-      ),
-    );
+    const { taskIds, taskRows, fieldRows } = loaded;
 
     const fieldsByEntityId = new Map<string, CalendarTaskField[]>();
     for (const field of fieldRows) {
@@ -401,7 +404,10 @@ const calendarTasks = createSafeHandler(
       }
     }
 
-    const taskRowsById = new Map(taskRows.map((task) => [task.id, task]));
+    const taskRowsById = new Map<string, (typeof taskRows)[number]>();
+    for (const task of taskRows) {
+      taskRowsById.set(task.id, task);
+    }
     const tasks: CalendarTask[] = [];
     for (const taskId of taskIds) {
       const task = taskRowsById.get(taskId);

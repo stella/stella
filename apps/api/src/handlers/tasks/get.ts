@@ -33,9 +33,9 @@ const readTaskById = createSafeHandler(
     params: readTaskByIdParamsSchema,
   },
   async function* ({ workspaceId, params, safeDb }) {
-    const task = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.entities.findFirst({
+    const loaded = yield* Result.await(
+      safeDb(async (tx) => {
+        const task = await tx.query.entities.findFirst({
           columns: { parentId: false },
           extras: {
             parentId: (table) => parentContext.id(table.parentId),
@@ -176,32 +176,30 @@ const readTaskById = createSafeHandler(
               },
             },
           },
-        }),
-      ),
+        });
+        if (!task) {
+          return null;
+        }
+        // The task a workflow review gate raised opens onto its run: the gate's
+        // instructions and the AI output under review live there, not here.
+        const gate = await reviewGateForTask(tx, {
+          workspaceId,
+          taskEntityId: params.taskId,
+        });
+        return { task, gateRunId: gate?.runId ?? null };
+      }),
     );
 
-    if (!task) {
+    if (loaded === null) {
       return Result.err(
         new HandlerError({ status: 404, message: "Task not found" }),
       );
     }
 
-    // The task a workflow review gate raised opens onto its run: the gate's
-    // instructions and the AI output under review live there, not here.
-    const gate = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await reviewGateForTask(tx, {
-            workspaceId,
-            taskEntityId: params.taskId,
-          }),
-      ),
-    );
-    const gateRunId = gate?.runId ?? null;
-
     return Result.ok({
-      ...task,
-      flowReview: gateRunId === null ? null : { runId: gateRunId },
+      ...loaded.task,
+      flowReview:
+        loaded.gateRunId === null ? null : { runId: loaded.gateRunId },
     });
   },
 );
