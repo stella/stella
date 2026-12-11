@@ -2741,39 +2741,43 @@ export const parseConfigureEntries = (
   // refused whole before any key is dropped: dropping the name the schema
   // does not declare would apply the other value as if it were the meant one.
   const disputed = new Set<number>();
-  for (const [position, entry] of sent === null ? [] : sent.entries()) {
-    const conflict = mcpItemAliasConflict(
-      CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION.name,
-      entry,
-    );
-    if (conflict === undefined) {
-      continue;
+  if (sent !== null) {
+    for (let position = 0; position < sent.length; position += 1) {
+      const entry = sent[position];
+      const conflict = mcpItemAliasConflict(
+        CONFIGURE_TEMPLATE_FIELDS_TOOL_DEFINITION.name,
+        entry,
+      );
+      if (conflict === undefined) {
+        continue;
+      }
+      disputed.add(position);
+      issues.push({
+        path: fieldConfigurationIssuePath(position, conflict.old),
+        index: position,
+        message: mcpAliasConflictMessage(conflict),
+        hint: `Send the entry again with \`${conflict.new}\` only; the other entries were applied.`,
+      });
     }
-    disputed.add(position);
-    issues.push({
-      path: fieldConfigurationIssuePath(position, conflict.old),
-      index: position,
-      message: mcpAliasConflictMessage(conflict),
-      hint: `Send the entry again with \`${conflict.new}\` only; the other entries were applied.`,
-    });
-  }
-  for (const [position, entry] of sent === null ? [] : sent.entries()) {
-    if (disputed.has(position)) {
-      continue;
+    for (let position = 0; position < sent.length; position += 1) {
+      if (disputed.has(position)) {
+        continue;
+      }
+      const entry = sent[position];
+      const dropped = withoutCircularCondition(entry);
+      if (dropped === null) {
+        continue;
+      }
+      sent[position] = dropped;
+      issues.push({
+        path: fieldConfigurationIssuePath(position, "source"),
+        index: position,
+        message:
+          "`source` was dropped: a condition that reads only the field's own " +
+          "value cannot decide whether to ask for it.",
+        hint: `The rest of the entry was applied and the field stays a question the person answers. A condition names the OTHER field it depends on; see ${TEMPLATE_FIELD_REFERENCE_URI}.`,
+      });
     }
-    const dropped = withoutCircularCondition(entry);
-    if (dropped === null || sent === null) {
-      continue;
-    }
-    sent[position] = dropped;
-    issues.push({
-      path: fieldConfigurationIssuePath(position, "source"),
-      index: position,
-      message:
-        "`source` was dropped: a condition that reads only the field's own " +
-        "value cannot decide whether to ask for it.",
-      hint: `The rest of the entry was applied and the field stays a question the person answers. A condition names the OTHER field it depends on; see ${TEMPLATE_FIELD_REFERENCE_URI}.`,
-    });
   }
   let positions =
     sent === null

@@ -70,6 +70,7 @@ import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-project
 import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   capturePgliteDatabaseBaseline,
   createTestPglite,
@@ -1130,6 +1131,12 @@ const decisionState = async () =>
       .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID))
   ).at(0) ?? panic("Expected the decision's state");
 
+const readCancelReasons = async () =>
+  await db
+    .select({ lastError: corpusIndexProjectionIntents.lastError })
+    .from(corpusIndexProjectionIntents)
+    .where(eq(corpusIndexProjectionIntents.entityId, DECISION_ID));
+
 const HANDED_BACK = {
   type: "handed_back",
   reason: "cycle_exit",
@@ -1170,6 +1177,52 @@ test("passes that hand an entity back issue one revision per doubling backoff, n
     noProgressAttempts: 7,
     lastFailureKind: "handed_back",
   });
+});
+
+test("an expired reservation the sweep reclaims backs its state off, doubling, instead of being reserved again at once", async () => {
+  const sweepAt = async (at: Date) => {
+    await setDatabaseClock(at);
+    return await db.transaction(
+      async (tx) =>
+        await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+          family: "case_law",
+          generation: "case_law_v5",
+          limit: 1,
+          testNow: at,
+        }),
+    );
+  };
+  let at = new Date("2026-08-25T12:00:00.000Z").getTime();
+  for (let round = 1; round <= 6; round += 1) {
+    // db-await-in-loop: each round reserves what the last one's backoff let due
+    const [lease] = await reservePass(new Date(at));
+    const { intentId } = lease ?? panic("The due state was not reserved");
+    // The run never starts it; the lease runs out and the sweep takes it.
+    at += LEASE_MS;
+    // db-await-in-loop: the sweep sees the lease this round reserved
+    expect(await sweepAt(new Date(at))).toEqual([
+      { intentId, status: "reserved" },
+    ]);
+    const waitMs =
+      CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS * 2 ** (round - 1);
+    // db-await-in-loop: the state the sweep left
+    expect(await decisionState()).toEqual({
+      workStatus: "retry_scheduled",
+      retryNotBefore: new Date(at + waitMs),
+      failureAttempts: 0,
+      noProgressAttempts: round,
+      lastFailureKind: "handed_back",
+    });
+    // Not due yet: the next turn takes nothing.
+    // db-await-in-loop: a turn right after the sweep
+    expect(await reservePass(new Date(at + waitMs - 1))).toEqual([]);
+    at += waitMs;
+  }
+  expect(await readCancelReasons()).toEqual(
+    Array.from({ length: 6 }, () => ({
+      lastError: CORPUS_INDEX_APPEND_CANCEL_REASON.leaseExpired,
+    })),
+  );
 });
 
 test("a superseded cancel of a state that still wants the revision backs it off and counts it", async () => {
@@ -2339,6 +2392,19 @@ test("an append start past the lease deadline records the expiry, not drift", as
   expect(await readCancelReason()).toEqual([
     { lastError: CORPUS_INDEX_APPEND_CANCEL_REASON.leaseExpired },
   ]);
+  // The run took the work and never started it: the state waits the
+  // hand-back backoff instead of being reserved again at once.
+  expect(await decisionState()).toMatchObject({
+    workStatus: "retry_scheduled",
+    retryNotBefore: new Date(
+      Date.parse("2026-08-25T12:00:00.000Z") +
+        LEASE_MS +
+        1 +
+        CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+    ),
+    noProgressAttempts: 1,
+    lastFailureKind: "handed_back",
+  });
 });
 
 test("an append start under a moved desired state records the drift", async () => {
@@ -2366,6 +2432,11 @@ test("an append start under a moved desired state records the drift", async () =
   expect(await readCancelReason()).toEqual([
     { lastError: CORPUS_INDEX_APPEND_CANCEL_REASON.desiredStateChanged },
   ]);
+  // The state moved on to new work: nothing to back off.
+  expect(await decisionState()).toMatchObject({
+    workStatus: "eligible",
+    noProgressAttempts: 0,
+  });
 });
 
 test("a single append start past the lease deadline records the expiry", async () => {
@@ -2386,6 +2457,17 @@ test("a single append start past the lease deadline records the expiry", async (
   expect(await readCancelReason()).toEqual([
     { lastError: CORPUS_INDEX_APPEND_CANCEL_REASON.leaseExpired },
   ]);
+  expect(await decisionState()).toMatchObject({
+    workStatus: "retry_scheduled",
+    retryNotBefore: new Date(
+      Date.parse("2026-08-25T12:00:00.000Z") +
+        LEASE_MS +
+        1 +
+        CORPUS_PROJECTION_HAND_BACK_BACKOFF_BASE_MS,
+    ),
+    noProgressAttempts: 1,
+    lastFailureKind: "handed_back",
+  });
 });
 
 test("a rejected append start reads one clock, so a later expiry cannot take the blame", async () => {

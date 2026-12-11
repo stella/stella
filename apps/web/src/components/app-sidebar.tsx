@@ -100,6 +100,10 @@ import {
 } from "@/components/matter-run-marks";
 import { PendingApprovalsNavBadge } from "@/components/pending-approvals-nav-badge";
 import {
+  SEARCH_DIALOG_STATES,
+  useSearchDialogStore,
+} from "@/components/search-dialog-store";
+import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -250,14 +254,6 @@ export const SidebarMatterGroups = ({
   </>
 );
 
-const SEARCH_DIALOG_STATES = {
-  idle: "idle",
-  open: "open",
-  closed: "closed",
-} as const;
-type SearchDialogState =
-  (typeof SEARCH_DIALOG_STATES)[keyof typeof SEARCH_DIALOG_STATES];
-
 export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -305,15 +301,11 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   });
   const user = useAuthenticatedUser();
 
-  const [searchState, setSearchState] = useState<SearchDialogState>(
-    SEARCH_DIALOG_STATES.idle,
-  );
+  const searchState = useSearchDialogStore((store) => store.state);
+  const searchHandOff = useSearchDialogStore((store) => store.handOff);
+  const setSearchOpen = useSearchDialogStore((store) => store.setOpen);
+  const toggleSearch = useSearchDialogStore((store) => store.toggle);
   useFindModalBoundary(searchState === SEARCH_DIALOG_STATES.open);
-  const setSearchOpen = (open: boolean) => {
-    setSearchState(
-      open ? SEARCH_DIALOG_STATES.open : SEARCH_DIALOG_STATES.closed,
-    );
-  };
   const guideDrawerAttentionSequence = useGuideDrawerStore(
     (store) => store.attentionSequence,
   );
@@ -445,13 +437,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   };
 
   const searchHotkey = useEffectiveHotkey("search");
-  useHotkey(searchHotkey, () => {
-    setSearchState((searchDialogState) =>
-      searchDialogState === SEARCH_DIALOG_STATES.open
-        ? SEARCH_DIALOG_STATES.closed
-        : SEARCH_DIALOG_STATES.open,
-    );
-  });
+  useHotkey(searchHotkey, toggleSearch);
 
   useHotkey(useEffectiveHotkey("newMatter"), () => {
     handleCreateWorkspace();
@@ -923,6 +909,8 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
       {searchState !== SEARCH_DIALOG_STATES.idle && (
         <Suspense fallback={null}>
           <SearchDialog
+            initialQuery={searchHandOff.query}
+            key={searchHandOff.id}
             onOpenChange={setSearchOpen}
             open={searchState === SEARCH_DIALOG_STATES.open}
           />

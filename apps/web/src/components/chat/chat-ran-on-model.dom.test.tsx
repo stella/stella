@@ -7,6 +7,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { ChatRanOnModel } = await import("@/components/chat/chat-ran-on-model");
+const { ActionRow } = await import("@stll/ui/action-row");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 afterEach(cleanup);
@@ -14,7 +15,9 @@ afterAll(async () => unregisterDomEnvironment());
 
 const view = (metadata: Parameters<typeof ChatRanOnModel>[0]["metadata"]) => (
   <IntlProvider locale="en" messages={messages} timeZone="UTC">
-    <ChatRanOnModel metadata={metadata} />
+    <ActionRow density="default">
+      <ChatRanOnModel metadata={metadata} />
+    </ActionRow>
   </IntlProvider>
 );
 

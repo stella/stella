@@ -37,6 +37,7 @@ import type {
 } from "@stll/api-contract/legal-reader-annotations";
 import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import {
+  PDF_COMMENT_MARK,
   placeMark,
   readPdfPageGlyphText,
 } from "@stll/api-contract/pdf-mark-placement";
@@ -111,9 +112,6 @@ export const pdfMarkColor = (color: ReaderAnnotationColor): Color => {
   return rgb(red, green, blue);
 };
 
-/** The viewer draws a comment as a sky underline beneath its passage. */
-const COMMENT_COLOR = "sky" satisfies ReaderAnnotationColor;
-
 type MarkupSubtype = "Highlight" | "Underline" | "Squiggly" | "StrikeOut";
 
 const STYLE_SUBTYPE = {
@@ -164,7 +162,10 @@ type MarkAnnotation = {
 const markLook = (mark: PdfMark): Pick<MarkAnnotation, "color" | "subtype"> =>
   mark.kind === "highlight" && mark.color !== null && mark.style !== null
     ? { subtype: STYLE_SUBTYPE[mark.style], color: mark.color }
-    : { subtype: "Underline", color: COMMENT_COLOR };
+    : {
+        subtype: STYLE_SUBTYPE[PDF_COMMENT_MARK.style],
+        color: PDF_COMMENT_MARK.color,
+      };
 
 /**
  * What a mark is written as in each export mode, or null when the mode

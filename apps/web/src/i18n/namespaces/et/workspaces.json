@@ -1339,6 +1339,11 @@
     "referenceRetired": "Numbri {reference} all on dokumente teises toimikus, seega ei saa seda uuesti kasutada.",
     "referenceTaken": "See viitenumber on juba kasutusel",
     "reviewDecisionPermissionRequired": "Nende soovituste üle otsustamiseks on vaja vastavat õigust.",
+    "searchMiss": {
+      "activeMatters": "Aktiivsed toimikud",
+      "archivedMatters": "Arhiveeritud toimikud",
+      "mattersByContent": "Toimikud osapoole või sisu järgi"
+    },
     "sections": {
       "parties": "Osapooled"
     },

@@ -809,6 +809,17 @@
       "task": "Tarefa"
     },
     "mimeType": "Tipo de arquivo",
+    "miss": {
+      "failed": "Não foi possível pesquisar o restante do stella.",
+      "groups": {
+        "chats": "Chats",
+        "folders": "Pastas"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "Nada mais no stella corresponde.",
+      "searching": "Pesquisando o restante do stella…",
+      "showAll": "Ver todos os resultados na pesquisa"
+    },
     "noResults": "Nenhum resultado encontrado para \"{query}\".",
     "noUpcomingDeadlines": "Nenhum prazo próximo",
     "openMatter": "Abrir caso <bdi>{name}</bdi>",

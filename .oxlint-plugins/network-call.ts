@@ -23,6 +23,12 @@ const FETCH_MODULES = new Set([
   "@/api/lib/redirect-fetch",
 ]);
 
+const REMOTE_IO_MODULES = new Set([
+  "@/api/lib/s3",
+  "@/api/lib/s3-presign",
+  "@/api/lib/tanstack-ai-generate",
+]);
+
 const CLIENT_MODULES = new Set(["@stll/api-client", "@/lib/api"]);
 
 const CLIENT_MODULE_PREFIX = "@aws-sdk/";
@@ -74,8 +80,16 @@ const isAwsCommandSend = (node: unknown): boolean => {
   );
 };
 
+type NetworkCallDetectorOptions = {
+  includeRemoteIoModules?: boolean;
+};
+
 /** Build the shared binding-aware network and object-storage call detector. */
-export const createNetworkCallDetector = (context: RuleContext) => {
+export const createNetworkCallDetector = (
+  context: RuleContext,
+  options: NetworkCallDetectorOptions = {},
+) => {
+  const includeRemoteIoModules = options.includeRemoteIoModules === true;
   const isUnboundGlobal = (node: unknown): boolean => {
     if (!isIdentifierReference(node)) {
       return false;
@@ -122,7 +136,8 @@ export const createNetworkCallDetector = (context: RuleContext) => {
       imported !== null &&
       (FETCH_MODULES.has(imported.source) ||
         CLIENT_MODULES.has(imported.source) ||
-        imported.source.startsWith(CLIENT_MODULE_PREFIX))
+        imported.source.startsWith(CLIENT_MODULE_PREFIX) ||
+        (includeRemoteIoModules && REMOTE_IO_MODULES.has(imported.source)))
     ) {
       return true;
     }

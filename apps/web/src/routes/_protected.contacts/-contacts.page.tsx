@@ -59,6 +59,7 @@ import {
 } from "@/components/collection-empty.logic";
 import { ContactReadError } from "@/components/contact-read-error";
 import { EmptyScreen } from "@/components/empty-screen";
+import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -353,6 +354,14 @@ export function ContactsPage() {
             active: filter !== "all",
             onClear: () => changeFilter("all"),
           }}
+          elsewhere={
+            <SearchMissElsewhere
+              field={searchRef}
+              lead={null}
+              own={{ kind: "contact", placement: "omitted" }}
+              query={query}
+            />
+          }
           layout="page"
           noRecords={
             canCreateContact ? (

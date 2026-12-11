@@ -267,6 +267,14 @@ type InspectorCommandState = {
     tabId: string;
     pageNumber: number;
   } | null;
+  /**
+   * The passage a chat citation highlights in a PDF tab. Unlike a scroll it
+   * is not consumed: the viewer keeps the passage highlighted until another
+   * citation replaces it or the tab closes. `seq` tells a repeated click on
+   * the same citation from the request it already served, so it scrolls the
+   * passage back into view.
+   */
+  pdfPassage: { tabId: string; text: string; seq: number } | null;
   pendingDocxEditTabId: string | null;
   /** A composer draft handed to the chat over one document (a review
    *  finding to discuss, a selected passage); the overlay for that file
@@ -510,6 +518,7 @@ type InspectorCommandActions = {
     pageNumber: number;
   }) => void;
   clearPendingPdfPageScroll: () => void;
+  requestPdfPassage: (request: { tabId: string; text: string }) => void;
   clearCommandsForMissingTabs: (tabIds: ReadonlySet<string>) => void;
 };
 

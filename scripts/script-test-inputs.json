@@ -458,6 +458,10 @@
     "scripts/release-failed-rc.test.ts": ["**"],
     "scripts/release-final-graph.test.ts": ["**"],
     "scripts/release-finalize-eligibility.test.ts": ["**"],
+    "scripts/release-create-once.test.ts": [
+      ".github/workflows/release.yml",
+      "scripts/release-create-once.sh"
+    ],
     "scripts/release-finalize.test.ts": ["**"],
     "scripts/release-gate.test.ts": ["**"],
     "scripts/release-health-workflow.test.ts": ["**"],

@@ -1339,6 +1339,11 @@
     "referenceRetired": "A(z) {reference} szám alatt egy másik ügyben már vannak dokumentumok, ezért nem használható újra.",
     "referenceTaken": "Ez a hivatkozási szám már használatban van",
     "reviewDecisionPermissionRequired": "A javaslatok elbírálásához jogosultság szükséges.",
+    "searchMiss": {
+      "activeMatters": "Aktív ügyek",
+      "archivedMatters": "Archivált ügyek",
+      "mattersByContent": "Ügyek fél vagy tartalom szerint"
+    },
     "sections": {
       "parties": "Felek"
     },

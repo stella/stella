@@ -30,14 +30,14 @@ import { PDF_PAGE_INLINE_INSET_PX } from "@/lib/pdf/pdf-fit-width.logic";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
 import type { PDFPageProps } from "@/lib/pdf/pdf-page";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
+import { hasPDFSearchQuery } from "@/lib/pdf/pdf-search-query";
+import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
 import { approximateFraction } from "@/lib/pdf/pdfjs-utils";
 import { getDevicePixelRatio } from "@/lib/pdf/utils";
 import {
   getSettledSearchMatchSummary,
   type SearchMatchSummary,
 } from "@/lib/search-match-navigation";
-import { getSearchTextCandidates } from "@/lib/search-text";
-import type { SearchTextQuery } from "@/lib/search-text";
 
 const [, roundY] = approximateFraction(getDevicePixelRatio());
 
@@ -53,8 +53,13 @@ type PDFViewportProps = {
   invertColors?: boolean | undefined;
   className?: string | undefined;
   contentClassName?: string | undefined;
-  searchText?: SearchTextQuery | undefined;
+  searchText?: PDFSearchQuery | undefined;
   activeSearchMatchIndex?: number | undefined;
+  /**
+   * Changes when the active match must be scrolled into view again though it
+   * is the same match: a repeated click on one passage citation.
+   */
+  searchRevealKey?: number | undefined;
   onSearchMatchSummaryChange?:
     ((summary: SearchMatchSummary) => void) | undefined;
   renderPage: (props: PDFPageProps) => ReactNode;
@@ -147,6 +152,7 @@ const PDFViewerContent = ({
   contentClassName,
   searchText = "",
   activeSearchMatchIndex = 0,
+  searchRevealKey,
   onSearchMatchSummaryChange,
   renderPage,
 }: PDFViewerContentProps) => {
@@ -162,7 +168,7 @@ const PDFViewerContent = ({
         s.setScrollTo,
       ]),
     );
-  const hasSearchText = getSearchTextCandidates(searchText).length > 0;
+  const hasSearchText = hasPDFSearchQuery(searchText);
   const searchPageQuery = useQuery({
     enabled: hasSearchText,
     queryFn: async ({ signal }) => {
@@ -218,6 +224,8 @@ const PDFViewerContent = ({
     });
   }, [document, setDocument]);
 
+  // `searchRevealKey` is a dependency only: a new key re-runs the scroll for
+  // the match already on screen.
   useExternalSyncEffect(() => {
     if (searchPageId) {
       setScrollTo({
@@ -225,7 +233,7 @@ const PDFViewerContent = ({
         target: { kind: "searchMatch", matchIndex: activeSearchMatchIndex },
       });
     }
-  }, [activeSearchMatchIndex, searchPageId, setScrollTo]);
+  }, [activeSearchMatchIndex, searchPageId, searchRevealKey, setScrollTo]);
 
   useExternalSyncEffect(() => {
     if (

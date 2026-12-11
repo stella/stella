@@ -1,6 +1,7 @@
+import { PDF_COMMENT_MARK } from "@stll/api-contract/pdf-mark-placement";
 import { BidiText } from "@stll/ui/bidi-text";
 import { textMarkBoxClass } from "@stll/ui/text-mark";
-import type { TextMarkOptions } from "@stll/ui/text-mark";
+import type { TextMarkOptions, TextMarkState } from "@stll/ui/text-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -23,11 +24,15 @@ export type DocumentMarksSurface = {
   pageNumberOf: (pageId: string) => number | null;
 };
 
-/** A comment is a passage with words beside it: a dotted line under it. */
+/**
+ * A comment is a passage with words beside it: a light wash of the comment
+ * hue (a downloaded copy writes it as a highlight of that hue), deeper while
+ * pointed at and with a ring while its comment is open.
+ */
 const COMMENT_MARK = {
-  variant: "dotted",
-  tone: "option-sky",
-} as const satisfies Omit<TextMarkOptions, "weight">;
+  variant: "tint",
+  tone: MARK_COLOR_TONE[PDF_COMMENT_MARK.color],
+} as const satisfies Omit<TextMarkOptions, "weight" | "state">;
 
 const markLook = (
   mark: DocumentMark,
@@ -44,6 +49,25 @@ const markLook = (
 /** The ids every row of one mark shares: the group, or the row alone. */
 const markKey = (mark: Pick<DocumentMark, "groupId" | "id">) =>
   mark.groupId ?? mark.id;
+
+type MarkStateOptions = {
+  active: DocumentMark | null;
+  hovered: DocumentMark | null;
+};
+
+/** The open mark is active; one under the pointer is picked out. */
+const markState = (
+  mark: DocumentMark,
+  { active, hovered }: MarkStateOptions,
+): TextMarkState => {
+  if (active !== null && markKey(active) === markKey(mark)) {
+    return "active";
+  }
+  if (hovered !== null && markKey(hovered) === markKey(mark)) {
+    return "matched";
+  }
+  return "rest";
+};
 
 type DocumentMarkBoxesProps = Omit<DocumentMarksSurface, "pageNumberOf"> & {
   pageNumber: number;
@@ -78,8 +102,7 @@ export const DocumentMarkBoxes = ({
         if (mark.placement.type !== "placed") {
           return [];
         }
-        const active =
-          activeMark !== null && markKey(activeMark) === markKey(mark);
+        const state = markState(mark, { active: activeMark, hovered });
         const look = markLook(mark);
         const boxes = mark.placement.boxes.flatMap((box) => {
           const style = toPDFSearchViewportBox(box, viewport);
@@ -93,14 +116,8 @@ export const DocumentMarkBoxes = ({
         return [
           ...boxes.map((style, index) => (
             <div
-              className={cn(
-                "absolute",
-                textMarkBoxClass({
-                  ...look,
-                  state: active ? "active" : "rest",
-                }),
-              )}
-              data-active={active ? "true" : undefined}
+              className={cn("absolute", textMarkBoxClass({ ...look, state }))}
+              data-active={state === "active" ? "true" : undefined}
               key={`${mark.id}:${String(index)}`}
               style={style}
               {...{ [DOCUMENT_MARK_BOX_ATTRIBUTE]: mark.id }}

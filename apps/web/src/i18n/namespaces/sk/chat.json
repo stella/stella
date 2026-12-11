@@ -305,6 +305,28 @@
       "tokenRequired": "Konektor {connector} vyžaduje prístupový token. Pridajte ho na stránke nástrojov a potom overte pripojenie.",
       "waiting": "Dokončite prihlásenie v okne, ktoré sa otvorilo."
     },
+    "consult": {
+      "activeCount": "{count} modely",
+      "activeLocalCount": "{count} lokálne",
+      "cloudSection": "Cloudové modely",
+      "combineModels": "Kombinovať modely",
+      "disabledAnonymized": "Kombinovanie modelov nie je v anonymizovanom režime dostupné",
+      "error": {
+        "cancelled": "Zrušené",
+        "desktopBusy": "Počítač je zaneprázdnený",
+        "desktopUnavailable": "Počítač offline",
+        "timeout": "Vypršal čas",
+        "unsupportedAttachment": "Prílohy nie sú podporované"
+      },
+      "localBadge": "Lokálny",
+      "localOnlyReady": "Beží lokálne na vašom počítači (bez cloudových modelov)",
+      "localSection": "Na vašom počítači",
+      "noLocalModels": "Na kombinovanie lokálnych modelov pripojte aplikáciu stella desktop.",
+      "oneShotHint": "Jednorazovo pre ďalšiu správu",
+      "readyCount": "Pre túto správu skombinuje {count} modely",
+      "selectRangeHint": "Vyberte {min}–{max} modely",
+      "title": "Kombinované modely"
+    },
     "contextMeter": {
       "attachments": "Pripojené dokumenty",
       "autoCompact": "Pri 100 % stella automaticky zhrnie staršie správy, aby uvoľnila miesto.",
@@ -360,6 +382,7 @@
     "dictationFinish": "Dokončiť diktovanie",
     "dictationSilent": "Nezachytila sa žiadna reč.",
     "dictationTranscribing": "Prepisujem…",
+    "documentPassageCitation": "Otvoriť dokument na citovanom mieste",
     "editMessage": "Upraviť správu",
     "editMessageAiUnavailable": "Nie je dostupný žiadny model AI, preto úprava nebola odoslaná. Skontrolujte nastavenia AI organizácie.",
     "editMessageInput": "Upravená správa",

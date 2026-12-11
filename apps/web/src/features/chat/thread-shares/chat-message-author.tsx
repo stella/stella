@@ -2,6 +2,7 @@ import { useTranslations } from "use-intl";
 
 import { threadPersonName } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
+import { ActionRowMeta } from "@stll/ui/action-row";
 import { cn } from "@stll/ui/utils";
 
 import { UserIdentity } from "@/components/user-avatar";
@@ -55,13 +56,10 @@ export const ChatAnswerAttribution = ({
   const name =
     threadPersonName(attribution.person) ?? t("avt.history.formerMember");
   return (
-    <span
-      className="text-muted-foreground text-xs"
-      data-chat-answer-attribution=""
-    >
+    <ActionRowMeta data-chat-answer-attribution="">
       {attribution.ofEdit
         ? t("chat.share.answeringEdit", { name })
         : t("chat.share.answering", { name })}
-    </span>
+    </ActionRowMeta>
   );
 };

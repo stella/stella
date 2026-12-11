@@ -145,6 +145,10 @@ import type {
   SupplierAgreementRun,
 } from "./seed-content/types";
 import {
+  buildDocumentPassageThread,
+  DOCUMENT_PASSAGE_MATTER_LABEL,
+} from "./seed-document-passage-thread";
+import {
   buildExportReviewCitationSeeds,
   buildExportReviewDocNames,
   buildExportReviewDocumentText,
@@ -3190,6 +3194,18 @@ export async function seed(organizationId?: string, userId?: string) {
   console.log(
     `  Marketing agent story: 1 thread, ${String(marketingAgent.messages.length)} messages, 1 generated view`,
   );
+
+  const documentPassage = buildDocumentPassageThread({
+    createdAt: new Date("2026-07-15T14:10:00.000Z"),
+    locale: SEED_LOCALE,
+    organizationId: ORG_ID,
+    userId: USER_ID,
+    workspaceId: seedWorkspaceFor(DOCUMENT_PASSAGE_MATTER_LABEL).id,
+  });
+  await withAggregateTransaction(db, async (tx) => {
+    await tx.insert(chatThreads).values(documentPassage.thread);
+    await tx.insert(chatMessages).values(documentPassage.messages);
+  });
 
   // 2c. Workspace members — add all seed users to every workspace
   const allWsIds = [

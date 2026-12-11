@@ -122,9 +122,18 @@ export const useCopiedFeedback = () => {
   return { copied, confirm, reset };
 };
 
+/**
+ * How much room the label takes: the wider of "Copy" and "Copied", so
+ * nothing beside it shifts when it swaps, or only the label shown, for a row
+ * whose visible gaps must stay equal (reserved room would read as a wider
+ * gap after the shorter label).
+ */
+export type CopyFeedbackLabelWidth = "widest" | "shown";
+
 type CopyFeedbackProps = {
   icon?: typeof CopyToClipboardIcon | undefined;
   labelClassName?: string | undefined;
+  labelWidth?: CopyFeedbackLabelWidth | undefined;
   copied: boolean;
   copiedLabel: string;
   iconOnly?: boolean | undefined;
@@ -141,6 +150,7 @@ export const CopyFeedback = ({
   iconOnly = false,
   iconClassName = "size-3.5",
   label,
+  labelWidth = "widest",
 }: CopyFeedbackProps) => {
   const shown = (isCopiedSlot: boolean) =>
     copied === isCopiedSlot ? "opacity-100 scale-100" : "opacity-0 scale-50";
@@ -151,7 +161,10 @@ export const CopyFeedback = ({
         <Icon className={cn(SWAP_CLASS, shown(false), iconClassName)} />
         <CheckIcon className={cn(SWAP_CLASS, shown(true), iconClassName)} />
       </span>
-      {!iconOnly && (
+      {!iconOnly && labelWidth === "shown" && (
+        <span className={labelClassName}>{copied ? copiedLabel : label}</span>
+      )}
+      {!iconOnly && labelWidth === "widest" && (
         // Both labels share one grid cell, so the control keeps the wider
         // label's width and nothing beside it shifts. They sit at the cell's
         // inline start, so the shorter one stays beside the glyph instead of

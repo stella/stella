@@ -809,6 +809,17 @@
       "task": "Užduotis"
     },
     "mimeType": "Failo tipas",
+    "miss": {
+      "failed": "Nepavyko ieškoti likusioje stella dalyje.",
+      "groups": {
+        "chats": "Pokalbiai",
+        "folders": "Aplankai"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "Ir kitur stella nieko neatitinka.",
+      "searching": "Ieškoma likusioje stella dalyje…",
+      "showAll": "Rodyti visus rezultatus paieškoje"
+    },
     "noResults": "Nerasta rezultatų pagal \"{query}\".",
     "noUpcomingDeadlines": "Nėra artėjančių terminų",
     "openMatter": "Atidaryti bylą <bdi>{name}</bdi>",

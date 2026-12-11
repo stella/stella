@@ -356,6 +356,7 @@ export const GroupedTableLayout = ({
         // Only a find gets here: with none, the sections stand and take the
         // matter's first rows themselves.
         filters={null}
+        elsewhere={null}
         layout="page"
         noRecords={t("workspaces.noItems")}
         search={{

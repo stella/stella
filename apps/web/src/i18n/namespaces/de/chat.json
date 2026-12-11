@@ -305,6 +305,28 @@
       "tokenRequired": "{connector} benötigt ein Zugriffstoken. Fügen Sie es auf der Tools-Seite hinzu und prüfen Sie dann die Verbindung.",
       "waiting": "Schließen Sie die Anmeldung im geöffneten Fenster ab."
     },
+    "consult": {
+      "activeCount": "{count} Modelle",
+      "activeLocalCount": "{count} lokal",
+      "cloudSection": "Cloud-Modelle",
+      "combineModels": "Modelle kombinieren",
+      "disabledAnonymized": "Modelle kombinieren ist im anonymisierten Modus nicht verfügbar",
+      "error": {
+        "cancelled": "Abgebrochen",
+        "desktopBusy": "Computer ausgelastet",
+        "desktopUnavailable": "Computer nicht verbunden",
+        "timeout": "Zeitüberschreitung",
+        "unsupportedAttachment": "Anhänge nicht unterstützt"
+      },
+      "localBadge": "Lokal",
+      "localOnlyReady": "Läuft lokal auf Ihrem Computer (keine Cloud-Modelle)",
+      "localSection": "Auf Ihrem Computer",
+      "noLocalModels": "Verbinden Sie stella desktop, um lokale Modelle zu kombinieren.",
+      "oneShotHint": "Einmalig für die nächste Nachricht",
+      "readyCount": "Kombiniert {count} Modelle für diese Nachricht",
+      "selectRangeHint": "{min}–{max} Modelle auswählen",
+      "title": "Kombinierte Modelle"
+    },
     "contextMeter": {
       "attachments": "Angehängte Dokumente",
       "autoCompact": "Bei 100 % fasst stella ältere Nachrichten automatisch zusammen, um Platz zu schaffen.",
@@ -360,6 +382,7 @@
     "dictationFinish": "Diktat beenden",
     "dictationSilent": "Es wurde keine Sprache erkannt.",
     "dictationTranscribing": "Wird transkribiert…",
+    "documentPassageCitation": "Dokument an der zitierten Stelle öffnen",
     "editMessage": "Nachricht bearbeiten",
     "editMessageAiUnavailable": "Es ist kein KI-Modell verfügbar, daher wurde die Bearbeitung nicht gesendet. Prüfen Sie die KI-Einstellungen der Organisation.",
     "editMessageInput": "Bearbeitete Nachricht",

@@ -14,12 +14,39 @@ import { panic } from "better-result";
 
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import type {
+  ReaderAnnotationColor,
+  ReaderAnnotationStyle,
+} from "./legal-reader-annotations";
+
+/**
+ * How a comment's passage is marked, in the viewer and in a downloaded copy:
+ * a sky wash over the words (the viewer draws it lighter than a reader's own
+ * highlight), so the passage stays legible and reads as annotated.
+ */
+export const PDF_COMMENT_MARK = {
+  style: "highlight",
+  color: "sky",
+} as const satisfies {
+  style: ReaderAnnotationStyle;
+  color: ReaderAnnotationColor;
+};
+
 /** A glyph's box in PDF user space: origin bottom left, in points. */
 export type PdfTextBox = {
   x: number;
   y: number;
   width: number;
   height: number;
+};
+
+/** One character as LibPDF extracts it: its box, baseline and size, in user
+ *  space. */
+type ExtractedPdfChar = {
+  char: string;
+  bbox: PdfTextBox;
+  baseline: number;
+  fontSize: number;
 };
 
 /**
@@ -29,9 +56,42 @@ export type PdfTextBox = {
 export type ExtractedPdfPageText = {
   lines: readonly {
     spans: readonly {
-      chars: readonly { char: string; bbox: PdfTextBox }[];
+      chars: readonly ExtractedPdfChar[];
     }[];
   }[];
+};
+
+/**
+ * The band, in ems of the font size, that a line of type fills below and
+ * above its baseline. LibPDF sizes a glyph box from the font descriptor's
+ * ascent and descent, which many PDFs misstate (a zero or positive descent,
+ * a Type 3 font's metrics read in the wrong units): the box's bottom then
+ * sits on or above the baseline, so an underline drawn along it crosses the
+ * words. The baseline and size are exact, so every glyph box spans at least
+ * this band.
+ */
+const NOMINAL_DESCENT_EM = 0.2;
+const NOMINAL_ASCENT_EM = 0.8;
+
+/**
+ * `baseline` is a y coordinate, so the band only applies to upright text: a
+ * box that rises at least this far above its baseline. Text turned 180° or
+ * clockwise sits at or below it and keeps its stated box.
+ */
+const UPRIGHT_MIN_RISE_EM = 0.3;
+
+/** A glyph's box grown to the nominal band when upright; it never shrinks
+ *  (redaction covers what the descriptor's box covered). */
+const toGlyphBox = ({ bbox, baseline, fontSize }: ExtractedPdfChar) => {
+  if (bbox.y + bbox.height - baseline < UPRIGHT_MIN_RISE_EM * fontSize) {
+    return bbox;
+  }
+  const bottom = Math.min(bbox.y, baseline - NOMINAL_DESCENT_EM * fontSize);
+  const top = Math.max(
+    bbox.y + bbox.height,
+    baseline + NOMINAL_ASCENT_EM * fontSize,
+  );
+  return { x: bbox.x, y: bottom, width: bbox.width, height: top - bottom };
 };
 
 /**
@@ -59,8 +119,9 @@ export const readPdfPageGlyphText = (
     for (const span of line.spans) {
       for (const character of span.chars) {
         textParts.push(character.char);
+        const box = toGlyphBox(character);
         for (const _codeUnit of character.char.split("")) {
-          boxesByOffset.push(character.bbox);
+          boxesByOffset.push(box);
         }
       }
     }

@@ -267,6 +267,7 @@ export const TAGGED_FAILURE_REASON = {
   DocumentWriteRefusedError: "tagged_failure",
   DocxArchiveError: "tagged_failure",
   DocxAuthoringError: "tagged_failure",
+  DocxEditRevisionError: "tagged_failure",
   DocxBlockManifestError: "tagged_failure",
   DocxReviewError: "tagged_failure",
   DocxStampError: "tagged_failure",
@@ -466,6 +467,7 @@ export const TAGGED_FAILURE_REASON = {
   PropertyTestConfigError: "tagged_failure",
   ProviderEventReplayError: "tagged_failure",
   ProvisionBackfillUnitError: "tagged_failure",
+  ProvisionRevisionAdvanceError: "tagged_failure",
   ProvisionWalkIndexNotReadyError: "tagged_failure",
   // The change-log prune handles statement timeouts before they can escape
   // as failures.

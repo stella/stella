@@ -1,0 +1,249 @@
+import type { ComponentProps } from "react";
+
+import { panic } from "better-result";
+import { useTranslations } from "use-intl";
+
+import {
+  CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_STATUS,
+  CHAT_CONSULT_WORKER_STATUS,
+  type ChatConsultActivityContent,
+  type ChatConsultErrorCode,
+  type ChatConsultStatus,
+  type ChatConsultWorkerRecord,
+} from "@stll/api-contract/chat-consult";
+import {
+  Accordion,
+  AccordionItem,
+  AccordionPanel,
+  AccordionTrigger,
+} from "@stll/ui/accordion";
+import { CheckIcon, CircleDashedIcon } from "@stll/ui/icons";
+import { Loader } from "@stll/ui/loader";
+import { TruncatedText } from "@stll/ui/truncated-text";
+
+import type { ProviderValue } from "@/components/ai-config-role-models.logic";
+import { MessageResponse } from "@/components/ai-elements/message";
+import { AIProviderIcon } from "@/components/ai-provider-icons";
+import { LOCAL_HARNESS_DISPLAY_NAME } from "@/components/chat/chat-consult-picker.logic";
+import {
+  SubagentsCardHeader,
+  SubagentsCardShell,
+} from "@/components/chat/spawn-subagents-card";
+import { useFormatter } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
+
+const CONSULT_ERROR_LABEL_KEY = {
+  [CHAT_CONSULT_ERROR_CODE.cancelled]: "chat.consult.error.cancelled",
+  [CHAT_CONSULT_ERROR_CODE.timeout]: "chat.consult.error.timeout",
+  [CHAT_CONSULT_ERROR_CODE.desktopUnavailable]:
+    "chat.consult.error.desktopUnavailable",
+  [CHAT_CONSULT_ERROR_CODE.desktopBusy]: "chat.consult.error.desktopBusy",
+  [CHAT_CONSULT_ERROR_CODE.unsupportedAttachment]:
+    "chat.consult.error.unsupportedAttachment",
+  [CHAT_CONSULT_ERROR_CODE.entitlementDenied]: "common.failed",
+  [CHAT_CONSULT_ERROR_CODE.emptyResponse]: "common.failed",
+  [CHAT_CONSULT_ERROR_CODE.providerError]: "common.failed",
+} as const satisfies Record<ChatConsultErrorCode, TranslationKey>;
+
+const CONSULT_LOCAL_HARNESS_PROVIDER = {
+  codex: "openai",
+  "claude-code": "anthropic",
+} as const satisfies Record<"codex" | "claude-code", ProviderValue>;
+
+const PROVIDER_VALUES = {
+  openai: "openai",
+  anthropic: "anthropic",
+  google: "google",
+  mistral: "mistral",
+  openrouter: "openrouter",
+  bedrock: "bedrock",
+  azure_foundry: "azure_foundry",
+} as const satisfies Record<ProviderValue, ProviderValue>;
+
+const providerForWorker = (
+  worker: ChatConsultWorkerRecord,
+): ProviderValue | null => {
+  if (worker.target.kind === "local") {
+    return CONSULT_LOCAL_HARNESS_PROVIDER[worker.target.harness];
+  }
+  const provider =
+    worker.status === CHAT_CONSULT_WORKER_STATUS.done
+      ? (worker.actualProvider ?? worker.target.provider)
+      : worker.target.provider;
+  const match = Object.entries(PROVIDER_VALUES).find(
+    ([key]) => key === provider,
+  );
+  return match?.[1] ?? null;
+};
+
+const labelForWorker = (worker: ChatConsultWorkerRecord): string => {
+  const modelId =
+    worker.status === CHAT_CONSULT_WORKER_STATUS.done
+      ? worker.actualModelId
+      : worker.target.modelId;
+  if (worker.target.kind === "local") {
+    return `${LOCAL_HARNESS_DISPLAY_NAME[worker.target.harness]} · ${modelId}`;
+  }
+  return modelId;
+};
+
+const ConsultOverallStatusIcon = ({
+  status,
+}: {
+  status: ChatConsultStatus;
+}) => {
+  const t = useTranslations();
+  switch (status) {
+    case CHAT_CONSULT_STATUS.running:
+    case CHAT_CONSULT_STATUS.synthesizing:
+      return (
+        <Loader
+          className="ms-auto shrink-0"
+          label={t("tasks.statusValues.in_progress")}
+          size="sm"
+        />
+      );
+    case CHAT_CONSULT_STATUS.completed:
+      return (
+        <CheckIcon
+          aria-hidden="true"
+          className="text-muted-foreground ms-auto size-4 shrink-0"
+        />
+      );
+    case CHAT_CONSULT_STATUS.failed:
+    case CHAT_CONSULT_STATUS.cancelled:
+      return (
+        <CircleDashedIcon
+          aria-hidden="true"
+          className="text-muted-foreground ms-auto size-4 shrink-0"
+        />
+      );
+    default: {
+      status satisfies never;
+      return panic(`Unknown consult status: ${String(status)}`);
+    }
+  }
+};
+
+const ConsultWorkerStatusIndicator = ({
+  worker,
+}: {
+  worker: ChatConsultWorkerRecord;
+}) => {
+  const t = useTranslations();
+  switch (worker.status) {
+    case CHAT_CONSULT_WORKER_STATUS.working:
+      return (
+        <Loader
+          className="shrink-0"
+          label={t("tasks.statusValues.in_progress")}
+          size="sm"
+        />
+      );
+    case CHAT_CONSULT_WORKER_STATUS.done:
+      return (
+        <CheckIcon
+          aria-hidden="true"
+          className="text-muted-foreground size-3.5 shrink-0"
+        />
+      );
+    case CHAT_CONSULT_WORKER_STATUS.error:
+      return (
+        <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-xs">
+          <span>{t(CONSULT_ERROR_LABEL_KEY[worker.errorCode])}</span>
+          <CircleDashedIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        </span>
+      );
+    default: {
+      worker satisfies never;
+      return panic(`Unknown consult worker status: ${String(worker)}`);
+    }
+  }
+};
+
+type ChatConsultCardProps = {
+  consult: ChatConsultActivityContent;
+  streamdownComponents?: ComponentProps<typeof MessageResponse>["components"];
+};
+
+export const ChatConsultCard = ({
+  consult,
+  streamdownComponents,
+}: ChatConsultCardProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
+
+  return (
+    <SubagentsCardShell>
+      <SubagentsCardHeader
+        sizeLabel={format.number(consult.workers.length)}
+        status={<ConsultOverallStatusIcon status={consult.status} />}
+        title={t("chat.consult.title")}
+      />
+      <ul className="border-border/50 border-t px-3">
+        {consult.workers.map((worker) => {
+          const provider = providerForWorker(worker);
+          const hasExpandableBody =
+            (worker.status === CHAT_CONSULT_WORKER_STATUS.done &&
+              worker.answer.trim().length > 0) ||
+            (worker.status === CHAT_CONSULT_WORKER_STATUS.error &&
+              worker.message.trim().length > 0);
+          return (
+            <li key={worker.id}>
+              <Accordion hiddenUntilFound={false}>
+                <AccordionItem value={worker.id}>
+                  <AccordionTrigger disabled={!hasExpandableBody}>
+                    <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        {provider !== null && (
+                          <AIProviderIcon
+                            className="size-3.5 shrink-0"
+                            provider={provider}
+                          />
+                        )}
+                        <TruncatedText className="text-sm">
+                          {labelForWorker(worker)}
+                        </TruncatedText>
+                        {worker.target.kind === "local" && (
+                          <span className="bg-muted text-muted-foreground text-2xs shrink-0 rounded-sm px-1.5 py-0.5">
+                            {t("chat.consult.localBadge")}
+                          </span>
+                        )}
+                      </span>
+                      <ConsultWorkerStatusIndicator worker={worker} />
+                    </span>
+                  </AccordionTrigger>
+                  {hasExpandableBody && (
+                    <AccordionPanel>
+                      {worker.status === CHAT_CONSULT_WORKER_STATUS.done &&
+                        worker.answer.trim().length > 0 && (
+                          <MessageResponse
+                            {...(streamdownComponents === undefined
+                              ? {}
+                              : { components: streamdownComponents })}
+                            className="text-sm"
+                          >
+                            {worker.answer}
+                          </MessageResponse>
+                        )}
+                      {worker.status === CHAT_CONSULT_WORKER_STATUS.error &&
+                        worker.message.trim().length > 0 && (
+                          <p
+                            className="text-muted-foreground text-xs whitespace-pre-wrap"
+                            dir="auto"
+                          >
+                            {worker.message}
+                          </p>
+                        )}
+                    </AccordionPanel>
+                  )}
+                </AccordionItem>
+              </Accordion>
+            </li>
+          );
+        })}
+      </ul>
+    </SubagentsCardShell>
+  );
+};

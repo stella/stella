@@ -39,6 +39,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { AnswerRevisionHistory, AnswerRevisionHistoryContent } =
   await import("./answer-revision-history");
+const { ActionRow } = await import("@stll/ui/action-row");
 const { api } = await import("@/lib/api");
 const { toSafeId } = await import("@/lib/safe-id");
 const revisionResource = api.chat
@@ -149,13 +150,15 @@ const mount = ({
         >
           <FormattingProvider locale="en" timeZone="UTC">
             {surface === "trigger" ? (
-              <AnswerRevisionHistory
-                threadId="thread-1"
-                messageId="message-1"
-                revision={revision}
-                disabled={disabled}
-                onAnswerEdited={refresh}
-              />
+              <ActionRow density="default">
+                <AnswerRevisionHistory
+                  threadId="thread-1"
+                  messageId="message-1"
+                  revision={revision}
+                  disabled={disabled}
+                  onAnswerEdited={refresh}
+                />
+              </ActionRow>
             ) : (
               <AnswerRevisionHistoryContent
                 threadId="thread-1"

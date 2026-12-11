@@ -312,6 +312,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/desktop-runner/step-contents.ts",
     "apps/api/src/lib/document-translation/*",
     "apps/api/src/lib/docx-authoring/apply-ai-edits.ts",
+    "apps/api/src/lib/docx-authoring/check-edit-revisions.ts",
     "apps/api/src/lib/docx-authoring/create-template-buffer.ts",
     "apps/api/src/lib/docx-authoring/from-legal-source.ts",
     "apps/api/src/lib/email/correspondence/access.ts",

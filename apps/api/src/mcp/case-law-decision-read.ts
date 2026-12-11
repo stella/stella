@@ -57,8 +57,9 @@ export const pageOfOffset = (
   offset: number,
 ): number => {
   let page = 1;
-  for (const [index, start] of starts.entries()) {
-    if (start > offset) {
+  for (let index = 0; index < starts.length; index += 1) {
+    const start = starts[index];
+    if (start === undefined || start > offset) {
       break;
     }
     page = index + 1;
@@ -112,7 +113,11 @@ export const decisionTextAllowances = (
   // Unused shares only complete documents, in input order. A document that
   // stays truncated keeps exactly the even share, so its later pages use the
   // same window whatever its siblings' lengths are on that request.
-  for (const [index, length] of lengths.entries()) {
+  for (let index = 0; index < lengths.length; index += 1) {
+    const length = lengths[index];
+    if (length === undefined) {
+      continue;
+    }
     const allowance = allowances[index] ?? 0;
     const needed = length - allowance;
     if (needed > 0 && needed <= remaining) {
@@ -500,8 +505,12 @@ const courtReasoningBoundary = ({
   if (headings === undefined) {
     return { type: "not_found", reason: "language_unsupported" };
   }
-  for (const [index, { headingPath }] of paragraphs.entries()) {
-    const heading = headingPath.find((title) => {
+  for (let index = 0; index < paragraphs.length; index += 1) {
+    const paragraph = paragraphs[index];
+    if (paragraph === undefined) {
+      continue;
+    }
+    const heading = paragraph.headingPath.find((title) => {
       const folded = foldTerm(title);
       return (
         !LOWER_COURT_HEADING_WORDS.some((word) => folded.includes(word)) &&

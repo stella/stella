@@ -305,6 +305,28 @@
       "tokenRequired": "A(z) {connector} hozzáférési tokent igényel. Add hozzá az eszközök oldalán, majd ellenőrizd a kapcsolatot.",
       "waiting": "Fejezd be a bejelentkezést a megnyílt ablakban."
     },
+    "consult": {
+      "activeCount": "{count} modell",
+      "activeLocalCount": "{count} helyi",
+      "cloudSection": "Felhőmodellek",
+      "combineModels": "Modellek kombinálása",
+      "disabledAnonymized": "A modellek kombinálása anonimizált módban nem érhető el",
+      "error": {
+        "cancelled": "Megszakítva",
+        "desktopBusy": "Számítógép foglalt",
+        "desktopUnavailable": "Számítógép offline",
+        "timeout": "Időtúllépés",
+        "unsupportedAttachment": "Mellékletek nem támogatottak"
+      },
+      "localBadge": "Helyi",
+      "localOnlyReady": "Helyben fut a számítógépén (felhőmodellek nélkül)",
+      "localSection": "A számítógépén",
+      "noLocalModels": "Helyi modellek kombinálásához csatlakoztassa a stella desktop alkalmazást.",
+      "oneShotHint": "Egyszeri, a következő üzenethez",
+      "readyCount": "{count} modellt kombinál ehhez az üzenethez",
+      "selectRangeHint": "Válasszon {min}–{max} modellt",
+      "title": "Kombinált modellek"
+    },
     "contextMeter": {
       "attachments": "Csatolt dokumentumok",
       "autoCompact": "100%-nál a stella automatikusan összefoglalja a korábbi üzeneteket, hogy helyet szabadítson fel.",
@@ -360,6 +382,7 @@
     "dictationFinish": "Diktálás befejezése",
     "dictationSilent": "Nem hallatszott beszéd.",
     "dictationTranscribing": "Átírás…",
+    "documentPassageCitation": "A dokumentum megnyitása az idézett résznél",
     "editMessage": "Üzenet szerkesztése",
     "editMessageAiUnavailable": "Nincs elérhető AI-modell, ezért a szerkesztés nem lett elküldve. Ellenőrizze a szervezet AI-beállításait.",
     "editMessageInput": "Szerkesztett üzenet",
