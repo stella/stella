@@ -171,10 +171,10 @@ test.each(["search", "entity"] as const)(
   "%s response mutations yield typed results with valid domain atoms",
   async (kind) => {
     const searchPayload: unknown = await Bun.file(
-      new URL("__fixtures__/search-by-ico-eset.json", import.meta.url),
+      new URL("__fixtures__/search-by-ico-sro.json", import.meta.url),
     ).json();
     const entityPayload: unknown = await Bun.file(
-      new URL("__fixtures__/entity-eset.json", import.meta.url),
+      new URL("__fixtures__/entity-sro.json", import.meta.url),
     ).json();
     const payload = kind === "search" ? searchPayload : entityPayload;
     const baseline = await expectRegistryResponses(
@@ -184,8 +184,8 @@ test.each(["search", "entity"] as const)(
           : searchPayload,
       async () =>
         kind === "search"
-          ? await searchByName("ESET", { observer: "unobserved" })
-          : await lookupByIco("31333532", {
+          ? await searchByName("Tavira", { observer: "unobserved" })
+          : await lookupByIco("98327381", {
               observer: "unobserved",
               view: "historical",
             }),
@@ -207,8 +207,8 @@ test.each(["search", "entity"] as const)(
         },
         async () =>
           kind === "search"
-            ? await searchByName("ESET", { observer: "unobserved" })
-            : await lookupByIco("31333532", {
+            ? await searchByName("Tavira", { observer: "unobserved" })
+            : await lookupByIco("98327381", {
                 observer: "unobserved",
                 view: "historical",
               }),
@@ -232,7 +232,7 @@ test.each(["search", "entity"] as const)(
         }
         return;
       }
-      expect(value.ico).toBe("31333532");
+      expect(value.ico).toBe("98327381");
       expect(typeof value.name).toBe("string");
       expectNullableString(value.establishedAt);
       expectNullableString(value.terminatedAt);

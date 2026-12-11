@@ -1,57 +1,27 @@
 {
-  "id": 937053,
+  "id": 1418226,
   "dbModificationDate": "2025-07-07",
   "identifiers": [
     {
-      "value": "31333532",
-      "validFrom": "1992-09-17"
+      "value": "98327381",
+      "validFrom": "1991-09-17"
     }
   ],
   "fullNames": [
     {
-      "value": "ESET, spol. s r.o.",
-      "validFrom": "1992-09-17"
+      "value": "Tavira Systems, spol. s r.o.",
+      "validFrom": "1991-09-17"
     }
   ],
   "addresses": [
     {
-      "validFrom": "2000-02-07",
-      "validTo": "2009-07-22",
-      "street": "Pionierska",
+      "validFrom": "2008-07-23",
+      "street": "Kopčianska",
       "regNumber": 0,
-      "buildingNumber": "9/A",
-      "postalCodes": ["83102"],
-      "municipality": {
-        "value": "Bratislava"
-      },
-      "country": {
-        "value": "Slovenská republika",
-        "code": "703",
-        "codelistCode": "CL000086"
-      }
-    },
-    {
-      "validFrom": "2009-07-23",
-      "street": "Einsteinova",
-      "regNumber": 0,
-      "buildingNumber": "24",
-      "postalCodes": ["85101"],
-      "municipality": {
-        "value": "Bratislava"
-      },
-      "country": {
-        "value": "Slovenská republika",
-        "code": "703",
-        "codelistCode": "CL000086"
-      }
-    },
-    {
-      "validFrom": "1992-09-17",
-      "validTo": "2000-02-06",
-      "street": "Ondavská",
-      "regNumber": 0,
-      "buildingNumber": "3",
-      "postalCodes": ["82108"],
+      "buildingNumber": "92",
+      "postalCodes": [
+        "85101"
+      ],
       "municipality": {
         "value": "Bratislava"
       },
@@ -69,14 +39,14 @@
         "code": "112",
         "codelistCode": "CL000056"
       },
-      "validFrom": "1992-09-17"
+      "validFrom": "1991-09-17"
     }
   ],
-  "establishment": "1992-09-17",
+  "establishment": "1991-09-17",
   "activities": [
     {
       "economicActivityDescription": "nákup a predaj výpočtovej techniky, elektroniky, kancelárskej techniky a kancelárskych potrieb,",
-      "validFrom": "1992-09-17"
+      "validFrom": "1991-09-17"
     }
   ],
   "statutoryBodies": [
@@ -86,12 +56,14 @@
         "code": "3",
         "codelistCode": "CL010113"
       },
-      "validFrom": "1992-09-17",
+      "validFrom": "1991-09-17",
       "address": {
-        "street": "Záhradnícka",
+        "street": "Radlinského",
         "regNumber": 0,
-        "buildingNumber": "60",
-        "postalCodes": ["82108"],
+        "buildingNumber": "14",
+        "postalCodes": [
+          "82108"
+        ],
         "municipality": {
           "value": "Bratislava - mestská časť Ružinov",
           "code": "SK0102529320",
@@ -104,9 +76,13 @@
         }
       },
       "personName": {
-        "formatedName": "Ing. Miroslav Trnka",
-        "familyNames": ["Trnka"],
-        "givenNames": ["Miroslav"]
+        "formatedName": "Ing. Michal Turček",
+        "familyNames": [
+          "Turček"
+        ],
+        "givenNames": [
+          "Michal"
+        ]
       }
     },
     {
@@ -115,12 +91,14 @@
         "code": "3",
         "codelistCode": "CL010113"
       },
-      "validFrom": "1992-09-17",
+      "validFrom": "1991-09-17",
       "address": {
-        "street": "Bajkalská",
+        "street": "Trnavská cesta",
         "regNumber": 0,
-        "buildingNumber": "5/C",
-        "postalCodes": ["83104"],
+        "buildingNumber": "72/B",
+        "postalCodes": [
+          "83104"
+        ],
         "municipality": {
           "value": "Bratislava - mestská časť Nové Mesto",
           "code": "SK0103529346",
@@ -133,9 +111,13 @@
         }
       },
       "personName": {
-        "formatedName": "Ing. Peter Paško",
-        "familyNames": ["Paško"],
-        "givenNames": ["Peter"]
+        "formatedName": "Ing. Pavol Vrabec",
+        "familyNames": [
+          "Vrabec"
+        ],
+        "givenNames": [
+          "Pavol"
+        ]
       }
     },
     {
@@ -144,12 +126,14 @@
         "code": "3",
         "codelistCode": "CL010113"
       },
-      "validFrom": "2023-12-16",
+      "validFrom": "2022-12-16",
       "address": {
-        "street": "Stará Klenová",
+        "street": "Jelenia",
         "regNumber": 0,
-        "buildingNumber": "13250/28D",
-        "postalCodes": ["831 01"],
+        "buildingNumber": "5621/9A",
+        "postalCodes": [
+          "831 01"
+        ],
         "municipality": {
           "value": "Bratislava - mestská časť Nové Mesto",
           "code": "SK0103529346",
@@ -162,80 +146,31 @@
         }
       },
       "personName": {
-        "formatedName": "Ing. Richard Marko",
-        "familyNames": ["Marko"],
-        "givenNames": ["Richard"]
-      }
-    },
-    {
-      "stakeholderType": {
-        "value": "Konateľ",
-        "code": "3",
-        "codelistCode": "CL010113"
-      },
-      "validFrom": "1992-09-17",
-      "validTo": "2017-04-26",
-      "address": {
-        "regNumber": 0,
-        "municipality": {
-          "value": "Neuvedené"
-        },
-        "country": {
-          "value": "Nešpecifikované",
-          "code": "898",
-          "codelistCode": "CL000086"
-        }
-      },
-      "personName": {
-        "formatedName": "Rudolf Hrubý",
-        "familyNames": ["Hrubý"],
-        "givenNames": ["Rudolf"]
+        "formatedName": "Ing. Radovan Kollár",
+        "familyNames": [
+          "Kollár"
+        ],
+        "givenNames": [
+          "Radovan"
+        ]
       }
     }
   ],
   "stakeholders": [
     {
       "stakeholderType": {
-        "value": "Prokurista",
-        "code": "24",
-        "codelistCode": "CL010109"
-      },
-      "validFrom": "2015-12-17",
-      "address": {
-        "street": "Stará Klenová",
-        "regNumber": 0,
-        "buildingNumber": "13250/28D",
-        "postalCodes": ["83101"],
-        "municipality": {
-          "value": "Bratislava - mestská časť Nové Mesto",
-          "code": "SK0103529346",
-          "codelistCode": "CL000025"
-        },
-        "country": {
-          "value": "Slovenská republika",
-          "code": "703",
-          "codelistCode": "CL000086"
-        }
-      },
-      "personName": {
-        "formatedName": "Ing. Richard Marko",
-        "familyNames": ["Marko"],
-        "givenNames": ["Richard"]
-      },
-      "validTo": "2017-06-27"
-    },
-    {
-      "stakeholderType": {
         "value": "Spoločník v.o.s. / s.r.o.",
         "code": "99",
         "codelistCode": "CL010109"
       },
-      "validFrom": "2022-02-16",
+      "validFrom": "2021-02-16",
       "address": {
-        "street": "Stará Klenová",
+        "street": "Jelenia",
         "regNumber": 0,
-        "buildingNumber": "13250/28D",
-        "postalCodes": ["831 01"],
+        "buildingNumber": "5621/9A",
+        "postalCodes": [
+          "831 01"
+        ],
         "municipality": {
           "value": "Bratislava - mestská časť Nové Mesto",
           "code": "SK0103529346",
@@ -248,9 +183,13 @@
         }
       },
       "personName": {
-        "formatedName": "Ing. Richard Marko",
-        "familyNames": ["Marko"],
-        "givenNames": ["Richard"]
+        "formatedName": "Ing. Radovan Kollár",
+        "familyNames": [
+          "Kollár"
+        ],
+        "givenNames": [
+          "Radovan"
+        ]
       }
     },
     {
@@ -259,12 +198,14 @@
         "code": "98",
         "codelistCode": "CL010109"
       },
-      "validFrom": "2022-01-01",
+      "validFrom": "2021-01-01",
       "address": {
-        "street": "Tajovského",
+        "street": "Palisády",
         "regNumber": 0,
-        "buildingNumber": "7813/22",
-        "postalCodes": ["811 04"],
+        "buildingNumber": "3307/16",
+        "postalCodes": [
+          "811 04"
+        ],
         "municipality": {
           "value": "Bratislava - mestská časť Staré Mesto",
           "code": "SK0101528595",
@@ -277,33 +218,32 @@
         }
       },
       "personName": {
-        "formatedName": "Ing. Maroš Grund",
-        "familyNames": ["Grund"],
-        "givenNames": ["Maroš"]
+        "formatedName": "Ing. Marek Gábor",
+        "familyNames": [
+          "Gábor"
+        ],
+        "givenNames": [
+          "Marek"
+        ]
       }
     }
   ],
   "otherLegalFacts": [
     {
-      "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 29.10.2015. Zmluva o zlúčení zo dňa 09.11.2015 vo forme notárskej zápisnice č. N 1953/2015, Nz 41576/2015, NCRls 42480/2015.",
-      "validFrom": "2015-11-15"
+      "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 29.10.2014. Zmluva o zlúčení zo dňa 09.11.2014 vo forme notárskej zápisnice č. N 1127/2014, Nz 38804/2014, NCRls 39615/2014.",
+      "validFrom": "2014-11-15"
     }
   ],
   "authorizations": [
     {
       "value": "V mene spoločnosti voči tretím osobám konajú a podpisujú vždy dvaja konatelia spoločne. V mene spoločnosti konatelia podpisujú tak, že k napísanému alebo vytlačenému obchodnému menu spoločnosti pripoja dvaja konatelia svoj podpis, pričom pri podpise musí byť vždy uvedené slovo „konateľ“.",
-      "validFrom": "2022-02-16"
-    },
-    {
-      "value": "Rozsah udelenej prokúry: všetky právne úkony spoločnosti podľa § 14 ods. 1 Obchodného zákonníka. Prokurista podpisuje za spoločnosť tak, že k vytlačenému alebo napísanému obchodnému menu spoločnosti pripojí dodatok označujúci prokúru a svoj podpis.",
-      "validFrom": "2016-03-03",
-      "validTo": "2024-01-03"
+      "validFrom": "2021-02-16"
     }
   ],
   "equities": [
     {
-      "validFrom": "2009-07-23",
-      "valuePaid": 140000.0,
+      "validFrom": "2008-07-23",
+      "valuePaid": 116000,
       "currency": {
         "value": "euro",
         "code": "EUR",
@@ -311,30 +251,28 @@
       }
     },
     {
-      "validFrom": "2009-07-23",
-      "value": 140000.0,
+      "validFrom": "2008-07-23",
+      "value": 116000,
       "currency": {
         "value": "euro",
         "code": "EUR",
-        "codelistCode": "CL000083"
-      }
-    },
-    {
-      "validFrom": "1992-09-17",
-      "validTo": "2000-02-06",
-      "value": 150000.0,
-      "currency": {
-        "value": "slovenská koruna",
-        "code": "SKK",
         "codelistCode": "CL000083"
       }
     }
   ],
   "deposits": [
     {
-      "validFrom": "2024-03-28",
-      "validTo": "2025-02-14",
-      "amount": 30800.0,
+      "validFrom": "2008-07-23",
+      "personName": {
+        "formatedName": "Ing. Radovan Kollár",
+        "familyNames": [
+          "Kollár"
+        ],
+        "givenNames": [
+          "Radovan"
+        ]
+      },
+      "amount": 14065,
       "currency": {
         "value": "euro",
         "code": "EUR",
@@ -351,24 +289,24 @@
     "registrationOffices": [
       {
         "value": "Mestský súd Bratislava III",
-        "validFrom": "1992-09-17"
+        "validFrom": "1991-09-17"
       }
     ],
     "registrationNumbers": [
       {
-        "value": "Sro/3586/B",
-        "validFrom": "1992-09-17"
+        "value": "Sro/29841/B",
+        "validFrom": "1991-09-17"
       }
     ]
   },
   "predecessors": [
     {
-      "identifier": "35889691",
-      "fullName": "COMDOM Software s.r.o.",
+      "identifier": "98860208",
+      "fullName": "Kalmar Software s.r.o.",
       "address": {
-        "street": "Komenského",
+        "street": "Hlavná",
         "regNumber": 0,
-        "buildingNumber": "11/A",
+        "buildingNumber": "58/C",
         "municipality": {
           "value": "Košice"
         },
@@ -378,15 +316,15 @@
           "codelistCode": "CL000086"
         }
       },
-      "validFrom": "2010-06-01"
+      "validFrom": "2009-06-01"
     },
     {
-      "identifier": "46498940",
-      "fullName": "ESET Authentication Technologies s. r. o.",
+      "identifier": "98331523",
+      "fullName": "Tavira Authentication s. r. o.",
       "address": {
-        "street": "Einsteinova",
+        "street": "Kopčianska",
         "regNumber": 0,
-        "buildingNumber": "24",
+        "buildingNumber": "92",
         "municipality": {
           "value": "Bratislava - mestská časť Petržalka",
           "code": "SK0105529460",
@@ -398,7 +336,7 @@
           "codelistCode": "CL000086"
         }
       },
-      "validFrom": "2015-11-15"
+      "validFrom": "2014-11-15"
     }
   ],
   "statisticalCodes": {

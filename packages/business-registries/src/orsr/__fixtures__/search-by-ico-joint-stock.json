@@ -1,0 +1,28 @@
+{
+  "filteredCount": 1,
+  "data": [
+    {
+      "id": 127771,
+      "section": 2,
+      "insertNumber": 4127,
+      "court": 2,
+      "fileReference": {
+        "section": "Sa",
+        "insertNumber": 4127,
+        "court": "B",
+        "formattedValueSpaced": "Sa 4127/B",
+        "formattedValueUrlSafe": "Sa 4127 B"
+      },
+      "corporateBodyFullName": "ZÁHORSKÉ MONTÁŽNE ZÁVODY, a.s.",
+      "corporateBodyFullNames": [
+        "ZÁHORSKÉ MONTÁŽNE ZÁVODY a.s."
+      ],
+      "registrationNumber": "98548247",
+      "physicalAddress": null,
+      "physicalAddressLine1": "Vápenka 7",
+      "physicalAddressLine2": "843 02 Bratislava",
+      "documentsCount": 168,
+      "physicalPersonName": null
+    }
+  ]
+}

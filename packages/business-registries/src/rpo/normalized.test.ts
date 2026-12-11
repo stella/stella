@@ -15,27 +15,27 @@ const readEntity = async (name: string): Promise<RpoRawEntity> => {
 
 describe("RPO normalized projection", () => {
   test("carries the source register file, capital, and people in office", async () => {
-    const entity = parseEntity(await readEntity("entity-eset.json"));
+    const entity = parseEntity(await readEntity("entity-sro.json"));
     if (!entity) {
-      throw new Error("ESET fixture must parse");
+      throw new Error("recorded fixture must parse");
     }
     const normalized = toNormalizedEntity(entity);
 
     expect(normalized.registryId.scheme).toBe("SK-ICO");
-    expect(String(normalized.registryId.value)).toBe("31333532");
+    expect(String(normalized.registryId.value)).toBe("98327381");
     expect(normalized.registryRecord).toEqual({
       availability: "available",
       value: {
         courtName: "Mestský súd Bratislava III",
         section: null,
-        idNumber: "Sro/3586/B",
-        reference: "Sro/3586/B",
+        idNumber: "Sro/29841/B",
+        reference: "Sro/29841/B",
       },
     });
     expect(normalized.shareCapital).toEqual({
       availability: "available",
       // The Slovak thousands separator is a no-break space.
-      value: { text: "140\u00A0000 EUR", amount: "140000", currency: "EUR" },
+      value: { text: "116\u00A0000 EUR", amount: "116000", currency: "EUR" },
     });
     expect(normalized.status).toEqual({
       availability: "available",
@@ -52,9 +52,9 @@ describe("RPO normalized projection", () => {
   });
 
   test("keeps only people in office from a historical record", async () => {
-    const entity = parseEntity(await readEntity("entity-eset-historical.json"));
+    const entity = parseEntity(await readEntity("entity-sro-historical.json"));
     if (!entity) {
-      throw new Error("ESET fixture must parse");
+      throw new Error("recorded fixture must parse");
     }
     const inOffice = [...entity.statutoryBodies, ...entity.stakeholders].filter(
       ({ validTo }) => validTo === null,

@@ -80,23 +80,23 @@
                 "ucet": [
                   {
                     "standardniUcet": {
-                      "@cislo": "258795779",
+                      "@cislo": "2874193017",
                       "@kodBanky": "0600"
                     },
                     "@datumZverejneni": "2023-07-26"
                   }
                 ]
               },
-              "nazevSubjektu": "LIDRU, A.S.",
+              "nazevSubjektu": "LIBOCHOVICKÁ ZEMĚDĚLSKÁ, A.S.",
               "adresa": {
-                "uliceCislo": "153",
-                "castObce": "LIBOTENICE",
-                "mesto": "LIBOTENICE",
-                "psc": "41201",
+                "uliceCislo": "48",
+                "castObce": "LIBOCHOVICE",
+                "mesto": "LIBOCHOVICE",
+                "psc": "41117",
                 "stat": "Česká republika"
               },
               "@typSubjektu": "PLATCE_DPH",
-              "@dic": "00121100",
+              "@dic": "00001236",
               "@nespolehlivyPlatce": "ANO",
               "@datumZverejneniNespolehlivosti": "2017-03-16",
               "@cisloFu": "456"
@@ -121,22 +121,22 @@
             "zverejneneUcty": {
               "ucet": {
                 "standardniUcet": {
-                  "@cislo": "258795779",
+                  "@cislo": "2874193017",
                   "@kodBanky": "0600"
                 },
                 "@datumZverejneni": "2023-07-26"
               }
             },
-            "nazevSubjektu": "LIDRU, A.S.",
+            "nazevSubjektu": "LIBOCHOVICKÁ ZEMĚDĚLSKÁ, A.S.",
             "adresa": {
-              "uliceCislo": "153",
-              "castObce": "LIBOTENICE",
-              "mesto": "LIBOTENICE",
-              "psc": "41201",
+              "uliceCislo": "48",
+              "castObce": "LIBOCHOVICE",
+              "mesto": "LIBOCHOVICE",
+              "psc": "41117",
               "stat": "Česká republika"
             },
             "@typSubjektu": "PLATCE_DPH",
-            "@dic": "00121100",
+            "@dic": "00001236",
             "@nespolehlivyPlatce": "ANO",
             "@datumZverejneniNespolehlivosti": "2017-03-16",
             "@cisloFu": "456"
@@ -158,22 +158,22 @@
             "zverejneneUcty": {
               "ucet": {
                 "standardniUcet": {
-                  "@cislo": "258795779",
+                  "@cislo": "2874193017",
                   "@kodBanky": "0600"
                 },
                 "@datumZverejneni": "2023-07-26"
               }
             },
-            "nazevSubjektu": "LIDRU, A.S.",
+            "nazevSubjektu": "LIBOCHOVICKÁ ZEMĚDĚLSKÁ, A.S.",
             "adresa": {
-              "uliceCislo": "153",
-              "castObce": "LIBOTENICE",
-              "mesto": "LIBOTENICE",
-              "psc": "41201",
+              "uliceCislo": "48",
+              "castObce": "LIBOCHOVICE",
+              "mesto": "LIBOCHOVICE",
+              "psc": "41117",
               "stat": "Česká republika"
             },
             "@typSubjektu": "PLATCE_DPH",
-            "@dic": "00121100",
+            "@dic": "00001236",
             "@nespolehlivyPlatce": "ANO",
             "@datumZverejneniNespolehlivosti": "2017-03-16",
             "@cisloFu": "456"
@@ -200,127 +200,127 @@
                 "ucet": [
                   {
                     "standardniUcet": {
-                      "@cislo": "71504011",
+                      "@cislo": "51921635",
                       "@kodBanky": "0100"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "standardniUcet": {
-                      "@cislo": "2001260209",
+                      "@cislo": "1870081320",
                       "@kodBanky": "2600"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ6426000000002001268200"
+                      "@cislo": "CZ0526000000005795643191"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ2326000000002001260305"
+                      "@cislo": "CZ5126000000005775664243"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "standardniUcet": {
-                      "@cislo": "200126599",
+                      "@cislo": "318574215",
                       "@kodBanky": "2600"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "standardniUcet": {
-                      "@cislo": "98765422",
+                      "@cislo": "76358009",
                       "@kodBanky": "0800"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ7703001712800100061003"
+                      "@cislo": "CZ4603000000007785128080"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "standardniUcet": {
                       "@predcisli": "27",
-                      "@cislo": "5868650297",
+                      "@cislo": "8270683047",
                       "@kodBanky": "0100"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "standardniUcet": {
-                      "@cislo": "4901711",
+                      "@cislo": "1697532",
                       "@kodBanky": "0100"
                     },
                     "@datumZverejneni": "2013-04-01"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ5803000000000017640143"
+                      "@cislo": "CZ2103000000004436946356"
                     },
                     "@datumZverejneni": "2013-07-26"
                   },
                   {
                     "standardniUcet": {
                       "@predcisli": "19",
-                      "@cislo": "2808601",
+                      "@cislo": "5097809",
                       "@kodBanky": "0100"
                     },
                     "@datumZverejneni": "2013-08-12"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ5026000000002001266803"
+                      "@cislo": "CZ6126000000006821025691"
                     },
                     "@datumZverejneni": "2013-12-24"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ1426000000002001262407"
+                      "@cislo": "CZ4926000000005024607926"
                     },
                     "@datumZverejneni": "2013-12-24"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ8926000000002001265907"
+                      "@cislo": "CZ4326000000008760446634"
                     },
                     "@datumZverejneni": "2013-12-24"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ4701000000271445680277"
+                      "@cislo": "CZ7801000000007000104063"
                     },
                     "@datumZverejneni": "2014-02-14"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ2826000000002001260700"
+                      "@cislo": "CZ9226000000001348343236"
                     },
                     "@datumZverejneni": "2014-02-14"
                   },
                   {
                     "nestandardniUcet": {
-                      "@cislo": "CZ1926000000002001262802"
+                      "@cislo": "CZ2026000000004957035144"
                     },
                     "@datumZverejneni": "2014-11-25"
                   }
                 ]
               },
-              "nazevSubjektu": "ČEZ, A. S.",
+              "nazevSubjektu": "VLTAVSKÁ ENERGETIKA, A. S.",
               "adresa": {
-                "uliceCislo": "Duhová 1444/2",
-                "castObce": "MICHLE (PRAHA 4)",
+                "uliceCislo": "Táborská 918/31",
+                "castObce": "NUSLE (PRAHA 4)",
                 "mesto": "PRAHA 4",
                 "psc": "14000",
                 "stat": "Česká republika"
               },
               "@typSubjektu": "PLATCE_DPH",
-              "@dic": "45274649",
+              "@dic": "89644255",
               "@nespolehlivyPlatce": "NE",
               "@cisloFu": "13"
             }
@@ -345,127 +345,127 @@
               "ucet": [
                 {
                   "standardniUcet": {
-                    "@cislo": "71504011",
+                    "@cislo": "51921635",
                     "@kodBanky": "0100"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
-                    "@cislo": "2001260209",
+                    "@cislo": "1870081320",
                     "@kodBanky": "2600"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ6426000000002001268200"
+                    "@cislo": "CZ0526000000005795643191"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ2326000000002001260305"
+                    "@cislo": "CZ5126000000005775664243"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
-                    "@cislo": "200126599",
+                    "@cislo": "318574215",
                     "@kodBanky": "2600"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
-                    "@cislo": "98765422",
+                    "@cislo": "76358009",
                     "@kodBanky": "0800"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ7703001712800100061003"
+                    "@cislo": "CZ4603000000007785128080"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
                     "@predcisli": "27",
-                    "@cislo": "5868650297",
+                    "@cislo": "8270683047",
                     "@kodBanky": "0100"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
-                    "@cislo": "4901711",
+                    "@cislo": "1697532",
                     "@kodBanky": "0100"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ5803000000000017640143"
+                    "@cislo": "CZ2103000000004436946356"
                   },
                   "@datumZverejneni": "2013-07-26"
                 },
                 {
                   "standardniUcet": {
                     "@predcisli": "19",
-                    "@cislo": "2808601",
+                    "@cislo": "5097809",
                     "@kodBanky": "0100"
                   },
                   "@datumZverejneni": "2013-08-12"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ5026000000002001266803"
+                    "@cislo": "CZ6126000000006821025691"
                   },
                   "@datumZverejneni": "2013-12-24"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ1426000000002001262407"
+                    "@cislo": "CZ4926000000005024607926"
                   },
                   "@datumZverejneni": "2013-12-24"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ8926000000002001265907"
+                    "@cislo": "CZ4326000000008760446634"
                   },
                   "@datumZverejneni": "2013-12-24"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ4701000000271445680277"
+                    "@cislo": "CZ7801000000007000104063"
                   },
                   "@datumZverejneni": "2014-02-14"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ2826000000002001260700"
+                    "@cislo": "CZ9226000000001348343236"
                   },
                   "@datumZverejneni": "2014-02-14"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ1926000000002001262802"
+                    "@cislo": "CZ2026000000004957035144"
                   },
                   "@datumZverejneni": "2014-11-25"
                 }
               ]
             },
-            "nazevSubjektu": "ČEZ, A. S.",
+            "nazevSubjektu": "VLTAVSKÁ ENERGETIKA, A. S.",
             "adresa": {
-              "uliceCislo": "Duhová 1444/2",
-              "castObce": "MICHLE (PRAHA 4)",
+              "uliceCislo": "Táborská 918/31",
+              "castObce": "NUSLE (PRAHA 4)",
               "mesto": "PRAHA 4",
               "psc": "14000",
               "stat": "Česká republika"
             },
             "@typSubjektu": "PLATCE_DPH",
-            "@dic": "45274649",
+            "@dic": "89644255",
             "@nespolehlivyPlatce": "NE",
             "@cisloFu": "13"
           }
@@ -487,127 +487,127 @@
               "ucet": [
                 {
                   "standardniUcet": {
-                    "@cislo": "71504011",
+                    "@cislo": "51921635",
                     "@kodBanky": "0100"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
-                    "@cislo": "2001260209",
+                    "@cislo": "1870081320",
                     "@kodBanky": "2600"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ6426000000002001268200"
+                    "@cislo": "CZ0526000000005795643191"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ2326000000002001260305"
+                    "@cislo": "CZ5126000000005775664243"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
-                    "@cislo": "200126599",
+                    "@cislo": "318574215",
                     "@kodBanky": "2600"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
-                    "@cislo": "98765422",
+                    "@cislo": "76358009",
                     "@kodBanky": "0800"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ7703001712800100061003"
+                    "@cislo": "CZ4603000000007785128080"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
                     "@predcisli": "27",
-                    "@cislo": "5868650297",
+                    "@cislo": "8270683047",
                     "@kodBanky": "0100"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "standardniUcet": {
-                    "@cislo": "4901711",
+                    "@cislo": "1697532",
                     "@kodBanky": "0100"
                   },
                   "@datumZverejneni": "2013-04-01"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ5803000000000017640143"
+                    "@cislo": "CZ2103000000004436946356"
                   },
                   "@datumZverejneni": "2013-07-26"
                 },
                 {
                   "standardniUcet": {
                     "@predcisli": "19",
-                    "@cislo": "2808601",
+                    "@cislo": "5097809",
                     "@kodBanky": "0100"
                   },
                   "@datumZverejneni": "2013-08-12"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ5026000000002001266803"
+                    "@cislo": "CZ6126000000006821025691"
                   },
                   "@datumZverejneni": "2013-12-24"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ1426000000002001262407"
+                    "@cislo": "CZ4926000000005024607926"
                   },
                   "@datumZverejneni": "2013-12-24"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ8926000000002001265907"
+                    "@cislo": "CZ4326000000008760446634"
                   },
                   "@datumZverejneni": "2013-12-24"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ4701000000271445680277"
+                    "@cislo": "CZ7801000000007000104063"
                   },
                   "@datumZverejneni": "2014-02-14"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ2826000000002001260700"
+                    "@cislo": "CZ9226000000001348343236"
                   },
                   "@datumZverejneni": "2014-02-14"
                 },
                 {
                   "nestandardniUcet": {
-                    "@cislo": "CZ1926000000002001262802"
+                    "@cislo": "CZ2026000000004957035144"
                   },
                   "@datumZverejneni": "2014-11-25"
                 }
               ]
             },
-            "nazevSubjektu": "ČEZ, A. S.",
+            "nazevSubjektu": "VLTAVSKÁ ENERGETIKA, A. S.",
             "adresa": {
-              "uliceCislo": "Duhová 1444/2",
-              "castObce": "MICHLE (PRAHA 4)",
+              "uliceCislo": "Táborská 918/31",
+              "castObce": "NUSLE (PRAHA 4)",
               "mesto": "PRAHA 4",
               "psc": "14000",
               "stat": "Česká republika"
             },
             "@typSubjektu": "PLATCE_DPH",
-            "@dic": "45274649",
+            "@dic": "89644255",
             "@nespolehlivyPlatce": "NE",
             "@cisloFu": "13"
           }
@@ -667,20 +667,20 @@
       "body": {
         "getIsirWsCuzkDataResponse": {
           "data": {
-            "ic": "26863154",
+            "ic": "99300516",
             "cisloSenatu": "25",
             "druhVec": "INS",
-            "bcVec": "10525",
+            "bcVec": "61432",
             "rocnik": "2016",
             "nazevOrganizace": "Krajský soud v Ostravě",
-            "nazevOsoby": "Správa pohledávek OKD, a.s.",
+            "nazevOsoby": "Doubravská správa pohledávek, a.s.",
             "druhAdresy": "SÍDLO FY",
             "mesto": "Karviná",
-            "ulice": "Stonavská",
-            "cisloPopisne": "2179",
+            "ulice": "Hornosušská",
+            "cisloPopisne": "412",
             "psc": "735 06",
             "druhStavKonkursu": "REORGANIZ",
-            "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=3BD92F3EAA724B37ACCEDD86B31BE055",
+            "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=7C1A05E9D3B84F62A91E40B7C25D6F18",
             "dalsiDluznikVRizeni": "F",
             "datumPmZahajeniUpadku": "2016-05-09Z"
           },
@@ -701,20 +701,20 @@
         "getIsirWsCuzkDataResponse": {
           "data": [
             {
-              "ic": "26863154",
+              "ic": "99300516",
               "cisloSenatu": "25",
               "druhVec": "INS",
-              "bcVec": "10525",
+              "bcVec": "61432",
               "rocnik": "2016",
               "nazevOrganizace": "Krajský soud v Ostravě",
-              "nazevOsoby": "Správa pohledávek OKD, a.s.",
+              "nazevOsoby": "Doubravská správa pohledávek, a.s.",
               "druhAdresy": "SÍDLO FY",
               "mesto": "Karviná",
-              "ulice": "Stonavská",
-              "cisloPopisne": "2179",
+              "ulice": "Hornosušská",
+              "cisloPopisne": "412",
               "psc": "735 06",
               "druhStavKonkursu": "REORGANIZ",
-              "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=3BD92F3EAA724B37ACCEDD86B31BE055",
+              "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=7C1A05E9D3B84F62A91E40B7C25D6F18",
               "dalsiDluznikVRizeni": "F",
               "datumPmZahajeniUpadku": "2016-05-09Z"
             }
@@ -733,20 +733,20 @@
       "body": {
         "getIsirWsCuzkDataResponse": {
           "data": {
-            "ic": "26863154",
+            "ic": "99300516",
             "cisloSenatu": "25",
             "druhVec": "INS",
-            "bcVec": "10525",
+            "bcVec": "61432",
             "rocnik": "2016",
             "nazevOrganizace": "Krajský soud v Ostravě",
-            "nazevOsoby": "Správa pohledávek OKD, a.s.",
+            "nazevOsoby": "Doubravská správa pohledávek, a.s.",
             "druhAdresy": "SÍDLO FY",
             "mesto": "Karviná",
-            "ulice": "Stonavská",
-            "cisloPopisne": "2179",
+            "ulice": "Hornosušská",
+            "cisloPopisne": "412",
             "psc": "735 06",
             "druhStavKonkursu": "REORGANIZ",
-            "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=3BD92F3EAA724B37ACCEDD86B31BE055",
+            "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=7C1A05E9D3B84F62A91E40B7C25D6F18",
             "dalsiDluznikVRizeni": "F",
             "datumPmZahajeniUpadku": "2016-05-09Z"
           },
@@ -767,20 +767,20 @@
       "body": {
         "getIsirWsCuzkDataResponse": {
           "data": {
-            "ic": "26863154",
+            "ic": "99300516",
             "cisloSenatu": "25",
             "druhVec": "INS",
-            "bcVec": "10525",
+            "bcVec": "61432",
             "rocnik": "2016",
             "nazevOrganizace": "Krajský soud v Ostravě",
-            "nazevOsoby": "Správa pohledávek OKD, a.s.",
+            "nazevOsoby": "Doubravská správa pohledávek, a.s.",
             "druhAdresy": "SÍDLO FY",
             "mesto": "Karviná",
-            "ulice": "Stonavská",
-            "cisloPopisne": "2179",
+            "ulice": "Hornosušská",
+            "cisloPopisne": "412",
             "psc": "735 06",
             "druhStavKonkursu": "REORGANIZ",
-            "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=3BD92F3EAA724B37ACCEDD86B31BE055",
+            "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=7C1A05E9D3B84F62A91E40B7C25D6F18",
             "dalsiDluznikVRizeni": "F",
             "datumPmZahajeniUpadku": "2016-05-09Z"
           },
@@ -801,20 +801,20 @@
         "getIsirWsCuzkDataResponse": {
           "data": [
             {
-              "ic": "26863154",
+              "ic": "99300516",
               "cisloSenatu": "25",
               "druhVec": "INS",
-              "bcVec": "10525",
+              "bcVec": "61432",
               "rocnik": "2016",
               "nazevOrganizace": "Krajský soud v Ostravě",
-              "nazevOsoby": "Správa pohledávek OKD, a.s.",
+              "nazevOsoby": "Doubravská správa pohledávek, a.s.",
               "druhAdresy": "SÍDLO FY",
               "mesto": "Karviná",
-              "ulice": "Stonavská",
-              "cisloPopisne": "2179",
+              "ulice": "Hornosušská",
+              "cisloPopisne": "412",
               "psc": "735 06",
               "druhStavKonkursu": "REORGANIZ",
-              "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=3BD92F3EAA724B37ACCEDD86B31BE055",
+              "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=7C1A05E9D3B84F62A91E40B7C25D6F18",
               "dalsiDluznikVRizeni": "F",
               "datumPmZahajeniUpadku": "2016-05-09Z"
             }
@@ -833,20 +833,20 @@
       "body": {
         "getIsirWsCuzkDataResponse": {
           "data": {
-            "ic": "26863154",
+            "ic": "99300516",
             "cisloSenatu": "25",
             "druhVec": "INS",
-            "bcVec": "10525",
+            "bcVec": "61432",
             "rocnik": "2016",
             "nazevOrganizace": "Krajský soud v Ostravě",
-            "nazevOsoby": "Správa pohledávek OKD, a.s.",
+            "nazevOsoby": "Doubravská správa pohledávek, a.s.",
             "druhAdresy": "SÍDLO FY",
             "mesto": "Karviná",
-            "ulice": "Stonavská",
-            "cisloPopisne": "2179",
+            "ulice": "Hornosušská",
+            "cisloPopisne": "412",
             "psc": "735 06",
             "druhStavKonkursu": "REORGANIZ",
-            "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=3BD92F3EAA724B37ACCEDD86B31BE055",
+            "urlDetailRizeni": "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=7C1A05E9D3B84F62A91E40B7C25D6F18",
             "dalsiDluznikVRizeni": "F",
             "datumPmZahajeniUpadku": "2016-05-09Z"
           },
@@ -1802,14 +1802,14 @@
     },
     {
       "name": "leading zero values",
-      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00121100</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00001236</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
       "repeated": [
         "statusSubjektu",
         "ucet"
       ],
       "body": {
         "r": {
-          "ico": "00121100",
+          "ico": "00001236",
           "n": "1e3",
           "b": "true"
         }
@@ -1817,13 +1817,13 @@
     },
     {
       "name": "leading zero values",
-      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00121100</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00001236</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
       "repeated": [
         "data"
       ],
       "body": {
         "r": {
-          "ico": "00121100",
+          "ico": "00001236",
           "n": "1e3",
           "b": "true"
         }
@@ -1831,11 +1831,11 @@
     },
     {
       "name": "leading zero values",
-      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00121100</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00001236</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
       "repeated": [],
       "body": {
         "r": {
-          "ico": "00121100",
+          "ico": "00001236",
           "n": "1e3",
           "b": "true"
         }

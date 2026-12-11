@@ -39,10 +39,10 @@ const urlOf = (input: URL | Request | string): string => {
   return input.url;
 };
 
-// The ESET extract relabelled with another IČO, for search fixtures that
+// The recorded s.r.o. extract relabelled with another IČO, for search fixtures that
 // have no extract of their own.
 const withExtractIco = (extract: unknown, ico: string): unknown =>
-  JSON.parse(JSON.stringify(extract).replaceAll("31333532", () => ico));
+  JSON.parse(JSON.stringify(extract).replaceAll("98327381", () => ico));
 
 const jsonResponse = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -63,9 +63,9 @@ describe("lookupByIco (fixture)", () => {
     };
   });
 
-  test("threads search → extract for ESET and parses the entity", async () => {
-    const search = await readFixture<unknown>("search-by-ico-eset.json");
-    const extract = await readFixture<unknown>("extract-eset.json");
+  test("threads search → extract for a recorded s.r.o. and parses the entity", async () => {
+    const search = await readFixture<unknown>("search-by-ico-sro.json");
+    const extract = await readFixture<unknown>("extract-sro.json");
     let searchCallCount = 0;
     let observedRequests = 0;
     const observationErrors: unknown[] = [];
@@ -82,7 +82,7 @@ describe("lookupByIco (fixture)", () => {
       return jsonResponse(search);
     });
 
-    const company = await lookupByIco("31333532", {
+    const company = await lookupByIco("98327381", {
       observer: {
         onRequest: () => {
           observedRequests += 1;
@@ -98,18 +98,18 @@ describe("lookupByIco (fixture)", () => {
     expect(searchCallCount).toBe(1);
     expect(extractCallCount).toBe(1);
     expect(lastExtractUrl).toContain("oddiel=Sro");
-    expect(lastExtractUrl).toContain("vlozka=3586");
+    expect(lastExtractUrl).toContain("vlozka=29841");
     expect(lastExtractUrl).toContain("sud=B");
-    expect(company?.ico).toBe("31333532");
-    expect(company?.name).toBe("ESET, spol. s r.o.");
+    expect(company?.ico).toBe("98327381");
+    expect(company?.name).toBe("Tavira Systems, spol. s r.o.");
     expect(company?.statutoryBodies.length).toBeGreaterThan(0);
   });
 
-  test("parses Volkswagen Slovakia search hit and uses Sa file reference", async () => {
-    const search = await readFixture<unknown>("search-by-ico-volkswagen.json");
+  test("parses a joint-stock company search hit and uses Sa file reference", async () => {
+    const search = await readFixture<unknown>("search-by-ico-joint-stock.json");
     const extract = withExtractIco(
-      await readFixture<unknown>("extract-eset.json"),
-      "35757442",
+      await readFixture<unknown>("extract-sro.json"),
+      "98548247",
     );
     let lastExtractUrl = "";
     restore = installFetchStub(async (input) => {
@@ -119,17 +119,17 @@ describe("lookupByIco (fixture)", () => {
       }
       return jsonResponse(url.includes("/extract") ? extract : search);
     });
-    await lookupByIco("35757442", { observer: "unobserved" });
-    // Volkswagen Slovakia is filed in the joint-stock register (`Sa`),
+    await lookupByIco("98548247", { observer: "unobserved" });
+    // The joint-stock company is filed in the joint-stock register (`Sa`),
     // not the limited-liability register (`Sro`) — proves the adapter
     // wires the search-returned file reference through verbatim
     // instead of hard-coding `Sro`.
     expect(lastExtractUrl).toContain("oddiel=Sa");
-    expect(lastExtractUrl).toContain("vlozka=1973");
+    expect(lastExtractUrl).toContain("vlozka=4127");
   });
 
   test("picks the highest internal id when an IČO has multiple entries", async () => {
-    const extract = await readFixture<unknown>("extract-eset.json");
+    const extract = await readFixture<unknown>("extract-sro.json");
     let lastExtractUrl = "";
     // Synthesise a multi-row search response to exercise the
     // re-registration tiebreaker without depending on an upstream
@@ -144,18 +144,18 @@ describe("lookupByIco (fixture)", () => {
             insertNumber: 999,
             court: "X",
           },
-          registrationNumber: "31333532",
-          corporateBodyFullName: "ESET (stale row)",
+          registrationNumber: "98327381",
+          corporateBodyFullName: "Tavira (stale row)",
         },
         {
           id: 5994,
           fileReference: {
             section: "Sro",
-            insertNumber: 3586,
+            insertNumber: 29_841,
             court: "B",
           },
-          registrationNumber: "31333532",
-          corporateBodyFullName: "ESET, spol. s r.o.",
+          registrationNumber: "98327381",
+          corporateBodyFullName: "Tavira Systems, spol. s r.o.",
         },
       ],
     };
@@ -167,13 +167,13 @@ describe("lookupByIco (fixture)", () => {
       }
       return jsonResponse(multi);
     });
-    await lookupByIco("31333532", { observer: "unobserved" });
-    expect(lastExtractUrl).toContain("vlozka=3586");
+    await lookupByIco("98327381", { observer: "unobserved" });
+    expect(lastExtractUrl).toContain("vlozka=29841");
     expect(lastExtractUrl).not.toContain("vlozka=999");
   });
 
   test("ignores name matches whose IČO differs from the requested one", async () => {
-    const extract = await readFixture<unknown>("extract-eset.json");
+    const extract = await readFixture<unknown>("extract-sro.json");
     let lastExtractUrl = "";
     // The search filter also matches corporate names, so a newer company
     // named after the target's IČO comes back with a higher internal id.
@@ -182,15 +182,15 @@ describe("lookupByIco (fixture)", () => {
       data: [
         {
           id: 5994,
-          fileReference: { section: "Sro", insertNumber: 3586, court: "B" },
-          registrationNumber: "31333532",
-          corporateBodyFullName: "ESET, spol. s r.o.",
+          fileReference: { section: "Sro", insertNumber: 29_841, court: "B" },
+          registrationNumber: "98327381",
+          corporateBodyFullName: "Tavira Systems, spol. s r.o.",
         },
         {
           id: 999_999,
           fileReference: { section: "Sro", insertNumber: 777, court: "B" },
-          registrationNumber: "54303346",
-          corporateBodyFullName: "31333532 s.r.o.",
+          registrationNumber: "98488678",
+          corporateBodyFullName: "98327381 s.r.o.",
         },
       ],
     };
@@ -202,9 +202,9 @@ describe("lookupByIco (fixture)", () => {
       }
       return jsonResponse(withNameMatch);
     });
-    const company = await lookupByIco("31333532", { observer: "unobserved" });
-    expect(lastExtractUrl).toContain("vlozka=3586");
-    expect(company?.ico).toBe("31333532");
+    const company = await lookupByIco("98327381", { observer: "unobserved" });
+    expect(lastExtractUrl).toContain("vlozka=29841");
+    expect(company?.ico).toBe("98327381");
   });
 
   test("returns null when no hit carries the requested IČO", async () => {
@@ -219,7 +219,7 @@ describe("lookupByIco (fixture)", () => {
           {
             id: 1,
             fileReference: { section: "Sro", insertNumber: 1, court: "B" },
-            registrationNumber: "54303346",
+            registrationNumber: "98488678",
             corporateBodyFullName: "98004310 s.r.o.",
           },
         ],
@@ -232,16 +232,16 @@ describe("lookupByIco (fixture)", () => {
   });
 
   test("returns null for an extract that names a different IČO", async () => {
-    const search = await readFixture<unknown>("search-by-ico-eset.json");
+    const search = await readFixture<unknown>("search-by-ico-sro.json");
     const extract = withExtractIco(
-      await readFixture<unknown>("extract-eset.json"),
-      "35757442",
+      await readFixture<unknown>("extract-sro.json"),
+      "98548247",
     );
     restore = installFetchStub(async (input) =>
       jsonResponse(urlOf(input).includes("/extract") ? extract : search),
     );
     expect(
-      await lookupByIco("31333532", { observer: "unobserved" }),
+      await lookupByIco("98327381", { observer: "unobserved" }),
     ).toBeNull();
   });
 
@@ -319,7 +319,7 @@ describe("lookupByIco (fixture)", () => {
   });
 
   test("rejects non-string court names in successful extract payloads", async () => {
-    const search = await readFixture<unknown>("search-by-ico-eset.json");
+    const search = await readFixture<unknown>("search-by-ico-sro.json");
     let malformedCourtName: unknown;
     restore = installFetchStub(async (input) =>
       jsonResponse(
@@ -331,7 +331,7 @@ describe("lookupByIco (fixture)", () => {
 
     for (const value of [null, 42, false, {}, []]) {
       malformedCourtName = value;
-      const rejection: unknown = await lookupByIco("31333532", {
+      const rejection: unknown = await lookupByIco("98327381", {
         observer: "unobserved",
       }).then(
         () => null,
@@ -357,17 +357,17 @@ describe("searchByName (fixture)", () => {
     };
   });
 
-  test("parses the captured Telekom search page", async () => {
+  test("parses the captured Telvia search page", async () => {
     const body = await readFixture<unknown>("search-by-name.json");
     let lastUrl = "";
     restore = installFetchStub(async (input) => {
       lastUrl = urlOf(input);
       return jsonResponse(body);
     });
-    const results = await searchByName("Telekom", { observer: "unobserved" });
+    const results = await searchByName("Telvia", { observer: "unobserved" });
     expect(results.length).toBeGreaterThan(0);
     expect(
-      results.some((entry) => entry.name.toLowerCase().includes("telekom")),
+      results.some((entry) => entry.name.toLowerCase().includes("telvia")),
     ).toBe(true);
     // The adapter must default to Take=50 so the upstream returns at
     // most a page rather than the entire match set.
@@ -382,7 +382,7 @@ describe("searchByName (fixture)", () => {
       lastUrl = urlOf(input);
       return jsonResponse(body);
     });
-    await searchByName("Telekom", { observer: "unobserved", limit: 5000 });
+    await searchByName("Telvia", { observer: "unobserved", limit: 5000 });
     expect(lastUrl).toContain("Take=100");
   });
 
@@ -391,12 +391,12 @@ describe("searchByName (fixture)", () => {
       jsonResponse({
         data: Array.from({ length: 3 }, (_, index) => ({
           id: index + 1,
-          corporateBodyFullName: `Telekom ${index + 1}`,
+          corporateBodyFullName: `Telvia ${index + 1}`,
           registrationNumber: `1234567${index}`,
         })),
       }),
     );
-    const results = await searchByName("Telekom", {
+    const results = await searchByName("Telvia", {
       observer: "unobserved",
       limit: 2,
     });
@@ -409,30 +409,30 @@ describe("searchByName (fixture)", () => {
         data: [
           {
             id: 1,
-            corporateBodyFullName: "Telekom stale row",
-            registrationNumber: "54303346",
+            corporateBodyFullName: "Telvia stale row",
+            registrationNumber: "98488678",
           },
           {
             id: 9,
-            corporateBodyFullName: "Telekom current row",
-            registrationNumber: "54303346",
+            corporateBodyFullName: "Telvia current row",
+            registrationNumber: "98488678",
           },
           {
             id: 2,
-            corporateBodyFullName: "Telekom unique row",
+            corporateBodyFullName: "Telvia unique row",
             registrationNumber: "35763469",
           },
         ],
       }),
     );
-    const results = await searchByName("Telekom", {
+    const results = await searchByName("Telvia", {
       observer: "unobserved",
       limit: 2,
     });
     expect(results).toHaveLength(2);
     expect(results.map((result) => result.name)).toEqual([
-      "Telekom current row",
-      "Telekom unique row",
+      "Telvia current row",
+      "Telvia unique row",
     ]);
   });
 });
@@ -471,16 +471,16 @@ describe("lookupFullRecordByIco", () => {
     restore();
   });
 
-  const eset = async () => ({
-    search: await readFixture<unknown>("search-by-ico-eset.json"),
-    extract: await readFixture<unknown>("extract-eset.json"),
-    full: await readFixture<unknown>("extract-full-eset.json"),
-    documents: await readFixture<unknown>("documents-eset.json"),
+  const recorded = async () => ({
+    search: await readFixture<unknown>("search-by-ico-sro.json"),
+    extract: await readFixture<unknown>("extract-sro.json"),
+    full: await readFixture<unknown>("extract-full-sro.json"),
+    documents: await readFixture<unknown>("documents-sro.json"),
     related: await readFixture<OrsrRawRelatedResponse>("related-empty.json"),
   });
 
   test("reads the extract, history, documents, and links of one file", async () => {
-    const fixtures = await eset();
+    const fixtures = await recorded();
     const paths: string[] = [];
     restore = installPathStub(async (url) => {
       paths.push(url.pathname);
@@ -493,7 +493,7 @@ describe("lookupFullRecordByIco", () => {
           return jsonResponse(fixtures.documents);
         case "/api/legal-person/related":
           expect(url.searchParams.get("oddiel")).toBe("Sro");
-          expect(url.searchParams.get("vlozka")).toBe("3586");
+          expect(url.searchParams.get("vlozka")).toBe("29841");
           expect(url.searchParams.get("sud")).toBe("B");
           return jsonResponse(fixtures.related);
         default:
@@ -501,7 +501,7 @@ describe("lookupFullRecordByIco", () => {
       }
     });
 
-    const record = await lookupFullRecordByIco("31333532", {
+    const record = await lookupFullRecordByIco("98327381", {
       observer: "unobserved",
     });
 
@@ -512,7 +512,7 @@ describe("lookupFullRecordByIco", () => {
       "/api/legal-person/extract-full",
       "/api/legal-person/related",
     ]);
-    expect(record?.company.name).toBe("ESET, spol. s r.o.");
+    expect(record?.company.name).toBe("Tavira Systems, spol. s r.o.");
     expect(record?.history.status).toBe("loaded");
     expect(record?.documents).toMatchObject({ status: "loaded" });
     if (record?.documents.status === "loaded") {
@@ -526,7 +526,7 @@ describe("lookupFullRecordByIco", () => {
   test.each([200, 503])(
     "reports a part with a failed body read as unavailable (status %i)",
     async (status) => {
-      const fixtures = await eset();
+      const fixtures = await recorded();
       restore = installPathStub(async (url) => {
         switch (url.pathname) {
           case "/api/legal-person/extract":
@@ -549,11 +549,11 @@ describe("lookupFullRecordByIco", () => {
         }
       });
 
-      const record = await lookupFullRecordByIco("31333532", {
+      const record = await lookupFullRecordByIco("98327381", {
         observer: "unobserved",
       });
 
-      expect(record?.company.ico).toBe("31333532");
+      expect(record?.company.ico).toBe("98327381");
       expect(record?.history).toMatchObject({ status: "loaded" });
       expect(record?.documents).toMatchObject({
         status: "unavailable",
@@ -567,7 +567,7 @@ describe("lookupFullRecordByIco", () => {
   );
 
   test("blocks each supplementary request whose admission is denied", async () => {
-    const fixtures = await eset();
+    const fixtures = await recorded();
     const requests: string[] = [];
     restore = installPathStub(async (url) => {
       requests.push(url.pathname);
@@ -581,7 +581,7 @@ describe("lookupFullRecordByIco", () => {
     const denied = new Error("request admission refused");
     expect(
       await rejectionOf(
-        lookupFullRecordByIco("31333532", {
+        lookupFullRecordByIco("98327381", {
           observer: "unobserved",
           beforeRequest: async () => {
             admits += 1;
@@ -600,7 +600,7 @@ describe("lookupFullRecordByIco", () => {
   test.each([403, 429, 200, 503])(
     "refuses the full lookup when a supplementary response is blocked (%i)",
     async (status) => {
-      const fixtures = await eset();
+      const fixtures = await recorded();
       restore = installPathStub(async (url) => {
         switch (url.pathname) {
           case "/api/legal-person/extract":
@@ -617,14 +617,14 @@ describe("lookupFullRecordByIco", () => {
       });
       expect(
         await rejectionOf(
-          lookupFullRecordByIco("31333532", { observer: "unobserved" }),
+          lookupFullRecordByIco("98327381", { observer: "unobserved" }),
         ),
       ).toMatchObject({ name: "OrsrSourceRefusedError", httpStatus: status });
     },
   );
 
   test("a malformed document row marks the documents unavailable", async () => {
-    const fixtures = await eset();
+    const fixtures = await recorded();
     restore = installPathStub(async (url) => {
       switch (url.pathname) {
         case "/api/legal-person/extract":
@@ -640,11 +640,11 @@ describe("lookupFullRecordByIco", () => {
       }
     });
 
-    const record = await lookupFullRecordByIco("31333532", {
+    const record = await lookupFullRecordByIco("98327381", {
       observer: "unobserved",
     });
 
-    expect(record?.company.ico).toBe("31333532");
+    expect(record?.company.ico).toBe("98327381");
     expect(record?.documents).toEqual({
       status: "unavailable",
       reason: "ORSR 200: unexpected JSON payload shape",
@@ -652,7 +652,7 @@ describe("lookupFullRecordByIco", () => {
   });
 
   test("a malformed related row marks the links unavailable", async () => {
-    const fixtures = await eset();
+    const fixtures = await recorded();
     restore = installPathStub(async (url) => {
       switch (url.pathname) {
         case "/api/legal-person/extract":
@@ -668,7 +668,7 @@ describe("lookupFullRecordByIco", () => {
       }
     });
 
-    const record = await lookupFullRecordByIco("31333532", {
+    const record = await lookupFullRecordByIco("98327381", {
       observer: "unobserved",
     });
 
@@ -680,7 +680,7 @@ describe("lookupFullRecordByIco", () => {
   });
 
   test("an outage page instead of the extract fails the lookup", async () => {
-    const fixtures = await eset();
+    const fixtures = await recorded();
     restore = installPathStub(async (url) =>
       url.pathname === "/api/legal-person"
         ? jsonResponse(fixtures.search)
@@ -689,7 +689,7 @@ describe("lookupFullRecordByIco", () => {
 
     expect(
       await rejectionOf(
-        lookupFullRecordByIco("31333532", { observer: "unobserved" }),
+        lookupFullRecordByIco("98327381", { observer: "unobserved" }),
       ),
     ).toMatchObject({
       name: "OrsrSourceRefusedError",
@@ -698,7 +698,7 @@ describe("lookupFullRecordByIco", () => {
   });
 
   test("caller cancellation propagates instead of marking parts unavailable", async () => {
-    const fixtures = await eset();
+    const fixtures = await recorded();
     const controller = new AbortController();
     // The extract and history answer; the caller cancels while the
     // supplementary documents request is in flight.
@@ -719,7 +719,7 @@ describe("lookupFullRecordByIco", () => {
 
     expect(
       await rejectionOf(
-        lookupFullRecordByIco("31333532", {
+        lookupFullRecordByIco("98327381", {
           observer: "unobserved",
           signal: controller.signal,
         }),
