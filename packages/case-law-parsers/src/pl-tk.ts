@@ -966,6 +966,10 @@ const CASE_NUMBER_LINE = /^Sygn\.\s*akt\b/iu;
 /** `83/A/2026`: the ruling's position in the official reports. */
 const REPORT_POSITION_LINE = /^\d{1,4}\/\d{0,2}[A-Z]{1,3}\/\d{4}$/u;
 
+/** The Tribunal records the vote as a standalone sentence after the orders. */
+const VOTE_LINE =
+  /^(?:(?:Orzeczenie|Postanowienie) zapadło|Wyrok zapadł|Uchwała zapadła) (?:jednogłośnie|jednomyślnie|większością głosów)\.$/iu;
+
 const BLOCK_TAGS = new Set([
   "blockquote",
   "div",
@@ -1193,7 +1197,14 @@ const buildBlocks = ($: Root, text: cheerio.Cheerio<AnyNode>): Block[] => {
       });
       return;
     }
-    if (options.heading) {
+    // A second operative part can put the title class on a font run
+    // inside its heading, with the opening word in the preceding run.
+    if (
+      options.heading ||
+      (region === "holding" &&
+        options.number === undefined &&
+        node.find(".wyrok_sentencja_tytul").length > 0)
+    ) {
       const root = options.regionRoot;
       const opensRegion = root !== undefined && !openedRegions.has(root);
       if (root !== undefined) {
@@ -1220,9 +1231,19 @@ const buildBlocks = ($: Root, text: cheerio.Cheerio<AnyNode>): Block[] => {
         ? "front-matter"
         : REGION_ROLE.front;
     };
+    let role: ParagraphRole = REGION_ROLE[region];
+    if (region === "front") {
+      role = frontRole();
+    } else if (
+      region === "holding" &&
+      options.number === undefined &&
+      VOTE_LINE.test(plainText)
+    ) {
+      role = "closing";
+    }
     builder.paragraph({
       type: "paragraph",
-      role: region === "front" ? frontRole() : REGION_ROLE[region],
+      role,
       ...(options.number === undefined ? {} : { number: options.number }),
       inlines,
       plainText,

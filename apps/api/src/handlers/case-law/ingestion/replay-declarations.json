@@ -704,6 +704,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "pl-tk",
+    "parserVersion": 16,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "pl-uodo",
     "parserVersion": 22,
     "type": "pending-enrolment-wave",

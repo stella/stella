@@ -138,7 +138,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.PL_SN]: 35,
 
-  [ADAPTER_KEYS.PL_TK]: 15,
+  [ADAPTER_KEYS.PL_TK]: 16,
 
   [ADAPTER_KEYS.PL_UODO]: 23,
 
@@ -286,7 +286,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.PL_SN]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_SN], scope: {"type":"all","reason":"PDF text reads letter-spaced type by glyph position: a space glyph drawn over the letter before it, inside an evenly tracked run, separates no words, so a spaced heading reads as one word; the text layer has no separate feature storage. Recount a court's printed paragraph numbers with the shared reading: a run that counts up through the whole reasoning is numbered even where many unnumbered paragraphs sit between its numbers; only paragraph numbering in block text changes and it has no feature storage of its own. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. A running footer or header that counts its pages after its words (`… 2/13`, `… 2 z 13`) is compared without the count, so it is read as one repeated line and leaves the body, and a paragraph the page break crossed joins again; the AST has no separate feature storage."} },
 
-  [ADAPTER_KEYS.PL_TK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_TK], scope: {"type":"all","reason":"Recompute canonical paragraph text and inline projections from captured source material, preserving numeric superscript indices with caret delimiters. Read inline style declarations with CSS cascade semantics. Read letter-spaced emphasis through the one shared reading, once a paragraph's lines are joined: a short spaced word in a text that spaces words, a row of one-letter words no sentence writes, and uneven chunks the document prints nowhere else read as the words they spell; only whitespace in block text changes and it has no feature storage of its own. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
+  [ADAPTER_KEYS.PL_TK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_TK], scope: {"type":"all","reason":"Read the publisher-marked operative formula as a heading and standalone recorded votes as closing text. Only the Tribunal source needs replay."} },
 
   [ADAPTER_KEYS.PL_UODO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_UODO], scope: {"type":"all","reason":"A footnote mark links to its footnote; an article's raised index stays a plain mark; links have no separate feature storage. Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
