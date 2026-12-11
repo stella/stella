@@ -275,7 +275,7 @@ export const ChatThumbnailCard = ({
       </ThumbnailCardTrigger>
       {!isImage && label !== undefined && visibleThumbnailSrc !== undefined && (
         <Badge
-          className="pointer-events-none absolute start-1 bottom-1 shadow-xs"
+          className="bg-background/90 border-border/80 pointer-events-none absolute start-1 bottom-1 border shadow-xs"
           size="xs"
         >
           {label}
