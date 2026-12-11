@@ -79,6 +79,13 @@ const INVOICE_DOCUMENT_RELATIONS = {
 /** The line items and payment history loaded by an invoice detail read. */
 export const INVOICE_DETAIL_RELATIONS = {
   ...INVOICE_DOCUMENT_RELATIONS,
+  lines: {
+    ...INVOICE_DOCUMENT_RELATIONS.lines,
+    columns: {
+      ...INVOICE_DOCUMENT_RELATIONS.lines.columns,
+      creditedLineId: true,
+    },
+  },
   // Bounded by LIMITS.invoicePaymentsPerInvoice, enforced when one is recorded.
   payments: {
     columns: INVOICE_PAYMENT_COLUMNS,

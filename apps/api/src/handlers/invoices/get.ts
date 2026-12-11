@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { withBillingRead } from "@stll/permissions";
 
@@ -69,39 +69,22 @@ const readInvoiceById = createSafeHandler(
     params: invoiceParamsSchema,
   },
   async function* ({ safeDb, workspaceId, params }) {
-    const invoice = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.invoices.findFirst({
+    const loaded = yield* Result.await(
+      safeDb(async (tx) => {
+        const invoice = await tx.query.invoices.findFirst({
           where: {
             id: { eq: params.invoiceId },
             RAW: (table) => invoiceInMatter(table, workspaceId),
           },
           extras: INVOICE_CREDITED_AMOUNT_EXTRA,
           with: INVOICE_DETAIL_RELATIONS,
-        }),
-      ),
-    );
+        });
 
-    if (!invoice) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Invoice not found" }),
-      );
-    }
+        if (!invoice) {
+          return null;
+        }
 
-    // A read never writes: an invoice from before invoice lines lists no lines
-    // for its attached entries until its first line edit materialises them
-    // (`lockDraftInvoiceForLines`), and its totals count them in memory.
-    const totals = readInvoiceTotals(invoice);
-    // The seller's VAT status at issue only decides how the invoice can be
-    // taken back, which the detail reports as `removal`.
-    const {
-      creditedAmount,
-      issuedSellerVatPayer: _issuedSellerVatPayer,
-      ...detail
-    } = invoice;
-    const lineIds = invoice.lines.map((line) => line.id);
-    const links = yield* Result.await(
-      safeDb(async (tx) => {
+        const lineIds = invoice.lines.map((line) => line.id);
         const creditLinks =
           lineIds.length === 0
             ? []
@@ -117,21 +100,6 @@ const readInvoiceById = createSafeHandler(
                     inArray(invoiceLines.creditedLineId, lineIds),
                   ),
                 );
-        const ownCredits =
-          invoice.documentType === "credit_note" && lineIds.length > 0
-            ? await tx
-                .select({
-                  id: invoiceLines.id,
-                  creditedLineId: invoiceLines.creditedLineId,
-                })
-                .from(invoiceLines)
-                .where(
-                  and(
-                    eq(invoiceLines.invoiceId, params.invoiceId),
-                    isNotNull(invoiceLines.creditedLineId),
-                  ),
-                )
-            : [];
         const original =
           invoice.originalInvoiceId === null
             ? undefined
@@ -176,21 +144,40 @@ const readInvoiceById = createSafeHandler(
             ? await readAdvanceDeductionUses(tx, params.invoiceId)
             : { type: "complete" as const, rows: [] };
         const removal = await readInvoiceRemoval(tx, invoice);
+
         return {
-          creditLinks,
-          ownCredits,
-          original,
-          creditNotes,
-          corrected,
-          deductibleAdvances,
-          deductedBy,
-          removal,
+          invoice,
+          links: {
+            creditLinks,
+            original,
+            creditNotes,
+            corrected,
+            deductibleAdvances,
+            deductedBy,
+            removal,
+          },
         };
       }),
     );
-    const creditedLine = new Map(
-      links.ownCredits.map((line) => [line.id, line.creditedLineId] as const),
-    );
+
+    if (!loaded) {
+      return Result.err(
+        new HandlerError({ status: 404, message: "Invoice not found" }),
+      );
+    }
+
+    const { invoice, links } = loaded;
+    // A read never writes: an invoice from before invoice lines lists no lines
+    // for its attached entries until its first line edit materialises them
+    // (`lockDraftInvoiceForLines`), and its totals count them in memory.
+    const totals = readInvoiceTotals(invoice);
+    // The seller's VAT status at issue only decides how the invoice can be
+    // taken back, which the detail reports as `removal`.
+    const {
+      creditedAmount,
+      issuedSellerVatPayer: _issuedSellerVatPayer,
+      ...detail
+    } = invoice;
     const creditedBy = new Map(
       links.creditLinks.flatMap((link) =>
         link.creditedLineId === null
@@ -206,7 +193,8 @@ const readInvoiceById = createSafeHandler(
       lines: invoice.lines.map((line) => ({
         ...line,
         releasedAt: line.releasedAt?.toISOString() ?? null,
-        creditedLineId: creditedLine.get(line.id) ?? null,
+        creditedLineId:
+          invoice.documentType === "credit_note" ? line.creditedLineId : null,
         creditedById: creditedBy.get(line.id) ?? null,
       })),
       originalInvoice: links.original ?? null,
