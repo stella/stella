@@ -220,7 +220,7 @@ describe("source whitespace", () => {
   test("rendered prose spacing is independent of surrounding wraps and inline markup", () => {
     const padding = fc.constantFrom("", " ", " <br>", "<br> ", " \n\t  ");
     assertProperty(
-      "pl-kis.printed-line-boundary-whitespace",
+      "rendered prose spacing is independent of surrounding wraps and inline markup",
       fc.property(padding, padding, (before, after) => {
         const { documentAst } = parse(
           `<p><em>${before}One</em> <br> <strong>sentence.${after}</strong></p>`,
