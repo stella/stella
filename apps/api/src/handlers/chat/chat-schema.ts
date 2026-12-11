@@ -38,6 +38,7 @@ import {
   askUserInputSchema,
   askUserOutputSchema,
 } from "@stll/api-contract/chat-ask-user";
+import { chatConsultRequestSchema } from "@stll/api-contract/chat-consult";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   isApprovedClientCallAwaitingResult,
@@ -345,6 +346,8 @@ const sendMessageCommonProperties = {
    * take it.
    */
   runTarget: v.exactOptional(chatRunTargetSchema),
+  /** One-shot multi-model consult; never persisted as the thread's sticky target. */
+  consult: v.exactOptional(chatConsultRequestSchema),
   userContext: v.exactOptional(userContextSchema),
   activeDraft: v.exactOptional(activeDraftSchema),
   activeFile: v.exactOptional(activeFileSchema),

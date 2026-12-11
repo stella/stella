@@ -32,6 +32,10 @@ import {
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
+import {
+  CHAT_CONSULT_STATUS,
+  type ChatConsultRequest,
+} from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -178,6 +182,13 @@ import {
   shouldStopLoopRecovery,
   shouldSurfaceFinalContentLoop,
 } from "@/api/handlers/chat/loop-detector";
+import {
+  buildConsultTerminalSnapshotChunk,
+  type ChatConsultPlan,
+  createDefaultCloudConsultWorkerExecutor,
+  resolveChatConsultPlan,
+  runConsultWorkers,
+} from "@/api/handlers/chat/multi-model-consult";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
 import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
@@ -454,6 +465,8 @@ type StreamChatProps = {
    * is the same as for a cloud turn.
    */
   localRun?: LocalChatRun | undefined;
+  /** One-shot multi-model consult request; never persisted on the thread. */
+  consult?: ChatConsultRequest | undefined;
   /** Budget lane the pre-flight resolved for this turn. */
   usageLane: UsageEventLane;
   /**
@@ -714,6 +727,7 @@ export const streamChat = async ({
   runMode,
   sandboxRun,
   localRun,
+  consult,
   usageLane,
   decisionPassageStamper = knownDecisionPassageStamper(
     NO_DECISION_PASSAGE_NUMBERS,
@@ -965,6 +979,36 @@ export const streamChat = async ({
     };
   }
 
+  let consultPlan: ChatConsultPlan | undefined;
+  if (consult !== undefined) {
+    const planResult = await resolveChatConsultPlan({
+      consult,
+      isLocalRunRequested: localRun !== undefined,
+      thirdPartyBoundary,
+      admission: modelAdmission,
+      orgAIConfig,
+      managedAIResidency,
+      modelTier: modelAdmission.modelTier,
+      organizationId,
+      primaryModel,
+      safeDb,
+    });
+    if (Result.isError(planResult)) {
+      return {
+        type: "refused",
+        response: new ChatTurnFailureResponse({
+          failureCode: "unsupported-input",
+          payload: {
+            code: planResult.error.code,
+            message: planResult.error.message,
+          },
+          status: planResult.error.status >= 500 ? 500 : 422,
+        }),
+      };
+    }
+    consultPlan = planResult.value;
+  }
+
   const fallbackOutcome =
     turnModelSelection.fallbackPolicy === "automatic"
       ? await resolveFallbackTextModel({
@@ -1045,6 +1089,7 @@ export const streamChat = async ({
       runMode,
       sandboxRun,
       localRun,
+      consultPlan,
       chatTurnId: run.execution.id,
       usageLane,
       runId,
@@ -1945,6 +1990,7 @@ type RunChatAttemptsProps = {
   runMode: ChatRunMode | undefined;
   sandboxRun: StellaSandboxRunInput | undefined;
   localRun: LocalChatRun | undefined;
+  consultPlan: ChatConsultPlan | undefined;
   /** The turn this attempt produces for. */
   chatTurnId: SafeId<"chatTurn">;
   /** Budget lane the pre-flight resolved for this turn. */
@@ -2095,6 +2141,7 @@ const runChatAttempts = async function* ({
   runMode,
   sandboxRun,
   localRun,
+  consultPlan,
   chatTurnId,
   usageLane,
   runId,
@@ -2130,6 +2177,103 @@ const runChatAttempts = async function* ({
       }
       yield chunk;
     }
+    return;
+  }
+  if (consultPlan !== undefined) {
+    const workerStream = runConsultWorkers({
+      plan: consultPlan,
+      runId,
+      history: surfaces.messages,
+      abortSignal: abortController.signal,
+      executeWorker: createDefaultCloudConsultWorkerExecutor({
+        admission: modelAdmission,
+        organizationId,
+        orgAIConfig,
+        managedAIResidency,
+        tenantWorkspaceIds: surfaces.tenantWorkspaceIds,
+        thirdPartyBoundary,
+        safeDb,
+        userId,
+        workspaceId,
+        sessionId: threadId,
+        traceId: runId,
+      }),
+    });
+    let next = await workerStream.next();
+    while (!next.done) {
+      yield next.value;
+      next = await workerStream.next();
+    }
+    const consultOutcome = next.value;
+    if (consultOutcome.outcome !== "ready_to_synthesize") {
+      return;
+    }
+
+    const synthesisState = createChatAttemptState();
+    onModelDispatched(consultOutcome.synthesizer.model);
+    onAttemptStarted();
+    yield* runChatAttempt({
+      abortController,
+      abortSignal,
+      compactionFeature: "chat.step_compaction",
+      externalMcpToolSource: undefined,
+      onHistoryTrimmed: onContextNotice,
+      feature: "chat.stream",
+      model: consultOutcome.synthesizer.model,
+      modelId: consultOutcome.synthesizer.encodedModelId,
+      organizationId,
+      modelAdmission,
+      orgAIConfig,
+      managedAIResidency,
+      promptCacheKey,
+      promptCachingEnabled,
+      runId,
+      parentRunId,
+      resume: undefined,
+      browse: undefined,
+      task: "chat",
+      safeDb,
+      sandboxRun: undefined,
+      usageLane,
+      state: synthesisState,
+      surfaces: {
+        ...surfaces,
+        system: guardModelSystemPrompt({
+          system: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+          workspaceIds: surfaces.tenantWorkspaceIds,
+        }),
+        tools: guardModelToolSchemas({
+          tools: [],
+          workspaceIds: surfaces.tenantWorkspaceIds,
+        }),
+      },
+      thirdPartyBoundary,
+      threadId,
+      toolCallIds,
+      turnBudget,
+      userId,
+      workspaceId,
+    });
+
+    const synthesisError = chatAttemptTerminalError(synthesisState);
+    let terminalConsultStatus:
+      | typeof CHAT_CONSULT_STATUS.cancelled
+      | typeof CHAT_CONSULT_STATUS.failed
+      | typeof CHAT_CONSULT_STATUS.completed;
+    if (abortController.signal.aborted) {
+      terminalConsultStatus = CHAT_CONSULT_STATUS.cancelled;
+    } else if (synthesisError !== null) {
+      terminalConsultStatus = CHAT_CONSULT_STATUS.failed;
+    } else {
+      terminalConsultStatus = CHAT_CONSULT_STATUS.completed;
+    }
+    yield buildConsultTerminalSnapshotChunk({
+      messageId: consultOutcome.messageId,
+      snapshot: consultOutcome.snapshot,
+      status: terminalConsultStatus,
+      actualProvider: consultOutcome.synthesizer.model.provider,
+      actualModelId: consultOutcome.synthesizer.model.modelId,
+    });
     return;
   }
   const primaryState = createChatAttemptState();

@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 
 import type { BrowserExtensionStatus } from "./browser-control";
+import type { ChatConsultRequest } from "./chat-consult";
 import type { ChatRunTarget } from "./chat-run-target";
 import type { ChatRunMode, ChatTurnIntent } from "./chat-turn-request";
 import type { SafeId } from "./safe-id";
@@ -236,6 +237,8 @@ type ChatSendRequestBase = {
   runMode?: ChatRunMode;
   /** Where the turn runs; absent runs it where its thread runs. */
   runTarget?: ChatRunTarget;
+  /** One-shot multi-model consult; never persisted as the thread's sticky target. */
+  consult?: ChatConsultRequest;
   /** AG-UI run correlation minted by TanStack ChatClient. */
   runId: string;
   sendMode: ChatSendMode;

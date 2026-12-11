@@ -3988,6 +3988,9 @@ export const createSendMessage = (
                     chatContext.localRunAttachments,
                     visualOrigin,
                   ),
+                  ...(body.consult === undefined
+                    ? {}
+                    : { consult: body.consult }),
                   usageLane: turnLane.lane,
                   decisionPassageStamper: createTurnDecisionPassageStamper({
                     caseLawDb: dependencies.caseLawDb,

@@ -1,0 +1,167 @@
+import * as v from "valibot";
+
+/**
+ * Activity type persisted on assistant messages for a one-shot multi-model
+ * consult turn. Emitted live via `ACTIVITY_SNAPSHOT` (`replace: true`) and
+ * persisted verbatim in `chat_messages` so live, persisted, and reloaded
+ * projections stay identical.
+ */
+export const CHAT_CONSULT_ACTIVITY_TYPE = "multi_model_consult" as const;
+
+export const CHAT_CONSULT_MIN_WORKERS = 2;
+export const CHAT_CONSULT_MAX_WORKERS = 4;
+export const CHAT_CONSULT_MAX_ANSWER_CHARS = 32_000;
+
+export const CHAT_CONSULT_CLOUD_PROVIDERS = [
+  "google",
+  "openrouter",
+  "openai",
+  "anthropic",
+  "bedrock",
+  "mistral",
+  "azure_foundry",
+] as const;
+export type ChatConsultCloudProvider =
+  (typeof CHAT_CONSULT_CLOUD_PROVIDERS)[number];
+
+export const CHAT_CONSULT_STATUS = {
+  running: "running",
+  synthesizing: "synthesizing",
+  completed: "completed",
+  failed: "failed",
+  cancelled: "cancelled",
+} as const;
+export type ChatConsultStatus =
+  (typeof CHAT_CONSULT_STATUS)[keyof typeof CHAT_CONSULT_STATUS];
+
+export const CHAT_CONSULT_WORKER_STATUS = {
+  working: "working",
+  done: "done",
+  error: "error",
+} as const;
+
+export const CHAT_CONSULT_ERROR_CODE = {
+  cancelled: "cancelled",
+  timeout: "timeout",
+  providerError: "provider_error",
+  entitlementDenied: "entitlement_denied",
+  unsupportedAttachment: "unsupported_attachment",
+  emptyResponse: "empty_response",
+} as const;
+export type ChatConsultErrorCode =
+  (typeof CHAT_CONSULT_ERROR_CODE)[keyof typeof CHAT_CONSULT_ERROR_CODE];
+
+const consultModelIdSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(160),
+);
+
+export const chatConsultCloudTargetSchema = v.strictObject({
+  kind: v.literal("cloud"),
+  provider: v.picklist(CHAT_CONSULT_CLOUD_PROVIDERS),
+  modelId: consultModelIdSchema,
+});
+export type ChatConsultCloudTarget = v.InferOutput<
+  typeof chatConsultCloudTargetSchema
+>;
+
+export const chatConsultWorkerTargetSchema = v.variant("kind", [
+  chatConsultCloudTargetSchema,
+]);
+export type ChatConsultWorkerTarget = v.InferOutput<
+  typeof chatConsultWorkerTargetSchema
+>;
+
+export const chatConsultRequestSchema = v.strictObject({
+  workers: v.pipe(
+    v.array(chatConsultWorkerTargetSchema),
+    v.minLength(CHAT_CONSULT_MIN_WORKERS),
+    v.maxLength(CHAT_CONSULT_MAX_WORKERS),
+  ),
+  synthesizer: v.optional(chatConsultCloudTargetSchema),
+});
+export type ChatConsultRequest = v.InferOutput<typeof chatConsultRequestSchema>;
+
+const chatConsultWorkerUsageSchema = v.strictObject({
+  inputTokens: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  outputTokens: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+
+const chatConsultWorkingWorkerSchema = v.strictObject({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  target: chatConsultWorkerTargetSchema,
+  status: v.literal(CHAT_CONSULT_WORKER_STATUS.working),
+});
+
+const chatConsultDoneWorkerSchema = v.strictObject({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  target: chatConsultWorkerTargetSchema,
+  actualProvider: v.picklist(CHAT_CONSULT_CLOUD_PROVIDERS),
+  actualModelId: consultModelIdSchema,
+  status: v.literal(CHAT_CONSULT_WORKER_STATUS.done),
+  answer: v.pipe(v.string(), v.maxLength(CHAT_CONSULT_MAX_ANSWER_CHARS)),
+  usage: v.optional(chatConsultWorkerUsageSchema),
+});
+
+const chatConsultErrorWorkerSchema = v.strictObject({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  target: chatConsultWorkerTargetSchema,
+  status: v.literal(CHAT_CONSULT_WORKER_STATUS.error),
+  errorCode: v.picklist([
+    CHAT_CONSULT_ERROR_CODE.cancelled,
+    CHAT_CONSULT_ERROR_CODE.timeout,
+    CHAT_CONSULT_ERROR_CODE.providerError,
+    CHAT_CONSULT_ERROR_CODE.entitlementDenied,
+    CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
+    CHAT_CONSULT_ERROR_CODE.emptyResponse,
+  ]),
+  message: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
+});
+
+export const chatConsultWorkerRecordSchema = v.variant("status", [
+  chatConsultWorkingWorkerSchema,
+  chatConsultDoneWorkerSchema,
+  chatConsultErrorWorkerSchema,
+]);
+export type ChatConsultWorkerRecord = v.InferOutput<
+  typeof chatConsultWorkerRecordSchema
+>;
+
+export const chatConsultSynthesizerRecordSchema = v.strictObject({
+  kind: v.literal("cloud"),
+  provider: v.picklist(CHAT_CONSULT_CLOUD_PROVIDERS),
+  requestedModelId: consultModelIdSchema,
+  actualProvider: v.optional(v.picklist(CHAT_CONSULT_CLOUD_PROVIDERS)),
+  actualModelId: v.optional(consultModelIdSchema),
+});
+export type ChatConsultSynthesizerRecord = v.InferOutput<
+  typeof chatConsultSynthesizerRecordSchema
+>;
+
+export const chatConsultActivityContentSchema = v.strictObject({
+  version: v.literal(1),
+  status: v.picklist([
+    CHAT_CONSULT_STATUS.running,
+    CHAT_CONSULT_STATUS.synthesizing,
+    CHAT_CONSULT_STATUS.completed,
+    CHAT_CONSULT_STATUS.failed,
+    CHAT_CONSULT_STATUS.cancelled,
+  ]),
+  synthesizer: chatConsultSynthesizerRecordSchema,
+  workers: v.pipe(
+    v.array(chatConsultWorkerRecordSchema),
+    v.minLength(CHAT_CONSULT_MIN_WORKERS),
+    v.maxLength(CHAT_CONSULT_MAX_WORKERS),
+  ),
+});
+export type ChatConsultActivityContent = v.InferOutput<
+  typeof chatConsultActivityContentSchema
+>;
+
+export const parseChatConsultActivityContent = (
+  content: unknown,
+): ChatConsultActivityContent | null => {
+  const parsed = v.safeParse(chatConsultActivityContentSchema, content);
+  return parsed.success ? parsed.output : null;
+};
