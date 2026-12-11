@@ -229,7 +229,7 @@ describe.skipIf(!enabled)(
       test(`${failure} indicators hold real pipeline work until visibility returns`, async () => {
         await withFreshIndicatorDatabase(
           url,
-          async ({ client, db, migration, unrelatedRole }) => {
+          async ({ client, db, statements, unrelatedRole }) => {
             await installCorpusTables(db, url);
             const sourceId = await seedSource(db);
             const scopedDb = createIngestionDb(markRlsDatabase(db));
@@ -325,12 +325,8 @@ describe.skipIf(!enabled)(
               switch (failure) {
                 case "missing":
                   await client.begin(async (tx) => {
-                    for (const statement of migration.split(
-                      "--> statement-breakpoint",
-                    )) {
-                      if (statement.trim().length > 0) {
-                        await tx.unsafe(statement);
-                      }
+                    for (const statement of statements) {
+                      await tx.unsafe(statement);
                     }
                   });
                   break;

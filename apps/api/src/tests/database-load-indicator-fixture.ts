@@ -42,6 +42,8 @@ type IndicatorFixture = {
   db: GatedTestDb;
   /** The function body the migrations install. */
   definition: string;
+  /** The migrations' statements, in order, to install the function again. */
+  statements: readonly string[];
   unrelatedRole: string;
 };
 
@@ -78,7 +80,7 @@ export const withFreshIndicatorDatabase = async (
               await tx.unsafe(statement);
             }
           });
-          await work({ client, db, definition, unrelatedRole });
+          await work({ client, db, definition, statements, unrelatedRole });
         });
       });
     } finally {
