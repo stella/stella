@@ -52,26 +52,68 @@ const formattedRun = (by: RevisionStamp, text: string) =>
   `<w:r><w:rPr><w:b/><w:rPrChange ${stamp(by)}><w:rPr/></w:rPrChange></w:rPr>` +
   `<w:t xml:space="preserve">${text}</w:t></w:r>`;
 
-const check = async (sourceBody: string, outputBody: string) =>
+const W_XMLNS =
+  'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+
+const check = async (
+  sourceBody: string,
+  outputBody: string,
+  actingAuthor: string | null = ACTING,
+) =>
   await checkDocxEditRevisions({
     source: await minimalDocx(sourceBody),
     output: await minimalDocx(outputBody),
-    actingAuthor: ACTING,
+    actingAuthor,
   });
+
+const outcome = (result: Awaited<ReturnType<typeof check>>) =>
+  Result.isError(result) ? result.error.error.reason : "passed";
 
 const expectFailure = async (
   sourceBody: string,
   outputBody: string,
   reason: DocxEditRevisionFailure,
 ) => {
-  const result = await check(sourceBody, outputBody);
-  expect(Result.isError(result) ? result.error.reason : "passed").toBe(reason);
+  expect(outcome(await check(sourceBody, outputBody))).toBe(reason);
 };
 
 const expectPass = async (sourceBody: string, outputBody: string) => {
-  const result = await check(sourceBody, outputBody);
-  expect(Result.isError(result) ? result.error.reason : "passed").toBe(
-    "passed",
+  expect(outcome(await check(sourceBody, outputBody))).toBe("passed");
+};
+
+/** A DOCX with the given body and one more part. */
+const withPart = async (body: string, path: string, xml: string) => {
+  const zip = await ZipArchive.read(await minimalDocx(body));
+  zip.set(path, xml);
+  return await zip.generate({ compression: "store" });
+};
+
+type CommentStamp = { id: number; author: string; date: string };
+
+const comments = (
+  entries: readonly { by: CommentStamp; text: string }[],
+): string => {
+  const body = entries
+    .map(
+      ({ by, text }) =>
+        `<w:comment ${stamp(by)}><w:p><w:r><w:annotationRef/></w:r>` +
+        `${run(text)}</w:p></w:comment>`,
+    )
+    .join("");
+  return `<w:comments ${W_XMLNS}>${body}</w:comments>`;
+};
+
+const checkComments = async (
+  source: readonly { by: CommentStamp; text: string }[],
+  output: readonly { by: CommentStamp; text: string }[],
+) => {
+  const body = paragraph(run("Body."));
+  return outcome(
+    await checkDocxEditRevisions({
+      source: await withPart(body, "word/comments.xml", comments(source)),
+      output: await withPart(body, "word/comments.xml", comments(output)),
+      actingAuthor: ACTING,
+    }),
   );
 };
 
@@ -347,24 +389,134 @@ describe("checkDocxEditRevisions", () => {
   });
 
   test("checks header stories as well as the body", async () => {
-    const withHeader = async (headerBody: string) => {
-      const base = await minimalDocx(paragraph(run("Body.")));
-      const zip = await ZipArchive.read(base);
-      zip.set(
+    const withHeader = async (headerBody: string) =>
+      await withPart(
+        paragraph(run("Body.")),
         "word/header1.xml",
-        '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-          `${headerBody}</w:hdr>`,
+        `<w:hdr ${W_XMLNS}>${headerBody}</w:hdr>`,
       );
-      return await zip.generate({ compression: "store" });
-    };
     const result = await checkDocxEditRevisions({
       source: await withHeader(paragraph(ins(other(1), run("Draft")))),
       output: await withHeader(paragraph(ins(other(1), run("Draft final")))),
       actingAuthor: ACTING,
     });
-    expect(Result.isError(result) ? result.error.reason : "passed").toBe(
+    expect(outcome(result)).toBe(
       DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged,
     );
+  });
+
+  test("compares authors and dates as the engine writes them back", async () => {
+    const blank = { id: 1, author: "", date: OTHER_DATE };
+    const padded = { id: 2, author: ` ${OTHER} `, date: ` ${OTHER_DATE} ` };
+    const source = paragraph(
+      ins(blank, run("unsigned ")) + ins(padded, run("padded ")) + run("end."),
+    );
+    // The engine writes an empty author as "Unknown" and trims the rest.
+    await expectPass(
+      source,
+      paragraph(
+        ins({ id: 7, author: "Unknown", date: OTHER_DATE }, run("unsigned ")) +
+          ins(other(8), run("padded ")) +
+          ins(acting(9), run("new ")) +
+          run("end."),
+      ),
+    );
+  });
+
+  test("treats every revision as another author's when the edit has no author", async () => {
+    const source = paragraph(
+      ins({ id: 1, author: "", date: OTHER_DATE }, run("unsigned ")) +
+        run("end."),
+    );
+    const unknown = { id: 2, author: "Unknown", date: ACTING_DATE };
+    for (const actingAuthor of [null, "", "  "]) {
+      expect(outcome(await check(source, source, actingAuthor))).toBe("passed");
+      expect(
+        outcome(
+          await check(
+            source,
+            paragraph(
+              ins({ id: 1, author: "", date: OTHER_DATE }, run("unsigned ")) +
+                ins(unknown, run("added ")) +
+                run("end."),
+            ),
+            actingAuthor,
+          ),
+        ),
+      ).toBe(DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged);
+    }
+  });
+
+  test("ignores a mark deletion recorded in a historical paragraph property change", async () => {
+    const historical = (content: string) =>
+      `<w:p><w:pPr><w:pPrChange ${stamp(other(1))}><w:pPr><w:rPr>` +
+      `${markRevision("del", other(2))}</w:rPr></w:pPr></w:pPrChange></w:pPr>` +
+      `${content}</w:p>`;
+    const source =
+      historical(del(other(3), deletedRun("Struck clause."))) +
+      paragraph(run("Next."));
+    await expectPass(
+      source,
+      historical(
+        del(other(3), deletedRun("Struck clause.")) +
+          ins(acting(4), run(" Added.")),
+      ) + paragraph(run("Next.")),
+    );
+  });
+
+  test("names the part and paragraph of a placement failure", async () => {
+    const source =
+      paragraph(run("Intro.")) +
+      paragraph(del(other(1), deletedRun("Struck words.")));
+    const nested = paragraph(
+      del(other(1), deletedRun("Struck ") + ins(acting(2), run("added "))),
+    );
+    const byIndex = await check(source, paragraph(run("Intro.")) + nested);
+    expect(Result.isError(byIndex) ? byIndex.error.location : null).toBe(
+      "word/document.xml, paragraph number 2",
+    );
+    const W14 =
+      'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+    const byId = await check(
+      source,
+      paragraph(run("Intro.")) +
+        nested.replace("<w:p>", () => `<w:p ${W14} w14:paraId="1A2B3C4D">`),
+    );
+    expect(Result.isError(byId) ? byId.error.location : null).toBe(
+      "word/document.xml, paragraph id 1A2B3C4D",
+    );
+    // Authorship failures carry no location: the group is document-wide.
+    const relabelled = await check(
+      source,
+      source + paragraph(ins(other(3), run("x"))),
+    );
+    expect(
+      Result.isError(relabelled) ? relabelled.error.location : "passed",
+    ).toBeNull();
+  });
+
+  test("lets another author's comments shrink or vanish but never appear or grow", async () => {
+    const bob = { by: other(1), text: "Please confirm the rent." };
+    expect(await checkComments([bob], [bob])).toBe("passed");
+    expect(await checkComments([bob], [])).toBe("passed");
+    expect(
+      await checkComments(
+        [bob],
+        [bob, { by: acting(2), text: "Confirmed with the client." }],
+      ),
+    ).toBe("passed");
+    expect(
+      await checkComments(
+        [bob],
+        [bob, { by: other(2), text: "Confirmed with the client." }],
+      ),
+    ).toBe(DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged);
+    expect(
+      await checkComments(
+        [bob],
+        [{ by: other(1), text: "Please confirm the rent and term." }],
+      ),
+    ).toBe(DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged);
   });
 
   test("refuses an output whose document XML cannot be read", async () => {
@@ -373,7 +525,7 @@ describe("checkDocxEditRevisions", () => {
       output: await minimalDocx("<w:p><w:r><w:t>unclosed</w:r></w:p>"),
       actingAuthor: ACTING,
     });
-    expect(Result.isError(result) ? result.error.reason : "passed").toBe(
+    expect(Result.isError(result) ? result.error.error.reason : "passed").toBe(
       DOCX_EDIT_REVISION_FAILURES.unreadableDocument,
     );
   });

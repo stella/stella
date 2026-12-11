@@ -24,6 +24,9 @@ const ACTING_STAMP = { date: "2026-03-02T09:30:00Z", idSeed: 500 } as const;
 const OTHER = 'w:author="Bob Counsel" w:date="2026-01-05T10:00:00Z"';
 const SECOND_OTHER = 'w:author="Dana Reviewer" w:date="2026-01-20T14:15:00Z"';
 const EARLIER_ACTING = 'w:author="Alice Author" w:date="2026-02-01T08:00:00Z"';
+/** Stamps the engine normalises on write: no author, padding. */
+const UNSIGNED = 'w:author="" w:date="2026-01-10T11:00:00Z"';
+const PADDED = 'w:author=" Bob Counsel " w:date=" 2026-01-05T10:00:00Z "';
 
 const PARAGRAPHS = {
   insertion:
@@ -58,9 +61,29 @@ const PARAGRAPHS = {
     '<w:p><w:r><w:t xml:space="preserve">Payment is due </w:t></w:r>' +
     `<w:ins w:id="9" ${EARLIER_ACTING}><w:r><w:t xml:space="preserve">within fourteen days </w:t></w:r></w:ins>` +
     "<w:r><w:t>of the invoice.</w:t></w:r></w:p>",
+  unsigned:
+    '<w:p><w:r><w:t xml:space="preserve">The lessor keeps </w:t></w:r>' +
+    `<w:ins w:id="12" ${UNSIGNED}><w:r><w:t xml:space="preserve">one set of keys </w:t></w:r></w:ins>` +
+    `<w:del w:id="13" ${PADDED}><w:r><w:delText xml:space="preserve">and a spare </w:delText></w:r></w:del>` +
+    "<w:r><w:t>for emergencies.</w:t></w:r></w:p>",
+  tableCell:
+    '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>' +
+    '<w:tr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t xml:space="preserve">Monthly rent amounts to </w:t></w:r>' +
+    `<w:ins w:id="14" ${OTHER}><w:r><w:t xml:space="preserve">twelve hundred euro </w:t></w:r></w:ins>` +
+    `<w:del w:id="15" ${SECOND_OTHER}><w:r><w:delText xml:space="preserve">payable in cash </w:delText></w:r></w:del>` +
+    "<w:r><w:t>per calendar month.</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
   plain:
     "<w:p><w:r><w:t>This agreement is signed in two copies.</w:t></w:r></w:p>",
 } as const;
+
+/** A header with another author's pending change, which no edit targets. */
+const HEADER =
+  '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+  '<w:p><w:r><w:t xml:space="preserve">Lease agreement </w:t></w:r>' +
+  `<w:ins w:id="16" ${OTHER}><w:r><w:t>draft two</w:t></w:r></w:ins></w:p></w:hdr>`;
+const R_NS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const HEADER_SECTION = `<w:sectPr><w:headerReference xmlns:r="${R_NS}" w:type="default" r:id="rIdHeader1"/></w:sectPr>`;
 
 type FixtureParagraph = keyof typeof PARAGRAPHS;
 
@@ -71,7 +94,32 @@ const FIXTURE_PARAGRAPHS = Object.entries(PARAGRAPHS).flatMap(([name, xml]) =>
   isFixtureParagraph(name) ? [{ name, xml }] : [],
 );
 
-const SOURCE = await minimalDocx(Object.values(PARAGRAPHS).join(""));
+const withHeader = async (body: Uint8Array) => {
+  const zip = await ZipArchive.read(body);
+  zip.set(
+    "[Content_Types].xml",
+    (
+      (await zip.entry("[Content_Types].xml")?.text()) ??
+      panic("The fixture has no content types")
+    ).replace(
+      "</Types>",
+      '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>',
+    ),
+  );
+  zip.set(
+    "word/_rels/document.xml.rels",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      `<Relationship Id="rIdHeader1" Type="${R_NS}/header" Target="header1.xml"/>` +
+      "</Relationships>",
+  );
+  zip.set("word/header1.xml", HEADER);
+  return await zip.generate({ compression: "store" });
+};
+
+const SOURCE = await withHeader(
+  await minimalDocx(Object.values(PARAGRAPHS).join("") + HEADER_SECTION),
+);
 
 type Target = { blockId: string; text: string; paragraph: FixtureParagraph };
 
@@ -130,7 +178,7 @@ const checkEdit = async (
   });
   return {
     applied,
-    outcome: Result.isError(checked) ? checked.error.reason : "passed",
+    outcome: Result.isError(checked) ? checked.error.error.reason : "passed",
   };
 };
 
@@ -216,6 +264,67 @@ describe("checkDocxEditRevisions on engine output", () => {
     expect(result).toEqual({ applied: 1, outcome: "passed" });
   });
 
+  test("passes an edit next to revisions whose author or date the engine normalises", async () => {
+    const operations = [
+      {
+        type: "replaceInBlock",
+        blockId: target("unsigned").blockId,
+        find: "emergencies",
+        replace: "urgent repairs",
+      },
+    ];
+    const { output } = await applyEdit(operations, "tracked-changes");
+    const zip = await ZipArchive.read(output);
+    const xml =
+      (await zip.entry("word/document.xml")?.text()) ??
+      panic("The edited document has no main part");
+    // Every edit also re-reads the header and its pending change.
+    expect(await zip.entry("word/header1.xml")?.text()).toContain(
+      'w:author="Bob Counsel"',
+    );
+    // The fixture must reach the fault: the engine rewrote the stamps.
+    expect(xml).toContain('w:author="Unknown"');
+    expect(xml).not.toContain('w:author=" Bob Counsel "');
+    expect(await checkEdit(operations, "tracked-changes")).toEqual({
+      applied: 1,
+      outcome: "passed",
+    });
+  });
+
+  test("passes a new acting-author comment and refuses it re-attributed to another author", async () => {
+    const operations = [
+      {
+        type: "commentOnBlock",
+        blockId: target("insertion").blockId,
+        comment: { text: "Confirm the rent with the lessor." },
+      },
+    ];
+    expect(await checkEdit(operations, "tracked-changes")).toEqual({
+      applied: 1,
+      outcome: "passed",
+    });
+    const { output } = await applyEdit(operations, "tracked-changes");
+    const zip = await ZipArchive.read(output);
+    const xml =
+      (await zip.entry("word/comments.xml")?.text()) ??
+      panic("The edited document has no comments part");
+    const author = `w:author="${ACTING}"`;
+    // The fixture must reach the fault: the edit wrote an acting comment.
+    expect(xml).toContain(author);
+    zip.set(
+      "word/comments.xml",
+      xml.replaceAll(author, () => 'w:author="Bob Counsel"'),
+    );
+    const checked = await checkDocxEditRevisions({
+      source: SOURCE,
+      output: await zip.generate({ compression: "store" }),
+      actingAuthor: ACTING,
+    });
+    expect(
+      Result.isError(checked) ? checked.error.error.reason : "passed",
+    ).toBe(DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged);
+  });
+
   test("refuses engine output whose new revisions are re-labelled to another author", async () => {
     const { output } = await applyEdit(
       [
@@ -245,7 +354,7 @@ describe("checkDocxEditRevisions on engine output", () => {
         output: await zip.generate({ compression: "store" }),
         actingAuthor: ACTING,
       });
-      return Result.isError(checked) ? checked.error.reason : "passed";
+      return Result.isError(checked) ? checked.error.error.reason : "passed";
     };
     expect(await relabel(OTHER)).toBe(
       DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged,
@@ -300,6 +409,16 @@ describe("checkDocxEditRevisions on engine output", () => {
         blockId: entry.blockId,
         text,
       }));
+    const commentOnBlock = fc
+      .record({
+        entry: fc.constantFrom(...TARGETS),
+        text: fc.constantFrom(...VOCABULARY),
+      })
+      .map(({ entry, text }) => ({
+        type: "commentOnBlock",
+        blockId: entry.blockId,
+        comment: { text },
+      }));
     const deleteBlock = fc
       .constantFrom(...TARGETS)
       .map((entry) => ({ type: "deleteBlock", blockId: entry.blockId }));
@@ -321,7 +440,13 @@ describe("checkDocxEditRevisions on engine output", () => {
     const batch = fc.oneof(
       fc
         .array(
-          fc.oneof(replaceInBlock, replaceBlock, insertBlock, deleteBlock),
+          fc.oneof(
+            replaceInBlock,
+            replaceBlock,
+            insertBlock,
+            commentOnBlock,
+            deleteBlock,
+          ),
           {
             minLength: 1,
             maxLength: 3,
@@ -346,7 +471,9 @@ describe("checkDocxEditRevisions on engine output", () => {
         batch,
         fc.constantFrom("tracked-changes", "direct"),
         async (operations, mode) => {
-          const { outcome } = await checkEdit(operations, mode);
+          const { applied, outcome } = await checkEdit(operations, mode);
+          // A batch the engine skipped entirely would pass vacuously.
+          expect(applied).toBeGreaterThan(0);
           expect(outcome).toBe("passed");
         },
       ),

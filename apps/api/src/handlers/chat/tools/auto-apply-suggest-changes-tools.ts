@@ -485,26 +485,28 @@ export const createAutoApplySuggestChangesTools = ({
         const revisionCheck = await checkRevisions({
           source: loaded.scanned.bytes,
           output: edited,
-          actingAuthor: authorName ?? "",
+          actingAuthor: authorName,
         });
         if (Result.isError(revisionCheck)) {
+          const { error, location } = revisionCheck.error;
           captureError(
-            revisionCheck.error,
+            error,
             handlerErrorContext(
               "tools.autoApplySuggestChanges.revisionCheck_error",
               {
-                reason: revisionCheck.error.reason,
+                reason: error.reason,
                 representation: docxEditRepresentation,
               },
             ),
           );
           return Result.err(
             new ChatToolError({
-              kind: REVISION_FAILURE_TOOL_ERROR_KIND[
-                revisionCheck.error.reason
-              ],
-              message: revisionCheck.error.message,
-              cause: revisionCheck.error,
+              kind: REVISION_FAILURE_TOOL_ERROR_KIND[error.reason],
+              message:
+                location === null
+                  ? error.message
+                  : `${error.message} Location: ${location}.`,
+              cause: error,
             }),
           );
         }

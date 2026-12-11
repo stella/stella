@@ -992,6 +992,42 @@ describe("createAutoApplySuggestChangesTools", () => {
       expect(requestKeys("PUT")).toEqual([]);
       expect(insertedTables).toEqual([]);
     });
+
+    test("refuses an edit that places text inside another author's deletion as invalid input and writes nothing", async () => {
+      // The engine never nests new text in a pending deletion, so the check
+      // reads a pair that does: the refusal path is what is under test.
+      const struck = (inserted: string) =>
+        "<w:p><w:r><w:t>Intro.</w:t></w:r></w:p>" +
+        `<w:p><w:del w:id="1" ${OTHER_STAMP}><w:r><w:delText xml:space="preserve">Struck </w:delText></w:r>` +
+        `${inserted}</w:del></w:p>`;
+      const nested = await minimalDocx(
+        struck(
+          '<w:ins w:id="2" w:author="Alice Author" w:date="2026-03-02T09:30:00Z">' +
+            "<w:r><w:t>added</w:t></w:r></w:ins>",
+        ),
+      );
+      const { outcome, insertedTables } = await executeEdit({
+        find: "monthly",
+        replace: "weekly",
+        prefix: "The lessee",
+        revisionCheck: async ({ actingAuthor }) =>
+          await checkDocxEditRevisions({
+            source: await minimalDocx(struck("")),
+            output: nested,
+            actingAuthor,
+          }),
+      });
+
+      expect(Result.isError(outcome) ? outcome.error : null).toMatchObject({
+        _tag: "ChatToolError",
+        kind: "invalid-input",
+        message: expect.stringContaining(
+          "Location: word/document.xml, paragraph number 2.",
+        ),
+      });
+      expect(requestKeys("PUT")).toEqual([]);
+      expect(insertedTables).toEqual([]);
+    });
   });
 
   test("surfaces object-storage failures as a sanitized tool error", async () => {
