@@ -27,5 +27,5 @@ export const goodClearField = (target: { token?: string | undefined }) => {
 
 export const goodHostMaps = (el: HTMLElement) => {
   Object.assign(el.dataset, { state: "open" });
-  delete el.dataset["state"];
+  delete el.dataset.state;
 };
