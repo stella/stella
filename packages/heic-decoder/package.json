@@ -14,6 +14,7 @@
     "clean": "git clean -xdf target .cache .turbo node_modules",
     "test": "bun run test:bun && bash ../../scripts/cargo-test.sh",
     "test:bun": "bun test src",
+    "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/heic-decoder",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/heic-decoder",
@@ -23,7 +24,9 @@
     "check:wasm": "bun --preload ../../scripts/offline-network-preload.ts scripts/check-wasm.ts"
   },
   "devDependencies": {
+    "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
-    "bun-types": "catalog:"
+    "bun-types": "catalog:",
+    "fast-check": "catalog:"
   }
 }

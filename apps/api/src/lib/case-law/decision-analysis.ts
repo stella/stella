@@ -1,30 +1,21 @@
 import { eq } from "drizzle-orm";
 
-import type { DocumentAst } from "@stll/legal-ast/document-ast";
-import type { EmptyAst } from "@stll/legal-ast/document-types";
-
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
-import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
-import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
 import {
-  decisionTextAvailabilitySelection,
-  decisionTextShown,
-} from "@/api/lib/case-law/decision-text-availability";
+  type ReadDecisionAnalysisAstOptions,
+  resolveDecisionAnalysisAst,
+} from "@/api/lib/case-law/decision-analysis-ast";
+import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import {
   type DecisionPayloadRead,
+  type DecisionPayloadVersion,
   readDecisionVersionedPayload,
 } from "@/api/lib/case-law/decision-versioned-payload";
-import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
-import {
-  parsePersistedCorpusAst,
-  readCorpusForRecovery,
-  readCorpusPayloadOrFallback,
-} from "@/api/lib/legal-search/corpus-storage";
-import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import {
   definePublicLawSharedQuery,
   PUBLIC_LAW_SHARED_QUERY,
@@ -101,61 +92,27 @@ export const readDecisionAnalysisAstColumn = async (
     "documentAst",
   );
 
-type DecisionAstPointers = {
-  id: SafeId<"caseLawDecision">;
-  astS3Key: string | null;
-  contentHash: string | null;
+type DecisionAstPointers = Omit<DecisionPayloadVersion, "versionTimestamp"> & {
+  /** Operator reads with no grant on the row version use storage directly. */
+  versionTimestamp: string | null;
   documentAst: unknown;
 } & DecisionTextAvailabilityColumns;
 
-/**
- * The decision's AST as the reader sees it: the corpus object where the
- * row is served from one, otherwise the row's own column. A canonical row
- * has no Postgres copy, so reading the column alone would find nothing
- * for exactly the rows object storage holds. An unreadable object with no
- * copy to fall back to throws (`CorpusPayloadUnavailableError`), the same
- * as every other reader of a trimmed row.
- *
- * The denial list comes from the caller: this function is shared by the
- * application and by the operator scripts, which run on a database login of
- * their own, so neither the reader nor this module may name a connection.
- */
-type ReadDecisionAnalysisAstOptions = {
-  /** The deployment's corpus storage mode: `off` reads the row alone. */
-  storageMode: CorpusStorageMode;
-  readTombstones: CorpusTombstoneReader;
-  readPgAst?: () => Promise<DocumentAst | EmptyAst | null>;
-};
-
 export const readDecisionAnalysisAst = async (
   pointers: DecisionAstPointers,
-  { storageMode, readTombstones, readPgAst }: ReadDecisionAnalysisAstOptions,
-): Promise<DocumentAst | null> => {
-  // No copy is read for a decision whose text is not shown.
-  if (!decisionTextShown(pointers)) {
-    return null;
-  }
-  const { astS3Key, contentHash, documentAst, id } = pointers;
-  const recovered = await readCorpusForRecovery({
-    documentId: id,
-    read: async () => {
-      const readRowAst = async () =>
-        readPgAst === undefined
-          ? parsePersistedCorpusAst(documentAst, id)
-          : await readPgAst();
-      if (storageMode === "off" || astS3Key === null || contentHash === null) {
-        return parseCachedDecisionAst(await readRowAst());
-      }
-      const stored = await readCorpusPayloadOrFallback({
-        documentId: id,
-        key: astS3Key,
-        step: "analysis.readDecisionAst",
-        read: async () =>
-          await readCachedDecisionAst(astS3Key, readTombstones, id),
-        fallback: readRowAst,
-      });
-      return parseCachedDecisionAst(stored);
-    },
+  options: ReadDecisionAnalysisAstOptions,
+) => {
+  const { versionTimestamp } = pointers;
+  return await resolveDecisionAnalysisAst(pointers, {
+    ...options,
+    ...(versionTimestamp === null
+      ? {}
+      : {
+          readCachedAst: async (astS3Key) =>
+            await readCachedDecisionAst(
+              { ...pointers, astS3Key, versionTimestamp },
+              options.readTombstones,
+            ),
+        }),
   });
-  return recovered.match({ ok: (ast) => ast, err: () => null });
 };

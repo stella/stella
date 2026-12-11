@@ -12,7 +12,7 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { lockPendingCorpusProjectionCleanups } from "@/api/lib/db/aggregate-lock";
+import { lockPendingCorpusProjectionCleanups } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import {
   advanceCorpusProjectionDesiredStateTx,
   reconcileCorpusProjectionDesiredStateTx,

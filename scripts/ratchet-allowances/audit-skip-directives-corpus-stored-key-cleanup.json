@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "The redaction backfill's insert that hands a decision's stored corpus keys to cleanup moves behind the reservations owner: storage bookkeeping on public data with no member action, in the same transaction as the backfill's own run."
-}

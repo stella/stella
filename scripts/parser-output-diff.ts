@@ -332,10 +332,14 @@ export const compareRuns = ({
   ];
 };
 
-/** The isolated runtime: one harness run, no network, database or randomness. */
-const WORKER = `
+/**
+ * The isolated runtime: no network, database or randomness, and the clock
+ * fixed at the instant in `process.argv[4]`. Loading a module that opens a
+ * client is refused as well as using one, so the harness's import closure
+ * stays free of them.
+ */
+export const ISOLATED_RUNTIME = `
 import { createRequire } from "node:module";
-import { serialize } from "node:v8";
 const require = createRequire(import.meta.url);
 const forbiddenNetwork = () => { throw new Error("Network forbidden in parser-output-diff"); };
 globalThis.fetch = forbiddenNetwork;
@@ -353,6 +357,8 @@ require("node:dgram").Socket.prototype.send = forbiddenNetwork;
 Bun.connect = forbiddenNetwork;
 Bun.listen = forbiddenNetwork;
 Bun.SQL = class { constructor() { throw new Error("Database forbidden in parser-output-diff"); } };
+Bun.S3Client = class { constructor() { throw new Error("Object storage forbidden in parser-output-diff"); } };
+Bun.RedisClient = class { constructor() { throw new Error("Redis forbidden in parser-output-diff"); } };
 // Fetch paths and fixture builders may read the clock (a query bound, a typeset
 // PDF's metadata); each run sees one fixed instant, and head runs at two of
 // them, so output that depends on the clock is reported rather than hidden.
@@ -368,6 +374,29 @@ globalThis.Date = class extends RealDate {
   }
 };
 Math.random = () => { throw new Error("Randomness forbidden in parser-output-diff"); };
+`;
+
+type RunIsolatedOptions = {
+  tree: string;
+  /** A module that begins with `ISOLATED_RUNTIME`. */
+  worker: string;
+  args: readonly string[];
+};
+
+/** Runs `worker` from `tree` with this script's environment and the tree's own resolution. */
+export const runIsolated = async ({ tree, worker, args }: RunIsolatedOptions) =>
+  await command(tree, [
+    process.execPath,
+    "--no-env-file",
+    "--tsconfig-override",
+    path.join(tree, "tsconfig.scripts.json"),
+    worker,
+    ...args,
+  ]);
+
+/** One harness run in the isolated runtime. */
+const WORKER = `${ISOLATED_RUNTIME}
+import { serialize } from "node:v8";
 const { collectParserOutputs } = await import("./harness.ts");
 const result = await collectParserOutputs(process.argv[2]);
 await Bun.write(process.argv[3], serialize(result));
@@ -480,16 +509,11 @@ export const compareCheckouts = async ({
       try {
         await Bun.write(path.join(directory, "worker.ts"), WORKER);
         const output = path.join(temporary, `${name}.bin`);
-        await command(tree, [
-          process.execPath,
-          "--no-env-file",
-          "--tsconfig-override",
-          path.join(tree, "tsconfig.scripts.json"),
-          path.join(directory, "worker.ts"),
-          after,
-          output,
-          String(clock),
-        ]);
+        await runIsolated({
+          tree,
+          worker: path.join(directory, "worker.ts"),
+          args: [after, output, String(clock)],
+        });
         const parsed: unknown = deserialize(await Bun.file(output).bytes());
         if (!isParserOutputs(parsed)) {
           return panic("Invalid parser fixture output envelope");

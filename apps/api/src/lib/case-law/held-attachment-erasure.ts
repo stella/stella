@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   caseLawDecisionAliases,
@@ -11,13 +11,15 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
+import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
+import { writeCaseLawRedactionTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 
 /**
  * Park every record another source held as an attachment to a decision the
  * erasure fence is taking down: a takedown covers every publisher's copy of
  * the decision, so the record is never written as a decision of its own,
- * and its metadata and raw pointer are dropped. Its raw payload sits under
- * the decision's own raw prefix, which the erasure's sweep deletes.
+ * and its metadata and stored pointers are cleared. Packed addresses are
+ * denied in this transaction. The erasure's raw sweep owns standalone keys.
  *
  * Runs in the fence's transaction, which holds the decision's row; the
  * attach step locks the same row before it writes.
@@ -112,16 +114,31 @@ export const parkAttachmentsOfErasedDecisionTx = async (
     .where(
       sql`(${caseLawIngestionFailureEvidence.sourceId}, ${caseLawIngestionFailureEvidence.sourceDocumentId}) IN (${sourceDocuments})`,
     );
+  const heldByErasedHost = inArray(
+    caseLawHeldDecisionAttachments.hostDecisionId,
+    erasedIds,
+  );
+  const packed = await tx
+    .select({
+      body: caseLawHeldDecisionAttachments.documentBodyS3Key,
+      raw: caseLawHeldDecisionAttachments.sourceRawS3Key,
+    })
+    .from(caseLawHeldDecisionAttachments)
+    .where(
+      and(
+        heldByErasedHost,
+        or(
+          sql`starts_with(${caseLawHeldDecisionAttachments.documentBodyS3Key}, ${PACKED_LOCATION_PREFIX})`,
+          sql`starts_with(${caseLawHeldDecisionAttachments.sourceRawS3Key}, ${PACKED_LOCATION_PREFIX})`,
+        ),
+      ),
+    );
+  await writeCaseLawRedactionTombstonesTx(tx, {
+    decisionId,
+    addresses: packed.flatMap(({ body, raw }) => [body, raw]),
+  });
   await tx
     .update(caseLawHeldDecisionAttachments)
     .set(park.set)
-    .where(
-      and(
-        inArray(caseLawHeldDecisionAttachments.hostDecisionId, [
-          decisionId,
-          ...retired.map(({ id }) => id),
-        ]),
-        park.setWhere,
-      ),
-    );
+    .where(and(heldByErasedHost, park.setWhere));
 };

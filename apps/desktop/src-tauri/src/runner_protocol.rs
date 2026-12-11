@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, num::NonZeroU32, time::Duration};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub(crate) const PROTOCOL: u32 = 6;
+pub(crate) const PROTOCOL: u32 = 7;
 /// Largest frame either side sends or accepts, in UTF-8 bytes.
 pub(crate) const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 /// Sequenced messages one run may store; the API refuses more.
@@ -187,6 +187,13 @@ wire_values!(FolderRestoreOutcome {
   Restored => "restored",
   NoCheckpoint => "no_checkpoint",
   NotNewest => "not_newest",
+  FolderBusy => "folder_busy",
+  Failed => "failed",
+});
+
+wire_values!(FolderDiffOutcome {
+  Ok => "ok",
+  NoCheckpoint => "no_checkpoint",
   FolderBusy => "folder_busy",
   Failed => "failed",
 });
@@ -530,6 +537,16 @@ pub(crate) struct FolderRestored {
   pub(crate) outcome: FolderRestoreOutcome,
 }
 
+/// How a count-only folder diff ended: count only, no file names, paths, or sizes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FolderDiffed {
+  pub(crate) request_id: String,
+  pub(crate) outcome: FolderDiffOutcome,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) changed_file_count: Option<u32>,
+}
+
 wire_union!(DesktopMessage tagged "type" {
   Hello(Hello) => "hello",
   HarnessStatus(HarnessStatus) => "harness.status",
@@ -539,6 +556,7 @@ wire_union!(DesktopMessage tagged "type" {
   RunApprovalRequest(RunApprovalRequest) => "run.approval_request",
   RunFinished(RunFinished) => "run.finished",
   FolderRestored(FolderRestored) => "folder.restored",
+  FolderDiffed(FolderDiffed) => "folder.diffed",
   LinkedFoldersStatus(LinkedFoldersStatus) => "linked_folders.status",
   RunBackground(RunBackground) => "run.background",
   RunSessionLost(RunSessionLost) => "run.session_lost",
@@ -940,6 +958,18 @@ pub(crate) struct FolderRestore {
   pub(crate) run_id: String,
 }
 
+/// Count how many files in a chat's folder changed since the checkpoint the
+/// run took. Count only: no file names, paths, or sizes ever leave the computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FolderDiff {
+  pub(crate) request_id: String,
+  pub(crate) folder_id: FolderId,
+  /// The linked folder the run worked in, when it worked in one.
+  pub(crate) linked_folder_id: Option<FolderId>,
+  pub(crate) run_id: String,
+}
+
 wire_union!(ServerMessage tagged "type" {
   Welcome(Welcome) => "welcome",
   UpgradeRequired(UpgradeRequired) => "upgrade_required",
@@ -954,6 +984,7 @@ wire_union!(ServerMessage tagged "type" {
   RunToken(RunTokenRefresh) => "run.token",
   Ack(Ack) => "ack",
   FolderRestore(FolderRestore) => "folder.restore",
+  FolderDiff(FolderDiff) => "folder.diff",
 });
 
 #[cfg(test)]
@@ -1075,6 +1106,10 @@ mod tests {
             .iter()
             .map(|value| value.wire_name()),
         ),
+      ),
+      (
+        "folderDiffOutcomes",
+        names(FolderDiffOutcome::ALL.iter().map(|value| value.wire_name())),
       ),
       (
         "linkedFolderStates",

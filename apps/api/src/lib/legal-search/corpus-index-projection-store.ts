@@ -33,7 +33,7 @@ import {
   lockCorpusProjectionOfflineRequest,
   lockCorpusProjectionSettlementStates,
   lockCorpusProjectionStatesNamingStalledCopies,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import {
   defineScopedTransitions,
   defineTransitions,

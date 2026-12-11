@@ -41,6 +41,10 @@ import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/typ
 import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
+import {
   lockCaseLawCompletionDecision,
   lockCaseLawSourceRows,
   withAggregateTransaction,
@@ -50,17 +54,12 @@ import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-la
 import {
   type CorpusByteSourceSeams,
   parsePersistedCorpusAst,
-  readCorpusAst,
   readCorpusForRecovery,
-  readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
-import {
-  readStoredRawFromS3,
-  StoredRawBudgetError,
-} from "@/api/lib/legal-search/stored-raw";
+import { StoredRawBudgetError } from "@/api/lib/legal-search/stored-raw";
 
 import {
   EU_COMPLETION_LIMITS,
@@ -219,6 +218,13 @@ type CompletionContext = CompletionRunnerOptions &
     state: CompletionPublisherState;
   };
 type CandidateContext = CompletionContext & DecisionSnapshot;
+const completionPayloadOwner = (row: DecisionSnapshot["row"]) =>
+  caseLawPayloadOwnerFromRow({
+    decisionId: row.id,
+    generation: row.updatedAt.toISOString(),
+    redactedAt: row.redactedAt,
+    textWithdrawnAt: row.textWithdrawnAt,
+  });
 type CompletionCandidate =
   | { type: "candidate"; candidate: IngestionResult; target: "formex" | "full" }
   | { type: "unchanged" };
@@ -256,19 +262,30 @@ const storedInput = (
 const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
   await Result.gen(async function* () {
     yield* Result.await(ensure());
-    const read =
-      row.sourceRawS3Key === null
-        ? Result.ok(
-            row.sourceRaw === null
-              ? null
-              : new TextEncoder().encode(row.sourceRaw),
-          )
-        : await readStoredRawFromS3(
-            row.sourceRawS3Key,
-            EU_COMPLETION_LIMITS.maxBytes,
-            signal,
-            { mode: "replay-strict", signal },
-          );
+    const admitted = await legacyOperation(
+      async () =>
+        await readAdmittedCaseLawPayload(
+          completionPayloadOwner(row),
+          async ({ readStoredRawFromS3 }) => {
+            if (row.sourceRawS3Key !== null) {
+              return await readStoredRawFromS3(
+                row.sourceRawS3Key,
+                EU_COMPLETION_LIMITS.maxBytes,
+                signal,
+                { mode: "replay-strict", signal },
+              );
+            }
+            return Result.ok(
+              row.sourceRaw === null
+                ? null
+                : new TextEncoder().encode(row.sourceRaw),
+            );
+          },
+        ),
+    );
+    const read = admitted.andThen((payload) =>
+      payload.mapError((error) => error.cause),
+    );
     if (read.isErr() && signal.aborted) {
       return Result.err(
         new EuCompletionStop({
@@ -277,7 +294,7 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
         }),
       );
     }
-    if (read.isErr() && StoredRawBudgetError.is(read.error.cause)) {
+    if (read.isErr() && StoredRawBudgetError.is(read.error)) {
       return Result.err(
         new CompletionPayloadTooLarge({
           message: "Stored raw exceeds the document byte limit",
@@ -1032,10 +1049,14 @@ const hydrateCompletionStatements = async ({
         ),
     } satisfies CorpusByteSourceSeams;
     yield* Result.await(ensure());
-    const text = await legacyOperation(async () =>
-      row.fulltext === null && row.textS3Key !== null
-        ? await readCorpusText(row.textS3Key, readOptions)
-        : row.fulltext,
+    const owner = completionPayloadOwner(row);
+    const text = await legacyOperation(
+      async () =>
+        await readAdmittedCaseLawPayload(owner, async ({ readCorpusText }) =>
+          row.fulltext === null && row.textS3Key !== null
+            ? await readCorpusText(row.textS3Key, readOptions)
+            : row.fulltext,
+        ),
     );
     if (text.isErr() && signal.aborted) {
       return Result.err(
@@ -1061,12 +1082,16 @@ const hydrateCompletionStatements = async ({
         await readCorpusForRecovery({
           documentId: row.id,
           read: async () =>
-            row.astS3Key !== null
-              ? await readCorpusAst(row.astS3Key, {
-                  ...readOptions,
-                  report: { documentId: row.id },
-                })
-              : parsePersistedCorpusAst(row.documentAst, row.id),
+            await readAdmittedCaseLawPayload(
+              owner,
+              async ({ readCorpusAst }) =>
+                row.astS3Key !== null
+                  ? await readCorpusAst(row.astS3Key, {
+                      ...readOptions,
+                      report: { documentId: row.id },
+                    })
+                  : parsePersistedCorpusAst(row.documentAst, row.id),
+            ),
         }),
     );
     if (ast.isErr() && signal.aborted) {

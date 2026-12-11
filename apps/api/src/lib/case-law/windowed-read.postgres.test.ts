@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { createTestState } from "@stll/test-state";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -25,6 +26,13 @@ import { readReaderAnswerRelated } from "@/api/lib/case-law/reader-answer-corpus
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import type { CaseLawWindowProfile } from "@/api/lib/files/windowed-read-surface";
 import { WINDOWED_READ_SURFACE } from "@/api/lib/files/windowed-read-surface";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  planCorpusPacks,
+  putCorpusPacks,
+} from "@/api/lib/legal-search/corpus-pack-writer";
+import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -32,12 +40,29 @@ import {
   caseLawPublishedDecisionsFixtureSql,
   caseLawUnredactedDecisionsFixtureSql,
 } from "@/api/tests/helpers/case-law-publication-view-fixture";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const CITATION_TEXT = "4 Tdo 348/2023";
 const PARAGRAPH_ID = "reasoning";
 const SCALES = [1, 10] as const;
 const STORED_VERSION = "2026-01-01T00:00:00.123456Z";
+const NEXT_STORED_VERSION = "2026-01-01T00:00:00.123457Z";
+const testState = createTestState({ file: import.meta.path, config: envBase });
+
+// Includes one isolation statement per fixture transaction.
+const PROFILE_STATEMENTS = {
+  // Cold adds the court registry and lazy inline AST.
+  "case-law-reader": { cold: 10, warm: 8 },
+  // Cold adds a transaction each for the AST and section index.
+  "citation-passages": { cold: 16, warm: 12 },
+  // Two reader calls, a candidate lookup, and the target's docket lookup.
+  "reader-answer": { cold: 24, warm: 21 },
+  // The AST miss opens its own version-qualified read transaction.
+  "analysis-input": { cold: 4, warm: 2 },
+} satisfies Record<CaseLawWindowProfile, { cold: number; warm: number }>;
+
+const NEW_GENERATION_READER_STATEMENTS = 9;
 
 const prepareFixture = async (db: GatedTestDb, scale: number) => {
   // Native SQL, driver result metering and canonical publication predicates;
@@ -141,6 +166,7 @@ const prepareFixture = async (db: GatedTestDb, scale: number) => {
     decisionId,
     targetId,
     sourceId,
+    ast,
     text,
     caseLawDb: asTestRaw<CaseLawPublicReadDb>(readDb),
     scopedDb: asTestRaw<ScopedDb>(readDb),
@@ -482,6 +508,76 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
       });
     });
 
+    test("the stored AST cache refetches an unchanged packed address for a new generation", async () => {
+      const databaseUrl =
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+      testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient({ max: 1 });
+        const fixture = await prepareFixture(db, 1);
+        const store = startFakeS3();
+        resetPublicCaseLawConfigForTesting(fixture.caseLawDb);
+        try {
+          const canonical = {
+            ast: fixture.ast,
+            sections: [],
+            text: fixture.text,
+          };
+          const contentHash = corpusContentHash(canonical);
+          const frames = await corpusPayloadFrames(canonical);
+          const { packs, locations } = (
+            await planCorpusPacks({
+              jurisdiction: "CZE",
+              documents: [
+                [
+                  {
+                    documentId: fixture.decisionId,
+                    kind: "ast",
+                    bytes: frames.ast,
+                    contentHash,
+                  },
+                ],
+              ],
+            })
+          ).unwrap();
+          const location =
+            locations.get(fixture.decisionId)?.ast ??
+            panic("Missing packed AST");
+          (await putCorpusPacks({ packs })).unwrap();
+          await db
+            .update(caseLawDecisions)
+            .set({
+              astS3Key: formatCorpusLocation(location),
+              contentHash,
+              documentAst: null,
+            })
+            .where(eq(caseLawDecisions.id, fixture.decisionId));
+
+          const rangeReads = () =>
+            store.requests.filter(
+              ({ key, method, range }) =>
+                key === location.packKey && method === "GET" && range !== null,
+            );
+          await productionReads["case-law-reader"](fixture);
+          expect(rangeReads()).toHaveLength(1);
+          await productionReads["case-law-reader"](fixture);
+          expect(rangeReads()).toHaveLength(1);
+
+          await db
+            .update(caseLawDecisions)
+            .set({ updatedAt: sql`${NEXT_STORED_VERSION}::timestamptz` })
+            .where(eq(caseLawDecisions.id, fixture.decisionId));
+          await productionReads["case-law-reader"](fixture);
+          expect(rangeReads()).toHaveLength(2);
+          await productionReads["case-law-reader"](fixture);
+          expect(rangeReads()).toHaveLength(2);
+        } finally {
+          resetPublicCaseLawConfigForTesting();
+          store.stop();
+        }
+      });
+    });
+
     test("every case-law window measures its admitted production owner", async () => {
       const databaseUrl =
         process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
@@ -495,6 +591,10 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           .toSorted(),
       );
       for (const [profile, read] of Object.entries(productionReads)) {
+        const [, statements] =
+          Object.entries(PROFILE_STATEMENTS).find(
+            ([name]) => name === profile,
+          ) ?? panic(`Missing statement budget for ${profile}`);
         const measurements = [];
         for (const scale of SCALES) {
           const measurement = await withGatedTestClients(
@@ -510,14 +610,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 const warm = await measuredRead(
                   async () => await read(fixture),
                 );
-                expect(cold.statements).toBeGreaterThan(0);
+                expect(cold.statements).toBe(statements.cold);
                 expect(cold.transactionRoundTrips).toBeGreaterThan(0);
                 expect(cold.dbResultBytes).toBeGreaterThan(
                   fixture.payloadBytes,
                 );
                 expect(cold.astParses).toBeGreaterThan(0);
-                expect(warm.statements).toBeGreaterThan(0);
-                expect(warm.statements).toBeLessThan(cold.statements);
+                expect(warm.statements).toBe(statements.warm);
                 expect(warm.transactionRoundTrips).toBeGreaterThan(0);
                 expect(warm.dbResultBytes).toBeLessThan(
                   fixture.payloadBytes / 2,
@@ -525,6 +624,34 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 expect(warm.astParses).toBe(0);
                 expect(warm.storageReadBytes).toBe(0);
                 expect(warm.cacheHits).toBeGreaterThan(0);
+                if (profile === "case-law-reader") {
+                  // Change only the admitted generation. Its first read
+                  // adds the lazy AST SELECT, and its next read hits it.
+                  await db
+                    .update(caseLawDecisions)
+                    .set({
+                      updatedAt: sql`${NEXT_STORED_VERSION}::timestamptz`,
+                    })
+                    .where(eq(caseLawDecisions.id, fixture.decisionId));
+                  const changed = await measuredRead(
+                    async () => await read(fixture),
+                  );
+                  const rewarmed = await measuredRead(
+                    async () => await read(fixture),
+                  );
+                  expect(changed.astParses).toBeGreaterThan(0);
+                  expect(rewarmed.astParses).toBe(0);
+                  expect(changed.statements).toBe(
+                    NEW_GENERATION_READER_STATEMENTS,
+                  );
+                  expect(rewarmed.statements).toBe(statements.warm);
+                  expect(changed.transactionRoundTrips).toBe(
+                    warm.transactionRoundTrips,
+                  );
+                  expect(rewarmed.transactionRoundTrips).toBe(
+                    warm.transactionRoundTrips,
+                  );
+                }
                 console.info(
                   "production-window-budget",
                   JSON.stringify({ profile, scale, cold, warm }),

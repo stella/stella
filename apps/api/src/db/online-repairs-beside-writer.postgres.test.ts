@@ -2371,6 +2371,12 @@ const SEEDS = {
     SHAREPOINT_FILE_LINK_INSERT,
     { parents: withFixtureEntity },
   ),
+  sharepoint_file_links_failure_code_check: noRowSeed(
+    "sharepoint_file_links",
+    "sharepoint_file_links_failure_code_check",
+    SHAREPOINT_FILE_LINK_INSERT,
+    { parents: withFixtureEntity },
+  ),
   document_review_runs_entity_workspace_fk: noRowSeed(
     "document_review_runs",
     "document_review_runs_entity_workspace_fk",

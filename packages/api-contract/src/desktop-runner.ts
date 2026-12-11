@@ -23,6 +23,8 @@ import {
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+  DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES,
+  DESKTOP_RUNNER_FOLDER_DIFF_REFUSALS,
   DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES,
   DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
   DESKTOP_RUNNER_HARNESS_STATE,
@@ -35,6 +37,8 @@ import {
 } from "./desktop-runner-stored";
 import type {
   DesktopRunnerApprovalMode,
+  DesktopRunnerFolderDiffOutcome,
+  DesktopRunnerFolderDiffRefusal,
   DesktopRunnerFolderRestoreOutcome,
   DesktopRunnerFolderRestoreRefusal,
   DesktopRunnerLimits,
@@ -65,7 +69,13 @@ import {
  * closed value plus rejected ones; the desktop's serde types round-trip the
  * same file, so either side drifting fails its tests.
  */
-export const DESKTOP_RUNNER_PROTOCOL = { current: 6, minimum: 5 } as const;
+export const DESKTOP_RUNNER_PROTOCOL = { current: 7, minimum: 6 } as const;
+
+/**
+ * The first protocol that supports count-only `folder.diff` / `folder.diffed`
+ * checks before reverting a chat's folder.
+ */
+export const DESKTOP_RUNNER_FOLDER_DIFF_PROTOCOL = 7;
 
 /**
  * The first protocol whose chat runs carry the organization's network policy
@@ -230,6 +240,7 @@ export const DESKTOP_RUNNER_DESKTOP_MESSAGE = {
   runApprovalRequest: "run.approval_request",
   runFinished: "run.finished",
   folderRestored: "folder.restored",
+  folderDiffed: "folder.diffed",
   linkedFoldersStatus: "linked_folders.status",
   runBackground: "run.background",
   runSessionLost: "run.session_lost",
@@ -252,6 +263,7 @@ export const DESKTOP_RUNNER_SERVER_MESSAGE = {
   runToken: "run.token",
   ack: "ack",
   folderRestore: "folder.restore",
+  folderDiff: "folder.diff",
 } as const;
 
 /**
@@ -547,6 +559,8 @@ export const DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH = 65_536;
 export {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+  DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES,
+  DESKTOP_RUNNER_FOLDER_DIFF_REFUSALS,
   DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES,
   DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
   DESKTOP_RUNNER_HARNESS_STATE,
@@ -557,6 +571,8 @@ export {
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_SESSION_LOSS_REASONS,
   type DesktopRunnerApprovalMode,
+  type DesktopRunnerFolderDiffOutcome,
+  type DesktopRunnerFolderDiffRefusal,
   type DesktopRunnerFolderRestoreOutcome,
   type DesktopRunnerFolderRestoreRefusal,
   type DesktopRunnerLimits,
@@ -1054,6 +1070,27 @@ export const desktopRunnerDesktopMessageSchema = v.variant("type", [
     outcome: v.picklist(DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES),
   }),
   /**
+   * How a `folder.diff` ended: count only, no file names, paths, or sizes.
+   */
+  v.variant("outcome", [
+    v.object({
+      type: v.literal(DESKTOP_RUNNER_DESKTOP_MESSAGE.folderDiffed),
+      requestId: requestIdSchema,
+      outcome: v.literal("ok"),
+      changedFileCount: v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(0),
+        v.maxValue(MAX_SEQ),
+      ),
+    }),
+    v.object({
+      type: v.literal(DESKTOP_RUNNER_DESKTOP_MESSAGE.folderDiffed),
+      requestId: requestIdSchema,
+      outcome: v.picklist(DESKTOP_RUNNER_FOLDER_DIFF_REFUSALS),
+    }),
+  ]),
+  /**
    * How many tasks the harness process a finished run left behind keeps
    * running in the background, while its chat waits for the next turn: on
    * every change, 0 once they end or the next turn takes the process, and
@@ -1323,6 +1360,19 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
   v.object({
     type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.folderRestore),
     restoreId: v.pipe(v.string(), v.uuid()),
+    folderId: v.pipe(v.string(), v.uuid()),
+    /** The linked folder the run worked in; `null` for the chat's own. */
+    linkedFolderId: v.optional(v.nullable(v.pipe(v.string(), v.uuid())), null),
+    runId: runIdSchema,
+  }),
+  /**
+   * Count how many files in a chat's folder changed since the checkpoint the
+   * run took. Count only: no file names, paths, or sizes ever leave the
+   * computer. Answered by `folder.diffed` with the same `requestId`.
+   */
+  v.object({
+    type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.folderDiff),
+    requestId: requestIdSchema,
     folderId: v.pipe(v.string(), v.uuid()),
     /** The linked folder the run worked in; `null` for the chat's own. */
     linkedFolderId: v.optional(v.nullable(v.pipe(v.string(), v.uuid())), null),

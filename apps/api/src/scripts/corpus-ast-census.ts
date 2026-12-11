@@ -13,7 +13,6 @@ import {
   censusTombstoneReader,
   corpusAstCensus,
   readCorpusAstCensusBatch,
-  readCorpusAstCensusPayload,
 } from "@/api/lib/case-law/corpus-ast-census";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 
@@ -22,7 +21,6 @@ await runScriptWithErrorOutput(async () => {
   const counts = await corpusAstCensus({
     readBatch: async (after) =>
       await readCorpusAstCensusBatch(ingestionDb, after),
-    readPayload: readCorpusAstCensusPayload,
     readTombstones: censusTombstoneReader(ingestionDb),
   });
   console.log(JSON.stringify({ counts }));

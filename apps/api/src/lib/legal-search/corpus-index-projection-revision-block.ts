@@ -7,6 +7,10 @@ import { Temporal } from "@stll/time";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  readAdmittedCaseLawSizedAst,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
 import { PayloadBudgetError } from "@/api/lib/compression";
 import type { ChunkBudgetError } from "@/api/lib/corpus-index/chunking";
 import { settleBoth } from "@/api/lib/corpus-index/core";
@@ -56,14 +60,14 @@ import {
   settleCorpusProjectionReservationsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import {
-  readCorpusText,
-  readSizedCorpusAst,
-} from "@/api/lib/legal-search/corpus-reads";
-import {
   readCorpusAtAuthoritativePointer,
   readCorpusForRecovery,
   type SizedCorpusAst,
 } from "@/api/lib/legal-search/corpus-storage";
+import {
+  readLegislationProjectionAst,
+  readLegislationProjectionText,
+} from "@/api/lib/legal-search/legislation-version-blocks";
 import type { StoredAstOutcome } from "@/api/lib/legal-search/stored-ast-outcome";
 import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
@@ -866,9 +870,23 @@ export const loadCorpusProjectionPayload = async (
       currentPromise ??= rereadMaterial(runInTransaction, material.lease);
       return await currentPromise;
     };
+    const materialFor = async (storedKey: string, initialKey: string) => {
+      if (storedKey === initialKey) {
+        return material;
+      }
+      return (
+        (await current()) ??
+        panic("Projection replacement has no admitted material")
+      );
+    };
     const textPromise = readCorpusAtAuthoritativePointer({
       storedKey: material.textS3Key,
-      read: readCorpusText,
+      read: async (storedKey) => {
+        const owner = await materialFor(storedKey, material.textS3Key);
+        return owner.family === "case_law"
+          ? await readAdmittedCaseLawText(owner.payloadOwner, storedKey)
+          : await readLegislationProjectionText(storedKey);
+      },
       rereadStoredKey: async () => (await current())?.textS3Key ?? null,
     });
     if (material.astS3Key === null) {
@@ -885,8 +903,16 @@ export const loadCorpusProjectionPayload = async (
         read: async () =>
           await readCorpusAtAuthoritativePointer({
             storedKey: storedAstPointer,
-            read: async (storedKey) =>
-              await readSizedCorpusAst(storedKey, { report }),
+            read: async (storedKey) => {
+              const owner = await materialFor(storedKey, storedAstPointer);
+              return owner.family === "case_law"
+                ? await readAdmittedCaseLawSizedAst(
+                    owner.payloadOwner,
+                    storedKey,
+                    { report },
+                  )
+                : await readLegislationProjectionAst(storedKey, report);
+            },
             rereadStoredKey: async () => {
               const replacement = await current();
               return replacement?.astS3Key ?? null;

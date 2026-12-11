@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   DESKTOP_RUNNER_CLOSE,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
+  DESKTOP_RUNNER_FOLDER_DIFF_PROTOCOL,
   DESKTOP_RUNNER_FRAME_REJECTION,
   DESKTOP_RUNNER_NETWORK_POLICIES,
   DESKTOP_RUNNER_NETWORK_REQUIREMENTS,
@@ -196,6 +197,11 @@ type TrackedToken = {
   readonly workspaceIds: readonly SafeId<"workspace">[];
 };
 
+/** Count-only answer to a `folder.diff` request over a runner socket. */
+export type FolderDiffAnswer =
+  | { outcome: "ok"; changedFileCount: number }
+  | { outcome: "no_checkpoint" | "folder_busy" | "failed" | "unsupported" };
+
 /** One socket's state; the functions below are its only writers. */
 type SessionState = {
   readonly context: RunnerSessionContext;
@@ -220,6 +226,7 @@ type SessionState = {
   missedPings: number;
   /** Tokens this socket sent, refreshed before they expire. */
   readonly tokens: Map<string, TrackedToken>;
+  readonly pendingDiffs: Map<string, (answer: FolderDiffAnswer) => void>;
   readonly timeouts: Timer[];
   readonly intervals: Timer[];
 };
@@ -1031,6 +1038,18 @@ const handleMessage = async (
         now: now(),
       });
       return;
+    case DESKTOP_RUNNER_DESKTOP_MESSAGE.folderDiffed: {
+      const resolve = state.pendingDiffs.get(message.requestId);
+      if (resolve !== undefined) {
+        state.pendingDiffs.delete(message.requestId);
+        resolve(
+          message.outcome === "ok"
+            ? { outcome: "ok", changedFileCount: message.changedFileCount }
+            : { outcome: message.outcome },
+        );
+      }
+      return;
+    }
     case DESKTOP_RUNNER_DESKTOP_MESSAGE.runBackground:
       await storeBackgroundTasks(state, message);
       return;
@@ -1083,6 +1102,10 @@ const handleFrame = async (state: SessionState, frame: string) => {
 /** Stop the socket's timers and record, after the step in flight, that it closed. */
 const onSocketClosed = (state: SessionState) => {
   state.phase = { type: "closed" };
+  for (const resolve of state.pendingDiffs.values()) {
+    resolve({ outcome: "failed" });
+  }
+  state.pendingDiffs.clear();
   for (const timeout of state.timeouts) {
     state.context.timers.clearTimeout(timeout);
   }
@@ -1111,6 +1134,15 @@ const onSocketClosed = (state: SessionState) => {
   }, "desktop-runner.release");
 };
 
+export type FolderDiffRequest = {
+  requestId: string;
+  folderId: string;
+  linkedFolderId: string | null;
+  runId: string;
+  timeoutMs: number;
+  signal?: AbortSignal | undefined;
+};
+
 export type RunnerSession = {
   readonly sessionId: string;
   readonly socketSession: ApiSocketSession;
@@ -1120,6 +1152,10 @@ export type RunnerSession = {
   readonly deliveredThrough: () => number;
   /** Ask the desktop to reconnect after `afterMs` and close. */
   readonly drain: (afterMs: number) => void;
+  /** Ask the desktop for a count-only diff against a run's checkpoint. */
+  readonly requestFolderDiff: (
+    options: FolderDiffRequest,
+  ) => Promise<FolderDiffAnswer>;
 };
 
 /**
@@ -1149,6 +1185,7 @@ export const createRunnerSession = ({
     heard: true,
     missedPings: 0,
     tokens: new Map(),
+    pendingDiffs: new Map(),
     timeouts: [],
     intervals: [],
   };
@@ -1207,11 +1244,62 @@ export const createRunnerSession = ({
       onClosed(sessionId);
     },
   };
+  const requestFolderDiff = async ({
+    requestId,
+    folderId,
+    linkedFolderId,
+    runId,
+    timeoutMs,
+    signal,
+  }: FolderDiffRequest): Promise<FolderDiffAnswer> => {
+    if (state.phase.type !== "ready") {
+      return { outcome: "failed" };
+    }
+    if (state.phase.protocol < DESKTOP_RUNNER_FOLDER_DIFF_PROTOCOL) {
+      return { outcome: "unsupported" };
+    }
+    if (signal?.aborted === true) {
+      return { outcome: "failed" };
+    }
+    const { promise, resolve } = Promise.withResolvers<FolderDiffAnswer>();
+    let timer: Timer | null = null;
+    const settle = (answer: FolderDiffAnswer) => {
+      if (timer !== null) {
+        context.timers.clearTimeout(timer);
+        timer = null;
+      }
+      signal?.removeEventListener("abort", onAbort);
+      state.pendingDiffs.delete(requestId);
+      resolve(answer);
+    };
+    const onAbort = () => settle({ outcome: "failed" });
+    state.pendingDiffs.set(requestId, settle);
+    const sent = send(state, {
+      type: DESKTOP_RUNNER_SERVER_MESSAGE.folderDiff,
+      requestId,
+      folderId,
+      linkedFolderId,
+      runId,
+    });
+    if (sent === "closed") {
+      settle({ outcome: "failed" });
+      return await promise;
+    }
+    if (sent === "backpressure") {
+      state.backpressured = true;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    timer = context.timers.setTimeout(() => {
+      settle({ outcome: "failed" });
+    }, timeoutMs);
+    return await promise;
+  };
   return {
     sessionId,
     socketSession,
     deliver: async () => await deliver(state),
     deliveredThrough: () => state.deliveredThrough,
     drain: (afterMs) => drain(state, afterMs),
+    requestFolderDiff,
   };
 };

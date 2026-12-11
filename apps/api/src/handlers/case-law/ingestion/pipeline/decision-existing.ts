@@ -46,6 +46,7 @@ import {
   clearedReadOutcomeMetadataSql,
   readOutcomeMetadataSql,
 } from "@/api/lib/case-law/decision-key-scoped-metadata";
+import { caseLawPayloadOwnerFromRow } from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
@@ -636,8 +637,15 @@ export const resolveExistingDecisionPolicy = async ({
     existing.sourceHashVersion < sourceFingerprintVersion &&
     existing.sourceRawS3Key !== null
   ) {
+    const storedRawKey = existing.sourceRawS3Key;
     const fingerprint = await sourceFingerprintFromStoredRaw(
-      existing.sourceRawS3Key,
+      storedRawKey,
+      caseLawPayloadOwnerFromRow({
+        decisionId: existing.id,
+        generation: existing.sourceObservationHash ?? storedRawKey,
+        redactedAt: existing.redactedAt,
+        textWithdrawnAt: existing.textWithdrawnToken,
+      }),
     );
     if (Result.isError(fingerprint)) {
       logger.warn("case_law.ingestion.stored_source_fingerprint_unavailable", {

@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 2,
-  "reason": "A new public decision's payload is reserved before its row and the reservation is released when the row is inserted: background corpus storage bookkeeping on public data with no member action, beside the existing reservation writes the audit ledger already lists."
-}

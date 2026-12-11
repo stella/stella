@@ -69,6 +69,8 @@ type CommonCitationProps = {
   renderPassage?: boolean | undefined;
   /** The answer's prose just before the citation (`rehypeCitationLeadIn`). */
   leadIn?: string | undefined;
+  /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
+  absorbedCourt?: string | undefined;
 };
 type ChatDecisionCitationProps = CommonCitationProps & { decisionId: string };
 type ChatRouteDecisionCitationProps = CommonCitationProps & {
@@ -98,6 +100,7 @@ const CitationView = ({
   paragraph,
   renderPassage = true,
   leadIn,
+  absorbedCourt,
   onOpen,
 }: CommonCitationProps & {
   read: DecisionCitationRead;
@@ -108,12 +111,15 @@ const CitationView = ({
     // Inside an answer's prose the citation stays the answer's words; only a
     // citation drawn on its own surface reports its read beside it.
     return renderPassage ? (
-      <UnreadInlineCitation
-        onOpen={onOpen}
-        originalUrl={originalUrl}
-        passage={passage}
-        read={read}
-      />
+      <>
+        {absorbedCourt !== undefined ? `${absorbedCourt} ` : null}
+        <UnreadInlineCitation
+          onOpen={onOpen}
+          originalUrl={originalUrl}
+          passage={passage}
+          read={read}
+        />
+      </>
     ) : (
       <CitationReadFeedback read={read} />
     );
@@ -128,6 +134,7 @@ const CitationView = ({
   if (renderPassage) {
     return (
       <InlineDecisionCitation
+        absorbedCourt={absorbedCourt}
         citingText={passage}
         decision={decision}
         leadIn={leadIn}
@@ -397,7 +404,16 @@ export const ChatDecisionCitation = (
   props: ChatDecisionCitationProps,
 ): ReactNode => {
   if (!props.interactive) {
-    return props.renderPassage !== false && props.passage;
+    if (props.renderPassage === false) {
+      return false;
+    }
+    return props.absorbedCourt !== undefined ? (
+      <>
+        {props.absorbedCourt} {props.passage}
+      </>
+    ) : (
+      props.passage
+    );
   }
   return <ActiveChatDecisionCitation {...props} />;
 };
@@ -409,7 +425,16 @@ export const ChatRouteDecisionCitation = ({
 }: ChatRouteDecisionCitationProps): ReactNode => {
   const country = publicCaseLawPageCountryFromParam(params.country);
   if (!props.interactive || country === null) {
-    return props.renderPassage !== false && props.passage;
+    if (props.renderPassage === false) {
+      return false;
+    }
+    return props.absorbedCourt !== undefined ? (
+      <>
+        {props.absorbedCourt} {props.passage}
+      </>
+    ) : (
+      props.passage
+    );
   }
   return (
     <ActiveChatRouteDecisionCitation

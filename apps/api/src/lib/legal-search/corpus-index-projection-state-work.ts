@@ -14,7 +14,7 @@ import type { Transaction } from "@/api/db/types";
 import {
   corpusProjectionStateNamesStalledCopy,
   lockCorpusProjectionNamedCopiesForShare,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import {
   defineScopedTransitions,
   transitionScopedBatch,

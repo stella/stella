@@ -1,14 +1,18 @@
 import { panic } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
+import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
+import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { stella } from "@/api/db/rls";
 import {
   entities,
+  entityVersions,
+  fields,
   organizationSettings,
-  SHAREPOINT_FILE_LINK_MODE,
+  properties,
   sharepointConnections,
   sharepointFileLinks,
   workspaceMembers,
@@ -17,16 +21,21 @@ import {
 import { markRlsDatabase, type TransactionOf } from "@/api/db/scoped";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { encryptSharepointSecret } from "@/api/lib/auth/microsoft365/crypto";
-import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { createSharepointSyncPollTask } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import type {
   GatedTestClientScope,
   GatedTestDb,
 } from "@/api/tests/gated-test-database";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
-import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
+import {
+  createFakeGraph,
+  FAKE_GRAPH_REQUEST,
+  fakeGraphBytes,
+} from "@/api/tests/helpers/fake-graph";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
@@ -39,14 +48,24 @@ const USER_ID = toSafeId<"user">("01990000-00d2-7000-8000-000000000002");
 const WORKSPACE_ID = toSafeId<"workspace">(
   "01990000-00d2-7000-8000-000000000003",
 );
+const FILE_PROPERTY_ID = toSafeId<"property">(
+  "01990000-00d2-7000-8000-000000000004",
+);
 const NOW = new Date("2026-12-07T09:00:00Z");
 const DRIVE_ID = "b!measurementDrive";
 const ORIGINAL = { eTag: '"{A},1"', cTag: '"c:{A},1"' } as const;
 const EDITED = { eTag: '"{A},2"', cTag: '"c:{A},2"' } as const;
 /** Links due for their check: the run's fixed batch. */
 const DUE_LINKS = 25;
-/** Due links whose item changed in SharePoint since; the rest are unchanged. */
+/**
+ * Due links whose item SharePoint tagged anew since; the rest are unchanged.
+ * Their bytes are the ones the documents hold, so each pull reads and settles
+ * the link without writing a version: the version write is the document
+ * version owner's work, measured with it.
+ */
 const CHANGED_LINKS = 5;
+/** The bytes every linked document holds. */
+const DOCUMENT_BYTES = fakeGraphBytes(ORIGINAL.cTag);
 const INSERT_CHUNK = 1000;
 
 /**
@@ -70,7 +89,7 @@ const insertLinks = async (
   db: GatedTestDb,
   { count, nextCheckAt }: { count: number; nextCheckAt: Date },
 ) => {
-  const itemIds: string[] = [];
+  const linked: { entityId: SafeId<"entity">; itemId: string }[] = [];
   for (let start = 0; start < count; start += INSERT_CHUNK) {
     const rows = Array.from(
       { length: Math.min(INSERT_CHUNK, count - start) },
@@ -101,7 +120,7 @@ const insertLinks = async (
           webUrl: `https://contoso.sharepoint.com/${itemId}.docx`,
           remoteEtag: ORIGINAL.eTag,
           remoteCtag: ORIGINAL.cTag,
-          remoteContentHash: "a".repeat(64),
+          remoteContentHash: sha256Hex(DOCUMENT_BYTES),
           createdBy: USER_ID,
           mode: SHAREPOINT_FILE_LINK_MODE.synced,
           syncUserId: USER_ID,
@@ -109,9 +128,55 @@ const insertLinks = async (
         })),
       );
     });
-    itemIds.push(...rows.map(({ itemId }) => itemId));
+    linked.push(...rows);
   }
-  return itemIds;
+  return linked;
+};
+
+/**
+ * Gives each document a current version holding the file its link names, so
+ * a pull reaches the download: a document without a file is refused before.
+ */
+const giveDocumentsTheirFile = async (
+  db: GatedTestDb,
+  entityIds: readonly SafeId<"entity">[],
+) => {
+  const versions = entityIds.map((entityId) => ({
+    entityId,
+    entityVersionId: createSafeId<"entityVersion">(),
+  }));
+  await db.insert(entityVersions).values(
+    versions.map(({ entityId, entityVersionId }) => ({
+      id: entityVersionId,
+      entityId,
+      workspaceId: WORKSPACE_ID,
+    })),
+  );
+  await db.insert(fields).values(
+    versions.map(({ entityVersionId }) => ({
+      id: createSafeId<"field">(),
+      workspaceId: WORKSPACE_ID,
+      entityVersionId,
+      propertyId: FILE_PROPERTY_ID,
+      content: {
+        version: 1 as const,
+        type: "file" as const,
+        id: Bun.randomUUIDv7(),
+        fileName: "linked.docx",
+        mimeType: DOCX_MIME_TYPE,
+        sizeBytes: DOCUMENT_BYTES.byteLength,
+        encrypted: false,
+        sha256Hex: sha256Hex(DOCUMENT_BYTES),
+        pdfFileId: null,
+      },
+    })),
+  );
+  await db
+    .update(entities)
+    .set({
+      currentVersionId: sql`(SELECT v.id FROM public.entity_versions v WHERE v.entity_id = ${entities.id} LIMIT 1)`,
+    })
+    .where(inArray(entities.id, entityIds));
 };
 
 /**
@@ -126,17 +191,28 @@ const seedLinks = async (db: GatedTestDb, history: number) => {
         .delete(sharepointFileLinks)
         .where(eq(sharepointFileLinks.organizationId, ORGANIZATION_ID)),
   );
+  await db
+    .update(entities)
+    .set({ currentVersionId: null })
+    .where(eq(entities.workspaceId, WORKSPACE_ID));
+  await db
+    .delete(entityVersions)
+    .where(eq(entityVersions.workspaceId, WORKSPACE_ID));
   await db.delete(entities).where(eq(entities.workspaceId, WORKSPACE_ID));
   const due = await insertLinks(db, {
     count: DUE_LINKS,
     nextCheckAt: new Date(NOW.getTime() - 60 * 1000),
   });
+  await giveDocumentsTheirFile(
+    db,
+    due.map(({ entityId }) => entityId),
+  );
   await insertLinks(db, {
     count: history,
     nextCheckAt: new Date(NOW.getTime() + 60 * 1000),
   });
   await db.execute(sql`ANALYZE sharepoint_file_links, entities`);
-  return due;
+  return due.map(({ itemId }) => itemId);
 };
 
 /** The organization, its owner assigned to one matter, and the owner's live connection. */
@@ -187,6 +263,17 @@ const seedMember = async (db: GatedTestDb) => {
     .values({ workspaceId: WORKSPACE_ID, userId: USER_ID })
     .onConflictDoNothing();
   await db
+    .insert(properties)
+    .values({
+      id: FILE_PROPERTY_ID,
+      workspaceId: WORKSPACE_ID,
+      name: "File",
+      content: { type: "file", version: 1 },
+      tool: { type: "manual-input", version: 1 },
+      status: "fresh",
+    })
+    .onConflictDoNothing();
+  await db
     .insert(organizationSettings)
     .values({
       organizationId: ORGANIZATION_ID,
@@ -229,7 +316,8 @@ const pollOnReplayDatabase: SchedulerTask = async (context) =>
 
 /**
  * The check's fixed due batch (25 links of one member, 5 of them changed in
- * SharePoint), measured beside 1,000 and 10,000 synced links not yet due.
+ * SharePoint and pulled), measured beside 1,000 and 10,000 synced links not
+ * yet due.
  * Graph is an in-memory fake: the budget covers the database work only.
  */
 export const measureSharepointSyncPollHistory = async (
@@ -243,7 +331,10 @@ export const measureSharepointSyncPollHistory = async (
     const due = await seedLinks(db, history);
     const graph = createFakeGraph();
     for (const [index, itemId] of due.entries()) {
-      graph.put(DRIVE_ID, itemId, index < CHANGED_LINKS ? EDITED : ORIGINAL);
+      graph.put(DRIVE_ID, itemId, {
+        ...(index < CHANGED_LINKS ? EDITED : ORIGINAL),
+        bytes: DOCUMENT_BYTES,
+      });
     }
     // db-await-in-loop: one measured check per independently seeded history size.
     const measured = await withTestFetch(
@@ -256,9 +347,17 @@ export const measureSharepointSyncPollHistory = async (
           now: NOW,
         }),
     );
-    if (graph.requests.length !== DUE_LINKS) {
+    const checks = graph.requests.filter(
+      ({ kind, ifNoneMatch }) =>
+        kind === FAKE_GRAPH_REQUEST.item && ifNoneMatch !== null,
+    ).length;
+    const downloads = graph.requests.filter(
+      ({ kind }) => kind === FAKE_GRAPH_REQUEST.content,
+    ).length;
+    if (checks !== DUE_LINKS || downloads !== CHANGED_LINKS) {
       panic("The SharePoint check measurement missed its due links", {
-        requests: graph.requests.length,
+        checks,
+        downloads,
       });
     }
     measurements.push({ history, ...measured });

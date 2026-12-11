@@ -7,9 +7,12 @@ import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { discoverDecisionSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-holder-discovery";
 import type { CaseLawScriptHandles } from "@/api/lib/case-law/maintenance-lane";
+import {
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { readCorpusText } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
@@ -144,22 +147,37 @@ export const restorationPlanReader = ({
       })
     ).map((row) => row.id),
   text: async (row) => {
-    const pointer = row.pointers[0];
-    if (pointer !== null && pointer !== undefined) {
-      return await readCorpusText(pointer, {
-        readTombstones: async (locations) =>
-          await ingestionDb(
-            async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
-          ),
-      });
+    if (!row.published) {
+      return panic("Selected decision is not published");
     }
-    const rows = await rootDb.execute(
-      sql`SELECT fulltext FROM case_law_decisions WHERE id = ${row.id}::uuid`,
+    return await readAdmittedCaseLawPayload(
+      caseLawPayloadOwnerFromSelection({
+        decisionId: row.id,
+        generation: row.rowFingerprint,
+      }),
+      async ({ readCorpusText }) => {
+        const pointer = row.pointers.at(0);
+        if (pointer !== null && pointer !== undefined) {
+          return await readCorpusText(pointer, {
+            readTombstones: async (locations) =>
+              await ingestionDb(
+                async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
+              ),
+          });
+        }
+        const rows = await rootDb.execute(sql`
+          SELECT fulltext FROM case_law_decisions
+          WHERE id = ${row.id}::uuid
+            AND ${sql.raw(publishedCaseLawDecisionSqlFor("case_law_decisions"))}
+            AND text_withdrawn_at IS NULL
+            AND ${decisionRecoveryRowFingerprint()} = ${row.rowFingerprint}
+        `);
+        const text = v.parse(
+          v.object({ fulltext: v.nullable(v.string()) }),
+          rows.at(0),
+        ).fulltext;
+        return text ?? panic("Selected decision has no readable text");
+      },
     );
-    const text = v.parse(
-      v.object({ fulltext: v.nullable(v.string()) }),
-      rows.at(0),
-    ).fulltext;
-    return text ?? panic("Selected decision has no readable text");
   },
 });

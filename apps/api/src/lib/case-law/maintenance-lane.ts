@@ -383,7 +383,7 @@ type ScopedMaintenanceLaneBudget<T> = {
   /** Per statement once the lane is held; never the lane wait itself. */
   statementTimeout: number;
   lockTimeout: number;
-  work: (handles: CaseLawScriptHandles) => Promise<T>;
+  work: (handles: CaseLawScriptHandles, signal: AbortSignal) => Promise<T>;
 };
 
 /**
@@ -737,7 +737,10 @@ const runScopedMaintenanceLane = async <T>(
           return result;
         });
       try {
-        return { status: "ran", value: await work({ rootDb, ingestionDb }) };
+        return {
+          status: "ran",
+          value: await work({ rootDb, ingestionDb }, signal),
+        };
       } finally {
         clearTimeout(workTimer);
       }

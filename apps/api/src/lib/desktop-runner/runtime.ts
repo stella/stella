@@ -72,6 +72,10 @@ export const getDesktopRunnerControl = (): {
   control ??= createDesktopRunnerControl({
     db: rootDb,
     doorbell: getDoorbell(),
+    requestFolderDiff: async (sessionId, request) =>
+      gateway === null
+        ? null
+        : await gateway.requestFolderDiff(sessionId, request),
   });
   return { control, runBell: getRunBell() };
 };

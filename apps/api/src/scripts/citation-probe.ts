@@ -2,10 +2,10 @@
  * Random-sample citation probe: how much citation-shaped text does the
  * extractor miss in real decisions?
  *
- * Samples decisions straight from the corpus bucket (uniform over document
- * ids via random-UUID `startAfter` listing, no database needed), runs the
- * production extractor, then a set of deliberately broad citation-ish
- * detectors, and reports only the residuals no benign filter explains. The
+ * Samples candidate ids from the configured corpus bucket with a
+ * random-UUID `startAfter` listing. Reads their current decision pointers
+ * in one database lookup, runs the production extractor and broad
+ * citation-shaped detectors, and reports the residuals no benign filter explains. The
  * output is intentionally compact: a scheduled reviewer reads residual
  * lines, not decisions.
  *
@@ -13,13 +13,12 @@
  * lines report the references the extractor left unresolved, by reason.
  *
  *   AWS_REGION=eu-central-1 bun src/scripts/citation-probe.ts \
- *     --bucket <legal-corpus-bucket> [--sample 18] [--jurisdictions CZE,SVK,POL] \
+ *     [--sample 18] [--jurisdictions CZE,SVK,POL] \
  *     [--recheck CZE:<document-id>,SVK:<document-id>]
  *
  * `--recheck` reads the named documents as well, so a fix can be judged on
- * the decision that showed the residual: a random sample rarely meets it
- * again. The ids are corpus document ids, as RESIDUAL lines print them (not
- * decision ids). Their lines start with RECHECK and stay out of the sample
+ * the decision that showed the residual. Supply the decision ids from the
+ * RESIDUAL lines. Their lines start with RECHECK and stay out of the sample
  * summary.
  */
 import { Result } from "better-result";
@@ -29,13 +28,14 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { printError } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
 
+import { envBase } from "@/api/env-base";
 import { extractDecisionCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   countUnresolvedTargets,
   type UsCitationDiagnostics,
   type UsCitationOccurrence,
 } from "@/api/handlers/case-law/ingestion/us-citation-occurrences";
-import { zstdDecompressToString } from "@/api/lib/compression";
+import { refreshCorpusS3 } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   isBenign,
@@ -43,30 +43,31 @@ import {
 } from "@/api/scripts/citation-probe-candidates";
 import { citationCoverage } from "@/api/scripts/citation-probe-coverage";
 import {
-  CitationProbeS3ReadError,
   hasNoUsableDocuments,
-  readAst,
+  readCitationProbePayload,
+  readCitationProbeRows,
 } from "@/api/scripts/citation-probe-read";
 import {
-  newestTextKey,
   parseRecheckTargets,
   type RecheckTarget,
 } from "@/api/scripts/citation-probe-recheck";
+import { rejectUnknownFlags } from "@/api/scripts/repair-flags";
 
 const DEFAULT_JURISDICTIONS = ["CZE", "SVK", "POL"] as const;
 const KEY_PREFIX = "legal-corpus/documents/jurisdiction=";
 
 const args = Bun.argv.slice(2);
+rejectUnknownFlags({
+  known: ["sample", "jurisdictions", "recheck"],
+  usage:
+    "citation-probe.ts [--sample N] [--jurisdictions CZE,SVK,POL] [--recheck CZE:<decision-id>]",
+});
 const argValue = (name: string): string | undefined => {
   const idx = args.indexOf(name);
   return idx !== -1 ? args[idx + 1] : undefined;
 };
 
-const bucket = argValue("--bucket");
-if (!bucket) {
-  console.error("citation-probe: --bucket is required");
-  process.exit(2);
-}
+const bucket = envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET;
 const sampleTarget = Number(argValue("--sample") ?? "18");
 if (!Number.isInteger(sampleTarget) || sampleTarget <= 0 || sampleTarget > 60) {
   console.error("citation-probe: --sample must be an integer between 1 and 60");
@@ -256,7 +257,10 @@ const randomHexUuid = (): string => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
-const sampleKeys = async (jurisdiction: string, want: number) => {
+const sampleTargets = async (
+  jurisdiction: string,
+  want: number,
+): Promise<RecheckTarget[]> => {
   const prefix = `${KEY_PREFIX}${jurisdiction}/`;
   // The id space is mixed: database-defaulted rows carry uniform v4 ids
   // while application-minted rows carry time-prefixed v7 ids that cluster
@@ -277,55 +281,27 @@ const sampleKeys = async (jurisdiction: string, want: number) => {
         ),
     ),
   );
-  const docPrefixes = new Set<string>();
+  const targets = new Map<string, RecheckTarget>();
   for (const listed of listings) {
-    if (docPrefixes.size >= want) {
+    if (targets.size >= want) {
       break;
     }
     const landed = listed.contents?.at(0)?.key;
-    if (landed) {
-      docPrefixes.add(`${landed.split("/").slice(0, 4).join("/")}/`);
+    if (landed === undefined || !landed.startsWith(prefix)) {
+      continue;
+    }
+    const documentId = landed.slice(prefix.length).split("/").at(0);
+    if (documentId === undefined) {
+      continue;
+    }
+    const target = parseRecheckTargets(`${jurisdiction}:${documentId}`)
+      .unwrapOr([])
+      .at(0);
+    if (target !== undefined) {
+      targets.set(documentId, target);
     }
   }
-  // Enumerate each landed document's own prefix: three objects per
-  // content version means a short window can miss the newest text
-  // object entirely. Settled batches, so one failed enumeration costs
-  // one document.
-  const docListings = await settleInBatches(
-    [...docPrefixes].map(
-      (docPrefix) => async () =>
-        await withDeadline(
-          s3.list({ prefix: docPrefix, maxKeys: 64 }),
-          "s3.list-doc",
-        ),
-    ),
-  );
-  const keys = new Set<string>();
-  for (const docListing of docListings) {
-    // Newest-write is a heuristic, not a guarantee (a compare-and-set-
-    // rejected write can be newer than the live payload); resolving the truly
-    // live key would need the database, which this probe deliberately avoids.
-    const key = newestTextKey(docListing.contents);
-    if (key !== undefined) {
-      keys.add(key);
-    }
-  }
-  return [...keys];
-};
-
-/** The text key of one named document; undefined when it holds no text. */
-const recheckKey = async ({
-  jurisdiction,
-  documentId,
-}: RecheckTarget): Promise<string | undefined> => {
-  const listing = await withDeadline(
-    s3.list({
-      prefix: `${KEY_PREFIX}${jurisdiction}/${documentId}/`,
-      maxKeys: 64,
-    }),
-    "s3.list-recheck",
-  );
-  return newestTextKey(listing.contents);
+  return [...targets.values()];
 };
 
 type ProbedDoc = {
@@ -336,22 +312,6 @@ type ProbedDoc = {
   unread: boolean;
   extractedCount: number;
   residuals: string[];
-};
-
-const readObject = async (key: string): Promise<string> => {
-  // Keep the presigned fetch here because the probe requires a hard request
-  // timeout; Bun's native S3 body reads do not yet accept an AbortSignal.
-  // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- operator script; presigned by this script's own client, built from its fixed bucket and region config
-  const response = await fetchWithTimeout(s3.presign(key, { expiresIn: 300 }), {
-    timeoutMs: 30_000,
-  });
-  if (!response.ok) {
-    throw new CitationProbeS3ReadError({
-      message: `s3.get: failed with ${String(response.status)}`,
-      status: response.status,
-    });
-  }
-  return zstdDecompressToString(await response.bytes());
 };
 
 /**
@@ -380,12 +340,14 @@ const abstentionLines = (
     : [`overlong pins: ${String(diagnostics.overlongPins)}`]),
 ];
 
-const probeKey = async (
-  jurisdiction: string,
-  key: string,
+const probeDecision = async (
+  { jurisdiction, documentId }: RecheckTarget,
+  row: Parameters<typeof readCitationProbePayload>[0]["row"],
 ): Promise<ProbedDoc> => {
-  const text = await readObject(key);
-  const documentId = key.slice(KEY_PREFIX.length).split("/").at(1) ?? key;
+  const { text, ast: astRead } = await readCitationProbePayload({
+    row,
+    wantsAst: readsUsReporterCitations(jurisdiction),
+  });
   if (text.trim().length === 0) {
     return {
       jurisdiction,
@@ -396,9 +358,6 @@ const probeKey = async (
       residuals: [],
     };
   }
-  const astRead = readsUsReporterCitations(jurisdiction)
-    ? await readAst(key, readObject)
-    : null;
   if (astRead !== null && astRead.status !== "usable") {
     return {
       jurisdiction,
@@ -469,34 +428,46 @@ const perJurisdiction = JURISDICTIONS.map((_, i) => {
   const base = Math.floor(sampleTarget / JURISDICTIONS.length);
   return base + (i < sampleTarget % JURISDICTIONS.length ? 1 : 0);
 });
-let sampledKeys = 0;
-const docs = (
+const sampled = (
   await Promise.all(
     JURISDICTIONS.map(async (jurisdiction, i) => {
       const want = perJurisdiction[i] ?? 0;
       if (want === 0) {
         return [];
       }
-      const keys = await sampleKeys(jurisdiction, want);
-      sampledKeys += keys.length;
-      return await settleInBatches(
-        keys.map((key) => async () => await probeKey(jurisdiction, key)),
-      );
+      return await sampleTargets(jurisdiction, want);
     }),
   )
 ).flat();
+const sampledKeys = sampled.length;
+const rows = await readCitationProbeRows([...sampled, ...RECHECK_TARGETS]);
+const byId = new Map<string, (typeof rows)[number]>(
+  rows.map((row) => [row.id, row]),
+);
+await refreshCorpusS3();
+const probeTarget = async (target: RecheckTarget) => {
+  const row = byId.get(target.documentId);
+  if (
+    row === undefined ||
+    row.country !== target.jurisdiction ||
+    row.textS3Key === null
+  ) {
+    return undefined;
+  }
+  return await probeDecision(target, { ...row, textS3Key: row.textS3Key });
+};
+const docs = (
+  await settleInBatches(
+    sampled.map((target) => async () => await probeTarget(target)),
+  )
+).filter((doc) => doc !== undefined);
 
 // Each named document once, in the order given; a failure is reported on its
 // own line rather than dropping the document from the output.
 for (const target of RECHECK_TARGETS) {
   const label = `RECHECK ${target.jurisdiction} ${target.documentId}`;
   const checked = await Result.tryPromise({
-    try: async () => {
-      const key = await recheckKey(target);
-      return key === undefined
-        ? undefined
-        : await probeKey(target.jurisdiction, key);
-    },
+    try: async () => await probeTarget(target),
     catch: (cause) => cause,
   });
   if (Result.isError(checked)) {

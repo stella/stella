@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
-import type { Transaction } from "@/api/db/types";
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import type {
   AdmittedBulkPart,
   BulkPartObjects,
@@ -48,8 +48,11 @@ export const surveyBulkLoadPart = async ({
   objects: BulkPartObjects;
   outputPrefix: string;
   part: AdmittedBulkPart;
-  /** A read-only executor: the pre-check's one statement per chunk runs on it. */
-  read: Pick<Transaction, "execute">;
+  /**
+   * Read-only transactions, one per chunk's pre-check: a survey reads a
+   * part's shards between them, so it holds no snapshot across that work.
+   */
+  read: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   jurisdiction: string;
   chunkSize: number;
@@ -100,12 +103,15 @@ export const surveyBulkLoadPart = async ({
     decisions += records.length;
     for (const chunk of chunkItems(records, chunkSize)) {
       // db-await-in-loop: one set statement per chunk, in file order, as the load runs them.
-      const checked = await precheckBulkChunkTx(read, {
-        sourceId,
-        adapterKey: part.sourceKey,
-        jurisdiction,
-        records: chunk,
-      });
+      const checked = await read(
+        async (tx) =>
+          await precheckBulkChunkTx(tx, {
+            sourceId,
+            adapterKey: part.sourceKey,
+            jurisdiction,
+            records: chunk,
+          }),
+      );
       if (checked.isErr()) {
         return checked;
       }

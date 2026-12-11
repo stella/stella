@@ -18,9 +18,21 @@ import {
   POLARITY_QUESTION,
 } from "@/api/handlers/case-law/polarity/system-one-classifier";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import {
+  type DecisionTextAvailabilityColumns,
+  decisionTextAvailabilitySelection,
+  decisionTextShown,
+} from "@/api/lib/case-law/decision-text-availability";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
-import { readCorpusText } from "@/api/lib/legal-search/corpus-reads";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   decisionConfidenceFloor,
@@ -244,7 +256,9 @@ const bucketQuery = (
   )`;
 };
 
-type CitingDecision = {
+type CitingDecision = DecisionTextAvailabilityColumns & {
+  id: string;
+  updateToken: TimestampCasToken;
   language: string;
   court: string;
   caseNumber: string;
@@ -359,11 +373,13 @@ await runScriptWithErrorOutput(async () => {
           sections: publishedCaseLawDecisions.sections,
           fulltext: publishedCaseLawDecisions.fulltext,
           textS3Key: publishedCaseLawDecisions.textS3Key,
+          updateToken: timestampCasToken(publishedCaseLawDecisions.updatedAt),
+          ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
         })
         .from(publishedCaseLawDecisions)
         .where(inArray(publishedCaseLawDecisions.id, citingIds));
-      for (const { id, ...decision } of rows) {
-        decisions.set(id, decision);
+      for (const decision of rows) {
+        decisions.set(decision.id, decision);
       }
       return { citations, decisions };
     });
@@ -380,8 +396,15 @@ await runScriptWithErrorOutput(async () => {
     if (decision.textS3Key === null) {
       return null;
     }
+    const { textS3Key } = decision;
+    const owner = caseLawPayloadOwnerFromRow({
+      decisionId: decision.id,
+      generation: decision.updateToken,
+      redactedAt: decision.redactedAt,
+      textWithdrawnAt: decision.textWithdrawnAt,
+    });
     const read = await Result.tryPromise(
-      async () => await readCorpusText(decision.textS3Key ?? ""),
+      async () => await readAdmittedCaseLawText(owner, textS3Key),
     );
     return Result.isOk(read) ? read.value : null;
   };
@@ -389,11 +412,11 @@ await runScriptWithErrorOutput(async () => {
   const items: ComparisonItem[] = [];
   const skipped: SampleSkipReason[] = [];
   for (const citation of citations) {
-    const decision =
-      decisions.get(citation.citingDecisionId) ??
-      panic("a sampled citation has no citing decision", {
-        citationId: citation.id,
-      });
+    const decision = decisions.get(citation.citingDecisionId);
+    if (decision === undefined || !decisionTextShown(decision)) {
+      skipped.push("sections-missing");
+      continue;
+    }
     // Most rows carry no segmentation; the classifier's own runner reads the
     // window off the sections, so the full text stands in for them here and
     // the section index is dropped with them. A canonical row keeps that text

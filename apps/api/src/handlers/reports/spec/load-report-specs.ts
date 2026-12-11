@@ -215,7 +215,7 @@ export type ReportSpecObjectStore = {
     prefix: string;
     maxKeys: number;
     signal: AbortSignal;
-  }) => Promise<string[]>;
+  }) => Promise<Result<string[], unknown>>;
   readObject: (options: {
     bucket: string;
     key: string;
@@ -293,15 +293,24 @@ export const readReportSpecSourcesFromS3 = async ({
 }: ReadS3SpecSourcesOptions): Promise<
   Result<Map<string, ReportSpecSource>, ConfigurationError>
 > => {
-  const listed = await Result.tryPromise({
-    try: async () =>
-      await store.listKeys({ bucket, prefix, maxKeys: MAX_S3_OBJECTS, signal }),
-    catch: (cause) =>
+  const listed = Result.flatten(
+    await Result.tryPromise({
+      try: async () =>
+        await store.listKeys({
+          bucket,
+          prefix,
+          maxKeys: MAX_S3_OBJECTS,
+          signal,
+        }),
+      catch: (cause: unknown) => cause,
+    }),
+  ).mapError(
+    (cause) =>
       new ConfigurationError({
         message: `REPORT_SPECS_S3_PREFIX: listing s3://${bucket}/${prefix} failed.`,
         cause,
       }),
-  });
+  );
   if (Result.isError(listed)) {
     return Result.err(listed.error);
   }

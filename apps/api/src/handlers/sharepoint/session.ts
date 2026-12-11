@@ -30,6 +30,15 @@ type WithSharepointGraphOptions<T, E> = {
   ) => Promise<Result<T, SharepointGraphError | E>>;
 };
 
+/** The person has no SharePoint connection in the active organization. */
+export const sharepointNotConnectedError = (): HandlerError<404> =>
+  new HandlerError({
+    status: 404,
+    code: SHAREPOINT_REFUSAL_CODE.notConnected,
+    message: "No SharePoint connection for this user",
+    hint: "Connect a Microsoft account in stella's SharePoint settings first.",
+  });
+
 /**
  * Runs one delegated Graph file read as the signed-in person: checks both
  * enablement gates, loads that person's own connection in the active
@@ -87,14 +96,7 @@ export const withSharepointGraph = async <T, E = never>({
 
     const row = rows.at(0);
     if (!row) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: SHAREPOINT_REFUSAL_CODE.notConnected,
-          message: "No SharePoint connection for this user",
-          hint: "Connect a Microsoft account in stella's SharePoint settings first.",
-        }),
-      );
+      return Result.err(sharepointNotConnectedError());
     }
     // `user_id` is stored as plain text; brand it at this boundary so the
     // token crypto's user-scoping guard receives a typed owner id.

@@ -55,6 +55,7 @@ import {
   writeDevRuntime,
 } from "./dev-runtime";
 import { formatErrorChain } from "./error-chain";
+import { LOCAL_DATABASE_GATE_ENV } from "./local-database-gate";
 
 const ENV_FILE_SPECS = [
   {
@@ -1422,9 +1423,16 @@ export const createApiEnv = ({
   ...baseEnv,
   BETTER_AUTH_COOKIE_PREFIX: `stella-dev-${String(ports.api)}`,
   BETTER_AUTH_URL: publicApiUrlForPort(ports.api),
-  // The local stack's Postgres is never RDS, so maintenance has no EBS
-  // balance to read; an older apps/api/.env must not block migrations.
-  DB_LOAD_GATE_EBS_SIGNAL: "disabled",
+  // A stack at an infra offset pins its own Postgres below, so it takes the
+  // local database gate. At offset 0 the database comes from apps/api/.env,
+  // which may name any target, so only the EBS opt-out applies and that
+  // target keeps its own busy windows.
+  ...(infraOffset > 0
+    ? LOCAL_DATABASE_GATE_ENV
+    : {
+        DB_LOAD_GATE_EBS_SIGNAL:
+          LOCAL_DATABASE_GATE_ENV.DB_LOAD_GATE_EBS_SIGNAL,
+      }),
   FRONTEND_URL: `http://localhost:${String(ports.web)}`,
   DEPLOY_ENVIRONMENT: "development",
   NODE_ENV: "development",

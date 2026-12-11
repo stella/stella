@@ -383,6 +383,7 @@ export class Holder {
       case "run.cancel":
       case "run.token":
       case "folder.restore":
+      case "folder.diff":
         this.host.handle(message);
         return;
       default:

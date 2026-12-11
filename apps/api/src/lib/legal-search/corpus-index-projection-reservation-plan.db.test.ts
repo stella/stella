@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
-import { corpusProjectionReservationQueue } from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionReservationQueue } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { enrolledCorpusIndexGroupContracts } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
   CORPUS_INDEX_MANIFESTS,

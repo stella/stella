@@ -788,6 +788,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   sharepoint_file_links: {
     entity_feature_gate: ATTRIBUTE,
+    failure_code: ATTRIBUTE,
     mode: ATTRIBUTE,
   },
   signal_events: {

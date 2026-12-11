@@ -2,6 +2,7 @@ import { TaggedError } from "better-result";
 import path from "node:path";
 
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
+import { LOCAL_DATABASE_GATE_ENV } from "@stll/scripts/src/local-database-gate";
 
 const apiRoot = path.resolve(import.meta.dir, "..");
 
@@ -27,9 +28,8 @@ export const preparePostgresTests = async ({
     cwd: apiRoot,
     env: {
       ...process.env,
-      // Postgres test databases are disposable and have no RDS load signal.
-      DB_LOAD_GATE_EBS_SIGNAL:
-        process.env["DB_LOAD_GATE_EBS_SIGNAL"] ?? "disabled",
+      // Postgres test databases are disposable and local to the run.
+      ...LOCAL_DATABASE_GATE_ENV,
       ...childEnvironment,
     },
     stdin: "inherit",

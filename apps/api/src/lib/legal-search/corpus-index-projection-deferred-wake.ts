@@ -26,7 +26,7 @@ import type { Transaction } from "@/api/db/types";
 import {
   corpusProjectionDeferredAppendStates,
   wakeCorpusProjectionStatesQuery,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";

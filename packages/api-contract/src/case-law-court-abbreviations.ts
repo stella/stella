@@ -346,3 +346,23 @@ export const courtAbbreviation = ({
   courtAbbreviationFromEcli(ecli) ??
   registeredCourtFromName({ country, court }) ??
   courtAbbreviationFromName(country, court);
+
+const knownCourtShortCodes = new Set<string>([
+  ...Object.values(ECLI_COURT_CODES).flatMap((entry) => [
+    ...Object.values(entry.exact),
+    ...entry.families.map(([, shortCode]) => shortCode),
+  ]),
+  ...Object.values(COURT_NAME_REGISTRY).flatMap((entries) =>
+    entries.map((entry) => entry.shortCode),
+  ),
+  ...Object.values(ECLI_COURT_REGISTRY).flatMap((courts) =>
+    Object.values<RegisteredCourt>(courts).map((court) => court.shortCode),
+  ),
+  ...Object.values(SK_COURT_TIERS).map((tier) => tier.shortCode),
+]);
+
+/** Whether `token` is a known court abbreviation in the shared registry. */
+export const isKnownCourtAbbreviation = (token: string): boolean => {
+  const trimmed = token.trim();
+  return trimmed !== "" && knownCourtShortCodes.has(trimmed);
+};

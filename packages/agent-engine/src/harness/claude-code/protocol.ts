@@ -138,6 +138,7 @@ export const EffectiveSettingsSchema = v.object({
       allowAppleEvents: v.optional(v.boolean()),
       filesystem: v.optional(
         v.object({
+          disabled: v.optional(v.boolean()),
           denyWrite: SettingsListSchema,
           denyRead: SettingsListSchema,
         }),
@@ -564,6 +565,7 @@ export const CanUseToolRequestSchema = v.object({
   decision_reason: v.optional(v.string()),
   title: v.optional(v.string()),
   description: v.optional(v.string()),
+  auto_mode_unchecked: v.optional(v.boolean()),
 });
 
 /**

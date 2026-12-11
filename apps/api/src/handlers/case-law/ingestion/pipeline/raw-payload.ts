@@ -176,6 +176,7 @@ export const writeOwnedRawPayload = async ({
     for (const copy of homed.value.copies) {
       const copied = await copyRawObject({
         copy,
+        owner,
         window,
         ...(s3Policy === undefined ? {} : { s3Policy }),
         signal:

@@ -2369,10 +2369,72 @@ describe("Claude Code approval modes", () => {
     expect(carries(args, "--settings")).toBe(false);
   });
 
-  test("auto lets the CLI approve what it judges safe, without the sandbox", async () => {
-    const args = await argsFor("auto");
+  test("auto lets the CLI approve what it judges safe, without the sandbox, and asks when auto mode cannot check", async () => {
+    const { startups, received } = await run("tool_calls", {
+      overrides: {
+        policy: { network: "open", fs: "workspace", approvals: "auto" },
+      },
+    });
+    const args = startups()[0]?.args ?? [];
     expect(claudeArgValue(args, "--permission-mode")).toBe("auto");
     expect(carries(args, "--settings")).toBe(false);
+    expect(received()[0]).toMatchObject({
+      type: "control_request",
+      request: {
+        subtype: "initialize",
+        appendSystemPrompt: INSTRUCTIONS,
+        askWhenAutoModeCannotCheck: true,
+      },
+    });
+  });
+
+  test("only auto mode sets askWhenAutoModeCannotCheck on initialize", async () => {
+    for (const approvals of ["plan", "ask", "full_auto"] as const) {
+      const { received } = await run("tool_calls", {
+        overrides: {
+          policy: { network: "open", fs: "workspace", approvals },
+        },
+      });
+      expect(received()[0]).toMatchObject({
+        type: "control_request",
+        request: {
+          subtype: "initialize",
+          appendSystemPrompt: INSTRUCTIONS,
+        },
+      });
+      expect(received()[0]).not.toMatchObject({
+        request: { askWhenAutoModeCannotCheck: expect.anything() },
+      });
+    }
+  });
+
+  test("ask and full_auto both use acceptEdits, with autoAllowBashIfSandboxed enabled only in full_auto", async () => {
+    const askOpen = await argsFor("ask");
+    expect(claudeArgValue(askOpen, "--permission-mode")).toBe("acceptEdits");
+    expect(carries(askOpen, "--settings")).toBe(false);
+
+    const { startups: askLimitedStartups } = await run("tool_calls", {
+      overrides: {
+        policy: { network: "closed", fs: "workspace", approvals: "ask" },
+      },
+    });
+    const askLimited = askLimitedStartups()[0]?.args ?? [];
+    expect(claudeArgValue(askLimited, "--permission-mode")).toBe("acceptEdits");
+    expect(
+      JSON.parse(claudeArgValue(askLimited, "--settings") ?? "null"),
+    ).toMatchObject({
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: false },
+    });
+
+    const fullAutoOpen = await argsFor("full_auto");
+    expect(claudeArgValue(fullAutoOpen, "--permission-mode")).toBe(
+      "acceptEdits",
+    );
+    expect(
+      JSON.parse(claudeArgValue(fullAutoOpen, "--settings") ?? "null"),
+    ).toMatchObject({
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: true },
+    });
   });
 
   test("full auto runs commands in the required OS sandbox and never skips permission checks", async () => {

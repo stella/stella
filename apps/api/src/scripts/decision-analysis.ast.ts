@@ -4,7 +4,7 @@
  * Most of the corpus keeps its parse in object storage, not in the row: on
  * production only a minority of decisions still carry `document_ast`. A
  * reader that looked at the column alone would refuse most of the corpus,
- * so the scripts go through `readDecisionAnalysisAst`, the same function
+ * so the scripts go through `resolveDecisionAnalysisAst`, the same function
  * the in-app generation run uses, which reads the corpus object and falls
  * back to the row's copy when the object is unreadable. `ast-unavailable`
  * then means what it says: there is no parse anywhere.
@@ -32,7 +32,7 @@ import { Result } from "better-result";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { corpusStorageMode } from "@/api/env-base";
-import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
+import { resolveDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis-ast";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { refreshCorpusS3 } from "@/api/lib/s3";
@@ -60,7 +60,7 @@ export const readRowAst = async (
 ): Promise<DocumentAst | null> => {
   const ast = await Result.tryPromise(
     async () =>
-      await readDecisionAnalysisAst(
+      await resolveDecisionAnalysisAst(
         {
           astS3Key: row.astS3Key,
           contentHash: row.contentHash,

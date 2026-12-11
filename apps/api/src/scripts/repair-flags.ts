@@ -12,7 +12,10 @@
  * usage text, which is where a repair says what it repairs.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
+import { parseArgs } from "node:util";
+
+import { printError } from "@stll/errors";
 
 const DECIMAL_INTEGER = /^\d+$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -150,10 +153,35 @@ const SHARED_FLAGS = ["apply", "dry-run"] as const;
 export const rejectUnknownFlags = ({
   known,
   usage,
+  positionals,
 }: {
   known: readonly string[];
   usage: string;
+  /** Opt in when all flags listed in `known` take a value. */
+  positionals?: "reject";
 }): void => {
+  if (positionals === "reject") {
+    const parsed = Result.try(() =>
+      parseArgs({
+        args: process.argv.slice(2),
+        options: {
+          ...Object.fromEntries(
+            known.map((name) => [name, { type: "string" as const }]),
+          ),
+          apply: { type: "boolean" },
+          "dry-run": { type: "boolean" },
+        },
+        allowPositionals: false,
+        strict: true,
+      }),
+    );
+    if (parsed.isErr()) {
+      printError(parsed.error.cause);
+      console.error(usage);
+      process.exit(1);
+    }
+    return;
+  }
   const recognised = new Set<string>([...SHARED_FLAGS, ...known]);
   const unknown = process.argv
     .filter((argument) => argument.startsWith("--"))

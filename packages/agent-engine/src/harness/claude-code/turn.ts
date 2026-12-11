@@ -1594,13 +1594,14 @@ export class ClaudeCodeTurnSession {
       });
       return;
     }
-    // A plan, and under an ask network a host or a command, is approved
-    // once: no rule from it outlives this call.
-    const suggestions = this.approvesOnce(parsed.tool_name)
-      ? []
-      : (parsed.permission_suggestions ?? []).filter(
-          ({ type }) => type !== SET_MODE_SUGGESTION,
-        );
+    // A plan, an unchecked auto-mode call, and under an ask network a host or
+    // a command, are approved once: no rule from them outlives this call.
+    const suggestions =
+      this.approvesOnce(parsed.tool_name) || parsed.auto_mode_unchecked === true
+        ? []
+        : (parsed.permission_suggestions ?? []).filter(
+            ({ type }) => type !== SET_MODE_SUGGESTION,
+          );
     this.pending.set(requestId, {
       type: "approval",
       controlId,

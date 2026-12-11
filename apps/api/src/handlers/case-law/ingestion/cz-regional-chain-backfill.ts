@@ -27,16 +27,13 @@
 
 import { panic, Result } from "better-result";
 import type { UnhandledException } from "better-result";
-import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, sql } from "drizzle-orm";
 
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import type {
-  StoredRawReader,
-  StoredRawReparseOutcome,
-} from "@stll/case-law-ingestion-core/ingestion-types";
+import type { StoredRawReparseOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
@@ -48,6 +45,20 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/cz-regional";
 import { applyStoredDecisionBackfill } from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type DecisionTextAvailabilityColumns,
+  decisionTextAvailabilitySelection,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
+import {
+  caseLawPayloadOwnerFromRow,
+  type CaseLawPayloadRawReader,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -96,14 +107,14 @@ export type CzRegionalChainBackfillOptions = {
    */
   sourceLease: CaseLawSourceIngestionLease;
   /** Reads a stored payload out of object storage. */
-  readStoredRaw: StoredRawReader;
+  readStoredRaw: CaseLawPayloadRawReader;
   requestBudget?: number;
   pageSize?: number;
   signal?: AbortSignal;
   onProgress?: (report: CzRegionalChainBackfillReport) => void;
 };
 
-type BackfillRow = {
+type BackfillRow = DecisionTextAvailabilityColumns & {
   id: SafeId<"caseLawDecision">;
   caseNumber: string;
   sourceDocumentId: string;
@@ -118,6 +129,7 @@ type BackfillRow = {
   sourceHash: string | null;
   sourceRawS3Key: string;
   sourceRawContentType: string | null;
+  updateToken: TimestampCasToken;
 };
 
 type BackfillPageOptions = {
@@ -157,13 +169,15 @@ const backfillPageReader =
           sourceHash: caseLawDecisions.sourceHash,
           sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
           sourceRawContentType: caseLawDecisions.sourceRawContentType,
+          updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+          ...decisionTextAvailabilitySelection(caseLawDecisions),
         })
         .from(caseLawDecisions)
         .where(
           and(
             eq(caseLawDecisions.sourceId, sourceId),
             // A withdrawn row is rebuilt only by its withdrawal's owner.
-            isNull(caseLawDecisions.textWithdrawnAt),
+            decisionTextShownSql(caseLawDecisions),
             isNotNull(caseLawDecisions.sourceRawS3Key),
             isNotNull(caseLawDecisions.sourceDocumentId),
             eq(
@@ -238,7 +252,16 @@ export const runCzRegionalChainBackfill = async ({
       panic("The cz-regional adapter no longer re-parses a stored payload"));
 
   const writeRow = async (row: BackfillRow, chainRaw: string) => {
-    const stored = await readStoredRaw(row.sourceRawS3Key);
+    const owner = caseLawPayloadOwnerFromRow({
+      decisionId: row.id,
+      generation: row.updateToken,
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    });
+    const stored = await readAdmittedCaseLawPayload(
+      owner,
+      async () => await readStoredRaw(row.sourceRawS3Key, owner),
+    );
     const parts =
       stored === null
         ? null

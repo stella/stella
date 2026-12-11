@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
@@ -290,6 +291,9 @@ describe("case-law preview without a search projection row", () => {
     fulltext: null,
     text_s3_key: "case-law/text/abc",
     content_hash: "a".repeat(64),
+    payload_generation: "2026-03-01 12:00:00+00",
+    redacted_at: null,
+    text_withdrawn_at: null,
   };
 
   beforeEach(() => {
@@ -313,19 +317,22 @@ describe("case-law preview without a search projection row", () => {
     const preview = await readSearchPreview(query, scopedDb, {
       readCaseLawText: async (source) => {
         reads.push(source);
-        return await Promise.resolve(
+        return Result.ok(
           `${"Úvod. ".repeat(4000)}Žalobce se domáhal náhrady škody za vadné plnění.`,
         );
       },
     });
 
     expect(reads).toEqual([
-      {
-        id: resultId,
+      expect.objectContaining({
+        owner: expect.objectContaining({
+          decisionId: resultId,
+          generation: decisionRow.payload_generation,
+        }),
         fulltext: null,
         textS3Key: "case-law/text/abc",
         contentHash: "a".repeat(64),
-      },
+      }),
     ]);
     const value = preview.unwrap();
     expect(value?.type).toBe("plain-text");
@@ -337,7 +344,7 @@ describe("case-law preview without a search projection row", () => {
   test("shows the title alone when the decision has no text", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => await Promise.resolve(null),
+      readCaseLawText: async () => Result.ok(null),
     });
 
     expect(preview.unwrap()).toEqual({
@@ -345,6 +352,30 @@ describe("case-law preview without a search projection row", () => {
       content: "25 Cdo 1234/2024 - Nejvyšší soud",
     });
   });
+
+  test.each(["off", "dual-write"] as const)(
+    "withdrawn text is withheld in %s mode even if an old pointer or copy remains",
+    async (storageMode) => {
+      answering({
+        ...decisionRow,
+        fulltext: "Retained Postgres text.",
+        text_withdrawn_at: "2026-03-02 12:00:00+00",
+      });
+      const preview = await readSearchPreview(query, scopedDb, {
+        readCaseLawText: async (source) =>
+          await readCaseLawDecisionText(source, {
+            storageMode,
+            readStoredText: async () =>
+              panic("A denied pointer reached storage"),
+          }),
+      });
+
+      expect(preview.unwrap()).toEqual({
+        type: "plain-text",
+        content: "25 Cdo 1234/2024 - Nejvyšší soud",
+      });
+    },
+  );
 
   test("a stored member the store does not serve previews the title alone", async () => {
     answering({ ...decisionRow, fulltext: "Synthetic row text." });
@@ -369,10 +400,24 @@ describe("case-law preview without a search projection row", () => {
     });
   });
 
+  test("a storage failure with no fallback returns an error", async () => {
+    answering(decisionRow);
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async (source) =>
+        await readCaseLawDecisionText(source, {
+          storageMode: "dual-write",
+          readStoredText: async () =>
+            await Promise.reject(new Error("Fixture object store unavailable")),
+        }),
+    });
+
+    expect(preview.isErr()).toBe(true);
+  });
+
   test("a decision the public may not read has no preview", async () => {
     answering(null);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => await Promise.resolve("unused"),
+      readCaseLawText: async () => Result.ok("unused"),
     });
 
     expect(preview.unwrap()).toBeNull();
@@ -387,6 +432,9 @@ describe("case-law preview without a search projection row", () => {
       "JOIN case_law_sources\n    ON case_law_sources.id = d.source_id",
     );
     expect(compiled.sql).toContain("allowsRedistribution");
+    expect(compiled.sql).toContain(
+      'CASE WHEN ("d"."redacted_at" IS NULL AND "d"."text_withdrawn_at" IS NULL) THEN d.text_s3_key END AS text_s3_key',
+    );
     expect(compiled.params).toContain(resultId);
   });
 });

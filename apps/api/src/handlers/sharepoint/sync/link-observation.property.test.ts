@@ -2,12 +2,12 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "@stll/property-testing";
-
 import {
   SHAREPOINT_FILE_LINK_STATUS,
   type SharepointFileLinkStatus,
-} from "@/api/db/schema";
+} from "@stll/api-contract/sharepoint";
+import { assertProperty } from "@stll/property-testing";
+
 import {
   knownEtagOf,
   LINK_CHANGE,
@@ -100,9 +100,10 @@ const linkArbitrary: fc.Arbitrary<ObservedLink> = fc
   })
   .map((link) => ({
     ...link,
-    // The schema stores a seen ETag only while the link is `remote_ahead`.
+    // The schema stores a seen ETag only while a newer file waits.
     seenEtag:
-      link.status === SHAREPOINT_FILE_LINK_STATUS.remoteAhead
+      link.status === SHAREPOINT_FILE_LINK_STATUS.remoteAhead ||
+      link.status === SHAREPOINT_FILE_LINK_STATUS.pullFailed
         ? link.seenEtag
         : null,
   }));
@@ -162,12 +163,13 @@ describe("observing a linked item", () => {
             expect(status).toBe(SHAREPOINT_FILE_LINK_STATUS.accessLost);
             return;
           case "present": {
-            // Graph answers 304 to the known ETag: the link keeps its state,
-            // or is back in sync if the item had gone.
+            // Graph answers 304 to the known ETag: a newer file keeps waiting,
+            // and a link whose item had gone is back in sync.
             if (readItem(item, link).type === REMOTE_OBSERVATION.notModified) {
               expect(status).toBe(
-                link.status === SHAREPOINT_FILE_LINK_STATUS.remoteAhead
-                  ? SHAREPOINT_FILE_LINK_STATUS.remoteAhead
+                link.status === SHAREPOINT_FILE_LINK_STATUS.remoteAhead ||
+                  link.status === SHAREPOINT_FILE_LINK_STATUS.pullFailed
+                  ? link.status
                   : SHAREPOINT_FILE_LINK_STATUS.inSync,
               );
               return;

@@ -25,7 +25,6 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
 import type {
   SourceAdapter,
   StoredRawReparseRejection,
-  StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -34,9 +33,22 @@ import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestio
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
-import type { SupplementDisposition } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
+import type {
+  SupplementDisposition,
+  SupplementStoredRawReader,
+} from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
+import {
+  bindAdmittedCaseLawEnvelopeObjects,
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 
 /** What folding one stored row came to. */
@@ -137,7 +149,7 @@ export type FoldStoredSupplementsOptions = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   adapter: SourceAdapter;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw: SupplementStoredRawReader;
   /** Held for the whole run: every write is ordered on the source's counter. */
   sourceLease: CaseLawSourceIngestionLease;
   /**
@@ -186,6 +198,8 @@ const selectFoldPage = async ({
         metadata: caseLawDecisions.metadata,
         sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
         sourceRawContentType: caseLawDecisions.sourceRawContentType,
+        updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+        ...decisionTextAvailabilitySelection(caseLawDecisions),
       })
       .from(caseLawDecisions)
       .where(
@@ -193,8 +207,7 @@ const selectFoldPage = async ({
           eq(caseLawDecisions.sourceId, sourceId),
           inArray(caseLawDecisions.decisionType, [...decisionTypes]),
           isNotNull(caseLawDecisions.sourceRawS3Key),
-          isNull(caseLawDecisions.redactedAt),
-          isNull(caseLawDecisions.textWithdrawnAt),
+          decisionTextShownSql(caseLawDecisions),
           isNull(decisionAbsorptionSql(caseLawDecisions.metadata)),
           after === null ? undefined : gt(caseLawDecisions.id, after),
         ),
@@ -242,7 +255,16 @@ export const foldStoredSupplements = async ({
     row: FoldRow & { sourceRawS3Key: string },
   ): Promise<Result<SupplementFoldRowReport, unknown>> => {
     const base = { id: row.id, caseNumber: row.caseNumber };
-    const read = await readStoredRaw(row.sourceRawS3Key);
+    const owner = caseLawPayloadOwnerFromRow({
+      decisionId: row.id,
+      generation: row.updateToken,
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    });
+    const read = await readAdmittedCaseLawPayload(
+      owner,
+      async () => await readStoredRaw(row.sourceRawS3Key, owner),
+    );
     if (Result.isError(read)) {
       return Result.ok({
         ...base,
@@ -262,6 +284,11 @@ export const foldStoredSupplements = async ({
     }
     const reparsed = await reparseStoredRaw({
       raw,
+      readObject: bindAdmittedCaseLawEnvelopeObjects({
+        owner,
+        envelope: raw,
+        read: async (key) => await readStoredRaw(key, owner),
+      }),
       contentType: row.sourceRawContentType,
       caseNumber: row.caseNumber,
       sourceDocumentId: row.sourceDocumentId,

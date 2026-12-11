@@ -434,15 +434,17 @@
     "loadEarlierMessagesError": "No se pudieron cargar los mensajes anteriores",
     "loadingEarlierMessages": "Cargando mensajes anteriores…",
     "localFilesUndo": {
+      "checking": "Comprobando cambios en la carpeta",
       "computer": {
         "failed": "La acción de deshacer no terminó en tu ordenador. Es posible que algunos archivos ya hayan cambiado, así que revisa la carpeta del chat.",
         "folderBusy": "Una ejecución en tu ordenador está usando esta carpeta. Inténtalo de nuevo cuando termine.",
         "noCheckpoint": "Tu ordenador no tiene una copia guardada de los archivos de antes de este paso, así que no se deshizo nada.",
         "updateForEarlier": "Actualiza stella desktop para deshacer cambios de mensajes anteriores."
       },
+      "confirmCount": "{count, plural, one {# archivo de la carpeta cambió desde este mensaje. ¿Revertirlo?} many {# archivos de la carpeta cambiaron desde este mensaje. ¿Revertirlos?} other {# archivos de la carpeta cambiaron desde este mensaje. ¿Revertirlos?}}",
+      "confirmUnknown": "Es posible que los archivos de la carpeta hayan cambiado desde este mensaje. ¿Revertirlos?",
       "conversationRestarts": "El agente empieza de nuevo a partir del texto de este chat, porque la respuesta anterior a este mensaje no terminó.",
       "expired": "Tu ordenador no respondió a tiempo. Inténtalo de nuevo.",
-      "option": "Deshacer también los cambios en archivos desde este mensaje",
       "optionHint": "También se deshacen los cambios que hiciste tú en la carpeta.",
       "pending": "Deshaciendo cambios en archivos de tu ordenador",
       "refused": {
@@ -454,7 +456,9 @@
         "severalFolders": "Los mensajes posteriores se ejecutaron en otro ordenador o en otra carpeta.",
         "threadBusy": "Este chat todavía está trabajando. Inténtalo de nuevo cuando termine."
       },
-      "restored": "Cambios en archivos deshechos"
+      "restored": "Cambios en archivos deshechos",
+      "sendAndRevert": "Enviar y revertir archivos",
+      "sendKeepFiles": "Enviar y conservar archivos"
     },
     "localRun": {
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",

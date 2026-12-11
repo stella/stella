@@ -25,6 +25,8 @@ import type { RunnerFeatureAccess } from "@/api/lib/desktop-runner/feature-acces
 import { readSessionsWithQueuedFolderRestores } from "@/api/lib/desktop-runner/folder-restores";
 import {
   createRunnerSession,
+  type FolderDiffAnswer,
+  type FolderDiffRequest,
   type MintRunToken,
   type RunnerSession,
   type RunnerTimers,
@@ -284,6 +286,14 @@ export type DesktopRunnerGateway = {
   /** Refuse new sockets and ask every open one to reconnect elsewhere. */
   readonly drain: () => Promise<void>;
   readonly openSessions: () => number;
+  /**
+   * Ask a locally connected runner session for a count-only folder diff;
+   * `null` when that session is not open on this task.
+   */
+  readonly requestFolderDiff: (
+    sessionId: string,
+    options: FolderDiffRequest,
+  ) => Promise<FolderDiffAnswer | null>;
 };
 
 /**
@@ -497,5 +507,11 @@ export const createDesktopRunnerGateway = (
       stopListening = null;
     },
     openSessions: () => sessions.size,
+    requestFolderDiff: async (sessionId, request) => {
+      const session = sessions.get(sessionId);
+      return session === undefined
+        ? null
+        : await session.requestFolderDiff(request);
+    },
   };
 };

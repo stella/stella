@@ -3,13 +3,14 @@ import { Result } from "better-result";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
-import type { SafeId } from "@/api/lib/branded-types";
 import {
-  type CorpusByteSourceSeams,
-  readCorpusAst,
-  readCorpusSections,
-  readCorpusText,
-} from "@/api/lib/legal-search/corpus-storage";
+  type CaseLawPayloadOwner,
+  readAdmittedCaseLawAst,
+  readAdmittedCaseLawPayload,
+  readAdmittedCaseLawSections,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
+import type { CorpusByteSourceSeams } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
@@ -28,7 +29,7 @@ type StoredDocumentColumns = {
 };
 
 export type StoredDocumentReadOptions = {
-  decisionId: SafeId<"caseLawDecision">;
+  owner: CaseLawPayloadOwner;
   readBytes?: Pick<CorpusByteSourceSeams, "readObject" | "readRange">;
   readTombstones: CorpusTombstoneReader;
   signal?: AbortSignal;
@@ -51,7 +52,7 @@ const unbraked = async <T>(read: () => Promise<T>): Promise<T> => await read();
 export const storedDocumentParts = (
   columns: StoredDocumentColumns,
   {
-    decisionId,
+    owner,
     readBytes,
     readTombstones,
     signal,
@@ -70,13 +71,17 @@ export const storedDocumentParts = (
     column: T,
     read: (key: string) => Promise<T>,
   ): Promise<StoredDocumentPart<T>> => {
-    if (key === null) {
-      return { type: "read", value: column };
+    const readPart = async () =>
+      await Result.tryPromise(
+        async () =>
+          await readAdmittedCaseLawPayload(owner, async () =>
+            key === null ? column : await read(key),
+          ),
+      );
+    const value = key === null ? await readPart() : await underBrake(readPart);
+    if (key !== null) {
+      signal?.throwIfAborted();
     }
-    const value = await underBrake(
-      async () => await Result.tryPromise(async () => await read(key)),
-    );
-    signal?.throwIfAborted();
     return Result.isOk(value)
       ? { type: "read", value: value.value }
       : { type: "unreadable", cause: value.error };
@@ -86,22 +91,22 @@ export const storedDocumentParts = (
       await part(
         columns.textS3Key,
         columns.fulltext,
-        async (key) => await readCorpusText(key, seams),
+        async (key) => await readAdmittedCaseLawText(owner, key, seams),
       ),
     sections: async () =>
       await part(
         columns.normalizedS3Key,
         columns.sections,
-        async (key) => await readCorpusSections(key, seams),
+        async (key) => await readAdmittedCaseLawSections(owner, key, seams),
       ),
     tree: async () =>
       await part(
         columns.astS3Key,
         columns.documentAst,
         async (key) =>
-          await readCorpusAst(key, {
+          await readAdmittedCaseLawAst(owner, key, {
             ...seams,
-            report: { documentId: decisionId },
+            report: { documentId: owner.decisionId },
           }),
       ),
   };

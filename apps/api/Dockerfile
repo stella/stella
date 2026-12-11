@@ -212,6 +212,13 @@ RUN bun build \
 # than inside the API task; it reports without writing until `--apply`:
 #     ["bun", "/app/complete-sk-us-raw.js", "--checkpoint", "/tmp/sk-us.json"]
 #
+# A bulk case-law transform part loads as its own one-off task on the migrate
+# task definition; it surveys without writing until `--apply`, and resumes
+# from its ledger when run again:
+#     ["bun", "/app/load-bulk-case-law-part.js", "--bucket", "<bucket>",
+#      "--extract-prefix", "<prefix/>", "--output-prefix", "<prefix/>",
+#      "--part", "<part>", "--source-id", "<uuid>"]
+#
 # The image smoke probes run in the verification stage below, on the runner
 # filesystem, so their native addons and WASM load from the same sidecar
 # layout as the scripts: image-smoke.js initializes the anonymize and QuickJS
@@ -246,6 +253,7 @@ RUN bun build \
     apps/api/src/scripts/plan-decision-body-restoration.ts \
     apps/api/src/scripts/case-law-raw-layout.ts \
     apps/api/src/scripts/complete-sk-us-raw.ts \
+    apps/api/src/scripts/load-bulk-case-law-part.ts \
     apps/api/src/scripts/decision-analysis-candidates.ts \
     apps/api/src/scripts/decision-analysis-input.ts \
     apps/api/src/scripts/decision-analysis-save.ts \

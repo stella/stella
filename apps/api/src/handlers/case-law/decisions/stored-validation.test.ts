@@ -202,6 +202,7 @@ describe("invalid stored decision payloads", () => {
         await readDecisionAnalysisAst(
           {
             id: decisionId,
+            versionTimestamp: "2026-01-01T00:00:00.000001Z",
             astS3Key: null,
             contentHash: null,
             documentAst: null,
@@ -221,6 +222,7 @@ describe("invalid stored decision payloads", () => {
         await readDecisionAnalysisAst(
           {
             id: decisionId,
+            versionTimestamp: "2026-01-01T00:00:00.000001Z",
             astS3Key: null,
             contentHash: null,
             documentAst: invalidStoredAst,

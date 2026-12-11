@@ -45,6 +45,7 @@ import {
   ACP_CLIENT_SUBAGENT_CAPABILITIES,
   ACP_ERROR,
   ACP_PROTOCOL_VERSION,
+  AcpAuthStatusSchema,
   type AcpConfigOption,
   type AcpInitializeResponse,
   AcpInitializeResponseSchema,
@@ -53,6 +54,7 @@ import {
   AcpOpenedSessionResponseSchema,
   type AcpSessionState,
   type AcpSystemPrompt,
+  isAcpAuthState,
 } from "./protocol";
 import {
   isSessionBroken,
@@ -321,6 +323,49 @@ const authenticate = async (
 const speaksHttpMcp = (agent: AcpInitializeResponse) =>
   agent.agentCapabilities?.mcpCapabilities?.http === true;
 
+const supportsAuthStatus = (agent: AcpInitializeResponse) =>
+  agent.agentCapabilities?.auth?.status !== undefined &&
+  agent.agentCapabilities.auth.status !== null;
+
+/**
+ * Queries `auth/status` when the agent advertises `auth.status`. Unknown
+ * states are treated as `"unknown"` per ACP and continue to `session/new`.
+ */
+const probeAuthStatus = async (
+  client: AcpClient,
+): Promise<Result<"signed_in" | "signed_out", HarnessProbeError>> => {
+  const answered = await client.request("auth/status", {});
+  if (Result.isError(answered)) {
+    if (answered.error.reason === "rejected") {
+      if (answered.error.code === ACP_ERROR.authRequired) {
+        return Result.ok("signed_out");
+      }
+      if (answered.error.code === ACP_ERROR.methodNotFound) {
+        return Result.ok("signed_in");
+      }
+    }
+    return Result.err(
+      new HarnessProbeError({
+        reason: "harness_unavailable",
+        message: answered.error.message,
+      }),
+    );
+  }
+  const parsed = v.safeParse(AcpAuthStatusSchema, answered.value);
+  if (!parsed.success) {
+    return Result.err(
+      new HarnessProbeError({
+        reason: "protocol_violation",
+        message: "The agent answered auth/status with an unexpected shape.",
+      }),
+    );
+  }
+  const state = isAcpAuthState(parsed.output.state)
+    ? parsed.output.state
+    : "unknown";
+  return Result.ok(state === "unauthenticated" ? "signed_out" : "signed_in");
+};
+
 const canReachMcp = (
   agent: AcpInitializeResponse,
   options: AcpHarnessAdapterOptions,
@@ -560,6 +605,15 @@ const probeAgent = async (
     };
     if (signedIn.value === "signed_out") {
       return Result.ok(signedOut);
+    }
+    if (supportsAuthStatus(agent)) {
+      const authStatus = await probeAuthStatus(client);
+      if (Result.isError(authStatus)) {
+        return authStatus;
+      }
+      if (authStatus.value === "signed_out") {
+        return Result.ok(signedOut);
+      }
     }
     // Its models are a session's: one is opened and never prompted.
     const opened = await client.request("session/new", {

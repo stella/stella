@@ -105,22 +105,6 @@ body:has(.dictation-preview-window) {
   );
 }
 
-.dictation-preview-dot:is([data-stage="listening"], [data-stage="locked"]) {
-  animation: dictation-preview-pulse 1.2s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dictation-preview-dot:is([data-stage="listening"], [data-stage="locked"]) {
-    animation: none;
-  }
-}
-
-@keyframes dictation-preview-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
 body:has(.clipboard-editor-window) {
   overflow: hidden;
 }

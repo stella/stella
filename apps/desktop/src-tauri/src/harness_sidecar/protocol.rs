@@ -18,7 +18,7 @@ use crate::runner_protocol::{
   RunPolicy, RunRef, RunSessionLost, RunSiteGrants, RunTokenRefresh, SessionLossReason,
 };
 
-pub(crate) const SIDECAR_PROTOCOL: u32 = 11;
+pub(crate) const SIDECAR_PROTOCOL: u32 = 12;
 /// Largest line either side writes or accepts, in UTF-8 bytes.
 pub(crate) const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 /// Runs one `hello` may resume or list.
@@ -75,6 +75,13 @@ wire_values!(RestoreOutcome {
   Restored => "restored",
   NoCheckpoint => "no_checkpoint",
   NotNewest => "not_newest",
+  FolderBusy => "folder_busy",
+  Failed => "failed",
+});
+
+wire_values!(DiffOutcome {
+  Ok => "ok",
+  NoCheckpoint => "no_checkpoint",
   FolderBusy => "folder_busy",
   Failed => "failed",
 });
@@ -287,6 +294,17 @@ pub(crate) struct FolderRestore {
   pub(crate) run_id: String,
 }
 
+/// Count how many files in a run's folder changed since its checkpoint;
+/// answered by [`SidecarMessage::FolderDiffed`]. Count only: no file names,
+/// paths, or sizes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FolderDiff {
+  pub(crate) request_id: String,
+  pub(crate) workspace_dir: String,
+  pub(crate) run_id: String,
+}
+
 /// What the desktop writes to the holder.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -325,6 +343,8 @@ pub(crate) enum HostMessage {
   HarnessProcessGranted(ProcessRef),
   #[serde(rename = "folder.restore")]
   FolderRestore(FolderRestore),
+  #[serde(rename = "folder.diff")]
+  FolderDiff(FolderDiff),
   #[serde(rename = "drain")]
   Drain,
   #[serde(rename = "shutdown")]
@@ -348,6 +368,7 @@ impl HostMessage {
     "resume",
     "harness.process_granted",
     "folder.restore",
+    "folder.diff",
     "drain",
     "shutdown",
   ];
@@ -490,6 +511,16 @@ pub(crate) struct FolderRestored {
   pub(crate) outcome: RestoreOutcome,
 }
 
+/// The answer to a count-only folder diff: count only, no file names, paths, or sizes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FolderDiffed {
+  pub(crate) request_id: String,
+  pub(crate) outcome: DiffOutcome,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) changed_file_count: Option<u32>,
+}
+
 /// How many tasks the harness process a finished run's completed turn kept
 /// runs in the background, while its chat waits for the next turn; 0 once
 /// there are none. The latest count per run is what holds.
@@ -526,6 +557,8 @@ pub(crate) enum SidecarMessage {
   RunFinished(SidecarRunFinished),
   #[serde(rename = "folder.restored")]
   FolderRestored(FolderRestored),
+  #[serde(rename = "folder.diffed")]
+  FolderDiffed(FolderDiffed),
   #[serde(rename = "background.tasks")]
   BackgroundTasks(BackgroundTasks),
   /// A kept process could not save its finished run's session, as it said
@@ -546,6 +579,7 @@ impl SidecarMessage {
     "run.approval_request",
     "run.finished",
     "folder.restored",
+    "folder.diffed",
     "background.tasks",
     "run.session_lost",
     "rejected",
@@ -636,6 +670,10 @@ mod tests {
       (
         "restoreOutcomes",
         names(RestoreOutcome::ALL.iter().map(|value| value.wire_name())),
+      ),
+      (
+        "diffOutcomes",
+        names(DiffOutcome::ALL.iter().map(|value| value.wire_name())),
       ),
     ];
     for (name, rust) in cases {

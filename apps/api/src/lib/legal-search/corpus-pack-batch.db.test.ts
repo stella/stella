@@ -1241,12 +1241,13 @@ test("framed members land in one pack byte for byte, reserved before the transfe
   const entries = await framedEntries(FRAMED_DECISION_IDS);
   const { transferred, reservedAtTransfer, transfer } = recordingTransfer();
 
-  const staged = await stageFramedCorpusPayloads({
+  const { staged, packFailures } = await stageFramedCorpusPayloads({
     scopedDb,
     putPacks: transfer.putPacks,
     entries,
   });
 
+  expect(packFailures).toEqual([]);
   expect(transferred).toHaveLength(1);
   const pack = transferred.at(0) ?? expect.unreachable();
   expect(reservedAtTransfer).toEqual([pack.packKey, pack.packKey]);
@@ -1264,6 +1265,25 @@ test("framed members land in one pack byte for byte, reserved before the transfe
       ).toEqual(member.bytes);
     }
   }
+});
+
+test("a framed reservation failure keeps its cause for bulk-load recovery", async () => {
+  const entries = await framedEntries(FRAMED_DECISION_IDS);
+  const failure = Object.assign(new TypeError("statement timeout"), {
+    code: "57014",
+  });
+  const unavailable: ScopedDb = async () => {
+    throw failure;
+  };
+  const { transferred, transfer } = recordingTransfer();
+  const outcome = await stageFramedCorpusPayloads({
+    scopedDb: unavailable,
+    putPacks: transfer.putPacks,
+    entries,
+  });
+  expect(outcome.staged.size).toBe(0);
+  expect(outcome.packFailures.at(0)).toBe(failure);
+  expect(transferred).toHaveLength(0);
 });
 
 test("a framed member that differs from its digest, or a missing frame, stops the stage before any reservation", async () => {

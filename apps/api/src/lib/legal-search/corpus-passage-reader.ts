@@ -10,7 +10,6 @@
  * `unanchored` rather than located by position.
  */
 
-import { panic } from "better-result";
 import { and, inArray } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -21,13 +20,15 @@ import type { EmptyAst } from "@stll/legal-ast/document-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import {
+  type CaseLawPayloadOwner,
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawAst,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
-import {
-  readCorpusAst,
-  readCorpusForRecovery,
-  readCorpusText,
-} from "@/api/lib/legal-search/corpus-storage";
+import { readCorpusForRecovery } from "@/api/lib/legal-search/corpus-storage";
 import { prefetchCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
@@ -35,6 +36,7 @@ import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 /** Where one decision's payload lives, as the row stores it. */
 type CorpusPassagePointer = {
   documentId: string;
+  owner: CaseLawPayloadOwner;
   textS3Key: string | null;
   astS3Key: string | null;
 };
@@ -94,6 +96,7 @@ export const readCaseLawPassagePointersTx = async (
       documentId: caseLawDecisions.id,
       textS3Key: caseLawDecisions.textS3Key,
       astS3Key: caseLawDecisions.astS3Key,
+      updatedAt: caseLawDecisions.updatedAt,
     })
     .from(caseLawDecisions)
     // A decision whose text is not shown has no payload to read.
@@ -106,6 +109,10 @@ export const readCaseLawPassagePointersTx = async (
     .limit(ids.length);
   return rows.map((row) => ({
     documentId: String(row.documentId),
+    owner: caseLawPayloadOwnerFromSelection({
+      decisionId: row.documentId,
+      generation: row.updatedAt.toISOString(),
+    }),
     textS3Key: row.textS3Key,
     astS3Key: row.astS3Key,
   }));
@@ -113,8 +120,11 @@ export const readCaseLawPassagePointersTx = async (
 
 /** The two payload reads, as a seam a test can fill with a fixture. */
 export type CorpusPayloadSource = {
-  readText: (storedKey: string) => Promise<string>;
-  readAst: (storedKey: string) => Promise<DocumentAst | EmptyAst | null>;
+  readText: (storedKey: string, owner: CaseLawPayloadOwner) => Promise<string>;
+  readAst: (
+    storedKey: string,
+    owner: CaseLawPayloadOwner,
+  ) => Promise<DocumentAst | EmptyAst | null>;
 };
 
 /**
@@ -132,23 +142,16 @@ const hydratingPayloadSource = async (
     ),
     read,
   );
-  const documentByAstKey = new Map(
-    pointers.flatMap(({ astS3Key, documentId }) =>
-      astS3Key === null ? [] : [[astS3Key, documentId] as const],
-    ),
-  );
   return {
-    readText: async (storedKey) =>
-      await readCorpusText(storedKey, { readTombstones }),
-    readAst: async (storedKey) => {
-      const documentId =
-        documentByAstKey.get(storedKey) ??
-        panic("Passage AST pointer has no document");
+    readText: async (storedKey, owner) =>
+      await readAdmittedCaseLawText(owner, storedKey, { readTombstones }),
+    readAst: async (storedKey, owner) => {
+      const { decisionId: documentId } = owner;
       return (
         await readCorpusForRecovery({
           documentId,
           read: async () =>
-            await readCorpusAst(storedKey, {
+            await readAdmittedCaseLawAst(owner, storedKey, {
               readTombstones,
               report: { documentId },
             }),
@@ -178,14 +181,16 @@ const loadPayload = async ({
   source,
   textKey,
   astKey,
+  owner,
 }: {
   source: CorpusPayloadSource;
   textKey: string;
   astKey: string | null;
+  owner: CaseLawPayloadOwner;
 }): Promise<LoadedPayload> => {
   const [text, ast] = await Promise.all([
-    source.readText(textKey),
-    astKey === null ? null : source.readAst(astKey),
+    source.readText(textKey, owner),
+    astKey === null ? null : source.readAst(astKey, owner),
   ]);
   return { text, ast };
 };
@@ -231,12 +236,13 @@ export const readCorpusPassages = async ({
     operation: async (documentId): Promise<LoadedPayload | null> => {
       const pointer = pointerById.get(documentId);
       const textKey = pointer?.textS3Key ?? null;
-      return textKey === null
+      return pointer === undefined || textKey === null
         ? null
         : await loadPayload({
             source: payloadSource,
             textKey,
-            astKey: pointer?.astS3Key ?? null,
+            astKey: pointer.astS3Key,
+            owner: pointer.owner,
           });
     },
   });

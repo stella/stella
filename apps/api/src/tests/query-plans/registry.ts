@@ -75,7 +75,7 @@ import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-r
 import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { corpusChangeLogPruneWindowQuery } from "@/api/lib/legal-search/corpus-change-log";
 import {
   corpusIndexFlipBehindCursorQuery,

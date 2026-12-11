@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "Retention of a derived log with no member action: each prune page deletes only rows every live route has proved, and the scheduler task records that page's system audit in the same transaction."
-}

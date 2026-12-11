@@ -9,7 +9,11 @@ import {
 } from "./antigravity";
 import { AcpRequestError } from "./client";
 import type { AcpAnswer, AcpClient } from "./client";
-import { ACP_AGENT_NOTIFICATIONS, type AcpRequestId } from "./protocol";
+import {
+  ACP_AGENT_NOTIFICATIONS,
+  ACP_ERROR,
+  type AcpRequestId,
+} from "./protocol";
 import { type AcpTurnOptions, AcpTurnSession } from "./turn";
 
 const createFakeClient = (stderrText = "") => {
@@ -1730,4 +1734,87 @@ describe("AcpTurnSession child sessions", () => {
       expect(events.at(-1)?.type).toBe("turn.completed");
     });
   }
+});
+
+describe("ACP JSON-RPC error classification and auth status notifications", () => {
+  const runRejectedPrompt = async (code: number, message: string) => {
+    const { client } = createFakeClient();
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: (p) => {
+        void p;
+      },
+      displayName: "Standard ACP",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "auto", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+    });
+    session.attach(client);
+    session.begin("sess-rpc-err", { type: "fresh" });
+    const turn = session.turn();
+    const collected = collectEvents(turn);
+    session.prompted(
+      Promise.resolve(
+        Result.err(new AcpRequestError({ reason: "rejected", code, message })),
+      ),
+    );
+    return await collected;
+  };
+
+  test("classifies -32003 as usage_limit without relying on stderr patterns", async () => {
+    const events = await runRejectedPrompt(
+      ACP_ERROR.quotaExceeded,
+      "Monthly quota exceeded.",
+    );
+    expect(events.at(-1)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "usage_limit",
+        message: "Monthly quota exceeded.",
+        resetsAt: null,
+      },
+    });
+  });
+
+  test("classifies -32004 as model_at_capacity without relying on stderr patterns", async () => {
+    const events = await runRejectedPrompt(
+      ACP_ERROR.overloaded,
+      "Model is temporarily overloaded.",
+    );
+    expect(events.at(-1)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "model_at_capacity",
+        message: "Model is temporarily overloaded.",
+      },
+    });
+  });
+
+  test("ignores auth/status_update notifications during a turn without protocol violation", async () => {
+    const { client } = createFakeClient();
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: (p) => {
+        void p;
+      },
+      displayName: "Standard ACP",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "auto", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+    });
+    session.attach(client);
+    session.begin("sess-auth-notify", { type: "fresh" });
+    const turn = session.turn();
+    const collected = collectEvents(turn);
+    session.handlers.notification(ACP_AGENT_NOTIFICATIONS.authStatusUpdate, {
+      state: "authenticated",
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
 });

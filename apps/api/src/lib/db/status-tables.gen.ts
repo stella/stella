@@ -641,7 +641,7 @@ export const ENUM_COLUMNS = {
   security_email_log: ["kind", "outcome"],
   session: ["refresh_mode"],
   session_sign_ins: ["location_kind", "review"],
-  sharepoint_file_links: ["entity_feature_gate", "mode"],
+  sharepoint_file_links: ["entity_feature_gate", "failure_code", "mode"],
   signal_events: ["type"],
   signals: ["kind", "origin", "severity"],
   soft_law_document_versions: ["extraction_quality"],

@@ -1,0 +1,5 @@
+{
+  "add-column": "One nullable column without a default on the link table: a catalog-only addition that rewrites no row, under a one-second lock timeout and a five-second statement timeout.",
+  "add-constraint": "The failure-code check and the widened status checks are added NOT VALID, so none scans a link; each takes its brief lock under a one-second lock timeout and a five-second statement timeout.",
+  "drop-constraint": "The two status checks are dropped and re-added NOT VALID in the same short catalog-only transaction, under a one-second lock timeout and a five-second statement timeout."
+}

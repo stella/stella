@@ -1,5 +1,0 @@
-{
-  "metric": "lib-to-handler-imports",
-  "delta": 1,
-  "reason": "The SharePoint sync task is the scheduled entry point to the SharePoint slice's link check and imports that one module, as the case-law reconciliation tasks import their ingestion step; claiming and rescheduling links stay in the task."
-}

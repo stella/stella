@@ -1982,6 +1982,7 @@ const GENERATOR_DECLARATIONS = [
       "apps/api/src/handlers/**",
       "apps/api/src/lib/db/aggregate-chain-entries/*.ts",
       "apps/api/src/lib/db/aggregate-lock-entries/*.ts",
+      "apps/api/src/lib/db/aggregate-lock/*.ts",
       "apps/api/src/lib/db/mcp-read-budget-entries/*.ts",
       "apps/api/src/lib/db/read-budget-entries/*.ts",
       "apps/api/scripts/export-mcp-tool-registry.ts",

@@ -36,6 +36,7 @@ import {
 import { UPLOAD_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { lockWorkspaceForEntityCreate } from "@/api/lib/entity-cap-lock";
+import { lockDocxEditTarget } from "@/api/lib/entity-versions/desktop-edit-session-utils";
 import { publishCheckpointInTransaction } from "@/api/lib/entity-versions/publish-folio-collab-checkpoint";
 import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
@@ -47,6 +48,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 import { writeFileVersion } from "./write-file-version";
@@ -725,6 +727,92 @@ if (!databaseUrl || !enabled) {
           });
           expect(result.status).toBe("ok");
         },
+      });
+    });
+
+    test("linked-file pulls wait for the edit target an editor is opening", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const opener = openClient({
+          max: 1,
+          connection: { statement_timeout: 5000 },
+        });
+        const writer = openClient({
+          max: 1,
+          connection: { statement_timeout: 5000 },
+        });
+        const observer = openClient({ max: 1 });
+        const fixture = await seedFixture(opener.db);
+        const openerPid =
+          (
+            await opener.sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+          ).at(0)?.pid ?? panic("Missing opener PID");
+        const writerPid =
+          (
+            await writer.sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+          ).at(0)?.pid ?? panic("Missing writer PID");
+        const openerReady = Promise.withResolvers<undefined>();
+        const releaseOpener = Promise.withResolvers<undefined>();
+        let openerWork: Promise<void> | undefined;
+        let writerWork: Promise<void> | undefined;
+        try {
+          // Not againstCap: its parent writes the document once released,
+          // which needs the matter row this writer holds while it waits. The
+          // opener holds only the edit target, as an editor does until it
+          // writes its session.
+          openerWork = opener.db.transaction(async (tx) => {
+            await lockDocxEditTarget({
+              tx: testTransaction(tx),
+              entityId: fixture.entityId,
+              propertyId: fixture.propertyId,
+              workspaceId: fixture.workspaceId,
+            });
+            openerReady.resolve(undefined);
+            await releaseOpener.promise;
+          });
+          await withTimeout(async () => await openerReady.promise, {
+            timeoutMs: 3000,
+            label: "edit target barrier",
+          });
+          writerWork = writer.db.transaction(async (tx) => {
+            const result = await writeFileVersion({
+              authority: CALLER_AUTHORIZED,
+              tx: testTransaction(tx),
+              organizationId: fixture.organizationId,
+              workspaceId: fixture.workspaceId,
+              entityId: fixture.entityId,
+              userId: fixture.userId,
+              recordAuditEvent,
+              entityVersionId: createSafeId<"entityVersion">(),
+              fieldId: createSafeId<"field">(),
+              fileId: allocateFileObject(),
+              fileName: "replacement.docx",
+              mimeType: DOCX_MIME_TYPE,
+              encryption: officeFileEncryption(DOCX_MIME_TYPE),
+              sizeBytes: 10,
+              sha256Hex: fixture.sha256Hex,
+              source: UPLOAD_DOCUMENT_SOURCE,
+              writePolicy: {
+                type: "linked-file-pull",
+                expectedCurrentVersionId: fixture.versionId,
+                filePropertyId: fixture.propertyId,
+              },
+            });
+            expect(result.status).toBe("ok");
+          });
+          await waitForBlockedPid(observer.sql, {
+            waitingPid: writerPid,
+            holdingPid: openerPid,
+          });
+          releaseOpener.resolve(undefined);
+          await openerWork;
+          await writerWork;
+        } finally {
+          releaseOpener.resolve(undefined);
+          await Promise.allSettled(
+            [openerWork, writerWork].filter((work) => work !== undefined),
+          );
+          await fixture.cleanup();
+        }
       });
     });
 

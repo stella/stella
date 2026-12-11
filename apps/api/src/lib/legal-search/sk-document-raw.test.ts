@@ -9,6 +9,7 @@ import {
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
 import { createSafeId } from "@/api/lib/branded-types";
+import { caseLawPayloadOwnerFromSelection } from "@/api/lib/case-law/payload-read-admission";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import {
   captureSkDocumentRaw,
@@ -56,7 +57,13 @@ describe("deferred document raw capture", () => {
     const replayed = await captureSkDocumentRaw({
       ...options,
       window: openRawSourceWriteWindow(),
-      storedKey: written.sourceRawS3Key,
+      storedKey: {
+        key: written.sourceRawS3Key,
+        owner: caseLawPayloadOwnerFromSelection({
+          decisionId: options.decisionId,
+          generation: written.sourceRawS3Key,
+        }),
+      },
       storedContentType: written.sourceRawContentType,
     });
     expect(replayed).toEqual(Result.ok(written));
@@ -92,11 +99,19 @@ describe("deferred document raw capture", () => {
 
   test("a missing stored envelope refuses capture instead of replacing the prior observation", async () => {
     const memory = memorySkDocumentRawStorage();
+    const decisionId = createSafeId<"caseLawDecision">();
+    const missingKey = "missing-envelope";
     const result = await captureSkDocumentRaw({
       sourceId: createSafeId<"caseLawSource">(),
-      decisionId: createSafeId<"caseLawDecision">(),
+      decisionId,
       window: openRawSourceWriteWindow(),
-      storedKey: "missing-envelope",
+      storedKey: {
+        key: missingKey,
+        owner: caseLawPayloadOwnerFromSelection({
+          decisionId,
+          generation: missingKey,
+        }),
+      },
       storedContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
       inlineRaw: null,
       bytes,

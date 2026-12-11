@@ -10,14 +10,14 @@ const INTRODUCED_BY = "20261209131044_sharepoint_file_link_sync";
  * The checks and the member foreign key migration 20261209131044_sharepoint_file_link_sync adds
  * NOT VALID. They constrain only the columns that migration adds, whose
  * defaults every existing row satisfies, so validation has no data work.
+ * Its two status checks are re-added by
+ * 20261211090622_sharepoint_file_link_pull, whose entry validates them.
  */
 export const SHAREPOINT_FILE_LINK_SYNC_CONSTRAINTS = [
   "sharepoint_file_links_sync_user_id_user_id_fkey",
   "sharepoint_file_links_mode_check",
-  "sharepoint_file_links_status_check",
   "sharepoint_file_links_mode_fields_check",
   "sharepoint_file_links_snapshot_status_check",
-  "sharepoint_file_links_status_fields_check",
 ].map((constraintName) => ({
   tableName: TABLE_NAME,
   constraintName,

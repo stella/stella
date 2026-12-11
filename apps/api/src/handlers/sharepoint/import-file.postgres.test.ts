@@ -11,6 +11,10 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+} from "@stll/api-contract/sharepoint";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -19,8 +23,6 @@ import {
   entities,
   entityVersions,
   properties,
-  SHAREPOINT_FILE_LINK_MODE,
-  SHAREPOINT_FILE_LINK_STATUS,
   sharepointFileLinks,
   workspaceMembers,
   workspaces,
@@ -176,6 +178,7 @@ const importItem = async (
         memberRole: sessionMemberRole("owner"),
         recordAuditEvent,
         parentId: null,
+        mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
       },
     })
   ).unwrap();
@@ -909,6 +912,7 @@ describe.skipIf(!runPostgresTests)(
                     memberRole: sessionMemberRole("owner"),
                     recordAuditEvent: recorder,
                     parentId: null,
+                    mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
                   },
                 })
               ).unwrap();

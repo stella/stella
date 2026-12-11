@@ -150,6 +150,8 @@ type ReadVersionTextOptions = {
   /** Names the reading endpoint in a payload-unavailable capture. */
   step: string;
   surface: PublicCountrySurface;
+  /** The caller already selected the fallback in its visible version row. */
+  readFallback?: () => string | null;
 };
 
 /**
@@ -162,6 +164,7 @@ export const readVersionText = async ({
   legislationDb,
   step,
   surface,
+  readFallback,
 }: ReadVersionTextOptions): Promise<string | null> => {
   const source = canonicalLegislationTextSource(
     { textS3Key },
@@ -176,8 +179,10 @@ export const readVersionText = async ({
         key: source.key,
         step,
         read: async () => await readCorpusText(source.key),
-        fallback: async () =>
-          await readStoredVersionText({ legislationDb, id, surface }),
+        fallback:
+          readFallback ??
+          (async () =>
+            await readStoredVersionText({ legislationDb, id, surface })),
       });
     default: {
       source satisfies never;
@@ -186,13 +191,22 @@ export const readVersionText = async ({
   }
 };
 
+/** Corpus index projection reads the selected legislation version. */
+export const readLegislationProjectionText = async (key: string) =>
+  await readCorpusText(key);
+
+export const readLegislationProjectionAst = async (
+  key: string,
+  report: NonNullable<Parameters<typeof readSizedCorpusAst>[1]>["report"],
+) => await readSizedCorpusAst(key, report === undefined ? {} : { report });
+
 /**
  * Consolidations a read has parsed, shared across requests. See
  * `createCorpusAstCache` for why a cached payload cannot outlive its row.
  */
 const versionAstCache = createCorpusAstCache({
   maxHeapBytes: LIMITS.legislationAstCacheMaxHeapBytes,
-  read: async (storedKey, _readTombstones, report) =>
+  read: async (storedKey, { report }) =>
     await readSizedCorpusAst(storedKey, report === undefined ? {} : { report }),
 });
 
@@ -237,8 +251,8 @@ const readVersionAstPayload = async ({
         key: source.key,
         step,
         read: async () =>
-          await versionAstCache.read(source.key, undefined, {
-            documentId: row.id,
+          await versionAstCache.read(source.key, {
+            report: { documentId: row.id },
           }),
         fallback: async () => parsePersistedCorpusAst(await readStoredAst()),
       });

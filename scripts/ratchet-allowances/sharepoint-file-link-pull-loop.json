@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/sharepoint/sync/check-links.ts",
+  "delta": 1,
+  "reason": "The check pulls changed files one at a time: each pull downloads a whole file, so sequential pulls bound memory to one file, and a throttling answer from Microsoft Graph stops the batch before the next download."
+}

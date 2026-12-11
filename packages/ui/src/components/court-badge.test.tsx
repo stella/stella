@@ -108,9 +108,11 @@ describe("CourtBadge legibility", () => {
     expect(classes).not.toContain("tracking-wide");
     expect(classes).toContain("tabular-nums");
     expect(classes).toContain("whitespace-nowrap");
-    // Same diacritic room as the default size, without the padding that
-    // would make the line taller.
-    expect(classes).toContain("leading-4");
+    // Scales in em units with surrounding prose and headings, without fixed
+    // vertical padding that would inflate line height.
+    expect(classes).toContain("text-[0.75em]");
+    expect(classes).toContain("leading-none");
+    expect(classes).toContain("py-[0.1em]");
     expect(classes).not.toContain("py-0.5");
   });
 

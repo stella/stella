@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 4,
-  "reason": "The bulk load ledger records which lines of an offline transform's shards became public case-law decisions and which did not: operator bookkeeping on public data, written by the loader with no member action behind it."
-}

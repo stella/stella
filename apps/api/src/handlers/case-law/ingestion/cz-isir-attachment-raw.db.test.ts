@@ -20,9 +20,11 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   caseLawDecisions,
+  caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
   caseLawIsirAttachmentRaw,
   caseLawIsirStruckOffProceedings,
+  caseLawRemovedDecisions,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
@@ -32,10 +34,15 @@ import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/deci
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { readWithdrawnDecisionIds } from "@/api/lib/case-law/withdrawn-copy-read";
 import { sweepIsirAttachmentRaw } from "@/api/lib/legal-search/cz-isir-attachment-raw-sweep";
 import {
   legacyCaseLawRawPrefix,
@@ -43,9 +50,11 @@ import {
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
+  withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
 
 const ir = createSafeId<"caseLawSource">();
@@ -253,6 +262,117 @@ test("records exact ownership before an upload and sweeps a write that finishes 
   ).toEqual({ claimed: 0, swept: 0 });
 });
 
+test("historical reads bind live hosts and admit only settled unreserved orphans", async () => {
+  const removed = createSafeId<"caseLawDecision">();
+  const redacted = createSafeId<"caseLawDecision">();
+  const withdrawn = createSafeId<"caseLawDecision">();
+  const wrongSource = createSafeId<"caseLawDecision">();
+  const reserved = createSafeId<"caseLawDecision">();
+  const oldOrphan = createSafeId<"caseLawDecision">();
+  const recentOrphan = createSafeId<"caseLawDecision">();
+  const now = new Date("2022-01-02T00:00:00.000Z");
+  await db.insert(caseLawDecisions).values(
+    [
+      { id: redacted, sourceId: hostSource, redactedAt: settledAt },
+      { id: withdrawn, sourceId: hostSource, textWithdrawnAt: settledAt },
+      { id: wrongSource, sourceId: ir },
+    ].map((row, index) => ({
+      ...row,
+      court: "Nejvyšší soud",
+      caseNumber: `29 NSČR ${String(11 + index)}/2020`,
+      country: "CZE",
+      language: "cs",
+    })),
+  );
+  await db.insert(caseLawRemovedDecisions).values({ decisionId: removed });
+  await db.insert(caseLawDecisionSourceIdentities).values({
+    sourceId: hostSource,
+    decisionId: reserved,
+    sourceDocumentId: "reserved-observation",
+  });
+  const payload = rawOf(actionOf(1), "Retained decision");
+  const secondPayload = rawOf(actionOf(2), "Earlier retained decision");
+  const keyFor = (documentId: typeof host, data = payload) =>
+    rawSourcePayloadKey({
+      owner: {
+        family: RAW_SOURCE_FAMILY.CASE_LAW,
+        sourceId: hostSource,
+        documentId,
+      },
+      data,
+    });
+  const headKeys: string[] = [];
+  const readKeys: string[] = [];
+  let withdrawalReads = 0;
+  const caseLawDb = asTestRaw<CaseLawPublicReadDb>(
+    async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) => {
+      withdrawalReads += 1;
+      return await withPublicLawReaderRole(
+        db,
+        async (tx) => await read(asTestRaw<CaseLawPublicReadTransaction>(tx)),
+      );
+    },
+  );
+  const secondOrphanKey = keyFor(oldOrphan, secondPayload);
+  const payloadAt = (key: string) =>
+    key === secondOrphanKey ? secondPayload : payload;
+  const listedHosts = [
+    host,
+    removed,
+    redacted,
+    withdrawn,
+    wrongSource,
+    reserved,
+    oldOrphan,
+    recentOrphan,
+  ];
+  const scan = await scanHistoricalIsirAttachmentRaw({
+    scopedDb: createIngestionRoleScopedDb(db),
+    hostSourceId: hostSource,
+    signal: turnSignal,
+    mode: "plan",
+    now: () => now,
+    readWithdrawnHostIds: async (ids) => {
+      expect(ids.toSorted()).toEqual(
+        [removed, oldOrphan, recentOrphan].toSorted(),
+      );
+      return await readWithdrawnDecisionIds(ids, caseLawDb);
+    },
+    io: {
+      list: async ({ maxKeys }) => {
+        expect(maxKeys).toBe(16);
+        return {
+          objects: [
+            ...listedHosts.map((id) => ({
+              key: keyFor(id),
+              lastModified: id === recentOrphan ? now : settledAt,
+            })),
+            { key: secondOrphanKey, lastModified: settledAt },
+          ],
+          truncated: false,
+        };
+      },
+      head: async (key) => {
+        headKeys.push(key);
+        return {
+          contentLength: Buffer.byteLength(payloadAt(key)),
+          contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        };
+      },
+      read: async (key) => {
+        readKeys.push(key);
+        return Result.ok(new TextEncoder().encode(payloadAt(key)));
+      },
+    },
+  });
+  const expected = [keyFor(host), keyFor(oldOrphan), secondOrphanKey];
+  expect(new Set(expected).size).toBe(3);
+  expect(withdrawalReads).toBe(1);
+  expect(headKeys).toEqual(expected);
+  expect(readKeys).toEqual(expected);
+  expect(scan).toMatchObject({ type: "complete", inspected: 9, unresolved: 2 });
+});
+
 test("resumes a bounded historical scan and deletes only unreferenced objects of the struck proceeding", async () => {
   const scopedDb = createIngestionRoleScopedDb(db);
   const revisionOne = rawOf(actionOf(1), "First version");
@@ -290,6 +410,8 @@ test("resumes a bounded historical scan and deletes only unreferenced objects of
       hostSourceId: hostSource,
       signal: turnSignal,
       mode,
+      readWithdrawnHostIds: async () =>
+        panic("Expected only live attachment hosts"),
       io: {
         list: async ({ startAfter }) => {
           paths.push(startAfter);

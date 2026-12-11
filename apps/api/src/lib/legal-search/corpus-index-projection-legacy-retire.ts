@@ -5,7 +5,7 @@ import { Temporal } from "@stll/time";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { lockCorpusProjectionStatesByEntity } from "@/api/lib/db/aggregate-lock";
+import { lockCorpusProjectionStatesByEntity } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {

@@ -178,10 +178,12 @@ const memoryStore = (
     listKeys: async ({ bucket, prefix, maxKeys }) => {
       expect(bucket).toBe(BUCKET);
       return await Promise.resolve(
-        [...encoded.keys()]
-          .filter((key) => key.startsWith(prefix))
-          .toSorted()
-          .slice(0, maxKeys + 1),
+        Result.ok(
+          [...encoded.keys()]
+            .filter((key) => key.startsWith(prefix))
+            .toSorted()
+            .slice(0, maxKeys + 1),
+        ),
       );
     },
     readObject: async ({ bucket, key, maxBytes }) => {

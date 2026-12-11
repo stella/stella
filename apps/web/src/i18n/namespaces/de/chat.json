@@ -434,15 +434,17 @@
     "loadEarlierMessagesError": "Ältere Nachrichten konnten nicht geladen werden",
     "loadingEarlierMessages": "Ältere Nachrichten werden geladen…",
     "localFilesUndo": {
+      "checking": "Ordneränderungen werden geprüft",
       "computer": {
         "failed": "Das Rückgängigmachen wurde auf Ihrem Computer nicht abgeschlossen. Einige Dateien wurden möglicherweise schon geändert. Prüfen Sie deshalb den Ordner des Chats.",
         "folderBusy": "Ein Lauf auf Ihrem Computer verwendet diesen Ordner. Versuchen Sie es erneut, wenn er beendet ist.",
         "noCheckpoint": "Ihr Computer hat keine gespeicherte Kopie der Dateien von vor diesem Schritt, daher wurde nichts rückgängig gemacht.",
         "updateForEarlier": "Aktualisieren Sie stella desktop, um Änderungen aus früheren Nachrichten rückgängig zu machen."
       },
+      "confirmCount": "{count, plural, one {# Datei im Ordner wurde seit dieser Nachricht geändert. Zurücksetzen?} other {# Dateien im Ordner wurden seit dieser Nachricht geändert. Zurücksetzen?}}",
+      "confirmUnknown": "Dateien im Ordner wurden seit dieser Nachricht möglicherweise geändert. Zurücksetzen?",
       "conversationRestarts": "Der Agent beginnt neu mit dem Text dieses Chats, weil die Antwort vor dieser Nachricht nicht abgeschlossen wurde.",
       "expired": "Ihr Computer hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.",
-      "option": "Auch die Dateiänderungen seit dieser Nachricht rückgängig machen",
       "optionHint": "Dabei werden auch Änderungen rückgängig gemacht, die Sie selbst im Ordner vorgenommen haben.",
       "pending": "Dateiänderungen auf Ihrem Computer werden rückgängig gemacht",
       "refused": {
@@ -454,7 +456,9 @@
         "severalFolders": "Spätere Nachrichten liefen auf einem anderen Computer oder in einem anderen Ordner.",
         "threadBusy": "Dieser Chat arbeitet noch. Versuchen Sie es erneut, wenn er fertig ist."
       },
-      "restored": "Dateiänderungen rückgängig gemacht"
+      "restored": "Dateiänderungen rückgängig gemacht",
+      "sendAndRevert": "Senden und Dateien zurücksetzen",
+      "sendKeepFiles": "Senden, Dateien behalten"
     },
     "localRun": {
       "backgroundTasks": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",

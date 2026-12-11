@@ -31,11 +31,14 @@ import {
   decisionTextAvailabilitySelection,
   decisionTextShown,
 } from "@/api/lib/case-law/decision-text-availability";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
 import {
-  readCorpusText,
-  readCorpusTombstones,
-} from "@/api/lib/legal-search/corpus-reads";
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
+import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
+import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import { readCorpusPayloadOrFallback } from "@/api/lib/legal-search/corpus-storage";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
@@ -102,6 +105,9 @@ const resolveDecision = async (
           fulltext: publishedCaseLawDecisions.fulltext,
           id: publishedCaseLawDecisions.id,
           metadata: publishedCaseLawDecisions.metadata,
+          versionTimestamp: pgTimestampCursorValue(
+            publishedCaseLawDecisions.updatedAt,
+          ),
           ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
           source: {
             id: caseLawSources.id,
@@ -148,7 +154,16 @@ const resolveDecision = async (
       documentId: row.id,
       key: textS3Key,
       step: "readerAnnotations.decisionText",
-      read: async () => await readCorpusText(textS3Key),
+      read: async () =>
+        await readAdmittedCaseLawText(
+          caseLawPayloadOwnerFromRow({
+            decisionId: row.id,
+            generation: decisionPayloadKey(row),
+            redactedAt: row.redactedAt,
+            textWithdrawnAt: row.textWithdrawnAt,
+          }),
+          textS3Key,
+        ),
       fallback: () => row.fulltext,
     });
   };

@@ -133,6 +133,7 @@ export const settingsNotInEffect = (
         : "The harness did not turn on the sandbox full auto runs in. Choose another permission level, or check the managed settings of the harness on this computer.";
     }
     if (
+      sandbox.filesystem.disabled === true ||
       missing(
         sent.sandbox.filesystem.denyWrite,
         sandbox.filesystem.denyWrite,
