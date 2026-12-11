@@ -60,12 +60,26 @@ describe("chat-consult-picker.logic", () => {
               id: "antigravity",
               state: "ready",
               version: "1.0.0",
-              capabilities: ["approvals"],
+              capabilities: ["completion"],
               approvalModes: [],
               models: [
                 {
                   id: "gemini-3-pro",
                   label: "Gemini 3 Pro",
+                  reasoningEfforts: [],
+                },
+              ],
+            },
+            {
+              id: "codex",
+              state: "ready",
+              version: "1.0.0",
+              capabilities: ["approvals"],
+              approvalModes: [],
+              models: [
+                {
+                  id: "ignored-no-completion",
+                  label: "Ignored No Completion",
                   reasoningEfforts: [],
                 },
               ],
@@ -98,10 +112,11 @@ describe("chat-consult-picker.logic", () => {
       ],
     });
 
-    expect(candidates).toHaveLength(2);
+    expect(candidates).toHaveLength(3);
     expect(candidates.map((c) => `${c.harness}:${c.modelId}`)).toEqual([
       "codex:gpt-5.4",
       "claude-code:claude-sonnet-4-6",
+      "antigravity:gemini-3-pro",
     ]);
   });
 

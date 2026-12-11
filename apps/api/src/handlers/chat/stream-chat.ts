@@ -32,7 +32,10 @@ import {
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
-import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import {
+  type ChatConsultRequest,
+  isAllLocalConsultRequest,
+} from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -470,9 +473,10 @@ type StreamChatProps = {
   localRun?: LocalChatRun | undefined;
   /** One-shot multi-model consult request; never persisted on the thread. */
   consult?: ChatConsultRequest | undefined;
-  /** Org policy and audit hooks for local harness consult participants. */
+  /** Org policy, attachments, and audit hooks for local harness consult participants. */
   consultLocal?:
     | {
+        attachments?: readonly LocalRunAttachment[] | undefined;
         localAgentsEnabled: boolean;
         readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
         recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
@@ -745,7 +749,7 @@ const resolveOptionalConsultPlan = async ({
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
-  primaryModel: ResolvedTanStackTextModel;
+  primaryModel: ResolvedTanStackTextModel | undefined;
   safeDb: SafeDb;
 }): Promise<
   | { type: "ok"; plan: ChatConsultPlan | undefined }
@@ -782,6 +786,138 @@ const resolveOptionalConsultPlan = async ({
     };
   }
   return { type: "ok", plan: planResult.value };
+};
+
+const resolveOptionalPrimaryModel = async ({
+  isAllLocalConsult,
+  localRun,
+  turnModelSelection,
+  modelAdmission,
+  organizationId,
+  orgAIConfig,
+  managedAIResidency,
+  safeDb,
+  usageLane,
+  threadId,
+  userId,
+  workspaceId,
+  run,
+}: {
+  isAllLocalConsult: boolean;
+  localRun: LocalChatRun | undefined;
+  turnModelSelection: ReturnType<typeof resolveChatTurnModel>;
+  modelAdmission: ModelDispatchAdmission;
+  organizationId: SafeId<"organization">;
+  orgAIConfig: OrgAIConfig | null;
+  managedAIResidency: ManagedAIResidency;
+  safeDb: SafeDb;
+  usageLane: UsageEventLane;
+  threadId: SafeId<"chatThread">;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace"> | null;
+  run: Pick<StreamChatProps["run"], "attributeProvider">;
+}): Promise<ResolvedTanStackTextModel | undefined> => {
+  if (isAllLocalConsult) {
+    return undefined;
+  }
+  const primaryModel = await resolveRunModel({
+    abortSignal: undefined,
+    generation: undefined,
+    analytics:
+      localRun === undefined
+        ? createChatAttemptAnalytics({
+            feature: "chat.stream",
+            modelTask: "chat",
+            modelTier: modelAdmission.modelTier,
+            organizationId,
+            orgAIConfig,
+            safeDb,
+            // The model this request resolves; it reports no usage.
+            selectedModelId: turnModelSelection.modelId,
+            usageLane,
+            threadId,
+            userId,
+            workspaceId,
+          })
+        : undefined,
+    resolve: async () =>
+      await resolveTanStackTextModel({
+        userId: modelAdmission.userId,
+        dataClass: "customer",
+        modelId: turnModelSelection.modelId,
+        organizationId,
+        admission: modelAdmission,
+        orgAIConfig,
+        managedAIResidency,
+        reasoningEffort: turnModelSelection.reasoningEffort,
+        task: "chat",
+      }),
+  });
+  if (localRun === undefined) {
+    run.attributeProvider(primaryModel.provider);
+  }
+  return primaryModel;
+};
+
+const validatePrimaryCloudModelInputs = ({
+  primaryModel,
+  modelRejectsImages,
+  modelRejectsAnyDocument,
+  modelRejectsStreamingTools,
+}: {
+  primaryModel: ResolvedTanStackTextModel | undefined;
+  modelRejectsImages: (model: ResolvedTanStackTextModel) => boolean;
+  modelRejectsAnyDocument: (model: ResolvedTanStackTextModel) => boolean;
+  modelRejectsStreamingTools: (model: ResolvedTanStackTextModel) => boolean;
+}): { type: "refused"; response: ChatTurnFailureResponse } | null => {
+  if (primaryModel === undefined) {
+    return null;
+  }
+  if (modelRejectsImages(primaryModel)) {
+    return {
+      type: "refused",
+      response: new ChatTurnFailureResponse({
+        failureCode: "unsupported-input",
+        payload: {
+          code: IMAGE_INPUT_UNSUPPORTED_CODE,
+          message: imageInputUnsupportedError().message,
+        },
+        status: 422,
+      }),
+    };
+  }
+  if (modelRejectsAnyDocument(primaryModel)) {
+    // A plain 422, NOT a third-party-boundary refusal: that code is the sole
+    // trigger for the "send without anonymization" retry, which cannot fix a
+    // model that simply cannot read the attachment's format.
+    return {
+      type: "refused",
+      response: new ChatTurnFailureResponse({
+        failureCode: "unsupported-input",
+        payload: {
+          code: CHAT_INPUT_REFUSAL_CODE.documentUnsupported,
+          message:
+            "This model cannot read one of the attached documents. Remove the attachment or switch to a model that supports it.",
+        },
+        status: 422,
+      }),
+    };
+  }
+  if (modelRejectsStreamingTools(primaryModel)) {
+    return {
+      type: "refused",
+      response: new ChatTurnFailureResponse({
+        failureCode: "unsupported-input",
+        payload: {
+          code: CHAT_INPUT_REFUSAL_CODE.toolsUnsupported,
+          message:
+            "This model cannot use tools while streaming, so it cannot answer chat questions about your matter. Switch to a model that supports tool use.",
+        },
+        status: 422,
+      }),
+    };
+  }
+  return null;
 };
 
 export const streamChat = async ({
@@ -930,46 +1066,21 @@ export const streamChat = async ({
     canServe: (modelId) =>
       Result.isOk(validateTanStackDevModelOverride(modelId, orgAIConfig)),
   });
-  // The turn's request opens before its model resolves, so a model that
-  // fails to resolve still ends it. A local turn dispatches no model of its
-  // own, so it records none.
-  const primaryModel = await resolveRunModel({
-    abortSignal: undefined,
-    generation: undefined,
-    analytics:
-      localRun === undefined
-        ? createChatAttemptAnalytics({
-            feature: "chat.stream",
-            modelTask: "chat",
-            modelTier: modelAdmission.modelTier,
-            organizationId,
-            orgAIConfig,
-            safeDb,
-            // The model this request resolves; it reports no usage.
-            selectedModelId: turnModelSelection.modelId,
-            usageLane,
-            threadId,
-            userId,
-            workspaceId,
-          })
-        : undefined,
-    resolve: async () =>
-      await resolveTanStackTextModel({
-        userId: modelAdmission.userId,
-        dataClass: "customer",
-        modelId: turnModelSelection.modelId,
-        organizationId,
-        admission: modelAdmission,
-        orgAIConfig,
-        managedAIResidency,
-        reasoningEffort: turnModelSelection.reasoningEffort,
-        task: "chat",
-      }),
+  const primaryModel = await resolveOptionalPrimaryModel({
+    isAllLocalConsult: isAllLocalConsultRequest(consult),
+    localRun,
+    turnModelSelection,
+    modelAdmission,
+    organizationId,
+    orgAIConfig,
+    managedAIResidency,
+    safeDb,
+    usageLane,
+    threadId,
+    userId,
+    workspaceId,
+    run,
   });
-  // A local turn dispatches no model; the computer's harness answers it.
-  if (localRun === undefined) {
-    run.attributeProvider(primaryModel.provider);
-  }
 
   // Tool schemas are mostly server-built but may include org-configured
   // external MCP tool descriptions, so a hit here is telemetry, not a
@@ -1009,51 +1120,17 @@ export const streamChat = async ({
     chatTurnRejectsStreamingTools({ model, toolCount: modelTools.length });
 
   // The cloud model's input limits do not bind a harness on the computer.
-  if (localRun === undefined && modelRejectsImages(primaryModel)) {
-    return {
-      type: "refused",
-      response: new ChatTurnFailureResponse({
-        failureCode: "unsupported-input",
-        payload: {
-          code: IMAGE_INPUT_UNSUPPORTED_CODE,
-          message: imageInputUnsupportedError().message,
-        },
-        status: 422,
-      }),
-    };
-  }
-
-  if (localRun === undefined && modelRejectsAnyDocument(primaryModel)) {
-    // A plain 422, NOT a third-party-boundary refusal: that code is the sole
-    // trigger for the "send without anonymization" retry, which cannot fix a
-    // model that simply cannot read the attachment's format.
-    return {
-      type: "refused",
-      response: new ChatTurnFailureResponse({
-        failureCode: "unsupported-input",
-        payload: {
-          code: CHAT_INPUT_REFUSAL_CODE.documentUnsupported,
-          message:
-            "This model cannot read one of the attached documents. Remove the attachment or switch to a model that supports it.",
-        },
-        status: 422,
-      }),
-    };
-  }
-
-  if (localRun === undefined && modelRejectsStreamingTools(primaryModel)) {
-    return {
-      type: "refused",
-      response: new ChatTurnFailureResponse({
-        failureCode: "unsupported-input",
-        payload: {
-          code: CHAT_INPUT_REFUSAL_CODE.toolsUnsupported,
-          message:
-            "This model cannot use tools while streaming, so it cannot answer chat questions about your matter. Switch to a model that supports tool use.",
-        },
-        status: 422,
-      }),
-    };
+  const inputRefusal =
+    localRun === undefined
+      ? validatePrimaryCloudModelInputs({
+          primaryModel,
+          modelRejectsImages,
+          modelRejectsAnyDocument,
+          modelRejectsStreamingTools,
+        })
+      : null;
+  if (inputRefusal !== null) {
+    return inputRefusal;
   }
 
   const consultPlanOutcome = await resolveOptionalConsultPlan({
@@ -1075,7 +1152,8 @@ export const streamChat = async ({
   const consultPlan = consultPlanOutcome.plan;
 
   const fallbackOutcome =
-    turnModelSelection.fallbackPolicy === "automatic"
+    turnModelSelection.fallbackPolicy === "automatic" &&
+    primaryModel !== undefined
       ? await resolveFallbackTextModel({
           organizationId,
           modelAdmission,
@@ -1115,13 +1193,16 @@ export const streamChat = async ({
         : rawMessages.find(({ id }) => id === owningAssistantMessageId),
   });
 
-  let servedTurnModel: ChatTurnModel = {
-    provider: primaryModel.provider,
-    model: primaryModel.modelId,
-    ...(turnModelSelection.reasoningEffort === undefined
-      ? {}
-      : { reasoningEffort: turnModelSelection.reasoningEffort }),
-  };
+  let servedTurnModel: ChatTurnModel | undefined =
+    primaryModel === undefined
+      ? undefined
+      : {
+          provider: primaryModel.provider,
+          model: primaryModel.modelId,
+          ...(turnModelSelection.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: turnModelSelection.reasoningEffort }),
+        };
   const attemptsOver = (history: readonly ChatMessage[]) =>
     runChatAttempts({
       abortController: run.control.providerAbortController,
@@ -1155,6 +1236,7 @@ export const streamChat = async ({
       sandboxRun,
       localRun,
       consultPlan,
+      consultLocalAttachments: consultLocal?.attachments,
       consultLocalAudit: consultLocal?.recordAudit,
       chatTurnId: run.execution.id,
       usageLane,
@@ -1183,33 +1265,35 @@ export const streamChat = async ({
       workspaceId,
     });
   // A draft `create-document` returned is checked on the turn's own model
-  // before the model answers. Cloud turns only: a computer's harness and a
-  // sandbox run on their own models, which this turn does not dispatch.
-  const checksDrafts = localRun === undefined && !sandboxRun;
-  const checkDrafts = createDraftVerifierGenerate({
-    model: primaryModel,
-    admission: modelAdmission,
-    analytics: createChatAttemptAnalytics({
-      feature: DRAFT_VERIFICATION_FEATURE,
-      modelTask: "chat",
-      modelTier: modelAdmission.modelTier,
-      organizationId,
-      orgAIConfig,
-      safeDb,
-      selectedModelId: turnModelSelection.modelId,
-      usageLane,
-      threadId,
-      userId,
-      workspaceId,
-    }),
-    turnBudget: turnBudget.childMiddleware,
-    caching: resolveCaching({
-      promptCachingEnabled,
-      task: "chat",
-      scopeKey: null,
-    }),
-    tenantWorkspaceIds,
-  });
+  // before the model answers. Cloud turns only: a computer's harness, a
+  // sandbox, and an all-local consult run on their own models.
+  const checkDrafts =
+    localRun === undefined && !sandboxRun && primaryModel !== undefined
+      ? createDraftVerifierGenerate({
+          model: primaryModel,
+          admission: modelAdmission,
+          analytics: createChatAttemptAnalytics({
+            feature: DRAFT_VERIFICATION_FEATURE,
+            modelTask: "chat",
+            modelTier: modelAdmission.modelTier,
+            organizationId,
+            orgAIConfig,
+            safeDb,
+            selectedModelId: turnModelSelection.modelId,
+            usageLane,
+            threadId,
+            userId,
+            workspaceId,
+          }),
+          turnBudget: turnBudget.childMiddleware,
+          caching: resolveCaching({
+            promptCachingEnabled,
+            task: "chat",
+            scopeKey: null,
+          }),
+          tenantWorkspaceIds,
+        })
+      : null;
   const stream = (async function* (): AsyncIterable<PublicStreamChunk> {
     // Production starts before the check: once a metered call has run, the
     // continuation can no longer return to its untouched checkpoint.
@@ -1220,14 +1304,15 @@ export const streamChat = async ({
     if (committed !== null) {
       yield committed;
     }
-    const checked = checksDrafts
-      ? await settleDraftVerification({
-          messages: providerMessageList,
-          owningAssistantMessageId,
-          generate: checkDrafts,
-          turnSignal: run.control.providerAbortController.signal,
-        })
-      : { messages: providerMessageList, resultChunk: null };
+    const checked =
+      checkDrafts !== null
+        ? await settleDraftVerification({
+            messages: providerMessageList,
+            owningAssistantMessageId,
+            generate: checkDrafts,
+            turnSignal: run.control.providerAbortController.signal,
+          })
+        : { messages: providerMessageList, resultChunk: null };
     if (checked.resultChunk !== null) {
       yield checked.resultChunk;
     }
@@ -1258,7 +1343,9 @@ export const streamChat = async ({
     // answered by its local harness, not by a cloud model: it names no cloud
     // turn model and its reasoning no cloud provenance.
     stampAnswer: (message) =>
-      localRun === undefined && consultPlan?.synthesizer.kind !== "local"
+      localRun === undefined &&
+      consultPlan?.synthesizer.kind !== "local" &&
+      servedTurnModel !== undefined
         ? stampReasoningProvenance({
             message: {
               ...message,
@@ -2051,13 +2138,14 @@ type RunChatAttemptsProps = {
   modelAdmission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
-  primaryModel: ResolvedTanStackTextModel;
+  primaryModel: ResolvedTanStackTextModel | undefined;
   promptCacheKey: string;
   promptCachingEnabled: boolean;
   runMode: ChatRunMode | undefined;
   sandboxRun: StellaSandboxRunInput | undefined;
   localRun: LocalChatRun | undefined;
   consultPlan: ChatConsultPlan | undefined;
+  consultLocalAttachments: readonly LocalRunAttachment[] | undefined;
   consultLocalAudit:
     ((record: LocalConsultAuditRecord) => Promise<void> | void) | undefined;
   /** The turn this attempt produces for. */
@@ -2204,6 +2292,7 @@ const runConsultChatAttempt = async function* ({
   parentRunId,
   promptCacheKey,
   promptCachingEnabled,
+  consultLocalAttachments,
   consultLocalAudit,
   runId,
   safeDb,
@@ -2224,6 +2313,9 @@ const runConsultChatAttempt = async function* ({
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
         owner: { organizationId, userId },
+        ...(consultLocalAttachments === undefined
+          ? {}
+          : { attachments: consultLocalAttachments }),
         ...(consultLocalAudit === undefined
           ? {}
           : { recordAudit: consultLocalAudit }),
@@ -2402,6 +2494,9 @@ const runChatAttempts = async function* (
   if (consultPlan !== undefined) {
     yield* runConsultChatAttempt({ ...props, consultPlan });
     return;
+  }
+  if (primaryModel === undefined) {
+    panic("Cloud chat attempt requires a resolved primary model");
   }
   const primaryState = createChatAttemptState();
   // The caller resolves an explicit agent sandbox before persisting the
@@ -6333,11 +6428,22 @@ const localRunFilePath = (file: Pick<StoredUserFile, "fileName" | "id">) =>
  * The attached files of the turn's messages, newest first. Beyond the cap,
  * older files were copied on the turn that attached them.
  */
+const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "application/pdf",
+]);
+
 export const localRunAttachmentsOf = async ({
   messages,
   safeDb,
   userId,
-}: Pick<HydrateMessagesProps, "messages" | "safeDb" | "userId">) =>
+  binaryOnly = false,
+}: Pick<HydrateMessagesProps, "messages" | "safeDb" | "userId"> & {
+  binaryOnly?: boolean | undefined;
+}) =>
   await Result.gen(async function* () {
     const files = yield* Result.await(
       readUserFilesByIds({ messages, safeDb, userId }),
@@ -6350,7 +6456,14 @@ export const localRunAttachmentsOf = async ({
             ? getUserFileIdFromAttachmentPart(part)
             : null;
         const file = fileId === null ? undefined : files.get(fileId);
-        if (file !== undefined && attachments.size < MAX_RUN_ATTACHMENTS) {
+        if (
+          file !== undefined &&
+          (!binaryOnly ||
+            COMPLETION_ATTACHMENT_MIME_TYPES.has(
+              file.mimeType.toLowerCase(),
+            )) &&
+          attachments.size < MAX_RUN_ATTACHMENTS
+        ) {
           attachments.set(file.id, {
             path: localRunFilePath(file),
             fileId: file.id,

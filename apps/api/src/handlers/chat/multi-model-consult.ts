@@ -140,7 +140,7 @@ export type ResolveChatConsultPlanOptions = {
   managedAIResidency: ManagedAIResidency;
   modelTier: ManagedModelTier;
   organizationId: SafeId<"organization">;
-  primaryModel: ResolvedTanStackTextModel;
+  primaryModel: ResolvedTanStackTextModel | undefined;
   safeDb: SafeDb;
   localAgentsEnabled?: boolean | undefined;
   readDesktopAIActionPolicy?:
@@ -323,7 +323,7 @@ const resolveConsultSynthesizer = async ({
 }: {
   consult: ChatConsultRequest;
   resolvedWorkers: readonly ResolvedConsultWorker[];
-  primaryModel: ResolvedTanStackTextModel;
+  primaryModel: ResolvedTanStackTextModel | undefined;
   dataClass: "customer";
   admission: ModelDispatchAdmission;
   organizationId: SafeId<"organization">;
@@ -388,6 +388,16 @@ const resolveConsultSynthesizer = async ({
     });
   }
 
+  if (primaryModel === undefined) {
+    return Result.err(
+      new ChatConsultPlanError({
+        message:
+          "No cloud model is configured to synthesize this consult. Select a local synthesizer or configure a cloud provider.",
+        status: 400,
+        code: "consult_provider_unsupported",
+      }),
+    );
+  }
   const primaryProvider = toConsultProviderResult(primaryModel.provider);
   if (Result.isError(primaryProvider)) {
     return primaryProvider;

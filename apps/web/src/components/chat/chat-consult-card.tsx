@@ -25,7 +25,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
-import { LOCAL_HARNESS_DISPLAY_NAME } from "@/components/chat/chat-consult-picker.logic";
+import {
+  LOCAL_HARNESS_DISPLAY_NAME,
+  LOCAL_HARNESS_PROVIDER,
+} from "@/components/chat/chat-consult-picker.logic";
 import {
   SubagentsCardHeader,
   SubagentsCardShell,
@@ -46,11 +49,6 @@ const CONSULT_ERROR_LABEL_KEY = {
   [CHAT_CONSULT_ERROR_CODE.providerError]: "common.failed",
 } as const satisfies Record<ChatConsultErrorCode, TranslationKey>;
 
-const CONSULT_LOCAL_HARNESS_PROVIDER = {
-  codex: "openai",
-  "claude-code": "anthropic",
-} as const satisfies Record<"codex" | "claude-code", ProviderValue>;
-
 const PROVIDER_VALUES = {
   openai: "openai",
   anthropic: "anthropic",
@@ -65,7 +63,7 @@ const providerForWorker = (
   worker: ChatConsultWorkerRecord,
 ): ProviderValue | null => {
   if (worker.target.kind === "local") {
-    return CONSULT_LOCAL_HARNESS_PROVIDER[worker.target.harness];
+    return LOCAL_HARNESS_PROVIDER[worker.target.harness];
   }
   const provider =
     worker.status === CHAT_CONSULT_WORKER_STATUS.done

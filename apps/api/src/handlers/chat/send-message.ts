@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import type { InferOk } from "better-result";
 import { and, eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -18,6 +19,12 @@ import {
 import { isHarnessChatToolCall } from "@stll/api-contract/chat";
 import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
 import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
+import {
+  type ChatConsultRequest,
+  chatConsultRequestSchema,
+  hasLocalConsultTargets,
+  isAllLocalConsultRequest,
+} from "@stll/api-contract/chat-consult";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
@@ -505,6 +512,25 @@ const config = {
   mcp: { type: "internal", reason: "realtime_stream" },
   body: agUiSendMessageBodySchema,
   requiresUsage: { actionType: "chat", laneRouting: true },
+  skipUsageForBody: (body) => {
+    if (typeof body !== "object" || body === null) {
+      return false;
+    }
+    const forwardedProps =
+      "forwardedProps" in body ? body.forwardedProps : undefined;
+    if (
+      typeof forwardedProps !== "object" ||
+      forwardedProps === null ||
+      !("consult" in forwardedProps)
+    ) {
+      return false;
+    }
+    return isAllLocalConsultRequest(
+      v.is(chatConsultRequestSchema, forwardedProps.consult)
+        ? forwardedProps.consult
+        : undefined,
+    );
+  },
 } satisfies HandlerConfig;
 
 /**
@@ -2705,6 +2731,26 @@ const localRunForTurn = (
 ): LocalChatRun | undefined =>
   localRun?.withAttachments(attachments).withResourceOrigin(origin);
 
+const requireCloudChatAvailableUnlessAllLocalConsult = ({
+  consult,
+  configStatus,
+  orgConfig,
+}: {
+  consult: ChatConsultRequest | undefined;
+  configStatus: Parameters<
+    typeof requireTanStackAIAvailableForTask
+  >[0]["configStatus"];
+  orgConfig: OrgAIConfig | null;
+}) =>
+  isAllLocalConsultRequest(consult)
+    ? Result.ok(undefined)
+    : requireTanStackAIAvailableForTask({
+        dataClass: "customer",
+        configStatus,
+        orgConfig,
+        task: "chat",
+      });
+
 const validateConsultTurn = ({
   consult,
   messageRole,
@@ -2780,11 +2826,10 @@ export const createSendMessage = (
         );
       }
 
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
+      yield* requireCloudChatAvailableUnlessAllLocalConsult({
+        consult: requestedBody.consult,
         configStatus: orgAIConfigStatus,
         orgConfig: orgAIConfig,
-        task: "chat",
       });
 
       if (hasAgUiEnvelopeCorrelationMismatch(transportBody)) {
@@ -3653,6 +3698,9 @@ export const createSendMessage = (
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
           copiesFilesToComputer: turnCopiesFiles(localRun, body.sendMode),
+          readsLocalConsultAttachments:
+            hasLocalConsultTargets(body.consult) &&
+            body.sendMode !== CHAT_SEND_MODE.anonymized,
           promptTarget: promptTarget.value,
           recordAuditEvent,
           featureAccessSnapshot,
@@ -4036,6 +4084,7 @@ export const createSendMessage = (
                     : {
                         consult: body.consult,
                         consultLocal: {
+                          attachments: chatContext.localRunAttachments,
                           localAgentsEnabled:
                             validationThreadState.writeAccess.runTargets !==
                               "cloud_only" &&
@@ -4282,6 +4331,7 @@ type PrepareChatContextProps = {
   caseLawDb?: SendMessageDependencies["caseLawDb"];
   legislationDb?: SendMessageDependencies["legislationDb"];
   copiesFilesToComputer: boolean;
+  readsLocalConsultAttachments?: boolean;
   promptTarget: ChatPromptTarget;
   recordAuditEvent: AuditRecorder;
   featureAccessSnapshot: FeatureAccessSnapshot;
@@ -4349,12 +4399,14 @@ type PrepareChatContextResult = Result<
  * download. The run's links are signed later, when its command is sent.
  */
 const auditedLocalRunAttachments = async ({
+  binaryOnly = false,
   messages,
   recordAuditEvent,
   safeDb,
   userId,
   workspaceId,
 }: {
+  binaryOnly?: boolean | undefined;
   messages: ChatMessage[];
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -4363,7 +4415,7 @@ const auditedLocalRunAttachments = async ({
 }) =>
   await Result.gen(async function* () {
     const attachments = yield* Result.await(
-      localRunAttachmentsOf({ messages, safeDb, userId }),
+      localRunAttachmentsOf({ binaryOnly, messages, safeDb, userId }),
     );
     if (attachments.length > 0) {
       yield* Result.await(
@@ -4389,6 +4441,7 @@ const prepareChatContext = async ({
   caseLawDb,
   legislationDb,
   copiesFilesToComputer,
+  readsLocalConsultAttachments = false,
   promptTarget,
   recordAuditEvent,
   featureAccessSnapshot,
@@ -4485,17 +4538,20 @@ const prepareChatContext = async ({
             })
           : error,
       );
-    const localRunAttachments = copiesFilesToComputer
-      ? yield* Result.await(
-          auditedLocalRunAttachments({
-            messages: messageWindow,
-            recordAuditEvent,
-            safeDb,
-            userId,
-            workspaceId,
-          }),
-        )
-      : [];
+    const localRunAttachments =
+      copiesFilesToComputer || readsLocalConsultAttachments
+        ? yield* Result.await(
+            auditedLocalRunAttachments({
+              binaryOnly:
+                !copiesFilesToComputer && readsLocalConsultAttachments,
+              messages: messageWindow,
+              recordAuditEvent,
+              safeDb,
+              userId,
+              workspaceId,
+            }),
+          )
+        : [];
 
     const messagesWithActiveFileFallback = yield* Result.await(
       attachActiveFileFallbackWhenExtractionIsEmpty({
