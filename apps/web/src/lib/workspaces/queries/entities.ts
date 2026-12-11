@@ -442,32 +442,38 @@ export const entityOptions = (workspaceId: string, entityId: string) =>
   );
 
 export const entitySummariesOptions = (workspaceId: string) =>
-  queryOptions({
-    queryKey: entitiesKeys.summaries(workspaceId),
-    queryFn: async ({ signal }) => {
-      const summaries: { id: string; name: string | null }[] = [];
-      await visitCursorPages({
-        getPage: async (cursor) => {
-          const response = await api
-            .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-            .summaries.get({
-              fetch: { signal },
-              query: {
-                limit: DEFAULT_ENTITY_WINDOW_SIZE,
-                ...(cursor !== undefined && { cursor }),
-              },
-            });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: entitiesKeys.summaries(workspaceId),
+      queryFn: async ({ signal }) => {
+        const summaries: { id: string; name: string | null }[] = [];
+        await visitCursorPages({
+          getPage: async (cursor) => {
+            const response = await api
+              .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
+              .summaries.get({
+                fetch: { signal },
+                query: {
+                  limit: DEFAULT_ENTITY_WINDOW_SIZE,
+                  ...(cursor !== undefined && { cursor }),
+                },
+              });
 
-          return unwrapApiResponse(response);
-        },
-        visit: (data) => {
-          summaries.push(...data.items.map(({ id, name }) => ({ id, name })));
-        },
-      });
+            return unwrapApiResponse(response);
+          },
+          visit: (data) => {
+            summaries.push(...data.items.map(({ id, name }) => ({ id, name })));
+          },
+        });
 
-      return summaries;
+        return summaries;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );
 
 export const entitySummariesCountOptions = (workspaceId: string) =>
   queryOptions({

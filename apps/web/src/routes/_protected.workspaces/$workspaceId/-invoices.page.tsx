@@ -172,7 +172,7 @@ const DocumentTypeFilter = ({
   );
 };
 
-const PAGE_SIZE = 50;
+export const INVOICES_PAGE_SIZE = 50;
 
 type InvoiceListItem = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoicesInfiniteOptions>["queryFn"]>>
@@ -221,7 +221,7 @@ const InvoicesList = ({
   };
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useSuspenseInfiniteQuery(
-      invoicesInfiniteOptions(workspaceId, PAGE_SIZE, documentType),
+      invoicesInfiniteOptions(workspaceId, INVOICES_PAGE_SIZE, documentType),
     );
   const invoices = data.pages.flatMap((page) => page.items);
 

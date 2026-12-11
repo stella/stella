@@ -2,6 +2,15 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
 import { workflowsRouteAvailable } from "@/hooks/use-workflows-preview";
+import { getAnalytics } from "@/lib/analytics/provider";
+import { detached } from "@/lib/detached";
+import { FLOW_PICKER_LIMIT, flowsOptions } from "@/lib/knowledge/queries";
+import { prefetchRouteQuery } from "@/lib/react-query";
+import { entitySummariesOptions } from "@/lib/workspaces/queries/entities";
+import {
+  flowRunDetailOptions,
+  flowRunsOptions,
+} from "@/lib/workspaces/queries/flow-runs";
 import { routeSearchSchema } from "@/route-search-params";
 
 import { WorkflowsPage } from "./-workflows.page";
@@ -21,6 +30,7 @@ export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/workflows",
 )({
   validateSearch: workflowsSearchSchema,
+  loaderDeps: ({ search }) => ({ run: search.run }),
   beforeLoad: ({ params }) => {
     if (!workflowsRouteAvailable()) {
       throw redirect({
@@ -28,6 +38,57 @@ export const Route = createFileRoute(
         params: { workspaceId: params.workspaceId },
       });
     }
+  },
+  loader: ({ context, params, deps }) => {
+    const captureLoaderError =
+      (fingerprintKey: `${string}:${string}`) => (error: unknown) => {
+        getAnalytics().captureError(error, {
+          fingerprintKey,
+          scope: {
+            type: "request",
+            method: "GET",
+            routeTemplate: "/_protected/workspaces/$workspaceId/workflows",
+          },
+        });
+      };
+
+    detached(
+      prefetchRouteQuery(
+        context.queryClient,
+        flowRunsOptions({ workspaceId: params.workspaceId }),
+        captureLoaderError("workspaces.workspaceId.workflows.runs:failure"),
+      ),
+      "workflows.prefetch-runs",
+    );
+
+    if (deps.run !== undefined) {
+      detached(
+        prefetchRouteQuery(
+          context.queryClient,
+          flowRunDetailOptions(params.workspaceId, deps.run),
+          captureLoaderError("workspaces.workspaceId.workflows.detail:failure"),
+        ),
+        "workflows.prefetch-detail",
+      );
+      return;
+    }
+
+    detached(
+      prefetchRouteQuery(
+        context.queryClient,
+        flowsOptions(context.user.activeOrganizationId, FLOW_PICKER_LIMIT),
+        captureLoaderError("workspaces.workspaceId.workflows.flows:failure"),
+      ),
+      "workflows.prefetch-flows",
+    );
+    detached(
+      prefetchRouteQuery(
+        context.queryClient,
+        entitySummariesOptions(params.workspaceId),
+        captureLoaderError("workspaces.workspaceId.workflows.entities:failure"),
+      ),
+      "workflows.prefetch-entities",
+    );
   },
   component: WorkflowsPage,
   pendingComponent: WorkflowsPending,

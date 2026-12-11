@@ -9,6 +9,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { ensureMemberPermission } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { prefetchRouteQuery } from "@/lib/react-query";
+import { entitySummariesOptions } from "@/lib/workspaces/queries/entities";
 import {
   expensesOptions,
   getExpensesWeekRange,
@@ -65,6 +66,24 @@ export const Route = createFileRoute(
         },
       ),
       "expenses.prefetch",
+    );
+    detached(
+      prefetchRouteQuery(
+        context.queryClient,
+        entitySummariesOptions(params.workspaceId),
+        (error: unknown) => {
+          getAnalytics().captureError(error, {
+            fingerprintKey:
+              "workspaces.workspaceId.expenses.entitySummaries:failure",
+            scope: {
+              type: "request",
+              method: "GET",
+              routeTemplate: "/_protected/workspaces/$workspaceId/expenses",
+            },
+          });
+        },
+      ),
+      "expenses.prefetch-entities",
     );
   },
   component: ExpensesPage,

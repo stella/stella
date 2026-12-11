@@ -41,23 +41,29 @@ export const invoicesInfiniteOptions = (
   limit: number,
   documentType: InvoiceDocumentType | null,
 ) =>
-  infiniteQueryOptions({
-    queryKey: invoicesKeys.infinite(workspaceId, limit, documentType),
-    queryFn: async ({ pageParam, signal }) => {
-      const response = await api.invoices({ workspaceId }).get({
-        query: {
-          limit,
-          ...(documentType === null ? {} : { documentType }),
-          ...(pageParam === undefined ? {} : { cursor: pageParam }),
-        },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: invoicesKeys.infinite(workspaceId, limit, documentType),
+      queryFn: async ({ pageParam, signal }) => {
+        const response = await api.invoices({ workspaceId }).get({
+          query: {
+            limit,
+            ...(documentType === null ? {} : { documentType }),
+            ...(pageParam === undefined ? {} : { cursor: pageParam }),
+          },
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: getInitialInvoicesPageParam(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.INVOICE],
+      scope: { type: "workspace", workspaceId },
     },
-    initialPageParam: getInitialInvoicesPageParam(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-  });
+  );
 
 export const invoiceByIdOptions = (workspaceId: string, invoiceId: string) =>
   resourceQueryOptions(

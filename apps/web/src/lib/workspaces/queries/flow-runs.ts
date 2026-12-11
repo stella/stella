@@ -1,5 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import {
   type FlowRunStatus,
   isTerminalFlowRunStatus,
@@ -8,6 +10,7 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { flowRunsQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 // ── Key type ────────────────────────────────────────
 
@@ -49,57 +52,69 @@ export const flowRunsOptions = ({
   limit = FLOW_RUNS_PAGE_SIZE,
   status,
 }: FlowRunsOptionsInput) =>
-  queryOptions({
-    queryKey: flowRunsKeys.list({
-      workspaceId,
-      limit,
-      status: status ?? null,
-    }),
-    queryFn: async ({ signal }) => {
-      const query: { limit: number; status?: FlowRunStatus } = { limit };
-      if (status) {
-        query.status = status;
-      }
-      const response = await api
-        .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .flows.runs.get({ query, fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: flowRunsKeys.list({
+        workspaceId,
+        limit,
+        status: status ?? null,
+      }),
+      queryFn: async ({ signal }) => {
+        const query: { limit: number; status?: FlowRunStatus } = { limit };
+        if (status) {
+          query.status = status;
+        }
+        const response = await api
+          .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .flows.runs.get({ query, fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      // Poll while any listed run is still active; the function form returns
+      // `false` once everything is terminal so the interval clears itself.
+      refetchInterval: (query) => {
+        const data = query.state.data;
+        if (!data || !("items" in data)) {
+          return false;
+        }
+        const hasActive = data.items.some(
+          (run) => !isTerminalFlowRunStatus(run.status),
+        );
+        return hasActive ? FLOW_RUNS_POLL_MS : false;
+      },
+      refetchOnWindowFocus: false,
+      staleTime: 0,
+    }),
+    {
+      resources: [RESOURCE_TYPE.FLOW_RUN],
+      scope: { type: "workspace", workspaceId },
     },
-    // Poll while any listed run is still active; the function form returns
-    // `false` once everything is terminal so the interval clears itself.
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      if (!data || !("items" in data)) {
-        return false;
-      }
-      const hasActive = data.items.some(
-        (run) => !isTerminalFlowRunStatus(run.status),
-      );
-      return hasActive ? FLOW_RUNS_POLL_MS : false;
-    },
-    refetchOnWindowFocus: false,
-    staleTime: 0,
-  });
+  );
 
 export const flowRunDetailOptions = (workspaceId: string, runId: string) =>
-  queryOptions({
-    queryKey: flowRunsKeys.detail(workspaceId, runId),
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .flows.runs({ runId: toSafeId<"flowRun">(runId) })
-        .get({ fetch: { signal } });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: flowRunsKeys.detail(workspaceId, runId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .flows.runs({ runId: toSafeId<"flowRun">(runId) })
+          .get({ fetch: { signal } });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      refetchInterval: (query) => {
+        const data = query.state.data;
+        if (!data || !("status" in data)) {
+          return false;
+        }
+        return isTerminalFlowRunStatus(data.status) ? false : FLOW_RUNS_POLL_MS;
+      },
+      refetchOnWindowFocus: false,
+      staleTime: 0,
+    }),
+    {
+      resources: [RESOURCE_TYPE.FLOW_RUN],
+      scope: { type: "workspace", workspaceId },
     },
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      if (!data || !("status" in data)) {
-        return false;
-      }
-      return isTerminalFlowRunStatus(data.status) ? false : FLOW_RUNS_POLL_MS;
-    },
-    refetchOnWindowFocus: false,
-    staleTime: 0,
-  });
+  );

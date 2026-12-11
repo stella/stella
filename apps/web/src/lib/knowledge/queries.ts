@@ -877,18 +877,24 @@ export const flowsOptions = (
   organizationId: string,
   limit: number = FLOWS_PAGE_SIZE,
 ) =>
-  queryOptions({
-    queryKey: knowledgeKeys.flows.list(organizationId, { limit }),
-    queryFn: async ({ signal }) => {
-      const response = await api.flows.get({
-        query: { limit },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.flows.list(organizationId, { limit }),
+      queryFn: async ({ signal }) => {
+        const response = await api.flows.get({
+          query: { limit },
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
+      resources: [RESOURCE_TYPE.FLOW_DEFINITION],
+      scope: { type: "organization", organizationId },
     },
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  );
 
 export const flowDetailOptions = (organizationId: string, flowId: string) =>
   queryOptions({
