@@ -21,6 +21,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  entities,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
   sharepointFileLinks,
   sharepointPushAttempts,
@@ -269,6 +270,19 @@ const claimPush = async ({
       return open.updatedAt.getTime() > now.getTime() - PUSH_LEASE_MS
         ? { type: CLAIM.busy }
         : { type: CLAIM.unresolved, attempt: open };
+    }
+    const [entityRow] = await tx
+      .select({ currentVersionId: entities.currentVersionId })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.id, link.entityId),
+          eq(entities.workspaceId, writer.workspaceId),
+        ),
+      )
+      .limit(1);
+    if (entityRow?.currentVersionId !== versionId) {
+      return { type: CLAIM.superseded };
     }
     // audit: skip - takes the link's generation for the push; the write's outcome is audited when it settles
     const taken = await tx
@@ -626,10 +640,10 @@ export const pushLinkedDocument = async (
   if (Result.isError(again)) {
     return again;
   }
-  // A link removed or switched to snapshot meanwhile has moved on.
+  // A link removed, replaced, or switched to snapshot meanwhile has moved on.
   const relinked =
     again.value === null ? null : syncedPushableLink(again.value);
-  if (relinked === null) {
+  if (relinked === null || relinked.id !== options.link.id) {
     return Result.ok(SUPERSEDED);
   }
   const second = await pushOnce({ ...options, link: relinked });
@@ -656,14 +670,14 @@ const pushOnce = async ({
   recognise,
   now,
 }: PushLinkedDocumentOptions): Promise<Result<PushOnceResult, SafeDbError>> => {
-  if (found.syncedVersionId === version.id) {
-    return Result.ok({ type: PUSH_OUTCOME.inSync });
-  }
   const pushing = pushingLink(found);
   if (Result.isError(pushing)) {
     return Result.ok(refused(pushing.error));
   }
   const link = pushing.value;
+  if (link.syncedVersionId === version.id) {
+    return Result.ok({ type: PUSH_OUTCOME.inSync });
+  }
   const claim = await claimPush({ writer, link, versionId: version.id, now });
   if (Result.isError(claim)) {
     return claim;
