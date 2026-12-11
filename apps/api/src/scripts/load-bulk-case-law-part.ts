@@ -31,7 +31,10 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
-import { tryHoldCaseLawBulkLoadRun } from "@/api/lib/db/aggregate-lock";
+import {
+  fenceCaseLawBulkLoadWrites,
+  tryHoldCaseLawBulkLoadRun,
+} from "@/api/lib/db/aggregate-lock";
 import { assertCaseLawBulkLoadRunHeld } from "@/api/lib/db/case-law-bulk-load-run";
 import { createRdsFreeStorageReader } from "@/api/lib/db/ebs-balance-reader";
 import {
@@ -158,9 +161,7 @@ await runScriptWithErrorOutput(async () => {
     mode: corpusStorageMode(),
     read: reads.ingestionDb,
     write: async (work) => {
-      await assertCaseLawBulkLoadRunHeld(
-        runMark ?? panic("A dry run writes nothing"),
-      );
+      const mark = runMark ?? panic("A dry run writes nothing");
       const ran = await enterCaseLawMaintenanceLane({
         mode: "bounded",
         signal: stop.signal,
@@ -169,8 +170,12 @@ await runScriptWithErrorOutput(async () => {
         laneWaitMs: LANE_WAIT_MS,
         // A chunk that outlives its upload lease is aborted, and halved.
         workTimeoutMs: CORPUS_UPLOAD_INTENT_LEASE_MS,
-        work: async ({ ingestionDb }, signal) =>
-          await work(ingestionDb, signal),
+        // Checked after the lane wait, right before the chunk writes; each
+        // write transaction then holds the key itself.
+        work: async ({ ingestionDb }, signal) => {
+          await assertCaseLawBulkLoadRunHeld(mark);
+          return await work(fenceCaseLawBulkLoadWrites(ingestionDb), signal);
+        },
       });
       return ran.status === "ran"
         ? { type: "ran", value: ran.value }

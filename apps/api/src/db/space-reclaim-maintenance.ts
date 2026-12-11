@@ -1,9 +1,10 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
+import { publishedCaseLawDecisionIndexDefinitionPredicateSql } from "../lib/case-law/published-decisions-sql";
 import {
   releaseCaseLawBulkLoadFence,
   tryFenceCaseLawBulkLoads,
@@ -19,6 +20,15 @@ const NAME = "space-reclaim";
 const RETRY_AFTER_MS = 60_000;
 /** Free space a rebuild never takes, for every other writer meanwhile. */
 const STORAGE_FLOOR_BYTES = 20 * 1024 ** 3;
+
+// The publication gate, as PostgreSQL normalizes it in an index definition,
+// from its one owner; the detail half alone guards the court activity index.
+const PUBLISHED_PREDICATE =
+  publishedCaseLawDecisionIndexDefinitionPredicateSql();
+const PUBLISHED_PREFIX = "((redacted_at IS NULL) AND ";
+const DETAIL_PREDICATE = PUBLISHED_PREDICATE.startsWith(PUBLISHED_PREFIX)
+  ? PUBLISHED_PREDICATE.slice(PUBLISHED_PREFIX.length, -1)
+  : panic("The publication gate no longer starts with the redaction check");
 
 /**
  * The indexes this unit rebuilds, in order, as Postgres reports them. Each
@@ -52,8 +62,7 @@ export const SPACE_RECLAIM_INDEXES: readonly RequiredMigrationIndex[] = [
     name: "case_law_decisions_search_candidate_published_idx",
     tableName: "case_law_decisions",
     isUnique: false,
-    definitionBody:
-      "ON public.case_law_decisions USING btree (id, country, source_id, court, decision_date, decision_type, language, citation_authority, language_group_key) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))",
+    definitionBody: `ON public.case_law_decisions USING btree (id, country, source_id, court, decision_date, decision_type, language, citation_authority, language_group_key) WHERE ${PUBLISHED_PREDICATE}`,
   },
   {
     name: "case_law_provision_citations_work_idx",
@@ -108,8 +117,7 @@ export const SPACE_RECLAIM_INDEXES: readonly RequiredMigrationIndex[] = [
     name: "case_law_decisions_court_activity_idx",
     tableName: "case_law_decisions",
     isUnique: false,
-    definitionBody:
-      "ON public.case_law_decisions USING btree (country, court, updated_at DESC, created_at) WHERE (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text)",
+    definitionBody: `ON public.case_law_decisions USING btree (country, court, updated_at DESC, created_at) WHERE ${DETAIL_PREDICATE}`,
   },
   {
     name: "corpus_index_projection_states_append_route_idx",
@@ -204,8 +212,7 @@ export const SPACE_RECLAIM_INDEXES: readonly RequiredMigrationIndex[] = [
     name: "case_law_decisions_sitemap_month_published_idx",
     tableName: "case_law_decisions",
     isUnique: false,
-    definitionBody:
-      "ON public.case_law_decisions USING btree (country, decision_date, source_id, updated_at, id, language_group_key, language) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))",
+    definitionBody: `ON public.case_law_decisions USING btree (country, decision_date, source_id, updated_at, id, language_group_key, language) WHERE ${PUBLISHED_PREDICATE}`,
   },
   {
     name: "case_law_provision_citations_eli_citing_idx",
@@ -218,15 +225,13 @@ export const SPACE_RECLAIM_INDEXES: readonly RequiredMigrationIndex[] = [
     name: "case_law_decisions_country_authority_published_idx",
     tableName: "case_law_decisions",
     isUnique: false,
-    definitionBody:
-      "ON public.case_law_decisions USING btree (country, citation_authority DESC, id DESC) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))",
+    definitionBody: `ON public.case_law_decisions USING btree (country, citation_authority DESC, id DESC) WHERE ${PUBLISHED_PREDICATE}`,
   },
   {
     name: "case_law_decisions_sitemap_shard_published_idx",
     tableName: "case_law_decisions",
     isUnique: false,
-    definitionBody:
-      "ON public.case_law_decisions USING btree (country, decision_date, source_id, updated_at, id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))",
+    definitionBody: `ON public.case_law_decisions USING btree (country, decision_date, source_id, updated_at, id) WHERE ${PUBLISHED_PREDICATE}`,
   },
 ];
 
@@ -559,12 +564,22 @@ export const SPACE_RECLAIM_MAINTENANCE: OnlineMaintenanceUnit = {
       if (!(await tryFenceCaseLawBulkLoads(connection))) {
         return defer("loader-idle", "bulk-load-running");
       }
-      let outcome: OnlineMigrationOutcome;
-      try {
-        outcome = await reclaim(target, state);
-      } finally {
-        await releaseCaseLawBulkLoadFence(connection);
+      const reclaimed = await Result.tryPromise({
+        try: async () => await reclaim(target, state),
+        catch: (cause: unknown) => cause,
+      });
+      if (reclaimed.isErr()) {
+        // The session may be gone (the gate ends a stalled one), and its end
+        // released the fence; the failure that ended it is what to report.
+        await Result.tryPromise(
+          async () => await releaseCaseLawBulkLoadFence(connection),
+        );
+        throw reclaimed.error;
       }
+      // On a live session a fence that will not release must not leak into
+      // the next rebuild.
+      await releaseCaseLawBulkLoadFence(connection);
+      const outcome = reclaimed.value;
       if (outcome.type === "deferred") {
         return outcome;
       }

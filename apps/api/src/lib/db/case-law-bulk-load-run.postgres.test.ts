@@ -8,6 +8,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import type { OnlineMigrationConnection } from "../../db/online-migration-connection";
 import { withGatedTestClients } from "../../tests/gated-test-database";
 import {
+  fenceCaseLawBulkLoadWrites,
   releaseCaseLawBulkLoadFence,
   tryFenceCaseLawBulkLoads,
   tryHoldCaseLawBulkLoadRun,
@@ -74,6 +75,50 @@ describe.skipIf(!runPostgresTests)("bulk load run mark (PostgreSQL)", () => {
         await unlockAll(rebuild);
         await first.release();
         await second.release();
+        await rebuild.release();
+      }
+    });
+  });
+
+  test("a load's write transaction holds the key itself: no rebuild starts during it, and it does not run during one", async () => {
+    const url = process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+    await withGatedTestClients(url, async ({ openClient }) => {
+      const { db } = openClient();
+      const writes = fenceCaseLawBulkLoadWrites(
+        async (fn) => await db.transaction(fn),
+      );
+      const rebuild = await openClient().sql.reserve();
+      try {
+        const inside = Promise.withResolvers<undefined>();
+        const finish = Promise.withResolvers<undefined>();
+        const write = writes(async () => {
+          inside.resolve(undefined);
+          await finish.promise;
+          return "written";
+        });
+        await inside.promise;
+        expect(await tryFenceCaseLawBulkLoads(asConnection(rebuild))).toBe(
+          false,
+        );
+        finish.resolve(undefined);
+        expect(await write).toBe("written");
+        // The transaction's hold ended with it.
+        expect(await tryFenceCaseLawBulkLoads(asConnection(rebuild))).toBe(
+          true,
+        );
+        let ran = false;
+        expect(
+          String(
+            await rejectionOf(
+              writes(async () => {
+                ran = true;
+              }),
+            ),
+          ),
+        ).toContain("An index rebuild holds the bulk load key");
+        expect(ran).toBe(false);
+      } finally {
+        await unlockAll(rebuild);
         await rebuild.release();
       }
     });

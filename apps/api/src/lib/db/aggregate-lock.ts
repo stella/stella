@@ -167,6 +167,34 @@ export const tryFenceCaseLawBulkLoads = async (
     ).at(0),
   ).granted;
 
+/**
+ * A bulk load's write handle whose every transaction holds the load's key,
+ * shared, for its own life. The run mark lives on a separate session; if that
+ * session dies mid-load, this still keeps a rebuild from starting during a
+ * write, and a write from starting during a rebuild.
+ */
+export const fenceCaseLawBulkLoadWrites =
+  (
+    ingestionDb: <T>(fn: (tx: Transaction) => Promise<T>) => Promise<T>,
+  ): (<T>(fn: (tx: Transaction) => Promise<T>) => Promise<T>) =>
+  async (fn) =>
+    await ingestionDb(async (tx) => {
+      const { granted } = v.parse(
+        grantedLock,
+        executedRows(
+          await tx.execute(
+            sql`SELECT pg_try_advisory_xact_lock_shared(hashtext(${CASE_LAW_BULK_LOAD_RUN.domain}), hashtext(${CASE_LAW_BULK_LOAD_RUN.lane})) AS granted`,
+          ),
+        ).at(0),
+      );
+      if (!granted) {
+        panic(
+          "An index rebuild holds the bulk load key, so this write did not run. Stop the load, then run the part again once the rebuild has finished: it resumes from its ledger.",
+        );
+      }
+      return await fn(tx);
+    });
+
 export const releaseCaseLawBulkLoadFence = async (
   connection: Pick<OnlineMigrationConnection, "query">,
 ) => {
