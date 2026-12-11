@@ -4329,7 +4329,7 @@ export const caseLawSitemapShards = p.pgTable(
  * the shard state it was rendered for; the shard read serves it only while
  * that is the row's state in this build's format, and the renderer renders
  * it again otherwise. Row security is forced (migration
- * `20261211035330_case_law_sitemap_shard_files`) like the shards'.
+ * `20261211200107_case_law_sitemap_shard_files`) like the shards'.
  */
 export const caseLawSitemapShardFiles = p.pgTable(
   "case_law_sitemap_shard_files",

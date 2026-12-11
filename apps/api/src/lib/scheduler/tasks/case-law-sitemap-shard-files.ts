@@ -28,7 +28,7 @@ import type {
 } from "@/api/lib/case-law/sitemap-shard-files";
 import { sitemapRefreshBudget } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { errorTag } from "@/api/lib/errors/error-tag";
-import { pgErrorFields } from "@/api/lib/pg-error";
+import { isPgStatementTimeout, pgErrorFields } from "@/api/lib/pg-error";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import {
   logSchedulerBackfillStatus,
@@ -329,12 +329,18 @@ const reportRun = ({
     "caseLawSitemap.filesDeferred": deferredCount,
     "caseLawSitemap.fileRenderStop": stop,
   });
+  const writtenCount =
+    (written.get("missing") ?? 0) +
+    (written.get("stale") ?? 0) +
+    (written.get("aged") ?? 0);
   const firstFailure = failed.at(0);
   if (firstFailure !== undefined) {
+    const madeProgressBeforeTimeout =
+      writtenCount > 0 && isPgStatementTimeout(firstFailure.cause);
     return Result.err(
       new SchedulerTaskFailure({
         message: `Case-law sitemap file render failed for ${String(failed.length)} shard(s), first ${firstFailure.shard}; the others rendered`,
-        cause: firstFailure.cause,
+        cause: madeProgressBeforeTimeout ? undefined : firstFailure.cause,
       }),
     );
   }
