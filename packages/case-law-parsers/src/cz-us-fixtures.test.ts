@@ -133,9 +133,9 @@ describe("CZ ÚS decisions as the court numbered and set them", () => {
     [
       "cz-us-pl-us-42-2000.html.gz",
       [
-        /^Odlišné stanovisko soudkyně JUDr\. I\. J\. k výrokové části$/u,
+        /^Odlišné stanovisko soudkyně .+ k výrokové části nálezu$/u,
         /^Odlišné stanovisko soudců JUDr\. Z\. K\., JUDr\. V\. G\. k výroku nálezu/u,
-        /^Odlišné stanovisko soudce JUDr\. J\. M\.$/u,
+        /^Odlišné stanovisko soudce .+ k odůvodnění první části výroku .+ ve znění pozdějších předpisů$/u,
         /^Odlišné stanovisko soudce JUDr\. P\. V\. k nálezu Pl\.ÚS 42\/2000/u,
         /^Odlišné stanovisko soudce JUDr\. A\. P\. k ústavnosti § 49/u,
         /^Odlišné stanovisko$/u,

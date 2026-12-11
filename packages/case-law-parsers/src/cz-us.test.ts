@@ -1472,6 +1472,54 @@ for (const destination of ["header", "footer"] as const) {
 }
 
 describe("CZ printed lines read as paragraphs", () => {
+  test("an opinion title takes only an indented continuation before its own blank line", () => {
+    const title = "Odlišné stanovisko soudce JUDr. A. B. k výrokové části";
+    const body = (text: string, run: number, indent: number) => ({
+      kind: "body" as const,
+      value: {
+        ...normalizeInlineLine([{ type: "text", text }]),
+        typescript: { run, indent },
+      },
+    });
+    assertProperty(
+      "an opinion title takes only an indented continuation before its own blank line",
+      fc.property(fc.integer({ min: 1, max: 30 }), (indent) => {
+        const opening = body(title, 0, 0);
+        const continuation = body("nálezu", 0, indent);
+        const blank = body("", 0, 0);
+        const prose = body("Soud rozhodl.", 0, 0);
+        const joined = classifyUsDocumentLines([
+          opening,
+          continuation,
+          blank,
+          prose,
+        ]);
+        expect(joined.map(({ plainText }) => plainText)).toEqual([
+          `${title} nálezu`,
+          "Soud rozhodl.",
+        ]);
+        expect(joined.at(1)).toMatchObject({
+          type: "paragraph",
+          role: "dissent",
+        });
+        for (const lines of [
+          [opening, blank, continuation, blank, prose],
+          [opening, body("nálezu", 1, indent), blank, prose],
+          [opening, continuation, prose],
+          [
+            opening,
+            continuation,
+            body("1. List item", 0, indent),
+            blank,
+            prose,
+          ],
+        ]) {
+          expect(classifyUsDocumentLines(lines).at(0)?.plainText).toBe(title);
+        }
+      }),
+    );
+  });
+
   /** A printed line of I. ÚS 549/2000, ending at the margin mid-sentence. */
   const WRAPPED_LINE =
     "stížnosti stěžovatelů A. M., bytem SRN,  a O. M., bytem, SRN, obou";
