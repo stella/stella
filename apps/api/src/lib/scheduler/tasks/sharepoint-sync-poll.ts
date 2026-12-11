@@ -1,17 +1,16 @@
 /**
- * Checks synced SharePoint links for changes made in SharePoint. Each link is
- * checked by the member who chose to keep it in sync, through that member's
- * own connection; the check records what it found on the link and changes no
- * document. Off unless `FEATURE_SHAREPOINT_SYNC` is set.
+ * Keeps synced SharePoint links up to date. Each link is checked by the
+ * member who chose to keep it in sync, through that member's own connection:
+ * the check records what it found on the link, then pulls each newer file as
+ * a document version on that member's behalf. Off unless
+ * `FEATURE_SHAREPOINT_SYNC` is set.
  */
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 
-import {
-  SHAREPOINT_FILE_LINK_MODE,
-  sharepointConnections,
-  sharepointFileLinks,
-} from "@/api/db/schema";
+import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
+
+import { sharepointConnections, sharepointFileLinks } from "@/api/db/schema";
 import type { RlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import {
@@ -57,6 +56,11 @@ export const SHAREPOINT_SYNC_POLL = {
    * up to this.
    */
   retryMaxMs: 60 * 60_000,
+  /**
+   * Files one run downloads and stores, across organizations; the rest stay
+   * `remote_ahead` and are pulled by a later run.
+   */
+  pullLimit: 20,
 } as const;
 
 /** Doublings of the interval after which the wait stays at its cap. */
@@ -333,6 +337,7 @@ type CheckGroupOptions = {
   now: Date;
   /** The wall-clock time, for a delay Graph counts from its answer. */
   wallClock: () => Date;
+  pullBudget: number;
   context: Pick<SchedulerTaskContext, "logger" | "runId" | "signal">;
 };
 
@@ -343,6 +348,7 @@ const checkGroup = async ({
   group,
   now,
   wallClock,
+  pullBudget,
   context: { logger, runId, signal },
 }: CheckGroupOptions): Promise<{
   tally: LinkCheckTally;
@@ -374,6 +380,7 @@ const checkGroup = async ({
         linkIds: group.linkIds,
         now,
         execution,
+        pullBudget,
         logger,
         signal,
       }),
@@ -384,6 +391,10 @@ const checkGroup = async ({
     superseded: 0,
     failed: 0,
     paused: 0,
+    pullsStarted: 0,
+    pulled: 0,
+    deferred: 0,
+    refused: 0,
   } satisfies LinkCheckTally;
   if (Result.isError(checked) && signal.aborted) {
     // A stopped run leaves its links due as claimed; it is no failure of theirs.
@@ -457,6 +468,10 @@ export const createSharepointSyncPollTask =
       superseded: 0,
       failed: 0,
       paused: 0,
+      pullsStarted: 0,
+      pulled: 0,
+      deferred: 0,
+      refused: 0,
       throttledOrganizations: 0,
     };
     const throttled = new Set<SafeId<"organization">>();
@@ -476,6 +491,7 @@ export const createSharepointSyncPollTask =
         group,
         now,
         wallClock,
+        pullBudget: SHAREPOINT_SYNC_POLL.pullLimit - counts.pullsStarted,
         context: { logger, runId, signal },
       });
       counts.unchanged += tally.unchanged;
@@ -483,6 +499,10 @@ export const createSharepointSyncPollTask =
       counts.superseded += tally.superseded;
       counts.failed += tally.failed;
       counts.paused += tally.paused;
+      counts.pullsStarted += tally.pullsStarted;
+      counts.pulled += tally.pulled;
+      counts.deferred += tally.deferred;
+      counts.refused += tally.refused;
       if (end === LINK_CHECK_END.throttled) {
         throttled.add(group.organizationId);
       }

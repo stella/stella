@@ -8,7 +8,8 @@ import { panic } from "better-result";
 import {
   SHAREPOINT_FILE_LINK_STATUS,
   type SharepointFileLinkStatus,
-} from "@/api/db/schema";
+} from "@stll/api-contract/sharepoint";
+
 import {
   REMOTE_OBSERVATION,
   type RemoteItemObservation,
@@ -20,7 +21,7 @@ export type ObservedLink = {
   /** The item's ETag when the document last took its content. */
   remoteEtag: string;
   remoteCtag: string | null;
-  /** The newer ETag seen while the link is `remote_ahead`. */
+  /** The newer ETag seen while the link is `remote_ahead` or `pull_failed`. */
   seenEtag: string | null;
 };
 
@@ -55,8 +56,10 @@ export const observeLink = (
   switch (observation.type) {
     case REMOTE_OBSERVATION.notModified:
       switch (link.status) {
+        // Nothing changed: a newer file seen, pulled or not, keeps waiting.
         case SHAREPOINT_FILE_LINK_STATUS.inSync:
         case SHAREPOINT_FILE_LINK_STATUS.remoteAhead:
+        case SHAREPOINT_FILE_LINK_STATUS.pullFailed:
           return UNCHANGED;
         // The item is back, still at the content the document holds.
         case SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable:

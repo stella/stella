@@ -2,14 +2,16 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_REFUSAL_CODE,
+} from "@stll/api-contract/sharepoint";
 import { systemClock } from "@stll/test-kit";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
   organizationSettings,
-  SHAREPOINT_FILE_LINK_MODE,
   sharepointConnections,
   sharepointFileLinks,
   sharepointOAuthState,

@@ -10,6 +10,8 @@
 
 import { Result } from "better-result";
 
+import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
+
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -49,3 +51,21 @@ export const assertSharepointConnectionEnabled = async ({
 
     return Result.ok(undefined);
   });
+
+/**
+ * Keeping a file up to date has its own deployment flag, `FEATURE_SHAREPOINT_SYNC`.
+ * The routes that only read or remove a link answer under `FEATURE_SHAREPOINT`;
+ * every action that makes a link synced or pulls its file calls this, so the
+ * capability path, which no route flag gates, refuses the same way.
+ */
+export const requireSharepointSync = (): Result<void, HandlerError<422>> =>
+  isDeploymentFeatureEnabled("FEATURE_SHAREPOINT_SYNC")
+    ? Result.ok(undefined)
+    : Result.err(
+        new HandlerError({
+          status: 422,
+          code: SHAREPOINT_REFUSAL_CODE.syncUnavailable,
+          message: "Keeping SharePoint files up to date is not available",
+          hint: "The deployment's operator turns it on with FEATURE_SHAREPOINT_SYNC. Until then, import the file again with sharepoint.imports.create to take its current content.",
+        }),
+      );
