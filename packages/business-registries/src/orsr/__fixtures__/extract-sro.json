@@ -241,7 +241,7 @@
           "effectiveFrom": "2009-06-01T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Rozhodnutie jediného spoločníka zo dňa 24.05.2009 o zlúčení so spoločnosťou Kalmar Software, s.r.o., so sídlom Hlavná 58/C, 040 01 Košice,  IČO: 98860208, zapísanej v obchodnom registri Okresného súdu Košice I, Oddiel Sro, Vložka č. 31876/V, ktorá bola zrušená bez likvidácie a jej zlučení so spoločnosťou Tavira Systems, spol.  s r.o., so sídlom Kopčianska 92, 851 01 Bratislava,  IČO: 98327381, zapísanou v obchodnom registri Okresného súdu Bratislava I, Oddiel Sro, Vložka č. 29841/B, ktorá sa na základe zmluvy o zlúčení zo dňa 24.05.2009, spísanej vo forme notárskej zápisnice N 57/2010, Nz 14402/2010 notárkou JUDr. Zuzanou Halásovou, stáva právnym nástupcom Kalmar Software, s.r.o. a preberá všetky jej práva a záväzky. "
+          "value": "Rozhodnutie jediného spoločníka zo dňa 24.05.2009 o zlúčení so spoločnosťou Kalmar Software, s.r.o., so sídlom Hlavná 58/C, 040 01 Košice,  IČO: 98860208, zapísanej v obchodnom registri Okresného súdu Košice I, Oddiel Sro, Vložka č. 31876/V, ktorá bola zrušená bez likvidácie a jej zlučení so spoločnosťou Tavira Systems, spol.  s r.o., so sídlom Kopčianska 92, 851 01 Bratislava,  IČO: 98327381, zapísanou v obchodnom registri Okresného súdu Bratislava I, Oddiel Sro, Vložka č. 29841/B, ktorá sa na základe zmluvy o zlúčení zo dňa 24.05.2009, spísanej vo forme notárskej zápisnice N 57/2009, Nz 14402/2009 notárkou JUDr. Zuzanou Halásovou, stáva právnym nástupcom Kalmar Software, s.r.o. a preberá všetky jej práva a záväzky. "
         },
         {
           "current": true,
@@ -288,14 +288,14 @@
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 24500,
+          "depositPayedValue": 25520,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 24500,
+          "depositValue": 25520,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -323,14 +323,14 @@
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 25110,
+          "depositPayedValue": 26390,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 25110,
+          "depositValue": 26390,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -358,14 +358,14 @@
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 13280,
+          "depositPayedValue": 14065,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 13280,
+          "depositValue": 14065,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -393,14 +393,14 @@
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 13280,
+          "depositPayedValue": 14065,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 13280,
+          "depositValue": 14065,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -428,14 +428,14 @@
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 9870,
+          "depositPayedValue": 10440,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 9870,
+          "depositValue": 10440,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -463,14 +463,14 @@
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 24500,
+          "depositPayedValue": 25520,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 24500,
+          "depositValue": 25520,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",

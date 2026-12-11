@@ -110,14 +110,14 @@
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 24500,
+          "depositPayedValue": 25520,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 24500,
+          "depositValue": 25520,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",

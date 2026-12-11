@@ -172,7 +172,7 @@ describe("parseExtract (recorded s.r.o.)", () => {
       (item) => item.name === "Ing. Pavol Vrabec",
     );
     expect(peter?.share).toContain("Výška vkladu");
-    expect(peter?.share).toContain("24 500 EUR");
+    expect(peter?.share).toContain("25 520 EUR");
   });
 
   test("filters out non-current stakeholders", async () => {
