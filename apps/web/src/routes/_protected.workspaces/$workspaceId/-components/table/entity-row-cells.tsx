@@ -22,12 +22,16 @@ import { withDragAnnouncementData } from "@/components/drag-and-drop-live-region
 import { renderDragPreview } from "@/components/drag-preview";
 import { InlineEdit } from "@/components/inline-edit";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
   getEntityName,
   getFirstFile,
 } from "@/components/workspaces/entity-utils";
-import { useInspectorFlash } from "@/components/workspaces/hooks/use-inspector-flash";
+import {
+  inspectorTabForEntity,
+  useInspectorFlash,
+} from "@/components/workspaces/hooks/use-inspector-flash";
 import { RowActions } from "@/components/workspaces/row-actions";
 import type { VirtualAnchor } from "@/components/workspaces/row-actions";
 import { getOcrSource } from "@/components/workspaces/row-actions.logic";
@@ -113,81 +117,20 @@ const getCellContextMenuTarget = (
   }
 };
 
-type ActiveCellFlashInput = {
-  activeCellPropertyId: string | null;
-  activationSeq: number;
-  rowRef: React.RefObject<HTMLDivElement | null>;
-  visibleCells: TableCell[];
-};
-
-const useActiveCellFlash = ({
-  activeCellPropertyId,
-  activationSeq,
-  rowRef,
-  visibleCells,
-}: ActiveCellFlashInput) => {
-  const previousCellActivationSeq = useRef(activationSeq);
-
-  useExternalSyncEffect(() => {
-    const rowElement = rowRef.current;
-    if (
-      !rowElement ||
-      !activeCellPropertyId ||
-      activationSeq === previousCellActivationSeq.current
-    ) {
-      previousCellActivationSeq.current = activationSeq;
-      return;
-    }
-
-    const cellIndex = visibleCells.findIndex(
-      (cell) => cell.column.id === activeCellPropertyId,
-    );
-    const cellElement = rowElement.children.item(cellIndex);
-    if (!(cellElement instanceof HTMLElement)) {
-      previousCellActivationSeq.current = activationSeq;
-      return;
-    }
-
-    cellElement.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    const c = "var(--color-primary)";
-    const t = "transparent";
-    cellElement.animate(
-      [
-        { boxShadow: `inset 0 0 0 2px ${c}` },
-        { boxShadow: `inset 0 0 0 2px ${t}` },
-      ],
-      { duration: 500, easing: "ease-out" },
-    );
-    previousCellActivationSeq.current = activationSeq;
-  }, [activationSeq, activeCellPropertyId, rowRef, visibleCells]);
-};
-
-type ActiveRowInput = {
-  activeCellPropertyId: string | null;
-  activeEntityId: string | null;
-  activeTaskId: string | null;
-  entityId: string;
-};
-
-const isActiveRow = ({
-  activeCellPropertyId,
-  activeEntityId,
-  activeTaskId,
-  entityId,
-}: ActiveRowInput) =>
-  entityId === activeTaskId ||
-  (entityId === activeEntityId && activeCellPropertyId === null);
+const cellProperty = (entity: TableTreeNode, tab: InspectorTab | undefined) =>
+  tab?.type === "pdf"
+    ? (Object.values(entity.fields).find(
+        (field) => field?.id === (tab.justificationFieldId ?? null),
+      )?.propertyId ??
+      tab.propertyId ??
+      null)
+    : null;
 
 // -- Draggable table row --
 
 /** What the shell hands every row, plus what only the entity host knows. */
 export type DraggableRowProps = TableRowRenderInput & {
   workspaceId: string;
-  activeEntityId: string | null;
-  /** The extracted field whose evidence the active tab shows, if any. */
-  activeJustificationFieldId: string | null;
-  activePropertyId: string | null;
-  activeTaskId: string | null;
   editingEntityId: string | null;
   onRename: (entityId: string, newName: string) => void;
   onStartEditing: (entityId: string) => void;
@@ -202,10 +145,6 @@ export const DraggableRow = ({
   addPropertyColumn,
   table,
   workspaceId,
-  activeEntityId,
-  activeJustificationFieldId,
-  activePropertyId,
-  activeTaskId,
   contentMode,
   editingEntityId,
   expandedCellId,
@@ -248,28 +187,23 @@ export const DraggableRow = ({
     : undefined;
   const name = getEntityName(entity);
   const file = getFirstFile(entity);
-  const activeCellPropertyId =
-    entity.entityId === activeEntityId
-      ? (Object.values(entity.fields).find(
-          (field) => field?.id === activeJustificationFieldId,
-        )?.propertyId ?? activePropertyId)
-      : null;
-  const activeRow = isActiveRow({
-    activeCellPropertyId,
-    activeEntityId,
-    activeTaskId,
-    entityId: entity.entityId,
-  });
-  const activationSeq = useInspectorTabsStore((s) => s.activationSeq);
+  const activeTab = useInspectorTabsStore((state) =>
+    inspectorTabForEntity(state, entity.entityId),
+  );
+  const activeEntityId = activeTab?.type === "pdf" ? activeTab.entityId : null;
+  const activeRow =
+    activeTab?.type === "task" ||
+    (activeEntityId !== null && cellProperty(entity, activeTab) === null);
 
-  useInspectorFlash(entity.entityId, rowRef, {
-    enabled: activeCellPropertyId === null,
-  });
-  useActiveCellFlash({
-    activeCellPropertyId,
-    activationSeq,
-    rowRef,
-    visibleCells,
+  useInspectorFlash(entity.entityId, rowRef, (rowElement, tab) => {
+    const property = cellProperty(entity, tab);
+    if (property === null) {
+      return rowElement;
+    }
+    const cellIndex = visibleCells.findIndex(
+      (cell) => cell.column.id === property,
+    );
+    return cellIndex === -1 ? null : rowElement.children.item(cellIndex);
   });
 
   const { isDropTarget, pendingDrop } = useVersionOrNewFileDrop({

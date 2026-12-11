@@ -1,8 +1,23 @@
-import { useRef } from "react";
-
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import type {
+  InspectorTab,
+  InspectorTabsStore,
+} from "@/components/inspector/inspector-tabs-store";
+
+export const inspectorTabForEntity = (
+  state: InspectorTabsStore,
+  entityId: string,
+) => {
+  if (!state.activeId) {
+    return undefined;
+  }
+  const tab = state.tabs.find((item) => item.id === state.activeId);
+  return (tab?.type === "pdf" ? tab.entityId : tab?.id) === entityId
+    ? tab
+    : undefined;
+};
 
 /**
  * Scrolls an element into view and flashes a 2px primary outline on it
@@ -68,26 +83,26 @@ export const flashElement = (el: HTMLElement) => {
 export const useInspectorFlash = (
   entityId: string,
   ref: React.RefObject<HTMLElement | null>,
-  { enabled = true }: { enabled?: boolean } = {},
+  target?: (element: HTMLElement, tab: InspectorTab) => Element | null,
 ) => {
-  const isActive = useInspectorTabsStore((s) => {
-    if (!s.activeId) {
-      return false;
-    }
-    const tab = s.tabs.find((t) => t.id === s.activeId);
-    if (!tab) {
-      return false;
-    }
-    return tab.type === "pdf" ? tab.entityId === entityId : tab.id === entityId;
-  });
-  const seq = useInspectorTabsStore((s) => s.activationSeq);
-  const prevSeq = useRef(seq);
+  const onChange = useLatestCallback(
+    (state: InspectorTabsStore, prev: InspectorTabsStore) => {
+      if (state.activationSeq === prev.activationSeq) {
+        return;
+      }
 
-  useExternalSyncEffect(() => {
-    const el = ref.current;
-    if (enabled && el && isActive && seq !== prevSeq.current) {
-      flashElement(el);
-    }
-    prevSeq.current = seq;
-  }, [enabled, isActive, seq, ref]);
+      const tab = inspectorTabForEntity(state, entityId);
+      const el = ref.current;
+      if (!tab || !el) {
+        return;
+      }
+
+      const node = target ? target(el, tab) : el;
+      if (node instanceof HTMLElement) {
+        flashElement(node);
+      }
+    },
+  );
+
+  useMountEffect(() => useInspectorTabsStore.subscribe(onChange));
 };

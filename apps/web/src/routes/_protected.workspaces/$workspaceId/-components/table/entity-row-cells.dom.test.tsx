@@ -188,10 +188,6 @@ const TableFixture = ({ contentMode }: { contentMode: TableContentMode }) => {
             );
           }}
           workspaceId={WORKSPACE_ID}
-          activeEntityId={null}
-          activeJustificationFieldId={null}
-          activePropertyId={null}
-          activeTaskId={null}
           editingEntityId={null}
           onRename={() => undefined}
           onStartEditing={() => undefined}
