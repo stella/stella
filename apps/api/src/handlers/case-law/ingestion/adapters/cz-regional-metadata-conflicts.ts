@@ -210,7 +210,7 @@ export const czRegionalPublisherMetadataConflicts = ({
 }: {
   listing: PublisherFields;
   detail: PublisherFields;
-  opening: string;
+  opening: string | readonly string[];
 }): PublisherMetadataConflict[] => {
   const conflicts: PublisherMetadataConflict[] = [];
   const listingCourt = surfaceCourt(listing);
@@ -239,7 +239,14 @@ export const czRegionalPublisherMetadataConflicts = ({
     }
   }
 
-  const issuer = openingIssuer(opening);
+  const openingParagraphs = typeof opening === "string" ? [opening] : opening;
+  let issuer: ReturnType<typeof openingIssuer>;
+  for (const line of openingParagraphs) {
+    issuer = openingIssuer(line);
+    if (issuer !== undefined) {
+      break;
+    }
+  }
   if (issuer !== undefined) {
     const evidence: Evidence[] = [];
     if (

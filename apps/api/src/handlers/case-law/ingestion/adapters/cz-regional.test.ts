@@ -2110,15 +2110,18 @@ describe("publisher metadata conflicts", () => {
     item = listing,
     metadata = detail,
     opening = regionalOpening,
+  }: {
+    item?: typeof listing;
+    metadata?: typeof detail;
+    opening?: string | readonly string[];
   } = {}) => {
+    const headerLines = typeof opening === "string" ? [opening] : opening;
     const raw = JSON.stringify({
-      header: [
-        {
-          texts: [{ text: opening, anonStyle: "NONE" }],
-          styleLocalId: 1,
-          tableCellInfo: null,
-        },
-      ],
+      header: headerLines.map((line) => ({
+        texts: [{ text: line, anonStyle: "NONE" }],
+        styleLocalId: 1,
+        tableCellInfo: null,
+      })),
       verdictText: "Odvolání se zamítá.",
       metadata,
     });
@@ -2297,6 +2300,47 @@ describe("publisher metadata conflicts", () => {
         evidence: [
           { surface: "listing", value: listingEcli },
           { surface: "detail", value: detailEcli },
+        ],
+      },
+    ]);
+  });
+
+  test("looks past title paragraphs in header to detect an issuing-court conflict", () => {
+    const ecli = "ECLI:CZ:OSBN:2023:8.C.164.2022.1";
+    const { decision } = published({
+      item: {
+        ...listing,
+        soud: "Okresní soud v Benešově",
+        jednaciCislo: "8 C 164/2022",
+        datumVydani: "2023-03-21",
+        ecli,
+      },
+      metadata: {
+        ...detail,
+        courtCode: "OSBN",
+        caseNumber: { senate: 8, registry: "C", index: 164, year: 2022 },
+        decisionAt: "2023-03-21",
+        ecli,
+      },
+      opening: [
+        "ROZSUDEK",
+        "JMÉNEM REPUBLIKY",
+        "Okresní soud ve Frýdku-Místku rozhodl o návrhu.",
+      ],
+    });
+    expect(
+      v.parse(
+        publisherMetadataConflictsSchema,
+        decision.metadata[PUBLISHER_METADATA_CONFLICTS_KEY],
+      ),
+    ).toEqual([
+      {
+        kind: "issuing-court-conflict",
+        field: "court",
+        evidence: [
+          { surface: "listing", value: "Okresní soud v Benešově" },
+          { surface: "detail", value: "OSBN" },
+          { surface: "body-opening", value: "Okresní soud ve Frýdku-Místku" },
         ],
       },
     ]);

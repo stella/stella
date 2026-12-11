@@ -1252,10 +1252,9 @@ const publisherConflictObservations = (
   doc: CzRegionalFinaldoc,
 ): PublisherMetadataConflict[] => {
   const metadata = doc.metadata;
-  const opening = doc.header
-    ?.find(({ texts }) => texts.some(({ text }) => text.trim() !== ""))
-    ?.texts.map(({ text }) => text)
-    .join("");
+  const opening = (doc.header ?? [])
+    .map(({ texts }) => texts.map(({ text }) => text).join(""))
+    .filter((line) => line.trim() !== "");
   return czRegionalPublisherMetadataConflicts({
     listing: {
       caseNumber: item.jednaciCislo,
@@ -1275,7 +1274,7 @@ const publisherConflictObservations = (
           : undefined,
       ecli: typeof metadata?.ecli === "string" ? metadata.ecli : undefined,
     },
-    opening: opening ?? "",
+    opening,
   });
 };
 
