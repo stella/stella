@@ -1,6 +1,5 @@
 import { EventType } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { Temporal } from "temporal-polyfill/full";
 
 import {
   AGENT_HARNESSES,
@@ -22,6 +21,7 @@ import {
   DESKTOP_RUNNER_SESSION_LOSS_REASONS,
 } from "@stll/api-contract/desktop-runner";
 import { hmacSha256Hex } from "@stll/sha256/node";
+import { Temporal } from "@stll/time";
 
 import {
   ACP_CLIENT_INFO,

@@ -1,7 +1,6 @@
-import type { Temporal } from "temporal-polyfill/full";
-
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import type { Temporal } from "@stll/time";
 
 import type { HarnessFailure } from "../events";
 import type { AcpToolCallState } from "./tool-calls";

@@ -1,8 +1,8 @@
 import { panic, Result } from "better-result";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import { Temporal } from "@stll/time";
 
 import bundledManifestJson from "./harness-compatibility.json" with { type: "json" };
 

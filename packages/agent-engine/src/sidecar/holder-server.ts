@@ -12,7 +12,8 @@ import {
 } from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
+
+import { Temporal } from "@stll/time";
 
 import {
   PROTOCOL_LOG_KEY_BYTES,

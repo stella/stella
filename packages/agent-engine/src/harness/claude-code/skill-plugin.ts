@@ -9,9 +9,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 
 import type { DetachedRejectionSink } from "@stll/errors";
+import { Temporal } from "@stll/time";
 
 import type { HarnessSkillFolder } from "../adapter";
 import { loadableSkillFolders } from "../skill-folders";

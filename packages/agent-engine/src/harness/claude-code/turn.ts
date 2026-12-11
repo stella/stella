@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
@@ -10,6 +9,7 @@ import {
   chatLocalRunQuestionsSchema,
 } from "@stll/api-contract/chat-run-target";
 import { requestedNetworkHost } from "@stll/skills/network-hosts";
+import { Temporal } from "@stll/time";
 
 import type {
   HarnessInteractionResponse,

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
-import type { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
+
+import type { Temporal } from "@stll/time";
 
 import type { HarnessFailure } from "../events";
 import type { CodexRateLimits, CodexTurnError } from "./protocol";

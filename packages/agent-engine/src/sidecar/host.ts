@@ -4,7 +4,6 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
@@ -19,6 +18,7 @@ import type {
   DesktopRunnerCheckpointEvent,
 } from "@stll/api-contract/desktop-runner";
 import { createDetached } from "@stll/errors";
+import { Temporal } from "@stll/time";
 
 import { createAcpHarnessAdapter } from "../harness/acp/adapter";
 import { antigravityDefinition } from "../harness/acp/antigravity";

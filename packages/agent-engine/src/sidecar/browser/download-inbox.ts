@@ -1,11 +1,11 @@
 import { panic } from "better-result";
-import { Temporal } from "temporal-polyfill/full";
 
 import {
   browserDocumentAddress,
   type BrowserDownload,
 } from "@stll/api-contract/browser-control";
 import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+import { Temporal } from "@stll/time";
 
 import {
   type FileBrowserDownload,
