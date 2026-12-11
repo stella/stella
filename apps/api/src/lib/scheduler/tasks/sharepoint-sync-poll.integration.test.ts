@@ -286,7 +286,10 @@ const itemReads = (graph: FakeGraph) =>
     request.kind === FAKE_GRAPH_REQUEST.item ? [request.ifNoneMatch] : [],
   );
 
-/** The item each Graph request named; an upload's fragments name its session. */
+/**
+ * The item each Graph request named; an upload's fragments name its session,
+ * a read or create by name names the folder.
+ */
 const requestedItems = (graph: FakeGraph) =>
   graph.requests.flatMap((request) => {
     switch (request.kind) {
@@ -294,6 +297,9 @@ const requestedItems = (graph: FakeGraph) =>
       case FAKE_GRAPH_REQUEST.content:
       case FAKE_GRAPH_REQUEST.uploadSession:
         return [request.itemId];
+      case FAKE_GRAPH_REQUEST.child:
+      case FAKE_GRAPH_REQUEST.createSession:
+        return [request.parentId];
       case FAKE_GRAPH_REQUEST.fragment:
       case FAKE_GRAPH_REQUEST.uploadStatus:
       case FAKE_GRAPH_REQUEST.uploadCancel:

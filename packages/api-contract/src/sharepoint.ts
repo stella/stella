@@ -59,6 +59,14 @@ export const SHAREPOINT_REFUSAL_CODE = {
   conflictNotComparable: "sharepoint_conflict_not_comparable",
   /** The document's current version is not the one its synced file holds. */
   localVersionUnsynced: "sharepoint_local_version_unsynced",
+  /** The document is linked to a SharePoint file already. */
+  alreadyLinked: "sharepoint_already_linked",
+  /** SharePoint does not accept the file name. */
+  invalidFileName: "sharepoint_invalid_file_name",
+  /** The destination folder holds a file of that name; nothing was written. */
+  nameTaken: "sharepoint_name_taken",
+  /** The caller may not add files to the destination folder. */
+  destinationDenied: "sharepoint_destination_denied",
 } as const;
 
 /**
@@ -146,6 +154,8 @@ export const SHAREPOINT_WRITE_REFUSAL = {
   throttled: "throttled",
   /** Graph failed in a way the write cannot name. */
   upstream: "upstream",
+  /** A new file was to be created, and the folder holds one of that name. */
+  nameTaken: "name_taken",
 } as const;
 export type SharepointWriteRefusalKind =
   (typeof SHAREPOINT_WRITE_REFUSAL)[keyof typeof SHAREPOINT_WRITE_REFUSAL];
@@ -236,6 +246,15 @@ export const SHAREPOINT_LINK_PUSH_RESULT = {
   inSync: "in_sync",
   /** Another write or push moved the link first; its record stands. */
   superseded: "superseded",
+} as const;
+
+/**
+ * Where a document saved to SharePoint for the first time goes: a folder the
+ * caller picked, or the folder holding another linked document's file.
+ */
+export const SHAREPOINT_LINK_DESTINATION = {
+  folder: "folder",
+  besideLinkedDocument: "beside_linked_document",
 } as const;
 
 /** What a decision on a sync conflict did. */
