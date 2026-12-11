@@ -16,7 +16,7 @@
     "apps/web/src/components/breadcrumbs/workspace-breadcrumb.tsx": 1,
     "apps/web/src/components/catalogue/catalogue-row.tsx": 1,
     "apps/web/src/components/chat/attachment-chip.tsx": 3,
-    "apps/web/src/components/chat/chat-image-attachment.tsx": 1,
+    "apps/web/src/components/chat/chat-image-attachment.tsx": 3,
     "apps/web/src/components/chat/chat-thread-messages.tsx": 3,
     "apps/web/src/components/chat/generated-files-card.tsx": 1,
     "apps/web/src/components/chat/local-run-subagent-card.tsx": 1,
