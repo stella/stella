@@ -24610,54 +24610,6 @@
       "version": "2.7.3"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-plugin-process@2.4.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "74ae3d8549ae564c0397377373e262f340908eb23a5b9fbe03f2a00007dc0038"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "tauri-plugin-process",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/tauri-plugin-process@2.4.0",
-      "type": "library",
-      "version": "2.4.0"
-    },
-    {
       "bom-ref": "pkg:cargo/tauri-plugin-single-instance@2.5.5",
       "evidence": {
         "identity": [
@@ -37778,7 +37730,6 @@
         "pkg:cargo/tauri-plugin-global-shortcut@2.4.1",
         "pkg:cargo/tauri-plugin-notification@2.8.1",
         "pkg:cargo/tauri-plugin-opener@2.7.3",
-        "pkg:cargo/tauri-plugin-process@2.4.0",
         "pkg:cargo/tauri-plugin-single-instance@2.5.5",
         "pkg:cargo/tauri-plugin-updater@2.14.1",
         "pkg:cargo/tauri@2.13.0",
@@ -38409,13 +38360,6 @@
         "pkg:cargo/zbus@5.19.0"
       ],
       "ref": "pkg:cargo/tauri-plugin-opener@2.7.3"
-    },
-    {
-      "dependsOn": [
-        "pkg:cargo/tauri-plugin@2.8.0",
-        "pkg:cargo/tauri@2.13.0"
-      ],
-      "ref": "pkg:cargo/tauri-plugin-process@2.4.0"
     },
     {
       "dependsOn": [
