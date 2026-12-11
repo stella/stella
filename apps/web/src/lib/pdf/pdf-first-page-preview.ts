@@ -1,6 +1,5 @@
 import { Result } from "better-result";
 
-import { detached } from "@/lib/detached";
 import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
 import {
   browserUnsupportedViewerError,
@@ -22,8 +21,8 @@ type RenderPdfFirstPagePreviewOptions = {
 
 /**
  * Page 1 of a PDF as a PNG data URL, `widthPx` wide. Only page 1 is parsed.
- * Aborting cancels the load or render; the document is destroyed on every
- * exit.
+ * Aborting settles it as CANCELLED at once, whatever PDF.js is doing, and
+ * cancels a render; the document is destroyed on every exit.
  */
 export const renderPdfFirstPagePreview = async ({
   file,
@@ -63,19 +62,22 @@ export const renderPdfFirstPagePreview = async ({
 
   const loadingTask = getDocument({ data: data.value });
   let renderTask: RenderTask | null = null;
-  // Destroying the loading task also stops a document still being parsed.
+  // Each PDF.js step races the abort: a loading task destroyed after the
+  // worker handshake never settles its promise, so awaiting it alone could
+  // hang. The loading task is destroyed once, below, on every exit.
+  const abortion = Promise.withResolvers<never>();
   const onAbort = () => {
     renderTask?.cancel();
-    detached(loadingTask.destroy(), "pdf-first-page-preview.abort");
+    abortion.reject(signal.reason);
   };
   signal.addEventListener("abort", onAbort, { once: true });
+  const unlessAborted = async <T>(step: Promise<T>): Promise<T> =>
+    await Promise.race([step, abortion.promise]);
 
   const rendered = await Result.tryPromise({
     try: async () => {
-      const document = await loadingTask.promise;
-      signal.throwIfAborted();
-      const page = await document.getPage(1);
-      signal.throwIfAborted();
+      const document = await unlessAborted(loadingTask.promise);
+      const page = await unlessAborted(document.getPage(1));
       const { width, height } = page.getViewport({ scale: 1 });
       if (!(width > 0 && height > 0)) {
         return Result.err(
@@ -96,7 +98,7 @@ export const renderPdfFirstPagePreview = async ({
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
       renderTask = page.render({ canvas, viewport });
-      await renderTask.promise;
+      await unlessAborted(renderTask.promise);
       return Result.ok(canvas.toDataURL());
     },
     catch: (cause) => {
