@@ -101,7 +101,12 @@ export const defineTextFieldSpec = <TPayload, TItem>(spec: {
   path: spec.path,
   collect: (payload) => {
     const fields: McpStructuredTextField[] = [];
-    for (const [index, item] of spec.items(payload).entries()) {
+    const items = spec.items(payload);
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (item === undefined) {
+        continue;
+      }
       const value = spec.read(item, index);
       if (typeof value !== "string" || value.length === 0) {
         continue;

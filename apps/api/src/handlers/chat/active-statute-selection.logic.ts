@@ -179,7 +179,7 @@ const shareBudget = (
       // Too many marks for the budget to name; keep the act's order and stop.
       break;
     }
-    budgeted.push({ ...entry, kept: [] });
+    budgeted.push({ group: entry.group, index: entry.index, kept: [] });
     spent += cost;
   }
 
