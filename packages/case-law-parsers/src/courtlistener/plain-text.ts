@@ -251,13 +251,12 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
   }
   // The retention check reads the source through cheerio's own text, not
   // through the walk above.
-  const visible = load(input.text, null, false);
   return parseLayoutText(
     input,
     $.root().contents().toArray().map(textOf).join(""),
     {
       publisherLinks: $("a[href]").length,
-      visibleText: visibleHtmlText(visible.root()),
+      visibleText: visibleHtmlText($.root()),
     },
   );
 };
