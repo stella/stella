@@ -606,3 +606,84 @@ describe("a Claude Code sign-in that ends soon", () => {
     expect(events.at(-1)?.type).toBe("turn.failed");
   });
 });
+
+describe("auto mode unchecked tool approvals", () => {
+  test("a can_use_tool request marked auto_mode_unchecked offers only one-off approval options", async () => {
+    const session = new ClaudeCodeTurnSession({
+      gracePeriodMs: 50,
+      detached: (promise) => {
+        void promise;
+      },
+      stellaServer: "stella",
+      sandboxNetworkHosts: new Set(),
+      network: "open",
+      skillPluginDir: null,
+      approvedPlanMode: null,
+      background: {
+        keep: async () => await Promise.resolve(null),
+        stopBackground: async () => {
+          await Promise.resolve();
+        },
+      },
+    });
+    const replies: unknown[] = [];
+    const exited = Promise.resolve({ exitCode: 0, signal: null });
+    session.attach({
+      respond: (requestId, response) => {
+        replies.push({ requestId, response });
+      },
+      respondError: () => undefined,
+      sendUser: () => undefined,
+      request: async () => {
+        throw new Error("unexpected request");
+      },
+      closeInput: () => undefined,
+      kill: async () => await exited,
+      exited,
+    });
+    session.begin({
+      sessionId: harnessSessionId("session-auto-unchecked"),
+      continuation: { type: "fresh" },
+      unavailable: [],
+    });
+    session.handlers.controlRequest("ctrl-1", "can_use_tool", {
+      subtype: "can_use_tool",
+      tool_name: "Bash",
+      input: { command: "ls" },
+      tool_use_id: "tool-1",
+      auto_mode_unchecked: true,
+      permission_suggestions: [
+        { type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls" }] },
+      ],
+    });
+    const turn = session.turn();
+    const collected: HarnessEvent[] = [];
+    for await (const event of turn.events) {
+      collected.push(event);
+      if (event.type === "approval.requested") {
+        await turn.respond({
+          type: "approval",
+          requestId: event.request.requestId,
+          decision: "approve",
+        });
+        session.handlers.message("result", SUCCESS);
+      }
+    }
+    const approval = collected.find(
+      (event) => event.type === "approval.requested",
+    );
+    expect(approval?.type).toBe("approval.requested");
+    if (approval?.type === "approval.requested") {
+      expect(approval.request.options.map(({ decision }) => decision)).toEqual([
+        "approve",
+        "deny",
+      ]);
+    }
+    expect(replies).toEqual([
+      {
+        requestId: "ctrl-1",
+        response: { behavior: "allow", updatedInput: { command: "ls" } },
+      },
+    ]);
+  });
+});

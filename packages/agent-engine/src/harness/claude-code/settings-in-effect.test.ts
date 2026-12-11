@@ -25,7 +25,7 @@ const SENT = {
   },
 } as const;
 
-/** `get_settings` with `effective` as given and the rest as 2.1.335 sends it. */
+/** `get_settings` with `effective` as given and the rest as 2.1.341 sends it. */
 const answer = (effective: Record<string, unknown>) => ({
   effective,
   sources: [{ source: "flagSettings", settings: SENT }],
@@ -87,6 +87,27 @@ describe("full auto settings in effect", () => {
         check({ ...SENT, sandbox: { ...SENT.sandbox, filesystem } }),
       ).toContain("file rules");
     }
+  });
+
+  test("filesystem confinement disabled in the sandbox does not hold even when deny rules are present", () => {
+    expect(
+      check({
+        ...SENT,
+        sandbox: {
+          ...SENT.sandbox,
+          filesystem: { ...SENT.sandbox.filesystem, disabled: true },
+        },
+      }),
+    ).toContain("file rules");
+    expect(
+      check({
+        ...SENT,
+        sandbox: {
+          ...SENT.sandbox,
+          filesystem: { ...SENT.sandbox.filesystem, disabled: false },
+        },
+      }),
+    ).toBeNull();
   });
 
   test("skill folder rules that are missing or overruled by managed-only rules do not hold", () => {
