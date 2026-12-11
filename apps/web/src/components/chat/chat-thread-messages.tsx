@@ -17,6 +17,12 @@ import { isThirdPartyBoundaryRefusalError } from "@stll/anonymize-chat";
 import { isFixedInDesktopSettings } from "@stll/api-contract/ai-errors";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
+import {
+  CHAT_CONSULT_ACTIVITY_TYPE,
+  CHAT_CONSULT_STATUS,
+  CHAT_CONSULT_WORKER_STATUS,
+  parseChatConsultActivityContent,
+} from "@stll/api-contract/chat-consult";
 import { unansweredLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
 import { localRunSubagentGroups } from "@stll/api-contract/chat-local-run-steps";
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
@@ -81,6 +87,7 @@ import {
 } from "@stll/ui/entity-actions";
 import {
   ArrowUpIcon,
+  CheckIcon,
   ChevronRightIcon,
   CircleDashedIcon,
   ClockIcon,
@@ -212,7 +219,13 @@ import type { CreateDocumentDestination } from "@/components/chat/needs-matter-c
 import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
 import { RequestSecretCard } from "@/components/chat/request-secret-card";
 import { collectSourceChipEntries } from "@/components/chat/source-chips.logic";
-import { SpawnSubagentsCard } from "@/components/chat/spawn-subagents-card";
+import {
+  SpawnSubagentsCard,
+  SubagentsCallStatusIndicator,
+  SubagentsCardHeader,
+  SubagentsCardShell,
+} from "@/components/chat/spawn-subagents-card";
+import { SPAWN_SUBAGENTS_CALL_STATUS } from "@/components/chat/spawn-subagents-card.logic";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import {
   PendingToolApprovalCard,
@@ -2743,8 +2756,71 @@ type ChatActivityPartProps = {
   part: Extract<ChatUIPart, { type: "activity" }>;
 };
 
+const renderConsultStatusIcon = (
+  status:
+    | typeof CHAT_CONSULT_STATUS.running
+    | typeof CHAT_CONSULT_STATUS.synthesizing
+    | typeof CHAT_CONSULT_STATUS.completed
+    | typeof CHAT_CONSULT_STATUS.failed
+    | typeof CHAT_CONSULT_STATUS.cancelled,
+) => {
+  if (
+    status === CHAT_CONSULT_STATUS.running ||
+    status === CHAT_CONSULT_STATUS.synthesizing
+  ) {
+    return (
+      <SubagentsCallStatusIndicator
+        status={SPAWN_SUBAGENTS_CALL_STATUS.running}
+      />
+    );
+  }
+  if (
+    status === CHAT_CONSULT_STATUS.failed ||
+    status === CHAT_CONSULT_STATUS.cancelled
+  ) {
+    return (
+      <SubagentsCallStatusIndicator
+        status={SPAWN_SUBAGENTS_CALL_STATUS.failed}
+      />
+    );
+  }
+  return (
+    <SubagentsCallStatusIndicator status={SPAWN_SUBAGENTS_CALL_STATUS.done} />
+  );
+};
+
+const renderConsultWorkerStatusIcon = (
+  status:
+    | typeof CHAT_CONSULT_WORKER_STATUS.working
+    | typeof CHAT_CONSULT_WORKER_STATUS.done
+    | typeof CHAT_CONSULT_WORKER_STATUS.error,
+) => {
+  if (status === CHAT_CONSULT_WORKER_STATUS.working) {
+    return (
+      <SubagentsCallStatusIndicator
+        status={SPAWN_SUBAGENTS_CALL_STATUS.running}
+      />
+    );
+  }
+  if (status === CHAT_CONSULT_WORKER_STATUS.done) {
+    return (
+      <CheckIcon
+        aria-hidden="true"
+        className="text-muted-foreground size-3.5 shrink-0"
+      />
+    );
+  }
+  return (
+    <CircleDashedIcon
+      aria-hidden="true"
+      className="text-destructive size-3.5 shrink-0"
+    />
+  );
+};
+
 const ChatActivityPart = ({ part }: ChatActivityPartProps) => {
   const t = useTranslations();
+  const format = useFormatter();
   let labelKey: TranslationKey;
   switch (part.activityType) {
     case "progress":
@@ -2753,6 +2829,45 @@ const ChatActivityPart = ({ part }: ChatActivityPartProps) => {
     case "review":
       labelKey = "chat.activity.review";
       break;
+    case CHAT_CONSULT_ACTIVITY_TYPE: {
+      const consult = parseChatConsultActivityContent(part.content);
+      if (consult === null) {
+        return (
+          <UnknownChatActivity
+            key={part.activityType}
+            activityType={part.activityType}
+          />
+        );
+      }
+      return (
+        <SubagentsCardShell>
+          <SubagentsCardHeader
+            sizeLabel={format.number(consult.workers.length)}
+            status={renderConsultStatusIcon(consult.status)}
+            title={t("chat.tool.spawn_subagents")}
+          />
+          <ul className="border-border/50 border-t px-3">
+            {consult.workers.map((worker) => (
+              <li
+                className="flex items-center justify-between gap-2 py-2 text-xs"
+                key={worker.id}
+              >
+                <TruncatedText
+                  className="text-foreground font-mono"
+                  lines={1}
+                  render={<span />}
+                >
+                  {worker.status === CHAT_CONSULT_WORKER_STATUS.done
+                    ? `${worker.actualProvider}:${worker.actualModelId}`
+                    : `${worker.target.provider}:${worker.target.modelId}`}
+                </TruncatedText>
+                {renderConsultWorkerStatusIcon(worker.status)}
+              </li>
+            ))}
+          </ul>
+        </SubagentsCardShell>
+      );
+    }
     // A part a newer release stored: named, never read or rendered here.
     case UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE:
       labelKey = "chat.activity.newerVersion";

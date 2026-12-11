@@ -84,6 +84,7 @@
     "./chat-draft-verification": "./src/chat-draft-verification.ts",
     "./chat-connector": "./src/chat-connector.ts",
     "./chat-context-notice": "./src/chat-context-notice.ts",
+    "./chat-consult": "./src/chat-consult.ts",
     "./internal-ui-transport": "./src/internal-ui-transport.ts",
     "./chat-secret": "./src/chat-secret.ts",
     "./chat-thread-shares": "./src/chat-thread-shares.ts",

@@ -75,6 +75,7 @@ export const FAILURE_TAGS = [
   "ChatCommandReplayedError",
   "ChatCompactionError",
   "ChatConfigurationError",
+  "ChatConsultPlanError",
   "ChatContentV3UpgradeError",
   "ChatDeliveryError",
   "ChatEmptyCompletionError",

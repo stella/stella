@@ -7,6 +7,7 @@ import type { ChatSendMode } from "@stll/anonymize-chat";
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   BROWSER_CONTROL_PROTOCOL_VERSION,
+  CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_INPUT_REFUSAL_CODE,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
@@ -2692,6 +2693,31 @@ const localRunForTurn = (
 ): LocalChatRun | undefined =>
   localRun?.withAttachments(attachments).withResourceOrigin(origin);
 
+const validateConsultTurn = ({
+  consult,
+  messageRole,
+  resume,
+}: {
+  consult: unknown;
+  messageRole: string;
+  resume: readonly { interruptId: string }[] | undefined;
+}): Result<void, HandlerError> => {
+  if (
+    consult !== undefined &&
+    (resume !== undefined || messageRole !== "user")
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 422,
+        code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+        message:
+          "Multi-model consult cannot be combined with a tool approval or interrupt continuation.",
+      }),
+    );
+  }
+  return Result.ok(undefined);
+};
+
 export const createSendMessage = (
   dependencies: SendMessageDependencies = SEND_MESSAGE_DEPENDENCIES,
 ) =>
@@ -2768,6 +2794,11 @@ export const createSendMessage = (
           }),
         );
       }
+      yield* validateConsultTurn({
+        consult: requestedBody.consult,
+        messageRole: requestedBody.message.role,
+        resume,
+      });
       if (
         resume !== undefined &&
         new Set(resume.map(({ interruptId }) => interruptId)).size !==
@@ -3988,6 +4019,9 @@ export const createSendMessage = (
                     chatContext.localRunAttachments,
                     visualOrigin,
                   ),
+                  ...(body.consult === undefined
+                    ? {}
+                    : { consult: body.consult }),
                   usageLane: turnLane.lane,
                   decisionPassageStamper: createTurnDecisionPassageStamper({
                     caseLawDb: dependencies.caseLawDb,
