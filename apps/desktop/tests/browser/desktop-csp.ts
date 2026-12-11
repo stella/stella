@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 
 import { sha256Base64 } from "@stll/sha256/node";
-import { retryLoopbackRequest } from "@stll/test-kit";
+import { retryLoopbackRequest } from "@stll/test-kit/retry-loopback";
 
 /**
  * Serves a window under the Content Security Policy the desktop ships, so a
