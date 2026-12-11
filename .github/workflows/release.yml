@@ -1319,23 +1319,22 @@ jobs:
           # verified that the environment serves this commit and publishes
           # it. A failed promotion therefore leaves an immutable tag,
           # immutable images and a draft, and the previous release stays
-          # what users see. `gh` resolves a draft by its tag, so a rerun
-          # reuses the object; a release already published by an earlier
-          # run is left as it is. Beta and alpha tags promote nowhere, so
-          # nothing would publish their draft: they are published here.
-          if ! bash "$GH_RETRY_SCRIPT" release view "$RELEASE_REF" >/dev/null; then
-            extra_args=()
-            case "$RELEASE_REF" in
-              *-rc.*) extra_args+=(--draft --prerelease) ;;
-              *-*) extra_args+=(--prerelease) ;;
-              *) extra_args+=(--draft) ;;
-            esac
-            bash "$GH_RETRY_SCRIPT" release create "$RELEASE_REF" \
-              --title "$RELEASE_REF" \
-              --notes-file NOTES.md \
-              --verify-tag \
-              "${extra_args[@]}"
-          fi
+          # what users see. A rerun reuses the release the tag already has
+          # (release-create-once.sh reads it from the release list); a
+          # release already published by an earlier run is left as it is.
+          # Beta and alpha tags promote nowhere, so nothing would publish
+          # their draft: they are published here.
+          extra_args=()
+          case "$RELEASE_REF" in
+            *-rc.*) extra_args+=(--draft --prerelease) ;;
+            *-*) extra_args+=(--prerelease) ;;
+            *) extra_args+=(--draft) ;;
+          esac
+          bash .workflow-source/scripts/release-create-once.sh "$GITHUB_REPOSITORY" "$RELEASE_REF" \
+            --title "$RELEASE_REF" \
+            --notes-file NOTES.md \
+            --verify-tag \
+            "${extra_args[@]}"
           GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" release-manifest.json --clobber
           if [[ "$EXTENSION_PACKAGED" == "true" ]]; then
             GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" "apps/extension/.output/stella-extension-chrome-${VERSION}.zip" --clobber
@@ -1417,27 +1416,27 @@ jobs:
             if [[ -n "$existing" && "$existing" != "$digest" ]]; then echo '::error::Stable image tag differs from RC'; exit 1; fi
             if [[ -z "$existing" ]]; then docker buildx imagetools create --tag "$image:$RELEASE_REF" "$image@$digest"; fi
           done
-          if ! bash "$GH_RETRY_SCRIPT" release view "$RELEASE_REF" >/dev/null; then
-            GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release view "$RC_REF" --json body --jq .body > NOTES.md
-            manual_notes="docs/changelog/${RELEASE_REF}.md"
-            if [[ -L "$manual_notes" ]]; then
+          # The notes are used only when the release is created; a rerun
+          # reuses the release the tag already has, notes included.
+          GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release view "$RC_REF" --json body --jq .body > NOTES.md
+          manual_notes="docs/changelog/${RELEASE_REF}.md"
+          if [[ -L "$manual_notes" ]]; then
+            echo "Manual release description must be a regular file: ${manual_notes}" >&2
+            exit 1
+          fi
+          if [[ -e "$manual_notes" ]]; then
+            if [[ ! -f "$manual_notes" ]]; then
               echo "Manual release description must be a regular file: ${manual_notes}" >&2
               exit 1
             fi
-            if [[ -e "$manual_notes" ]]; then
-              if [[ ! -f "$manual_notes" ]]; then
-                echo "Manual release description must be a regular file: ${manual_notes}" >&2
-                exit 1
-              fi
-              {
-                cat "$manual_notes"
-                printf '\n\n## Changes\n\n'
-                cat NOTES.md
-              } > NOTES.with-manual.md
-              mv NOTES.with-manual.md NOTES.md
-            fi
-            bash "$GH_RETRY_SCRIPT" release create "$RELEASE_REF" --draft --verify-tag --title "$RELEASE_REF" --notes-file NOTES.md
+            {
+              cat "$manual_notes"
+              printf '\n\n## Changes\n\n'
+              cat NOTES.md
+            } > NOTES.with-manual.md
+            mv NOTES.with-manual.md NOTES.md
           fi
+          bash scripts/release-create-once.sh "$GITHUB_REPOSITORY" "$RELEASE_REF" --draft --verify-tag --title "$RELEASE_REF" --notes-file NOTES.md
           GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" release-manifest.json --clobber
           GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" "$RUNNER_TEMP/released-surface/mcp-surface.json" --clobber
           for asset in rc/*.zip; do
