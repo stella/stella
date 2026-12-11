@@ -305,6 +305,7 @@ const statedResultCount = (html: string): number | null => {
 /** Default lookback when no cursor is provided. */
 const DEFAULT_LOOKBACK_DAYS = 30;
 
+// parser-output-unchanged: caching compiled RegExp patterns preserves identical HTML extraction
 const hiddenFieldPatternCache = new Map<string, RegExp>();
 
 /** Extract a hidden input value from HTML by field name. */

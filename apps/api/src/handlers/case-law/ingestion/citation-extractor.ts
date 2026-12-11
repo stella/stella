@@ -2396,6 +2396,8 @@ const citationsOf = (
 ): ExtractedCitation[] => {
   const byKey = new Map<string, ExtractedCitation>();
   const positions = new Map<string, CitationPosition>();
+  // parser-output-unchanged: [case-law-citations] direct Map population preserves identical section text lookup
+  // parser-output-unchanged: [case-law-reviews] direct Map population preserves identical section text lookup
   const sectionText = new Map<number, string>();
   for (const section of sections) {
     sectionText.set(section.index, section.text);

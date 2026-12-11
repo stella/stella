@@ -269,6 +269,7 @@ const manifestItem = (value: unknown): FindokDocumentItem | undefined => {
   ) {
     return undefined;
   }
+  // parser-output-unchanged: split and static regex validate identical archive/PDF path format
   const stem = String(stammNr);
   const zipParts = item.pathZip.split("/");
   const pdfParts = item.pathPdf.split("/");
