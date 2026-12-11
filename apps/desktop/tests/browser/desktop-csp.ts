@@ -45,7 +45,9 @@ export const enforceDesktopCsp = async (page: Page) => {
   await page.route(
     (url) => url.pathname === "/" || url.pathname.endsWith(".html"),
     async (route) => {
-      const response = await retryLoopbackRequest(() => route.fetch());
+      const response = await retryLoopbackRequest(
+        async () => await route.fetch(),
+      );
       const html = await response.text();
       const hashes = [...html.matchAll(INLINE_SCRIPT)].map(
         ([, body = ""]) => `'sha256-${sha256Base64(body)}'`,
