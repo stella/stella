@@ -34,12 +34,11 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
  *
  * Sign-in leaves the signed session snapshot cookie, so auth reads no session
  * row: member role and AI settings (2), then the AI gate confirms the caller
- * is still a member (1). The handler reads the caller's skills, then the chat
- * tool inputs a built-in skill's required tools are decided over: tool
- * overrides, matters, web-search keys and registry credentials, each in its
- * own scoped transaction (5 x 2).
+ * is still a member (1). The handler reads the caller's skills and the org-scoped
+ * tool inputs (tool overrides, web-search keys and registry credentials) inside
+ * one scoped transaction (1 + 4), and reads accessible matters in parallel (1 + 1).
  */
-const WITH_SESSION_SNAPSHOT = 13;
+const WITH_SESSION_SNAPSHOT = 10;
 /**
  * Without the snapshot cookie auth checks the live session row and reads its
  * user (2). The first such call also records the session's activity; later

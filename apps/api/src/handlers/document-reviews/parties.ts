@@ -219,9 +219,9 @@ export const createReviewParties = ({
     const organizationId = session.activeOrganizationId;
     const targetRef = { ...body.target, workspaceId };
 
-    const loadedEntities = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.entities.findMany({
+    const loaded = yield* Result.await(
+      safeDb(async (tx) => {
+        const loadedEntities = await tx.query.entities.findMany({
           where: { id: { in: [targetRef.entityId] } },
           columns: { id: true, workspaceId: true },
           limit: 1,
@@ -233,22 +233,20 @@ export const createReviewParties = ({
               },
             },
           },
-        }),
-      ),
-    );
-    const selection = resolveReviewSelection({
-      target: targetRef,
-      references: [],
-      entities: loadedEntities,
-    });
-    if (Result.isError(selection)) {
-      return Result.err(selection.error);
-    }
-    const { entityId, entityVersionId, file } = selection.value.target;
-
-    const cached = yield* Result.await(
-      safeDb((tx) =>
-        tx
+        });
+        const selection = resolveReviewSelection({
+          target: targetRef,
+          references: [],
+          entities: loadedEntities,
+        });
+        if (Result.isError(selection)) {
+          return {
+            type: "selection-error" as const,
+            error: selection.error,
+          };
+        }
+        const { entityId, entityVersionId, file } = selection.value.target;
+        const cached = await tx
           .select({ parties: documentReviewParties.parties })
           .from(documentReviewParties)
           .where(
@@ -261,10 +259,20 @@ export const createReviewParties = ({
               ),
             ),
           )
-          .limit(1),
-      ),
+          .limit(1);
+        return {
+          type: "loaded" as const,
+          entityId,
+          entityVersionId,
+          file,
+          cachedRow: cached.at(0),
+        };
+      }),
     );
-    const cachedRow = cached.at(0);
+    if (loaded.type === "selection-error") {
+      return Result.err(loaded.error);
+    }
+    const { entityId, entityVersionId, file, cachedRow } = loaded;
     if (cachedRow !== undefined) {
       return Result.ok(cachedPartiesAnswer(entityVersionId, cachedRow.parties));
     }

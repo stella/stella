@@ -14,6 +14,7 @@ import { DenueAuthError } from "@stll/business-registries/denue";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import type { SafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
@@ -103,16 +104,23 @@ type OrganizationRegistryOptions = {
   organizationId: SafeId<"organization">;
 };
 
-export const getOrganizationRegistryDispatch = async ({
-  scopedDb,
-  organizationId,
-}: OrganizationRegistryOptions) => {
-  const rows = await scopedDb((tx) =>
-    tx.query.businessRegistryCredentials.findMany({
-      where: { organizationId: { eq: organizationId } },
-      limit: BUSINESS_REGISTRY_CREDENTIAL_SLUGS.length,
-    }),
-  );
+export const loadOrganizationRegistryCredentialRows = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+) =>
+  await tx.query.businessRegistryCredentials.findMany({
+    where: { organizationId: { eq: organizationId } },
+    limit: BUSINESS_REGISTRY_CREDENTIAL_SLUGS.length,
+  });
+
+export type OrganizationRegistryCredentialRow = Awaited<
+  ReturnType<typeof loadOrganizationRegistryCredentialRows>
+>[number];
+
+export const buildOrganizationRegistryDispatch = async (
+  organizationId: SafeId<"organization">,
+  rows: readonly OrganizationRegistryCredentialRow[],
+) => {
   const configured = await Promise.all(
     rows.map(async (row) => ({
       registry: row.registry,
@@ -134,6 +142,17 @@ export const getOrganizationRegistryDispatch = async ({
     ...BUSINESS_REGISTRY_DISPATCH,
     ...Object.fromEntries(overrides),
   };
+};
+
+export const getOrganizationRegistryDispatch = async ({
+  scopedDb,
+  organizationId,
+}: OrganizationRegistryOptions) => {
+  const rows = await scopedDb(
+    async (tx) =>
+      await loadOrganizationRegistryCredentialRows(tx, organizationId),
+  );
+  return await buildOrganizationRegistryDispatch(organizationId, rows);
 };
 
 export const getOrganizationRegistryHandler = async ({
