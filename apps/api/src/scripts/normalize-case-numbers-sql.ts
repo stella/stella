@@ -10,11 +10,13 @@
  * where a database test can execute it, is what closes that gap.
  */
 
+import { panic } from "better-result";
 import { and, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { refreshCaseLawDecisionSlugTx } from "@/api/handlers/case-law/decisions/slug-backfill";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   writeDecisionResolution,
@@ -75,7 +77,7 @@ export const normalizeSheetNumbersTx = async (
     return { normalized: 0, reopened: 0 };
   }
   const written = await writeDecisionResolution(tx, batch, async (rowTx) => {
-    const returned = new Set(
+    const returned = new Map(
       executedRows(
         // audit: skip — operator normalization of public case-law dockets
         await rowTx.execute(sql`
@@ -88,13 +90,34 @@ export const normalizeSheetNumbersTx = async (
           batch.map((id) => sql`${id}::uuid`),
           sql`, `,
         )})
-        RETURNING d.id
+          AND d.source_document_id IS NOT NULL
+          AND d.case_number ~ ${SHEET_PATTERN}
+        RETURNING d.id, d.case_number, d.slug
       `),
-      ).flatMap((row) =>
-        isRecord(row) && typeof row["id"] === "string" ? [row["id"]] : [],
-      ),
+      ).map((row) => {
+        if (!isRecord(row)) {
+          return panic("Expected a normalized case-law decision");
+        }
+        const { id, case_number: caseNumber, slug } = row;
+        if (
+          typeof id !== "string" ||
+          typeof caseNumber !== "string" ||
+          (slug !== null && typeof slug !== "string")
+        ) {
+          return panic("Normalized case-law decision has invalid slug inputs");
+        }
+        return [id, { caseNumber, slug }] as const;
+      }),
     );
-    const rows = batch.filter((id) => returned.has(id)).map((id) => ({ id }));
+    const rows = [];
+    for (const id of batch) {
+      const row = returned.get(id);
+      if (row !== undefined) {
+        // db-await-in-loop: each updated decision allocates against the unique slug index.
+        await refreshCaseLawDecisionSlugTx(rowTx, { id, ...row });
+        rows.push({ id });
+      }
+    }
     return { value: rows.length, written: writtenDecisions(rows) };
   });
   return {

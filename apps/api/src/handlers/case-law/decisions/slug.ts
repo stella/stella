@@ -1,6 +1,7 @@
 import {
   createCaseLawDecisionSlug,
   fitCaseLawDecisionSlug,
+  legacyCaseLawSlug,
 } from "@stll/api-contract/case-law-decision-route";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256 } from "@stll/sha256/bun";
@@ -8,6 +9,7 @@ import { createSha256 } from "@stll/sha256/bun";
 import type { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
 
 const CASE_LAW_DECISION_SLUG_HASH_LENGTH = 16;
+const SLUG_COLLISION_SUFFIX = /-[0-9a-f]{16}$/u;
 export const CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS = [
   0, 1, 2, 3, 4,
 ] as const;
@@ -40,6 +42,29 @@ export const createCaseLawDecisionSlugCandidate = ({
     .digest("hex")
     .slice(0, CASE_LAW_DECISION_SLUG_HASH_LENGTH);
   return fitCaseLawDecisionSlug({ baseSlug, suffix: `-${digest}` });
+};
+
+/** A published slug is current if its docket is current. The historical
+ * fold and collision suffixes may predate the row's current storage key. */
+export const caseLawDecisionSlugNeedsRefresh = ({
+  caseNumber,
+  slug,
+}: {
+  caseNumber: string;
+  slug: string | null;
+}): boolean => {
+  if (slug === null) {
+    return false;
+  }
+  const suffix = SLUG_COLLISION_SUFFIX.exec(slug)?.[0];
+  const matches = (baseSlug: string) =>
+    slug === baseSlug ||
+    (suffix !== undefined &&
+      slug === fitCaseLawDecisionSlug({ baseSlug, suffix }));
+  return (
+    !matches(createCaseLawDecisionSlug(caseNumber)) &&
+    !matches(legacyCaseLawSlug(caseNumber))
+  );
 };
 
 /**

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -128,6 +129,53 @@ afterAll(async () => {
 });
 
 describe("case-law decision slug allocation", () => {
+  test("a corrected docket follows the same decision into its new slug ladder", async () => {
+    const old = decisionAt("4C/17/2020", "corrected-docket");
+    const corrected = decisionAt("4C/71/2020", "corrected-docket");
+    await ingest(old);
+    await ingest(decisionAt(corrected.caseNumber, "same-docket"));
+    expect(await slugOfDocument("corrected-docket")).toBe("4c-17-2020");
+    const readDecision = async () =>
+      (
+        await db
+          .select({
+            id: caseLawDecisions.id,
+            caseNumber: caseLawDecisions.caseNumber,
+            slug: caseLawDecisions.slug,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceDocumentId, "corrected-docket"))
+      ).at(0);
+    const before = (await readDecision()) ?? panic("Missing original docket");
+    const refresh = async (input: IngestionResult, observationOrder: bigint) =>
+      (
+        await processDecision({
+          input,
+          observationOrder,
+          sourceId,
+          scopedDb,
+          observedAt: new Date("2026-07-31T12:01:00.000Z"),
+        })
+      ).unwrap();
+    await refresh(corrected, 2n);
+    const after = (await readDecision()) ?? panic("Missing corrected docket");
+    expect(after.id).toBe(before.id);
+    expect(after.caseNumber).toBe(corrected.caseNumber);
+    expect(after.slug).toMatch(/^4c-71-2020-[a-f0-9]{16}$/u);
+    expect(await slugOfDocument("same-docket")).toBe("4c-71-2020");
+    await refresh(old, 1n);
+    await refresh(corrected, 3n);
+    expect(await readDecision()).toEqual(after);
+
+    await db
+      .update(caseLawDecisions)
+      .set({ slug: "4c-17-2020" })
+      .where(eq(caseLawDecisions.sourceDocumentId, "corrected-docket"));
+    const { fulltext: _fulltext, ...listing } = old;
+    await refresh({ ...listing, isListingOnly: true }, 4n);
+    expect(await readDecision()).toEqual({ ...after, slug: "4c-17-2020" });
+  });
+
   test("a colliding base slug takes the same candidate in the one row write", async () => {
     const free = newLog();
     await ingest(decisionAt("1C/7/2020", "free-a"), recordingDb(free));

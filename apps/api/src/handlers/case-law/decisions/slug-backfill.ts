@@ -1,4 +1,5 @@
-import { and, asc, eq, gt, isNull } from "drizzle-orm";
+import { panic } from "better-result";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-route";
@@ -6,12 +7,16 @@ import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-
 import { CASE_LAW_DECISIONS_SLUG_UIDX } from "@/api/db/online-unique-indexes";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
+  caseLawDecisionSlugNeedsRefresh,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
@@ -20,6 +25,7 @@ type BackfillRow = {
   id: SafeId<"caseLawDecision">;
   caseNumber: string;
 };
+type SlugWriteRow = BackfillRow & { slug: string | null };
 
 export type CaseLawSlugBackfillResult = {
   written: number;
@@ -33,7 +39,12 @@ const isSlugUniqueViolation = (error: unknown): boolean =>
     CASE_LAW_DECISIONS_SLUG_UIDX,
   );
 
-const assignSlug = async (db: ScopedDb, row: BackfillRow): Promise<boolean> => {
+/** Allocate a slug for the observed docket, with the row id as collision salt.
+ * The caller may lend a savepoint so a retry stays within its identity write. */
+const writeCaseLawDecisionSlug = async (
+  db: ScopedDb,
+  row: SlugWriteRow,
+): Promise<boolean> => {
   const baseSlug = createCaseLawDecisionSlug(row.caseNumber);
 
   for (const [
@@ -45,17 +56,28 @@ const assignSlug = async (db: ScopedDb, row: BackfillRow): Promise<boolean> => {
       identity: row.id,
       attempt,
     });
+    const write = replayWrite(caseLawDecisions, {
+      slug,
+      updatedAt:
+        row.slug === null ? sql`${caseLawDecisions.updatedAt}` : sql`now()`,
+    });
 
     try {
-      // Compare-and-set on a still-null slug: a concurrent writer may have
-      // filled this row, in which case we leave its slug untouched.
+      // Both the docket and slug must still match the selected row.
       const updated = await db((tx) =>
-        // audit: skip — backfills a derived public slug, not user-facing state
+        // audit: skip — assigns a derived URL to public corpus data
         tx
           .update(caseLawDecisions)
-          .set({ slug })
+          .set(write.set)
           .where(
-            and(eq(caseLawDecisions.id, row.id), isNull(caseLawDecisions.slug)),
+            and(
+              write.setWhere,
+              eq(caseLawDecisions.id, row.id),
+              eq(caseLawDecisions.caseNumber, row.caseNumber),
+              row.slug === null
+                ? isNull(caseLawDecisions.slug)
+                : eq(caseLawDecisions.slug, row.slug),
+            ),
           )
           .returning({ id: caseLawDecisions.id }),
       );
@@ -73,6 +95,22 @@ const assignSlug = async (db: ScopedDb, row: BackfillRow): Promise<boolean> => {
   }
 
   return false;
+};
+
+/** Refresh an allocated reader slug in the transaction holding its updated identity. */
+export const refreshCaseLawDecisionSlugTx = async (
+  tx: Transaction,
+  row: SlugWriteRow,
+): Promise<void> => {
+  if (
+    caseLawDecisionSlugNeedsRefresh(row) &&
+    !(await writeCaseLawDecisionSlug(
+      (work) => withAggregateSavepoint(tx, work),
+      row,
+    ))
+  ) {
+    return panic("Locked case-law decision changed during slug refresh");
+  }
 };
 
 /**
@@ -122,7 +160,10 @@ export const backfillCaseLawSlugs = async (
     for (const row of rows) {
       try {
         // db-await-in-loop: per-row unique-index compare-and-set; one collision must not abort the batch
-        const wrote = await assignSlug(db, row);
+        const wrote = await writeCaseLawDecisionSlug(db, {
+          ...row,
+          slug: null,
+        });
         if (wrote) {
           written += 1;
         }
