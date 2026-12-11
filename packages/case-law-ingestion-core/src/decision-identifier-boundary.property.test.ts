@@ -130,7 +130,7 @@ describe("every identifier that crosses the plain-text boundary is one the store
 
   test("a decision is refused typed or holds only identifiers the write keeps, and none that could be kept is lost", () => {
     assertProperty(
-      "plain-text identifiers are persistable and complete",
+      "a decision is refused typed or holds only identifiers the write keeps, and none that could be kept is lost",
       fc.property(
         identifier,
         fc.array(identifier, { maxLength: 6 }),
