@@ -201,8 +201,8 @@ const reconnectFirst = () =>
 
 const fileReadConsentRequired = () =>
   new HandlerError({
-    status: 409,
-    code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+    status: 403,
+    code: SHAREPOINT_REFUSAL_CODE.accessDenied,
     message:
       "Keeping a file up to date needs file-read access on your Microsoft account",
     hint: "Grant file-read access to your Microsoft account in SharePoint settings, then send this again.",
@@ -235,10 +235,10 @@ const connectionRefusal = async (
   }
   switch (connection.status) {
     case "connected":
-      if (
-        connection.scope === null ||
-        !grantedCapabilities(connection.scope).includes("files.read")
-      ) {
+      if (connection.scope === null) {
+        return reconnectFirst();
+      }
+      if (!grantedCapabilities(connection.scope).includes("files.read")) {
         return fileReadConsentRequired();
       }
       return null;
@@ -352,7 +352,7 @@ const updateSharepointLink = createSafeHandler(
         return after;
       }),
     );
-    if (updated === NOT_LINKED || updated === null) {
+    if (updated === NOT_LINKED) {
       return Result.err(notLinkedError());
     }
     if (HandlerError.is(updated)) {

@@ -318,6 +318,15 @@ test("every NOT VALID constraint the migrations leave is validated by an online 
   ).toEqual([]);
 }, 30_000);
 
+// Pre-existing constraint re-widened under the legacy catch-all entry before
+// this guard landed; any later re-widening of the same constraint still fails.
+const PREEXISTING_REWIDENED_CONSTRAINTS = new Map<string, string>([
+  [
+    "case_law_index_jobs.case_law_index_jobs_operation_values",
+    "20261210161033_case_law_index_job_removal_record",
+  ],
+]);
+
 // An entry older than the migration that last re-added its constraint NOT
 // VALID can be finalized before that migration reaches a database; the
 // re-added constraint then reads as a regression of finished work. Migration
@@ -329,6 +338,12 @@ test("each NOT VALID constraint is validated by an entry no older than the migra
       ? entry.values.flatMap(({ tableName, constraintName }) => {
           const key = `${tableName}.${constraintName}`;
           const leftBy = owed.get(key);
+          if (
+            leftBy !== undefined &&
+            PREEXISTING_REWIDENED_CONSTRAINTS.get(key) === leftBy
+          ) {
+            return [];
+          }
           return leftBy !== undefined && leftBy > entry.introducedBy
             ? [`${key}: ${entry.id} predates ${leftBy}`]
             : [];

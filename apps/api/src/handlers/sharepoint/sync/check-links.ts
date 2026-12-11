@@ -659,9 +659,10 @@ const pullAheadLinks = async ({
     }),
     signal,
   };
+  const isAborted = () => signal.aborted;
   let groupPullsStarted = 0;
   for (const [position, link] of read.links.entries()) {
-    if (signal.aborted || groupPullsStarted >= pullBudget) {
+    if (isAborted() || groupPullsStarted >= pullBudget) {
       break;
     }
     // Each pull takes the connection's token as it stands then, so a batch
@@ -682,7 +683,7 @@ const pullAheadLinks = async ({
             }),
         }),
     );
-    if (signal.aborted) {
+    if (isAborted()) {
       break;
     }
     if (Result.isError(outcome)) {

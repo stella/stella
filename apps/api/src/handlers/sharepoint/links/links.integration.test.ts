@@ -783,8 +783,8 @@ describe("importing a file to keep it up to date", () => {
     expect(link).toMatchObject({
       mode: SHAREPOINT_FILE_LINK_MODE.synced,
       syncUserId: ids.userA1,
-      nextCheckAt: expect.any(Date),
     });
+    expect(link?.nextCheckAt).toBeInstanceOf(Date);
     expect(afterImport).toBeDefined();
     expect(link?.nextCheckAt?.getTime()).toBeLessThanOrEqual(
       new Date(afterImport ?? 0).getTime(),
