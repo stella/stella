@@ -571,6 +571,16 @@ const lockMonitoringClaim = async (
         ).map(({ contactId }) => contactId),
       );
 
+const indexRowsById = <T extends { id: SafeId<"contact"> }>(
+  rows: readonly T[],
+): Map<SafeId<"contact">, T> => {
+  const byId = new Map<SafeId<"contact">, T>();
+  for (const row of rows) {
+    byId.set(row.id, row);
+  }
+  return byId;
+};
+
 export const commitSanctionsMonitoringBatch = async ({
   db,
   organizationId,
@@ -648,7 +658,7 @@ export const commitSanctionsMonitoringBatch = async ({
         panic("Missing sanctions source freshness");
       }
       const editionId = freshness.edition?.id ?? null;
-      const byContact = new Map(contactRows.map((row) => [row.id, row]));
+      const byContact = indexRowsById(contactRows);
       const eligible: SanctionsMonitoringResult[] = [];
       for (const item of items) {
         const contact = byContact.get(item.contactId);

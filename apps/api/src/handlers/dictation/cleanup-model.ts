@@ -429,8 +429,9 @@ const dictatedContent = (
   let dictated = 0;
   let discardable = 0;
   const consumed = new Set<number>();
-  for (const [at, item] of spoken.entries()) {
-    if (item === null) {
+  for (let at = 0; at < spoken.length; at += 1) {
+    const item = spoken[at];
+    if (item === undefined || item === null) {
       continue;
     }
     const length = wordsLength(item.words);

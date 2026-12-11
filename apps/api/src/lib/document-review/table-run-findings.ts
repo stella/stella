@@ -220,9 +220,13 @@ export const recordTableRunVerdicts = async ({
       basis: run.basis,
       executor: DOCUMENT_REVIEW_RUN_EXECUTOR.TABLE,
     });
-    const plannedByPositionId = new Map(
-      plan.positions.map((planned) => [planned.positionId, planned]),
-    );
+    const plannedByPositionId = new Map<
+      string,
+      (typeof plan.positions)[number]
+    >();
+    for (const planned of plan.positions) {
+      plannedByPositionId.set(planned.positionId, planned);
+    }
 
     // A verdict column names its position through `playbookSourceId`; the run's
     // pinned snapshot names the same position, which is what binds a graded

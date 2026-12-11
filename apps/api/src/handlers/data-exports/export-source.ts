@@ -1176,9 +1176,10 @@ const loadOrganizationRecords = async (
   const versionsByTemplate = groupBy(children.templateVersionRows, (row) =>
     String(row.templateId),
   );
-  const templateById = new Map(
-    rows.templateRows.map((row) => [String(row.id), row]),
-  );
+  const templateById = new Map<string, (typeof rows.templateRows)[number]>();
+  for (const row of rows.templateRows) {
+    templateById.set(String(row.id), row);
+  }
   const templateFiles: SourceTemplateFile[] = [];
   for (const version of children.templateVersionRows) {
     const template = templateById.get(String(version.templateId));

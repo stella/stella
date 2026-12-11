@@ -1084,6 +1084,17 @@ const lockPrepublicationCopyIntentWriters = async (
   }
 };
 
+const indexByField = <K, T>(
+  rows: readonly T[],
+  keyOf: (row: T) => K,
+): Map<K, T> => {
+  const byKey = new Map<K, T>();
+  for (const row of rows) {
+    byKey.set(keyOf(row), row);
+  }
+  return byKey;
+};
+
 /** All capacity decisions share ordered roster and counter locks. */
 const reserveOrganizationFilesBytesOnce = async (
   inputs: readonly FileUsageInput[],
@@ -1184,12 +1195,8 @@ const reserveOrganizationFilesBytesOnce = async (
           select id as "organizationId", organization_storage_capacity(id)::text as capacity
           from jsonb_array_elements_text(${JSON.stringify(organizationIds)}::text::jsonb) as ids(id)
         `);
-          const objectByKey = new Map(
-            objects.map((object) => [object.objectKey, object]),
-          );
-          const counterByOrg = new Map(
-            counters.map((counter) => [counter.organizationId, counter]),
-          );
+          const objectByKey = indexByField(objects, (o) => o.objectKey);
+          const counterByOrg = indexByField(counters, (c) => c.organizationId);
           const capacityByOrg = new Map(
             executedRows(capacities).map((row) => storageCapacityRow(row)),
           );
