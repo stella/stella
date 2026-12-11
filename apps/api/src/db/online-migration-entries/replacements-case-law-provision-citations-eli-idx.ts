@@ -1,7 +1,7 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 const introducedBy =
-  "20261211112639_case_law_provision_citations_eli_idx_retirement";
+  "20261211143605_case_law_provision_citations_eli_idx_retirement";
 
 export default {
   id: "replacements-case-law-provision-citations-eli-idx",
