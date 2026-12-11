@@ -3607,7 +3607,10 @@ const isolationCases: IsolationCase[] = [
         messageId: chatTurnUserMessageB,
       };
       return {
-        read: await runHandler(readLocalFilesUndo, workspaceA, { params }),
+        read: await runHandler(readLocalFilesUndo, workspaceA, {
+          params,
+          query: {},
+        }),
         undo: await runHandler(undoLocalFiles, workspaceA, { params }),
         queued: await folderRestoresOfTurn(chatTurnB),
       };
@@ -3620,6 +3623,7 @@ const isolationCases: IsolationCase[] = [
       return {
         read: await runHandler(readLocalFilesUndo, sameUserWorkspaceB, {
           params,
+          query: {},
         }),
         undo: await runHandler(undoLocalFiles, sameUserWorkspaceB, {
           params,

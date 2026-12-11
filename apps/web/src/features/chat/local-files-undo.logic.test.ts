@@ -14,11 +14,12 @@ import {
 } from "@stll/api-contract/chat-local-files-undo";
 
 import {
-  editLocalFilesChoice,
+  editDiffDecision,
   editRestartsConversation,
-  editUndoesFilesFirst,
+  editSubmitAction,
   followLocalFilesUndo,
   localFilesUndoPollMs,
+  localFilesUndoProblemKey,
   type LocalFilesUndoRequested,
 } from "@/features/chat/local-files-undo.logic";
 
@@ -46,128 +47,95 @@ const readOf = (
   undo,
 });
 
-describe("the edit form's file choice", () => {
-  test("nothing until the read arrives, and nothing for a chat whose turns touched no folder", () => {
-    expect(
-      editLocalFilesChoice({ read: undefined, checked: false, problem: null }),
-    ).toEqual({ type: "hidden" });
-    expect(
-      editLocalFilesChoice({
-        read: readOf({ type: "none" }),
-        checked: false,
-        problem: null,
-      }),
-    ).toEqual({ type: "hidden" });
-  });
-
-  test("undoable changes offer the box as the member left it", () => {
-    for (const checked of [false, true]) {
-      expect(
-        editLocalFilesChoice({
-          read: readOf(AVAILABLE),
-          checked,
-          problem: null,
-        }),
-      ).toEqual({ type: "offered", checked, problemKey: null });
-    }
-  });
-
-  test("each reason the changes cannot be undone shows its own message on a disabled box", () => {
-    const keys = CHAT_LOCAL_FILES_UNDO_REFUSALS.map((reason) => {
-      const choice = editLocalFilesChoice({
-        read: readOf({ type: "unavailable", reason }),
-        checked: true,
-        problem: null,
-      });
-      return choice.type === "unavailable" ? choice.reasonKey : null;
+describe("the edit form's on-submit file decision", () => {
+  test("submits directly until the read arrives, for cloud chats, and when unavailable or already restored", () => {
+    expect(editSubmitAction(undefined)).toEqual({ type: "send" });
+    expect(editSubmitAction(readOf({ type: "none" }))).toEqual({
+      type: "send",
     });
-    expect(keys).not.toContain(null);
-    expect(new Set(keys).size).toBe(CHAT_LOCAL_FILES_UNDO_REFUSALS.length);
+    for (const reason of CHAT_LOCAL_FILES_UNDO_REFUSALS) {
+      expect(editSubmitAction(readOf({ type: "unavailable", reason }))).toEqual(
+        { type: "send" },
+      );
+    }
+    expect(editSubmitAction(readOf(AVAILABLE, undoIn("restored")))).toEqual({
+      type: "send",
+    });
   });
 
-  test("an undo on its way or done shows as it stands, whatever the files read", () => {
+  test("waits on a pending undo regardless of files availability", () => {
     for (const files of [
       AVAILABLE,
       { type: "unavailable", reason: "desktop_offline" } as const,
     ]) {
       for (const state of PENDING_STATES) {
-        expect(
-          editLocalFilesChoice({
-            read: readOf(files, undoIn(state)),
-            checked: false,
-            problem: null,
-          }),
-        ).toEqual({ type: "pending" });
+        expect(editSubmitAction(readOf(files, undoIn(state)))).toEqual({
+          type: "wait_pending_undo",
+        });
       }
-      expect(
-        editLocalFilesChoice({
-          read: readOf(files, undoIn("restored")),
-          checked: true,
-          problem: null,
-        }),
-      ).toEqual({ type: "restored" });
     }
   });
 
-  test("an undo that ended without restoring is offered again, with what the form's last undo ran into", () => {
+  test("checks the count-only diff when files are available and not yet restored", () => {
+    expect(editSubmitAction(readOf(AVAILABLE))).toEqual({ type: "check_diff" });
     for (const ended of [undoIn("refused", "folder_busy"), undoIn("expired")]) {
-      expect(
-        editLocalFilesChoice({
-          read: readOf(AVAILABLE, ended),
-          checked: false,
-          problem: null,
-        }),
-      ).toEqual({ type: "offered", checked: false, problemKey: null });
+      expect(editSubmitAction(readOf(AVAILABLE, ended))).toEqual({
+        type: "check_diff",
+      });
     }
-    const computerKeys = [...CHAT_LOCAL_FILES_UNDO_COMPUTER_REFUSALS, null].map(
-      (reason) => {
-        const choice = editLocalFilesChoice({
-          read: readOf(AVAILABLE),
-          checked: false,
-          problem: { type: "computer-refused", reason },
-        });
-        return choice.type === "offered" ? choice.problemKey : null;
-      },
+  });
+
+  test("diff decision submits immediately for 0 changes and prompts with count or safe null fallback otherwise", () => {
+    expect(
+      editDiffDecision(readOf({ type: "available", changedFileCount: 0 })),
+    ).toEqual({ type: "send" });
+    expect(
+      editDiffDecision(readOf({ type: "available", changedFileCount: 3 })),
+    ).toEqual({ type: "confirm", changedFileCount: 3 });
+    expect(
+      editDiffDecision(readOf({ type: "available", changedFileCount: null })),
+    ).toEqual({ type: "confirm", changedFileCount: null });
+    expect(editDiffDecision(readOf({ type: "available" }))).toEqual({
+      type: "confirm",
+      changedFileCount: null,
+    });
+    expect(
+      editDiffDecision(
+        readOf({ type: "unavailable", reason: "no_checkpoint" }),
+      ),
+    ).toEqual({ type: "send" });
+    expect(
+      editDiffDecision(
+        readOf({ type: "available", changedFileCount: 2 }, undoIn("restored")),
+      ),
+    ).toEqual({ type: "send" });
+  });
+
+  test("maps every refusal and computer refusal to a distinct message key", () => {
+    const refusalKeys = CHAT_LOCAL_FILES_UNDO_REFUSALS.map((reason) =>
+      localFilesUndoProblemKey({ type: "refused", reason }),
     );
-    expect(computerKeys).not.toContain(null);
+    expect(new Set(refusalKeys).size).toBe(
+      CHAT_LOCAL_FILES_UNDO_REFUSALS.length,
+    );
+
+    const computerKeys = [...CHAT_LOCAL_FILES_UNDO_COMPUTER_REFUSALS, null].map(
+      (reason) =>
+        localFilesUndoProblemKey({ type: "computer-refused", reason }),
+    );
     // A computer that names no reason reads as a failed undo.
     expect(new Set(computerKeys).size).toBe(
       CHAT_LOCAL_FILES_UNDO_COMPUTER_REFUSALS.length,
     );
-    // A desktop app from before earlier undos asks for its update.
     expect(
-      editLocalFilesChoice({
-        read: readOf(AVAILABLE),
-        checked: false,
-        problem: { type: "computer-refused", reason: "not_newest" },
+      localFilesUndoProblemKey({
+        type: "computer-refused",
+        reason: "not_newest",
       }),
-    ).toEqual({
-      type: "offered",
-      checked: false,
-      problemKey: "chat.localFilesUndo.computer.updateForEarlier",
-    });
-  });
-
-  test("a send undoes the files first only when the box is checked or an undo is already on its way", () => {
-    expect(
-      editUndoesFilesFirst({
-        type: "offered",
-        checked: true,
-        problemKey: null,
-      }),
-    ).toBe(true);
-    expect(editUndoesFilesFirst({ type: "pending" })).toBe(true);
-    for (const choice of [
-      { type: "offered", checked: false, problemKey: null },
-      { type: "hidden" },
-      { type: "restored" },
-      {
-        type: "unavailable",
-        reasonKey: "chat.localFilesUndo.refused.desktopOffline",
-      },
-    ] as const) {
-      expect(editUndoesFilesFirst(choice)).toBe(false);
-    }
+    ).toBe("chat.localFilesUndo.computer.updateForEarlier");
+    expect(localFilesUndoProblemKey({ type: "expired" })).toBe(
+      "chat.localFilesUndo.expired",
+    );
   });
 
   test("the agent starts over only when the read says the previous reply did not finish", () => {

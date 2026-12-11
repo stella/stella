@@ -434,15 +434,17 @@
     "loadEarlierMessagesError": "Não foi possível carregar as mensagens anteriores",
     "loadingEarlierMessages": "Carregando mensagens anteriores…",
     "localFilesUndo": {
+      "checking": "Verificando alterações na pasta",
       "computer": {
         "failed": "A ação de desfazer não terminou no seu computador. Alguns arquivos podem já ter sido alterados, então verifique a pasta do chat.",
         "folderBusy": "Uma execução no seu computador está usando esta pasta. Tente novamente quando ela terminar.",
         "noCheckpoint": "Seu computador não tem uma cópia salva dos arquivos de antes desta etapa, então nada foi desfeito.",
         "updateForEarlier": "Atualize o stella desktop para desfazer alterações de mensagens anteriores."
       },
+      "confirmCount": "{count, plural, one {# arquivo na pasta mudou desde esta mensagem. Revertê-lo?} many {# arquivos na pasta mudaram desde esta mensagem. Revertê-los?} other {# arquivos na pasta mudaram desde esta mensagem. Revertê-los?}}",
+      "confirmUnknown": "Arquivos na pasta podem ter mudado desde esta mensagem. Revertê-los?",
       "conversationRestarts": "O agente recomeça a partir do texto deste chat, porque a resposta anterior a esta mensagem não terminou.",
       "expired": "Seu computador não respondeu a tempo. Tente novamente.",
-      "option": "Desfazer também as alterações nos arquivos desde esta mensagem",
       "optionHint": "Isso também desfaz as alterações que você mesmo fez na pasta.",
       "pending": "Desfazendo alterações nos arquivos do seu computador",
       "refused": {
@@ -454,7 +456,9 @@
         "severalFolders": "Mensagens posteriores rodaram em outro computador ou em outra pasta.",
         "threadBusy": "Este chat ainda está trabalhando. Tente novamente quando ele terminar."
       },
-      "restored": "Alterações nos arquivos desfeitas"
+      "restored": "Alterações nos arquivos desfeitas",
+      "sendAndRevert": "Enviar e reverter arquivos",
+      "sendKeepFiles": "Enviar, manter arquivos"
     },
     "localRun": {
       "backgroundTasks": "{count, plural, one {# tarefa em segundo plano em execução} other {# tarefas em segundo plano em execução} many {# tarefas em segundo plano em execução}}",

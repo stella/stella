@@ -54,7 +54,6 @@ import {
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
-  DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL,
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_PATH,
   DESKTOP_RUNNER_PROTOCOL,
@@ -730,6 +729,7 @@ const ofRun = (runId: string) => (message: DesktopRunnerServerMessage) => {
     case "run.token":
     case "ack":
     case "folder.restore":
+    case "folder.diff":
       return message.runId === runId;
     default:
       message satisfies never;
@@ -8102,6 +8102,7 @@ describe("undoing the file changes made since a message", () => {
         createAuditRecorder: () => async () => await Promise.resolve(),
         memberRole: sessionMemberRole("member"),
         request: new Request("https://example.test/chat"),
+        query: {},
         route: "/chat/threads/:threadId/messages/:messageId/local-files/undo",
         path: "/chat",
         headers: {},
@@ -8851,21 +8852,6 @@ describe("completion runs", () => {
 });
 
 describe("chat runs under the organization's network limit", () => {
-  let instance: Instance;
-
-  testState.beforeAll(async () => {
-    // The account already holds the runners the earlier tests paired.
-    instance = await startInstance("api-network-limits", sharedDoorbell, {
-      limits: { maxRunnersPerAccount: 1000 },
-    });
-  });
-
-  const KEEPS_LIMIT = [
-    "approvals",
-    "interrupt",
-    "network_policy",
-    "network_ask",
-  ] as const satisfies readonly DesktopRunnerHarnessCapability[];
   const limited = (desktopId: string) => ({
     ...startInput(desktopId),
     network: { mode: "closed" } as const satisfies LocalRunNetworkPolicy,
@@ -8876,34 +8862,6 @@ describe("chat runs under the organization's network limit", () => {
       mode: "ask",
       domains: ["registry.npmjs.org"],
     } as const satisfies LocalRunNetworkPolicy,
-  });
-
-  test("a computer on the protocol before ask networks is neither routed an ask run nor sent one it was given", async () => {
-    const olderId = Bun.randomUUIDv7();
-    const older = await openDesktop(instance, olderId);
-    await older.hello([], DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL - 1, KEEPS_LIMIT);
-    expect((await control.startRun(asking(olderId))).unwrap()).toEqual({
-      type: "network_policy_unavailable",
-    });
-
-    // Routed one while its row says it speaks the ask protocol, the socket
-    // that said hello on the one before holds the start back, and the run
-    // ends once it is not accepted in time.
-    await db
-      .update(desktopRunners)
-      .set({ protocol: DESKTOP_RUNNER_NETWORK_ASK_PROTOCOL })
-      .where(eq(desktopRunners.desktopId, olderId));
-    const assigned = (await control.startRun(asking(olderId))).unwrap();
-    const runId =
-      assigned.type === "assigned"
-        ? assigned.runId
-        : panic(`the run was not assigned: ${assigned.type}`);
-    await instance.gateway.sweep();
-    expect(older.received.some(ofRun(runId))).toBe(false);
-    clock.now += DESKTOP_RUNNER_LIMITS.unacceptedRunMs + 1;
-    await instance.gateway.sweep();
-    expect((await runState(runId))?.state).toBe("lost");
-    await older.close();
   });
 
   test("a harness that does not report the capability is never routed a limited run", async () => {

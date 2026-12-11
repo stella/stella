@@ -1940,6 +1940,7 @@ const storedRunMessage = (stored: unknown): SequencedRunMessage => {
     case DESKTOP_RUNNER_DESKTOP_MESSAGE.runAccepted:
     case DESKTOP_RUNNER_DESKTOP_MESSAGE.runRejected:
     case DESKTOP_RUNNER_DESKTOP_MESSAGE.folderRestored:
+    case DESKTOP_RUNNER_DESKTOP_MESSAGE.folderDiffed:
     case DESKTOP_RUNNER_DESKTOP_MESSAGE.runBackground:
     case DESKTOP_RUNNER_DESKTOP_MESSAGE.runSessionLost:
       return panic(`A run stored an unsequenced ${message.type}`);

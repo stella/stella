@@ -59,10 +59,11 @@ use tokio::sync::{mpsc, oneshot};
 pub(crate) use endpoint::EndpointError;
 use endpoint::Endpoints;
 pub(crate) use protocol::{
-  BackgroundTasks, CHECKPOINT_STORE_SUFFIX, FolderRestore as SidecarFolderRestore,
-  HarnessLaunchSettings, HarnessProbe, HarnessProcess, HeldRun, ProbeOutcome,
-  RestoreOutcome, SidecarCompletionStart, SidecarRunSession, SidecarRunStart,
-  SkillFolderRef,
+  BackgroundTasks, CHECKPOINT_STORE_SUFFIX, DiffOutcome,
+  FolderDiff as SidecarFolderDiff, FolderDiffed as SidecarFolderDiffed,
+  FolderRestore as SidecarFolderRestore, HarnessLaunchSettings, HarnessProbe,
+  HarnessProcess, HeldRun, ProbeOutcome, RestoreOutcome, SidecarCompletionStart,
+  SidecarRunSession, SidecarRunStart, SkillFolderRef,
 };
 use protocol::{
   HolderSecret, HostHello, HostMessage, MAX_HELD_RUNS, MAX_LINE_BYTES, ProbeFailure,
@@ -281,6 +282,7 @@ pub(crate) enum ResumeError {
 
 type ProbeReply = oneshot::Sender<Result<ProbeOutcome, ProbeError>>;
 type RestoreReply = oneshot::Sender<Result<RestoreOutcome, ProbeError>>;
+type DiffReply = oneshot::Sender<Result<SidecarFolderDiffed, ProbeError>>;
 
 /// One host message, serialized within the line limit, newline included.
 /// Commands are encoded before they are queued, so the supervisor only ever
@@ -324,6 +326,11 @@ enum Control {
     request_id: String,
     line: HostLine,
     reply: RestoreReply,
+  },
+  Diff {
+    request_id: String,
+    line: HostLine,
+    reply: DiffReply,
   },
   Forward {
     run_id: String,
@@ -384,6 +391,7 @@ impl HarnessSidecar {
         runs: HashMap::new(),
         probes: HashMap::new(),
         restores: HashMap::new(),
+        diffs: HashMap::new(),
         site_grants: HashMap::new(),
         processes: None,
         background: None,
@@ -598,6 +606,28 @@ impl HarnessSidecar {
     let (reply, answer) = oneshot::channel();
     self
       .control(Control::Restore {
+        request_id,
+        line,
+        reply,
+      })
+      .map_err(ProbeError::Unavailable)?;
+    answer.await.map_err(|_supervisor_gone| {
+      ProbeError::Unavailable(SidecarUnavailable::Stopped)
+    })?
+  }
+
+  /// Count how many files in a run folder differ from `diff.run_id`'s checkpoint.
+  /// Count only: no file names, paths, or sizes.
+  pub(crate) async fn diff_folder(
+    &self,
+    diff: SidecarFolderDiff,
+  ) -> Result<SidecarFolderDiffed, ProbeError> {
+    let request_id = diff.request_id.clone();
+    let line = HostLine::encode(&HostMessage::FolderDiff(diff))
+      .map_err(ProbeError::Unavailable)?;
+    let (reply, answer) = oneshot::channel();
+    self
+      .control(Control::Diff {
         request_id,
         line,
         reply,
@@ -1030,6 +1060,8 @@ struct Supervisor {
   /// connection: the holder may still be writing the folder, so it is asked
   /// again on the next connection and fails only once the holder is gone.
   restores: HashMap<String, PendingRestore>,
+  /// Count-only folder diffs waiting for their holder's answer.
+  diffs: HashMap<String, (PathBuf, DiffReply)>,
   /// The newest website approval set of each run, by run id: a write to its
   /// holder may be lost with the connection, and a run that goes on after a
   /// reconnect must still have it.
@@ -1075,6 +1107,9 @@ impl Supervisor {
           }
           Some(Control::Restore { request_id, line, reply }) => {
             self.restore(request_id, line, reply).await;
+          }
+          Some(Control::Diff { request_id, line, reply }) => {
+            self.diff(request_id, &line, reply).await;
           }
           Some(Control::Forward { run_id, line }) => {
             self.forward(&run_id, &line).await;
@@ -1432,6 +1467,15 @@ impl Supervisor {
     self.write_line(&dir, line).await;
   }
 
+  async fn diff(&mut self, request_id: String, line: &HostLine, reply: DiffReply) {
+    let Some(dir) = self.current().await else {
+      let _delivered = reply.send(Err(ProbeError::SidecarDown));
+      return;
+    };
+    self.diffs.insert(request_id, (dir.clone(), reply));
+    self.write_line(&dir, line).await;
+  }
+
   async fn restore(&mut self, request_id: String, line: HostLine, reply: RestoreReply) {
     let Some(dir) = self.current().await else {
       let _delivered = reply.send(Err(ProbeError::SidecarDown));
@@ -1708,6 +1752,11 @@ impl Supervisor {
           }
         }
       }
+      SidecarMessage::FolderDiffed(diffed) => {
+        if let Some((_dir, reply)) = self.diffs.remove(&diffed.request_id) {
+          let _delivered = reply.send(Ok(diffed));
+        }
+      }
       SidecarMessage::BackgroundTasks(tasks) => {
         if tasks.count == 0 {
           self.background_counts.remove(&tasks.run_id);
@@ -1908,6 +1957,17 @@ impl Supervisor {
       .collect();
     for request_id in waiting {
       if let Some((_dir, reply)) = self.probes.remove(&request_id) {
+        let _delivered = reply.send(Err(ProbeError::SidecarDown));
+      }
+    }
+    let waiting_diffs: Vec<String> = self
+      .diffs
+      .iter()
+      .filter(|(_request_id, (holder, _reply))| holder == dir)
+      .map(|(request_id, _diff)| request_id.clone())
+      .collect();
+    for request_id in waiting_diffs {
+      if let Some((_dir, reply)) = self.diffs.remove(&request_id) {
         let _delivered = reply.send(Err(ProbeError::SidecarDown));
       }
     }

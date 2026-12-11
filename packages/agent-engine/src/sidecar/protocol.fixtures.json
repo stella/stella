@@ -1,6 +1,6 @@
 {
   "vocabulary": {
-    "protocol": 11,
+    "protocol": 12,
     "maxLineBytes": 8388608,
     "maxHeldRuns": 1000,
     "hostMessageTypes": [
@@ -19,6 +19,7 @@
       "resume",
       "harness.process_granted",
       "folder.restore",
+      "folder.diff",
       "drain",
       "shutdown"
     ],
@@ -30,6 +31,7 @@
       "run.approval_request",
       "run.finished",
       "folder.restored",
+      "folder.diffed",
       "background.tasks",
       "run.session_lost",
       "rejected"
@@ -60,6 +62,7 @@
       "folder_busy",
       "failed"
     ],
+    "diffOutcomes": ["ok", "no_checkpoint", "folder_busy", "failed"],
     "checkpointStoreSuffix": ".checkpoints"
   },
   "valid": {
@@ -485,6 +488,12 @@
         "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f"
       },
       {
+        "type": "folder.diff",
+        "requestId": "7f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+        "workspaceDir": "/data/runs/0b6f5c8e",
+        "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f"
+      },
+      {
         "type": "drain"
       },
       {
@@ -637,6 +646,17 @@
         "type": "folder.restored",
         "requestId": "6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
         "outcome": "folder_busy"
+      },
+      {
+        "type": "folder.diffed",
+        "requestId": "7f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+        "outcome": "ok",
+        "changedFileCount": 2
+      },
+      {
+        "type": "folder.diffed",
+        "requestId": "7f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+        "outcome": "no_checkpoint"
       },
       {
         "type": "background.tasks",

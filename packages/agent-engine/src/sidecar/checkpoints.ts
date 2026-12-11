@@ -161,6 +161,19 @@ export type CheckpointRestore = {
   detail: string | null;
 };
 
+/**
+ * Count-only diff between a run's checkpoint and the live folder.
+ * Carries only the count of changed files: never file names, paths, or sizes.
+ */
+export type CheckpointDiff =
+  | { outcome: "ok"; changedFileCount: number; detail: null }
+  | { outcome: "no_checkpoint"; detail: null }
+  | {
+      outcome: "failed";
+      /** Why it failed, for the log; never a path or a file name. */
+      detail: string;
+    };
+
 const OBJECTS = "objects";
 const MANIFESTS = "manifests";
 const RECOVERY = "recovery";
@@ -2253,6 +2266,202 @@ export const restoreCheckpoint = async (
   );
   return Result.isOk(restored)
     ? restored.value
+    : { outcome: "failed", detail: "the checkpoint store could not be held" };
+};
+
+type DiffWalk = {
+  limits: CheckpointLimits;
+  clock: CheckpointClock;
+  deadline: number;
+  desired: ReadonlyMap<string, Exclude<Entry, { kind: "dir" }>>;
+  seen: Set<string>;
+  entriesWalked: number;
+  changedFileCount: number;
+};
+
+const walkDiffFolder = async (
+  walk: DiffWalk,
+  folder: string,
+  relative: string,
+  depth: number,
+): Promise<Result<void, CheckpointRefused>> =>
+  await Result.gen(async function* () {
+    const names = yield* Result.await(
+      Result.tryPromise({
+        try: async () => await readdir(folder),
+        catch: refused("failed", "A folder could not be listed."),
+      }),
+    );
+    for (const name of names) {
+      if (walk.clock.now() >= walk.deadline) {
+        return Result.err(tooSlow());
+      }
+      walk.entriesWalked += 1;
+      if (walk.entriesWalked > walk.limits.maxEntries) {
+        return Result.err(
+          refused("too_large", "The folder holds too many entries.")(),
+        );
+      }
+      if (depth > walk.limits.maxDepth) {
+        return Result.err(refused("too_large", "The folder is too deep.")());
+      }
+      const target = path.join(folder, name);
+      const entryPath = relative === "" ? name : `${relative}/${name}`;
+      const stat = yield* Result.try({
+        try: () => entryAt(target),
+        catch: refused("failed", "An entry could not be read."),
+      });
+      if (stat === undefined) {
+        continue;
+      }
+      if (stat.isDirectory()) {
+        // await-in-loop: bounded tree walk, one folder at a time.
+        yield* Result.await(walkDiffFolder(walk, target, entryPath, depth + 1));
+      } else if (stat.isSymbolicLink()) {
+        walk.seen.add(entryPath);
+        const expected = walk.desired.get(entryPath);
+        if (expected?.kind !== "link") {
+          walk.changedFileCount += 1;
+          continue;
+        }
+        // await-in-loop: one entry at a time.
+        const linkTarget = yield* Result.await(readLink(target));
+        if (linkTarget !== expected.linkTarget) {
+          walk.changedFileCount += 1;
+        }
+      } else if (stat.isFile()) {
+        walk.seen.add(entryPath);
+        const expected = walk.desired.get(entryPath);
+        if (
+          expected?.kind !== "file" ||
+          stat.size !== expected.size ||
+          !sameStat(expected.stat, statKeyOf(stat))
+        ) {
+          walk.changedFileCount += 1;
+        }
+      } else {
+        walk.seen.add(entryPath);
+        walk.changedFileCount += 1;
+      }
+    }
+    return Result.ok();
+  });
+
+type DiffOptions = {
+  workspaceDir: string;
+  runId: string;
+  limits?: CheckpointLimits;
+  clock?: CheckpointClock;
+  /** One line in the holder's log; never given a path or a file name. */
+  log: (line: string) => void;
+};
+
+/**
+ * Count how many files in the live folder differ from the run's checkpoint
+ * (added, removed, or changed by size/mtime/ctime/inode). Count only: no file
+ * names, paths, or sizes are returned or logged.
+ */
+export const diffCheckpoint = async ({
+  workspaceDir,
+  runId,
+  limits = CHECKPOINT_LIMITS,
+  clock = SYSTEM_CLOCK,
+  log,
+}: DiffOptions): Promise<CheckpointDiff> => {
+  const store = checkpointStoreOf(workspaceDir);
+  const found = Result.try({
+    try: () => entryAt(store)?.isDirectory() === true,
+    catch: refused("failed", "The checkpoint store could not be read."),
+  });
+  if (Result.isError(found)) {
+    return {
+      outcome: "failed",
+      detail: "the checkpoint store could not be read",
+    };
+  }
+  if (!found.value) {
+    return { outcome: "no_checkpoint", detail: null };
+  }
+  const deadline = clock.now() + limits.maxCaptureMs;
+  const diffed = await withStore(
+    { store, limits, log, clock, deadline },
+    async (): Promise<Result<CheckpointDiff, CheckpointRefused>> => {
+      const state = await readStore(store, limits);
+      if (Result.isError(state)) {
+        return Result.ok({
+          outcome: "failed",
+          detail: "the checkpoint store could not be read",
+        });
+      }
+      const { manifests } = state.value;
+      const target = manifests.find((manifest) => manifest.runId === runId);
+      if (target === undefined || undoneRunIds(manifests).has(runId)) {
+        return Result.ok({ outcome: "no_checkpoint", detail: null });
+      }
+      const desired = desiredTree(
+        target,
+        manifests.filter(({ ordinal }) => ordinal > target.ordinal),
+      );
+      const desiredFiles = new Map<string, Exclude<Entry, { kind: "dir" }>>();
+      for (const entry of desired.values()) {
+        if (entry.kind !== "dir") {
+          desiredFiles.set(entry.path, entry);
+        }
+      }
+      const root = Result.try({
+        try: () => entryAt(workspaceDir),
+        catch: refused("failed", "The folder could not be read."),
+      });
+      if (Result.isError(root)) {
+        return Result.ok({
+          outcome: "failed",
+          detail: "the folder could not be read",
+        });
+      }
+      if (root.value === undefined) {
+        return Result.ok({
+          outcome: "ok",
+          changedFileCount: desiredFiles.size,
+          detail: null,
+        });
+      }
+      if (!root.value.isDirectory()) {
+        return Result.ok({
+          outcome: "failed",
+          detail: "the run's folder is not a folder",
+        });
+      }
+      const walk: DiffWalk = {
+        limits,
+        clock,
+        deadline,
+        desired: desiredFiles,
+        seen: new Set(),
+        entriesWalked: 0,
+        changedFileCount: 0,
+      };
+      const walked = await walkDiffFolder(walk, workspaceDir, "", 0);
+      if (Result.isError(walked)) {
+        return Result.ok({
+          outcome: "failed",
+          detail: `the folder could not be compared: ${walked.error.reason}`,
+        });
+      }
+      let missing = 0;
+      for (const entryPath of desiredFiles.keys()) {
+        if (!walk.seen.has(entryPath)) {
+          missing += 1;
+        }
+      }
+      return Result.ok({
+        outcome: "ok",
+        changedFileCount: walk.changedFileCount + missing,
+        detail: null,
+      });
+    },
+  );
+  return Result.isOk(diffed)
+    ? diffed.value
     : { outcome: "failed", detail: "the checkpoint store could not be held" };
 };
 

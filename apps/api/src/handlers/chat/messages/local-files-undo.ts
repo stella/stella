@@ -28,6 +28,10 @@ const params = v.object({
   messageId: resourceIdSchema("chatMessage"),
 });
 
+const readQuery = v.object({
+  diff: v.optional(v.literal("true")),
+});
+
 const messageNotFound = () =>
   new HandlerError({
     status: 404,
@@ -137,6 +141,7 @@ const readConfig = {
   access: "read",
   mcp: { type: "internal", reason: "chat_thread_ui" },
   params,
+  query: readQuery,
 } satisfies HandlerConfig;
 
 /** What an edit from the message does on the computer, and its undo. */
@@ -145,6 +150,8 @@ export const createReadLocalFilesUndo = (dependencies?: UndoDependencies) =>
     readConfig,
     async function* ({
       params: { threadId, messageId },
+      query,
+      request,
       safeDb,
       session,
       user,
@@ -164,6 +171,8 @@ export const createReadLocalFilesUndo = (dependencies?: UndoDependencies) =>
           owner,
           threadId,
           messageId,
+          includeDiff: query.diff === "true",
+          signal: request.signal,
         }),
       );
       if (read === null) {

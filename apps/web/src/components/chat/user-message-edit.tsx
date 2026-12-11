@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,14 +15,12 @@ import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { sleep } from "@stll/concurrency/sleep";
 import { Button } from "@stll/ui/button";
-import { Checkbox } from "@stll/ui/checkbox";
 import {
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
-import { CheckIcon, PencilIcon, TextIcon, XIcon } from "@stll/ui/icons";
-import { Label } from "@stll/ui/label";
+import { PencilIcon, TextIcon, XIcon } from "@stll/ui/icons";
 import { StatusMark } from "@stll/ui/status-mark";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -60,15 +58,16 @@ import { UnscannedContentMark } from "@/components/inspector/unscanned-content-n
 import {
   type LocalFilesUndoMessage,
   localFilesUndoOptions,
+  readLocalFilesUndoWithDiff,
   requestLocalFilesUndo,
 } from "@/features/chat/local-files-undo";
 import {
-  type EditLocalFilesChoice,
-  editLocalFilesChoice,
+  editDiffDecision,
   editRestartsConversation,
-  editUndoesFilesFirst,
+  editSubmitAction,
   followLocalFilesUndo,
-  type LocalFilesUndoProblem,
+  type LocalFilesUndoProblemKey,
+  localFilesUndoProblemKey,
 } from "@/features/chat/local-files-undo.logic";
 import { readClientClockMs } from "@/hooks/client-clock";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
@@ -273,89 +272,70 @@ const NO_UNDO_TARGET: LocalFilesUndoMessage = {
 };
 
 /**
- * The edit form's file choice: the box with its hint, disabled with the
- * reason when the changes cannot be undone, or where an undo stands.
+ * Inline confirmation shown when submitting an edit whose local folder has
+ * changed since the message. The safe choice (`Send, keep files`) receives
+ * initial focus so pressing Enter never reverts files by accident.
  */
-const EditLocalFilesChoiceView = ({
-  choice,
-  disabled,
-  hintId,
-  onCheckedChange,
-  undoing,
+const RevertFilesConfirmRow = ({
+  changedFileCount,
+  onBack,
+  onKeepAndSend,
+  onRevertAndSend,
+  problemKey,
 }: {
-  choice: EditLocalFilesChoice;
-  /** A send is out: the choice it made stays as it is. */
-  disabled: boolean;
-  hintId: string;
-  onCheckedChange: (checked: boolean) => void;
-  /** This form's send is undoing the files now. */
-  undoing: boolean;
+  changedFileCount: number | null;
+  onBack: () => void;
+  onKeepAndSend: () => void;
+  onRevertAndSend: () => void;
+  problemKey: LocalFilesUndoProblemKey | null;
 }) => {
   const t = useTranslations();
-  if (undoing) {
-    return <LocalFilesUndoPending />;
-  }
-  switch (choice.type) {
-    case "hidden":
-      return null;
-    case "pending":
-      return <LocalFilesUndoPending />;
-    case "restored":
-      return (
-        <p
-          className="text-muted-foreground flex items-center gap-1.5 text-xs"
-          role="status"
-        >
-          <CheckIcon aria-hidden="true" className="size-3.5" />
-          {t("chat.localFilesUndo.restored")}
-        </p>
-      );
-    case "offered":
-    case "unavailable":
-      return (
-        <div className="flex flex-col">
-          <Label variant="choice">
-            <Checkbox
-              aria-describedby={hintId}
-              checked={choice.type === "offered" && choice.checked}
-              disabled={disabled || choice.type === "unavailable"}
-              onCheckedChange={onCheckedChange}
-            />
-            {t("chat.localFilesUndo.option")}
-          </Label>
-          <p className="text-muted-foreground ps-7 text-xs" id={hintId}>
-            {choice.type === "unavailable"
-              ? t(choice.reasonKey)
-              : t("chat.localFilesUndo.optionHint")}
-          </p>
-          {choice.type === "offered" && choice.problemKey !== null && (
-            <p className="text-destructive ps-7 pt-1 text-xs" role="alert">
-              {t(choice.problemKey)}
-            </p>
-          )}
-        </div>
-      );
-    default:
-      choice satisfies never;
-      return panic("Unhandled edit file choice");
-  }
-};
-
-/** An undo on its way to the member's computer. */
-const LocalFilesUndoPending = () => {
-  const t = useTranslations();
   return (
-    <p
-      className="text-muted-foreground flex items-center gap-1.5 text-xs"
-      role="status"
+    <div
+      className="border-border bg-muted/40 flex flex-col gap-2 rounded-lg border px-3 py-2.5"
+      data-local-files-revert-confirm=""
     >
-      {/* A settled mark beside the text: the undo waits on the computer,
-          and the turn status owner is the chat's only live indicator. */}
-      <StatusMark status="pending" />
-      {t("chat.localFilesUndo.pending")}
-    </p>
+      <div className="flex flex-col gap-0.5">
+        <p className="text-foreground text-xs font-medium">
+          {changedFileCount !== null
+            ? t("chat.localFilesUndo.confirmCount", { count: changedFileCount })
+            : t("chat.localFilesUndo.confirmUnknown")}
+        </p>
+        <p className="text-muted-foreground text-xs">
+          {t("chat.localFilesUndo.optionHint")}
+        </p>
+        {problemKey !== null && (
+          <p className="text-destructive pt-1 text-xs" role="alert">
+            {t(problemKey)}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <Button onClick={onBack} size="sm" variant="ghost">
+          {t("common.back")}
+        </Button>
+        <Button onClick={onRevertAndSend} size="sm" variant="outline">
+          {t("chat.localFilesUndo.sendAndRevert")}
+        </Button>
+        <Button autoFocus onClick={onKeepAndSend} size="sm">
+          {t("chat.localFilesUndo.sendKeepFiles")}
+        </Button>
+      </div>
+    </div>
   );
 };
+
+/** Status line while checking folder changes or waiting on an undo. */
+const LocalFilesStatusLine = ({ label }: { label: string }) => (
+  <p
+    className="text-muted-foreground flex items-center gap-1.5 text-xs"
+    role="status"
+  >
+    {/* A settled mark beside the text: the turn status owner is the chat's only live indicator. */}
+    <StatusMark status="pending" />
+    {label}
+  </p>
+);
 
 /** A kept file's chip says what was not scanned of it, as in the thread. */
 const AttachmentUnscannedContent = ({
@@ -493,31 +473,44 @@ const UserMessageEditAttachments = ({
   );
 };
 
-const UserMessageEditForm = ({
-  authorName,
-  draft,
+type EditSubmitPhase =
+  | { type: "editing" }
+  | { type: "checking_files"; pendingEdit: UserMessageEdit }
+  | {
+      type: "confirm_revert";
+      pendingEdit: UserMessageEdit;
+      changedFileCount: number | null;
+      problemKey: LocalFilesUndoProblemKey | null;
+    }
+  | {
+      type: "undoing";
+      pendingEdit: UserMessageEdit;
+      changedFileCount: number | null;
+    }
+  | { type: "sending" };
+
+type UseEditSubmitOptions = {
+  attachments: readonly UserMessageEditAttachment[];
+  isGenerating: boolean;
+  messageId: string;
+  onSubmit: (edit: UserMessageEdit) => Promise<UserMessageEditOutcome>;
+  session: UserMessageEditSession;
+  threadId: string;
+};
+
+/** Owns the on-submit count-only diff check, inline revert confirmation, and submit flow. */
+const useUserMessageEditSubmit = ({
+  attachments,
   isGenerating,
   messageId,
-  onCancel,
-  onHold,
   onSubmit,
   session,
   threadId,
-}: UserMessageEditFormProps) => {
+}: UseEditSubmitOptions) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const user = useMaybeAuthenticatedUser();
-  const optionHintId = useId();
-  const [attachments, setAttachments] = useState(draft.attachments);
-  // The file undo an edit may ask first. The box starts unchecked: undoing
-  // also takes away the member's own changes in the folder.
-  const [undoFiles, setUndoFiles] = useState(false);
-  const [undoProblem, setUndoProblem] = useState<LocalFilesUndoProblem | null>(
-    null,
-  );
-  // While a send follows its undo, the form's own reads do; the query's poll
-  // waits.
-  const [undoing, setUndoing] = useState(false);
+  const [phase, setPhase] = useState<EditSubmitPhase>({ type: "editing" });
   const [openedAt] = useState(readClientClockMs);
   const undoTarget: LocalFilesUndoMessage | null =
     user === null
@@ -530,7 +523,7 @@ const UserMessageEditForm = ({
         };
   const undoOptions = localFilesUndoOptions(undoTarget ?? NO_UNDO_TARGET, {
     followedSince: openedAt,
-    follow: !undoing,
+    follow: phase.type !== "undoing",
   });
   const undoRead = queryView(
     useQuery({ ...undoOptions, enabled: undoTarget !== null }),
@@ -538,11 +531,6 @@ const UserMessageEditForm = ({
   useQueryViewError(undoRead, "UserMessageEdit:localFilesUndo");
   // A read that failed or has not arrived offers nothing: the edit alone.
   const read = undoRead.type === "items" ? undoRead.items : undefined;
-  const filesChoice = editLocalFilesChoice({
-    read,
-    checked: undoFiles,
-    problem: undoProblem,
-  });
   /** Whether this form's edit session is still the open one. */
   const sessionOpen = () => {
     let open = false;
@@ -569,15 +557,84 @@ const UserMessageEditForm = ({
           now: readClientClockMs,
         }),
     );
-  // Sending stays in this form until the server answers: an accepted edit
-  // closes it, any other outcome leaves the draft here with its notice.
-  const [sending, setSending] = useState(false);
   // Read by the editor's key handler, which can run before a render commits:
   // a second Enter while an edit is in flight never sends it twice.
   const inFlight = useRef(false);
   const [failure, setFailure] = useState<UserMessageEditFailure | null>(null);
-  // While the form is open the session holds its queued prompts.
-  useMountEffect(onHold);
+  const dispatchSubmit = useLatestCallback(
+    async ({
+      edit,
+      revertFiles,
+      changedFileCount,
+    }: {
+      edit: UserMessageEdit;
+      revertFiles: boolean;
+      changedFileCount: number | null;
+    }) => {
+      inFlight.current = true;
+      setFailure(null);
+      const undoFirst = revertFiles ? undoTarget : null;
+      setPhase(
+        undoFirst !== null
+          ? { type: "undoing", pendingEdit: edit, changedFileCount }
+          : { type: "sending" },
+      );
+      if (undoFirst !== null) {
+        const followed = await undoFilesFirst(undoFirst);
+        if (followed.isErr()) {
+          getAnalytics().captureError(followed.error, {
+            fingerprintKey: "UserMessageEdit:undoLocalFiles",
+            scope: {
+              type: "handler",
+              handlerId: "UserMessageEdit:undoLocalFiles",
+            },
+          });
+          session.run(() => {
+            inFlight.current = false;
+            setPhase({
+              type: "confirm_revert",
+              pendingEdit: edit,
+              changedFileCount,
+              problemKey: null,
+            });
+            notifyUserError(followed.error, t("errors.actionFailed"));
+          });
+          return;
+        }
+        const end = followed.value;
+        if (end.type !== "restored") {
+          session.run(() => {
+            inFlight.current = false;
+            if (end.type === "abandoned") {
+              setPhase({ type: "editing" });
+              return;
+            }
+            setPhase({
+              type: "confirm_revert",
+              pendingEdit: edit,
+              changedFileCount,
+              problemKey: localFilesUndoProblemKey(end),
+            });
+          });
+          return;
+        }
+        // The form may have closed while the undo was followed: a closed
+        // or replaced edit sends nothing, the folder stays restored.
+        if (!sessionOpen()) {
+          return;
+        }
+        setPhase({ type: "sending" });
+      }
+      const outcome = await onSubmit(edit);
+      if (outcome.type !== "accepted") {
+        session.run(() => {
+          inFlight.current = false;
+          setPhase({ type: "editing" });
+          setFailure(outcome);
+        });
+      }
+    },
+  );
   // The editor outlives a render, so its handlers read the latest props.
   const sendFrom = useLatestCallback((current: Editor) => {
     const edit: UserMessageEdit = {
@@ -587,71 +644,126 @@ const UserMessageEditForm = ({
     if (!hasUserMessageEditContent(edit) || isGenerating || inFlight.current) {
       return;
     }
-    const undoFirst = editUndoesFilesFirst(filesChoice) ? undoTarget : null;
-    inFlight.current = true;
-    setSending(true);
-    setFailure(null);
-    setUndoProblem(null);
-    setUndoing(undoFirst !== null);
-    detached(
-      (async () => {
-        // The folder goes back first: the computer refuses a turn in a
-        // folder it is still restoring. An undo that did not restore it
-        // sends nothing and leaves the draft here, the box unchecked.
-        if (undoFirst !== null) {
-          const followed = await undoFilesFirst(undoFirst);
-          if (followed.isErr()) {
-            getAnalytics().captureError(followed.error, {
-              fingerprintKey: "UserMessageEdit:undoLocalFiles",
-              scope: {
-                type: "handler",
-                handlerId: "UserMessageEdit:undoLocalFiles",
-              },
-            });
-            session.run(() => {
-              inFlight.current = false;
-              setSending(false);
-              setUndoing(false);
-              notifyUserError(followed.error, t("errors.actionFailed"));
-            });
-            return;
-          }
-          const end = followed.value;
-          if (end.type !== "restored") {
-            session.run(() => {
-              inFlight.current = false;
-              setSending(false);
-              setUndoing(false);
-              setUndoFiles(false);
-              if (end.type !== "abandoned") {
-                setUndoProblem(end);
-              }
-            });
-            return;
-          }
-          // The form may have closed while the undo was followed: a closed
-          // or replaced edit sends nothing, the folder stays restored.
-          if (!sessionOpen()) {
-            return;
-          }
-          setUndoing(false);
+    const action = editSubmitAction(read);
+    switch (action.type) {
+      case "send":
+        detached(
+          dispatchSubmit({ edit, revertFiles: false, changedFileCount: null }),
+          "user-message-edit.submit",
+        );
+        return;
+      case "wait_pending_undo":
+        detached(
+          dispatchSubmit({ edit, revertFiles: true, changedFileCount: null }),
+          "user-message-edit.submit",
+        );
+        return;
+      case "check_diff": {
+        if (undoTarget === null) {
+          detached(
+            dispatchSubmit({
+              edit,
+              revertFiles: false,
+              changedFileCount: null,
+            }),
+            "user-message-edit.submit",
+          );
+          return;
         }
-        const outcome = await onSubmit(edit);
-        if (outcome.type !== "accepted") {
-          session.run(() => {
-            inFlight.current = false;
-            setSending(false);
-            setFailure(outcome);
-          });
-        }
-      })(),
-      "user-message-edit.submit",
-    );
+        inFlight.current = true;
+        setFailure(null);
+        setPhase({ type: "checking_files", pendingEdit: edit });
+        detached(
+          (async () => {
+            const diffRead = await Result.tryPromise(
+              async () => await readLocalFilesUndoWithDiff(undoTarget),
+            );
+            if (!sessionOpen()) {
+              return;
+            }
+            if (diffRead.isErr()) {
+              // Safe fallback: if the count-only diff check fails while files
+              // were available, ask without a count rather than silently
+              // keeping or reverting files.
+              session.run(() => {
+                inFlight.current = false;
+                setPhase({
+                  type: "confirm_revert",
+                  pendingEdit: edit,
+                  changedFileCount: null,
+                  problemKey: null,
+                });
+              });
+              return;
+            }
+            const decision = editDiffDecision(diffRead.value);
+            switch (decision.type) {
+              case "send":
+                await dispatchSubmit({
+                  edit,
+                  revertFiles: false,
+                  changedFileCount: null,
+                });
+                return;
+              case "confirm":
+                session.run(() => {
+                  inFlight.current = false;
+                  setPhase({
+                    type: "confirm_revert",
+                    pendingEdit: edit,
+                    changedFileCount: decision.changedFileCount,
+                    problemKey: null,
+                  });
+                });
+                return;
+              default:
+                decision satisfies never;
+                panic("Unhandled edit diff decision");
+            }
+          })(),
+          "user-message-edit.check-diff",
+        );
+        return;
+      }
+      default:
+        action satisfies never;
+        panic("Unhandled edit submit action");
+    }
   });
+  return { dispatchSubmit, failure, phase, read, sendFrom, setPhase };
+};
+
+const UserMessageEditForm = ({
+  authorName,
+  draft,
+  isGenerating,
+  messageId,
+  onCancel,
+  onHold,
+  onSubmit,
+  session,
+  threadId,
+}: UserMessageEditFormProps) => {
+  const t = useTranslations();
+  const [attachments, setAttachments] = useState(draft.attachments);
+  const { dispatchSubmit, failure, phase, read, sendFrom, setPhase } =
+    useUserMessageEditSubmit({
+      attachments,
+      isGenerating,
+      messageId,
+      onSubmit,
+      session,
+      threadId,
+    });
+  // While the form is open the session holds its queued prompts.
+  useMountEffect(onHold);
   // An edit is a sent message: it is held, as one from the composer is, when
   // its text looks like a credential.
   const warnCredentialSend = useCredentialSendNotice();
   const submitFrom = useLatestCallback((current: Editor) => {
+    if (phase.type !== "editing") {
+      return;
+    }
     if (containsCredentialCandidate(current.getText())) {
       // "Send anyway" can come after the form closed (its editor is gone):
       // it sends only while this edit's session is still open.
@@ -665,6 +777,10 @@ const UserMessageEditForm = ({
     sendFrom(current);
   });
   const cancel = useLatestCallback(() => {
+    if (phase.type === "confirm_revert") {
+      setPhase({ type: "editing" });
+      return;
+    }
     onCancel();
   });
   // A long paste travels as a pasted-text attachment, as from the composer.
@@ -712,12 +828,13 @@ const UserMessageEditForm = ({
   useExternalSyncEffect(() => {
     session.mirror({ attachments: attachments.map(({ part }) => part), html });
   }, [attachments, html, session]);
-  // While a send is out the draft is read-only, as the composer is while it
-  // sends: what goes to the server is what the user sees, and an accepted
-  // edit closes nothing the user changed since. A refusal hands it back.
+  const locked = phase.type !== "editing";
+  // While a send or confirmation is active the draft is read-only: what goes
+  // to the server is what the user sees, and an accepted edit closes nothing
+  // the user changed since. Going back or a refusal hands it back.
   useExternalSyncEffect(() => {
-    editor.setEditable(!sending);
-  }, [editor, sending]);
+    editor.setEditable(!locked);
+  }, [editor, locked]);
   // A changed edit is unsaved work: closing the tab asks first. The markup
   // compares formatting and chips too, not only the text.
   const [openedHtml] = useState(html);
@@ -726,13 +843,17 @@ const UserMessageEditForm = ({
     isDirty: html !== openedHtml || attachments !== draft.attachments,
     surface: "chat-message-edit",
   });
+  const sending =
+    phase.type === "checking_files" ||
+    phase.type === "undoing" ||
+    phase.type === "sending";
   const canSend =
     hasUserMessageEditContent({
       attachments: attachments.map(({ part }) => part),
       html,
     }) &&
     !isGenerating &&
-    !sending;
+    !locked;
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-2" data-chat-message-edit>
@@ -743,7 +864,7 @@ const UserMessageEditForm = ({
             attachments.filter((candidate) => candidate.id !== id),
           );
         }}
-        sending={sending}
+        sending={locked}
       />
       <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring/24 rounded-lg border px-2.5 py-2 focus-within:ring-3">
         <EditorContent editor={editor} />
@@ -760,16 +881,12 @@ const UserMessageEditForm = ({
           {t("chat.localFilesUndo.conversationRestarts")}
         </p>
       )}
-      <EditLocalFilesChoiceView
-        choice={filesChoice}
-        disabled={sending}
-        hintId={optionHintId}
-        onCheckedChange={(checked) => {
-          setUndoFiles(checked);
-          setUndoProblem(null);
-        }}
-        undoing={undoing}
-      />
+      {phase.type === "checking_files" && (
+        <LocalFilesStatusLine label={t("chat.localFilesUndo.checking")} />
+      )}
+      {phase.type === "undoing" && (
+        <LocalFilesStatusLine label={t("chat.localFilesUndo.pending")} />
+      )}
       {failure !== null && (
         <p className="text-destructive text-xs" role="alert">
           {failure.type === "shared-chat-refused"
@@ -777,21 +894,52 @@ const UserMessageEditForm = ({
             : t(userMessageEditNoticeKey(failure))}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <Button onClick={onCancel} size="sm" variant="ghost">
-          {t("common.cancel")}
-        </Button>
-        <Button
-          disabled={!canSend}
-          disabledReason={t(sendDisabledKey({ sending, isGenerating }))}
-          onClick={() => {
-            submitFrom(editor);
+      {phase.type === "confirm_revert" ? (
+        <RevertFilesConfirmRow
+          changedFileCount={phase.changedFileCount}
+          onBack={() => {
+            setPhase({ type: "editing" });
+            editor.commands.focus("end");
           }}
-          size="sm"
-        >
-          {t("chat.sendPrompt")}
-        </Button>
-      </div>
+          onKeepAndSend={() => {
+            detached(
+              dispatchSubmit({
+                edit: phase.pendingEdit,
+                revertFiles: false,
+                changedFileCount: phase.changedFileCount,
+              }),
+              "user-message-edit.submit-keep-files",
+            );
+          }}
+          onRevertAndSend={() => {
+            detached(
+              dispatchSubmit({
+                edit: phase.pendingEdit,
+                revertFiles: true,
+                changedFileCount: phase.changedFileCount,
+              }),
+              "user-message-edit.submit-revert-files",
+            );
+          }}
+          problemKey={phase.problemKey}
+        />
+      ) : (
+        <div className="flex justify-end gap-2">
+          <Button onClick={onCancel} size="sm" variant="ghost">
+            {t("common.cancel")}
+          </Button>
+          <Button
+            disabled={!canSend}
+            disabledReason={t(sendDisabledKey({ sending, isGenerating }))}
+            onClick={() => {
+              submitFrom(editor);
+            }}
+            size="sm"
+          >
+            {t("chat.sendPrompt")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

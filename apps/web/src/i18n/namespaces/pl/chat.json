@@ -434,15 +434,17 @@
     "loadEarlierMessagesError": "Nie udało się załadować wcześniejszych wiadomości",
     "loadingEarlierMessages": "Ładowanie wcześniejszych wiadomości…",
     "localFilesUndo": {
+      "checking": "Sprawdzanie zmian w folderze",
       "computer": {
         "failed": "Cofanie zmian nie zakończyło się na Twoim komputerze. Niektóre pliki mogły już zostać zmienione, więc sprawdź folder czatu.",
         "folderBusy": "Ten folder na Twoim komputerze jest używany przez inne uruchomienie. Spróbuj ponownie, gdy się zakończy.",
         "noCheckpoint": "Twój komputer nie ma zapisanej kopii plików sprzed tego kroku, więc nic nie zostało cofnięte.",
         "updateForEarlier": "Zaktualizuj stella desktop, aby cofać zmiany z wcześniejszych wiadomości."
       },
+      "confirmCount": "{count, plural, one {Od tej wiadomości w folderze zmienił się # plik. Cofnąć go?} few {Od tej wiadomości w folderze zmieniły się # pliki. Cofnąć je?} many {Od tej wiadomości w folderze zmieniło się # plików. Cofnąć je?} other {Od tej wiadomości w folderze zmieniło się # pliku. Cofnąć je?}}",
+      "confirmUnknown": "Pliki w folderze mogły się zmienić od tej wiadomości. Cofnąć je?",
       "conversationRestarts": "Agent zacznie od nowa na podstawie tekstu tego czatu, bo odpowiedź przed tą wiadomością nie została ukończona.",
       "expired": "Twój komputer nie odpowiedział na czas. Spróbuj ponownie.",
-      "option": "Cofnij też zmiany w plikach od tej wiadomości",
       "optionHint": "Cofa to również zmiany wprowadzone przez Ciebie w folderze.",
       "pending": "Cofanie zmian w plikach na Twoim komputerze",
       "refused": {
@@ -454,7 +456,9 @@
         "severalFolders": "Późniejsze wiadomości działały na innym komputerze lub w innym folderze.",
         "threadBusy": "Ten czat jeszcze pracuje. Spróbuj ponownie, gdy skończy."
       },
-      "restored": "Zmiany w plikach cofnięte"
+      "restored": "Zmiany w plikach cofnięte",
+      "sendAndRevert": "Wyślij i cofnij pliki",
+      "sendKeepFiles": "Wyślij, zachowaj pliki"
     },
     "localRun": {
       "backgroundTasks": "{count, plural, one {# zadanie działa w tle} few {# zadania działają w tle} many {# zadań działa w tle} other {# zadania działa w tle}}",
