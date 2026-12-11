@@ -127,6 +127,8 @@ beforeAll(
         decisionDate: "2020-03-15",
       },
     ]);
+    // Listed with no file rendered, so its read reads the decisions.
+    await listShard({ bucket: "all", month: "03", total: 1, year: "2020" });
   },
   { timeout: 120_000 },
 );
@@ -283,13 +285,17 @@ test("a shard read the schema lane refuses ends each try's transaction and answe
   expect(caseLawPublicReadFailure(new Error("read failed"))).toBeInstanceOf(
     UnhandledException,
   );
+  // The listed shard and its file were looked up in one short read outside
+  // the lane; the shard has no file, so its decisions are read under it.
+  const [storedRead, ...laneTries] = held.transactions;
+  expect(storedRead).toEqual(["select"]);
   // Each try was its own transaction, which sent the try and nothing else.
-  expect(held.transactions.length).toBeGreaterThan(1);
-  for (const sent of held.transactions) {
+  expect(laneTries.length).toBeGreaterThan(1);
+  for (const sent of laneTries) {
     expect(sent).toEqual([CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL]);
   }
   // It paused between tries, outside any transaction, within its short budget.
-  expect(sleeps).toHaveLength(held.transactions.length - 1);
+  expect(sleeps).toHaveLength(laneTries.length - 1);
   expect(sleeps.every((ms) => ms <= CORPUS_SCHEMA_LANE_RETRY_MS)).toBe(true);
   expect(sleeps.reduce((total, ms) => total + ms, 0)).toBeLessThanOrEqual(
     CASE_LAW_PUBLIC_READ_LANE_WAIT_MS,

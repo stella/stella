@@ -2901,6 +2901,16 @@
   },
   {
     "schema": "public",
+    "table": "case_law_sitemap_changes",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "case_law_sitemap_country_generations",
     "policy": "case_law_ingestion_access",
     "command": "ALL",
@@ -2968,6 +2978,46 @@
     "permissive": "PERMISSIVE",
     "using": "true",
     "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_sitemap_shard_files",
+    "policy": "case_law_removal_ingestion_delete",
+    "command": "DELETE",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "case_law_sitemap_shard_files",
+    "policy": "case_law_removal_ingestion_select",
+    "command": "SELECT",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "case_law_sitemap_shard_files",
+    "policy": "case_law_sitemap_shard_file_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_sitemap_shard_files",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
   },
   {
     "schema": "public",

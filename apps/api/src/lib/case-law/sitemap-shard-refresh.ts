@@ -15,6 +15,7 @@ import {
   caseLawSitemapDrainProgress,
   caseLawSitemapRefreshCursor,
   caseLawSitemapShardCounts,
+  caseLawSitemapShardFiles,
   caseLawSitemapShards,
   caseLawSources,
 } from "@/api/db/schema";
@@ -35,6 +36,7 @@ import {
   SITEMAP_RANGES_PER_MONTH_MAX,
   SITEMAP_UNDATED_MONTH,
   SITEMAP_UNDATED_YEAR,
+  SITEMAP_WHOLE_COUNTRY,
   sitemapDocumentRepresentativeFor,
   sitemapLastModifiedSqlFor,
   sitemapRangeBucket,
@@ -52,12 +54,6 @@ import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionScopedBatch } from "@/api/lib/db/transitions";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
-
-/**
- * A change-log row whose year and month are this asks for a whole country,
- * and one whose country is this asks for every country.
- */
-export const SITEMAP_WHOLE_COUNTRY = "*";
 
 /** Discovery rows and retirement candidates allowed across one tick. */
 const DEFAULT_CHANGE_ROW_BUDGET = 500;
@@ -79,7 +75,12 @@ export type SitemapRefreshBudget = {
  */
 const MAX_STATEMENT_TIMEOUT_MS =
   READ_BUDGETS["scheduled.caseLaw.refreshSitemapShards"].statementDeadlineMs;
-/** A count takes no lock a writer holds; waiting on one is not progress. */
+/**
+ * A count takes no lock a writer holds; waiting on one is not progress. The
+ * longest row lock a recount meets is a sitemap file write's (`FOR KEY
+ * SHARE` on one shard row for its final statement only), so this is never
+ * spent on a render's read.
+ */
 const MAX_LOCK_TIMEOUT_MS = 5000;
 
 /**
@@ -437,7 +438,17 @@ type RunContext = {
   signal: AbortSignal | undefined;
 };
 
-/** Recount and publish while the caller holds the month and removal fence. */
+/**
+ * Recount and publish while the caller holds the month and removal fence, and
+ * discard the month's rendered files (`sitemap-shard-files.ts`) with the rows
+ * they were rendered for. A logged month is one whose decisions, or their
+ * language versions in other months, changed publication, which can change
+ * what its files list without changing a row's count or last modification;
+ * its shards are read live until rendered again. The rows go first: a file
+ * write that holds one (for its own statement only) commits before this
+ * deletes the file it wrote, and one that comes later finds a new row version
+ * and writes nothing.
+ */
 const recountMonth = async (
   tx: RefreshTransaction,
   target: SitemapMonth,
@@ -459,6 +470,15 @@ const recountMonth = async (
   if (rows.length > 0) {
     await tx.insert(caseLawSitemapShards).values(rows);
   }
+  await tx
+    .delete(caseLawSitemapShardFiles)
+    .where(
+      and(
+        eq(caseLawSitemapShardFiles.country, target.country),
+        eq(caseLawSitemapShardFiles.year, target.year),
+        eq(caseLawSitemapShardFiles.month, target.month),
+      ),
+    );
 };
 
 const wholeCountryRow = (country: string): SitemapMonth => ({
@@ -1038,7 +1058,10 @@ export const refreshCaseLawSitemapShards = async (
   return { type: "refreshed", months: progress.months, ...extent };
 };
 
-/** Retire both staged counts and published shards for the changed country. */
+/**
+ * Retire the staged counts, the published shards and the files rendered from
+ * them for the changed country.
+ */
 export const invalidateCaseLawSitemapShardsTx = async (
   tx: RefreshTransaction,
   country: string,
@@ -1059,4 +1082,9 @@ export const invalidateCaseLawSitemapShardsTx = async (
   await tx
     .delete(caseLawSitemapShards)
     .where(eq(caseLawSitemapShards.country, country));
+  // A file rendered before the removal may list a removed decision; a later
+  // recount can list a shard with the same range again, which would serve it.
+  await tx
+    .delete(caseLawSitemapShardFiles)
+    .where(eq(caseLawSitemapShardFiles.country, country));
 };

@@ -24,6 +24,8 @@ export const SYSTEM_AUDIT_MODULES = {
   "apps/api/src/lib/lists/sanctions/refresh.ts": "system:sanctions-refresh",
   "apps/api/src/lib/case-law/sitemap-shard-refresh.ts":
     "system:case-law-sitemap-refresh",
+  "apps/api/src/lib/case-law/sitemap-shard-files.ts":
+    "system:case-law-sitemap-files",
   "apps/api/src/lib/legal-search/statute-sitemap-shard-refresh.ts":
     "system:statute-sitemap-refresh",
   "apps/api/src/lib/scheduler/tasks/case-law-population-fold.ts":

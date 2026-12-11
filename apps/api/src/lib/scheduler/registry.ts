@@ -91,6 +91,10 @@ import {
   backfillCaseLawRedactionTombstones,
 } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import {
+  RENDER_CASE_LAW_SITEMAP_SHARD_FILES_TASK,
+  renderCaseLawSitemapShardFilesTask,
+} from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-files";
+import {
   REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK,
   refreshCaseLawSitemapShardsTask,
 } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-refresh";
@@ -369,6 +373,8 @@ const SCHEDULER_TASKS = {
   [CENSUS_CASE_LAW_RAW_OBJECTS_TASK]: censusCaseLawRawObjectsTask,
   [REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK]: refreshCaseLawSitemapShardsTask,
   [FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK]: foldCaseLawSitemapTouchesTask,
+  [RENDER_CASE_LAW_SITEMAP_SHARD_FILES_TASK]:
+    renderCaseLawSitemapShardFilesTask,
   [FOLD_CASE_LAW_POPULATION_COUNTS_TASK]: foldCaseLawPopulationCountsTask,
   [SWEEP_CORPUS_PROJECTION_REVISIONS_TASK]: sweepCorpusProjectionRevisionsTask,
   [PRUNE_CORPUS_CHANGE_LOG_TASK]: pruneCorpusChangeLogTask,

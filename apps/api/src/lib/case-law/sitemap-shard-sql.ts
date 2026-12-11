@@ -22,6 +22,12 @@ const SITEMAP_RANGE_BUCKET_WIDTH = 4;
 export const SITEMAP_RANGES_PER_MONTH_MAX = 10 ** SITEMAP_RANGE_BUCKET_WIDTH;
 export const SITEMAP_BUCKET_PATTERN = `^(?:${SITEMAP_ALL_BUCKET}|[0-9]{${String(SITEMAP_RANGE_BUCKET_WIDTH)}})$`;
 
+/**
+ * A change-log row whose year and month are this asks for a whole country,
+ * and one whose country is this asks for every country.
+ */
+export const SITEMAP_WHOLE_COUNTRY = "*";
+
 /** The name of the range at `position` (from 0) of a split month. */
 export const sitemapRangeBucket = (position: number): string =>
   String(position).padStart(SITEMAP_RANGE_BUCKET_WIDTH, "0");
