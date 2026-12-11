@@ -5,7 +5,7 @@ import { formatOrsrIdentifierSpaced } from "./identifier-format.js";
 describe("formatOrsrIdentifierSpaced", () => {
   test.each([
     ["98173529", "98 173 529"],
-    ["00960683", "00 960 683"],
+    ["00474107", "00 474 107"],
     ["98068741", "98 068 741"],
     ["99999999", "99 999 999"],
   ])("groups the eight-digit IČO %s as dd ddd ddd", (ico, expected) => {
