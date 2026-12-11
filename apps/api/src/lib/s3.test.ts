@@ -6,10 +6,8 @@ import { envBase } from "@/api/env-base";
 import {
   corpusS3ObjectExists,
   createS3ObjectIfAbsent,
-  getS3,
   isMissingCorpusObjectError,
   isMissingS3ObjectError,
-  isS3Stale,
   readCorpusS3Bytes,
   readCorpusS3BytesBounded,
   readCorpusS3Range,
@@ -26,6 +24,41 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const testFetchState = createTestFetch();
+
+/**
+ * Runs a script against a fresh copy of the S3 module in its own process, so
+ * the module's client state is the script's alone, whatever ran before.
+ */
+const runInFreshS3Module = async (
+  script: string,
+  provider: string,
+): Promise<{ stdout: string; stderr: string; exit: number }> => {
+  const child = Bun.spawn({
+    cmd: [process.execPath, "--no-env-file", "-e", script, provider],
+    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+    env: {
+      PATH: process.env["PATH"],
+      NODE_ENV: "test",
+      STELLA_LOCAL_DEV: "1",
+      DATABASE_URL: "postgres://fixture:fixture@localhost:5432/fixture",
+      S3_ENDPOINT: "http://localhost:9000",
+      S3_BUCKET: "fixture",
+      S3_REGION: "us-east-1",
+      S3_CREDENTIALS_PROVIDER: provider,
+      AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/fixture",
+      REDIS_URL: "redis://localhost:6379",
+      CONTENT_ENCRYPTION_KEY: "a".repeat(64),
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exit] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { stdout, stderr, exit };
+};
 
 const jsonResponse = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200 });
@@ -124,30 +157,10 @@ describe("resolveS3Credentials", () => {
       console.log(JSON.stringify(results));
     `;
     for (const provider of ["none", "aws-runtime"]) {
-      const child = Bun.spawn({
-        cmd: [process.execPath, "--no-env-file", "-e", script, provider],
-        cwd: fileURLToPath(new URL("../..", import.meta.url)),
-        env: {
-          PATH: process.env["PATH"],
-          NODE_ENV: "test",
-          STELLA_LOCAL_DEV: "1",
-          DATABASE_URL: "postgres://fixture:fixture@localhost:5432/fixture",
-          S3_ENDPOINT: "http://localhost:9000",
-          S3_BUCKET: "fixture",
-          S3_REGION: "us-east-1",
-          S3_CREDENTIALS_PROVIDER: provider,
-          AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: "/fixture",
-          REDIS_URL: "redis://localhost:6379",
-          CONTENT_ENCRYPTION_KEY: "a".repeat(64),
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const [stdout, stderr, exit] = await Promise.all([
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ]);
+      const { stdout, stderr, exit } = await runInFreshS3Module(
+        script,
+        provider,
+      );
       expect(exit).toBe(0);
       expect(stderr).toBe("");
       expect(stdout.trim()).toBe(
@@ -200,10 +213,65 @@ describe("resolveS3Credentials", () => {
     }
     expect(requests).toBe(1);
   });
-  test("treats a lazily built fallback client as stale", () => {
-    getS3();
 
-    expect(isS3Stale()).toBe(true);
+  test("bulk store operations abort credential refresh before the SDK request", async () => {
+    const { stdout, stderr, exit } = await runInFreshS3Module(
+      `
+        const { s3BulkPartObjects } = await import("./src/handlers/case-law/ingestion/bulk-load/s3-part-objects.ts");
+        const originalFetch = globalThis.fetch;
+        const outcomes = [];
+        for (const kind of ["read", "manifest", "list", "tag"]) {
+          const run = new AbortController();
+          const failure = new DOMException("fixture stop", "AbortError");
+          let canceledRefresh = false;
+          globalThis.fetch = Object.assign(async (_url, init) => {
+            run.abort(failure);
+            canceledRefresh = init?.signal?.reason === failure;
+            init?.signal?.throwIfAborted();
+            return new Response(JSON.stringify({
+              AccessKeyId: "fixture-id", SecretAccessKey: "fixture-secret", Token: "fixture-token"
+            }));
+          }, { preconnect: originalFetch.preconnect });
+          const store = s3BulkPartObjects({ bucket: "fixture", extractPrefix: "extract/", signal: run.signal });
+          const operation = {
+            read: () => store.objects.read("shard"),
+            manifest: () => store.readExtractManifest({ part: "part", manifestVersionId: "version" }),
+            list: () => store.objects.list("prefix/"),
+            tag: () => store.tagLoaded(["shard"]),
+          }[kind];
+          try {
+            await operation();
+            outcomes.push([kind, false]);
+          } catch (error) {
+            outcomes.push([kind, canceledRefresh && error === failure]);
+          }
+        }
+        console.log(JSON.stringify(outcomes));
+      `,
+      "aws-runtime",
+    );
+    expect({ stdout: stdout.trim(), stderr, exit }).toEqual({
+      stdout: '[["read",true],["manifest",true],["list",true],["tag",true]]',
+      stderr: "",
+      exit: 0,
+    });
+  });
+  test("treats a lazily built fallback client as stale", async () => {
+    // A client another test refreshed would be fresh: the module's state is
+    // the test's own only in a process of its own.
+    const { stdout, stderr, exit } = await runInFreshS3Module(
+      `
+        const { getS3, isS3Stale } = await import("./src/lib/s3.ts");
+        getS3();
+        console.log(JSON.stringify(isS3Stale()));
+      `,
+      "none",
+    );
+    expect({ stdout: stdout.trim(), stderr, exit }).toEqual({
+      stdout: "true",
+      stderr: "",
+      exit: 0,
+    });
   });
 
   test("prefers ECS task credentials over static credentials for AWS S3 endpoints", async () => {
@@ -681,6 +749,9 @@ describe("isMissingS3ObjectError", () => {
       name: "NoSuchKey",
     }),
     Object.assign(new Error("Not Found"), { name: "NotFound" }),
+    Object.assign(new Error("The specified version does not exist."), {
+      name: "NoSuchVersion",
+    }),
   ];
 
   const unanswered = [

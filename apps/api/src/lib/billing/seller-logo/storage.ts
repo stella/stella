@@ -150,13 +150,16 @@ export const pruneSellerLogos = async ({
   const pruned = Result.flatten(
     await Result.tryPromise({
       try: async () => {
-        const keys = await listS3ObjectKeys({
+        const listing = await listS3ObjectKeys({
           bucket: envBase.S3_BUCKET,
           prefix: sellerLogoPrefix(owner),
           maxKeys: PRUNE_LIST_LIMIT,
           signal,
         });
-        const settled = keys.filter((key) => key <= through);
+        if (listing.isErr()) {
+          return Result.err(listing.error);
+        }
+        const settled = listing.value.filter((key) => key <= through);
         if (settled.length === 0) {
           return Result.ok(undefined);
         }

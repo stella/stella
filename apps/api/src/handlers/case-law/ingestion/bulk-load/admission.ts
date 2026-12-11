@@ -69,6 +69,39 @@ export const generationRefusalOf = (
   return null;
 };
 
+/** Check the source mapping before loading decisions or finalizing their output. */
+export const validateBulkLoadSource = async ({
+  transact,
+  sourceId,
+  adapterKey,
+}: {
+  transact: BulkLoadTransact;
+  sourceId: SafeId<"caseLawSource">;
+  adapterKey: string;
+}): Promise<Result<void, BulkLoadRefusedError>> => {
+  if (!BULK_LOAD_ADAPTERS.has(adapterKey)) {
+    return refused(
+      `Adapter ${adapterKey} is not one a bulk load admits; its decisions load through the online path`,
+      { type: "identity-unsupported" },
+    );
+  }
+  // An adapter has one source at most (`case_law_sources_adapter_key_idx`).
+  const [source] = await transact(
+    async (tx) =>
+      await tx
+        .select({ id: caseLawSources.id })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.adapterKey, adapterKey)),
+  );
+  if (source?.id !== sourceId) {
+    return refused(
+      `Source ${sourceId} is not the source of adapter ${adapterKey} (${source === undefined ? "none is registered" : `that is ${source.id}`})`,
+      { type: "source-mismatch" },
+    );
+  }
+  return Result.ok(undefined);
+};
+
 /**
  * Decide whether a bulk load of `decisions` new decisions of one source and
  * jurisdiction may start. Run before the first chunk of every part; each
@@ -112,25 +145,13 @@ export const admitBulkLoad = async ({
   if (!Number.isSafeInteger(decisions) || decisions < 0) {
     return panic(`A load inserts a count of decisions, not ${decisions}`);
   }
-  if (!BULK_LOAD_ADAPTERS.has(adapterKey)) {
-    return refused(
-      `Adapter ${adapterKey} is not one a bulk load admits; its decisions load through the online path`,
-      { type: "identity-unsupported" },
-    );
-  }
-  // An adapter has one source at most (`case_law_sources_adapter_key_idx`).
-  const [source] = await transact(
-    async (tx) =>
-      await tx
-        .select({ id: caseLawSources.id })
-        .from(caseLawSources)
-        .where(eq(caseLawSources.adapterKey, adapterKey)),
-  );
-  if (source?.id !== sourceId) {
-    return refused(
-      `Source ${sourceId} is not the source of adapter ${adapterKey} (${source === undefined ? "none is registered" : `that is ${source.id}`})`,
-      { type: "source-mismatch" },
-    );
+  const source = await validateBulkLoadSource({
+    transact,
+    sourceId,
+    adapterKey,
+  });
+  if (source.isErr()) {
+    return Result.err(source.error);
   }
   const routes = await Result.tryPromise({
     try: async () =>

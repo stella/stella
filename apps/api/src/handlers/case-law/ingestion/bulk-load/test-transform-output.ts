@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -98,6 +99,10 @@ export const writeTestPart = async ({
   store: BulkPartObjects;
   /** The extract part's manifest, the version the shards and claim pin. */
   extractManifest: Uint8Array;
+  /** Reads `extractManifest` at the version the test claim pins. */
+  readExtractManifest: (
+    input: BulkPartClaim["input"],
+  ) => Promise<Uint8Array | null>;
 }> => {
   const extractManifest = testExtractManifest(extractClusters);
   const input = {
@@ -138,8 +143,26 @@ export const writeTestPart = async ({
       encodeBulkPartClaim(testClaim({ input, ...claim })),
     );
   }
-  return { objects, store: mapObjects(objects), extractManifest };
+  return {
+    objects,
+    store: mapObjects(objects),
+    extractManifest,
+    readExtractManifest: pinnedExtractManifest(extractManifest),
+  };
 };
+
+/**
+ * An extract store holding one version of a part's manifest, the version
+ * the test claim pins: any other version reads as gone.
+ */
+export const pinnedExtractManifest =
+  (bytes: Uint8Array) =>
+  async (input: BulkPartClaim["input"]): Promise<Uint8Array | null> =>
+    await Promise.resolve(
+      input.manifestVersionId === TEST_PART_INPUT.manifestVersionId
+        ? bytes
+        : null,
+    );
 
 /**
  * An extract part's manifest as the scope extract writes one, holding the
@@ -174,6 +197,6 @@ export const mapObjects = (
   read: async (key) => await Promise.resolve(objects.get(key) ?? null),
   list: async (prefix) =>
     await Promise.resolve(
-      [...objects.keys()].filter((key) => key.startsWith(prefix)),
+      Result.ok([...objects.keys()].filter((key) => key.startsWith(prefix))),
     ),
 });

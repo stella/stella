@@ -4,9 +4,11 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  GetObjectTaggingCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
+  PutObjectTaggingCommand,
   S3Client as AwsS3Client,
   UploadPartCommand,
 } from "@aws-sdk/client-s3";
@@ -1143,7 +1145,8 @@ export const isMissingS3ObjectError = (error: unknown): boolean => {
     return false;
   }
   const name = error["name"];
-  if (name === "NoSuchKey" || name === "NotFound") {
+  // A read of a version the object no longer has answers NoSuchVersion.
+  if (name === "NoSuchKey" || name === "NotFound" || name === "NoSuchVersion") {
     return true;
   }
   return false;
@@ -1495,6 +1498,7 @@ type ListS3ObjectKeysOptions = {
   /** Ceiling on the keys returned; one more than it signals overflow. */
   maxKeys: number;
   signal: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
 };
 
 /**
@@ -1507,7 +1511,8 @@ export const listS3ObjectKeys = async ({
   prefix,
   maxKeys,
   signal,
-}: ListS3ObjectKeysOptions): Promise<string[]> =>
+  s3Policy,
+}: ListS3ObjectKeysOptions): Promise<Result<string[], S3ObjectReadError>> =>
   // The accumulator lives inside the operation: a credential retry replays the
   // whole walk, and a list carried in from the failed attempt would report
   // every key it had already collected twice.
@@ -1518,7 +1523,7 @@ export const listS3ObjectKeys = async ({
     // depth is bounded by the ceiling.
     const collectFrom = async (
       continuationToken: string | undefined,
-    ): Promise<string[]> => {
+    ): Promise<Result<string[], S3ObjectReadError>> => {
       const page = await client.send(
         new ListObjectsV2Command({
           Bucket: bucket,
@@ -1536,14 +1541,24 @@ export const listS3ObjectKeys = async ({
           }
         }
       }
-      const next = page.IsTruncated ? page.NextContinuationToken : undefined;
-      if (next === undefined || keys.length > maxKeys) {
-        return keys;
+      if (page.IsTruncated !== true) {
+        return Result.ok(keys);
+      }
+      const next = page.NextContinuationToken;
+      if (!next) {
+        return Result.err(
+          new S3ObjectReadError({
+            message: `Truncated S3 listing for ${prefix} has no continuation token`,
+          }),
+        );
+      }
+      if (keys.length > maxKeys) {
+        return Result.ok(keys);
       }
       return await collectFrom(next);
     };
     return await collectFrom(undefined);
-  });
+  }, s3Policy);
 
 type ListS3ObjectPageOptions = {
   prefix: string;
@@ -1602,6 +1617,8 @@ type BoundedS3ReadOptions = {
   s3Policy?: S3CredentialRefreshOptions;
   bucket: string;
   key: string;
+  /** One version of a versioned object, rather than its current one. */
+  versionId?: string;
   maxBytes: number;
   signal: AbortSignal;
 };
@@ -1614,6 +1631,7 @@ type BoundedS3ReadOptions = {
 export const readS3ObjectBounded = async ({
   bucket,
   key,
+  versionId,
   maxBytes,
   signal,
   s3Policy,
@@ -1622,7 +1640,11 @@ export const readS3ObjectBounded = async ({
     const operation = new AbortController();
     try {
       const response = await getAbortableS3().send(
-        new GetObjectCommand({ Bucket: bucket, Key: key }),
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          ...(versionId === undefined ? {} : { VersionId: versionId }),
+        }),
         { abortSignal: AbortSignal.any([signal, operation.signal]) },
       );
       const declared = response.ContentLength;
@@ -1642,6 +1664,53 @@ export const readS3ObjectBounded = async ({
       // Header refusal must close the unread SDK body without aborting its caller.
       operation.abort();
     }
+  }, s3Policy);
+
+/**
+ * {@link readS3ObjectBounded}, or `null` when the store confirms it holds no
+ * such key (or no such version of it).
+ */
+export const readBucketObjectBoundedIfPresent = async (
+  options: BoundedS3ReadOptions,
+): Promise<Uint8Array | null> =>
+  await presentOrNull(async () => await readS3ObjectBounded(options));
+
+/**
+ * Give an object one tag, keeping the tags it has: tagging replaces an
+ * object's whole tag set, so the set is read first and the tag merged in.
+ */
+export const addS3ObjectTag = async ({
+  bucket,
+  key,
+  tag,
+  signal,
+  s3Policy,
+}: {
+  bucket: string;
+  key: string;
+  tag: { Key: string; Value: string };
+  signal: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+}): Promise<void> =>
+  await documentsCredentials.run(async () => {
+    const client = getAbortableS3();
+    const held = await client.send(
+      new GetObjectTaggingCommand({ Bucket: bucket, Key: key }),
+      { abortSignal: signal },
+    );
+    // The SDK omits an empty tag set.
+    const kept =
+      held.TagSet === undefined
+        ? []
+        : held.TagSet.filter(({ Key }) => Key !== tag.Key);
+    await client.send(
+      new PutObjectTaggingCommand({
+        Bucket: bucket,
+        Key: key,
+        Tagging: { TagSet: [...kept, tag] },
+      }),
+      { abortSignal: signal },
+    );
   }, s3Policy);
 
 // The signed URL is consumed by the very next statement, so it only has to

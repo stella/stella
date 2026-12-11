@@ -262,7 +262,7 @@ describe("fake S3 carries the real s3 helpers", () => {
     }
     fake.put(bucket, "org_2/ws_1/file_1", "x");
 
-    const keys = await listS3ObjectKeys({
+    const listing = await listS3ObjectKeys({
       bucket,
       prefix: "org_1/",
       maxKeys: 2,
@@ -270,7 +270,7 @@ describe("fake S3 carries the real s3 helpers", () => {
     });
 
     // One past the ceiling signals overflow; the sibling tenant never appears.
-    expect(keys).toEqual([
+    expect(listing.unwrap("the prefix lists successfully")).toEqual([
       "org_1/ws_1/file_1",
       "org_1/ws_1/file_2",
       "org_1/ws_1/file_3",

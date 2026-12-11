@@ -1,5 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
@@ -49,6 +59,7 @@ const progressColumns = {
   excepted: caseLawBulkLoadShards.excepted,
   loadedAt: caseLawBulkLoadShards.loadedAt,
   objectsMarkedAt: caseLawBulkLoadShards.objectsMarkedAt,
+  finalization: caseLawBulkLoadShards.finalization,
   manifestSha256: caseLawBulkLoadShards.manifestSha256,
   extract: caseLawBulkLoadShards.extract,
   part: caseLawBulkLoadShards.part,
@@ -77,6 +88,24 @@ const shardWhere = ({ sourceId, runId, shardId }: BulkLoadShardKey) =>
     eq(caseLawBulkLoadShards.runId, runId),
     eq(caseLawBulkLoadShards.shardId, shardId),
   );
+
+const updateBulkLoadShardTx = async (
+  tx: Transaction,
+  key: BulkLoadShardKey,
+  {
+    values,
+    where,
+  }: {
+    values: PgUpdateSetSource<typeof caseLawBulkLoadShards>;
+    where: SQL | undefined;
+  },
+) =>
+  // audit: skip — bulk load progress bookkeeping for public case-law data
+  await tx
+    .update(caseLawBulkLoadShards)
+    .set({ ...values, updatedAt: sql`now()` })
+    .where(and(shardWhere(key), where))
+    .returning(progressColumns);
 
 /**
  * Open a shard's ledger row, or read the one an earlier attempt opened.
@@ -267,18 +296,15 @@ export const recordBulkLoadChunkTx = async (
     );
   }
   const shards = caseLawBulkLoadShards;
-  // audit: skip — bulk load progress bookkeeping for public case-law data
-  const moved = await tx
-    .update(shards)
-    .set({
+  const moved = await updateBulkLoadShardTx(tx, key, {
+    values: {
       nextRecord: toRecord,
       inserted: sql`${shards.inserted} + ${inserted}`,
       excepted: sql`${shards.excepted} + ${exceptions.length}`,
       loadedAt: sql`CASE WHEN ${toRecord}::int = ${shards.decisions} THEN now() END`,
-      updatedAt: sql`now()`,
-    })
-    .where(and(shardWhere(key), eq(shards.nextRecord, fromRecord)))
-    .returning(progressColumns);
+    },
+    where: eq(shards.nextRecord, fromRecord),
+  });
   const row = moved.at(0);
   if (row === undefined) {
     return abortTransaction(ledgerMoved(key, fromRecord));
@@ -296,6 +322,53 @@ export const recordBulkLoadChunkTx = async (
     );
   }
   return progressOf(row);
+};
+
+/**
+ * Pin the verified manifest before any of this shard's objects can expire.
+ * Two loaders at different locations cannot both acquire the same shard.
+ */
+export const reserveBulkLoadShardFinalizationTx = async (
+  tx: Transaction,
+  key: BulkLoadShardKey,
+  { location, shard }: { location: string; shard: AdmittedBulkShard },
+): Promise<boolean> => {
+  const shards = caseLawBulkLoadShards;
+  const reserved = await updateBulkLoadShardTx(tx, key, {
+    values: {
+      finalization: { location, manifest: shard.manifest },
+      objectsMarkedAt: sql`CASE WHEN ${shards.finalization} IS NOT NULL THEN ${shards.objectsMarkedAt} END`,
+    },
+    where: and(
+      isNotNull(shards.loadedAt),
+      eq(shards.manifestSha256, shard.manifestSha256),
+      or(
+        isNull(shards.finalization),
+        sql`${shards.finalization}->>'location' = ${location}`,
+      ),
+    ),
+  });
+  return reserved.length === 1;
+};
+
+/**
+ * Record that a loaded shard's objects carry the loaded tag, so their expiry
+ * may take them. Only a shard whose every decision committed may be marked
+ * (`case_law_bulk_load_shards_marked`); marking again keeps the first time.
+ * False when the shard is not loaded, or no load opened it.
+ */
+export const markBulkLoadShardObjectsTx = async (
+  tx: Transaction,
+  key: BulkLoadShardKey,
+): Promise<boolean> => {
+  const shards = caseLawBulkLoadShards;
+  const marked = await updateBulkLoadShardTx(tx, key, {
+    values: {
+      objectsMarkedAt: sql`COALESCE(${shards.objectsMarkedAt}, now())`,
+    },
+    where: isNotNull(shards.loadedAt),
+  });
+  return marked.length === 1;
 };
 
 /**
@@ -337,5 +410,12 @@ export const readBulkLoadPartProgress = async (
     ? panic(
         `Part ${extract}/${part} holds more than ${BULK_PART_SHARDS_MAX} ledger shards`,
       )
-    : read.rows.map((row) => ({ shardId: row.shardId, ...progressOf(row) }));
+    : read.rows.map((row) => ({
+        shardId: row.shardId,
+        // The digest of the manifest the shard was opened from, for a caller
+        // that skips a loaded shard only while its manifest is unchanged.
+        manifestSha256: row.manifestSha256,
+        finalization: row.finalization,
+        ...progressOf(row),
+      }));
 };
