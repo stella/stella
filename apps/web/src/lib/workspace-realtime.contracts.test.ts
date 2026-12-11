@@ -146,7 +146,7 @@ const previousInvalidationFor = (factory: string): PreviousInvalidation => {
         target,
         readers: readers.map((reader) => ({
           queryKey: reader.queryKey,
-          ...(reader.meta ? { meta: reader.meta } : {}),
+          meta: reader.meta,
         })),
       };
     }

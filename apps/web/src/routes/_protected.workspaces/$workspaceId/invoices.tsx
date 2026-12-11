@@ -5,7 +5,14 @@ import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
+import { getAnalytics } from "@/lib/analytics/provider";
 import { ensureMemberPermission } from "@/lib/auth-queries";
+import { detached } from "@/lib/detached";
+import { prefetchNonCriticalInfiniteQuery } from "@/lib/react-query";
+import {
+  INVOICES_PAGE_SIZE,
+  invoicesInfiniteOptions,
+} from "@/lib/workspaces/queries/invoices";
 import { routeSearchSchema } from "@/route-search-params";
 
 import { InvoicesPage } from "./-invoices.page";
@@ -19,6 +26,9 @@ export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/invoices",
 )({
   validateSearch: searchSchema,
+  loaderDeps: ({ search }) => ({
+    documentType: search.documentType ?? null,
+  }),
   beforeLoad: async ({ context, params }) => {
     if (
       !(await ensureMemberPermission({
@@ -35,6 +45,37 @@ export const Route = createFileRoute(
         params: { workspaceId: params.workspaceId },
       });
     }
+  },
+  loader: ({ context, params, deps, location }) => {
+    // Only prefetch the invoice list on the index view; detail and new-invoice
+    // child routes render <Outlet /> without mounting InvoicesList.
+    const isListRoute =
+      location.pathname.endsWith("/invoices") ||
+      location.pathname.endsWith("/invoices/");
+    if (!isListRoute) {
+      return;
+    }
+    detached(
+      prefetchNonCriticalInfiniteQuery(
+        context.queryClient,
+        invoicesInfiniteOptions(
+          params.workspaceId,
+          INVOICES_PAGE_SIZE,
+          deps.documentType,
+        ),
+        (error: unknown) => {
+          getAnalytics().captureError(error, {
+            fingerprintKey: "workspaces.workspaceId.invoices.loader:failure",
+            scope: {
+              type: "request",
+              method: "GET",
+              routeTemplate: "/_protected/workspaces/$workspaceId/invoices",
+            },
+          });
+        },
+      ),
+      "invoices.prefetch",
+    );
   },
   component: InvoicesPage,
   pendingComponent: InvoicesPending,

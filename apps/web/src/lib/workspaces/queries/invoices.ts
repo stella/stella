@@ -35,29 +35,37 @@ export const invoicesKeys = {
   ],
 };
 
+export const INVOICES_PAGE_SIZE = 50;
+
 /** One page of a matter's invoices; a null type lists every document. */
 export const invoicesInfiniteOptions = (
   workspaceId: string,
   limit: number,
   documentType: InvoiceDocumentType | null,
 ) =>
-  infiniteQueryOptions({
-    queryKey: invoicesKeys.infinite(workspaceId, limit, documentType),
-    queryFn: async ({ pageParam, signal }) => {
-      const response = await api.invoices({ workspaceId }).get({
-        query: {
-          limit,
-          ...(documentType === null ? {} : { documentType }),
-          ...(pageParam === undefined ? {} : { cursor: pageParam }),
-        },
-        fetch: { signal },
-      });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: invoicesKeys.infinite(workspaceId, limit, documentType),
+      queryFn: async ({ pageParam, signal }) => {
+        const response = await api.invoices({ workspaceId }).get({
+          query: {
+            limit,
+            ...(documentType === null ? {} : { documentType }),
+            ...(pageParam === undefined ? {} : { cursor: pageParam }),
+          },
+          fetch: { signal },
+        });
 
-      return unwrapApiResponse(response);
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: getInitialInvoicesPageParam(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.INVOICE],
+      scope: { type: "workspace", workspaceId },
     },
-    initialPageParam: getInitialInvoicesPageParam(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-  });
+  );
 
 export const invoiceByIdOptions = (workspaceId: string, invoiceId: string) =>
   resourceQueryOptions(
