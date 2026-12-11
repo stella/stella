@@ -22,6 +22,7 @@ import {
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import {
   loadBulkChunk,
+  narrowPreparedBulkChunk,
   prepareBulkChunk,
   type PreparedBulkChunk,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
@@ -205,6 +206,45 @@ const storedDocuments = async () =>
   )
     .map(({ sourceDocumentId }) => sourceDocumentId)
     .toSorted((left, right) => compareCodeUnit(left ?? "", right ?? ""));
+
+test("an already aborted preparation rejects before decoding or writing", async () => {
+  const reason = new DOMException("Read-ahead was replaced", "AbortError");
+  expect(
+    await rejectionOf(
+      prepareBulkChunk({
+        members: loaded.members,
+        records: recordsOf(0, 3),
+        fromRecord: 0,
+        toRecord: 3,
+        jurisdiction: JURISDICTION,
+        signal: AbortSignal.abort(reason),
+      }),
+    ),
+  ).toBe(reason);
+  expect(await ledger()).toEqual({ nextRecord: 0, inserted: 0, excepted: 0 });
+  expect(await storedDocuments()).toEqual([]);
+  expect(await db.select().from(caseLawCorpusUploadIntents)).toEqual([]);
+});
+
+test("a chunk narrowed to its first lines loads exactly those, and lines outside the chunk are never a narrowing", async () => {
+  const readied = await prepared(0, 3);
+  expect(() => narrowPreparedBulkChunk(readied, 0)).toThrow(
+    "do not start the chunk",
+  );
+  expect(() => narrowPreparedBulkChunk(readied, 4)).toThrow(
+    "do not start the chunk",
+  );
+  expect(() => narrowPreparedBulkChunk(readied, 1.5)).toThrow(
+    "do not start the chunk",
+  );
+  const narrowed = narrowPreparedBulkChunk(readied, 2);
+  expect(narrowed.decisions).toEqual(readied.decisions.slice(0, 2));
+  expect(refusalOf(await load(narrowed))).toBe("loaded");
+  expect(await ledger()).toEqual(
+    expect.objectContaining({ nextRecord: 2, inserted: 2 }),
+  );
+  expect((await storedDocuments()).length).toBe(2);
+});
 
 test("a chunk holding a decision with no document is refused whole, since its raw envelope has no pack to ride in", async () => {
   const [first, ...rest] = recordsOf(0, 3);

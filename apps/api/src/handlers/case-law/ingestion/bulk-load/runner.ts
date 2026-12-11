@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 
-import { TimeoutError } from "@stll/concurrency/with-timeout";
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import type { VerdictKind } from "@stll/db-load-gate/health";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -13,7 +13,11 @@ import type {
   LoadedBulkChunk,
   PreparedBulkChunk,
 } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
-import { loadBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import {
+  bulkChunkSourceBytes,
+  loadBulkChunk,
+  narrowPreparedBulkChunk,
+} from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
 import {
   type BulkLoadGovernor,
   type ChunkGovernor,
@@ -192,11 +196,21 @@ export type BulkLoadRunOptions = {
   readFreeStorage: () => Promise<RdsFreeStorageReading>;
   governor: BulkLoadGovernor;
   chunking: BulkLoadChunking;
+  readAheadMaxSourceBytes?: number;
   /** Admission, part completeness and the pre-check survey; writes nothing. */
   dryRun: boolean;
   log: (event: string, fields: Record<string, unknown>) => void;
   signal?: AbortSignal;
 };
+
+/**
+ * The 4096 MB task has a 75% ceiling of 3072 MB. Subtract the measured
+ * baseline peak of 2253 MB, leaving 819 MB, and give the readied chunk
+ * about half of it. The largest measured heap/source ratio was 7.30,
+ * rounded up to 8: floor(409 / 8) = 51 MiB of source bytes, so at most
+ * 8 x 51 MiB = 408 MiB (428 MB) of readied heap.
+ */
+export const READ_AHEAD_MAX_SOURCE_BYTES = 51 * 1024 ** 2;
 
 const RETRY_DELAY_MS = 1000;
 const RETRY_DELAY_CAP_MS = 30_000;
@@ -315,6 +329,7 @@ type RunContext = BulkLoadRunOptions & {
   admitted: AdmittedBulkPart;
   governor: BulkLoadGovernor;
   chunks: ChunkGovernor;
+  readAheadMaxSourceBytes: number;
   /** The largest chunk the lease allows, halved by each overrun. */
   leaseCap: { size: number };
   measures: ChunkMeasure[];
@@ -355,32 +370,169 @@ const operatorCancelled = (
   stop: { type: "operator-cancelled", shardId, fromRecord, phase },
 });
 
-/** One try of one chunk: prepare it from the shard, then load it. */
+type PreparedChunk = Result<PreparedBulkChunk, BulkLoadRefusedError>;
+
+type ChunkRange = { fromRecord: number; toRecord: number };
+
+type ReadyAhead = ChunkRange & {
+  controller: AbortController;
+  /** Preparation writes nothing and its rejection is captured even if never read. */
+  prepared: Promise<Result<PreparedChunk, unknown>>;
+};
+
+type LoadingShard = {
+  key: BulkLoadShardKey;
+  members: Uint8Array;
+  records: BulkChunkInput["records"];
+  ahead: ReadyAhead | null;
+  /** Wait for a discarded decoder without retaining its prepared result. */
+  discarded: Promise<undefined> | null;
+  loggedReadAheadSkip: boolean;
+};
+
+const readiedFor = (
+  ahead: ReadyAhead,
+  { fromRecord, toRecord }: ChunkRange,
+): boolean => ahead.fromRecord === fromRecord && ahead.toRecord >= toRecord;
+
+const prepareLines = async (
+  context: RunContext,
+  shard: LoadingShard,
+  range: ChunkRange & Pick<BulkChunkInput, "signal">,
+): Promise<PreparedChunk> =>
+  await context.prepare({
+    members: shard.members,
+    records: shard.records.slice(range.fromRecord, range.toRecord),
+    ...range,
+    jurisdiction: context.jurisdiction,
+  });
+
+const discardReadAhead = (shard: LoadingShard, previous: ReadyAhead): void => {
+  previous.controller.abort();
+  shard.ahead = null;
+  shard.discarded = previous.prepared.then(() => undefined);
+};
+
+const preparedAdmitted = async (
+  context: RunContext,
+  shard: LoadingShard,
+  range: ChunkRange,
+  ahead: ReadyAhead | null,
+): Promise<PreparedChunk> => {
+  const successor =
+    shard.ahead?.fromRecord === range.toRecord ? shard.ahead : null;
+  const detached = ahead === successor ? null : ahead;
+  if (ahead !== null && readiedFor(ahead, range)) {
+    // Use the run's abort signal without adding a preparation deadline.
+    const readied = await withTimeout(async () => await ahead.prepared, {
+      label: "bulk load read-ahead",
+      timeoutMs: 0,
+      signal: context.signal,
+    });
+    shard.ahead = null;
+    if (readied.isOk() && readied.value.isOk()) {
+      return Result.ok(
+        narrowPreparedBulkChunk(readied.value.value, range.toRecord),
+      );
+    }
+    // The failure may be in a line outside the admitted prefix.
+  } else {
+    detached?.controller.abort();
+  }
+  const pending = shard.ahead;
+  if (pending !== null && pending !== successor) {
+    discardReadAhead(shard, pending);
+  }
+  if (detached !== null || shard.discarded !== null) {
+    await withTimeout(
+      async () => await Promise.all([detached?.prepared, shard.discarded]),
+      { label: "bulk load read-ahead", timeoutMs: 0, signal: context.signal },
+    );
+    shard.discarded = null;
+  }
+  return await prepareLines(context, shard, {
+    ...range,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  });
+};
+
+const readyAhead = (
+  context: RunContext,
+  shard: LoadingShard,
+  fromRecord: number,
+): void => {
+  const toRecord = Math.min(
+    shard.records.length,
+    fromRecord + context.leaseCap.size,
+  );
+  const range = { fromRecord, toRecord };
+  const previous = shard.ahead;
+  if (
+    previous !== null &&
+    !previous.controller.signal.aborted &&
+    readiedFor(previous, range)
+  ) {
+    return;
+  }
+  if (toRecord <= fromRecord) {
+    previous?.controller.abort();
+    return;
+  }
+  const rangeBytes = bulkChunkSourceBytes(shard.records, range);
+  const capBytes = context.readAheadMaxSourceBytes;
+  if (rangeBytes > capBytes) {
+    if (previous !== null) {
+      discardReadAhead(shard, previous);
+    }
+    if (!shard.loggedReadAheadSkip) {
+      shard.loggedReadAheadSkip = true;
+      context.log("case_law.bulk_load.read_ahead_skipped", {
+        shardId: shard.key.shardId,
+        ...range,
+        rangeBytes,
+        capBytes,
+      });
+    }
+    return;
+  }
+  previous?.controller.abort();
+  const finishing = previous?.prepared ?? shard.discarded;
+  shard.discarded = null;
+  const controller = new AbortController();
+  const signal =
+    context.signal === undefined
+      ? controller.signal
+      : AbortSignal.any([controller.signal, context.signal]);
+  shard.ahead = {
+    ...range,
+    controller,
+    prepared: Result.tryPromise({
+      try: async () => {
+        // A replacement may start only after the previous decoder has unwound.
+        if (finishing !== null) {
+          await finishing;
+        }
+        signal.throwIfAborted();
+        return await prepareLines(context, shard, { ...range, signal });
+      },
+      catch: (cause: unknown) => cause,
+    }),
+  };
+};
+
+/** Recheck admission in the write lane before loading the prepared chunk. */
 const attemptChunk = async (
   context: RunContext,
   {
     key,
-    members,
-    records,
+    prepared,
     fromRecord,
     toRecord,
-  }: {
+  }: ChunkRange & {
     key: BulkLoadShardKey;
-    members: Uint8Array;
-    records: BulkChunkInput["records"];
-    fromRecord: number;
-    toRecord: number;
+    prepared: PreparedChunk;
   },
 ): Promise<ChunkAttempt> => {
-  // Prepared again on every try: a refused chunk's reservations hold its
-  // decision ids until their lease ends.
-  const prepared = await context.prepare({
-    members,
-    records,
-    fromRecord,
-    toRecord,
-    jurisdiction: context.jurisdiction,
-  });
   if (prepared.isErr()) {
     return { type: "stopped", stop: refusedStop(prepared.error) };
   }
@@ -558,11 +710,7 @@ const attemptChunk = async (
  */
 const loadNextChunk = async (
   context: RunContext,
-  shard: {
-    key: BulkLoadShardKey;
-    members: Uint8Array;
-    records: BulkChunkInput["records"];
-  },
+  shard: LoadingShard,
   initialFrom: number,
 ): Promise<ChunkOutcome> => {
   const { chunking, governor } = context;
@@ -576,6 +724,7 @@ const loadNextChunk = async (
       : null;
   let recheckedSize = chunking.initial;
   let attempt = 0;
+  let ahead = shard.ahead;
   for (;;) {
     context.signal?.throwIfAborted();
     const admission = await context.chunks.admit();
@@ -601,12 +750,18 @@ const loadNextChunk = async (
         return { type: "stopped", stop };
       }
     }
+    const range = { fromRecord, toRecord };
+    const prepared = await preparedAdmitted(context, shard, range, ahead);
+    // A refused load may leave its decision ids reserved until the lease ends.
+    ahead = null;
+    if (prepared.isOk()) {
+      context.signal?.throwIfAborted();
+      readyAhead(context, shard, toRecord);
+    }
     const tried = await attemptChunk(context, {
       key: shard.key,
-      members: shard.members,
-      records: shard.records.slice(fromRecord, toRecord),
-      fromRecord,
-      toRecord,
+      prepared,
+      ...range,
     });
     // A refused try writes too (its upload reservations, at least): its
     // writes count toward the run's, apart from the committed chunks'.
@@ -829,20 +984,28 @@ const loadShard = async (
     line,
     record,
   }));
-  let nextRecord = opened.value.value.nextRecord;
-  while (nextRecord < records.length) {
-    // db-await-in-loop: one chunk at a time under the exclusive graph gate, as the governor admits them.
-    const outcome = await loadNextChunk(
-      context,
-      { key, members: loaded.value.members, records },
-      nextRecord,
-    );
-    if (outcome.type === "stopped") {
-      return outcome.stop;
+  const loading: LoadingShard = {
+    key,
+    members: loaded.value.members,
+    records,
+    ahead: null,
+    discarded: null,
+    loggedReadAheadSkip: false,
+  };
+  try {
+    let nextRecord = opened.value.value.nextRecord;
+    while (nextRecord < records.length) {
+      // db-await-in-loop: one chunk at a time under the exclusive graph gate, as the governor admits them.
+      const outcome = await loadNextChunk(context, loading, nextRecord);
+      if (outcome.type === "stopped") {
+        return outcome.stop;
+      }
+      nextRecord = outcome.nextRecord;
     }
-    nextRecord = outcome.nextRecord;
+    return null;
+  } finally {
+    loading.ahead?.controller.abort();
   }
-  return null;
 };
 
 type PartProgress = Awaited<ReturnType<typeof readBulkLoadPartProgress>>;
@@ -1103,6 +1266,8 @@ export const runBulkLoadPart = async (
   }
   const context: RunContext = {
     ...options,
+    readAheadMaxSourceBytes:
+      options.readAheadMaxSourceBytes ?? READ_AHEAD_MAX_SOURCE_BYTES,
     admitted: admitted.value,
     chunks: createChunkGovernor({
       governor: options.governor,
