@@ -475,6 +475,33 @@ type SnapshotOnlyTextOptions = Pick<
   firstIncoming: MessagePart | undefined;
 };
 
+const advanceRangeCursor = (
+  ranges: readonly { end: number }[],
+  cursor: number,
+  offset: number,
+): number => {
+  let next = cursor;
+  while (next < ranges.length && (ranges[next]?.end ?? 0) <= offset) {
+    next += 1;
+  }
+  return next;
+};
+
+const groupFragmentsByCanonical = (
+  fragments: readonly { canonical: MessagePart; selected: MessagePart }[],
+): Map<MessagePart, MessagePart[]> => {
+  const byCanonical = new Map<MessagePart, MessagePart[]>();
+  for (const fragment of fragments) {
+    const list = byCanonical.get(fragment.canonical);
+    if (list === undefined) {
+      byCanonical.set(fragment.canonical, [fragment.selected]);
+    } else {
+      list.push(fragment.selected);
+    }
+  }
+  return byCanonical;
+};
+
 /** One turn owns provenance; snapshots and synthetic resume events cannot claim deltas. */
 export class SnapshotPartReconciler {
   private readonly sources = new WeakMap<MessagePart, PartSource>();
@@ -841,18 +868,26 @@ export class SnapshotPartReconciler {
       canonicalRanges,
       incomingRanges,
     });
+    let canonicalCursor = 0;
+    let incomingCursor = 0;
     for (const end of [...boundaries].toSorted((left, right) => left - right)) {
       if (end <= start) {
         continue;
       }
       const fragmentStart = start;
-      const canonicalRange = canonicalRanges.find(
-        (range) => fragmentStart < range.end,
+      canonicalCursor = advanceRangeCursor(
+        canonicalRanges,
+        canonicalCursor,
+        fragmentStart,
       );
+      const canonicalRange = canonicalRanges.at(canonicalCursor);
       const canonical = canonicalRange?.canonical ?? last;
-      const incoming = incomingRanges.find(
-        (range) => fragmentStart < range.end,
-      )?.incoming;
+      incomingCursor = advanceRangeCursor(
+        incomingRanges,
+        incomingCursor,
+        fragmentStart,
+      );
+      const incoming = incomingRanges.at(incomingCursor)?.incoming;
       if (incoming === undefined) {
         this.fallBack(
           new SnapshotReconciliationError({
@@ -878,18 +913,18 @@ export class SnapshotPartReconciler {
     fragments.sort(
       (left, right) => left.start - right.start || left.end - right.end,
     );
+    const fragmentsByCanonical = groupFragmentsByCanonical(fragments);
     for (const canonical of sameKind) {
       const index = parts.indexOf(canonical);
       if (index === -1) {
         panic("Streamed text lost its canonical slot");
       }
-      parts.splice(
-        index,
-        1,
-        ...fragments
-          .filter((fragment) => fragment.canonical === canonical)
-          .map((fragment) => fragment.selected),
-      );
+      const replacements = fragmentsByCanonical.get(canonical);
+      if (replacements === undefined) {
+        parts.splice(index, 1);
+      } else {
+        parts.splice(index, 1, ...replacements);
+      }
     }
     for (const range of incomingRanges) {
       textSelections.set(
@@ -1134,16 +1169,26 @@ export class SnapshotPartReconciler {
     const used = new Set<MessagePart>();
     const layout: { incoming: MessagePart; selected: MessagePart }[] = [];
     const matchPart = createSnapshotPartMatcher(parts);
+    const partsSet = new Set(parts);
+    let hasDeltaStreamedText = false;
+    let hasDeltaStreamedThinking = false;
+    for (const part of previous.parts) {
+      if (this.provenanceOf(part) !== "delta-streamed") {
+        continue;
+      }
+      if (part.type === "text") {
+        hasDeltaStreamedText = true;
+      } else if (part.type === "thinking") {
+        hasDeltaStreamedThinking = true;
+      }
+    }
     for (const incoming of snapshot.parts) {
-      const retainedText =
-        (incoming.type === "text" || incoming.type === "thinking") &&
-        previous.parts.some(
-          (part) =>
-            part.type === incoming.type &&
-            this.provenanceOf(part) === "delta-streamed",
-        )
-          ? parts.findLast((part) => part.type === incoming.type)
-          : undefined;
+      const hasDeltaForIncoming =
+        (incoming.type === "text" && hasDeltaStreamedText) ||
+        (incoming.type === "thinking" && hasDeltaStreamedThinking);
+      const retainedText = hasDeltaForIncoming
+        ? parts.findLast((part) => part.type === incoming.type)
+        : undefined;
       const selections = textSelections.get(incoming) ?? [
         selectedParts.get(incoming) ??
           matchPart(snapshotPartIdentity(incoming))?.part ??
@@ -1151,8 +1196,9 @@ export class SnapshotPartReconciler {
           incoming,
       ];
       for (const selected of selections) {
-        if (!parts.includes(selected)) {
+        if (!partsSet.has(selected)) {
           parts.push(selected);
+          partsSet.add(selected);
         }
         if (!used.has(selected)) {
           used.add(selected);
@@ -1178,10 +1224,14 @@ export class SnapshotPartReconciler {
       if (previousIndex === -1) {
         continue;
       }
-      cursor = ordered.filter((part) => {
+      let beforeCount = 0;
+      for (const part of ordered) {
         const position = previousPositions.get(this.sourceOf(part).anchor);
-        return position !== undefined && position < previousIndex;
-      }).length;
+        if (position !== undefined && position < previousIndex) {
+          beforeCount += 1;
+        }
+      }
+      cursor = beforeCount;
       break;
     }
     for (const { selected } of layout) {
