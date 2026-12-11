@@ -11,6 +11,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import {
   sharepointAccessOptions,
@@ -48,7 +49,12 @@ export type SharepointAccessView = ReturnType<typeof useSharepointAccess>;
 export const useSharepointConnect = () => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  return useMutation({
+  return useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Mints a Microsoft consent URL and leaves the page; the connection is read again when Microsoft returns.",
+    },
     mutationFn: async () =>
       await invokeAppOnlyWrite("sharepoint.connect", async () =>
         unwrapApiResponse(await api.sharepoint.connect.post()),

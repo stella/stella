@@ -341,6 +341,40 @@
       "unconfirmedReason": "Importavimas sustojo prieš patvirtinant šį failą. Importuokite jį dar kartą.",
       "versioned": "Nauja versija"
     },
+    "link": {
+      "busy": "Palaukite, kol bus baigtas vykdomas veiksmas.",
+      "checkNow": "Tikrinti pakeitimus",
+      "deferred": "Dokumentas atidarytas redaguoti. Jis bus atnaujintas, kai jį uždarysite.",
+      "failure": {
+        "documentUnavailable": "Į šį dokumentą nebegalima pridėti naujų versijų.",
+        "fileRejected": "Saugos patikra užblokavo naujausią versiją.",
+        "fileTooLarge": "Naujausia versija per didelė dokumentui.",
+        "fileUnreadable": "Nepavyko perskaityti naujausios versijos.",
+        "notAFile": "Susietas elementas nebėra failas."
+      },
+      "keeping": {
+        "anotherMember": "Šį dokumentą nuolat atnaujina kitas narys.",
+        "member": "{name} nuolat atnaujina šį dokumentą.",
+        "nobody": "Niekas nuolat neatnaujina šio dokumento.",
+        "snapshot": "Vieną kartą nukopijuota iš SharePoint arba OneDrive.",
+        "viewer": "Jūs nuolat atnaujinate šį dokumentą."
+      },
+      "open": "Atidaryti SharePoint arba OneDrive",
+      "pulled": "Iš SharePoint arba OneDrive pridėta {versionNumber, number} versija.",
+      "status": {
+        "accessLost": "Microsoft paskyra, kuri nuolat atnaujina šį dokumentą, nebegali atidaryti failo.",
+        "inSync": "Sinchronizuota",
+        "nobody": "Netikrinama",
+        "paused": "Pristabdyta, kol iš naujo prijungsite savo Microsoft paskyrą.",
+        "remoteAhead": "Naujesnė versija laukia, kol bus pridėta.",
+        "remoteUnavailable": "Microsoft paskyra, kuri nuolat atnaujina šį dokumentą, neranda failo. Jis galėjo būti perkeltas, ištrintas arba nebebendrinamas."
+      },
+      "stopKeeping": "Nebeatnaujinti",
+      "takeOver": "Atnaujinti patiems",
+      "title": "Susietas failas",
+      "unlink": "Atsieti failą",
+      "unlinked": "Dokumentas nebėra susietas su savo failu."
+    },
     "oauthReasons": {
       "consentDenied": "Microsoft prisijungimas buvo atšauktas arba prieiga nesuteikta.",
       "expired": "Prisijungimas užtruko per ilgai. Prisijunkite iš naujo.",
@@ -367,6 +401,10 @@
       "title": "Importuoti iš SharePoint arba OneDrive"
     },
     "reconnectRequired": "Prisijungimas nebegalioja",
+    "sync": {
+      "consent": "stella fone jūsų Microsoft paskyra skaito nuolat atnaujinamus failus, net kai jūsų nėra.",
+      "keepUpToDate": "Nuolat atnaujinti"
+    },
     "title": "SharePoint ir OneDrive"
   },
   "signedFile": {

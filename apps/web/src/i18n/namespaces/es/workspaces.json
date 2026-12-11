@@ -341,6 +341,40 @@
       "unconfirmedReason": "La importación se detuvo antes de confirmar este archivo. Vuelve a importarlo.",
       "versioned": "Nueva versión"
     },
+    "link": {
+      "busy": "Espera a que termine la acción en curso.",
+      "checkNow": "Buscar cambios",
+      "deferred": "El documento está abierto para edición. Se actualizará cuando se cierre.",
+      "failure": {
+        "documentUnavailable": "Este documento ya no admite versiones nuevas.",
+        "fileRejected": "El análisis de seguridad bloqueó la versión más reciente.",
+        "fileTooLarge": "La versión más reciente es demasiado grande para un documento.",
+        "fileUnreadable": "No se pudo leer la versión más reciente.",
+        "notAFile": "El elemento vinculado ya no es un archivo."
+      },
+      "keeping": {
+        "anotherMember": "Otro miembro mantiene este documento actualizado.",
+        "member": "{name} mantiene este documento actualizado.",
+        "nobody": "Nadie mantiene este documento actualizado.",
+        "snapshot": "Copiado una vez desde SharePoint u OneDrive.",
+        "viewer": "Tú mantienes este documento actualizado."
+      },
+      "open": "Abrir en SharePoint u OneDrive",
+      "pulled": "Versión {versionNumber, number} añadida desde SharePoint u OneDrive.",
+      "status": {
+        "accessLost": "La cuenta de Microsoft que mantiene este documento actualizado ya no puede abrir el archivo.",
+        "inSync": "Sincronizado",
+        "nobody": "Sin comprobar",
+        "paused": "En pausa hasta que vuelvas a conectar tu cuenta de Microsoft.",
+        "remoteAhead": "Hay una versión más reciente pendiente de añadir.",
+        "remoteUnavailable": "La cuenta de Microsoft que mantiene este documento actualizado no encuentra el archivo. Puede que se haya movido, eliminado o dejado de compartir."
+      },
+      "stopKeeping": "Dejar de mantener actualizado",
+      "takeOver": "Encargarse de mantenerlo actualizado",
+      "title": "Archivo vinculado",
+      "unlink": "Desvincular archivo",
+      "unlinked": "El documento ya no está vinculado a su archivo."
+    },
     "oauthReasons": {
       "consentDenied": "El inicio de sesión de Microsoft se canceló o no se concedió el acceso.",
       "expired": "El inicio de sesión tardó demasiado. Vuelve a conectar.",
@@ -367,6 +401,10 @@
       "title": "Importar desde SharePoint u OneDrive"
     },
     "reconnectRequired": "Inicio de sesión caducado",
+    "sync": {
+      "consent": "stella lee en segundo plano, con tu cuenta de Microsoft, los archivos que se mantienen actualizados, también cuando no estás.",
+      "keepUpToDate": "Mantener actualizado"
+    },
     "title": "SharePoint y OneDrive"
   },
   "signedFile": {

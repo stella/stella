@@ -341,6 +341,40 @@
       "unconfirmedReason": "The import stopped before this file was confirmed. Import it again.",
       "versioned": "New version"
     },
+    "link": {
+      "busy": "Wait until the current action finishes.",
+      "checkNow": "Check for changes",
+      "deferred": "The document is open for editing. It will be updated once it is closed.",
+      "failure": {
+        "documentUnavailable": "This document can no longer take new versions.",
+        "fileRejected": "The newest version was blocked by the security scan.",
+        "fileTooLarge": "The newest version is too large for a document.",
+        "fileUnreadable": "The newest version could not be read.",
+        "notAFile": "The linked item is no longer a file."
+      },
+      "keeping": {
+        "anotherMember": "Another member keeps this document up to date.",
+        "member": "{name} keeps this document up to date.",
+        "nobody": "Nobody keeps this document up to date.",
+        "snapshot": "Copied once from SharePoint or OneDrive.",
+        "viewer": "You keep this document up to date."
+      },
+      "open": "Open in SharePoint or OneDrive",
+      "pulled": "Version {versionNumber, number} added from SharePoint or OneDrive.",
+      "status": {
+        "accessLost": "The Microsoft account that keeps this document up to date can no longer open the file.",
+        "inSync": "In sync",
+        "nobody": "Not checked",
+        "paused": "Paused until you reconnect your Microsoft account.",
+        "remoteAhead": "A newer version is waiting to be added.",
+        "remoteUnavailable": "The Microsoft account that keeps this document up to date cannot find the file. It may have been moved, deleted or no longer shared."
+      },
+      "stopKeeping": "Stop keeping up to date",
+      "takeOver": "Keep it up to date yourself",
+      "title": "Linked file",
+      "unlink": "Unlink file",
+      "unlinked": "The document is no longer linked to its file."
+    },
     "oauthReasons": {
       "consentDenied": "Microsoft sign-in was cancelled or access was not granted.",
       "expired": "The sign-in took too long. Connect again.",
@@ -367,6 +401,10 @@
       "title": "Import from SharePoint or OneDrive"
     },
     "reconnectRequired": "Sign-in expired",
+    "sync": {
+      "consent": "stella reads files kept up to date in the background with your Microsoft account, also while you are away.",
+      "keepUpToDate": "Keep up to date"
+    },
     "title": "SharePoint and OneDrive"
   },
   "signedFile": {

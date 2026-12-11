@@ -12,6 +12,7 @@ import {
   SHAREPOINT_FILE_LINK_FAILURE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_ITEM_KIND,
+  SHAREPOINT_LINK_SYNC_RESULT,
   SHAREPOINT_REFUSAL_CODE,
   type SharepointFileLinkFailure,
   type SharepointFileLinkStatus,
@@ -75,18 +76,7 @@ export type PullWriter = {
 };
 
 export const PULL_OUTCOME = {
-  /** A new document version holds SharePoint's current file. */
-  pulled: "pulled",
-  /** The document already held these bytes; the link now names the new tags. */
-  inSync: "in_sync",
-  /**
-   * The document cannot take a version now: it is open for editing,
-   * read-only, or changed meanwhile. Nothing was written; the next check
-   * pulls again.
-   */
-  deferred: "deferred",
-  /** Another write moved the link first; its record stands. */
-  superseded: "superseded",
+  ...SHAREPOINT_LINK_SYNC_RESULT,
   /** The file cannot become a version until SharePoint holds another one. */
   refused: "refused",
   /** This file failed for now; the link is unchanged and tried again later. */

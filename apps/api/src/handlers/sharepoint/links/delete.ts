@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { sharepointFileLinks } from "@/api/db/schema";
+import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { assertSharepointConnectionEnabled } from "@/api/handlers/sharepoint/enablement";
 import { linkRemovedAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import { notLinkedError } from "@/api/handlers/sharepoint/links/link-view";
@@ -12,7 +13,6 @@ import {
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
   effect: "write",
@@ -23,9 +23,7 @@ const config = {
     "again links it to the same document.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: noResourceSetUpdates(
-    "A link is read with its document; no list an open tab shows changes.",
-  ),
+  realtime: entityRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "document_processing",

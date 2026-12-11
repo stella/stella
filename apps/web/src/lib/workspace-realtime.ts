@@ -282,6 +282,25 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // entity collection refresh, never the other cached entity details.
     changedEntity: "entityId",
   },
+  // A document's SharePoint link is read with the document: changing how it
+  // is kept, or unlinking it, refreshes that document's queries.
+  updateSharepointLink: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  deleteSharepointLink: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  // A pull may add a version of the document.
+  syncSharepointLink: {
+    resources: [
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.ENTITY_VERSION,
+      RESOURCE_TYPE.USER_FILE,
+    ],
+    changedEntity: "entityId",
+  },
   installCatalogueEntry: {
     resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.MCP_CONNECTOR],
   },

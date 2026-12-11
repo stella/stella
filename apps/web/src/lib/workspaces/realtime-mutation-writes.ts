@@ -294,6 +294,27 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/entities/:workspaceId/rename",
     },
   ],
+  updateSharepointLink: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/sharepoint/links/:workspaceId/:entityId",
+    },
+  ],
+  deleteSharepointLink: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/sharepoint/links/:workspaceId/:entityId",
+    },
+  ],
+  syncSharepointLink: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/sharepoint/links/:workspaceId/:entityId/sync",
+    },
+  ],
   installCatalogueEntry: [
     {
       type: "handler-route",

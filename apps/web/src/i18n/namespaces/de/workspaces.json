@@ -341,6 +341,40 @@
       "unconfirmedReason": "Der Import wurde beendet, bevor diese Datei bestätigt war. Importieren Sie sie erneut.",
       "versioned": "Neue Version"
     },
+    "link": {
+      "busy": "Warten Sie, bis die laufende Aktion abgeschlossen ist.",
+      "checkNow": "Auf Änderungen prüfen",
+      "deferred": "Das Dokument ist zur Bearbeitung geöffnet. Es wird aktualisiert, sobald es geschlossen ist.",
+      "failure": {
+        "documentUnavailable": "Diesem Dokument können keine neuen Versionen mehr hinzugefügt werden.",
+        "fileRejected": "Die neueste Version wurde von der Sicherheitsprüfung blockiert.",
+        "fileTooLarge": "Die neueste Version ist für ein Dokument zu groß.",
+        "fileUnreadable": "Die neueste Version konnte nicht gelesen werden.",
+        "notAFile": "Das verknüpfte Element ist keine Datei mehr."
+      },
+      "keeping": {
+        "anotherMember": "Ein anderes Mitglied hält dieses Dokument aktuell.",
+        "member": "{name} hält dieses Dokument aktuell.",
+        "nobody": "Niemand hält dieses Dokument aktuell.",
+        "snapshot": "Einmalig aus SharePoint oder OneDrive kopiert.",
+        "viewer": "Sie halten dieses Dokument aktuell."
+      },
+      "open": "In SharePoint oder OneDrive öffnen",
+      "pulled": "Version {versionNumber, number} aus SharePoint oder OneDrive hinzugefügt.",
+      "status": {
+        "accessLost": "Das Microsoft-Konto, das dieses Dokument aktuell hält, kann die Datei nicht mehr öffnen.",
+        "inSync": "Synchron",
+        "nobody": "Wird nicht geprüft",
+        "paused": "Pausiert, bis Sie Ihr Microsoft-Konto erneut verbinden.",
+        "remoteAhead": "Eine neuere Version wartet darauf, hinzugefügt zu werden.",
+        "remoteUnavailable": "Das Microsoft-Konto, das dieses Dokument aktuell hält, findet die Datei nicht. Sie wurde möglicherweise verschoben, gelöscht oder nicht mehr freigegeben."
+      },
+      "stopKeeping": "Nicht mehr aktuell halten",
+      "takeOver": "Selbst aktuell halten",
+      "title": "Verknüpfte Datei",
+      "unlink": "Verknüpfung zur Datei aufheben",
+      "unlinked": "Das Dokument ist nicht mehr mit seiner Datei verknüpft."
+    },
     "oauthReasons": {
       "consentDenied": "Die Microsoft-Anmeldung wurde abgebrochen oder der Zugriff wurde nicht gewährt.",
       "expired": "Die Anmeldung hat zu lange gedauert. Verbinden Sie sich erneut.",
@@ -367,6 +401,10 @@
       "title": "Aus SharePoint oder OneDrive importieren"
     },
     "reconnectRequired": "Anmeldung abgelaufen",
+    "sync": {
+      "consent": "stella liest aktuell gehaltene Dateien im Hintergrund mit Ihrem Microsoft-Konto, auch wenn Sie nicht da sind.",
+      "keepUpToDate": "Aktuell halten"
+    },
     "title": "SharePoint und OneDrive"
   },
   "signedFile": {

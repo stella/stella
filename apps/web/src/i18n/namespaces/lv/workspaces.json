@@ -341,6 +341,40 @@
       "unconfirmedReason": "Importēšana apstājās, pirms šis fails tika apstiprināts. Importējiet to vēlreiz.",
       "versioned": "Jauna versija"
     },
+    "link": {
+      "busy": "Uzgaidiet, līdz pašreizējā darbība tiks pabeigta.",
+      "checkNow": "Pārbaudīt izmaiņas",
+      "deferred": "Dokuments ir atvērts rediģēšanai. Tas tiks atjaunināts, kad to aizvērsiet.",
+      "failure": {
+        "documentUnavailable": "Šim dokumentam vairs nevar pievienot jaunas versijas.",
+        "fileRejected": "Drošības pārbaude bloķēja jaunāko versiju.",
+        "fileTooLarge": "Jaunākā versija ir pārāk liela dokumentam.",
+        "fileUnreadable": "Jaunāko versiju neizdevās nolasīt.",
+        "notAFile": "Saistītais vienums vairs nav fails."
+      },
+      "keeping": {
+        "anotherMember": "Šo dokumentu aktuālu uztur cits dalībnieks.",
+        "member": "{name} uztur šo dokumentu aktuālu.",
+        "nobody": "Neviens neuztur šo dokumentu aktuālu.",
+        "snapshot": "Vienreiz nokopēts no SharePoint vai OneDrive.",
+        "viewer": "Jūs uzturat šo dokumentu aktuālu."
+      },
+      "open": "Atvērt pakalpojumā SharePoint vai OneDrive",
+      "pulled": "No SharePoint vai OneDrive pievienota {versionNumber, number}. versija.",
+      "status": {
+        "accessLost": "Microsoft konts, kas uztur šo dokumentu aktuālu, vairs nevar atvērt failu.",
+        "inSync": "Sinhronizēts",
+        "nobody": "Netiek pārbaudīts",
+        "paused": "Pauzēts, līdz atkārtoti pievienosiet savu Microsoft kontu.",
+        "remoteAhead": "Jaunāka versija gaida pievienošanu.",
+        "remoteUnavailable": "Microsoft konts, kas uztur šo dokumentu aktuālu, neatrod failu. Tas, iespējams, ir pārvietots, izdzēsts vai vairs netiek kopīgots."
+      },
+      "stopKeeping": "Pārtraukt uzturēt aktuālu",
+      "takeOver": "Pārņemt uzturēšanu",
+      "title": "Saistītais fails",
+      "unlink": "Atsaistīt failu",
+      "unlinked": "Dokuments vairs nav saistīts ar savu failu."
+    },
     "oauthReasons": {
       "consentDenied": "Microsoft pieslēgšanās tika atcelta, vai piekļuve netika piešķirta.",
       "expired": "Pieslēgšanās ilga pārāk ilgi. Pievienojieties vēlreiz.",
@@ -367,6 +401,10 @@
       "title": "Importēt no SharePoint vai OneDrive"
     },
     "reconnectRequired": "Pierakstīšanās beidzās",
+    "sync": {
+      "consent": "stella fonā ar jūsu Microsoft kontu nolasa failus, kas tiek uzturēti aktuāli, arī tad, kad neesat klāt.",
+      "keepUpToDate": "Uzturēt aktuālu"
+    },
     "title": "SharePoint un OneDrive"
   },
   "signedFile": {

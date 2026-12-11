@@ -4,7 +4,10 @@ import { and, eq } from "drizzle-orm";
 import { MICROSOFT365_CAPABILITIES } from "@stll/api-contract/microsoft365";
 
 import { sharepointConnections } from "@/api/db/schema";
-import { assertSharepointConnectionEnabled } from "@/api/handlers/sharepoint/enablement";
+import {
+  assertSharepointConnectionEnabled,
+  sharepointSyncAvailability,
+} from "@/api/handlers/sharepoint/enablement";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
@@ -21,7 +24,8 @@ const config = {
   access: "read",
 } satisfies HandlerConfig;
 
-// Read the current user's connection state for the active org. Never returns
+// Read the current user's connection state for the active org, and whether
+// this deployment keeps linked files up to date. Never returns
 // token material — only status, granted scope, and display metadata.
 const sharepointConnectionStatus = createSafeRootHandler(
   config,
@@ -84,6 +88,7 @@ const sharepointConnectionStatus = createSafeRootHandler(
       enabledCapabilities: MICROSOFT365_CAPABILITIES.filter((capability) =>
         capabilityEnabled(currentPolicy, capability),
       ),
+      sync: sharepointSyncAvailability(),
       connection: connection
         ? {
             ...connection,

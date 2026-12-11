@@ -341,6 +341,40 @@
       "unconfirmedReason": "Import peatus enne selle faili kinnitamist. Importige see uuesti.",
       "versioned": "Uus versioon"
     },
+    "link": {
+      "busy": "Oodake, kuni käimasolev toiming lõpeb.",
+      "checkNow": "Kontrolli muudatusi",
+      "deferred": "Dokument on muutmiseks avatud. Seda uuendatakse pärast sulgemist.",
+      "failure": {
+        "documentUnavailable": "Sellele dokumendile ei saa enam uusi versioone lisada.",
+        "fileRejected": "Turvakontroll blokeeris uusima versiooni.",
+        "fileTooLarge": "Uusim versioon on dokumendi jaoks liiga suur.",
+        "fileUnreadable": "Uusimat versiooni ei õnnestunud lugeda.",
+        "notAFile": "Seotud üksus ei ole enam fail."
+      },
+      "keeping": {
+        "anotherMember": "Seda dokumenti hoiab ajakohasena teine liige.",
+        "member": "{name} hoiab seda dokumenti ajakohasena.",
+        "nobody": "Keegi ei hoia seda dokumenti ajakohasena.",
+        "snapshot": "Kopeeritud üks kord SharePointist või OneDrive'ist.",
+        "viewer": "Teie hoiate seda dokumenti ajakohasena."
+      },
+      "open": "Ava SharePointis või OneDrive'is",
+      "pulled": "Versioon {versionNumber, number} lisati SharePointist või OneDrive'ist.",
+      "status": {
+        "accessLost": "Microsofti konto, mis hoiab seda dokumenti ajakohasena, ei saa faili enam avada.",
+        "inSync": "Sünkroonis",
+        "nobody": "Ei kontrollita",
+        "paused": "Peatatud, kuni ühendate oma Microsofti konto uuesti.",
+        "remoteAhead": "Uuem versioon ootab lisamist.",
+        "remoteUnavailable": "Microsofti konto, mis hoiab seda dokumenti ajakohasena, ei leia faili. See võib olla teisaldatud, kustutatud või pole enam jagatud."
+      },
+      "stopKeeping": "Lõpeta ajakohasena hoidmine",
+      "takeOver": "Hoia ise ajakohasena",
+      "title": "Seotud fail",
+      "unlink": "Eemalda seos failiga",
+      "unlinked": "Dokument ei ole enam oma failiga seotud."
+    },
     "oauthReasons": {
       "consentDenied": "Microsofti sisselogimine tühistati või juurdepääsu ei antud.",
       "expired": "Sisselogimine kestis liiga kaua. Ühendage uuesti.",
@@ -367,6 +401,10 @@
       "title": "Impordi SharePointist või OneDrive'ist"
     },
     "reconnectRequired": "Sisselogimine aegus",
+    "sync": {
+      "consent": "stella loeb ajakohasena hoitavaid faile taustal teie Microsofti kontoga, ka siis, kui te eemal olete.",
+      "keepUpToDate": "Hoia ajakohasena"
+    },
     "title": "SharePoint ja OneDrive"
   },
   "signedFile": {

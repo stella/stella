@@ -341,6 +341,40 @@
       "unconfirmedReason": "Import sa zastavil skôr, ako bol tento súbor potvrdený. Importujte ho znova.",
       "versioned": "Nová verzia"
     },
+    "link": {
+      "busy": "Počkajte, kým sa dokončí prebiehajúca akcia.",
+      "checkNow": "Skontrolovať zmeny",
+      "deferred": "Dokument je otvorený na úpravy. Aktualizuje sa po zatvorení.",
+      "failure": {
+        "documentUnavailable": "Do tohto dokumentu už nemožno pridávať nové verzie.",
+        "fileRejected": "Najnovšiu verziu zablokovala bezpečnostná kontrola.",
+        "fileTooLarge": "Najnovšia verzia je pre dokument príliš veľká.",
+        "fileUnreadable": "Najnovšiu verziu sa nepodarilo načítať.",
+        "notAFile": "Prepojená položka už nie je súbor."
+      },
+      "keeping": {
+        "anotherMember": "Tento dokument udržiava aktuálny iný člen.",
+        "member": "Tento dokument udržiava aktuálny {name}.",
+        "nobody": "Tento dokument nikto neudržiava aktuálny.",
+        "snapshot": "Jednorazovo skopírované zo SharePointu alebo OneDrive.",
+        "viewer": "Tento dokument udržiavate aktuálny vy."
+      },
+      "open": "Otvoriť v SharePointe alebo OneDrive",
+      "pulled": "Verzia {versionNumber, number} pridaná zo SharePointu alebo OneDrive.",
+      "status": {
+        "accessLost": "Účet Microsoft, ktorý tento dokument udržiava aktuálny, už súbor nedokáže otvoriť.",
+        "inSync": "Synchronizované",
+        "nobody": "Nekontroluje sa",
+        "paused": "Pozastavené, kým znova nepripojíte svoj účet Microsoft.",
+        "remoteAhead": "Novšia verzia čaká na pridanie.",
+        "remoteUnavailable": "Účet Microsoft, ktorý tento dokument udržiava aktuálny, súbor nenachádza. Mohol byť presunutý, odstránený alebo už nie je zdieľaný."
+      },
+      "stopKeeping": "Prestať udržiavať aktuálne",
+      "takeOver": "Udržiavať aktuálne sami",
+      "title": "Prepojený súbor",
+      "unlink": "Zrušiť prepojenie so súborom",
+      "unlinked": "Dokument už nie je prepojený so svojím súborom."
+    },
     "oauthReasons": {
       "consentDenied": "Prihlásenie do Microsoftu bolo zrušené alebo nebol udelený prístup.",
       "expired": "Prihlásenie trvalo príliš dlho. Pripojte sa znova.",
@@ -367,6 +401,10 @@
       "title": "Import zo služby SharePoint alebo OneDrive"
     },
     "reconnectRequired": "Prihlásenie vypršalo",
+    "sync": {
+      "consent": "Aplikácia stella číta súbory udržiavané aktuálne na pozadí pomocou vášho účtu Microsoft, aj keď ste preč.",
+      "keepUpToDate": "Udržiavať aktuálne"
+    },
     "title": "SharePoint a OneDrive"
   },
   "signedFile": {

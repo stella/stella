@@ -341,6 +341,40 @@
       "unconfirmedReason": "A importação parou antes de confirmar este arquivo. Importe-o novamente.",
       "versioned": "Nova versão"
     },
+    "link": {
+      "busy": "Aguarde a conclusão da ação em andamento.",
+      "checkNow": "Verificar alterações",
+      "deferred": "O documento está aberto para edição. Ele será atualizado quando for fechado.",
+      "failure": {
+        "documentUnavailable": "Este documento não pode mais receber novas versões.",
+        "fileRejected": "A versão mais recente foi bloqueada pela verificação de segurança.",
+        "fileTooLarge": "A versão mais recente é grande demais para um documento.",
+        "fileUnreadable": "Não foi possível ler a versão mais recente.",
+        "notAFile": "O item vinculado não é mais um arquivo."
+      },
+      "keeping": {
+        "anotherMember": "Outro membro mantém este documento atualizado.",
+        "member": "{name} mantém este documento atualizado.",
+        "nobody": "Ninguém mantém este documento atualizado.",
+        "snapshot": "Copiado uma única vez do SharePoint ou do OneDrive.",
+        "viewer": "Você mantém este documento atualizado."
+      },
+      "open": "Abrir no SharePoint ou no OneDrive",
+      "pulled": "Versão {versionNumber, number} adicionada do SharePoint ou do OneDrive.",
+      "status": {
+        "accessLost": "A conta da Microsoft que mantém este documento atualizado não consegue mais abrir o arquivo.",
+        "inSync": "Sincronizado",
+        "nobody": "Não verificado",
+        "paused": "Pausado até você reconectar sua conta da Microsoft.",
+        "remoteAhead": "Uma versão mais recente aguarda para ser adicionada.",
+        "remoteUnavailable": "A conta da Microsoft que mantém este documento atualizado não encontra o arquivo. Ele pode ter sido movido, excluído ou deixado de ser compartilhado."
+      },
+      "stopKeeping": "Parar de manter atualizado",
+      "takeOver": "Assumir a atualização",
+      "title": "Arquivo vinculado",
+      "unlink": "Desvincular arquivo",
+      "unlinked": "O documento não está mais vinculado ao seu arquivo."
+    },
     "oauthReasons": {
       "consentDenied": "O login da Microsoft foi cancelado ou o acesso não foi concedido.",
       "expired": "O login demorou demais. Conecte novamente.",
@@ -367,6 +401,10 @@
       "title": "Importar do SharePoint ou OneDrive"
     },
     "reconnectRequired": "Login expirado",
+    "sync": {
+      "consent": "A stella lê em segundo plano, com sua conta da Microsoft, os arquivos mantidos atualizados, inclusive quando você não está.",
+      "keepUpToDate": "Manter atualizado"
+    },
     "title": "SharePoint e OneDrive"
   },
   "signedFile": {
