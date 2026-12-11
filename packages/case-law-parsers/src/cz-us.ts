@@ -278,7 +278,10 @@ const extractCrossReferences = (
 /** Create a simple text inline helper. */
 const textInline = (text: string): Inline[] => [{ type: "text", text }];
 
-type ParsedLineData = ReturnType<typeof normalizeInlineLine>;
+type TypescriptLineLayout = { run: number; indent: number };
+type ParsedLineData = ReturnType<typeof normalizeInlineLine> & {
+  typescript?: TypescriptLineLayout;
+};
 type ParsedLine = DocumentLine<ParsedLineData>;
 
 // ── RTF reading ───────────────────────────────────────────
@@ -517,11 +520,10 @@ const reflowUsLines = (
   printed: readonly PrintedUsLine[],
   normalize: typeof normalizeInlineLine,
 ): ParsedLine[] => {
-  const reading = readHardWrap(
-    printed.map(({ line }) =>
-      line.kind === "body" ? printedLine(plainTextOf(line.value)) : null,
-    ),
+  const geometry = printed.map(({ line }) =>
+    line.kind === "body" ? printedLine(plainTextOf(line.value)) : null,
   );
+  const reading = readHardWrap(geometry);
   // Not a typescript: every line is its own paragraph, and an absent join
   // below reads as a break.
   const joins =
@@ -541,7 +543,8 @@ const reflowUsLines = (
 
   const lines: ParsedLine[] = [];
   let paragraph: Inline[] | null = null;
-  for (const [index, { line }] of printed.entries()) {
+  let typescript: TypescriptLineLayout | undefined;
+  for (const [index, { line, run }] of printed.entries()) {
     if (line.kind === "note") {
       lines.push({
         kind: "note",
@@ -552,6 +555,9 @@ const reflowUsLines = (
     const continues = (joins[index] ?? LINE_JOINS.BREAK) !== LINE_JOINS.BREAK;
     const join = joins[index - 1] ?? LINE_JOINS.BREAK;
     if (paragraph === null || join === LINE_JOINS.BREAK) {
+      const indent = geometry[index]?.indent;
+      typescript =
+        reading === null || indent === undefined ? undefined : { run, indent };
       // A paragraph of one line is trimmed when it closes.
       paragraph = continues
         ? [...normalize(spelled(line.value)).inlines]
@@ -564,7 +570,11 @@ const reflowUsLines = (
       );
     }
     if (!continues) {
-      lines.push({ kind: "body", value: finish(paragraph) });
+      const value = finish(paragraph);
+      lines.push({
+        kind: "body",
+        value: typescript === undefined ? value : { ...value, typescript },
+      });
       paragraph = null;
     }
   }
@@ -893,7 +903,13 @@ const classifyUsBodyLine = ({
       level: 2,
       role: "section-heading",
       ...(separateOpinionHeadingNamesAuthor(opinion.tail)
-        ? { inlines, plainText }
+        ? withWrappedOpinionTitle({
+            heading: normalized,
+            typescript: line.typescript,
+            i,
+            lines,
+            state,
+          })
         : withAuthorContinuation({ heading: normalized, i, lines, state })),
     });
     return;
@@ -1182,6 +1198,60 @@ type AuthorContinuationOptions = {
   i: number;
   lines: readonly ParsedLine[];
   state: UsClassificationState;
+};
+
+/** A typescript sets a wrapped title off by indenting its continuation and
+ * leaving a blank line before the opinion. Read only a complete title run. */
+const withWrappedOpinionTitle = ({
+  heading,
+  typescript,
+  i,
+  lines,
+  state,
+}: AuthorContinuationOptions & {
+  typescript: TypescriptLineLayout | undefined;
+}): { inlines: Inline[]; plainText: string } => {
+  const original = { inlines: heading.inlines, plainText: heading.plainText };
+  const first = lines[i + 1];
+  if (
+    typescript === undefined ||
+    first?.kind !== "body" ||
+    !/^\p{Ll}/u.test(first.value.plainText)
+  ) {
+    return original;
+  }
+
+  let length = heading.plainText.length;
+  const continuation: BodyDocumentLine<ParsedLineData>[] = [];
+  for (let index = i + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (
+      line?.kind !== "body" ||
+      line.value.typescript?.run !== typescript.run
+    ) {
+      return original;
+    }
+    const { plainText } = line.value;
+    if (plainText === "") {
+      const inlines = [...heading.inlines];
+      for (const part of continuation) {
+        inlines.push({ type: "text", text: " " }, ...part.value.inlines);
+        state.consumedLines.add(part);
+      }
+      return { inlines, plainText: plainTextOf(inlines) };
+    }
+    length += plainText.length + 1;
+    if (
+      line.value.typescript.indent <= typescript.indent ||
+      length > DISSENT_TITLE_MAX_CHARS ||
+      opensWithCourtParagraphMarker(plainText) ||
+      opinionHeading(line.value) !== undefined
+    ) {
+      return original;
+    }
+    continuation.push(line);
+  }
+  return original;
 };
 
 /**
