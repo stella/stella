@@ -13,7 +13,6 @@ import type {
   KanbanBoardColumn,
   KanbanBoardLane,
   KanbanBoardMatrix,
-  KanbanGroup,
   KanbanGroupOption,
 } from "@stll/ui/kanban";
 import {
@@ -289,12 +288,6 @@ export const canMoveCardToSubgroupLane = ({
   return resolveWorkspaceKanbanGroupValue(subgroup, entity) === targetLaneValue;
 };
 
-const normalizeToGroupValue = (
-  groups: readonly KanbanGroup[],
-  value: string | null,
-): string | null =>
-  groups.some((candidate) => candidate.value === value) ? value : null;
-
 export type BuildKanbanAssigneeMatrixParams = {
   /** The vertical board columns (e.g. status); unaffected by the fan-out. */
   group: WorkspaceKanbanGrouping;
@@ -376,15 +369,33 @@ export const buildKanbanAssigneeMatrix = ({
   const scopedRows = selectKanbanRows(rows, group).filter(
     (row) => row.kind === "task",
   );
+  const columnByValue = new Map<
+    string | null,
+    Extract<KanbanBoardColumn, { type: "group" }>
+  >();
+  for (const candidate of columns) {
+    if (
+      candidate.type === "group" &&
+      !columnByValue.has(candidate.group.value)
+    ) {
+      columnByValue.set(candidate.group.value, candidate);
+    }
+  }
+  const laneByValue = new Map<
+    string | null,
+    Extract<KanbanBoardLane, { type: "group" }>
+  >();
+  for (const candidate of lanes) {
+    if (candidate.type === "group" && !laneByValue.has(candidate.group.value)) {
+      laneByValue.set(candidate.group.value, candidate);
+    }
+  }
+
+  const fallbackColumn = columnByValue.get(null);
+  const fallbackLane = laneByValue.get(null);
   for (const row of scopedRows) {
-    const columnValue = normalizeToGroupValue(
-      columnGroups,
-      resolveWorkspaceKanbanGroupValue(group, row),
-    );
-    const column = columns.find(
-      (candidate): candidate is Extract<KanbanBoardColumn, { type: "group" }> =>
-        candidate.type === "group" && candidate.group.value === columnValue,
-    );
+    const rawColumnValue = resolveWorkspaceKanbanGroupValue(group, row);
+    const column = columnByValue.get(rawColumnValue) ?? fallbackColumn;
     if (column === undefined) {
       continue;
     }
@@ -393,11 +404,7 @@ export const buildKanbanAssigneeMatrix = ({
     const targetLaneValues =
       rowLaneValues.length === 0 ? [null] : rowLaneValues;
     for (const rawLaneValue of targetLaneValues) {
-      const laneValue = normalizeToGroupValue(laneGroups, rawLaneValue);
-      const lane = lanes.find(
-        (candidate): candidate is Extract<KanbanBoardLane, { type: "group" }> =>
-          candidate.type === "group" && candidate.group.value === laneValue,
-      );
+      const lane = laneByValue.get(rawLaneValue) ?? fallbackLane;
       if (lane === undefined) {
         continue;
       }

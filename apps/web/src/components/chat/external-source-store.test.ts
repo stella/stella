@@ -50,12 +50,17 @@ for (const readerFirst of [true, false]) {
     const publisher = { url: new URL(sourceUrl).href, title: "§ 1729" };
     const sources = readerFirst ? [reader, publisher] : [publisher, reader];
     const state = useExternalSourceStore.getState();
-    for (const source of sources) {
+    for (const [index, source] of sources.entries()) {
       const previous = useExternalSourceStore.getState().sourcesByUrl;
       const before = { ...previous };
       state.registerSources([source]);
       expect(previous).toEqual(before);
-      expect(useExternalSourceStore.getState().sourcesByUrl).not.toBe(previous);
+      const next = useExternalSourceStore.getState().sourcesByUrl;
+      if (readerFirst && index === 1) {
+        expect(next).toBe(previous);
+      } else {
+        expect(next).not.toBe(previous);
+      }
     }
     expect(state.getSource(url)?.url).toBe(url);
     expect(state.getSource(sourceUrl)).toBe(state.getSource(url));

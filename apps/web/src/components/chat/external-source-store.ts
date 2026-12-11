@@ -45,6 +45,23 @@ type ExternalSourceState = {
   registerSources: (sources: ExternalSourceReference[]) => void;
 };
 
+const sameExternalSource = (
+  a: ExternalSourceReference | undefined,
+  b: ExternalSourceReference,
+) =>
+  a !== undefined &&
+  a.url === b.url &&
+  a.title === b.title &&
+  a.snippet === b.snippet &&
+  a.sourceUrl === b.sourceUrl &&
+  a.connectorSlug === b.connectorSlug &&
+  a.iconHref === b.iconHref &&
+  a.provider === b.provider &&
+  a.sourceToolName === b.sourceToolName &&
+  a.text === b.text &&
+  a.businessRegistry === b.businessRegistry &&
+  a.caseLawDecision === b.caseLawDecision;
+
 export const useExternalSourceStore = create<ExternalSourceState>()(
   (set, get) => ({
     sourcesByUrl: {},
@@ -53,8 +70,12 @@ export const useExternalSourceStore = create<ExternalSourceState>()(
       Object.values(get().sourcesByUrl).find(
         (source) => source.caseLawDecision?.decisionId === ref,
       ),
-    registerSources: (sources) =>
+    registerSources: (sources) => {
+      if (sources.length === 0) {
+        return;
+      }
       set((state) => {
+        let changed = false;
         const sourcesByUrl = new Map(Object.entries(state.sourcesByUrl));
         for (const source of sources) {
           const existing =
@@ -79,11 +100,18 @@ export const useExternalSourceStore = create<ExternalSourceState>()(
           };
           for (const url of [source.url, merged.url, merged.sourceUrl]) {
             if (url !== undefined) {
-              sourcesByUrl.set(sourceKey(url), merged);
+              const key = sourceKey(url);
+              if (!sameExternalSource(sourcesByUrl.get(key), merged)) {
+                sourcesByUrl.set(key, merged);
+                changed = true;
+              }
             }
           }
         }
-        return { sourcesByUrl: Object.fromEntries(sourcesByUrl) };
-      }),
+        return changed
+          ? { sourcesByUrl: Object.fromEntries(sourcesByUrl) }
+          : state;
+      });
+    },
   }),
 );
