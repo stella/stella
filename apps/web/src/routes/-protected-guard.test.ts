@@ -40,13 +40,14 @@ test("the signed-in guard starts the workspace navigation with the shell's first
   const queryClient = new QueryClient();
   const query = spyOn(queryClient, "query").mockResolvedValue(undefined);
   try {
-    // Synchronous: the guard has started both requests without awaiting any.
+    // Synchronous: the guard has started role + shell requests without awaiting any.
     startSignedInShellRequests({
       queryClient,
       organizationId: "org-fixture",
       userId: "user-fixture",
     });
     expect(query.mock.calls.map(([options]) => options.queryKey)).toEqual([
+      roleOptions.queryKey,
       aiAvailabilityOptions({ organizationId: "org-fixture" }).queryKey,
       workspacesNavigationOptions({
         userId: "user-fixture",
