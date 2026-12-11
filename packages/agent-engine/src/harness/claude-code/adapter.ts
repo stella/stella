@@ -1034,6 +1034,16 @@ const turnSession = (
   return session;
 };
 
+/**
+ * Extra `initialize` fields for a turn's approval mode. In `auto` mode,
+ * `askWhenAutoModeCannotCheck` routes calls that auto mode's safety check
+ * cannot evaluate to `can_use_tool` instead of refusing them outright.
+ */
+const autoModeInitialize = (
+  approvals: HarnessRunPolicy["approvals"],
+): { askWhenAutoModeCannotCheck?: true } =>
+  approvals === "auto" ? { askWhenAutoModeCannotCheck: true } : {};
+
 /** Start the CLI for the target session and register the stella server. */
 const openSession = async (
   options: ClaudeCodeHarnessAdapterOptions,
@@ -1057,7 +1067,10 @@ const openSession = async (
     },
     handlers: cli.handlers,
     // Instructions travel over stdio, never on the command line.
-    initialize: { appendSystemPrompt: input.instructions },
+    initialize: {
+      appendSystemPrompt: input.instructions,
+      ...autoModeInitialize(input.policy.approvals),
+    },
   });
   if (Result.isError(connected)) {
     session.abandon();
@@ -1406,6 +1419,7 @@ const heldSettings = (
       serverName: input.mcp.serverName,
       networkLimited: limitsNetwork(input.policy),
     }),
+    autoModeInitialize(input.policy.approvals),
   ]),
 });
 
