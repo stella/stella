@@ -1,11 +1,11 @@
 import { panic, Result } from "better-result";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
+import { Temporal } from "@stll/time";
 
 import type { ProtocolLog } from "../../protocol-log";
 import {

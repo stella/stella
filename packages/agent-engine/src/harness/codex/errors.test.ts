@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { Temporal } from "temporal-polyfill/full";
+
+import { Temporal } from "@stll/time";
 
 import {
   classifyTurnFailure,

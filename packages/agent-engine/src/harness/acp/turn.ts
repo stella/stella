@@ -1,12 +1,12 @@
 import { panic, Result } from "better-result";
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import { chatLocalRunToolResultContent } from "@stll/api-contract/chat-local-run-tool";
 import type { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "@stll/api-contract/desktop-runner";
 import { isPathInside } from "@stll/portable-path";
+import { Temporal } from "@stll/time";
 
 import type {
   HarnessInteractionResponse,

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
-import { Temporal } from "temporal-polyfill/full";
+
+import { Temporal } from "@stll/time";
 
 import type { HarnessFailure, HarnessNotice } from "../events";
 import type {

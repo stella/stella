@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import { homedir } from "node:os";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import {
@@ -15,6 +14,7 @@ import {
   networkAllowsApprovals,
 } from "@stll/api-contract/desktop-runner";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
+import { Temporal } from "@stll/time";
 
 import type { ProtocolLog } from "../../protocol-log";
 import {
