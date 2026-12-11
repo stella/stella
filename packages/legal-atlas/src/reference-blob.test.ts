@@ -2065,119 +2065,132 @@ const testBlobAdmission = (
     );
   });
 
+const prepareWorkBoundaryCase = async (
+  expected: "accepted" | "oversized",
+  delta: number,
+): Promise<BlobAdmissionCase> => {
+  // The full name and shared tail contribute three scans, minus two for the
+  // gap missing from the tail. Each distinct fragment list adds two scans
+  // and a gap reservation. Omitting gap reservations changes admission.
+  const variants = 48;
+  const boundary = Math.floor(
+    (REFERENCE_BLOB_LIMITS.workUnits * GAP_DIVISOR) /
+      ((3 + 2 * variants) * GAP_DIVISOR + variants - 2),
+  );
+  const { blob, coordinates } = await workBoundaryBlob(
+    boundary + delta,
+    variants,
+  );
+  const wire = valueOf(canonicalReferenceJson(blob));
+  expect(new TextEncoder().encode(wire).length).toBeLessThan(
+    REFERENCE_BLOB_MAX_BYTES / 8,
+  );
+  return { writer: blob, coordinates, wire, expected };
+};
+
 for (const { expected, delta } of [
   { expected: "accepted", delta: -4096 },
   { expected: "oversized", delta: 4096 },
 ] as const) {
-  testBlobAdmission(`charged-work boundary (${expected})`, async () => {
-    // The full name and shared tail contribute three scans, minus two for the
-    // gap missing from the tail. Each distinct fragment list adds two scans
-    // and a gap reservation. Omitting gap reservations changes admission.
-    const variants = 48;
-    const boundary = Math.floor(
-      (REFERENCE_BLOB_LIMITS.workUnits * GAP_DIVISOR) /
-        ((3 + 2 * variants) * GAP_DIVISOR + variants - 2),
-    );
-    const { blob, coordinates } = await workBoundaryBlob(
-      boundary + delta,
-      variants,
-    );
-    const wire = valueOf(canonicalReferenceJson(blob));
-    expect(new TextEncoder().encode(wire).length).toBeLessThan(
-      REFERENCE_BLOB_MAX_BYTES / 8,
-    );
-    return { writer: blob, coordinates, wire, expected };
-  });
+  testBlobAdmission(
+    `charged-work boundary (${expected})`,
+    async () => await prepareWorkBoundaryCase(expected, delta),
+  );
 }
+
+const prepareWireCapCase = async (
+  normalize: boolean,
+  delta: number,
+): Promise<BlobAdmissionCase> => {
+  const text = normalize ? printed : "X";
+  const f = await fixture([{ field: "body", pieceId: "0", text }]);
+  if (normalize) {
+    const occurrence = f.occurrence(0, 0, text.length);
+    const target = occurrence.targets.at(0) ?? panic("Missing target");
+    if (target.path.type !== "eu") {
+      panic("Missing EU path");
+    }
+    target.path.reference.letter = "é";
+    f.input.occurrences.push(occurrence);
+  } else {
+    f.input.strings = [];
+    f.input.identities = [];
+  }
+  const baseline = await built(f.input);
+  const pieceId = baseline.pieces.at(0)?.id;
+  if (!normalize) {
+    expect(pieceId).toBe(0);
+  }
+  expect(pieceId === undefined ? undefined : baseline.strings.at(pieceId)).toBe(
+    "0",
+  );
+  expect(baseline.pieces.at(0)?.utf16Length).toBe(text.length);
+  // Keep the padding after every existing interned value; readers check order.
+  const paddingPrefix = "\uffff";
+  expect(baseline.strings.every((value) => value < paddingPrefix)).toBe(true);
+  const seed = {
+    ...baseline,
+    strings: [...baseline.strings, `${paddingPrefix}z`],
+  };
+  const overhead =
+    new TextEncoder().encode(valueOf(canonicalReferenceJson(seed))).length - 1;
+  const blob = {
+    ...seed,
+    strings: [
+      ...baseline.strings,
+      `${paddingPrefix}${"z".repeat(REFERENCE_BLOB_MAX_BYTES - overhead + delta)}`,
+    ],
+  };
+  const canonical = canonicalReferenceJson(blob);
+  if (canonical.isErr()) {
+    expect(canonical.error.reason).toBe("oversized");
+  }
+  const wire = canonical.isOk() ? canonical.value : JSON.stringify(blob);
+  expect(new TextEncoder().encode(wire).length).toBe(
+    REFERENCE_BLOB_MAX_BYTES + delta,
+  );
+  const writer = normalize
+    ? {
+        ...blob,
+        occurrences: blob.occurrences.map((entry) => ({
+          ...entry,
+          targets: entry.targets.map((target) =>
+            target.path.type === "eu"
+              ? {
+                  ...target,
+                  path: {
+                    ...target.path,
+                    reference: {
+                      ...target.path.reference,
+                      letter: "e\u0301",
+                    },
+                  },
+                }
+              : target,
+          ),
+        })),
+      }
+    : blob;
+  if (normalize) {
+    expect(valueOf(canonicalReferenceJson({ letter: "e\u0301" }))).not.toBe(
+      valueOf(canonicalReferenceJson({ letter: "é" })),
+    );
+  }
+  return {
+    writer,
+    coordinates: f.coordinates,
+    wire,
+    expected: delta <= 0 ? "accepted" : "oversized",
+  };
+};
 
 for (const normalize of [false, true]) {
   const mode = normalize ? "with normalization" : "with canonical input";
   for (const delta of [-1, 0, 1]) {
-    testBlobAdmission(`exact wire cap ${mode} (offset ${delta})`, async () => {
-      const text = normalize ? printed : "X";
-      const f = await fixture([{ field: "body", pieceId: "0", text }]);
-      if (normalize) {
-        const occurrence = f.occurrence(0, 0, text.length);
-        const target = occurrence.targets.at(0) ?? panic("Missing target");
-        if (target.path.type !== "eu") {
-          panic("Missing EU path");
-        }
-        target.path.reference.letter = "é";
-        f.input.occurrences.push(occurrence);
-      } else {
-        f.input.strings = [];
-        f.input.identities = [];
-      }
-      const baseline = await built(f.input);
-      const pieceId = baseline.pieces.at(0)?.id;
-      if (!normalize) {
-        expect(pieceId).toBe(0);
-      }
-      expect(
-        pieceId === undefined ? undefined : baseline.strings.at(pieceId),
-      ).toBe("0");
-      expect(baseline.pieces.at(0)?.utf16Length).toBe(text.length);
-      // Keep the padding after every existing interned value; readers check order.
-      const paddingPrefix = "\uffff";
-      expect(baseline.strings.every((value) => value < paddingPrefix)).toBe(
-        true,
-      );
-      const seed = {
-        ...baseline,
-        strings: [...baseline.strings, `${paddingPrefix}z`],
-      };
-      const overhead =
-        new TextEncoder().encode(valueOf(canonicalReferenceJson(seed))).length -
-        1;
-      const blob = {
-        ...seed,
-        strings: [
-          ...baseline.strings,
-          `${paddingPrefix}${"z".repeat(REFERENCE_BLOB_MAX_BYTES - overhead + delta)}`,
-        ],
-      };
-      const canonical = canonicalReferenceJson(blob);
-      if (canonical.isErr()) {
-        expect(canonical.error.reason).toBe("oversized");
-      }
-      const wire = canonical.isOk() ? canonical.value : JSON.stringify(blob);
-      expect(new TextEncoder().encode(wire).length).toBe(
-        REFERENCE_BLOB_MAX_BYTES + delta,
-      );
-      const writer = normalize
-        ? {
-            ...blob,
-            occurrences: blob.occurrences.map((entry) => ({
-              ...entry,
-              targets: entry.targets.map((target) =>
-                target.path.type === "eu"
-                  ? {
-                      ...target,
-                      path: {
-                        ...target.path,
-                        reference: {
-                          ...target.path.reference,
-                          letter: "e\u0301",
-                        },
-                      },
-                    }
-                  : target,
-              ),
-            })),
-          }
-        : blob;
-      if (normalize) {
-        expect(valueOf(canonicalReferenceJson({ letter: "e\u0301" }))).not.toBe(
-          valueOf(canonicalReferenceJson({ letter: "é" })),
-        );
-      }
-      return {
-        writer,
-        coordinates: f.coordinates,
-        wire,
-        expected: delta <= 0 ? "accepted" : "oversized",
-      };
-    });
+    testBlobAdmission(
+      `exact wire cap ${mode} (offset ${delta})`,
+      async () => await prepareWireCapCase(normalize, delta),
+    );
   }
 }
 

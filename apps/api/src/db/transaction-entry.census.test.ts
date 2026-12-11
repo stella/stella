@@ -99,10 +99,7 @@ const isCall = (node: Node, name: string) =>
   node.callee.type === "Identifier" &&
   node.callee.name === name;
 
-export const transactionEntries = (
-  file: string,
-  sourceText: string,
-): Offender[] => {
+const transactionEntries = (file: string, sourceText: string): Offender[] => {
   const parsed = parseSource(file, sourceText);
   const offenders: Offender[] = [];
   const report = (node: Node, reason: string) => {

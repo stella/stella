@@ -189,6 +189,11 @@ excludeFiles = [".oxlint-plugins/__fixtures__/**"]
   "posixTest.each",
   "windowsTest",
   "windowsTest.each",
+  # Request-scoped wrapper (`import { requestTest as test } from "@stll/start-runtime/test-request"`).
+  "requestTest",
+  "requestTest.each",
+  "test",
+  "test.each",
 ] }]
 "bun:test/no-test-prefixes" = "error"
 "bun:test/no-test-return-statement" = "error"
@@ -205,8 +210,10 @@ excludeFiles = [".oxlint-plugins/__fixtures__/**"]
 # shared helper.
 [[lint.overrides]]
 files = [
+  "scripts/check-cli-release-coupling.test.ts",
   "scripts/ci-service-images.test.ts",
   "scripts/cli-runtime-pack.test.ts",
+  "scripts/dependabot-changeset.test.ts",
   "scripts/download-run-artifact.test.ts",
   "scripts/flake-gate.test.ts",
   "scripts/generated-conflicts.test.ts",
@@ -214,3 +221,14 @@ files = [
   "scripts/release-health.test.ts",
 ]
 rules = { "bun:test/no-export" = "off" }
+
+# Stateful harness classes (fc.AsyncCommand / DB harness) and seed-table
+# assertion maps invoke `expect()` inside methods called from `test()` blocks.
+[[lint.overrides]]
+files = [
+  "apps/api/src/db/corpus-projection-delete-task-queue.postgres.test.ts",
+  "apps/api/src/db/online-repairs-beside-writer.postgres.test.ts",
+  "apps/api/src/handlers/case-law/ingestion/background-replay-store.postgres.test.ts",
+  "apps/api/src/handlers/chat/thread-pre-send-lifecycle.integration.test.ts",
+]
+rules = { "bun:test/no-standalone-expect" = "off" }

@@ -109,6 +109,39 @@ const infoSoudContext = () => {
   });
 };
 
+const replayInfoSoudCase = async (body: string) => {
+  const { client } = replayInfoSoudClient(body);
+  const result = await handleCourtProceedingTool(
+    { args: INFO_SOUD_LOOKUP_ARGS, context: infoSoudContext() },
+    { infoSoudClient: client },
+  );
+  if (isMcpEgressPlan(result) || result.status !== "success") {
+    return panic("InfoSoud fixture did not return a successful lookup");
+  }
+  const { proceeding } = result.data;
+  if (proceeding.source !== "cz-infosoud") {
+    return panic("InfoSoud fixture returned a different source");
+  }
+  expect(proceeding).toMatchObject({
+    caseMark: "30 CDO 161/2024",
+    courtCode: "NS",
+    eventCount: 4,
+    hearings: [],
+  });
+  expect(
+    proceeding.events.map(({ caseMark, isRelatedCase }) => ({
+      caseMark,
+      isRelatedCase,
+    })),
+  ).toEqual(
+    Array.from({ length: 4 }, () => ({
+      caseMark: "30 CDO 161/2024 NSJIMBM",
+      isRelatedCase: false,
+    })),
+  );
+  return result.data;
+};
+
 const fixtures = {
   search_boe_legislation: [
     { file: "boe-search.json", capture: "recorded", replay: replayBoeSearch },
@@ -125,38 +158,7 @@ const fixtures = {
     {
       file: "infosoud-case.json",
       capture: "recorded",
-      replay: async (body) => {
-        const { client } = replayInfoSoudClient(body);
-        const result = await handleCourtProceedingTool(
-          { args: INFO_SOUD_LOOKUP_ARGS, context: infoSoudContext() },
-          { infoSoudClient: client },
-        );
-        if (isMcpEgressPlan(result) || result.status !== "success") {
-          return panic("InfoSoud fixture did not return a successful lookup");
-        }
-        const { proceeding } = result.data;
-        if (proceeding.source !== "cz-infosoud") {
-          return panic("InfoSoud fixture returned a different source");
-        }
-        expect(proceeding).toMatchObject({
-          caseMark: "30 CDO 161/2024",
-          courtCode: "NS",
-          eventCount: 4,
-          hearings: [],
-        });
-        expect(
-          proceeding.events.map(({ caseMark, isRelatedCase }) => ({
-            caseMark,
-            isRelatedCase,
-          })),
-        ).toEqual(
-          Array.from({ length: 4 }, () => ({
-            caseMark: "30 CDO 161/2024 NSJIMBM",
-            isRelatedCase: false,
-          })),
-        );
-        return result.data;
-      },
+      replay: replayInfoSoudCase,
     },
   ],
   check_counterparty: [

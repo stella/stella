@@ -3878,6 +3878,18 @@ describe("a model request's failure is recorded once, after its last send", () =
         : [],
     );
 
+  const expectInBandRunFailure = (failure: unknown) => {
+    expect(failure).toBeInstanceOf(InBandRunError);
+    expect(failure).toHaveProperty(
+      "cause",
+      expect.objectContaining({
+        type: EventType.RUN_ERROR,
+        code: "provider_unavailable",
+        usage: FAILED_SEND_USAGE,
+      }),
+    );
+  };
+
   // Each path sends through a different retry seam: the streamed text
   // (in-band run error, retried by the stream loop), the awaited object
   // (thrown failure, retried by the awaited loop) and a chat run its caller
@@ -3943,17 +3955,7 @@ describe("a model request's failure is recorded once, after its last send", () =
       failure: unavailableRunError,
       failureUsage: FAILED_SEND_USAGE,
       // A chat run hands its reader the failure in-band.
-      expectFailure: (failure: unknown) => {
-        expect(failure).toBeInstanceOf(InBandRunError);
-        expect(failure).toHaveProperty(
-          "cause",
-          expect.objectContaining({
-            type: EventType.RUN_ERROR,
-            code: "provider_unavailable",
-            usage: FAILED_SEND_USAGE,
-          }),
-        );
-      },
+      expectFailure: expectInBandRunFailure,
       answer: (): ProviderRun => ({
         type: "text",
         deltas: ["Hello"],
