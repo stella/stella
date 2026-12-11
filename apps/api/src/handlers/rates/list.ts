@@ -83,9 +83,9 @@ export const readRateTablesForOwner = async function* ({
     }
   }
 
-  const tables = yield* Result.await(
-    safeDb((tx) =>
-      tx
+  const { page, entryCounts } = yield* Result.await(
+    safeDb(async (tx) => {
+      const tables = await tx
         .select({
           id: rateTables.id,
           name: rateTables.name,
@@ -98,39 +98,37 @@ export const readRateTablesForOwner = async function* ({
         .from(rateTables)
         .where(and(...conditions))
         .orderBy(asc(rateTables.createdAt), asc(rateTables.id))
-        .limit(limit + 1),
-    ),
-  );
+        .limit(limit + 1);
 
-  const page = createCursorPage({
-    rows: tables,
-    limit,
-    cursorForItem: (item) =>
-      rateTableCursor.encode(item.createdAtCursor, item.id),
-  });
+      const loadedPage = createCursorPage({
+        rows: tables,
+        limit,
+        cursorForItem: (item) =>
+          rateTableCursor.encode(item.createdAtCursor, item.id),
+      });
 
-  // Batch count entries per table
-  const tableIds = page.items.map((table) => table.id);
-  const entryCounts = new Map<string, number>();
+      // Batch count entries per table in the same scoped transaction.
+      const tableIds = loadedPage.items.map((table) => table.id);
+      const countsMap = new Map<string, number>();
 
-  if (tableIds.length > 0) {
-    const counts = yield* Result.await(
-      safeDb((tx) =>
-        tx
+      if (tableIds.length > 0) {
+        const counts = await tx
           .select({
             rateTableId: rateEntries.rateTableId,
             count: sql<number>`count(*)::int`.as("count"),
           })
           .from(rateEntries)
           .where(inArray(rateEntries.rateTableId, tableIds))
-          .groupBy(rateEntries.rateTableId),
-      ),
-    );
+          .groupBy(rateEntries.rateTableId);
 
-    for (const row of counts) {
-      entryCounts.set(row.rateTableId, row.count);
-    }
-  }
+        for (const row of counts) {
+          countsMap.set(row.rateTableId, row.count);
+        }
+      }
+
+      return { page: loadedPage, entryCounts: countsMap };
+    }),
+  );
 
   return Result.ok({
     ...page,
