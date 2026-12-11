@@ -190,16 +190,19 @@ describe("how a sent file answers a touch", () => {
   const STORED_ID = "0193a8f2-7c1d-7e4b-9a2f-3c5d6e7f8a9b";
   const controls = ({
     fileId,
+    onMessageLongPress,
     opened = [],
     opening,
   }: {
     fileId: string | null;
+    onMessageLongPress?: () => void;
     opened?: string[];
     opening: string | null;
   }) =>
     sentAttachmentControls({
       canOpen: true,
       fileId,
+      onMessageLongPress,
       open: (id) => {
         opened.push(id);
       },
@@ -210,6 +213,21 @@ describe("how a sent file answers a touch", () => {
   test("a file with no id is idle while nothing is being opened", () => {
     expect(controls({ fileId: null, opening: null }).status).toBe("idle");
     expect(controls({ fileId: STORED_ID, opening: null }).status).toBe("idle");
+  });
+
+  test("a long press is the message's, a tap still opens the file", () => {
+    const opened: string[] = [];
+    const onMessageLongPress = () => {};
+    const stored = controls({
+      fileId: STORED_ID,
+      onMessageLongPress,
+      opened,
+      opening: null,
+    });
+
+    expect(stored.onLongPress).toBe(onMessageLongPress);
+    stored.onPress?.();
+    expect(opened).toEqual([STORED_ID]);
   });
 
   test("only the file being opened is busy", () => {

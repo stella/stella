@@ -8,6 +8,7 @@ import { Text } from "@stll/ui/text";
 
 import { UnscannedContentMark } from "@/components/unscanned-content-notice";
 import { FileTextIcon, ImageIcon, XIcon } from "@/icons.gen";
+import { messageLongPressProps } from "@/state/message-long-press";
 import { useUiColors } from "@/theme";
 
 const NONE_UNSCANNED: readonly UnscannedContentReason[] = [];
@@ -17,12 +18,13 @@ const NONE_UNSCANNED: readonly UnscannedContentReason[] = [];
  * file, its name, and under it its size or where it stands. A sent file part
  * of which was not scanned says so, as its document screen does. In the
  * composer it has a button that takes it off the message; a stored file
- * opens when pressed.
+ * opens when pressed, and a long press on it is the message's.
  */
 export const ChatAttachmentChip = ({
   detail,
   mimeType,
   name,
+  onLongPress,
   onPress,
   onRemove,
   status = "idle",
@@ -34,6 +36,8 @@ export const ChatAttachmentChip = ({
   status?: "idle" | "busy" | "failed";
   mimeType: string;
   name: string;
+  /** The message's long press, which the chip's own press would take. */
+  onLongPress?: (() => void) | undefined;
   /** Opens the file; a chip without it only names the file. */
   onPress?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
@@ -83,6 +87,7 @@ export const ChatAttachmentChip = ({
           className="min-w-0 shrink flex-row items-center gap-2"
           onPress={onPress}
           variant="plain"
+          {...messageLongPressProps(onLongPress, t("edit.action"))}
         >
           {face}
         </Button>

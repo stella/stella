@@ -55,25 +55,32 @@ type SentAttachmentControlsOptions = {
   readonly open: (fileId: string) => void;
   /** The file being opened now, if any. */
   readonly opening: string | null;
+  /** What a long press on the message opens, such as editing it. */
+  readonly onMessageLongPress: (() => void) | undefined;
   readonly status: "idle" | "busy";
 };
 
 type SentAttachmentControls = {
+  readonly onLongPress: (() => void) | undefined;
   readonly onPress: (() => void) | undefined;
   readonly status: "idle" | "busy";
 };
 
 /**
- * How a sent file answers a touch: a tap opens a stored file. It is busy
- * while it is the one being opened: a file with no id is never that one.
+ * How a sent file answers a touch. A tap opens a stored file; a long press is
+ * the message's, since the file's own press would otherwise take it and a
+ * message of files alone could not be edited. It is busy while it is the one
+ * being opened: a file with no id is never that one.
  */
 export const sentAttachmentControls = ({
   canOpen,
   fileId,
+  onMessageLongPress,
   open,
   opening,
   status,
 }: SentAttachmentControlsOptions): SentAttachmentControls => ({
+  onLongPress: onMessageLongPress,
   onPress:
     fileId === null || !canOpen
       ? undefined

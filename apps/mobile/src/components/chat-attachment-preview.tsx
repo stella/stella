@@ -29,6 +29,7 @@ import {
   sentAttachmentControls,
 } from "@/state/attachment-preview";
 import type { ShownFile } from "@/state/chat-messages";
+import { messageLongPressProps } from "@/state/message-long-press";
 import {
   USER_FILE_RENDITION,
   type UserFileLinks,
@@ -62,12 +63,14 @@ type CardImage = { readonly uri: string };
  * blur `placeholder` shows until it paints; `badge` names a file that is not
  * an image ("PDF"). `image` is null while its address is still being had.
  * `onError` says the image could not be loaded, so the caller shows the chip.
+ * `onLongPress` is the message's: the card's own press would otherwise take it.
  */
 export const ChatAttachmentPreviewCard = ({
   badge,
   image,
   name,
   onError,
+  onLongPress,
   onPress,
   onRemove,
   placeholder,
@@ -79,6 +82,7 @@ export const ChatAttachmentPreviewCard = ({
   image: CardImage | null;
   name: string;
   onError: () => void;
+  onLongPress?: (() => void) | undefined;
   /** Opens the file; a card without it only shows the file. */
   onPress?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
@@ -138,6 +142,7 @@ export const ChatAttachmentPreviewCard = ({
           onPress={onPress}
           style={StyleSheet.absoluteFill}
           variant="plain"
+          {...messageLongPressProps(onLongPress, t("edit.action"))}
         />
       )}
       {badge === null ? null : (
@@ -203,10 +208,13 @@ const fittedStyle = (fit: PreviewFit | null): ImageStyle => {
  */
 export const SentAttachment = ({
   file,
+  onLongPress,
   onRemove,
   status = "idle",
 }: {
   file: ShownFile;
+  /** The message's long press, which the file's own press would take. */
+  onLongPress?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
   status?: ChipStatus;
 }) => {
@@ -223,6 +231,7 @@ export const SentAttachment = ({
   const controls = sentAttachmentControls({
     canOpen: canOpenFiles(),
     fileId: file.fileId,
+    onMessageLongPress: onLongPress,
     open: (fileId) => {
       opener.open(fileId, file.name === "" ? t("attachment") : file.name);
     },
@@ -233,6 +242,7 @@ export const SentAttachment = ({
     <ChatAttachmentChip
       mimeType={file.mimeType}
       name={file.name}
+      onLongPress={controls.onLongPress}
       onPress={controls.onPress}
       onRemove={onRemove}
       status={controls.status}
@@ -255,6 +265,7 @@ export const SentAttachment = ({
             });
             setFailedFileId(look.fileId);
           }}
+          onLongPress={controls.onLongPress}
           onPress={controls.onPress}
           onRemove={onRemove}
           placeholder={look.placeholder}

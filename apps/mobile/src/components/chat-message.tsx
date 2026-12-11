@@ -36,6 +36,7 @@ import {
   localRunNoticeLines,
 } from "@/state/local-run-notices";
 import { plainText } from "@/state/markdown";
+import { messageLongPressProps } from "@/state/message-long-press";
 
 /**
  * One message. What the person wrote sits in a quiet bubble on the right,
@@ -72,6 +73,7 @@ export const ChatMessage = ({
           <SentAttachment
             file={file}
             key={key}
+            onLongPress={onLongPress}
             status={uploading ? "busy" : "idle"}
           />
         ))}
@@ -167,15 +169,9 @@ const UserMessage = ({
   }
   return (
     <Button
-      accessibilityActions={[{ name: "longpress", label: t("edit.action") }]}
       className="items-end gap-1.5"
-      onAccessibilityAction={({ nativeEvent }) => {
-        if (nativeEvent.actionName === "longpress") {
-          onLongPress();
-        }
-      }}
-      onLongPress={onLongPress}
       variant="plain"
+      {...messageLongPressProps(onLongPress, t("edit.action"))}
     >
       {children}
     </Button>
