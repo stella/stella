@@ -52,13 +52,6 @@ export const SPACE_RECLAIM_INDEXES: readonly RequiredMigrationIndex[] = [
       "ON public.corpus_index_projection_intents USING btree (family, generation, entity_id, created_at)",
   },
   {
-    name: "case_law_provision_citations_eli_idx",
-    tableName: "case_law_provision_citations",
-    isUnique: false,
-    definitionBody:
-      "ON public.case_law_provision_citations USING btree (jurisdiction, work_eli, COALESCE(decision_date, '0001-01-01'::date) DESC, decision_id DESC, span_start DESC, anchor DESC) WHERE (work_eli IS NOT NULL)",
-  },
-  {
     name: "case_law_decisions_search_candidate_published_idx",
     tableName: "case_law_decisions",
     isUnique: false,

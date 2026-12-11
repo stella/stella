@@ -3967,21 +3967,6 @@ export const caseLawProvisionCitations = p.pgTable(
         t.spanStart.desc(),
         t.anchor.desc(),
       ),
-    // The same walk keyed by the work's identifier instead of its display
-    // citation, for a reader arriving from the act itself. Partial: a
-    // reference to a work the corpus does not hold carries no ELI, and those
-    // rows are never a starting point for this walk.
-    p
-      .index("case_law_provision_citations_eli_idx")
-      .on(
-        t.jurisdiction,
-        t.workEli,
-        sql`(coalesce(${t.decisionDate}, '0001-01-01'::date)) DESC`,
-        t.decisionId.desc(),
-        t.spanStart.desc(),
-        t.anchor.desc(),
-      )
-      .where(isNotNull(t.workEli)),
     // One provision with every subdivision under it, for either work key.
     // The anchor compares byte-wise so a subtree is one contiguous range
     // (`provisionAnchorSubtreeSql`); under the database collation `par_510`

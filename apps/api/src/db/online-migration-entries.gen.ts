@@ -346,6 +346,7 @@ export { default as replacements_case_law_decisions_sitemap_shard_idx } from "./
 export { default as replacements_case_law_decisions_source_arrivals_idx } from "./online-migration-entries/replacements-case-law-decisions-source-arrivals-idx";
 export { default as replacements_case_law_decisions_source_case_lang_idx } from "./online-migration-entries/replacements-case-law-decisions-source-case-lang-idx";
 export { default as replacements_case_law_provision_citations_eli_anchor_idx } from "./online-migration-entries/replacements-case-law-provision-citations-eli-anchor-idx";
+export { default as replacements_case_law_provision_citations_eli_idx } from "./online-migration-entries/replacements-case-law-provision-citations-eli-idx";
 export { default as replacements_case_law_provision_citations_eli_subtree_idx } from "./online-migration-entries/replacements-case-law-provision-citations-eli-subtree-idx";
 export { default as replacements_case_law_provision_citations_work_anchor_idx } from "./online-migration-entries/replacements-case-law-provision-citations-work-anchor-idx";
 export { default as replacements_case_law_provision_citations_work_subtree_idx } from "./online-migration-entries/replacements-case-law-provision-citations-work-subtree-idx";
