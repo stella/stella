@@ -13,7 +13,9 @@ import {
 // Explicitly reviewed statutory-oracle verification bounds. Extend only after
 // checking the exported snapshot against primary legislation; see README.
 export const VERIFIED_HOLIDAY_COVERAGE = {
+  AT: { firstYear: 2020, lastYear: 2030 },
   CZ: { firstYear: 2016, lastYear: 2027 },
+  DE: { firstYear: 2020, lastYear: 2030 },
   SK: { firstYear: 2019, lastYear: 2027 },
 } as const satisfies Record<string, { firstYear: number; lastYear: number }>;
 

@@ -11,6 +11,15 @@ import {
 
 type VerifiedJurisdiction = keyof typeof VERIFIED_HOLIDAY_COVERAGE;
 
+// Easter-related public holidays between 1 March and 30 April: Good Friday
+// (not observed in AT) and Easter Monday.
+const EASTER_HOLIDAY_COUNT = {
+  AT: 1,
+  CZ: 2,
+  DE: 2,
+  SK: 2,
+} as const satisfies Record<VerifiedJurisdiction, 1 | 2>;
+
 const jurisdictions = Object.keys(VERIFIED_HOLIDAY_COVERAGE).filter(
   (key): key is VerifiedJurisdiction =>
     Object.hasOwn(VERIFIED_HOLIDAY_COVERAGE, key),
@@ -43,29 +52,31 @@ test("provider Easter Sunday is a Sunday between March 22 and April 25", () => {
       const holidays: Temporal.PlainDate[] = [];
       const end = Temporal.PlainDate.from({ year, month: 5, day: 1 });
       let date = Temporal.PlainDate.from({ year, month: 3, day: 1 });
-      // Both verified CZ/SK jurisdictions have only Good Friday and Easter Monday
-      // as public holidays in March and April; do not filter by weekday.
+      // Only Easter-related holidays fall in March and April for the
+      // verified jurisdictions; do not filter by weekday.
       while (Temporal.PlainDate.compare(date, end) < 0) {
         if (calendar.getPublicHoliday({ jurisdiction, date }).unwrap()) {
           holidays.push(date);
         }
         date = date.add({ days: 1 });
       }
-      expect(holidays).toHaveLength(2);
-      const goodFriday = holidays.at(0);
-      const easterMonday = holidays.at(1);
-      if (!goodFriday || !easterMonday) {
+      expect(holidays).toHaveLength(EASTER_HOLIDAY_COUNT[jurisdiction]);
+      const easterMonday = holidays.at(-1);
+      if (!easterMonday) {
         return false;
       }
-      const sundayFromFriday = goodFriday.add({ days: 2 });
+      if (EASTER_HOLIDAY_COUNT[jurisdiction] === 2) {
+        expect(holidays.at(0)?.add({ days: 3 }).equals(easterMonday)).toBe(
+          true,
+        );
+      }
       const sundayFromMonday = easterMonday.subtract({ days: 1 });
-      expect(sundayFromFriday.equals(sundayFromMonday)).toBe(true);
-      expect(sundayFromFriday.dayOfWeek).toBe(7);
+      expect(sundayFromMonday.dayOfWeek).toBe(7);
       expect(
-        Temporal.PlainDate.compare(sundayFromFriday, `${year}-03-22`),
+        Temporal.PlainDate.compare(sundayFromMonday, `${year}-03-22`),
       ).toBeGreaterThanOrEqual(0);
       expect(
-        Temporal.PlainDate.compare(sundayFromFriday, `${year}-04-25`),
+        Temporal.PlainDate.compare(sundayFromMonday, `${year}-04-25`),
       ).toBeLessThanOrEqual(0);
       return true;
     }),
