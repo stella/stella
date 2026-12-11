@@ -7,13 +7,10 @@ import { userFileDeliveryQuerySchema } from "@stll/api-contract/user-file-url";
 
 import { chatThreads, userFiles } from "@/api/db/schema";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
-import {
-  deliverUserFile,
-  userFileLinkExpiry,
-} from "@/api/handlers/user-files/delivery";
+import { deliverUserFile } from "@/api/handlers/user-files/delivery";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { auditedPresignDownload } from "@/api/lib/audited-download";
+import { auditedDownloadLink } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -44,7 +41,6 @@ const readUserFileContent = createSafeRootHandler(
     user,
     recordAuditEvent,
   }) {
-    const expiresAt = userFileLinkExpiry();
     const result = yield* Result.await(
       safeDb(async (tx) => {
         const file = (
@@ -90,7 +86,7 @@ const readUserFileContent = createSafeRootHandler(
           return null;
         }
 
-        const presignedUrl = await auditedPresignDownload({
+        return await auditedDownloadLink({
           readSessionAuthority: ownerSyntheticSessionAuthorityReader,
           tx,
           recordAuditEvent,
@@ -106,8 +102,6 @@ const readUserFileContent = createSafeRootHandler(
             ? { fileName: sanitizeFilename(file.fileName) }
             : {}),
         });
-
-        return presignedUrl;
       }),
     );
 
@@ -120,7 +114,7 @@ const readUserFileContent = createSafeRootHandler(
       );
     }
 
-    return Result.ok(deliverUserFile({ delivery, expiresAt, url: result }));
+    return Result.ok(deliverUserFile(delivery, result));
   },
 );
 

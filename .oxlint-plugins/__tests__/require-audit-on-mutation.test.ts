@@ -565,3 +565,24 @@ describe("raw inserts owned by the canonical audit recorder", () => {
     ).toEqual([3]);
   });
 });
+
+// Sampled from the storage link routes: the audited link grant audits the
+// mutation beside it, as the URL-only grant does.
+test("an audited download link counts as the mutation's audit", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      `import { auditedDownloadLink } from "@/api/lib/audited-download";
+declare const tx: { insert: (value: unknown) => void };
+declare const grant: Parameters<typeof auditedDownloadLink>[0];
+export const grantLink = async () => {
+  tx.insert({ id: "grant" });
+  await auditedDownloadLink(grant);
+};
+export const unaudited = () => {
+  tx.insert({ id: "bare" });
+};`,
+      { sourcePath: SOURCE_PATH },
+    ),
+  ).toEqual([9]);
+});

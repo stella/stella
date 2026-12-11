@@ -6,14 +6,15 @@ export default {
   owner: ["apps/api/src/lib/audited-download.ts"],
   summary:
     "A signed URL hands the caller the stored bytes, whether the browser " +
-    "saves them or renders them inline. `auditedPresignDownload` records a " +
+    "saves them or renders them inline. `auditedDownloadLink` (and " +
+    "`auditedPresignDownload`, its URL alone) records a " +
     "download or an access in the caller's transaction before it signs, so a grant " +
     "and its audit row commit together. The bare signer stays with modules " +
     "that sign an object whose access an audited operation already recorded.",
   enforcement: {
     kind: "import",
     specifiers: ["@/api/lib/s3-presign"],
-    names: ["presignDownloadUrl"],
+    names: ["issueDownloadLink", "presignDownloadUrl"],
     allowed: [
       {
         path: "apps/api/src/handlers/reports/exports/get.ts",

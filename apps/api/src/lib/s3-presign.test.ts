@@ -8,6 +8,7 @@ import {
   describe,
   expect,
   mock,
+  setSystemTime,
   test,
 } from "bun:test";
 import { once } from "node:events";
@@ -15,6 +16,7 @@ import { createServer } from "node:http";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Base64 as hashSha256Base64 } from "@stll/sha256/node";
+import { Temporal } from "@stll/time";
 
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { getS3 } from "@/api/lib/s3";
@@ -26,6 +28,7 @@ import {
   hasScopedSessionTimeForPresign,
   headObject,
   isS3KeyInSigningScope,
+  issueDownloadLink,
   presignDownloadUrl,
   presignUploadUrl,
   prewarmScopedDownloadSigning,
@@ -220,6 +223,32 @@ describe("presignUploadUrl", () => {
     expect(result.value.headers["x-amz-tagging"]).toBe(
       "stella-upload-stage=tmp",
     );
+  });
+});
+
+describe("issueDownloadLink", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  test("states an expiry no later than the whole-second signature allows", async () => {
+    setSystemTime(new Date("2031-04-02T08:00:00.900Z"));
+    const link = await issueDownloadLink("org_1/ws_1/file_1.pdf", {
+      userId: null,
+      expiresIn: 60,
+      source: { kind: "background", reason: "sub-second expiry test" },
+      readSessionAuthority: async () => null,
+    });
+    const signed = new URL(link.url).searchParams;
+    const signedAt = signed.get("X-Amz-Date") ?? "";
+    const signedExpiry = Temporal.Instant.from(
+      `${signedAt.slice(0, 4)}-${signedAt.slice(4, 6)}-${signedAt.slice(6, 11)}:${signedAt.slice(11, 13)}:${signedAt.slice(13, 15)}Z`,
+    ).add({ seconds: Number(signed.get("X-Amz-Expires")) });
+
+    expect(link.expiresAt.toString()).toBe("2031-04-02T08:01:00Z");
+    expect(
+      Temporal.Instant.compare(link.expiresAt, signedExpiry),
+    ).toBeLessThanOrEqual(0);
   });
 });
 

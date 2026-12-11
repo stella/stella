@@ -154,8 +154,7 @@ describe("handing a stored chat file's link to a token client", () => {
     expect(linked.origin + linked.pathname).toBe(
       redirected.origin + redirected.pathname,
     );
-    // The stated expiry falls no later than the signed link's own, and
-    // within the second the signature rounds its time to.
+    // The stated expiry falls no later than the signed link's own.
     const signedAt = Temporal.PlainDateTime.from(
       (linked.searchParams.get("X-Amz-Date") ?? "").replace(
         /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/u,
@@ -168,9 +167,9 @@ describe("handing a stored chat file's link to a token client", () => {
       seconds: Number(linked.searchParams.get("X-Amz-Expires")),
     });
     const stated = Temporal.Instant.from(link.expiresAt);
-    expect(
-      Temporal.Instant.compare(stated, signedUntil.add({ seconds: 1 })),
-    ).toBeLessThanOrEqual(0);
+    expect(Temporal.Instant.compare(stated, signedUntil)).toBeLessThanOrEqual(
+      0,
+    );
     expect(
       Temporal.Instant.compare(stated, signedUntil.subtract({ seconds: 5 })),
     ).toBeGreaterThanOrEqual(0);
