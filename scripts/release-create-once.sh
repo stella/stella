@@ -21,12 +21,14 @@ gh_retry_script="${GH_RETRY_SCRIPT:-$script_dir/gh-retry.sh}"
 releases_with_tag() {
   local releases
   releases=$(bash "$gh_retry_script" api --paginate --slurp "repos/$repo/releases?per_page=100")
-  jq -er --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | length' <<< "$releases"
+  # A release created while the list is paged can shift another one onto
+  # the next page, so one release may show twice; it is counted once.
+  jq -er --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] | unique_by(.id) | length' <<< "$releases"
 }
 
 count=$(releases_with_tag)
 if ((count == 0)); then
-  bash "$gh_retry_script" release create "$tag" "$@"
+  bash "$gh_retry_script" release create "$tag" "$@" --repo "$repo"
   # The list can trail the create by a moment; absence afterwards is waited
   # out briefly, never answered with another create.
   for delay in 0 5 10 15 20; do

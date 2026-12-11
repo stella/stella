@@ -1416,8 +1416,8 @@ jobs:
             if [[ -n "$existing" && "$existing" != "$digest" ]]; then echo '::error::Stable image tag differs from RC'; exit 1; fi
             if [[ -z "$existing" ]]; then docker buildx imagetools create --tag "$image:$RELEASE_REF" "$image@$digest"; fi
           done
-          # The notes are read only when the release is created; a rerun
-          # reuses the release the tag already has.
+          # The notes are used only when the release is created; a rerun
+          # reuses the release the tag already has, notes included.
           GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release view "$RC_REF" --json body --jq .body > NOTES.md
           manual_notes="docs/changelog/${RELEASE_REF}.md"
           if [[ -L "$manual_notes" ]]; then
