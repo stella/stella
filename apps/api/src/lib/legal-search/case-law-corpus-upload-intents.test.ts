@@ -1,15 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import { getColumns } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawCorpusUploadIntents,
+  caseLawDecisions,
 } from "@/api/db/schema";
 import {
   corpusUploadCleanupDelayMs,
+  PACK_MEMBER_POINTER,
   planCorpusUploadIntentCleanup,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
 const source = readFileSync(
@@ -54,6 +58,27 @@ const redactionBackfillTask = readFileSync(
 );
 
 describe("case-law corpus upload intents", () => {
+  test("every pack member kind has the live row pointer its pack ref derives from", () => {
+    expect(Object.keys(PACK_MEMBER_POINTER).toSorted()).toEqual(
+      [...PACK_MEMBER_KINDS].toSorted(),
+    );
+    const decisionColumns = Object.values(getColumns(caseLawDecisions));
+    expect(
+      Object.fromEntries(
+        Object.entries(PACK_MEMBER_POINTER).map(([kind, column]) => [
+          kind,
+          decisionColumns.includes(column) ? column.name : null,
+        ]),
+      ),
+    ).toEqual({
+      text: "text_s3_key",
+      sections: "normalized_s3_key",
+      ast: "ast_s3_key",
+      // Not `parsed_source_raw_s3_key`: that is parse provenance.
+      raw: "source_raw_s3_key",
+    });
+  });
+
   test("retain cleanup ownership without a decision foreign key and scan it bounded", () => {
     const config = getTableConfig(caseLawCorpusUploadIntents);
     const dueIndex = config.indexes.find(

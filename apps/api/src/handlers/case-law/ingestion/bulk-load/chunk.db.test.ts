@@ -12,6 +12,8 @@ import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
+  caseLawCorpusPackRefs,
+  caseLawCorpusTombstones,
   caseLawCorpusUploadIntents,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -45,14 +47,27 @@ import {
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { bulkRawMemberBytes } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  reconcileCaseLawCorpusUploadIntents,
+  recordCorpusPackRefsTx,
+  settleReservedCaseLawCorpusUpload,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
+import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
+import type { CorpusPackBatchEntry } from "@/api/lib/legal-search/corpus-pack-batch";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
-import { selectCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  CORPUS_TOMBSTONE_REASON,
+  selectCorpusTombstones,
+  writeCaseLawRedactionTombstonesTx,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 /**
  * What a chunk must prove: its raw envelopes ride in their decisions' packs,
@@ -123,6 +138,8 @@ beforeEach(async () => {
   await db.delete(caseLawBulkLoadExceptions).where(sql`true`);
   await db.delete(caseLawBulkLoadShards).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
+  await db.delete(caseLawCorpusPackRefs).where(sql`true`);
+  await db.delete(caseLawCorpusTombstones).where(sql`true`);
   await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
   await db.delete(caseLawDecisionSourceIdentities).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
@@ -206,6 +223,28 @@ const storedDocuments = async () =>
     .map(({ sourceDocumentId }) => sourceDocumentId)
     .toSorted((left, right) => compareCodeUnit(left ?? "", right ?? ""));
 
+/** The pack references these decisions hold, ordered by decision and kind. */
+const packRefsOf = async (decisionIds: readonly SafeId<"caseLawDecision">[]) =>
+  await db
+    .select({
+      decisionId: caseLawCorpusPackRefs.decisionId,
+      kind: caseLawCorpusPackRefs.kind,
+      packKey: caseLawCorpusPackRefs.packKey,
+      location: caseLawCorpusPackRefs.location,
+    })
+    .from(caseLawCorpusPackRefs)
+    .where(inArray(caseLawCorpusPackRefs.decisionId, [...decisionIds]))
+    .orderBy(caseLawCorpusPackRefs.decisionId, caseLawCorpusPackRefs.kind);
+
+/** The raw envelope reader, refusing what the tombstones refuse. */
+const storedRawReader = () =>
+  createStoredRawS3Reader(
+    undefined,
+    undefined,
+    async (addresses) =>
+      await scopedDb(async (tx) => await selectCorpusTombstones(tx, addresses)),
+  );
+
 test("a chunk holding a decision with no document is refused whole, since its raw envelope has no pack to ride in", async () => {
   const [first, ...rest] = recordsOf(0, 3);
   const { record } = first ?? expect.unreachable();
@@ -248,14 +287,39 @@ test("a loaded decision's raw envelope is a member of its pack, read back byte f
         sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
         sourceRaw: caseLawDecisions.sourceRaw,
         textS3Key: caseLawDecisions.textS3Key,
+        normalizedS3Key: caseLawDecisions.normalizedS3Key,
+        astS3Key: caseLawDecisions.astS3Key,
       })
       .from(caseLawDecisions);
-    const read = createStoredRawS3Reader(
-      undefined,
-      undefined,
-      async (addresses) =>
-        await scopedDb(
-          async (tx) => await selectCorpusTombstones(tx, addresses),
+    const read = storedRawReader();
+    // Every member the row addresses is referenced from the chunk's commit,
+    // the raw envelope as well as the payloads.
+    expect(
+      await packRefsOf(chunk.decisions.map(({ decisionId }) => decisionId)),
+    ).toEqual(
+      rows
+        .toSorted((left, right) => compareCodeUnit(left.id, right.id))
+        .flatMap((row) =>
+          (
+            [
+              ["ast", row.astS3Key],
+              ["raw", row.sourceRawS3Key],
+              ["sections", row.normalizedS3Key],
+              ["text", row.textS3Key],
+            ] as const
+          ).map(([kind, pointer]) => {
+            const address = pointer ?? expect.unreachable();
+            const location = parseCorpusLocation(address);
+            return {
+              decisionId: row.id,
+              kind,
+              packKey:
+                location.type === "packed"
+                  ? location.packKey
+                  : expect.unreachable(),
+              location: address,
+            };
+          }),
         ),
     );
     for (const { decisionId, record } of chunk.decisions) {
@@ -286,6 +350,212 @@ test("a loaded decision's raw envelope is a member of its pack, read back byte f
   } finally {
     store.stop();
   }
+});
+
+test("a raw envelope keeps its pack alive after its decision's payloads move to another pack", async () => {
+  const store = startFakeS3();
+  try {
+    const chunk = await prepared(0, 3);
+    const taken = chunk.decisions.at(1) ?? expect.unreachable();
+    // The pack lands; an online write then stores one of its decisions, so
+    // that decision's share of the pack is set aside with its reservation.
+    const onlineWrite: typeof putCorpusPacks = async (options) => {
+      const landed = await putCorpusPacks(options);
+      await db.insert(caseLawDecisionSourceIdentities).values({
+        sourceId: SOURCE_ID,
+        sourceDocumentId: taken.record.sourceDocumentId,
+        decisionId: ONLINE_DECISION_ID,
+      });
+      return landed;
+    };
+    expect((await load(chunk, onlineWrite)).unwrap().inserted).toBe(2);
+    const loadedDecisions = chunk.decisions.filter(
+      ({ decisionId }) => decisionId !== taken.decisionId,
+    );
+    const pointers = async () =>
+      await db
+        .select({
+          id: caseLawDecisions.id,
+          textS3Key: caseLawDecisions.textS3Key,
+          sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+        })
+        .from(caseLawDecisions)
+        .where(
+          inArray(
+            caseLawDecisions.id,
+            loadedDecisions.map(({ decisionId }) => decisionId),
+          ),
+        )
+        .orderBy(caseLawDecisions.id);
+    const loadedRows = await pointers();
+    const packKeyOf = (address: string | null) => {
+      const location = parseCorpusLocation(address ?? expect.unreachable());
+      return location.type === "packed"
+        ? location.packKey
+        : expect.unreachable();
+    };
+    const packKey = packKeyOf(loadedRows.at(0)?.sourceRawS3Key ?? null);
+    expect(
+      loadedRows.flatMap(({ textS3Key, sourceRawS3Key }) => [
+        packKeyOf(textS3Key),
+        packKeyOf(sourceRawS3Key),
+      ]),
+    ).toEqual(Array.from({ length: 4 }, () => packKey));
+
+    // A later rewrite of their payloads settles them into a pack of their
+    // own through the reserved repoint; the raw envelopes stay where they are.
+    const repointDb = scopedDb;
+    const repoint = (
+      decisionId: SafeId<"caseLawDecision">,
+    ): CorpusPackBatchEntry => {
+      const text = `Rozsudek ${decisionId}, znovu zpracovaný.`;
+      return {
+        decisionId,
+        jurisdiction: JURISDICTION,
+        payload: {
+          text,
+          sections: [{ index: 0, type: "ruling", title: null, text }],
+          ast: null,
+        },
+        stored: null,
+        settle: async ({ intentId, written }) => {
+          const upload = await settleReservedCaseLawCorpusUpload({
+            apply: async ({ tx, written: settled }) => {
+              await tx
+                .update(caseLawDecisions)
+                .set({
+                  textS3Key: settled?.textKey ?? null,
+                  normalizedS3Key: settled?.sectionsKey ?? null,
+                  astS3Key: settled?.astKey ?? null,
+                  contentHash: settled?.contentHash ?? null,
+                })
+                .where(eq(caseLawDecisions.id, decisionId));
+              return { type: "applied" };
+            },
+            decisionId,
+            intentId,
+            preflight: async () => await Promise.resolve(true),
+            scopedDb: repointDb,
+            written,
+          });
+          return upload.type === "applied"
+            ? { type: "settled" }
+            : { type: "retry" };
+        },
+      };
+    };
+    const batch = openCorpusPackBatch({
+      scopedDb,
+      transfer: { layout: "packs", putPacks: putCorpusPacks },
+    });
+    for (const { decisionId } of loadedDecisions) {
+      batch.enqueue(repoint(decisionId)).unwrap();
+    }
+    const repointed = await batch.flush();
+    expect(
+      repointed.isOk() ? [...repointed.value.values()] : repointed.error,
+    ).toEqual([{ type: "settled" }, { type: "settled" }]);
+    const movedRows = await pointers();
+    expect(movedRows.map(({ sourceRawS3Key }) => sourceRawS3Key)).toEqual(
+      loadedRows.map(({ sourceRawS3Key }) => sourceRawS3Key),
+    );
+    expect(
+      movedRows.filter(({ textS3Key }) => packKeyOf(textS3Key) === packKey),
+    ).toEqual([]);
+
+    // The set-aside reservation, which names the pack, reaches cleanup once
+    // its lease is over. The rows still read their raw envelopes out of that
+    // pack, so the pack stays.
+    const leaseOver = new Date("2020-01-01T00:00:00.000Z");
+    await db
+      .update(caseLawCorpusUploadIntents)
+      .set({ leaseExpiresAt: leaseOver, nextCleanupAt: leaseOver })
+      .where(eq(caseLawCorpusUploadIntents.packKey, packKey));
+    const cleanup = await reconcileCaseLawCorpusUploadIntents({
+      limit: 10,
+      safeDb: toSafeDbMock(scopedDb),
+    });
+    expect(cleanup.claimed).toBe(1);
+    expect(
+      store.requests.filter(
+        (request) => request.method === "DELETE" && request.key === packKey,
+      ),
+    ).toEqual([]);
+    const read = storedRawReader();
+    for (const { decisionId, record } of loadedDecisions) {
+      const address =
+        loadedRows.find(({ id }) => id === decisionId)?.sourceRawS3Key ??
+        expect.unreachable();
+      expect((await read(address)).unwrap("the raw envelope reads")).toEqual(
+        await bulkRawMemberBytes(loaded.members, record.raw.member),
+      );
+    }
+    expect(
+      (
+        await packRefsOf(loadedDecisions.map(({ decisionId }) => decisionId))
+      ).filter(({ kind }) => kind === "raw"),
+    ).toEqual(
+      loadedRows.map(({ id, sourceRawS3Key }) => ({
+        decisionId: id,
+        kind: "raw",
+        packKey,
+        location: sourceRawS3Key ?? expect.unreachable(),
+      })),
+    );
+  } finally {
+    store.stop();
+  }
+});
+
+test("a denied address gets no pack reference back, while the row's other packed pointers keep theirs", async () => {
+  const chunk = await prepared(0, 2);
+  (await load(chunk)).unwrap("the chunk loads");
+  const [erased, stale] = chunk.decisions.map(({ decisionId }) => decisionId);
+  const erasedId = erased ?? expect.unreachable();
+  const staleId = stale ?? expect.unreachable();
+  const rawOf = async (decisionId: SafeId<"caseLawDecision">) =>
+    (
+      await db
+        .select({ address: caseLawDecisions.sourceRawS3Key })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, decisionId))
+    ).at(0)?.address ?? expect.unreachable();
+  const erasedRaw = await rawOf(erasedId);
+  const staleRaw = await rawOf(staleId);
+  const kindsOf = async (decisionId: SafeId<"caseLawDecision">) =>
+    (await packRefsOf([decisionId])).map(({ kind }) => kind);
+  expect(await kindsOf(erasedId)).toEqual(["ast", "raw", "sections", "text"]);
+
+  await scopedDb(async (tx) => {
+    // Denied through the erasure writer, which drops the reference with it.
+    await writeCaseLawRedactionTombstonesTx(tx, {
+      decisionId: erasedId,
+      addresses: [erasedRaw],
+    });
+    // Denied with its reference still standing.
+    const location = parseCorpusLocation(staleRaw);
+    await tx.insert(caseLawCorpusTombstones).values({
+      location: staleRaw,
+      packKey:
+        location.type === "packed" ? location.packKey : expect.unreachable(),
+      decisionId: staleId,
+      reason: CORPUS_TOMBSTONE_REASON.REDACTION,
+    });
+  });
+  expect(await kindsOf(erasedId)).toEqual(["ast", "sections", "text"]);
+  expect(await kindsOf(staleId)).toEqual(["ast", "raw", "sections", "text"]);
+
+  // A later write of either row records its references again.
+  await scopedDb(
+    async (tx) => await recordCorpusPackRefsTx(tx, [erasedId, staleId]),
+  );
+  expect(await kindsOf(erasedId)).toEqual(["ast", "sections", "text"]);
+  expect(await kindsOf(staleId)).toEqual(["ast", "sections", "text"]);
+  expect(
+    (await packRefsOf([erasedId, staleId])).filter(({ location }) =>
+      [erasedRaw, staleRaw].includes(location),
+    ),
+  ).toEqual([]);
 });
 
 test("a record whose members hash otherwise than it states, or whose loose fields the online write cannot store, refuses its chunk", async () => {

@@ -351,12 +351,14 @@ const scopedDb: ScopedDb = async (callback) => {
           innerJoin: () => ({
             where: () => ({ limit: () => ({ for: rows }) }),
           }),
-          where: () => ({
-            limit: rows,
-            // The batch's reservation awaits `.for("share")` for the whole
-            // page; the single-row fences chain `.limit(1)` onto it.
-            for: (): unknown => Object.assign(rows(), { limit: rows }),
-          }),
+          // Awaited directly by the pack reference recorder's pointer read.
+          where: (): unknown =>
+            Object.assign(rows(), {
+              limit: rows,
+              // The batch's reservation awaits `.for("share")` for the whole
+              // page; the single-row fences chain `.limit(1)` onto it.
+              for: (): unknown => Object.assign(rows(), { limit: rows }),
+            }),
         };
       },
     }),

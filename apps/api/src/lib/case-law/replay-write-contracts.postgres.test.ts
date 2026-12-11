@@ -122,13 +122,14 @@ const bench = fc
     ),
   );
 const packed = (index: number) => `pack:fixture-${index}@0+1#${"a".repeat(64)}`;
-const packedPayload = (keys: readonly number[]) => {
-  const [text, sections, ast] = keys;
+const packedPointers = (keys: readonly number[]) => {
+  const [text, sections, ast, raw] = keys;
   return {
-    textKey: text === undefined ? "fixture/text" : packed(text),
-    sectionsKey: sections === undefined ? "fixture/sections" : packed(sections),
-    astKey: ast === undefined ? "fixture/ast" : packed(ast),
-    contentHash: "a".repeat(64),
+    textS3Key: text === undefined ? "fixture/text" : packed(text),
+    normalizedS3Key:
+      sections === undefined ? "fixture/sections" : packed(sections),
+    astS3Key: ast === undefined ? "fixture/ast" : packed(ast),
+    sourceRawS3Key: raw === undefined ? "fixture/raw" : packed(raw),
   };
 };
 
@@ -168,26 +169,30 @@ if (!databaseUrl || !enabled) {
         fc.asyncProperty(
           bench,
           bench,
-          fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 3 }),
-          fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 3 }),
+          fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 4 }),
+          fc.array(fc.integer({ min: 0, max: 3 }), { maxLength: 4 }),
           async (oldJudges, newJudges, oldPacks, newPacks) => {
             await db.transaction(async (tx) => {
               await replaceDecisionJudges(tx, {
                 decisionId,
                 judges: oldJudges,
               });
-              await recordCorpusPackRefsTx(tx, [
-                { decisionId, written: packedPayload(oldPacks) },
-              ]);
+              await tx
+                .update(caseLawDecisions)
+                .set(packedPointers(oldPacks))
+                .where(eq(caseLawDecisions.id, decisionId));
+              await recordCorpusPackRefsTx(tx, [decisionId]);
             });
             await db.transaction(async (tx) => {
               await replaceDecisionJudges(tx, {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(tx, [
-                { decisionId, written: packedPayload(newPacks) },
-              ]);
+              await tx
+                .update(caseLawDecisions)
+                .set(packedPointers(newPacks))
+                .where(eq(caseLawDecisions.id, decisionId));
+              await recordCorpusPackRefsTx(tx, [decisionId]);
             });
             const differential = { judges: await judges(), refs: await refs() };
             const unchanged = await versions();
@@ -196,9 +201,11 @@ if (!databaseUrl || !enabled) {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(tx, [
-                { decisionId, written: packedPayload(newPacks) },
-              ]);
+              await tx
+                .update(caseLawDecisions)
+                .set(packedPointers(newPacks))
+                .where(eq(caseLawDecisions.id, decisionId));
+              await recordCorpusPackRefsTx(tx, [decisionId]);
             });
             expect(await versions()).toEqual(unchanged);
             await db
@@ -212,9 +219,11 @@ if (!databaseUrl || !enabled) {
                 decisionId,
                 judges: newJudges,
               });
-              await recordCorpusPackRefsTx(tx, [
-                { decisionId, written: packedPayload(newPacks) },
-              ]);
+              await tx
+                .update(caseLawDecisions)
+                .set(packedPointers(newPacks))
+                .where(eq(caseLawDecisions.id, decisionId));
+              await recordCorpusPackRefsTx(tx, [decisionId]);
             });
             expect({ judges: await judges(), refs: await refs() }).toEqual(
               differential,
