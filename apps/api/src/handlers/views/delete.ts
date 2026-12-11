@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
+import { resultTx } from "@/api/db/safe-db";
 import { workspaceViews } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -48,9 +49,9 @@ const deleteView = createSafeHandler(
     session,
     user,
   }) {
-    const allViews = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    yield* Result.await(
+      resultTx(safeDb, async (tx) => {
+        const allViews = await tx
           .select({
             id: workspaceViews.id,
             name: workspaceViews.name,
@@ -58,63 +59,60 @@ const deleteView = createSafeHandler(
           })
           .from(workspaceViews)
           .where(eq(workspaceViews.workspaceId, workspaceId))
-          .for("update"),
-      ),
-    );
+          .for("update");
 
-    const target = allViews.find((v) => v.id === viewId);
-    if (!target) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "View not found" }),
-      );
-    }
+        const target = allViews.find((v) => v.id === viewId);
+        if (!target) {
+          return Result.err(
+            new HandlerError({ status: 404, message: "View not found" }),
+          );
+        }
 
-    if (
-      !isAvtLayoutVisible(
-        target.layoutType,
-        avtViewAccessStatus({
-          snapshot: featureAccessSnapshot,
-          organizationId: session.activeOrganizationId,
-          userId: user.id,
-        }),
-      )
-    ) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Not found" }),
-      );
-    }
-    if (allViews.length <= 1) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Cannot delete the last view",
-        }),
-      );
-    }
+        if (
+          !isAvtLayoutVisible(
+            target.layoutType,
+            avtViewAccessStatus({
+              snapshot: featureAccessSnapshot,
+              organizationId: session.activeOrganizationId,
+              userId: user.id,
+            }),
+          )
+        ) {
+          return Result.err(
+            new HandlerError({ status: 404, message: "Not found" }),
+          );
+        }
+        if (allViews.length <= 1) {
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Cannot delete the last view",
+            }),
+          );
+        }
 
-    const targetLayoutType = parseStoredViewLayout(target.layoutType).type;
-    if (isRequiredViewLayout(targetLayoutType)) {
-      const sameLayoutCount = allViews.filter(
-        (v) => parseStoredViewLayout(v.layoutType).type === targetLayoutType,
-      ).length;
+        const targetLayoutType = parseStoredViewLayout(target.layoutType).type;
+        if (isRequiredViewLayout(targetLayoutType)) {
+          const sameLayoutCount = allViews.filter(
+            (v) =>
+              parseStoredViewLayout(v.layoutType).type === targetLayoutType,
+          ).length;
 
-      if (sameLayoutCount <= 1) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: `Cannot delete the last ${targetLayoutType} view`,
-          }),
-        );
-      }
-    }
+          if (sameLayoutCount <= 1) {
+            return Result.err(
+              new HandlerError({
+                status: 400,
+                message: `Cannot delete the last ${targetLayoutType} view`,
+              }),
+            );
+          }
+        }
 
-    yield* Result.await(
-      safeDb(async (tx) => {
         await tx
           .delete(workspaceViews)
           .where(
             and(
-              eq(workspaceViews.id, viewId),
+              eq(workspaceViews.id, target.id),
               eq(workspaceViews.workspaceId, workspaceId),
             ),
           );
@@ -130,6 +128,8 @@ const deleteView = createSafeHandler(
             },
           },
         });
+
+        return Result.ok({});
       }),
     );
 

@@ -8,6 +8,7 @@ import {
   resourceUpdatedChange,
 } from "@stll/api-contract";
 
+import { resultTx } from "@/api/db/safe-db";
 import { workspaceViews } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -19,6 +20,7 @@ import {
   isAvtLayoutVisible,
 } from "@/api/lib/auth/feature-access/view-eligibility";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockWorkspaceViewsForReorder } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { broadcastWorkspaceResourceChanges } from "@/api/lib/resource-realtime";
@@ -63,104 +65,81 @@ const reorderViews = createSafeHandler(
     session,
     user,
   }) {
-    if (new Set(viewIds).size !== viewIds.length) {
+    const requestedIds = new Set(viewIds);
+    if (requestedIds.size !== viewIds.length) {
       return Result.err(
         new HandlerError({ status: 400, message: "Duplicate view IDs" }),
       );
     }
 
-    // Validate before mutating: check that all supplied IDs
-    // match the existing views in this workspace.
-    const existing = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            id: workspaceViews.id,
-            position: workspaceViews.position,
-            layout: workspaceViews.layout,
-          })
-          .from(workspaceViews)
-          .where(eq(workspaceViews.workspaceId, workspaceId)),
-      ),
-    );
-
-    const accessStatus = avtViewAccessStatus({
-      snapshot: featureAccessSnapshot,
-      organizationId: session.activeOrganizationId,
-      userId: user.id,
-    });
-    if (
-      existing.some(
-        (view) =>
-          viewIds.includes(view.id) &&
-          !isAvtLayoutVisible(view.layout, accessStatus),
-      )
-    ) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Not found" }),
-      );
-    }
-    if (viewIds.length !== existing.length) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "View IDs must include all views in the workspace",
-        }),
-      );
-    }
-
-    const existingIds = new Set(existing.map((view) => view.id));
-    for (const id of viewIds) {
-      if (!existingIds.has(id)) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "View IDs must include all views in the workspace",
-          }),
-        );
-      }
-    }
-
-    // Build a single CASE expression to update all positions at once.
-    // The THEN branch needs an explicit cast: without it, Postgres can't
-    // resolve the untyped bound parameter against the CASE's overall type
-    // and rejects the assignment to the integer `position` column.
-    const cases = viewIds.map(
-      (id, i) => sql`when ${workspaceViews.id} = ${id} then ${i}::integer`,
-    );
-
-    const oldPositionById = new Map(
-      existing.map((view) => [view.id, view.position]),
-    );
-    const movedEvents: AuditEvent[] = [];
-    for (const [i, id] of viewIds.entries()) {
-      const oldPosition = oldPositionById.get(id);
-      if (oldPosition !== undefined && oldPosition !== i) {
-        movedEvents.push({
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.VIEW,
-          resourceId: id,
-          changes: { position: { old: oldPosition, new: i } },
-          metadata: { reason: "reorder" },
-        });
-      }
-    }
-
+    // Validate before mutating: lock and check that all supplied IDs
+    // match the existing views in this workspace in one transaction.
     yield* Result.await(
-      safeDb(async (tx) => {
+      resultTx(safeDb, async (tx) => {
+        const locked = await lockWorkspaceViewsForReorder(tx, workspaceId);
+        const existing = locked.rows;
+
+        const accessStatus = avtViewAccessStatus({
+          snapshot: featureAccessSnapshot,
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+        });
+        if (
+          existing.some(
+            (view) =>
+              requestedIds.has(view.id) &&
+              !isAvtLayoutVisible(view.layout, accessStatus),
+          )
+        ) {
+          return Result.err(
+            new HandlerError({ status: 404, message: "Not found" }),
+          );
+        }
+        if (
+          requestedIds.size !== existing.length ||
+          existing.some((view) => !requestedIds.has(view.id))
+        ) {
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "View IDs must include all views in the workspace",
+            }),
+          );
+        }
+
+        const cases = viewIds.map(
+          (id, i) => sql`when ${workspaceViews.id} = ${id} then ${i}::integer`,
+        );
+
+        const oldPositionById = new Map(
+          existing.map((view) => [view.id, view.position]),
+        );
+        const movedEvents: AuditEvent[] = [];
+        for (const [i, id] of viewIds.entries()) {
+          const oldPosition = oldPositionById.get(id);
+          if (oldPosition !== undefined && oldPosition !== i) {
+            movedEvents.push({
+              action: AUDIT_ACTION.UPDATE,
+              resourceType: AUDIT_RESOURCE_TYPE.VIEW,
+              resourceId: id,
+              changes: { position: { old: oldPosition, new: i } },
+              metadata: { reason: "reorder" },
+            });
+          }
+        }
+
         await tx
           .update(workspaceViews)
           .set({
             position: sqlCaseFragment({
               branches: cases,
-              // Every view in the workspace is validated to be in `viewIds`
-              // above, so the ELSE renders but never evaluates.
               fallback: sql`${workspaceViews.position}`,
             }),
           })
-          .where(eq(workspaceViews.workspaceId, workspaceId));
+          .where(locked.where(eq(workspaceViews.workspaceId, workspaceId)));
 
         await recordAuditEvent(tx, movedEvents);
+        return Result.ok({});
       }),
     );
 

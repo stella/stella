@@ -9,7 +9,6 @@ import {
   isApprovalModeWithin,
   isChatLocalRunHarness,
 } from "@stll/api-contract/chat-run-target";
-import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import {
   DESKTOP_RUNNER_FEATURE_ID,
   type DesktopRunnerApprovalMode,
@@ -24,6 +23,7 @@ import {
   type LocalRunSteeredQueue,
 } from "@/api/handlers/chat/local-run-chunks";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
@@ -59,31 +59,23 @@ export type ResolveChatLocalRunOptions = {
   chatThreadId: SafeId<"chatThread">;
   workspaceIds: readonly SafeId<"workspace">[];
   /**
-   * The most the organization lets a run do without asking, read when the
-   * turn starts so a lowered ceiling holds the next turn.
+   * The most the organization lets a run do without asking, read when a cloud
+   * turn exceeds the lowest ceiling so a lowered ceiling holds the next turn.
    */
   readApprovalCeiling: () => Promise<
     Result<DesktopRunnerApprovalMode, SafeDbError>
   >;
   /**
-   * Whether the organization lets AI run on members' computers
-   * (`readDesktopAIActionPolicy`, the reader the AI action owner uses), read
-   * when the turn starts so turning it off holds the next turn.
+   * The three organization settings that govern starting a local run (desktop
+   * AI action policy, approval ceiling, and network policy), read together in
+   * one snapshot when a local turn starts.
    */
-  readDesktopAIActionPolicy: () => Promise<
-    Result<DesktopAIActionPolicy, SafeDbError>
-  >;
+  readLocalRunSettings: () => ReturnType<typeof readLocalRunSettings>;
   /**
    * The member's website approvals (`browser-site-grants`), read when the
    * turn starts: the run's browser steps on those websites follow them.
    */
   readBrowserSiteGrants: () => Promise<Result<readonly string[], SafeDbError>>;
-  /**
-   * What the organization lets the run reach on the internet
-   * (`readLocalRunNetworkPolicy`), read when the turn starts so a changed
-   * policy holds the next turn.
-   */
-  readNetworkPolicy: () => Promise<Result<LocalRunNetworkPolicy, SafeDbError>>;
   /**
    * Audits a turn refused because its harness could not keep to the
    * organization's network policy.
@@ -140,9 +132,8 @@ export const resolveChatLocalRun = async ({
   chatThreadId,
   workspaceIds,
   readApprovalCeiling,
-  readDesktopAIActionPolicy,
+  readLocalRunSettings,
   readBrowserSiteGrants,
-  readNetworkPolicy,
   auditNetworkRefusal,
   steeredQueue,
   runtime = getDesktopRunnerControl(),
@@ -213,25 +204,21 @@ export const resolveChatLocalRun = async ({
       "A run on your computer takes answers on the request it asked, not as a resumed turn.",
     );
   }
-  // An organization that keeps AI off members' computers keeps chat off
-  // them too; a run already going when it was turned off finishes.
-  const policy = await readDesktopAIActionPolicy();
-  if (policy.isErr()) {
-    return Result.err(policy.error);
+  // Read the organization's desktop AI policy, approval ceiling, and network
+  // policy in one scoped snapshot before checking them in precedence order.
+  const settings = await readLocalRunSettings();
+  if (settings.isErr()) {
+    return Result.err(settings.error);
   }
-  if (policy.value === "off") {
+  const { policy, maxApprovals, network } = settings.value;
+  if (policy === "off") {
     return refuse(
       403,
       CHAT_LOCAL_RUN_REFUSAL.organizationOff,
       "Your organization keeps AI off members' computers.",
     );
   }
-  // The organization's ceiling holds whichever computer takes the turn.
-  const ceiling = await readApprovalCeiling();
-  if (ceiling.isErr()) {
-    return Result.err(ceiling.error);
-  }
-  if (!isApprovalModeWithin(runTarget.approvals, ceiling.value)) {
+  if (!isApprovalModeWithin(runTarget.approvals, maxApprovals)) {
     return refuse(
       403,
       CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
@@ -242,20 +229,16 @@ export const resolveChatLocalRun = async ({
   if (browserSiteGrants.isErr()) {
     return Result.err(browserSiteGrants.error);
   }
-  const network = await readNetworkPolicy();
-  if (network.isErr()) {
-    return Result.err(network.error);
-  }
   return Result.ok(
     createLocalChatRun(context, {
       type: "start",
       target: runTarget,
       browserSiteGrants: browserSiteGrants.value,
-      network: network.value,
+      network,
       auditNetworkRefusal: async () =>
         await auditNetworkRefusal({
           harness: runTarget.harness,
-          network: network.value.mode,
+          network: network.mode,
         }),
     }),
   );
