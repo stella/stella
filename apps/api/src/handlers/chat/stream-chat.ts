@@ -753,7 +753,7 @@ const resolveOptionalConsultPlan = async ({
           code: planResult.error.code,
           message: planResult.error.message,
         },
-        status: planResult.error.status >= 500 ? 500 : 422,
+        status: 422,
       }),
     };
   }

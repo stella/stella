@@ -689,6 +689,7 @@ const OUTSIDE_THE_CHAT_SURFACE: Readonly<Record<string, string>> = {
 
 /** Files the chat turn test covers, and the model helpers themselves. */
 const CHAT_TURN_FILES: ReadonlySet<string> = new Set([
+  "handlers/chat/multi-model-consult.ts",
   "handlers/chat/stream-chat.ts",
   "handlers/chat/tools/spawn-subagents-tool.ts",
   "lib/tanstack-ai-generate.ts",

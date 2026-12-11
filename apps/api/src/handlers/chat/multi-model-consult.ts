@@ -694,61 +694,21 @@ const runSingleConsultWorker = async ({
 
   const workerSignal = AbortSignal.any([abortSignal, timeoutController.signal]);
 
-  try {
-    const result = await Promise.race([
-      executeWorker({
-        worker,
-        evidence,
-        abortSignal: workerSignal,
-      }),
-      timeoutOutcome,
-    ]);
+  const raceResult = await Result.tryPromise({
+    try: async () =>
+      await Promise.race([
+        executeWorker({
+          worker,
+          evidence,
+          abortSignal: workerSignal,
+        }),
+        timeoutOutcome,
+      ]),
+    catch: (cause) => cause,
+  });
+  clearTimeout(timer);
 
-    if (result.outcome === "timeout") {
-      return {
-        id: worker.id,
-        target: worker.target,
-        status: CHAT_CONSULT_WORKER_STATUS.error,
-        errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
-        message: "The model timed out before completing a response.",
-      };
-    }
-
-    if (result.outcome === "completed") {
-      const actualProvider = isConsultCloudProvider(worker.model.provider)
-        ? worker.model.provider
-        : worker.target.provider;
-      return {
-        id: worker.id,
-        target: worker.target,
-        actualProvider,
-        actualModelId: worker.model.modelId,
-        status: CHAT_CONSULT_WORKER_STATUS.done,
-        answer: clipAnswer(result.text),
-        ...(result.usage === undefined
-          ? {}
-          : {
-              usage: {
-                inputTokens: result.usage.promptTokens,
-                outputTokens: result.usage.completionTokens,
-              },
-            }),
-      };
-    }
-
-    const errorCode = classifySubagentFailureCode({
-      result,
-      timedOut,
-      aborted: abortSignal.aborted,
-    });
-    return {
-      id: worker.id,
-      target: worker.target,
-      status: CHAT_CONSULT_WORKER_STATUS.error,
-      errorCode,
-      message: errorMessageForCode(errorCode, result.message),
-    };
-  } catch {
+  if (raceResult.isErr()) {
     const errorCode = classifyCaughtErrorCode({
       aborted: abortSignal.aborted,
       timedOut,
@@ -763,9 +723,53 @@ const runSingleConsultWorker = async ({
         "The model failed before completing a response.",
       ),
     };
-  } finally {
-    clearTimeout(timer);
   }
+
+  const result = raceResult.value;
+  if (result.outcome === "timeout") {
+    return {
+      id: worker.id,
+      target: worker.target,
+      status: CHAT_CONSULT_WORKER_STATUS.error,
+      errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
+      message: "The model timed out before completing a response.",
+    };
+  }
+
+  if (result.outcome === "completed") {
+    const actualProvider = isConsultCloudProvider(worker.model.provider)
+      ? worker.model.provider
+      : worker.target.provider;
+    return {
+      id: worker.id,
+      target: worker.target,
+      actualProvider,
+      actualModelId: worker.model.modelId,
+      status: CHAT_CONSULT_WORKER_STATUS.done,
+      answer: clipAnswer(result.text),
+      ...(result.usage === undefined
+        ? {}
+        : {
+            usage: {
+              inputTokens: result.usage.promptTokens,
+              outputTokens: result.usage.completionTokens,
+            },
+          }),
+    };
+  }
+
+  const errorCode = classifySubagentFailureCode({
+    result,
+    timedOut,
+    aborted: abortSignal.aborted,
+  });
+  return {
+    id: worker.id,
+    target: worker.target,
+    status: CHAT_CONSULT_WORKER_STATUS.error,
+    errorCode,
+    message: errorMessageForCode(errorCode, result.message),
+  };
 };
 
 export type ConsultWorkersOutcome =
@@ -1012,60 +1016,68 @@ export const withConsultTerminalSnapshot = async function* ({
     return CHAT_CONSULT_STATUS.completed;
   };
 
-  try {
-    for await (const chunk of stream) {
-      if (
-        chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
-        chunk.delta.trim().length > 0
-      ) {
-        sawAssistantText = true;
+  const iterator = stream[Symbol.asyncIterator]();
+  for (;;) {
+    const step = await Result.tryPromise({
+      try: async () => await iterator.next(),
+      catch: (cause) => cause,
+    });
+    if (step.isErr()) {
+      if (!emittedTerminal) {
+        yield buildConsultTerminalSnapshotChunk({
+          messageId,
+          snapshot,
+          status: abortSignal.aborted
+            ? CHAT_CONSULT_STATUS.cancelled
+            : CHAT_CONSULT_STATUS.failed,
+          actualProvider,
+          actualModelId,
+        });
       }
-      if (chunk.type === EventType.RUN_ERROR) {
-        sawError = true;
-        if (!emittedTerminal) {
-          emittedTerminal = true;
-          yield buildConsultTerminalSnapshotChunk({
-            messageId,
-            snapshot,
-            status: abortSignal.aborted
-              ? CHAT_CONSULT_STATUS.cancelled
-              : CHAT_CONSULT_STATUS.failed,
-            actualProvider,
-            actualModelId,
-          });
-        }
-        yield chunk;
-        continue;
-      }
-      if (chunk.type === EventType.RUN_FINISHED) {
-        if (!emittedTerminal) {
-          emittedTerminal = true;
-          yield buildConsultTerminalSnapshotChunk({
-            messageId,
-            snapshot,
-            status: terminalStatus(),
-            actualProvider,
-            actualModelId,
-          });
-        }
-        yield chunk;
-        continue;
+      throw step.error;
+    }
+    if (step.value.done) {
+      break;
+    }
+    const chunk = step.value.value;
+    if (
+      chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
+      chunk.delta.trim().length > 0
+    ) {
+      sawAssistantText = true;
+    }
+    if (chunk.type === EventType.RUN_ERROR) {
+      sawError = true;
+      if (!emittedTerminal) {
+        emittedTerminal = true;
+        yield buildConsultTerminalSnapshotChunk({
+          messageId,
+          snapshot,
+          status: abortSignal.aborted
+            ? CHAT_CONSULT_STATUS.cancelled
+            : CHAT_CONSULT_STATUS.failed,
+          actualProvider,
+          actualModelId,
+        });
       }
       yield chunk;
+      continue;
     }
-  } catch (error) {
-    if (!emittedTerminal) {
-      yield buildConsultTerminalSnapshotChunk({
-        messageId,
-        snapshot,
-        status: abortSignal.aborted
-          ? CHAT_CONSULT_STATUS.cancelled
-          : CHAT_CONSULT_STATUS.failed,
-        actualProvider,
-        actualModelId,
-      });
+    if (chunk.type === EventType.RUN_FINISHED) {
+      if (!emittedTerminal) {
+        emittedTerminal = true;
+        yield buildConsultTerminalSnapshotChunk({
+          messageId,
+          snapshot,
+          status: terminalStatus(),
+          actualProvider,
+          actualModelId,
+        });
+      }
+      yield chunk;
+      continue;
     }
-    throw error;
+    yield chunk;
   }
 
   if (!emittedTerminal) {
