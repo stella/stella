@@ -1,9 +1,10 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import {
   BULK_PART_SHARDS_MAX,
   type BulkPartObjects,
 } from "@/api/handlers/case-law/ingestion/bulk-load/part";
+import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import {
   BULK_SHARD_FILES,
   type BulkPartClaim,
@@ -92,15 +93,23 @@ export const s3BulkPartObjects = ({
           ...within("read"),
         }),
       list: async (prefix) => {
-        const keys = await listS3ObjectKeys({
+        const listing = await listS3ObjectKeys({
           bucket,
           prefix,
           maxKeys: BULK_LISTING_KEYS_MAX,
           ...within("list"),
         });
-        return keys.length > BULK_LISTING_KEYS_MAX
+        if (listing.isErr()) {
+          return Result.err(
+            new BulkLoadRefusedError({
+              message: listing.error.message,
+              refusal: { type: "part-unloadable" },
+            }),
+          );
+        }
+        return listing.value.length > BULK_LISTING_KEYS_MAX
           ? panic(`${prefix} holds more than ${BULK_LISTING_KEYS_MAX} objects`)
-          : keys;
+          : Result.ok(listing.value);
       },
     },
     readExtractManifest: async ({ part, manifestVersionId }) =>

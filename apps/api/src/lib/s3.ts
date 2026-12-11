@@ -1512,7 +1512,7 @@ export const listS3ObjectKeys = async ({
   maxKeys,
   signal,
   s3Policy,
-}: ListS3ObjectKeysOptions): Promise<string[]> =>
+}: ListS3ObjectKeysOptions): Promise<Result<string[], S3ObjectReadError>> =>
   // The accumulator lives inside the operation: a credential retry replays the
   // whole walk, and a list carried in from the failed attempt would report
   // every key it had already collected twice.
@@ -1523,7 +1523,7 @@ export const listS3ObjectKeys = async ({
     // depth is bounded by the ceiling.
     const collectFrom = async (
       continuationToken: string | undefined,
-    ): Promise<string[]> => {
+    ): Promise<Result<string[], S3ObjectReadError>> => {
       const page = await client.send(
         new ListObjectsV2Command({
           Bucket: bucket,
@@ -1542,16 +1542,18 @@ export const listS3ObjectKeys = async ({
         }
       }
       if (page.IsTruncated !== true) {
-        return keys;
+        return Result.ok(keys);
       }
       const next = page.NextContinuationToken;
       if (!next) {
-        throw new S3ObjectReadError({
-          message: `Truncated S3 listing for ${prefix} has no continuation token`,
-        });
+        return Result.err(
+          new S3ObjectReadError({
+            message: `Truncated S3 listing for ${prefix} has no continuation token`,
+          }),
+        );
       }
       if (keys.length > maxKeys) {
-        return keys;
+        return Result.ok(keys);
       }
       return await collectFrom(next);
     };

@@ -462,8 +462,8 @@ const attemptChunk = async (
   const { refusal } = loaded.error;
   switch (refusal.type) {
     case "payloads-unstaged": {
-      const failures = loaded.error.packFailures ?? [];
-      const cancelled = failures.find((cause) => {
+      const { packFailures } = loaded.error;
+      const cancelled = packFailures?.find((cause) => {
         const cancellation = pgCancellation(cause);
         return cancellation === "user_request" || cancellation === "unknown";
       });
@@ -471,7 +471,8 @@ const attemptChunk = async (
         return panic("A bulk load chunk was cancelled", cancelled);
       }
       return chunkMs >= context.chunking.leaseBudgetMs ||
-        failures.some((cause) => chunkFailureOf(cause) === "overran")
+        packFailures?.some((cause) => chunkFailureOf(cause) === "overran") ===
+          true
         ? { type: "overran" }
         : { type: "retry", reason: refusal.type };
     }
@@ -540,8 +541,8 @@ const loadNextChunk = async (
     }
     const size = Math.min(admission.size, context.leaseCap.size, recheckedSize);
     const toRecord = Math.min(shard.records.length, fromRecord + size);
-    // db-await-in-loop: the write counters are read around each chunk try, to measure it.
     const before = await Result.tryPromise(
+      // db-await-in-loop: each chunk attempt needs its own counter baseline before it can write.
       async () => await readWriteCounters(context.read),
     );
     if (before.isErr()) {
@@ -559,7 +560,6 @@ const loadNextChunk = async (
     });
     // A refused try writes too (its upload reservations, at least): its
     // writes count toward the run's, apart from the committed chunks'.
-    // db-await-in-loop: the write counters are read again after every try.
     if (tried.type === "readmit") {
       await sleepUnlessStopped(governor.sleep, tried.sleepMs, context.signal);
       continue;
@@ -573,6 +573,7 @@ const loadNextChunk = async (
     const sampled = before.isErr()
       ? Result.err(before.error)
       : await Result.tryPromise(
+          // db-await-in-loop: sample this attempt's writes before starting the next attempt.
           async () => await readWriteDelta(context.read, before.value),
         );
     const stop = sampled.isErr()
@@ -847,10 +848,17 @@ const tagLoadedShard = async (
     runId: context.admitted.claim.runId,
     shardId: shard.shardId,
   };
-  const reserved = await throughDoor(context, shard, (scopedDb) =>
-    scopedDb((tx) =>
-      reserveBulkLoadShardFinalizationTx(tx, key, { location, shard }),
-    ),
+  const reserved = await throughDoor(
+    context,
+    shard,
+    async (scopedDb) =>
+      await scopedDb(
+        async (tx) =>
+          await reserveBulkLoadShardFinalizationTx(tx, key, {
+            location,
+            shard,
+          }),
+      ),
   );
   if (reserved.type === "stopped") {
     return reserved.stop;
@@ -860,12 +868,19 @@ const tagLoadedShard = async (
       `Shard ${shard.shardId} could not reserve finalization at this output location`,
     );
   }
-  const keys = await context.objects.list(
+  const listing = await context.objects.list(
     bulkShardFileKey(context.outputPrefix, key.runId, key.shardId, ""),
   );
+  if (listing.isErr()) {
+    return refusedStop(listing.error);
+  }
+  const keys = listing.value;
   await context.tagLoaded(keys);
-  const recorded = await throughDoor(context, shard, (scopedDb) =>
-    scopedDb((tx) => markBulkLoadShardObjectsTx(tx, key)),
+  const recorded = await throughDoor(
+    context,
+    shard,
+    async (scopedDb) =>
+      await scopedDb(async (tx) => await markBulkLoadShardObjectsTx(tx, key)),
   );
   if (recorded.type === "stopped") {
     return recorded.stop;

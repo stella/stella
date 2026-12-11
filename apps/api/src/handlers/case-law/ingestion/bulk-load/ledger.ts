@@ -1,5 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
@@ -78,6 +88,24 @@ const shardWhere = ({ sourceId, runId, shardId }: BulkLoadShardKey) =>
     eq(caseLawBulkLoadShards.runId, runId),
     eq(caseLawBulkLoadShards.shardId, shardId),
   );
+
+const updateBulkLoadShardTx = async (
+  tx: Transaction,
+  key: BulkLoadShardKey,
+  {
+    values,
+    where,
+  }: {
+    values: PgUpdateSetSource<typeof caseLawBulkLoadShards>;
+    where: SQL | undefined;
+  },
+) =>
+  // audit: skip — bulk load progress bookkeeping for public case-law data
+  await tx
+    .update(caseLawBulkLoadShards)
+    .set({ ...values, updatedAt: sql`now()` })
+    .where(and(shardWhere(key), where))
+    .returning(progressColumns);
 
 /**
  * Open a shard's ledger row, or read the one an earlier attempt opened.
@@ -268,18 +296,15 @@ export const recordBulkLoadChunkTx = async (
     );
   }
   const shards = caseLawBulkLoadShards;
-  // audit: skip — bulk load progress bookkeeping for public case-law data
-  const moved = await tx
-    .update(shards)
-    .set({
+  const moved = await updateBulkLoadShardTx(tx, key, {
+    values: {
       nextRecord: toRecord,
       inserted: sql`${shards.inserted} + ${inserted}`,
       excepted: sql`${shards.excepted} + ${exceptions.length}`,
       loadedAt: sql`CASE WHEN ${toRecord}::int = ${shards.decisions} THEN now() END`,
-      updatedAt: sql`now()`,
-    })
-    .where(and(shardWhere(key), eq(shards.nextRecord, fromRecord)))
-    .returning(progressColumns);
+    },
+    where: eq(shards.nextRecord, fromRecord),
+  });
   const row = moved.at(0);
   if (row === undefined) {
     return abortTransaction(ledgerMoved(key, fromRecord));
@@ -309,26 +334,20 @@ export const reserveBulkLoadShardFinalizationTx = async (
   { location, shard }: { location: string; shard: AdmittedBulkShard },
 ): Promise<boolean> => {
   const shards = caseLawBulkLoadShards;
-  // audit: skip — bulk load progress bookkeeping for public case-law data
-  const reserved = await tx
-    .update(shards)
-    .set({
+  const reserved = await updateBulkLoadShardTx(tx, key, {
+    values: {
       finalization: { location, manifest: shard.manifest },
       objectsMarkedAt: sql`CASE WHEN ${shards.finalization} IS NOT NULL THEN ${shards.objectsMarkedAt} END`,
-      updatedAt: sql`now()`,
-    })
-    .where(
-      and(
-        shardWhere(key),
-        isNotNull(shards.loadedAt),
-        eq(shards.manifestSha256, shard.manifestSha256),
-        or(
-          isNull(shards.finalization),
-          sql`${shards.finalization}->>'location' = ${location}`,
-        ),
+    },
+    where: and(
+      isNotNull(shards.loadedAt),
+      eq(shards.manifestSha256, shard.manifestSha256),
+      or(
+        isNull(shards.finalization),
+        sql`${shards.finalization}->>'location' = ${location}`,
       ),
-    )
-    .returning({ shardId: shards.shardId });
+    ),
+  });
   return reserved.length === 1;
 };
 
@@ -343,15 +362,12 @@ export const markBulkLoadShardObjectsTx = async (
   key: BulkLoadShardKey,
 ): Promise<boolean> => {
   const shards = caseLawBulkLoadShards;
-  // audit: skip — bulk load progress bookkeeping for public case-law data
-  const marked = await tx
-    .update(shards)
-    .set({
+  const marked = await updateBulkLoadShardTx(tx, key, {
+    values: {
       objectsMarkedAt: sql`COALESCE(${shards.objectsMarkedAt}, now())`,
-      updatedAt: sql`now()`,
-    })
-    .where(and(shardWhere(key), isNotNull(shards.loadedAt)))
-    .returning({ shardId: shards.shardId });
+    },
+    where: isNotNull(shards.loadedAt),
+  });
   return marked.length === 1;
 };
 

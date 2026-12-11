@@ -104,10 +104,13 @@ test("refuses a truncated listing without a token and accepts a complete empty l
           maxKeys: 2,
           signal: new AbortController().signal,
         });
-      expect(await rejectionOf(list("partial/"))).toMatchObject({
-        message: "Truncated S3 listing for partial/ has no continuation token",
+      expect(await list("partial/")).toMatchObject({
+        error: {
+          message:
+            "Truncated S3 listing for partial/ has no continuation token",
+        },
       });
-      expect(await list("empty/")).toEqual([]);
+      expect((await list("empty/")).unwrap("a complete listing")).toEqual([]);
     },
   );
 });

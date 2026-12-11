@@ -711,7 +711,7 @@ export const copyRawObject = async ({
 
 export class RawDocumentErasureIncompleteError extends TaggedError(
   "RawDocumentErasureIncompleteError",
-)<{ message: string; prefix: string }> {}
+)<{ message: string; prefix: string; cause?: unknown }> {}
 
 /** Deletes an erasure keeps in flight at once. */
 const RAW_DELETE_CONCURRENCY = 8;
@@ -741,9 +741,8 @@ const RAW_ERASE_MAX_ROUNDS = 10;
  * Delete every raw object one document owns: its payloads, including those
  * an earlier observation stored and a later one replaced, and its files.
  *
- * A prefix that outlasts the round bound is an error, and a failed listing
- * or delete throws, so the caller keeps the erasure as a retry target rather
- * than recording one it did not finish.
+ * The caller keeps a failed listing, failed delete, or prefix that outlasts
+ * the round bound as a retry target.
  */
 export const eraseRawDocument = async ({
   signal,
@@ -755,12 +754,22 @@ export const eraseRawDocument = async ({
   const eraseRound = async (
     round: number,
   ): Promise<Result<void, RawDocumentErasureIncompleteError>> => {
-    const keys = await listS3ObjectKeys({
+    const listing = await listS3ObjectKeys({
       bucket: envBase.S3_BUCKET,
       prefix,
       maxKeys: RAW_ERASE_PAGE,
       signal,
     });
+    if (listing.isErr()) {
+      return Result.err(
+        new RawDocumentErasureIncompleteError({
+          message: listing.error.message,
+          prefix,
+          cause: listing.error,
+        }),
+      );
+    }
+    const keys = listing.value;
     await deleteRawKeys(keys, signal);
     if (keys.length <= RAW_ERASE_PAGE) {
       return Result.ok(undefined);

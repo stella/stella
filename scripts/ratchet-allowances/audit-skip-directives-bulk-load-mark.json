@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "The bulk loader records in its ledger that a loaded shard's transform objects were tagged for expiry: operator bookkeeping on public case-law data, written with no member action behind it."
-}

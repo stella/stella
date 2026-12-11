@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -196,6 +197,6 @@ export const mapObjects = (
   read: async (key) => await Promise.resolve(objects.get(key) ?? null),
   list: async (prefix) =>
     await Promise.resolve(
-      [...objects.keys()].filter((key) => key.startsWith(prefix)),
+      Result.ok([...objects.keys()].filter((key) => key.startsWith(prefix))),
     ),
 });
