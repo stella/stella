@@ -130,7 +130,15 @@ export default eslintCompatPlugin({
               ? imported
               : null;
           }
-          if (node.type !== "VariableDeclarator" || !isIdentifier(node.id)) {
+          // Only a const binding stays the table; a let may be reassigned.
+          const declaration: unknown = definition.parent;
+          if (
+            node.type !== "VariableDeclarator" ||
+            !isIdentifier(node.id) ||
+            !isAstNode(declaration) ||
+            declaration.type !== "VariableDeclaration" ||
+            declaration.kind !== "const"
+          ) {
             return null;
           }
           const init: unknown = node.init;

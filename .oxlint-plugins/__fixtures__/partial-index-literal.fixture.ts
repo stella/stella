@@ -53,7 +53,8 @@ const reopened = alias(corpusIndexProjectionIntents, "reopened");
 export const viaDrizzleAlias = eq(reopened.status, "settled");
 
 export const shadowedThenAliased = (() => {
-  const shadow = (states: { workStatus: string }) => states.workStatus;
+  // oxlint-disable-next-line no-shadow -- The case is the shadow.
+  const shadow = (intents: { status: string }) => intents.status;
   // oxlint-disable-next-line partial-index-literal/partial-index-literal -- A shadow in a sibling scope leaves the outer alias.
   return [shadow, eq(intents.status, "reserved")];
 })();
@@ -66,5 +67,13 @@ export const rebound = (() => {
 })();
 export const parameter = (states: { workStatus: string }) =>
   eq(states.workStatus, "eligible");
+// oxlint-disable-next-line no-shadow -- The case is the shadow.
+export const shadowedTable = (corpusIndexProjectionIntents: { status: string }) =>
+  eq(corpusIndexProjectionIntents.status, "settled");
+export const reassignable = (() => {
+  let revisions = corpusIndexProjectionIntents;
+  revisions = { ...revisions };
+  return eq(revisions.status, "settled");
+})();
 export const literal = lifecycleIs(corpusIndexProjectionIntents.status, "settled");
 export const otherColumn = eq(corpusIndexProjectionIntents.indexId, "case_law_v5");
