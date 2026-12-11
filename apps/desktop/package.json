@@ -39,7 +39,7 @@
     "@stll/locales": "workspace:*",
     "@stll/markdown-editor": "workspace:*",
     "@stll/text-normalize": "workspace:*",
-    "@stll/time": "0.4.3",
+    "@stll/time": "0.5.0",
     "@stll/transcript": "workspace:*",
     "@stll/ui": "workspace:*",
     "@tauri-apps/api": "~2.13.0",

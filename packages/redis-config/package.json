@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@stll/errors": "workspace:*",
-    "@stll/time": "0.4.3",
+    "@stll/time": "0.5.0",
     "better-result": "catalog:",
     "valibot": "catalog:"
   },

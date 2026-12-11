@@ -22,7 +22,7 @@
     "@stll/folio-core": "catalog:",
     "@stll/redis-config": "workspace:*",
     "@stll/runtime-mode": "workspace:*",
-    "@stll/time": "0.4.3",
+    "@stll/time": "0.5.0",
     "@t3-oss/env-core": "catalog:",
     "better-result": "catalog:",
     "crossws": "^0.4.16",
@@ -44,7 +44,7 @@
   "devDependencies": {
     "@hocuspocus/provider": "^4.9.0",
     "@stll/property-testing": "workspace:*",
-    "@stll/test-kit": "0.4.4",
+    "@stll/test-kit": "0.4.5",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:"
   },
