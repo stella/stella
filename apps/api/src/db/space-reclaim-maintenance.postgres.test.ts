@@ -406,13 +406,19 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           const actual = await actualBytes();
           expect(estimate).toBeGreaterThanOrEqual(actual * 0.8);
           expect(estimate).toBeLessThanOrEqual(actual * 3);
-          // Statistics outlive the rows: an index whose entry count reads
-          // zero leaves the caller its current size, not a one-page guess.
-          await owner.unsafe(`DELETE FROM public.${table}`);
-          // A rebuild of the emptied index leaves its count unknown (-1)...
+          // Substantial inserts without ANALYZE or VACUUM make reltuples stale;
+          // fall back to the index's current size instead of undercounting.
+          await owner.unsafe(`INSERT INTO public.${table}
+            SELECT n + 50000, CASE WHEN n % 10 = 0 THEN 'label-' || lpad(n::text, 40, '0') END
+              FROM generate_series(1, 50000) AS n`);
+          await owner.unsafe("SELECT pg_stat_force_next_flush()");
+          expect(await readRebuiltEstimate(reader, target)).toBeNull();
+          // Statistics outlive the rows: truncating empties the table even
+          // when concurrent transactions hold older snapshots, leaving no estimate.
+          await owner.unsafe(`TRUNCATE public.${table}`);
           await owner.unsafe(`REINDEX INDEX public.${target.name}`);
           expect(await readRebuiltEstimate(reader, target)).toBeNull();
-          // ...and a vacuum records it as zero.
+          // And a vacuum records the entry count as zero.
           await owner.unsafe(`VACUUM public.${table}`);
           expect(
             (

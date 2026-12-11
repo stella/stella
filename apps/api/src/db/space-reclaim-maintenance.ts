@@ -277,16 +277,20 @@ const readIndex = async (
 // space, filled to the index's fillfactor (90 unless set). The widths count
 // every column as present: a partial index may hold only the table's non-null
 // values, so the table's null fraction would undercount it. A column without
-// statistics, or an index whose entry count reads zero or unknown, leaves no
+// statistics, an index whose entry count reads zero or unknown, or a table
+// with substantial unanalyzed inserts since the last vacuum leaves no
 // estimate, and the index's current size stands in.
 const REBUILT_ESTIMATE_SQL = `
 WITH target AS (
   SELECT i.indexrelid, i.indrelid, i.indnatts, i.indkey,
          c.reltuples::float8 AS tuples,
+         coalesce(st.n_ins_since_vacuum, 0)::float8 AS inserted_since_vacuum,
+         coalesce(st.n_mod_since_analyze, 0)::float8 AS modified_since_analyze,
          current_setting('block_size')::float8 AS block_size,
          coalesce(substring(array_to_string(c.reloptions, ' ') FROM 'fillfactor=([0-9]+)')::float8, 90) AS fillfactor
     FROM pg_catalog.pg_index i
     JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+    LEFT JOIN pg_catalog.pg_stat_all_tables st ON st.relid = i.indrelid
    WHERE i.indexrelid = to_regclass('public.' || quote_ident($1))
 ), columns AS (
   SELECT k.position,
@@ -304,12 +308,14 @@ WITH target AS (
 SELECT t.tuples, t.block_size, t.fillfactor,
        sum(s.avg_width)::float8 AS data_width,
        coalesce(max(s.null_frac), 0) > 0 AS has_nulls,
-       count(s.avg_width) = count(*) AND t.tuples > 0 AS complete
+       count(s.avg_width) = count(*)
+         AND t.tuples > 0
+         AND least(t.inserted_since_vacuum, t.modified_since_analyze) <= t.tuples * 0.1 AS complete
   FROM target t
   CROSS JOIN columns col
   LEFT JOIN pg_catalog.pg_stats s
     ON s.schemaname = 'public' AND s.tablename = col.stats_relation AND s.attname = col.attname
- GROUP BY t.tuples, t.block_size, t.fillfactor`;
+ GROUP BY t.tuples, t.inserted_since_vacuum, t.modified_since_analyze, t.block_size, t.fillfactor`;
 
 const estimateRowSchema = v.object({
   tuples: v.number(),
