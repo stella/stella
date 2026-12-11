@@ -136,7 +136,7 @@
         },
         "kapital": {
           "wysokoscKapitaluZakladowego": {
-            "wartosc": "1736204951,37",
+            "wartosc": "1736040873,84",
             "waluta": "PLN"
           },
           "wysokoscKapitaluDocelowegoZapasowego": {
@@ -149,7 +149,7 @@
             "waluta": "PLN"
           },
           "czescKapitaluWplaconegoPokrytego": {
-            "wartosc": "1736204951,37",
+            "wartosc": "1736040873,84",
             "waluta": "PLN"
           },
           "wniesioneAporty": {}
@@ -157,27 +157,27 @@
         "emisjeAkcji": [
           {
             "nazwaSeriiAkcji": "A",
-            "liczbaAkcjiWSerii": "883381106",
+            "liczbaAkcjiWSerii": "537771105",
             "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
           },
           {
             "nazwaSeriiAkcji": "B",
-            "liczbaAkcjiWSerii": "18315019",
+            "liczbaAkcjiWSerii": "11149610",
             "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
           },
           {
             "nazwaSeriiAkcji": "C",
-            "liczbaAkcjiWSerii": "69597068",
+            "liczbaAkcjiWSerii": "42369232",
             "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
           },
           {
             "nazwaSeriiAkcji": "D",
-            "liczbaAkcjiWSerii": "36630037",
+            "liczbaAkcjiWSerii": "22311230",
             "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
           },
           {
             "nazwaSeriiAkcji": "E",
-            "liczbaAkcjiWSerii": "36630037",
+            "liczbaAkcjiWSerii": "22311231",
             "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
           },
           {
