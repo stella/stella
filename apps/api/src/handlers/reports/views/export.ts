@@ -76,20 +76,7 @@ const exportViewReport = createSafeHandler(
     featureAccessSnapshot,
   }) {
     const organizationId = session.activeOrganizationId;
-
-    // Validate the built-in template ref before hitting the database.
     const templateRef = body.templateRef;
-    if (
-      templateRef.type === "builtin" &&
-      !getBuiltinReportTemplate(templateRef.key)
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: `Unknown built-in report template: ${templateRef.key}`,
-        }),
-      );
-    }
 
     const validated = yield* Result.await(
       safeDb(async (tx) => {
@@ -128,7 +115,16 @@ const exportViewReport = createSafeHandler(
             }),
           );
         }
-        if (templateRef.type !== "builtin") {
+        if (templateRef.type === "builtin") {
+          if (!getBuiltinReportTemplate(templateRef.key)) {
+            return Result.err(
+              new HandlerError({
+                status: 400,
+                message: `Unknown built-in report template: ${templateRef.key}`,
+              }),
+            );
+          }
+        } else {
           // RLS scopes this to the caller's organization.
           const template = await tx.query.templates.findFirst({
             where: { id: { eq: templateRef.templateId } },
