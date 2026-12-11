@@ -870,7 +870,7 @@ mechanics, and similar), not gaps in coverage.
 | assistant_chat | 28 |
 | auth_plumbing | 64 |
 | billing_ui | 1 |
-| chat_thread_ui | 42 |
+| chat_thread_ui | 43 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 27 |

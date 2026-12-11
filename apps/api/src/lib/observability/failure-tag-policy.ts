@@ -408,6 +408,7 @@ export const TAGGED_FAILURE_REASON = {
   McpProxyRegistrationError: "tagged_failure",
   McpTokenVerificationError: "tagged_failure",
   MemoryWriteRefusedError: "tagged_failure",
+  MessageFilesZipFetchError: "tagged_failure",
   MetadataUrlDefect: "tagged_failure",
   MigrationLockWaitError: "tagged_failure",
   MissingCorpusObjectError: "tagged_failure",

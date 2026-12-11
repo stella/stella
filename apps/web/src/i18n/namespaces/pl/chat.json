@@ -394,6 +394,23 @@
     "forkedFromUnavailable": "Utworzono na podstawie czatu, który nie jest już dostępny",
     "forkedThread": "Z innego czatu",
     "forkingThread": "Tworzenie nowego czatu…",
+    "generatedFiles": {
+      "count": "{count, plural, one {# plik utworzony} few {# pliki utworzone} many {# plików utworzonych} other {# pliku utworzonego}}",
+      "downloadAll": "Pobierz wszystko",
+      "downloadFailed": "Nie udało się pobrać plików",
+      "fileTypes": {
+        "csv": "Arkusz CSV",
+        "excel": "Arkusz kalkulacyjny",
+        "file": "Plik",
+        "image": "Plik obrazu",
+        "markdown": "Markdown",
+        "pdf": "Dokument PDF",
+        "powerpoint": "Prezentacja",
+        "text": "Plik tekstowy",
+        "word": "Dokument Word"
+      },
+      "showLess": "Pokaż mniej"
+    },
     "generatedView": "Wygenerowany widok",
     "generatedViewDrill": "Wyszukaj orzeczenia z filtrem sądu {court} i rokiem {year}.",
     "greeting": "Nad czym chcesz pracować?",

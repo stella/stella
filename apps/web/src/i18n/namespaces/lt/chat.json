@@ -394,6 +394,23 @@
     "forkedFromUnavailable": "Sukurta iš pokalbio, kuris nebepasiekiamas",
     "forkedThread": "Iš kito pokalbio",
     "forkingThread": "Kuriamas naujas pokalbis…",
+    "generatedFiles": {
+      "count": "{count, plural, one {# failas sukurtas} few {# failai sukurti} many {# failo sukurta} other {# failų sukurta}}",
+      "downloadAll": "Atsisiųsti viską",
+      "downloadFailed": "Nepavyko atsisiųsti failų",
+      "fileTypes": {
+        "csv": "CSV skaičiuoklė",
+        "excel": "Skaičiuoklė",
+        "file": "Failas",
+        "image": "Vaizdo failas",
+        "markdown": "Markdown",
+        "pdf": "PDF dokumentas",
+        "powerpoint": "Pateiktis",
+        "text": "Tekstinis failas",
+        "word": "Word dokumentas"
+      },
+      "showLess": "Rodyti mažiau"
+    },
     "generatedView": "Sugeneruotas vaizdas",
     "generatedViewDrill": "Ieškok sprendimų pagal teismo filtrą {court} ir metus {year}.",
     "greeting": "Prie ko norėtumėte dirbti?",

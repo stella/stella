@@ -11,7 +11,6 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, entityVersions, fields } from "@/api/db/schema";
 import {
   buildArchivePaths,
-  buildErrorManifest,
   groupFileContentsByEntityId,
   uniquePath,
 } from "@/api/handlers/entities/zip-archive";
@@ -28,6 +27,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createFileKey } from "@/api/lib/files/utils";
+import { buildErrorManifest } from "@/api/lib/files/zip-error-manifest";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { getS3 } from "@/api/lib/s3";

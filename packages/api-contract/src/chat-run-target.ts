@@ -612,6 +612,7 @@ export const chatLocalRunFileSchema = v.strictObject({
   url: v.pipe(v.string(), v.startsWith(USER_FILE_URL_PREFIX)),
   filename: v.string(),
   mimeType: v.string(),
+  sizeBytes: v.optional(v.number()),
   placeholder: v.optional(v.string()),
   /** Why some of the file's content was not scanned when it was stored. */
   unscannedContent: v.optional(v.array(v.picklist(UNSCANNED_CONTENT_REASONS))),
@@ -625,6 +626,7 @@ export const chatLocalRunFilePart = ({
   url,
   filename,
   mimeType,
+  sizeBytes,
   placeholder,
   unscannedContent,
 }: ChatLocalRunFile) =>
@@ -633,6 +635,7 @@ export const chatLocalRunFilePart = ({
     source: { type: "url", value: url, mimeType },
     metadata: {
       filename,
+      ...(sizeBytes === undefined ? {} : { sizeBytes }),
       ...(placeholder === undefined ? {} : { placeholder }),
       ...(unscannedContent === undefined || unscannedContent.length === 0
         ? {}

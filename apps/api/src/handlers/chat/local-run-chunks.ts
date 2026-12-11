@@ -1384,6 +1384,7 @@ const createRunOutputs = (
             url,
             filename: row.fileName,
             mimeType: row.mimeType,
+            sizeBytes: row.sizeBytes,
             ...(row.placeholder === null
               ? {}
               : { placeholder: row.placeholder }),

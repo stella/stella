@@ -394,6 +394,23 @@
     "forkedFromUnavailable": "Loodud vestlusest, mis pole enam saadaval",
     "forkedThread": "Teisest vestlusest",
     "forkingThread": "Uue vestluse loomine…",
+    "generatedFiles": {
+      "count": "{count, plural, one {# fail loodud} other {# faili loodud}}",
+      "downloadAll": "Laadi kõik alla",
+      "downloadFailed": "Faile ei saanud alla laadida",
+      "fileTypes": {
+        "csv": "CSV-tabel",
+        "excel": "Arvutustabel",
+        "file": "Fail",
+        "image": "Pildifail",
+        "markdown": "Markdown",
+        "pdf": "PDF-dokument",
+        "powerpoint": "Esitlus",
+        "text": "Tekstifail",
+        "word": "Wordi dokument"
+      },
+      "showLess": "Näita vähem"
+    },
     "generatedView": "Loodud vaade",
     "generatedViewDrill": "Otsi kohtulahendeid kohtufiltriga {court} ja aastaga {year}.",
     "greeting": "Millega soovite tegeleda?",

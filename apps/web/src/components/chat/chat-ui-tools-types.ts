@@ -88,6 +88,7 @@ export type ChatAttachmentPart = Extract<
   metadata?: {
     filename?: string | undefined;
     placeholder?: string | undefined;
+    sizeBytes?: number | undefined;
     /** Why some of the file's content was not scanned when it was stored. */
     unscannedContent?: UnscannedContentReason[] | undefined;
   };

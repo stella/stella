@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import { buildErrorManifest } from "@/api/lib/files/zip-error-manifest";
+
 import {
   buildArchivePaths,
-  buildErrorManifest,
   groupFileContentsByEntityId,
   uniquePath,
 } from "./zip-archive";

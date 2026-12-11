@@ -1,0 +1,270 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
+
+import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
+
+// A DOM for this file only; everything that touches it loads afterwards.
+GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+
+const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
+testEnvironment.setEnvIfAbsent("VITE_API_URL", "http://localhost:3001");
+
+const originalFetch = globalThis.fetch;
+const originalCreateObjectURL = URL.createObjectURL;
+const originalRevokeObjectURL = URL.revokeObjectURL;
+
+const { cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
+const { IntlProvider } = await import("use-intl");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { default: messages } = await import("@/i18n/langs/en.json");
+const { GeneratedFilesCard } =
+  await import("@/components/chat/generated-files-card");
+const {
+  chatMessageFilesZipUrl,
+  parseDownloadFileName,
+  splitFileNameForTruncation,
+} = await import("@/components/chat/generated-files-card.logic");
+const { userFileContentUrl } = await import("@/lib/user-files");
+
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = originalFetch;
+  URL.createObjectURL = originalCreateObjectURL;
+  URL.revokeObjectURL = originalRevokeObjectURL;
+  mock.restore();
+});
+
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const renderCard = (props: Parameters<typeof GeneratedFilesCard>[0]) =>
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <FormattingProvider locale="en" timeZone="UTC">
+        <TooltipProvider>
+          <GeneratedFilesCard {...props} />
+        </TooltipProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+
+const docxPart = (
+  id: string,
+  filename: string,
+  sizeBytes?: number,
+): ChatAttachmentPart => ({
+  type: "document",
+  source: {
+    type: "url",
+    value: `stella://file::${id}`,
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  },
+  metadata: {
+    filename,
+    ...(sizeBytes === undefined ? {} : { sizeBytes }),
+  },
+});
+
+const pdfPart = (
+  id: string,
+  filename: string,
+  sizeBytes?: number,
+): ChatAttachmentPart => ({
+  type: "document",
+  source: {
+    type: "url",
+    value: `stella://file::${id}`,
+    mimeType: "application/pdf",
+  },
+  metadata: {
+    filename,
+    ...(sizeBytes === undefined ? {} : { sizeBytes }),
+  },
+});
+
+describe("generated-files-card pure helpers", () => {
+  test("splitFileNameForTruncation preserves extensions and keeps leading-dot names intact", () => {
+    expect(splitFileNameForTruncation("lease-agreement-v2.docx")).toEqual({
+      stem: "lease-agreement-v2",
+      extension: ".docx",
+    });
+    expect(splitFileNameForTruncation(".gitignore")).toEqual({
+      stem: ".gitignore",
+      extension: "",
+    });
+    expect(splitFileNameForTruncation("memorandum")).toEqual({
+      stem: "memorandum",
+      extension: "",
+    });
+  });
+
+  test("parseDownloadFileName reads UTF-8 filename* and plain filename headers", () => {
+    expect(
+      parseDownloadFileName(
+        "attachment; filename=\"fallback.zip\"; filename*=UTF-8''Lease%20Review-2026-04-15.zip",
+        "stella-files.zip",
+      ),
+    ).toBe("Lease Review-2026-04-15.zip");
+    expect(
+      parseDownloadFileName(
+        'attachment; filename="court-filing-2026-04-15.zip"',
+        "stella-files.zip",
+      ),
+    ).toBe("court-filing-2026-04-15.zip");
+    expect(parseDownloadFileName(null, "stella-files.zip")).toBe(
+      "stella-files.zip",
+    );
+  });
+});
+
+describe("GeneratedFilesCard", () => {
+  test("renders header count, file metadata, bdi filename, and open link for a single file", async () => {
+    const requestedUrls: string[] = [];
+    URL.createObjectURL = () => "blob:stella-single";
+    URL.revokeObjectURL = () => {};
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request) => {
+        requestedUrls.push(
+          input instanceof Request ? input.url : String(input),
+        );
+        return new Response(new Blob(["draft body"]), {
+          status: 200,
+          headers: {
+            "content-disposition":
+              'attachment; filename="lease-agreement.docx"',
+          },
+        });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+
+    const view = renderCard({
+      parts: [docxPart("file_lease_1", "lease-agreement.docx", 525_000)],
+      threadId: "thread_lease",
+      messageId: "msg_lease",
+    });
+
+    expect(view.getByText("1 file created")).toBeTruthy();
+    expect(view.getByText(/Word document · 525 kB/u)).toBeTruthy();
+
+    const expectedContentUrl = userFileContentUrl("file_lease_1");
+    const openLink = view.getByRole("link", { name: "lease-agreement.docx" });
+    expect(openLink.getAttribute("href")).toBe(expectedContentUrl);
+    expect(openLink.querySelector("bdi")?.textContent).toBe(
+      "lease-agreement.docx",
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Download all" }));
+    await waitFor(() => {
+      expect(requestedUrls).toEqual([expectedContentUrl]);
+    });
+  });
+
+  test("triggers bulk files.zip download when multiple files are present", async () => {
+    const requestedUrls: string[] = [];
+    URL.createObjectURL = () => "blob:stella-zip";
+    URL.revokeObjectURL = () => {};
+    globalThis.fetch = Object.assign(
+      async (input: string | URL | Request) => {
+        requestedUrls.push(
+          input instanceof Request ? input.url : String(input),
+        );
+        return new Response(new Blob(["PK\x03\x04"]), {
+          status: 200,
+          headers: {
+            "content-type": "application/zip",
+            "content-disposition":
+              'attachment; filename="Lease Review-2026-04-15.zip"',
+          },
+        });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+
+    const view = renderCard({
+      parts: [
+        docxPart("file_1", "lease-agreement.docx", 120_000),
+        pdfPart("file_2", "court-filing.pdf", 84_000),
+      ],
+      threadId: "thread_99",
+      messageId: "msg_42",
+    });
+
+    expect(view.getByText("2 files created")).toBeTruthy();
+
+    fireEvent.click(view.getByRole("button", { name: "Download all" }));
+    await waitFor(() => {
+      expect(requestedUrls).toEqual([
+        chatMessageFilesZipUrl("thread_99", "msg_42"),
+      ]);
+    });
+  });
+
+  test("collapses more than 5 files behind a Show more toggle", () => {
+    const parts = [
+      docxPart("file_1", "lease-agreement.docx"),
+      pdfPart("file_2", "court-filing.pdf"),
+      docxPart("file_3", "affidavit.docx"),
+      pdfPart("file_4", "exhibit-a.pdf"),
+      docxPart("file_5", "cover-letter.docx"),
+      pdfPart("file_6", "annex-1.pdf"),
+      pdfPart("file_7", "annex-2.pdf"),
+    ];
+
+    const view = renderCard({
+      parts,
+      threadId: "thread_many",
+      messageId: "msg_many",
+    });
+
+    expect(view.getByText("7 files created")).toBeTruthy();
+    expect(view.getAllByRole("listitem")).toHaveLength(5);
+
+    const toggle = view.getByRole("button", { name: "Show 2 more" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+    expect(view.getAllByRole("listitem")).toHaveLength(7);
+    expect(
+      view
+        .getByRole("button", { name: "Show fewer" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
+
+  test("renders unavailable files muted and disabled without download actions", () => {
+    const expiredPart: ChatAttachmentPart = {
+      type: "document",
+      source: {
+        type: "url",
+        value: "https://expired.invalid/deleted.pdf",
+        mimeType: "application/pdf",
+      },
+      metadata: {
+        filename: "expired-filing.pdf",
+      },
+    };
+
+    const view = renderCard({
+      parts: [expiredPart],
+      threadId: "thread_expired",
+      messageId: "msg_expired",
+    });
+
+    expect(view.getByText("Unavailable")).toBeTruthy();
+    expect(
+      view.container.querySelector('[aria-disabled="true"]'),
+    ).not.toBeNull();
+    expect(view.queryByRole("link")).toBeNull();
+    expect(view.queryByRole("button", { name: "Download all" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Download" })).toBeNull();
+  });
+});
