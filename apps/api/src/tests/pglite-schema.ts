@@ -309,7 +309,7 @@ export const installPgliteCaseLawVisibilityRevisionFence = async (
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261211040732_case_law_visibility_revision_fence",
+      "20261211104613_case_law_visibility_revision_fence",
       "migration.sql",
     ),
   ).filter((statement) => !executableSql(statement).startsWith("SET "));
