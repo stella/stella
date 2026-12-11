@@ -25,6 +25,7 @@
   },
   "files": [
     "dist",
+    "src",
     "PUBLISHING.md",
     "README.md"
   ],
@@ -34,6 +35,8 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "aot": "./src/index.ts",
+      "bun": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
