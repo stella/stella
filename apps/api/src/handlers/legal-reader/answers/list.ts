@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import type * as v from "valibot";
 
@@ -193,19 +193,15 @@ export const listReaderAnswersHandler = async function* ({
   const messagesByAnswerId = new Map<
     string,
     (typeof messages)[number]["message"][]
-  >();
+  >(page.items.map(({ answer }) => [answer.id, []]));
   for (const { message } of messages) {
-    const group = messagesByAnswerId.get(message.answerId);
-    if (group === undefined) {
-      messagesByAnswerId.set(message.answerId, [message]);
-    } else {
-      group.push(message);
-    }
+    messagesByAnswerId.get(message.answerId)?.push(message);
   }
   const items = page.items.map(({ answer: storedAnswer }): ReaderAnswer => {
     const answer = projection.answer(storedAnswer);
-    const grouped = messagesByAnswerId.get(answer.id);
-    const answerMessages = grouped === undefined ? [] : grouped;
+    const answerMessages =
+      messagesByAnswerId.get(answer.id) ??
+      panic("Missing pre-seeded answer message group");
     return {
       id: answer.id,
       decisionId: answer.decisionId,
