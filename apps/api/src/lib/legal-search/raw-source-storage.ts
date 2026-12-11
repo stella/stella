@@ -21,6 +21,15 @@ import {
   formatCorpusLocation,
   parseCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
+import {
+  rawDocumentPrefix,
+  sourceBinaryKey,
+  sourceBinaryRef,
+} from "@/api/lib/legal-search/raw-source-address";
+import type {
+  RawDocumentOwner,
+  SourceBinaryInput,
+} from "@/api/lib/legal-search/raw-source-address";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 import { emitRawSourceStoredMetric } from "@/api/lib/observability/request-metrics";
 import {
@@ -35,6 +44,11 @@ import {
 import { copyObject, S3PresignError } from "@/api/lib/s3-presign";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
+export {
+  rawDocumentPrefix,
+  sourceBinaryRef,
+} from "@/api/lib/legal-search/raw-source-address";
+export type { RawDocumentOwner } from "@/api/lib/legal-search/raw-source-address";
 export { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 
 /**
@@ -48,31 +62,6 @@ export { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
  * decision's payloads and files live under a prefix of its own, so erasing
  * one decision is deleting one prefix and nothing another decision holds.
  */
-
-type RawSourceFamily =
-  (typeof RAW_SOURCE_FAMILY)[keyof typeof RAW_SOURCE_FAMILY];
-
-/** The stored document one raw object belongs to. */
-export type RawDocumentOwner = {
-  family: RawSourceFamily;
-  sourceId: string;
-  /** The stored document (a decision's row id) the object was served for. */
-  documentId: string;
-};
-
-/**
- * Every raw object one document owns lives under this prefix, and nothing
- * else does, so erasing the document is deleting the prefix.
- *
- * Per document rather than per source: two decisions served the same bytes
- * each hold their own copy, so erasing one can never remove the other's.
- */
-export const rawDocumentPrefix = ({
-  family,
-  sourceId,
-  documentId,
-}: RawDocumentOwner): string =>
-  `${family}/raw/${sourceId}/documents/${documentId}/`;
 
 /** Payloads sit apart from files, so neither can take the other's key. */
 const PAYLOADS_SEGMENT = "payloads/";
@@ -339,43 +328,6 @@ export const writeCaseLawRawPayload = async ({
     ...(s3Policy === undefined ? {} : { s3Policy }),
   });
   return Result.ok(key);
-};
-
-type SourceBinaryInput = RawDocumentOwner & {
-  bytes: Uint8Array;
-  contentType: string;
-};
-
-/** A file's key within its document, from its digest. */
-const sourceBinaryKey = (owner: RawDocumentOwner, sha256: string): string =>
-  `${rawDocumentPrefix(owner)}${sha256}`;
-
-/**
- * The reference one publisher file is addressed by, from its owner and its
- * bytes alone.
- *
- * Separate from the write so the address is a function of the payload and
- * not of a response: a caller that has to state what a stored envelope will
- * say, before or without the write, derives it here instead of spelling the
- * key format a second time. The address is written in the corpus location
- * form: standalone today, and a packed address once these files are packed,
- * which changes this function and nothing that reads its result.
- */
-export const sourceBinaryRef = ({
-  bytes,
-  contentType,
-  ...owner
-}: SourceBinaryInput): SourceRawObjectRef => {
-  const sha256 = hashSha256Hex(bytes);
-  return {
-    location: formatCorpusLocation({
-      type: "object",
-      key: sourceBinaryKey(owner, sha256),
-    }),
-    sha256,
-    contentType,
-    byteLength: bytes.byteLength,
-  };
 };
 
 /**
