@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { lockRequeueableQuarantinedCorpusProjectionStates } from "@/api/lib/db/aggregate-lock";
+import { lockRequeueableQuarantinedCorpusProjectionStates } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {

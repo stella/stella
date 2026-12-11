@@ -7,10 +7,8 @@ import {
   corpusIndexGenerations,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
-import {
-  corpusProjectionQueryOnlyReplacementClaimQuery,
-  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
-} from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionQueryOnlyReplacementClaimQuery } from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionQueryOnlyReplacementIndexIdsQuery } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_MANIFESTS,

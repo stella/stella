@@ -72,10 +72,8 @@ import {
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
 import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
-import {
-  corpusProjectionQueryOnlyReplacementClaimQuery,
-  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
-} from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionQueryOnlyReplacementClaimQuery } from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionQueryOnlyReplacementIndexIdsQuery } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { corpusChangeLogPruneWindowQuery } from "@/api/lib/legal-search/corpus-change-log";
 import {
   corpusIndexFlipBehindCursorQuery,

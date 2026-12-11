@@ -31,7 +31,7 @@ import {
   corpusIndexRouteProofs,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import type {
   CorpusIndexDeleteSettlement,
   CorpusIndexSettlementSplit,

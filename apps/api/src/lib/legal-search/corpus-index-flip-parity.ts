@@ -109,7 +109,7 @@ import {
 } from "@/api/db/schema";
 import { setSharedLockTimeout } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
-import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {

@@ -7,7 +7,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockCorpusProjectionRevisionsAfterStates } from "@/api/lib/db/aggregate-lock";
+import { lockCorpusProjectionRevisionsAfterStates } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import { CORPUS_INDEX_PROJECTION_INTENT_LIFECYCLE } from "@/api/lib/legal-search/corpus-index-projection-intent-transition-spec";

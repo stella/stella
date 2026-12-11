@@ -33,21 +33,23 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
-  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
-  corpusProjectionStateNamesStalledCopy,
   lockCaseLawProjectionRepairIdentifiers,
   lockCaseLawProjectionRepairRows,
   lockCaseLawProjectionRepairSources,
   lockCaseLawProjectionSubjectSource,
   lockCaseLawSourceRows,
-  lockCorpusProjectionRepairStates,
-  lockCorpusProjectionRevisionsAfterStates,
-  lockCorpusProjectionStatesNamingStalledCopies,
-  lockCorpusProjectionSubjectStates,
   lockLegislationProjectionRepairRows,
   lockLegislationProjectionRepairSources,
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  corpusProjectionQueryOnlyReplacementIndexIdsQuery,
+  corpusProjectionStateNamesStalledCopy,
+  lockCorpusProjectionRepairStates,
+  lockCorpusProjectionRevisionsAfterStates,
+  lockCorpusProjectionStatesNamingStalledCopies,
+  lockCorpusProjectionSubjectStates,
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { transitionBatch } from "@/api/lib/db/transitions";

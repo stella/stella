@@ -27,13 +27,13 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockCorpusProjectionDeleteTask } from "@/api/lib/db/aggregate-lock";
 import {
-  lockCorpusProjectionDeleteTask,
   lockCorpusProjectionServingStatesForCleanup,
   lockCorpusProjectionStatesOfRevisions,
   lockFreeCorpusProjectionDeleteTasks,
   lockPendingCorpusProjectionCleanups,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type {

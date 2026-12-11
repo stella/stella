@@ -65,10 +65,8 @@ import {
   legislationDocuments,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import {
-  lockCorpusIndexGenerationSeedingPass,
-  lockCorpusIndexGenerationShared,
-} from "@/api/lib/db/aggregate-lock";
+import { lockCorpusIndexGenerationSeedingPass } from "@/api/lib/db/aggregate-lock";
+import { lockCorpusIndexGenerationShared } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
