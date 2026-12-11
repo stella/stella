@@ -4,6 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { INVOICE_LINE_SOURCE } from "@stll/api-contract";
 
 import { INVOICE_BILLING_PURPOSE, invoiceLines } from "@/api/db/schema";
+import type { invoices } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { readBillingUsage } from "@/api/lib/billing/arrangements";
 import { exceedsBillingCaps } from "@/api/lib/billing/arrangements.logic";
@@ -20,22 +21,42 @@ export const flatFeeInvoiceRefusal = () =>
     hint: "Remove or void the invoice to release its covered entries; create a new invoice for a different fee.",
   });
 
+type InvoiceArrangementSnapshot = {
+  readonly billingMode: typeof invoices.$inferSelect.billingMode;
+  readonly currency: typeof invoices.$inferSelect.currency;
+  readonly documentType: typeof invoices.$inferSelect.documentType;
+  readonly flatFeeAmount: typeof invoices.$inferSelect.flatFeeAmount;
+};
+
 type CheckInvoiceBillingArrangementOptions = {
   invoiceId: SafeId<"invoice">;
   workspaceId: SafeId<"workspace">;
+  invoiceSnapshot?: InvoiceArrangementSnapshot;
 };
 
 /** Caller owns the matter lock before the invoice lock; refusal aborts resultTx. */
 export const checkInvoiceBillingArrangement = async (
   tx: Transaction,
-  { invoiceId, workspaceId }: CheckInvoiceBillingArrangementOptions,
+  {
+    invoiceId,
+    workspaceId,
+    invoiceSnapshot,
+  }: CheckInvoiceBillingArrangementOptions,
 ) => {
-  const invoice = await tx.query.invoices.findFirst({
-    where: {
-      id: { eq: invoiceId },
-      RAW: (table) => invoiceInMatter(table, workspaceId),
-    },
-  });
+  const invoice =
+    invoiceSnapshot ??
+    (await tx.query.invoices.findFirst({
+      columns: {
+        billingMode: true,
+        currency: true,
+        documentType: true,
+        flatFeeAmount: true,
+      },
+      where: {
+        id: { eq: invoiceId },
+        RAW: (table) => invoiceInMatter(table, workspaceId),
+      },
+    }));
   if (!invoice) {
     return panic("The locked invoice disappeared during billing validation");
   }
