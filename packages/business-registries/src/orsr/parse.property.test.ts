@@ -374,10 +374,10 @@ test.each(["search", "extract", "history", "documents", "related"] as const)(
   async (kind) => {
     const payloads: Record<string, unknown> = {};
     for (const [key, filename] of Object.entries({
-      search: "search-by-ico-eset",
-      extract: "extract-eset",
-      history: "extract-full-eset",
-      documents: "documents-eset",
+      search: "search-by-ico-sro",
+      extract: "extract-sro",
+      history: "extract-full-sro",
+      documents: "documents-sro",
       related: "related-empty",
     })) {
       payloads[key] = await Bun.file(
@@ -389,9 +389,9 @@ test.each(["search", "extract", "history", "documents", "related"] as const)(
         const endpoint = endpointForUrl(url);
         return payloads[endpoint];
       },
-      async () => lookupFullRecordByIco("31333532", { observer: "unobserved" }),
+      async () => lookupFullRecordByIco("98327381", { observer: "unobserved" }),
     );
-    expect(baseline?.company.ico).toBe("31333532");
+    expect(baseline?.company.ico).toBe("98327381");
     expect(baseline?.history.status).toBe("loaded");
     expect(baseline?.documents.status).toBe("loaded");
     expect(baseline?.related.status).toBe("loaded");
@@ -401,12 +401,12 @@ test.each(["search", "extract", "history", "documents", "related"] as const)(
             data: [
               {
                 corporateBodyFullName: "Related",
-                registrationNumber: "31333532",
+                registrationNumber: "98327381",
                 relatedPersonName: "Person",
                 physicalAddressLine1: "Street",
                 fileReference: {
                   section: "Sro",
-                  insertNumber: "3586",
+                  insertNumber: "29841",
                   court: "B",
                 },
               } satisfies OrsrRawRelatedHit,
@@ -420,7 +420,7 @@ test.each(["search", "extract", "history", "documents", "related"] as const)(
       };
       if (kind === "search") {
         const results = await expectRegistryResponses(responseOf, async () =>
-          searchByName("ESET", { observer: "unobserved" }),
+          searchByName("Tavira", { observer: "unobserved" }),
         );
         if (results) {
           for (const row of results) {
@@ -432,12 +432,12 @@ test.each(["search", "extract", "history", "documents", "related"] as const)(
         return;
       }
       const record = await expectRegistryResponses(responseOf, async () =>
-        lookupFullRecordByIco("31333532", { observer: "unobserved" }),
+        lookupFullRecordByIco("98327381", { observer: "unobserved" }),
       );
       if (!record) {
         return;
       }
-      expect(record.company.ico).toBe("31333532");
+      expect(record.company.ico).toBe("98327381");
       expect(typeof record.company.name).toBe("string");
       expect(record.company.name.length).toBeGreaterThan(0);
       for (const value of [

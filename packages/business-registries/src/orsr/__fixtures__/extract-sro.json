@@ -3,10 +3,10 @@
   "dataSyncDate": "2026-05-28T19:22:28.647",
   "fileReference": {
     "section": "Sro",
-    "insertNumber": 3586,
+    "insertNumber": 29841,
     "court": "B",
-    "formattedValueSpaced": "Sro 3586/B",
-    "formattedValueUrlSafe": "Sro 3586 B"
+    "formattedValueSpaced": "Sro 29841/B",
+    "formattedValueUrlSafe": "Sro 29841 B"
   },
   "legalForm": "SpolocnostsRucenimObmedzenym",
   "courtName": "Mestský súd Bratislava III",
@@ -15,16 +15,16 @@
       "corporateBodyFullName": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "ESET, spol. s r.o."
+          "value": "Tavira Systems, spol. s r.o."
         }
       ],
       "legalForm": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "item": {
@@ -37,12 +37,12 @@
         }
       ],
       "organizationUnit": [],
-      "establishment": "1992-09-17T00:00:00",
+      "establishment": "1991-09-17T00:00:00",
       "termination": null,
       "activities": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "nákup a predaj výpočtovej techniky, elektroniky, kancelárskej techniky a kancelárskych potrieb",
@@ -50,7 +50,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "poskytovanie softwaru /predaj hotových programov na základe zmluvy s autormi alebo vyhotovovanie programov na zákazku/",
@@ -58,7 +58,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "poradenstvo v oblasti výpočtovej techniky a automatizovaných systémov riadenia",
@@ -66,7 +66,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "kúpa rozličného tovaru za účelom jeho ďalšieho predaja a predaj v rozsahu voľnej živnosti",
@@ -74,7 +74,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "reklamná a inzertná činnosť",
@@ -82,7 +82,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "grafická úprava textov pomocou výpočtovej techniky",
@@ -90,7 +90,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2013-03-14T00:00:00",
+          "effectiveFrom": "2012-03-14T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "vykonávanie mimoškolskej vzdelávacej činnosti",
@@ -98,7 +98,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2018-02-08T00:00:00",
+          "effectiveFrom": "2017-02-08T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Prenájom nehnuteľností spojený s poskytovaním iných než základných služieb spojených s prenájmom",
@@ -106,7 +106,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2018-02-08T00:00:00",
+          "effectiveFrom": "2017-02-08T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Prenájom hnuteľných vecí",
@@ -114,7 +114,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2018-02-08T00:00:00",
+          "effectiveFrom": "2017-02-08T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Sprostredkovateľská činnosť v oblasti obchodu, služieb, výroby",
@@ -122,7 +122,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2018-02-08T00:00:00",
+          "effectiveFrom": "2017-02-08T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "(l)\tprenájom nehnuteľností spojený s poskytovaním základných služieb spojených s prenájmom",
@@ -130,7 +130,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "počítačové služby a služby súvisiace s počítačovým spracovaním údajov",
@@ -138,7 +138,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2022-09-28T00:00:00",
+          "effectiveFrom": "2021-09-28T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Konzultačné, poradenské, tréningové a koučovacie služby v oblasti rozvoja ľudských zdrojov",
@@ -146,7 +146,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2022-09-28T00:00:00",
+          "effectiveFrom": "2021-09-28T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Organizovanie športových, kultúrnych a iných spoločenských podujatí",
@@ -154,7 +154,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2022-09-28T00:00:00",
+          "effectiveFrom": "2021-09-28T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Vydavateľská činnosť",
@@ -162,7 +162,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2022-09-28T00:00:00",
+          "effectiveFrom": "2021-09-28T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Vedenie účtovníctva",
@@ -170,7 +170,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2025-02-19T00:00:00",
+          "effectiveFrom": "2024-02-19T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Certifikovaný audítor kybernetickej bezpečnosti",
@@ -178,7 +178,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2025-02-19T00:00:00",
+          "effectiveFrom": "2024-02-19T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Činnosť podnikateľských, organizačných a ekonomických poradcov",
@@ -186,7 +186,7 @@
         },
         {
           "current": true,
-          "effectiveFrom": "2025-02-19T00:00:00",
+          "effectiveFrom": "2024-02-19T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "Služby v oblasti administratívnej správy a služby organizačno-hospodárskej povahy",
@@ -196,80 +196,80 @@
       "otherLegalFacts": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Spoločnosť s ručením obmedzeným bola založená spoločenskou zmluvou zo dňa 26. 6. 1992 v zmysle Zákona č. 513/91 Zb. \r\nStary spis: S.r.o.   7326 "
+          "value": "Spoločnosť s ručením obmedzeným bola založená spoločenskou zmluvou zo dňa 26. 6. 1991 v zmysle Zákona č. 513/91 Zb. \r\nStary spis: S.r.o.   6418 "
         },
         {
           "current": true,
-          "effectiveFrom": "2000-02-07T00:00:00",
+          "effectiveFrom": "1999-02-07T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Zvýšenie základného imania schválené na valnom zhromaždení dňa 3.4.1998.\r\nSpoločenská zmluva - úplné znenie zo dňa 28.6.1999."
+          "value": "Zvýšenie základného imania schválené na valnom zhromaždení dňa 3.4.1997.\r\nSpoločenská zmluva - úplné znenie zo dňa 28.6.1998."
         },
         {
           "current": true,
-          "effectiveFrom": "2005-03-22T00:00:00",
+          "effectiveFrom": "2004-03-22T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Zápisnica z valného zhromaždenia zo dňa 21.2.2005. Dodatok č. 1 k spoločenskej zmluve zo dňa 2.3.2005."
+          "value": "Zápisnica z valného zhromaždenia zo dňa 21.2.2004. Dodatok č. 1 k spoločenskej zmluve zo dňa 2.3.2004."
         },
         {
           "current": true,
-          "effectiveFrom": "2008-04-26T00:00:00",
+          "effectiveFrom": "2007-04-26T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 16.4.2008."
+          "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 16.4.2007."
         },
         {
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Zápisnica z valného zhromaždenia zo dňa 06.04.2009."
+          "value": "Zápisnica z valného zhromaždenia zo dňa 06.04.2008."
         },
         {
           "current": true,
-          "effectiveFrom": "2010-02-19T00:00:00",
+          "effectiveFrom": "2009-02-19T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Zápisnica z valného zhromaždenia zo dňa 21.10.2009."
+          "value": "Zápisnica z valného zhromaždenia zo dňa 21.10.2008."
         },
         {
           "current": true,
-          "effectiveFrom": "2010-06-01T00:00:00",
+          "effectiveFrom": "2009-06-01T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Rozhodnutie jediného spoločníka zo dňa 24.05.2010 o zlúčení so spoločnosťou COMDOM Software, s.r.o., so sídlom Komenského 11/A, 040 01 Košice,  IČO: 35889691, zapísanej v obchodnom registri Okresného súdu Košice I, Oddiel Sro, Vložka č. 20164/V, ktorá bola zrušená bez likvidácie a jej zlučení so spoločnosťou ESET, spol.  s r.o., so sídlom Einsteinova 24, 851 01 Bratislava,  IČO: 31333532, zapísanou v obchodnom registri Okresného súdu Bratislava I, Oddiel Sro, Vložka č. 3586/B, ktorá sa na základe zmluvy o zlúčení zo dňa 24.05.2010, spísanej vo forme notárskej zápisnice N 91/2010, Nz 18316/2010 notárkou JUDr. Lucianou Rebrovou, stáva právnym nástupcom COMDOM Software, s.r.o. a preberá všetky jej práva a záväzky. "
+          "value": "Rozhodnutie jediného spoločníka zo dňa 24.05.2009 o zlúčení so spoločnosťou Kalmar Software, s.r.o., so sídlom Hlavná 58/C, 040 01 Košice,  IČO: 98860208, zapísanej v obchodnom registri Okresného súdu Košice I, Oddiel Sro, Vložka č. 31876/V, ktorá bola zrušená bez likvidácie a jej zlučení so spoločnosťou Tavira Systems, spol.  s r.o., so sídlom Kopčianska 92, 851 01 Bratislava,  IČO: 98327381, zapísanou v obchodnom registri Okresného súdu Bratislava I, Oddiel Sro, Vložka č. 29841/B, ktorá sa na základe zmluvy o zlúčení zo dňa 24.05.2009, spísanej vo forme notárskej zápisnice N 57/2010, Nz 14402/2010 notárkou JUDr. Zuzanou Halásovou, stáva právnym nástupcom Kalmar Software, s.r.o. a preberá všetky jej práva a záväzky. "
         },
         {
           "current": true,
-          "effectiveFrom": "2013-03-14T00:00:00",
+          "effectiveFrom": "2012-03-14T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Zápisnica z valného zhromaždenia zo dňa 30.01.2013."
+          "value": "Zápisnica z valného zhromaždenia zo dňa 30.01.2012."
         },
         {
           "current": true,
-          "effectiveFrom": "2015-11-15T00:00:00",
+          "effectiveFrom": "2014-11-15T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 29.10.2015. Zmluva o zlúčení zo dňa 09.11.2015 vo forme notárskej zápisnice č. N 1953/2015, Nz 41576/2015, NCRls 42480/2015."
+          "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 29.10.2014. Zmluva o zlúčení zo dňa 09.11.2014 vo forme notárskej zápisnice č. N 1127/2014, Nz 38804/2014, NCRls 39615/2014."
         }
       ],
       "equity": [
         {
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "currency": {
             "item": "EUR"
           },
-          "equityValue": 140000.0,
+          "equityValue": 116000,
           "equityValueSpecified": true,
-          "equityValuePaid": 140000.0,
+          "equityValuePaid": 116000,
           "equityValuePaidSpecified": true,
           "equityValueApproved": 0,
           "equityValueApprovedSpecified": false
@@ -281,21 +281,21 @@
           "stakeholder": [
             {
               "current": true,
-              "effectiveFrom": "2022-02-16T00:00:00",
+              "effectiveFrom": "2021-02-16T00:00:00",
               "effectiveTo": "0001-01-01T00:00:00",
               "effectiveToSpecified": false,
-              "value": "Ing. Peter Paško"
+              "value": "Ing. Pavol Vrabec"
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 30800.0,
+          "depositPayedValue": 24500,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 30800.0,
+          "depositValue": 24500,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -308,7 +308,7 @@
           "depositDueDate": "0001-01-01T00:00:00",
           "depositDueDateSpecified": false,
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -316,21 +316,21 @@
           "stakeholder": [
             {
               "current": true,
-              "effectiveFrom": "2022-02-16T00:00:00",
+              "effectiveFrom": "2021-02-16T00:00:00",
               "effectiveTo": "0001-01-01T00:00:00",
               "effectiveToSpecified": false,
-              "value": "Ing. Miroslav Trnka"
+              "value": "Ing. Michal Turček"
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 31850.0,
+          "depositPayedValue": 25110,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 31850.0,
+          "depositValue": 25110,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -343,7 +343,7 @@
           "depositDueDate": "0001-01-01T00:00:00",
           "depositDueDateSpecified": false,
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -351,21 +351,21 @@
           "stakeholder": [
             {
               "current": true,
-              "effectiveFrom": "2022-02-16T00:00:00",
+              "effectiveFrom": "2021-02-16T00:00:00",
               "effectiveTo": "0001-01-01T00:00:00",
               "effectiveToSpecified": false,
-              "value": "Ing. Richard Marko"
+              "value": "Ing. Radovan Kollár"
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 16975.0,
+          "depositPayedValue": 13280,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 16975.0,
+          "depositValue": 13280,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -378,7 +378,7 @@
           "depositDueDate": "0001-01-01T00:00:00",
           "depositDueDateSpecified": false,
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -386,21 +386,21 @@
           "stakeholder": [
             {
               "current": true,
-              "effectiveFrom": "2021-01-30T00:00:00",
+              "effectiveFrom": "2020-01-30T00:00:00",
               "effectiveTo": "0001-01-01T00:00:00",
               "effectiveToSpecified": false,
-              "value": "Ing. Maroš Grund"
+              "value": "Ing. Marek Gábor"
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 16975.0,
+          "depositPayedValue": 13280,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 16975.0,
+          "depositValue": 13280,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -413,7 +413,7 @@
           "depositDueDate": "0001-01-01T00:00:00",
           "depositDueDateSpecified": false,
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -421,21 +421,21 @@
           "stakeholder": [
             {
               "current": true,
-              "effectiveFrom": "2022-02-16T00:00:00",
+              "effectiveFrom": "2021-02-16T00:00:00",
               "effectiveTo": "0001-01-01T00:00:00",
               "effectiveToSpecified": false,
-              "value": "RNDr. Anton Zajac"
+              "value": "RNDr. Andrej Zelenák"
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 12600.0,
+          "depositPayedValue": 9870,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 12600.0,
+          "depositValue": 9870,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -448,7 +448,7 @@
           "depositDueDate": "0001-01-01T00:00:00",
           "depositDueDateSpecified": false,
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -456,21 +456,21 @@
           "stakeholder": [
             {
               "current": true,
-              "effectiveFrom": "2025-02-15T00:00:00",
+              "effectiveFrom": "2024-02-15T00:00:00",
               "effectiveTo": "0001-01-01T00:00:00",
               "effectiveToSpecified": false,
-              "value": "Ján Hrubý"
+              "value": "Jozef Hudák"
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 30800.0,
+          "depositPayedValue": 24500,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 30800.0,
+          "depositValue": 24500,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -483,7 +483,7 @@
           "depositDueDate": "0001-01-01T00:00:00",
           "depositDueDateSpecified": false,
           "current": true,
-          "effectiveFrom": "2025-02-15T00:00:00",
+          "effectiveFrom": "2024-02-15T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         }
@@ -493,7 +493,7 @@
       "statutoryBodyType": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "value": "konatelia"
@@ -506,16 +506,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Peter Paško",
+                "formattedName": "Ing. Pavol Vrabec",
                 "legalName": null,
-                "givenName": ["Peter"],
+                "givenName": [
+                  "Pavol"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Paško"
+                    "value": "Vrabec"
                   }
                 ],
                 "givenFamilyName": null,
@@ -549,9 +551,9 @@
                   "item": "Bratislava - mestská časť Nové Mesto"
                 },
                 "district": null,
-                "streetName": "Bajkalská",
+                "streetName": "Trnavská cesta",
                 "additionalStreetData": null,
-                "buildingNumber": "5/C",
+                "buildingNumber": "72/B",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -582,12 +584,12 @@
             "id": []
           },
           "function": null,
-          "functionCreationDate": "1992-09-17T00:00:00",
+          "functionCreationDate": "1991-09-17T00:00:00",
           "functionTerminationDate": null,
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-04-21T00:00:00",
+          "effectiveFrom": "2021-04-21T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -597,16 +599,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Miroslav Trnka",
+                "formattedName": "Ing. Michal Turček",
                 "legalName": null,
-                "givenName": ["Miroslav"],
+                "givenName": [
+                  "Michal"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Trnka"
+                    "value": "Turček"
                   }
                 ],
                 "givenFamilyName": null,
@@ -640,9 +644,9 @@
                   "item": "Bratislava - mestská časť Ružinov"
                 },
                 "district": null,
-                "streetName": "Záhradnícka",
+                "streetName": "Radlinského",
                 "additionalStreetData": null,
-                "buildingNumber": "60",
+                "buildingNumber": "14",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -673,12 +677,12 @@
             "id": []
           },
           "function": null,
-          "functionCreationDate": "1992-09-17T00:00:00",
+          "functionCreationDate": "1991-09-17T00:00:00",
           "functionTerminationDate": null,
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-04-21T00:00:00",
+          "effectiveFrom": "2021-04-21T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -688,16 +692,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Richard Marko",
+                "formattedName": "Ing. Radovan Kollár",
                 "legalName": null,
-                "givenName": ["Richard"],
+                "givenName": [
+                  "Radovan"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Marko"
+                    "value": "Kollár"
                   }
                 ],
                 "givenFamilyName": null,
@@ -731,9 +737,9 @@
                   "item": "Bratislava - mestská časť Nové Mesto"
                 },
                 "district": null,
-                "streetName": "Stará Klenová",
+                "streetName": "Jelenia",
                 "additionalStreetData": null,
-                "buildingNumber": "13250/28D",
+                "buildingNumber": "5621/9A",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -764,12 +770,12 @@
             "id": []
           },
           "function": null,
-          "functionCreationDate": "2023-12-16T00:00:00",
+          "functionCreationDate": "2022-12-16T00:00:00",
           "functionTerminationDate": null,
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2024-01-04T00:00:00",
+          "effectiveFrom": "2023-01-04T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         }
@@ -777,7 +783,7 @@
       "authorizationToExecute": [
         {
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "value": "V mene spoločnosti voči tretím osobám konajú a podpisujú vždy dvaja konatelia spoločne. V mene spoločnosti konatelia podpisujú tak, že k napísanému alebo vytlačenému obchodnému menu spoločnosti pripoja dvaja konatelia svoj podpis, pričom pri podpise musí byť vždy uvedené slovo „konateľ“."
@@ -797,7 +803,7 @@
           "personData": {
             "physicalPerson": null,
             "corporateBody": {
-              "corporateBodyFullName": "COMDOM Software s.r.o.",
+              "corporateBodyFullName": "Kalmar Software s.r.o.",
               "legalForm": null,
               "activities": null,
               "otherLegalFacts": null,
@@ -825,9 +831,9 @@
                   "item": "Košice"
                 },
                 "district": null,
-                "streetName": "Komenského",
+                "streetName": "Hlavná",
                 "additionalStreetData": null,
-                "buildingNumber": "11/A",
+                "buildingNumber": "58/C",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -866,7 +872,7 @@
                     }
                   }
                 },
-                "identifierValue": "35889691"
+                "identifierValue": "98860208"
               }
             ]
           },
@@ -876,7 +882,7 @@
           "isIdentifiedWithRFO": null,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2010-06-01T00:00:00",
+          "effectiveFrom": "2009-06-01T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -893,7 +899,7 @@
           "personData": {
             "physicalPerson": null,
             "corporateBody": {
-              "corporateBodyFullName": "ESET Authentication Technologies s. r. o.",
+              "corporateBodyFullName": "Tavira Authentication s. r. o.",
               "legalForm": null,
               "activities": null,
               "otherLegalFacts": null,
@@ -921,9 +927,9 @@
                   "item": "Bratislava - mestská časť Petržalka"
                 },
                 "district": null,
-                "streetName": "Einsteinova",
+                "streetName": "Kopčianska",
                 "additionalStreetData": null,
-                "buildingNumber": "24",
+                "buildingNumber": "92",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -962,7 +968,7 @@
                     }
                   }
                 },
-                "identifierValue": "46 498 940"
+                "identifierValue": "98 331 523"
               }
             ]
           },
@@ -972,7 +978,7 @@
           "isIdentifiedWithRFO": null,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2015-11-15T00:00:00",
+          "effectiveFrom": "2014-11-15T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -990,16 +996,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Maroš Grund",
+                "formattedName": "Ing. Marek Gábor",
                 "legalName": null,
-                "givenName": ["Maroš"],
+                "givenName": [
+                  "Marek"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Grund"
+                    "value": "Gábor"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1033,9 +1041,9 @@
                   "item": "Bratislava - mestská časť Staré mesto"
                 },
                 "district": null,
-                "streetName": "Tajovského",
+                "streetName": "Palisády",
                 "additionalStreetData": null,
-                "buildingNumber": "7813/22",
+                "buildingNumber": "3307/16",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1071,7 +1079,7 @@
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2021-01-30T00:00:00",
+          "effectiveFrom": "2020-01-30T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -1089,16 +1097,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Peter Paško",
+                "formattedName": "Ing. Pavol Vrabec",
                 "legalName": null,
-                "givenName": ["Peter"],
+                "givenName": [
+                  "Pavol"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Paško"
+                    "value": "Vrabec"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1132,9 +1142,9 @@
                   "item": "Bratislava - mestská časť Nové Mesto"
                 },
                 "district": null,
-                "streetName": "Bajkalská",
+                "streetName": "Trnavská cesta",
                 "additionalStreetData": null,
-                "buildingNumber": "5/C",
+                "buildingNumber": "72/B",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1170,7 +1180,7 @@
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -1188,16 +1198,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Miroslav Trnka",
+                "formattedName": "Ing. Michal Turček",
                 "legalName": null,
-                "givenName": ["Miroslav"],
+                "givenName": [
+                  "Michal"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Trnka"
+                    "value": "Turček"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1231,9 +1243,9 @@
                   "item": "Bratislava - mestská časť Ružinov"
                 },
                 "district": null,
-                "streetName": "Záhradnícka",
+                "streetName": "Radlinského",
                 "additionalStreetData": null,
-                "buildingNumber": "60",
+                "buildingNumber": "14",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1269,7 +1281,7 @@
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -1287,16 +1299,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Richard Marko",
+                "formattedName": "Ing. Radovan Kollár",
                 "legalName": null,
-                "givenName": ["Richard"],
+                "givenName": [
+                  "Radovan"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Marko"
+                    "value": "Kollár"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1330,9 +1344,9 @@
                   "item": "Bratislava - mestská časť Nové Mesto"
                 },
                 "district": null,
-                "streetName": "Stará Klenová",
+                "streetName": "Jelenia",
                 "additionalStreetData": null,
-                "buildingNumber": "13250/28D",
+                "buildingNumber": "5621/9A",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1368,7 +1382,7 @@
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -1386,16 +1400,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "RNDr. Anton Zajac",
+                "formattedName": "RNDr. Andrej Zelenák",
                 "legalName": null,
-                "givenName": ["Anton"],
+                "givenName": [
+                  "Andrej"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Zajac"
+                    "value": "Zelenák"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1429,9 +1445,9 @@
                   "item": "Bratislava - mestská časť Nové Mesto"
                 },
                 "district": null,
-                "streetName": "Bajkalská",
+                "streetName": "Trnavská cesta",
                 "additionalStreetData": null,
-                "buildingNumber": "5/C",
+                "buildingNumber": "72/B",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1467,7 +1483,7 @@
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -1485,16 +1501,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Matej Bošňák - predseda",
+                "formattedName": "Ing. Martin Benko - predseda",
                 "legalName": null,
-                "givenName": ["Matej"],
+                "givenName": [
+                  "Martin"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Bošňák"
+                    "value": "Benko"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1528,9 +1546,9 @@
                   "item": "Ivanka pri Dunaji"
                 },
                 "district": null,
-                "streetName": "Kmeťova",
+                "streetName": "Grösslingová",
                 "additionalStreetData": null,
-                "buildingNumber": "13",
+                "buildingNumber": "27",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1561,12 +1579,12 @@
             "id": []
           },
           "function": null,
-          "functionCreationDate": "2022-01-01T00:00:00",
+          "functionCreationDate": "2021-01-01T00:00:00",
           "functionTerminationDate": null,
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -1584,16 +1602,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Maroš Grund",
+                "formattedName": "Ing. Marek Gábor",
                 "legalName": null,
-                "givenName": ["Maroš"],
+                "givenName": [
+                  "Marek"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Grund"
+                    "value": "Gábor"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1627,9 +1647,9 @@
                   "item": "Bratislava - mestská časť Staré Mesto"
                 },
                 "district": null,
-                "streetName": "Tajovského",
+                "streetName": "Palisády",
                 "additionalStreetData": null,
-                "buildingNumber": "7813/22",
+                "buildingNumber": "3307/16",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1660,12 +1680,12 @@
             "id": []
           },
           "function": null,
-          "functionCreationDate": "2022-01-01T00:00:00",
+          "functionCreationDate": "2021-01-01T00:00:00",
           "functionTerminationDate": null,
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -1683,16 +1703,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "RNDr. Anton Zajac",
+                "formattedName": "RNDr. Andrej Zelenák",
                 "legalName": null,
-                "givenName": ["Anton"],
+                "givenName": [
+                  "Andrej"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Zajac"
+                    "value": "Zelenák"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1726,9 +1748,9 @@
                   "item": "Bratislava - mestská časť Nové Mesto"
                 },
                 "district": null,
-                "streetName": "Bajkalská",
+                "streetName": "Trnavská cesta",
                 "additionalStreetData": null,
-                "buildingNumber": "5/C",
+                "buildingNumber": "72/B",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1759,12 +1781,12 @@
             "id": []
           },
           "function": null,
-          "functionCreationDate": "2022-01-01T00:00:00",
+          "functionCreationDate": "2021-01-01T00:00:00",
           "functionTerminationDate": null,
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -1782,16 +1804,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ján Hrubý",
+                "formattedName": "Jozef Hudák",
                 "legalName": null,
-                "givenName": ["Ján"],
+                "givenName": [
+                  "Jozef"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Hrubý"
+                    "value": "Hudák"
                   }
                 ],
                 "givenFamilyName": null,
@@ -1825,9 +1849,9 @@
                   "item": "Bratislava - mestská časť Ružinov"
                 },
                 "district": null,
-                "streetName": "Pribinova",
+                "streetName": "Dulovo námestie",
                 "additionalStreetData": null,
-                "buildingNumber": "17130/30",
+                "buildingNumber": "6120/12",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -1863,7 +1887,7 @@
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2025-02-15T00:00:00",
+          "effectiveFrom": "2024-02-15T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         }
@@ -1876,7 +1900,7 @@
     "physicalAddress": [
       {
         "current": true,
-        "effectiveFrom": "2009-07-23T00:00:00",
+        "effectiveFrom": "2008-07-23T00:00:00",
         "effectiveTo": "0001-01-01T00:00:00",
         "effectiveToSpecified": false,
         "addressLine": null,
@@ -1887,9 +1911,9 @@
           "item": "Bratislava"
         },
         "district": null,
-        "streetName": "Einsteinova",
+        "streetName": "Kopčianska",
         "additionalStreetData": null,
-        "buildingNumber": "24",
+        "buildingNumber": "92",
         "propertyRegistrationNumber": null,
         "addressPoint": null,
         "buildingIndex": null,
@@ -1920,7 +1944,7 @@
     "id": [
       {
         "current": true,
-        "effectiveFrom": "1992-09-17T00:00:00",
+        "effectiveFrom": "1991-09-17T00:00:00",
         "effectiveTo": "0001-01-01T00:00:00",
         "effectiveToSpecified": false,
         "identifierType": {
@@ -1932,7 +1956,7 @@
             }
           }
         },
-        "identifierValue": "31333532"
+        "identifierValue": "98327381"
       }
     ]
   },
