@@ -684,18 +684,11 @@ const runSingleConsultWorker = async ({
   const timeoutController = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutOutcome = new Promise<
-    Awaited<ReturnType<ExecuteCloudConsultWorkerFn>>
-  >((resolve) => {
+  const timeoutOutcome = new Promise<{ outcome: "timeout" }>((resolve) => {
     timer = setTimeout(() => {
       timedOut = true;
       timeoutController.abort();
-      resolve({
-        outcome: "failed",
-        reason: "aborted",
-        message: "The model timed out before completing a response.",
-        usage: undefined,
-      });
+      resolve({ outcome: "timeout" });
     }, workerTimeoutMs);
   });
 
@@ -710,6 +703,16 @@ const runSingleConsultWorker = async ({
       }),
       timeoutOutcome,
     ]);
+
+    if (result.outcome === "timeout") {
+      return {
+        id: worker.id,
+        target: worker.target,
+        status: CHAT_CONSULT_WORKER_STATUS.error,
+        errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
+        message: "The model timed out before completing a response.",
+      };
+    }
 
     if (result.outcome === "completed") {
       const actualProvider = isConsultCloudProvider(worker.model.provider)

@@ -2784,9 +2784,7 @@ const renderConsultStatusIcon = (
     );
   }
   return (
-    <SubagentsCallStatusIndicator
-      status={SPAWN_SUBAGENTS_CALL_STATUS.completed}
-    />
+    <SubagentsCallStatusIndicator status={SPAWN_SUBAGENTS_CALL_STATUS.done} />
   );
 };
 
