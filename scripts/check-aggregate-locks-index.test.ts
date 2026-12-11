@@ -20,6 +20,7 @@ test("both inventory modes require conflicts to be resolved and staged before co
   const env = {
     PATH: process.env["PATH"],
     HOME: cwd,
+    GIT_CONFIG_NOSYSTEM: "1",
     TMPDIR: tmpdir(),
     BASE_SHA: "HEAD",
   };
@@ -43,6 +44,7 @@ test("both inventory modes require conflicts to be resolved and staged before co
   git("init", "-b", "main");
   git("config", "user.name", "Inventory");
   git("config", "user.email", "inventory@example.org");
+  git("config", "commit.gpgsign", "false");
   writeFileSync(path.join(cwd, "payments.ts"), 'payments.for("update");\n');
   git("add", "payments.ts");
   edit("ledger");
@@ -52,7 +54,7 @@ test("both inventory modes require conflicts to be resolved and staged before co
   edit("currentLedger");
 
   const baseline = path.join(cwd, AGGREGATE_LOCK_BASELINE_PATH);
-  mkdirSync(path.dirname(baseline));
+  mkdirSync(path.dirname(baseline), { recursive: true });
   const clean = inventory("--generate");
   expect(clean.exitCode, clean.stderr.toString()).toBe(0);
   const rows = parseAggregateLockBaseline(readFileSync(baseline, "utf-8"));
