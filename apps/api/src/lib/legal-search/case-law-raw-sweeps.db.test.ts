@@ -15,10 +15,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
-import {
-  CASE_LAW_LIVE_LEGACY_RAW_INDEX,
-  LIVE_LEGACY_RAW_INDEX_PREDICATE_SQL,
-} from "@/api/lib/legal-search/case-law-legacy-reference-sql";
+import { CASE_LAW_LIVE_LEGACY_RAW_INDEX } from "@/api/lib/legal-search/case-law-legacy-reference-sql";
 import {
   RAW_LAYOUT_MODE,
   reconcileCaseLawRawLayoutPage,
@@ -285,14 +282,11 @@ const migrationCreate = (directory: string, indexName: string): string => {
 };
 
 test(
-  "migration and online indexes match the schema-built source indexes",
+  // The live legacy raw index is built online and checked against its online
+  // declaration in `db/case-law-live-legacy-raw-index.db.test.ts`.
+  "migration indexes match the schema-built source indexes",
   async () => {
     for (const { create, indexName } of [
-      {
-        // The online entry builds the index from this same predicate text.
-        create: `CREATE INDEX CONCURRENTLY "${CASE_LAW_LIVE_LEGACY_RAW_INDEX}" ON public."case_law_decisions" USING btree ("source_id", "id") WHERE ${LIVE_LEGACY_RAW_INDEX_PREDICATE_SQL}`,
-        indexName: CASE_LAW_LIVE_LEGACY_RAW_INDEX,
-      },
       {
         create: migrationCreate(
           "20260928171100_case_law_source_id_page_idx",
