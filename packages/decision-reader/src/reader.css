@@ -383,6 +383,53 @@ a.reader-note-ref:hover {
   }
 }
 
+/* Published paragraph numbers hang in a scaled gutter at wide reading widths
+   and fold inline into the opening line below 32rem so nothing hangs in the
+   left margin of a narrow inspector pane. */
+.reader-numbered-paragraph {
+  padding-inline-start: 2.25em;
+}
+
+.reader-paragraph-number {
+  position: absolute;
+  inset-inline-start: 0;
+}
+
+.reader-paragraph-number-link:hover,
+.reader-paragraph-number-link:focus-visible {
+  color: var(--color-foreground);
+}
+
+@container reader-canvas (max-width: 32rem) {
+  .reader-numbered-paragraph {
+    padding-inline-start: 0;
+  }
+
+  .reader-paragraph-number {
+    position: static;
+    display: inline;
+    margin-inline-end: 0.5em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .reader-paragraph-number > .reader-paragraph-number-link::after {
+    content: " ¶";
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+
+  .reader-paragraph-number > .reader-paragraph-number-link:hover::after,
+  .reader-paragraph-number
+    > .reader-paragraph-number-link:focus-visible::after {
+    opacity: 1;
+  }
+
+  .reader-numbered-paragraph > a[data-reader-chrome] {
+    display: none;
+  }
+}
+
 .reader-page-marker:hover {
   color: var(--color-primary);
   border-top-color: var(--color-primary);

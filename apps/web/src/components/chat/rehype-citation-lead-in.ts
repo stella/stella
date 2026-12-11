@@ -1,6 +1,11 @@
 import type { Element, ElementContent, Root, Text } from "hast";
 
-import { trimAnchoredTextWhitespace } from "@/components/chat/rehype-markdown-source-offsets";
+import { isKnownCourtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
+
+import {
+  trimAnchoredTextEnd,
+  trimAnchoredTextWhitespace,
+} from "@/components/chat/rehype-markdown-source-offsets";
 import { LEAD_IN_MAX_LENGTH } from "@/components/references/citation-lead-in.logic";
 
 /**
@@ -10,6 +15,15 @@ import { LEAD_IN_MAX_LENGTH } from "@/components/references/citation-lead-in.log
  */
 export const CITATION_LEAD_IN_PROPERTY = "dataLeadIn";
 export const CITATION_LEAD_IN_ATTRIBUTE = "data-lead-in";
+
+/**
+ * A trailing bare court abbreviation absorbed from the text node immediately
+ * before a link (e.g. `NS ` before `[25 Cdo 3528/2016](…)`) so the inline
+ * decision chip renders `[NS] 25 Cdo 3528/2016` consistently. Non-matching
+ * links re-emit the absorbed text so no prose is ever lost.
+ */
+export const CITATION_ABSORBED_COURT_PROPERTY = "dataAbsorbedCourt";
+export const CITATION_ABSORBED_COURT_ATTRIBUTE = "data-absorbed-court";
 
 /**
  * Marks an element an earlier plugin drew in place of a citation that is not
@@ -136,6 +150,43 @@ const adjacentText = (
 
 const OPENS_PARENTHESIS = /\(\s*$/u;
 const CLOSES_PARENTHESIS = /^\s*\)/u;
+const TRAILING_COURT_ABBREVIATION =
+  /(?:^|[\s([„"'])(?<abbr>[\p{L}]{2,6})(?<space>\s+)$/u;
+
+/**
+ * When the text node immediately preceding a link ends with a bare known court
+ * abbreviation (e.g. `NS `, `NSS `, `ÚS `), strips that trailing abbreviation
+ * and records it on the link so a matching decision citation renders a unified
+ * `[NS] 25 Cdo 3528/2016` chip instead of `NS 25 Cdo 3528/2016`.
+ */
+const absorbTrailingCourtAbbreviation = (
+  link: Element,
+  ancestors: readonly Parent[],
+): string | undefined => {
+  if (link.tagName !== "a") {
+    return undefined;
+  }
+  const before = adjacentText(link, ancestors, "before");
+  if (before === undefined) {
+    return undefined;
+  }
+  const match = TRAILING_COURT_ABBREVIATION.exec(before.text.value);
+  const abbr = match?.groups?.["abbr"];
+  const space = match?.groups?.["space"];
+  if (
+    abbr === undefined ||
+    space === undefined ||
+    !isKnownCourtAbbreviation(abbr)
+  ) {
+    return undefined;
+  }
+  const removed = trimAnchoredTextEnd(
+    before.text,
+    before.parent,
+    abbr.length + space.length,
+  );
+  return removed ? abbr : undefined;
+};
 
 /**
  * A link written inside parentheses keeps them tight: "( [§ 240](…) )" reads
@@ -195,11 +246,15 @@ export const rehypeCitationLeadIn = () => (tree: Root) => {
         child.tagName === "a" ||
         child.properties[CITATION_SITE_PROPERTY] !== undefined
       ) {
+        const absorbedCourt = absorbTrailingCourtAbbreviation(child, chain);
         tightenParentheses(child, chain);
         const leadIn = leadInOf(child, chain);
         child.properties = {
           ...child.properties,
           [CITATION_LEAD_IN_PROPERTY]: leadIn,
+          ...(absorbedCourt === undefined
+            ? {}
+            : { [CITATION_ABSORBED_COURT_PROPERTY]: absorbedCourt }),
         };
         continue;
       }

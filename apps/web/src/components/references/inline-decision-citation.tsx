@@ -5,7 +5,10 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { CitationChip } from "@/components/references/citation-chip";
 import { CitationClosing } from "@/components/references/citation-closing";
 import type { DecisionCitationMetadata } from "@/components/references/decision-citation-chip.logic";
-import { inlineDecisionCitationLayout } from "@/components/references/inline-decision-citation.logic";
+import {
+  absorbedCourtPrefix,
+  inlineDecisionCitationLayout,
+} from "@/components/references/inline-decision-citation.logic";
 
 type InlineDecisionCitationProps = {
   decision: DecisionCitationMetadata;
@@ -17,6 +20,8 @@ type InlineDecisionCitationProps = {
   citingText: ReactNode;
   /** The answer's prose before `citingText` (`rehypeCitationLeadIn`). */
   leadIn: string | undefined;
+  /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
+  absorbedCourt?: string | undefined;
   paragraphNumber: number | null;
   onOpenInSidePanel: () => void;
   /** Punctuation after the citation, kept on the chip's line (`CitationClosing`). */
@@ -32,6 +37,7 @@ export const InlineDecisionCitation = ({
   decision,
   citingText,
   leadIn,
+  absorbedCourt,
   paragraphNumber,
   onOpenInSidePanel,
   closing,
@@ -41,9 +47,14 @@ export const InlineDecisionCitation = ({
     leadIn,
     decision,
   );
-  // When the words before it already name the court, the badge would say it
-  // twice ("Shodně NS NS 30 Cdo …"): the case number alone is the citation,
-  // quietly underlined like the rest of the prose.
+  const restoredPrefix = absorbedCourtPrefix(
+    absorbedCourt,
+    decision.courtShortCode,
+    courtNamed,
+  );
+  // When the words before it already name the court in full words, the badge
+  // would say it twice ("Nejvyšší soud [NS] 30 Cdo …"): the case number alone
+  // is the citation, quietly underlined like the rest of the prose.
   const chip = courtNamed ? (
     <CitationChip
       kind="decision"
@@ -68,6 +79,7 @@ export const InlineDecisionCitation = ({
   if (presentation.kind === "chip-replaces-text") {
     return (
       <>
+        {restoredPrefix}
         {presentation.before}
         <CitationClosing closing={closing}>
           {chip}
@@ -78,6 +90,7 @@ export const InlineDecisionCitation = ({
   }
   return (
     <>
+      {restoredPrefix}
       {presentation.label}
       {separator}
       <CitationClosing closing={closing}>{chip}</CitationClosing>

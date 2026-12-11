@@ -419,6 +419,7 @@
     "showDetails": "Részletek megjelenítése",
     "showLess": "Kevesebb megjelenítése",
     "showMore": "Több megjelenítése",
+    "showMoreCount": "További {count} megjelenítése",
     "showOptions": "Lehetőségek megjelenítése",
     "showSecretValue": "Titkos érték megjelenítése",
     "signOut": "Kijelentkezés",

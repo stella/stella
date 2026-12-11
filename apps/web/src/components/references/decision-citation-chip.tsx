@@ -48,31 +48,55 @@ type DecisionCitationOverSourceText = {
   paragraphNumber?: never;
   label?: never;
   citingText?: never;
+  triggerClassName?: never;
 };
 
-/** A reference drawn on a surface of its own: an answer, a list, a card. */
-type DecisionCitationBesideText = {
+/**
+ * Prose that already names the decision ("III. ÚS 2429/24") after the court
+ * was named in full words. It becomes the trigger itself, quietly underlined,
+ * instead of being followed by a badge that repeats the court.
+ */
+type DecisionCitationUnderlinedLabel = {
   sourceText?: never;
+  label: ReactNode;
+  /** The court's own number on the cited block; null when it printed none. */
+  paragraphNumber?: number | null | undefined;
+  presentation?: never;
+  citingText?: never;
+  triggerClassName?: never;
+};
+
+/**
+ * A caller-formatted trigger (such as a citation list row) that owns its own
+ * layout. Mutually exclusive with `presentation`, so a pre-formatted trigger
+ * can never also append a landmark icon, second badge, or second docket.
+ */
+type DecisionCitationCustomTrigger = {
+  sourceText?: never;
+  label?: never;
+  citingText: ReactNode;
+  triggerClassName?: string | undefined;
+  presentation?: never;
+  paragraphNumber?: never;
+};
+
+/** A decision badge chip drawn on a surface of its own: an answer, a list, a card. */
+type DecisionCitationBadgeChip = {
+  sourceText?: never;
+  label?: never;
+  citingText?: never;
+  triggerClassName?: never;
   presentation?: DecisionCitationPresentation | undefined;
   /** The court's own number on the cited block; null when it printed none. */
   paragraphNumber?: number | null | undefined;
-  /**
-   * Prose that already names the decision ("III. ÚS 2429/24"). It becomes
-   * the trigger itself, quietly underlined, instead of being followed by a
-   * badge that repeats the court the text just named.
-   */
-  label?: ReactNode;
-  /**
-   * Words for the decision on a surface that is not the decision's text,
-   * drawn ahead of the badge inside the same trigger, so the whole reference
-   * opens the preview and not only its badge.
-   */
-  citingText?: ReactNode;
 };
 
-/** How a decision chip draws itself: over source text, or beside text. */
+/** How a decision chip draws itself: over source text, underlined label, custom trigger, or badge chip. */
 export type DecisionCitationDrawing =
-  DecisionCitationOverSourceText | DecisionCitationBesideText;
+  | DecisionCitationOverSourceText
+  | DecisionCitationUnderlinedLabel
+  | DecisionCitationCustomTrigger
+  | DecisionCitationBadgeChip;
 
 export type DecisionCitationChipProps = DecisionCitationChipShared &
   DecisionCitationDrawing;
@@ -107,14 +131,14 @@ const DecisionCitationLabel = ({
       return paragraph === null ? (
         badge
       ) : (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-baseline gap-1">
           {badge}
           {paragraph}
         </span>
       );
     case DECISION_CITATION_PRESENTATION.expanded:
       return (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex items-baseline gap-1">
           <LandmarkIcon aria-hidden="true" className="size-3 shrink-0" />
           {badge}
           <BidiText as="span">{decision.caseNumber}</BidiText>
@@ -122,10 +146,11 @@ const DecisionCitationLabel = ({
         </span>
       );
     case DECISION_CITATION_PRESENTATION.inline:
-      // Inside a line of prose: the badge takes the text's face, and the
-      // case number never breaks across lines.
+      // Inside a line of prose: the badge takes the text's face as a non-underlined
+      // prefix, while the docket inherits font weight and carries the same dotted
+      // underline cue as badge-less inline citations.
       return (
-        <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+        <span className="inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums">
           <DocumentIdentityBadge
             identity={{
               kind: "decision",
@@ -133,7 +158,14 @@ const DecisionCitationLabel = ({
             }}
             size="prose"
           />
-          <BidiText as="span">{decision.caseNumber}</BidiText>
+          <span
+            className={cn(
+              UNDERLINED_CITATION_CLASS_NAME,
+              "group-hover/citation:decoration-foreground-muted group-data-[popup-open]/citation:decoration-foreground-muted",
+            )}
+          >
+            <BidiText as="span">{decision.caseNumber}</BidiText>
+          </span>
           {paragraph}
         </span>
       );
@@ -150,17 +182,20 @@ const triggerShapeClassName = ({
   sourceText,
   label,
   citingText,
-}: Pick<DecisionCitationBesideText, "label" | "citingText"> & {
+  triggerClassName,
+}: {
   sourceText: ReactNode;
+  label: ReactNode;
+  citingText: ReactNode;
+  triggerClassName: string | undefined;
 }): string => {
   if (sourceText !== undefined || label !== undefined) {
     return UNDERLINED_CITATION_CLASS_NAME;
   }
   if (citingText !== undefined) {
-    // Inline, so a long reference still wraps with the prose.
-    return "rounded-sm";
+    return cn("rounded-sm", triggerClassName);
   }
-  return "inline-flex rounded-sm align-baseline";
+  return "inline-flex items-baseline rounded-sm align-baseline no-underline";
 };
 
 const DecisionCitationTriggerContent = ({
@@ -170,27 +205,25 @@ const DecisionCitationTriggerContent = ({
   paragraph,
   presentation,
   sourceText,
-}: Pick<DecisionCitationBesideText, "citingText" | "label"> &
-  Pick<DecisionCitationChipShared, "decision"> & {
-    /** The court's number, already in the reader's formatting locale. */
-    paragraph: string | null;
-    presentation: DecisionCitationPresentation;
-    sourceText: ReactNode;
-    // Explicit ReactNode: returning `sourceText` infers a type containing
-    // React 19's Promise<AwaitedReactNode> member, which promise-function-async
-    // would otherwise flag on this sync component.
-  }): ReactNode => {
+}: {
+  citingText: ReactNode;
+  decision: DecisionCitationMetadata;
+  label: ReactNode;
+  /** The court's number, already in the reader's formatting locale. */
+  paragraph: string | null;
+  presentation: DecisionCitationPresentation;
+  sourceText: ReactNode;
+  // Explicit ReactNode: returning `sourceText` infers a type containing
+  // React 19's Promise<AwaitedReactNode> member, which promise-function-async
+  // would otherwise flag on this sync component.
+}): ReactNode => {
   const t = useTranslations();
   if (sourceText !== undefined) {
     return sourceText;
   }
-  const badge = (
-    <DecisionCitationLabel
-      decision={decision}
-      presentation={presentation}
-      paragraphNumber={paragraph}
-    />
-  );
+  if (citingText !== undefined) {
+    return citingText;
+  }
   if (label !== undefined) {
     return (
       <>
@@ -203,17 +236,12 @@ const DecisionCitationTriggerContent = ({
       </>
     );
   }
-  if (citingText === undefined) {
-    return badge;
-  }
   return (
-    <>
-      {citingText}
-      {/* The badge is not the citing text's words: as reader chrome it stays
-          off the offsets a selection is stored in, so a quote around a
-          citation still matches the decision text. */}
-      <span data-reader-chrome=""> {badge}</span>
-    </>
+    <DecisionCitationLabel
+      decision={decision}
+      presentation={presentation}
+      paragraphNumber={paragraph}
+    />
   );
 };
 
@@ -227,6 +255,7 @@ export const DecisionCitationChip = (props: DecisionCitationChipProps) => {
   const { decision, passage, preview, onOpenInSidePanel, sourceText } = props;
   const label = props.label;
   const citingText = props.citingText;
+  const triggerClassName = props.triggerClassName;
   const presentation =
     props.presentation ?? DECISION_CITATION_PRESENTATION.compact;
   const paragraphNumber = props.paragraphNumber ?? null;
@@ -330,10 +359,21 @@ export const DecisionCitationChip = (props: DecisionCitationChipProps) => {
           <a
             aria-label={reference}
             className={cn(
-              "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
-              triggerShapeClassName({ sourceText, label, citingText }),
+              "group/citation focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
+              triggerShapeClassName({
+                sourceText,
+                label,
+                citingText,
+                triggerClassName,
+              }),
             )}
-            data-citation-presentation={presentation}
+            data-citation-presentation={
+              sourceText === undefined &&
+              label === undefined &&
+              citingText === undefined
+                ? presentation
+                : undefined
+            }
             data-decision-citation={decision.decisionId}
             href={sanitizeHref(readerHref)}
           />

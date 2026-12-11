@@ -235,14 +235,7 @@ export const ProvisionsCited = ({
     if (!open) {
       return null;
     }
-    return (
-      <section className="flex flex-col gap-2">
-        <h3 className="text-foreground-strong-muted text-xs font-medium">
-          {t("caseLaw.viewer.provisionsCited")}
-        </h3>
-        {content}
-      </section>
-    );
+    return <section className="flex flex-col gap-2">{content}</section>;
   }
 
   return (

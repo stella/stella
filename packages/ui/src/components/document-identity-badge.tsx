@@ -84,7 +84,9 @@ function documentIdentityMark(
             className={cn(
               "max-w-full overflow-hidden",
               abbreviation.length > 4 &&
-                "px-0.5 text-[9px] leading-[inherit] tracking-normal",
+                (size === "prose"
+                  ? "px-[0.25em] text-[0.65em] tracking-normal"
+                  : "px-0.5 text-[9px] leading-[inherit] tracking-normal"),
             )}
           />
         </span>

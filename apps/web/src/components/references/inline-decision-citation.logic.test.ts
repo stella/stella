@@ -20,9 +20,13 @@ const text = (
 ) =>
   inlineDecisionCitationText({ citingText, leadIn, decision, paragraphMark });
 
-test("prose that names the court keeps the court's code out", () => {
-  expect(text("", "Shodně NS ")).toBe("30 Cdo 1/2020 ¶ 6");
+test("prose that names the court in full words keeps the court's code out", () => {
   expect(text("", "Shodně Nejvyšší soud ")).toBe("30 Cdo 1/2020 ¶ 6");
+});
+
+test("bare court abbreviation inside citing text is unified into one court code", () => {
+  expect(text("NS 30 Cdo 1/2020", "Podle ")).toBe("NS 30 Cdo 1/2020 ¶ 6");
+  expect(text("(NS 30 Cdo 1/2020)", "")).toBe("(NS 30 Cdo 1/2020 ¶ 6)");
 });
 
 test("prose that does not name the court gets its code before the number", () => {

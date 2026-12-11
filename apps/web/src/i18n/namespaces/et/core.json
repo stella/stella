@@ -419,6 +419,7 @@
     "showDetails": "Näita üksikasju",
     "showLess": "Näita vähem",
     "showMore": "Näita rohkem",
+    "showMoreCount": "Kuva veel {count}",
     "showOptions": "Näita valikuid",
     "showSecretValue": "Kuva salajane väärtus",
     "signOut": "Logi välja",

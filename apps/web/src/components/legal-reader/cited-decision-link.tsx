@@ -27,7 +27,6 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { CitationChip } from "@/components/references/citation-chip";
 import type { DecisionCitationDrawing } from "@/components/references/citation-chip";
 import { decisionCitationCourtLabel } from "@/components/references/decision-citation-chip.logic";
-import type { DecisionCitationPresentation } from "@/components/references/decision-citation-presentation.logic";
 import {
   CITATION_TREATMENT_DOT,
   CITATION_TREATMENT_LABEL,
@@ -88,7 +87,6 @@ type CitedDecisionChipProps = CitedDecisionPreviewProps & {
 type CitedDecisionLinkProps = CitedDecisionPreviewProps & {
   decision: CitedDecisionTarget;
   occurrences?: CitationOccurrenceNavigation | undefined;
-  presentation?: DecisionCitationPresentation | undefined;
   children: ReactNode;
   className?: string | undefined;
 };
@@ -162,19 +160,18 @@ const CitingPassage = ({
 };
 
 /**
- * A cited decision in a list of citations: its label and, with it, the court
- * chip, which together open the shared preview.
+ * A cited decision in a list of citations: caller-formatted trigger content
+ * that opens the shared preview without appending a duplicate badge or docket.
  */
 export const CitedDecisionLink = ({
   children,
   className,
-  presentation,
   ...chip
 }: CitedDecisionLinkProps) => (
   <CitedDecisionChip
     {...chip}
-    citingText={<span className={className}>{children}</span>}
-    presentation={presentation}
+    citingText={children}
+    triggerClassName={className}
   />
 );
 
@@ -195,17 +192,31 @@ export const CitedDecisionSourceText = ({
   />
 );
 
+const decisionCitationDrawingFromProps = (
+  props: CitedDecisionChipProps,
+): DecisionCitationDrawing => {
+  if (props.sourceText !== undefined) {
+    return { sourceText: props.sourceText };
+  }
+  if (props.label !== undefined) {
+    return { label: props.label, paragraphNumber: props.paragraphNumber };
+  }
+  if (props.citingText !== undefined) {
+    return {
+      citingText: props.citingText,
+      triggerClassName: props.triggerClassName,
+    };
+  }
+  return {
+    paragraphNumber: props.paragraphNumber,
+    presentation: props.presentation,
+  };
+};
+
 /** The shared decision chip, wired to open the decision beside the text. */
 export const CitedDecisionChip = (props: CitedDecisionChipProps) => {
   const { decision, passage, treatment, occurrences } = props;
-  const drawing: DecisionCitationDrawing =
-    props.sourceText === undefined
-      ? {
-          label: props.label,
-          citingText: props.citingText,
-          presentation: props.presentation,
-        }
-      : { sourceText: props.sourceText };
+  const drawing = decisionCitationDrawingFromProps(props);
   const inspector = useInspectorView();
   const params = createCaseLawDecisionRouteParams({
     caseNumber: decision.caseNumber,

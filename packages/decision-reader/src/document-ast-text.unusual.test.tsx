@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { expect, test } from "bun:test";
 import fc from "fast-check";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import type { Block, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
@@ -116,14 +118,15 @@ test("all supported list depths render without flattening their anchors", () => 
     expect(markup).toContain(`(${String(depth)}) item`);
   }
   for (const [depth, indent] of [
-    [1, "ms-4 sm:ms-8"],
-    [2, "ms-8 sm:ms-16"],
-    [3, "ms-12 sm:ms-24"],
-    [4, "ms-16 sm:ms-32"],
+    [1, "ms-4 @[32rem]/reader-canvas:ms-8"],
+    [2, "ms-8 @[32rem]/reader-canvas:ms-16"],
+    [3, "ms-12 @[32rem]/reader-canvas:ms-24"],
+    [4, "ms-16 @[32rem]/reader-canvas:ms-32"],
   ] as const) {
+    const escaped = indent.replaceAll(/[[\]/]/gu, "\\$&");
     expect(markup).toMatch(
       new RegExp(
-        `<p class="[^"]*${indent}[^"]*"[^>]*id="depth-${String(depth)}"`,
+        `<p class="[^"]*${escaped}[^"]*"[^>]*id="depth-${String(depth)}"`,
         "u",
       ),
     );
@@ -243,9 +246,42 @@ test("a published paragraph number is named by its own attribute", () => {
   ]);
   // Exactly one box, the numbered paragraph's, and it holds only the number.
   expect(markup.match(/data-paragraph-number=""/gu)).toHaveLength(1);
+  expect(markup).toContain("reader-numbered-paragraph");
+  expect(markup).toContain("reader-paragraph-number");
   const box =
     /<span[^>]*\bdata-paragraph-number=""[^>]*>(?<inner>.*?)<\/span><\/span>/u.exec(
       markup,
     );
   expect(box?.groups?.["inner"]?.replaceAll(/<[^>]*>/gu, "")).toBe("13");
+});
+
+test("numbered paragraph renders permalink link on the paragraph number when copy adapter is provided", () => {
+  const css = readFileSync(
+    path.resolve(import.meta.dir, "reader.css"),
+    "utf-8",
+  );
+  expect(css).toContain("padding-inline-start: 2.25em;");
+  expect(css).toContain("@container reader-canvas (max-width: 32rem)");
+  expect(css).toContain("position: static;");
+  expect(css).toContain("margin-inline-end: 0.5em;");
+
+  const markup = renderToStaticMarkup(
+    <ReaderPresentationProvider
+      adapters={{
+        messages,
+        renderPermalinkCopy: ({ render }) =>
+          render({ copied: false, copy: () => undefined }),
+      }}
+    >
+      <BlockRenderer
+        activeMatchIndex={0}
+        block={paragraph("p-7", "Narrow reader paragraph.", { number: 7 })}
+        rangesByPieceId={{}}
+        variant="case-law"
+      />
+    </ReaderPresentationProvider>,
+  );
+  expect(markup).toContain('class="reader-paragraph-number-link');
+  expect(markup).toContain('href="#p-7"');
+  expect(css).toContain(".reader-numbered-paragraph > a[data-reader-chrome]");
 });
