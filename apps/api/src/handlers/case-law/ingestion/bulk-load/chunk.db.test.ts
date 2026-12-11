@@ -50,13 +50,13 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   reconcileCaseLawCorpusUploadIntents,
+  recordCorpusPackRefsTx,
   settleReservedCaseLawCorpusUpload,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatchEntry } from "@/api/lib/legal-search/corpus-pack-batch";
-import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/corpus-pack-refs";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import {
   CORPUS_TOMBSTONE_REASON,

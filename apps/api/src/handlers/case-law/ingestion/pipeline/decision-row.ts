@@ -83,15 +83,13 @@ import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   cancelCaseLawCorpusUploadIntents,
   claimStagedCaseLawCorpusUploadsTx,
+  recordMovedCorpusPackRefsTx,
   settleClaimedCaseLawCorpusUploadsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  packPointersMovedSql,
-  recordMovedCorpusPackRefsTx,
-} from "@/api/lib/legal-search/corpus-pack-refs";
+import { packPointersMovedSql } from "@/api/lib/legal-search/corpus-pack-refs";
 import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";

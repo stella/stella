@@ -18,11 +18,8 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   cancelCaseLawCorpusUploadIntents,
   enqueueStoredCaseLawCorpusKeyCleanupsTx,
+  recordCorpusPackRefsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
-import {
-  packPointersMovedSql,
-  recordMovedCorpusPackRefsTx,
-} from "@/api/lib/legal-search/corpus-pack-refs";
 import {
   lockCaseLawProjectabilitySourcesTx,
   projectCaseLawDecisionsTx,
@@ -202,12 +199,14 @@ export const backfillCaseLawRedactionTombstones: SchedulerTask = async ({
                 isNull(caseLawDecisions.redactedAt),
               ),
             )
-            .returning({
-              id: caseLawDecisions.id,
-              packPointersMoved: packPointersMovedSql,
-            });
-    // A redacted row keeps no pack reference.
-    await recordMovedCorpusPackRefsTx(tx, repaired);
+            .returning({ id: caseLawDecisions.id });
+    // A redacted row keeps no pack reference, the raw pointer's included,
+    // which the update leaves in place: record every row it redacted, not
+    // only those whose pointers moved.
+    await recordCorpusPackRefsTx(
+      tx,
+      repaired.map(({ id }) => id),
+    );
     // The tombstone settles each decision and redacts it, both projection
     // inputs: project every one (as an erasure) in this transaction.
     if (projectionLock !== null) {

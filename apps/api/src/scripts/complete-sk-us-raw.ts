@@ -26,7 +26,7 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorTag } from "@/api/lib/errors/error-tag";
-import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/corpus-pack-refs";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   openRawSourceWriteWindow,
   RAW_SOURCE_FAMILY,

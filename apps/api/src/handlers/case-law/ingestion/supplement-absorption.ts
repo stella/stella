@@ -70,10 +70,8 @@ import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
-import {
-  packPointersMovedSql,
-  recordMovedCorpusPackRefsTx,
-} from "@/api/lib/legal-search/corpus-pack-refs";
+import { recordMovedCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { packPointersMovedSql } from "@/api/lib/legal-search/corpus-pack-refs";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import {
   classifyCaseLawRawKey,

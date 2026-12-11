@@ -29,6 +29,7 @@ import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   cancelCaseLawCorpusUploadIntents,
   completeCaseLawCorpusUploadIntentCleanups,
+  recordMovedCorpusPackRefsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { removeDecisionFromIndex } from "@/api/lib/legal-search/case-law-search-index";
 import { recordCorpusWithdrawalAuditEvent } from "@/api/lib/legal-search/corpus-index-job-audit";
@@ -37,10 +38,7 @@ import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  packPointersMovedSql,
-  recordMovedCorpusPackRefsTx,
-} from "@/api/lib/legal-search/corpus-pack-refs";
+import { packPointersMovedSql } from "@/api/lib/legal-search/corpus-pack-refs";
 import {
   deleteCorpusDocument,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,

@@ -13,14 +13,12 @@ import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
+import { recordMovedCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   enqueueCaseLawRawSweepTx,
   rawSweepSettleAfter,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
-import {
-  packPointersMovedSql,
-  recordMovedCorpusPackRefsTx,
-} from "@/api/lib/legal-search/corpus-pack-refs";
+import { packPointersMovedSql } from "@/api/lib/legal-search/corpus-pack-refs";
 import {
   classifyCaseLawRawKey,
   copyRawObject,

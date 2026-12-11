@@ -28,6 +28,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   formatCorpusLocation,
   packedLocationPackKeySql,
@@ -38,10 +39,7 @@ import type {
   EncodedPack,
   PackMemberKind,
 } from "@/api/lib/legal-search/corpus-pack";
-import {
-  PACK_MEMBER_POINTER,
-  recordCorpusPackRefsTx,
-} from "@/api/lib/legal-search/corpus-pack-refs";
+import { PACK_MEMBER_POINTER } from "@/api/lib/legal-search/corpus-pack-refs";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -303,19 +301,17 @@ describe("pack references follow the row's pointers", () => {
   });
 });
 
-test("the redaction tombstone backfill leaves a decision it redacts no pack reference", async () => {
-  const id = await storedInPack("refs-redaction", 3, [
-    "text",
-    "sections",
-    "ast",
-  ]);
+/** Run the redaction tombstone backfill over a decision with a redact job. */
+const redactByBackfill = async (
+  id: SafeId<"caseLawDecision">,
+  jobId: string,
+) => {
   await db.insert(caseLawIndexJobs).values({
     decisionId: id,
     generation: "case_law_v1",
     operation: "redact",
     status: "succeeded",
   });
-  const jobId = "test.corpus-pack-refs.redaction-tombstones";
   await db.insert(schedulerJobs).values({
     description: "pack reference redaction test",
     id: jobId,
@@ -343,7 +339,6 @@ test("the redaction tombstone backfill leaves a decision it redacts no pack refe
       logger,
     }),
   );
-
   const row = (
     await db
       .select({ redactedAt: caseLawDecisions.redactedAt })
@@ -351,7 +346,27 @@ test("the redaction tombstone backfill leaves a decision it redacts no pack refe
       .where(eq(caseLawDecisions.id, id))
   ).at(0);
   expect(row?.redactedAt).not.toBeNull();
-  expect(await refsOf(id)).toEqual([]);
+};
+
+describe("the redaction tombstone backfill leaves a decision it redacts no pack reference", () => {
+  test("whose document pointers it clears", async () => {
+    const id = await storedInPack("refs-redaction", 3, [
+      "text",
+      "sections",
+      "ast",
+    ]);
+    await redactByBackfill(id, "test.corpus-pack-refs.redaction-document");
+    expect(await refsOf(id)).toEqual([]);
+  });
+
+  test("whose only packed member is the raw one, a pointer it leaves", async () => {
+    const id = await storedInPack("refs-redaction-raw", 4, ["raw"]);
+    await redactByBackfill(id, "test.corpus-pack-refs.redaction-raw");
+    expect(await pointerRefsOf(id)).toEqual([
+      { kind: "raw", location: packed("raw", 4) },
+    ]);
+    expect(await refsOf(id)).toEqual([]);
+  });
 });
 
 test("the statement's pack key is the parser's for every stored address", async () => {
@@ -364,6 +379,14 @@ test("the statement's pack key is the parser's for every stored address", async 
       length: 0,
       sha256: "f".repeat(64),
     }),
+    formatCorpusLocation({
+      type: "packed",
+      packKey: "key with\ttab and \u0085 next line",
+      offset: Number.MAX_SAFE_INTEGER,
+      length: Number.MAX_SAFE_INTEGER,
+      sha256: "0".repeat(64),
+    }),
+    `pack:${PACK_KEY}@000${Number.MAX_SAFE_INTEGER}+0#${"a".repeat(64)}`,
     "legal-corpus/objects/text.zst",
     "pack-of-cards/text.zst",
   ];
@@ -400,12 +423,35 @@ test("the statement's pack key is the parser's for every stored address", async 
       "Malformed packed corpus address",
     );
   }
+  // `.` in the key never matches a line terminator.
+  const brokenLine = [`\n`, `\r`, ` `, ` `].map(
+    (terminator) => `pack:key${terminator}part@1+2#${digest}`,
+  );
+  for (const address of brokenLine) {
+    expect(() => parseCorpusLocation(address)).toThrow(
+      "Malformed packed corpus address",
+    );
+  }
+  const unsafe = `${Number.MAX_SAFE_INTEGER + 1}`;
+  const unrepresentable = [
+    `pack:${PACK_KEY}@${unsafe}+2#${digest}`,
+    `pack:${PACK_KEY}@1+${unsafe}#${digest}`,
+    `pack:${PACK_KEY}@1+${"9".repeat(400)}#${digest}`,
+  ];
+  for (const address of unrepresentable) {
+    expect(() => parseCorpusLocation(address)).toThrow(
+      "Packed corpus address carries an unrepresentable integer",
+    );
+  }
+  const refusedAddresses = [...malformed, ...brokenLine, ...unrepresentable];
   const refused = await db.execute<{ pack_key: string | null }>(
     sql`SELECT ${packedLocationPackKeySql(sql`address`)} AS pack_key
           FROM unnest(ARRAY[${sql.join(
-            malformed.map((address) => sql`${address}`),
+            refusedAddresses.map((address) => sql`${address}`),
             sql`, `,
           )}]::text[]) AS a (address)`,
   );
-  expect(refused.rows).toEqual(malformed.map(() => ({ pack_key: null })));
+  expect(refused.rows).toEqual(
+    refusedAddresses.map(() => ({ pack_key: null })),
+  );
 });

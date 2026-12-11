@@ -52,7 +52,6 @@ const MUTATION_OWNERS = {
     writeSettledDecisions: "writeSettledDecisions",
   },
   "lib/legal-search/corpus-projectability-write.ts": {
-    writeCaseLawCorpusColumnsTx: "writeProjectedCorpusColumnsTx",
     writeProjectedCorpusColumnsTx: "writeProjectedCorpusColumnsTx",
   },
   "lib/legal-search/sk-document-backfill.ts": {

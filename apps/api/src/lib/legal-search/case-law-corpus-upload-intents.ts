@@ -29,7 +29,12 @@ import {
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/corpus-pack-refs";
+import { packedLocationPackKeySql } from "@/api/lib/legal-search/corpus-location";
+import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
+import {
+  decisionIdArraySql,
+  packRefPointersSql,
+} from "@/api/lib/legal-search/corpus-pack-refs";
 import { reclaimCorpusUpload } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -623,6 +628,87 @@ export const settleClaimedCaseLawCorpusUploadsTx = async (
   if (removed.length !== claims.length) {
     panic("Claimed corpus upload intent disappeared before its row committed");
   }
+};
+
+/**
+ * Record which pack each of these decisions' rows now addresses, every
+ * member kind, from the pointers the rows hold in this transaction. Call it
+ * in the transaction that writes those pointers, after the write; an update
+ * of existing rows calls it through {@link recordMovedCorpusPackRefsTx}. One
+ * delete and one upsert for any number of decisions.
+ *
+ * A redacted row and a tombstoned location make no reference
+ * (`packRefPointersSql`): a denied address never gets one back
+ * (`writeCorpusTombstonesTx`), and the delete drops one that is still there.
+ *
+ * The delete removes every reference that stopped being true: a repoint may
+ * move a decision from a pack to standalone objects, and a reference left
+ * behind would pin a pack nothing reaches any more.
+ */
+export const recordCorpusPackRefsTx = async (
+  tx: Transaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<void> => {
+  if (decisionIds.length === 0) {
+    return;
+  }
+  const ids = decisionIdArraySql(decisionIds);
+  const pointers = packRefPointersSql(ids);
+  await tx.delete(caseLawCorpusPackRefs).where(
+    and(
+      sql`${caseLawCorpusPackRefs.decisionId} = ANY(${ids})`,
+      // Hashed once, not rescanned per reference as an anti join would be.
+      sql`(${caseLawCorpusPackRefs.decisionId}, ${caseLawCorpusPackRefs.kind}) NOT IN (
+        SELECT pointer.decision_id, pointer.kind FROM (${pointers}) AS pointer
+      )`,
+    ),
+  );
+  await tx
+    .insert(caseLawCorpusPackRefs)
+    .select((qb) =>
+      qb
+        .select({
+          decisionId: sql<SafeId<"caseLawDecision">>`pointer.decision_id`.as(
+            "decision_id",
+          ),
+          kind: sql<PackMemberKind>`pointer.kind`.as("kind"),
+          // A `pack:` value outside the grammar has no pack key, and the NOT
+          // NULL column refuses it, as `parseCorpusLocation` does.
+          packKey: sql<string>`${packedLocationPackKeySql(
+            sql`pointer.location`,
+          )}`.as("pack_key"),
+          location: sql<string>`pointer.location`.as("location"),
+        })
+        .from(sql`(${pointers}) AS pointer`),
+    )
+    .onConflictDoUpdate({
+      target: [caseLawCorpusPackRefs.decisionId, caseLawCorpusPackRefs.kind],
+      ...replayWrite(caseLawCorpusPackRefs, {
+        packKey: sql`excluded.pack_key`,
+        location: sql`excluded.location`,
+      }),
+    });
+};
+
+/**
+ * Record the references of the rows an update reports moved: a decision
+ * update that may write a pack member pointer returns
+ * `packPointersMoved: packPointersMovedSql` and passes its rows here in the
+ * same transaction. No statement when no pointer moved.
+ */
+export const recordMovedCorpusPackRefsTx = async (
+  tx: Transaction,
+  rows: readonly {
+    id: SafeId<"caseLawDecision">;
+    packPointersMoved: boolean;
+  }[],
+): Promise<void> => {
+  await recordCorpusPackRefsTx(
+    tx,
+    rows.flatMap(({ id, packPointersMoved }) =>
+      packPointersMoved ? [id] : [],
+    ),
+  );
 };
 
 /**

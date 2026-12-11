@@ -20,6 +20,7 @@ import {
   CorpusMemberDigestMismatchError,
   CorpusMemberTombstonedError,
 } from "@/api/lib/errors/tagged-errors";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   RAW_LAYOUT_MODE,
   reconcileCaseLawRawLayoutPage,
@@ -33,7 +34,6 @@ import {
   corpusMemberDigest,
   decodePackFooter,
 } from "@/api/lib/legal-search/corpus-pack";
-import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/corpus-pack-refs";
 import {
   planCorpusPacks,
   putCorpusPacks,

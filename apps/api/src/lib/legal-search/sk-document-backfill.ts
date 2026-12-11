@@ -102,7 +102,10 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
-import { settleReservedCaseLawCorpusUpload } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  recordMovedCorpusPackRefsTx,
+  settleReservedCaseLawCorpusUpload,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { indexDecision } from "@/api/lib/legal-search/case-law-search-index";
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
 import {
@@ -115,10 +118,7 @@ import type {
   CorpusPackBatchOutcome,
   CorpusTransfer,
 } from "@/api/lib/legal-search/corpus-pack-batch";
-import {
-  packPointersMovedSql,
-  recordMovedCorpusPackRefsTx,
-} from "@/api/lib/legal-search/corpus-pack-refs";
+import { packPointersMovedSql } from "@/api/lib/legal-search/corpus-pack-refs";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,

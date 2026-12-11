@@ -90,6 +90,8 @@ export const parseCorpusLocation = (value: string): CorpusLocation => {
 // repetition is what a recording statement would spend its time on.
 const PACKED_LOCATION_SUFFIX_SQL_PATTERN = "^[0-9]+\\+[0-9]+#[0-9a-f]+$";
 const PACKED_LOCATION_DIGEST_LENGTH = 64;
+// What `.` in the key group does not match: the line terminators.
+const PACKED_LOCATION_LINE_TERMINATOR_SQL_PATTERN = `[\n\r  ]`;
 
 /** The pack key of a stored address in SQL: NULL unless the address is packed. */
 export const packedLocationPackKeySql = (
@@ -99,13 +101,23 @@ export const packedLocationPackKeySql = (
   // 1-based distance of the last `@` and `#` from the end; 0 when absent.
   const lastAt = sql`strpos(reverse(${location}), '@')`;
   const lastHash = sql`strpos(reverse(${location}), '#')`;
+  const suffix = sql`right(${location}, ${lastAt} - 1)`;
+  // `parseSafeInteger`'s bound; the outer CASE has proven both are digits,
+  // so the casts cannot fail.
+  const safe = (digits: SQL) =>
+    sql`${digits}::numeric <= ${Number.MAX_SAFE_INTEGER}::numeric`;
   return sql<string | null>`CASE
     WHEN starts_with(${location}, ${PACKED_LOCATION_PREFIX}::text)
       AND ${lastAt} > 0
       AND length(${location}) - ${lastAt} > ${prefix}::int
-      AND right(${location}, ${lastAt} - 1) ~ ${PACKED_LOCATION_SUFFIX_SQL_PATTERN}::text
+      AND ${suffix} ~ ${PACKED_LOCATION_SUFFIX_SQL_PATTERN}::text
       AND ${lastHash} - 1 = ${PACKED_LOCATION_DIGEST_LENGTH}::int
-    THEN substr(${location}, ${prefix + 1}::int, length(${location}) - ${lastAt} - ${prefix}::int)
+      AND ${location} !~ ${PACKED_LOCATION_LINE_TERMINATOR_SQL_PATTERN}::text
+    THEN CASE
+      WHEN ${safe(sql`split_part(${suffix}, '+', 1)`)}
+        AND ${safe(sql`split_part(split_part(${suffix}, '#', 1), '+', 2)`)}
+      THEN substr(${location}, ${prefix + 1}::int, length(${location}) - ${lastAt} - ${prefix}::int)
+    END
   END`;
 };
 
