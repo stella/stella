@@ -449,26 +449,23 @@ test("the shared load governor's stop stops the run before any decision is writt
   const holds = held.logs
     .filter(({ event }) => event === "case_law.bulk_load.governor_held")
     .map(({ fields }) => fields);
-  expect(holds.length).toBeGreaterThan(1);
-  expect(holds.map(({ holdCount }) => holdCount)).toEqual(
-    holds.map((_, index) => index + 1),
-  );
-  expect(holds[0]).toMatchObject({ heldMs: 0, holdCause: "load" });
-  for (const [index, hold] of holds.entries()) {
+  // The test config backs off from 30 s, doubling, and stops at 10 minutes
+  // held: the sixth reading, 15.5 minutes in, is the stop, not a hold.
+  expect(
+    holds.map(({ holdCount, heldMs, holdMs }) => [holdCount, heldMs, holdMs]),
+  ).toEqual([
+    [1, 0, 30_000],
+    [2, 30_000, 60_000],
+    [3, 90_000, 120_000],
+    [4, 210_000, 240_000],
+    [5, 450_000, 480_000],
+  ]);
+  for (const hold of holds) {
     expect(hold).toMatchObject({
+      holdCause: "load",
       verdict: "stop",
       signals: lowBalance.signals,
     });
-    expect(Number(hold["holdMs"])).toBeGreaterThan(0);
-    const previous = holds[index - 1];
-    if (previous !== undefined) {
-      expect(Number(hold["holdMs"])).toBeGreaterThan(
-        Number(previous["holdMs"]),
-      );
-      expect(Number(hold["heldMs"])).toBeGreaterThan(
-        Number(previous["heldMs"]),
-      );
-    }
   }
   // The run's own stop line still follows the last hold.
   expect(held.logs.at(-1)?.event).toBe("case_law.bulk_load.part_stopped");
@@ -606,6 +603,12 @@ test("rechecks pressure on grant and waits outside the lane", async () => {
   });
   expect((await runBulkLoadPart(run)).type).toBe("loaded");
   expect(sleptAtStop).toBe(true);
+  // The hold placed by the recheck inside the lane is logged as one.
+  expect(
+    run.logs
+      .filter(({ event }) => event === "case_law.bulk_load.governor_held")
+      .map(({ fields }) => [fields["holdCount"], fields["verdict"]]),
+  ).toEqual([[1, "stop"]]);
 });
 
 test("alternating normal and degraded pressure shrinks the preparation and finishes", async () => {

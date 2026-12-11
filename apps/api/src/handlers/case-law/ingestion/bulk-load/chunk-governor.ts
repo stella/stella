@@ -67,8 +67,10 @@ type ChunkAdmission =
 export type ChunkGovernorHold = {
   /** Holds in a row: 1 is the first, each later one a longer backoff. */
   holdCount: number;
-  heldSince: number;
-  holdUntil: number;
+  /** How long the load has been held, counted from its first hold. */
+  heldMs: number;
+  /** How long this hold lasts before the governor asks again. */
+  holdMs: number;
   holdCause: BatchState["holdCause"];
   verdict: VerdictKind;
   signals: Verdict["signals"];
@@ -143,14 +145,15 @@ export const createChunkGovernor = ({
     }
     admitted = null;
     state = decision.state;
-    const heldSince = state.heldSince ?? clock();
-    if (isHeldTooLong(state, clock(), config)) {
+    const now = clock();
+    const heldSince = state.heldSince ?? now;
+    if (isHeldTooLong(state, now, config)) {
       return { type: "stopped" as const, verdict: verdict.kind, heldSince };
     }
     onHold({
       holdCount: state.holdCount,
-      heldSince,
-      holdUntil: decision.holdUntil,
+      heldMs: Math.max(0, now - heldSince),
+      holdMs: Math.max(0, decision.holdUntil - now),
       holdCause: state.holdCause,
       verdict: verdict.kind,
       signals: verdict.signals,
