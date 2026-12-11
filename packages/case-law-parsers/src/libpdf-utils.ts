@@ -240,19 +240,45 @@ export const buildFontStyleRanges = (
     const bold = isBoldFont(span.fontName);
     const italic = /italic|oblique/iu.test(span.fontName);
 
-    // Find this span's text in the remaining line text
-    const pattern = text
-      .trim()
-      .split(/\s+/u)
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
-      .join("\\s+");
-    const match = new RegExp(pattern, "u").exec(lineText.slice(offset));
-    if (match === null) {
+    // Find this span's tokens in the remaining line text with any whitespace
+    // separating adjacent tokens, without compiling a RegExp per span.
+    const tokens = text.trim().split(/\s+/u);
+    const firstToken = tokens.at(0);
+    if (firstToken === undefined) {
       continue;
     }
-
-    const start = offset + match.index;
-    const end = start + match[0].length;
+    let start = -1;
+    let end = -1;
+    let searchFrom = offset;
+    while (searchFrom <= lineText.length) {
+      const candidateStart = lineText.indexOf(firstToken, searchFrom);
+      if (candidateStart === -1) {
+        break;
+      }
+      let cursor = candidateStart + firstToken.length;
+      let matched = true;
+      for (let i = 1; i < tokens.length; i += 1) {
+        const token = tokens[i] ?? "";
+        const wsStart = cursor;
+        while (cursor < lineText.length && /\s/u.test(lineText[cursor] ?? "")) {
+          cursor += 1;
+        }
+        if (cursor === wsStart || !lineText.startsWith(token, cursor)) {
+          matched = false;
+          break;
+        }
+        cursor += token.length;
+      }
+      if (matched) {
+        start = candidateStart;
+        end = cursor;
+        break;
+      }
+      searchFrom = candidateStart + 1;
+    }
+    if (start === -1) {
+      continue;
+    }
     if (ranges.length === 0 && start > 0) {
       ranges.push({ start: 0, end: start, bold: false, italic: false });
     }

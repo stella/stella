@@ -965,7 +965,8 @@ const readNumbering = (blocks: readonly Block[]): Reading => {
         return {
           style: candidateStyle,
           start,
-          ...reading,
+          accepted: reading.accepted,
+          unassigned: reading.unassigned,
           startPriority,
         };
       });
