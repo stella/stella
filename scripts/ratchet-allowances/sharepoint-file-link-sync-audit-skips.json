@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 5,
-  "reason": "The sync check's scheduling writes move only when a link or a throttled member is next checked (claim, retry wait, Graph throttling, a member's checks resumed by their audited consent), and a re-import that finds the bytes unchanged records only the tags SharePoint reports for them; every status the check or the import records is an audited transition."
-}

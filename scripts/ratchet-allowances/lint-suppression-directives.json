@@ -1,5 +1,0 @@
-{
-  "metric": "lint-suppression-directives",
-  "delta": 1,
-  "reason": "The ÚOHS instance repair's watermark compares content_changed_at with a timestamptz literal the database printed to its microseconds, in the database; no JS Date is involved, which is the sound case no-truncated-timestamp-comparison asks to be stated with a reason."
-}

@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts",
-  "delta": 1,
-  "reason": "The settled chunk writer hands each inserted decision to the decision write extension, whose contract takes one decision per call under its own savepoint and deadline, as every one-row writer of a decision payload does. A set-based extension contract would remove this directive together with the existing one in publisher-removal.ts."
-}

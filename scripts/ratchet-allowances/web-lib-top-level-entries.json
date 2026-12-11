@@ -1,5 +1,0 @@
-{
-  "metric": "web-lib-top-level-entries",
-  "delta": 1,
-  "reason": "lib/browser-support is the domain directory for the supported browser range: the pinned floor and its generated data, the API lists the boot gate probes, the gated feature loader and the update notices' copy. The boot gate's generator and the build read it without the rest of the app, so it cannot join an existing domain directory; the general contact address it also needs moved into lib/platform instead of adding a second entry."
-}

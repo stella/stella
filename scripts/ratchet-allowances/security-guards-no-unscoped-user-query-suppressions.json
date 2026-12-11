@@ -1,5 +1,0 @@
-{
-  "metric": "security-guards-no-unscoped-user-query-suppressions",
-  "delta": 1,
-  "reason": "Auto-connect reads the one account an identity assertion's address names, before that person is a member of any organization: the read runs only after the address's domain is one the trusting organization verified, selects only the id and address confirmation, and membership is decided next by the SSO provisioning owner. The account-row owner cannot hold it, because it imports the root connection that imports this module."
-}
