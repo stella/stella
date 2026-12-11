@@ -212,21 +212,36 @@ const parseIndexedPlaceholder = (
   return Number.isSafeInteger(index) && index > 0 ? { label, index } : null;
 };
 
-const findExistingPlaceholder = (
-  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
-  label: string,
-  original: string,
-): string | null => {
-  for (const [placeholder, mappedOriginal] of [
-    ...boundary.redactionMap,
-    ...boundary.historicalRedactionMap,
-  ]) {
+const hasMapValue = (
+  map: ReadonlyMap<string, string>,
+  target: string,
+): boolean => {
+  for (const value of map.values()) {
+    if (value === target) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const findExistingPlaceholderInMap = ({
+  boundary,
+  entries,
+  label,
+  original,
+}: {
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
+  entries: ReadonlyMap<string, string>;
+  label: string;
+  original: string;
+}): string | null => {
+  for (const [placeholder, mappedOriginal] of entries) {
     if (mappedOriginal !== original) {
       continue;
     }
     if (
       boundary.sourcePlaceholders.has(placeholder) &&
-      ![...boundary.literalPlaceholderAliases.values()].includes(placeholder)
+      !hasMapValue(boundary.literalPlaceholderAliases, placeholder)
     ) {
       continue;
     }
@@ -235,9 +250,26 @@ const findExistingPlaceholder = (
       return placeholder;
     }
   }
-
   return null;
 };
+
+const findExistingPlaceholder = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+  label: string,
+  original: string,
+): string | null =>
+  findExistingPlaceholderInMap({
+    boundary,
+    entries: boundary.redactionMap,
+    label,
+    original,
+  }) ??
+  findExistingPlaceholderInMap({
+    boundary,
+    entries: boundary.historicalRedactionMap,
+    label,
+    original,
+  });
 
 const reserveSourcePlaceholders = (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,

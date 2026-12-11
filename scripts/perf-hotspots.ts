@@ -160,8 +160,105 @@ type MultiSafeDbHotspot = {
   safeDbCalls: number;
 };
 
+type NestedArrayScanHotspot = {
+  file: string;
+  count: number;
+  samples: string[];
+};
+
+const OUTER_LOOP_NODE_TYPES = new Set([
+  "ForStatement",
+  "ForOfStatement",
+  "ForInStatement",
+  "WhileStatement",
+  "DoWhileStatement",
+]);
+
+const OUTER_ARRAY_METHODS = new Set([
+  "map",
+  "filter",
+  "flatMap",
+  "forEach",
+  "reduce",
+  "reduceRight",
+]);
+
+const INNER_SCAN_METHODS = new Set([
+  "find",
+  "filter",
+  "findIndex",
+  "findLast",
+  "findLastIndex",
+  "some",
+  "every",
+]);
+
 const isAstRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
+
+const getMemberMethodName = (node: Record<string, unknown>): string | null => {
+  if (node["type"] !== "CallExpression") {
+    return null;
+  }
+  const callee = node["callee"];
+  if (!isAstRecord(callee) || callee["type"] !== "MemberExpression") {
+    return null;
+  }
+  const prop = callee["property"];
+  if (
+    !isAstRecord(prop) ||
+    prop["type"] !== "Identifier" ||
+    typeof prop["name"] !== "string"
+  ) {
+    return null;
+  }
+  return prop["name"];
+};
+
+const hasCallbackFirstArg = (node: Record<string, unknown>): boolean => {
+  const args = node["arguments"];
+  if (!Array.isArray(args) || args.length === 0) {
+    return false;
+  }
+  const first = args[0];
+  if (!isAstRecord(first)) {
+    return false;
+  }
+  return first["type"] !== "Literal" && first["type"] !== "TemplateLiteral";
+};
+
+const isSpreadArrayIncludes = (
+  node: Record<string, unknown>,
+  methodName: string,
+): boolean => {
+  if (methodName !== "includes") {
+    return false;
+  }
+  const callee = node["callee"];
+  if (!isAstRecord(callee) || callee["type"] !== "MemberExpression") {
+    return false;
+  }
+  const obj = callee["object"];
+  if (!isAstRecord(obj) || obj["type"] !== "ArrayExpression") {
+    return false;
+  }
+  const elements = obj["elements"];
+  return (
+    Array.isArray(elements) &&
+    elements.some((el) => isAstRecord(el) && el["type"] === "SpreadElement")
+  );
+};
+
+const lineNumberAt = (source: string, offset: number): number => {
+  let line = 1;
+  const limit = Math.min(offset, source.length);
+  for (let i = 0; i < limit; i += 1) {
+    if (source.codePointAt(i) === 10) {
+      line += 1;
+    }
+  }
+  return line;
+};
 
 const isAstFunction = (node: Record<string, unknown>): boolean =>
   node["type"] === "FunctionExpression" ||
@@ -307,9 +404,101 @@ const compareOrdinal = (left: string, right: string): number => {
   return left > right ? 1 : 0;
 };
 
-const multiSafeDbHotspots = (limit: number): MultiSafeDbHotspot[] => {
+const MAX_SAMPLES_PER_FILE = 3;
+
+const NESTED_SCAN_PREFILTER =
+  /\.(?:find|filter|findIndex|findLast|findLastIndex|some|every|includes)\(/u;
+
+const scanFileNestedArrayScans = (
+  absPath: string,
+  relPath: string,
+): NestedArrayScanHotspot | null => {
+  const source = readFileSync(absPath, "utf-8");
+  if (!NESTED_SCAN_PREFILTER.test(source)) {
+    return null;
+  }
+  const parsed = parseSync(relPath, source);
+  let count = 0;
+  const samples: string[] = [];
+
+  const visit = (node: unknown, loopDepth: number): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        visit(item, loopDepth);
+      }
+      return;
+    }
+    if (!isAstRecord(node)) {
+      return;
+    }
+    const nodeType = node["type"];
+    if (typeof nodeType === "string" && OUTER_LOOP_NODE_TYPES.has(nodeType)) {
+      for (const [key, value] of Object.entries(node)) {
+        if (key === "start" || key === "end" || key === "type") {
+          continue;
+        }
+        const nextDepth = key === "body" ? loopDepth + 1 : loopDepth;
+        visit(value, nextDepth);
+      }
+      return;
+    }
+
+    const methodName = getMemberMethodName(node);
+    if (methodName !== null) {
+      if (
+        loopDepth > 0 &&
+        ((INNER_SCAN_METHODS.has(methodName) && hasCallbackFirstArg(node)) ||
+          isSpreadArrayIncludes(node, methodName))
+      ) {
+        count += 1;
+        if (samples.length < MAX_SAMPLES_PER_FILE) {
+          const start = node["start"];
+          const line =
+            typeof start === "number" ? lineNumberAt(source, start) : 0;
+          samples.push(`L${line}:.${methodName}()`);
+        }
+      }
+
+      if (OUTER_ARRAY_METHODS.has(methodName)) {
+        const callee = node["callee"];
+        if (isAstRecord(callee)) {
+          visit(callee["object"], loopDepth);
+        }
+        const args = node["arguments"];
+        if (Array.isArray(args)) {
+          for (const [index, arg] of args.entries()) {
+            const nextDepth =
+              index === 0 && isAstRecord(arg) && isAstFunction(arg)
+                ? loopDepth + 1
+                : loopDepth;
+            visit(arg, nextDepth);
+          }
+        }
+        return;
+      }
+    }
+
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "start" || key === "end" || key === "type") {
+        continue;
+      }
+      visit(value, loopDepth);
+    }
+  };
+
+  visit(parsed.program.body, 0);
+  if (count === 0) {
+    return null;
+  }
+  return { file: relPath, count, samples };
+};
+
+const multiSafeDbHotspots = (
+  handlerFiles: string[],
+  limit: number,
+): MultiSafeDbHotspot[] => {
   const rows: MultiSafeDbHotspot[] = [];
-  for (const absPath of collectHandlerFiles(API_HANDLERS_DIR)) {
+  for (const absPath of handlerFiles) {
     const relPath = repoRelativePath(REPO_ROOT, absPath);
     rows.push(...scanFileMultiSafeDb(absPath, relPath));
   }
@@ -322,24 +511,45 @@ const multiSafeDbHotspots = (limit: number): MultiSafeDbHotspot[] => {
   return rows.slice(0, limit);
 };
 
+const nestedArrayScanHotspots = (
+  handlerFiles: string[],
+  limit: number,
+): NestedArrayScanHotspot[] => {
+  const rows: NestedArrayScanHotspot[] = [];
+  for (const absPath of handlerFiles) {
+    const relPath = repoRelativePath(REPO_ROOT, absPath);
+    const hit = scanFileNestedArrayScans(absPath, relPath);
+    if (hit !== null) {
+      rows.push(hit);
+    }
+  }
+  rows.sort((a, b) => b.count - a.count || compareOrdinal(a.file, b.file));
+  return rows.slice(0, limit);
+};
+
 type Hotspots = {
   dbQueries: DbQueryHotspot[];
   waterfallDepth: RouteDepth[];
   requestCounts: RouteRequestTotal[];
   bundleGroups: BundleGroupSize[];
   multiSafeDbHandlers: MultiSafeDbHotspot[];
+  nestedArrayScans: NestedArrayScanHotspot[];
 };
 
 const computeHotspots = (
   network: NetworkBaseline,
   bundle: BundleBaseline,
-): Hotspots => ({
-  dbQueries: dbQueryHotspots(network, LIMIT),
-  waterfallDepth: depthHotspots(network, LIMIT),
-  requestCounts: requestCountHotspots(network, LIMIT),
-  bundleGroups: bundleHotspots(bundle, LIMIT),
-  multiSafeDbHandlers: multiSafeDbHotspots(LIMIT),
-});
+): Hotspots => {
+  const handlerFiles = collectHandlerFiles(API_HANDLERS_DIR);
+  return {
+    dbQueries: dbQueryHotspots(network, LIMIT),
+    waterfallDepth: depthHotspots(network, LIMIT),
+    requestCounts: requestCountHotspots(network, LIMIT),
+    bundleGroups: bundleHotspots(bundle, LIMIT),
+    multiSafeDbHandlers: multiSafeDbHotspots(handlerFiles, LIMIT),
+    nestedArrayScans: nestedArrayScanHotspots(handlerFiles, LIMIT),
+  };
+};
 
 // --- Formatting -------------------------------------------------------------
 
@@ -397,6 +607,15 @@ const printReport = (hotspots: Hotspots): void => {
   for (const [index, row] of hotspots.multiSafeDbHandlers.entries()) {
     console.log(
       `   ${rank(index)} ${`${row.safeDbCalls} safeDb()`.padEnd(12)} ${row.file} (${row.handler})`,
+    );
+  }
+
+  console.log(
+    `\n6) top ${LIMIT} handler files with nested array scans (${API_HANDLERS_REL})`,
+  );
+  for (const [index, row] of hotspots.nestedArrayScans.entries()) {
+    console.log(
+      `   ${rank(index)} ${`${row.count} scans`.padEnd(10)} ${row.file}  [${row.samples.join(", ")}]`,
     );
   }
 };
