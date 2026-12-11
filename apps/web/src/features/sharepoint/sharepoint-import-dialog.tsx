@@ -498,22 +498,28 @@ const SharepointBrowser = ({
     }
   };
 
+  const effectiveMode =
+    sync === SHAREPOINT_SYNC_AVAILABILITY.available
+      ? mode
+      : SHAREPOINT_FILE_LINK_MODE.snapshot;
+
   const importFiles = useMutation({
     mutationKey: sharepointImportMutationKey(workspaceId),
     mutationFn: async (files: readonly SharepointSelectedFile[]) => {
       setSettledCount(0);
+      const runMode = effectiveMode;
       // The first round's failure is the import's failure; later rounds keep
       // what the earlier ones stored.
       const first = await postImportRound({
         workspaceId,
         parentId,
         files,
-        mode,
+        mode: runMode,
       });
       return await continueImport({
         workspaceId,
         parentId,
-        mode,
+        mode: runMode,
         files,
         sent: files,
         results: first,
@@ -564,7 +570,8 @@ const SharepointBrowser = ({
       {/* Picked files and the keep-up-to-date choice are lost on close. */}
       <DialogFormState
         dirty={
-          selection.length > 0 || mode !== SHAREPOINT_FILE_LINK_MODE.snapshot
+          selection.length > 0 ||
+          effectiveMode !== SHAREPOINT_FILE_LINK_MODE.snapshot
         }
       />
       <DialogPanel className="flex min-h-80 flex-col gap-3">

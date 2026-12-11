@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -308,6 +308,7 @@ const linkEndpoint = ({ workspaceId, entityId }: SharepointDocumentRef) =>
 const useSharepointLinkWrites = () => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const queryClient = useQueryClient();
 
   const failed = (handlerId: string) => (error: Error) => {
     notifyUserError(error, t("errors.actionFailed"));
@@ -350,7 +351,12 @@ const useSharepointLinkWrites = () => {
             : t("sharepoint.link.pulled", { versionNumber }),
       });
     },
-    onError: failed("useSharepointLinkSync"),
+    onError: async (error, document) => {
+      failed("useSharepointLinkSync")(error);
+      await queryClient.invalidateQueries({
+        queryKey: sharepointLinkOptions(document).queryKey,
+      });
+    },
   });
 
   const unlink = useResourceMutation({
