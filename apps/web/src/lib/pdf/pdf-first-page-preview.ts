@@ -14,7 +14,10 @@ const MAX_PREVIEW_ASPECT = 4;
 
 type RenderPdfFirstPagePreviewOptions = {
   file: Blob;
-  /** The drawn width in device pixels; the height follows the page. */
+  /**
+   * The drawn width in device pixels; the height follows the page, up to
+   * `MAX_PREVIEW_ASPECT` times the width.
+   */
   widthPx: number;
   signal: AbortSignal;
 };
@@ -87,16 +90,16 @@ export const renderPdfFirstPagePreview = async ({
           }),
         );
       }
-      // The card shows the page's top; a very tall page is drawn no taller
-      // than this many card widths, so its canvas stays small.
-      const scale = Math.min(
-        widthPx / width,
-        (widthPx * MAX_PREVIEW_ASPECT) / height,
-      );
-      const viewport = page.getViewport({ scale });
+      // The page is drawn at the card's width. The card shows its top, so
+      // the canvas of a very tall page stops at this many widths: PDF.js
+      // draws the page from its top and the canvas clips the rest.
+      const viewport = page.getViewport({ scale: widthPx / width });
       const canvas = window.document.createElement("canvas");
       canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
+      canvas.height = Math.min(
+        Math.round(viewport.height),
+        Math.round(widthPx * MAX_PREVIEW_ASPECT),
+      );
       renderTask = page.render({ canvas, viewport });
       await unlessAborted(renderTask.promise);
       return Result.ok(canvas.toDataURL());

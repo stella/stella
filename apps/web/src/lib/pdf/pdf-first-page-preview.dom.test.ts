@@ -37,7 +37,55 @@ afterAll(async () => {
 
 const PDF_FILE = new Blob(["%PDF-1.7"], { type: "application/pdf" });
 
+/** A loaded document whose first page is `width` by `height` at scale 1. */
+const loadedPage = ({
+  drawn,
+  height,
+  width,
+}: {
+  drawn: { width: number; height: number }[];
+  height: number;
+  width: number;
+}): FakeLoad => ({
+  destroy: async () => {},
+  promise: Promise.resolve({
+    getPage: async () => ({
+      getViewport: ({ scale }: { scale: number }) => ({
+        width: width * scale,
+        height: height * scale,
+      }),
+      render: ({ canvas }: { canvas: HTMLCanvasElement }) => {
+        drawn.push({ width: canvas.width, height: canvas.height });
+        return { promise: Promise.resolve(), cancel: () => {} };
+      },
+    }),
+  }),
+});
+
 describe("renderPdfFirstPagePreview", () => {
+  test.each([
+    // A very tall page keeps the card's width; only its top is drawn.
+    {
+      page: { width: 100, height: 10_000 },
+      canvas: { width: 80, height: 320 },
+    },
+    { page: { width: 100, height: 200 }, canvas: { width: 80, height: 160 } },
+  ])(
+    "draws a $page.width x $page.height page on a $canvas.width x $canvas.height canvas",
+    async ({ canvas, page }) => {
+      const drawn: { width: number; height: number }[] = [];
+      nextLoad = () => loadedPage({ drawn, ...page });
+
+      await renderPdfFirstPagePreview({
+        file: PDF_FILE,
+        widthPx: 80,
+        signal: new AbortController().signal,
+      });
+
+      expect(drawn).toEqual([canvas]);
+    },
+  );
+
   test("an abort while the document never finishes loading settles as cancelled and destroys it", async () => {
     const destroy = mock(async () => {});
     const loadStarted = Promise.withResolvers<undefined>();
