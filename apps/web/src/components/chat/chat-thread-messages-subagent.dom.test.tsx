@@ -522,31 +522,34 @@ test("opening an image step shows the image stella stored, named by its file", a
     },
     { preconnect: originalFetch.preconnect },
   );
-  const { view, queryClient } = renderTurn([image], {
-    image: {
-      status: "answered",
-      content: {
-        state: "stored",
-        kind: "image",
-        totalBytes: 8,
-        file: {
-          url: IMAGE_URL,
-          filename: "page-1.png",
-          mimeType: "image/png",
+  try {
+    const { view, queryClient } = renderTurn([image], {
+      image: {
+        status: "answered",
+        content: {
+          state: "stored",
+          kind: "image",
+          totalBytes: 8,
+          file: {
+            url: IMAGE_URL,
+            filename: "page-1.png",
+            mimeType: "image/png",
+          },
         },
       },
-    },
-  });
-  await view.findByText("scans/page-1.png");
-  expect(view.queryByRole("img", { name: "scans/page-1.png" })).toBeNull();
-  await openImageRow(view);
-  const shown = await view.findByRole("img", { name: "scans/page-1.png" });
-  expect(shown.getAttribute("src")).toBe(storageUrl);
-  expect(linkRequests.map(({ url }) => new URL(url).search)).toEqual([
-    "?delivery=link",
-  ]);
-  globalThis.fetch = previous;
-  queryClient.clear();
+    });
+    await view.findByText("scans/page-1.png");
+    expect(view.queryByRole("img", { name: "scans/page-1.png" })).toBeNull();
+    await openImageRow(view);
+    const shown = await view.findByRole("img", { name: "scans/page-1.png" });
+    expect(shown.getAttribute("src")).toBe(storageUrl);
+    expect(linkRequests.map(({ url }) => new URL(url).search)).toEqual([
+      "?delivery=link",
+    ]);
+    queryClient.clear();
+  } finally {
+    globalThis.fetch = previous;
+  }
 });
 
 test("an image too large to store says why instead of showing one", async () => {
