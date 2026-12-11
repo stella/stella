@@ -115,7 +115,7 @@ export const THUMBNAIL_CARD_SIZE_PX = 80;
  * What activating a thumbnail card does: show the picture in place, or open
  * the file as its chip would.
  */
-export type ThumbnailCardOpen =
+type ThumbnailCardOpen =
   { type: "image_preview"; fullSrc: string | undefined } | AttachmentChipOpen;
 
 const CARD_TRIGGER_CLASS = "block size-full overflow-hidden";

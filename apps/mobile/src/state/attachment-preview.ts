@@ -4,7 +4,7 @@ import { CHAT_FILE_TYPE_CONFIG } from "@stll/api-contract/chat-file-types";
  * The file's type as its preview names it in a corner ("PDF"), from the
  * extension chat knows it by; none for an image, which shows what it is.
  */
-export const previewBadge = (mimeType: string): string | null => {
+const previewBadge = (mimeType: string): string | null => {
   if (mimeType.startsWith("image/")) {
     return null;
   }

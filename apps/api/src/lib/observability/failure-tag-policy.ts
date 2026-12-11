@@ -446,6 +446,7 @@ export const TAGGED_FAILURE_REASON = {
   PartnerClientOperatorError: "tagged_failure",
   PatternError: "tagged_failure",
   PayloadBudgetError: "tagged_failure",
+  PdfFirstPageError: "tagged_failure",
   PdfRenderError: "tagged_failure",
   PdfRenderInputError: "tagged_failure",
   PdfRevisionAppendError: "tagged_failure",
