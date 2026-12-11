@@ -225,7 +225,12 @@ export const deleteEntitiesHandler = async function* ({
           id: fields.id,
         })
         .from(fields)
-        .where(inArray(fields.entityVersionId, entityVersionIds));
+        .where(
+          and(
+            inArray(fields.entityVersionId, entityVersionIds),
+            sql`${fields.content}->>'type' = 'file'`,
+          ),
+        );
 
       const entityIdByCurrentVersionId = new Map(
         lockedEntities.flatMap(({ currentVersionId, id }) =>
