@@ -54,7 +54,7 @@ test("returns verified KRS candidates through desktop web name search", async ()
         }),
       },
     },
-    { registry: "krs", query: "bielawska" },
+    { registry: "krs", query: "bielawska petrochemia" },
   );
 
   expect(result.isOk()).toBe(true);
