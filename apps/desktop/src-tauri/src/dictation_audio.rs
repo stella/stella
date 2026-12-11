@@ -31,7 +31,7 @@ const FLOOR_QUANTILE: f64 = 0.2;
 /// The noise floor needs at least this many windows to be measured.
 const FLOOR_WINDOWS: usize = 5;
 /// Exact digital silence reads as this level.
-const SILENT_DBFS: f32 = -120.0;
+pub const SILENT_DBFS: f32 = -120.0;
 /// Loudness is judged over frames this long while recording.
 pub const FRAME_MILLIS: usize = 20;
 /// This much silence after speech ends a stretch, which is then transcribed
@@ -117,7 +117,7 @@ fn hann(position: f64) -> f64 {
 
 /// Level of a window in dBFS once its steady offset is removed: some built-in
 /// microphones deliver a constant offset that is not sound.
-fn level_dbfs(window: &[f32]) -> f32 {
+pub fn level_dbfs(window: &[f32]) -> f32 {
   if window.is_empty() {
     return SILENT_DBFS;
   }

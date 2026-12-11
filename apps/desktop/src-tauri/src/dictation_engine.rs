@@ -29,7 +29,7 @@ use tauri::AppHandle;
 use crate::{
   clipboard,
   dictation::{self, Command, Failed, Failure, Phase, SpeakerLanguage},
-  dictation_audio::to_mono,
+  dictation_audio::{level_dbfs, to_mono},
   dictation_citations, dictation_cleanup,
   dictation_cloud::{self, CloudSession, Destination},
   dictation_context::{self, CleanupContext, Sharing},
@@ -83,6 +83,10 @@ const STOP_PAUSE: Duration = Duration::from_millis(800);
 const PROBE_WAIT: Duration = Duration::from_millis(1_500);
 /// How often a fresh stream's audio is looked at while it is listened to.
 const PROBE_POLL: Duration = Duration::from_millis(10);
+/// How often the capture thread forwards the latest loudness reading to the
+/// dictation preview visualizer (~30 Hz), only while the preview is visible
+/// and listening.
+const METER_INTERVAL: Duration = Duration::from_millis(33);
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The speaker waits on every request, so a busy machine must not starve it.
@@ -701,7 +705,8 @@ fn begin(
     return Err(Failure::Accessibility);
   }
   let recorder =
-    Recorder::start(dictation::microphone_choice()).ok_or(Failure::Microphone)?;
+    Recorder::start_with_meter(dictation::microphone_choice(), app.clone())
+      .ok_or(Failure::Microphone)?;
   if let Some(chosen) = &recorder.missing {
     dictation::report_missing_microphone(app, chosen, recorder.device.clone());
   }
@@ -1418,9 +1423,24 @@ impl Drop for Worker {
 struct Tape {
   samples: Vec<f32>,
   taken: usize,
+  /// Peak dBFS across audio callbacks since the last preview meter read.
+  latest_dbfs: Option<f32>,
   /// The device went away or the stream stopped for good: nothing more
   /// arrives, though what arrived before still counts.
   lost: bool,
+}
+
+impl Tape {
+  fn push_level(&mut self, dbfs: f32) {
+    if !dbfs.is_finite() {
+      return;
+    }
+    self.latest_dbfs = Some(self.latest_dbfs.map_or(dbfs, |prev| prev.max(dbfs)));
+  }
+
+  fn take_level(&mut self) -> Option<f32> {
+    self.latest_dbfs.take()
+  }
 }
 
 type Shared = Arc<Mutex<Tape>>;
@@ -1479,11 +1499,21 @@ impl Recorder {
   /// Opens `choice`, or the system default without one or while it is not
   /// connected.
   pub(crate) fn start(choice: Option<Choice>) -> Option<Self> {
+    Self::start_inner(choice, None)
+  }
+
+  /// Opens `choice` and forwards throttled loudness readings to the dictation
+  /// preview while it is visible and listening.
+  fn start_with_meter(choice: Option<Choice>, app: AppHandle) -> Option<Self> {
+    Self::start_inner(choice, Some(app))
+  }
+
+  fn start_inner(choice: Option<Choice>, meter: Option<AppHandle>) -> Option<Self> {
     let (stop, stopped) = mpsc::channel();
     let (ready, started) = mpsc::channel();
     let thread = thread::Builder::new()
       .name("dictation-capture".to_string())
-      .spawn(move || capture(choice.as_ref(), &ready, &stopped))
+      .spawn(move || capture(choice.as_ref(), meter.as_ref(), &ready, &stopped))
       .ok()?;
     let Opened {
       tape,
@@ -1569,10 +1599,11 @@ struct Opened {
 
 fn capture(
   choice: Option<&Choice>,
+  meter: Option<&AppHandle>,
   ready: &Sender<Option<Opened>>,
   stopped: &Receiver<()>,
 ) {
-  let opened = open_stream(choice);
+  let opened = open_stream(choice, meter.is_some());
   let handed = opened.as_ref().map(|(_, opened)| Opened {
     tape: Arc::clone(&opened.tape),
     channels: opened.channels,
@@ -1584,11 +1615,24 @@ fn capture(
   if ready.send(handed).is_err() {
     return;
   }
-  let Some((stream, _)) = opened else {
+  let Some((stream, opened)) = opened else {
     return;
   };
   // Ends when `Recorder::finish` drops the sender, or the recorder is gone.
-  while stopped.recv().is_ok() {}
+  if let Some(app) = meter {
+    while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(METER_INTERVAL) {
+      // Always drain the peak so hidden intervals do not leave stale readings,
+      // and drop the audio lock before emitting over IPC.
+      let dbfs = lock(&opened.tape).take_level();
+      if dictation_preview::accepts_level(app)
+        && let Some(dbfs) = dbfs
+      {
+        dictation_preview::level(app, dbfs);
+      }
+    }
+  } else {
+    while stopped.recv().is_ok() {}
+  }
   drop(stream);
 }
 
@@ -1752,7 +1796,10 @@ fn pick_device(choice: Option<&Choice>) -> Option<(cpal::Device, Option<String>)
 /// rate. Only a microphone stella may hear is listened to: a denied one
 /// delivers zeros in every format, and opens once so its recording fails
 /// into the permission notice.
-fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
+fn open_stream(
+  choice: Option<&Choice>,
+  metered: bool,
+) -> Option<(cpal::Stream, Opened)> {
   let (device, missing) = pick_device(choice)?;
   let key = device.id().ok().map(|id| id.to_string());
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
@@ -1779,7 +1826,7 @@ fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
     candidates,
     probe,
     |format| {
-      let (stream, mut opened) = open_in(&device, format)?;
+      let (stream, mut opened) = open_in(&device, format, metered)?;
       opened.device.clone_from(&name);
       opened.missing.clone_from(&missing);
       Some((stream, opened))
@@ -1804,7 +1851,11 @@ fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
 
 /// A playing stream on `device` in `format`, recording onto a tape of its
 /// own.
-fn open_in(device: &cpal::Device, format: Format) -> Option<(cpal::Stream, Opened)> {
+fn open_in(
+  device: &cpal::Device,
+  format: Format,
+  metered: bool,
+) -> Option<(cpal::Stream, Opened)> {
   let channels = usize::from(format.channels);
   let rate = format.rate;
   let limit = MAX_RECORDING_SECONDS * rate as usize * channels;
@@ -1815,10 +1866,10 @@ fn open_in(device: &cpal::Device, format: Format) -> Option<(cpal::Stream, Opene
     buffer_size: cpal::BufferSize::Default,
   };
   let stream = match format.sample {
-    Sample::F32 => build::<f32>(device, &stream_config, &tape, limit),
-    Sample::I32 => build::<i32>(device, &stream_config, &tape, limit),
-    Sample::I16 => build::<i16>(device, &stream_config, &tape, limit),
-    Sample::U16 => build::<u16>(device, &stream_config, &tape, limit),
+    Sample::F32 => build::<f32>(device, &stream_config, &tape, limit, metered),
+    Sample::I32 => build::<i32>(device, &stream_config, &tape, limit, metered),
+    Sample::I16 => build::<i16>(device, &stream_config, &tape, limit, metered),
+    Sample::U16 => build::<u16>(device, &stream_config, &tape, limit, metered),
   }?;
   if let Err(error) = stream.play() {
     tracing::warn!(%error, "dictation microphone stream did not start");
@@ -1876,6 +1927,7 @@ fn build<T>(
   config: &cpal::StreamConfig,
   tape: &Shared,
   limit: usize,
+  metered: bool,
 ) -> Option<cpal::Stream>
 where
   T: SizedSample,
@@ -1890,12 +1942,17 @@ where
         let mut tape = lock(&sink);
         // The limit counts everything recorded, taken or not.
         let room = limit.saturating_sub(tape.taken + tape.samples.len());
+        let start = tape.samples.len();
         tape.samples.extend(
           data
             .iter()
             .take(room)
             .map(|sample| sample.to_sample::<f32>()),
         );
+        if metered && tape.samples.len() > start {
+          let dbfs = level_dbfs(&tape.samples[start..]);
+          tape.push_level(dbfs);
+        }
       },
       move |error: cpal::Error| {
         tracing::warn!(%error, "dictation audio stream failed");
@@ -1911,6 +1968,21 @@ where
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn tape_level_tracks_peak_until_taken_and_ignores_non_finite() {
+    let mut tape = Tape::default();
+    assert_eq!(tape.take_level(), None);
+
+    tape.push_level(-52.0);
+    tape.push_level(-28.5);
+    tape.push_level(-44.0);
+    tape.push_level(f32::NAN);
+    tape.push_level(f32::INFINITY);
+
+    assert_eq!(tape.take_level(), Some(-28.5));
+    assert_eq!(tape.take_level(), None);
+  }
 
   #[test]
   fn a_spoken_instruction_counts_as_applied_only_when_cleanup_took_it() {
@@ -2177,8 +2249,7 @@ mod tests {
   fn only_whole_frames_are_taken_and_the_rest_waits() {
     let mut tape = Tape {
       samples: vec![0.1, 0.2, 0.3, 0.4, 0.5],
-      taken: 0,
-      lost: false,
+      ..Tape::default()
     };
     assert_eq!(take_frames(&mut tape, 2), vec![0.1, 0.2, 0.3, 0.4]);
     assert_eq!(tape.samples, vec![0.5]);
@@ -2205,8 +2276,7 @@ mod tests {
   fn a_full_or_lost_recording_ends_and_taken_audio_counts() {
     let mut tape = Tape {
       samples: vec![0.0; 4],
-      taken: 0,
-      lost: false,
+      ..Tape::default()
     };
     assert_eq!(capture_end(&tape, 10), None);
     tape.taken = 6;

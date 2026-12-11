@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
@@ -15,9 +15,14 @@ import {
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
+import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
+import type { DotScopePhase } from "./dot-scope.logic";
+import { DotScope } from "./DotScope";
 
 /** Mirrors `CHANGED_EVENT` in `dictation_preview.rs`; payload-free. */
 const PREVIEW_CHANGED_EVENT = "dictation-preview-changed";
+/** Mirrors `LEVEL_EVENT` in `dictation_preview.rs`; scalar dBFS only. */
+const PREVIEW_LEVEL_EVENT = "dictation-preview-level";
 
 /** Mirrors `Stage` in `dictation_preview.rs`, each shown stage with the
  *  line that names it. */
@@ -76,6 +81,38 @@ const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   "cancel" in value &&
   isCancelPrompt(value.cancel);
 
+const isPreviewLevel = (value: unknown): value is { loudness: number } =>
+  typeof value === "object" &&
+  value !== null &&
+  "loudness" in value &&
+  typeof value.loudness === "number" &&
+  Number.isFinite(value.loudness);
+
+const dotScopePhaseFor = (stage: PreviewStage): DotScopePhase => {
+  switch (stage) {
+    case "hidden":
+      return DOT_SCOPE_PHASES.hidden;
+    case "listening":
+    case "locked":
+      return DOT_SCOPE_PHASES.listening;
+    case "finishing":
+      return DOT_SCOPE_PHASES.finishing;
+    default: {
+      stage satisfies never;
+      return panic("unexpected dictation preview stage");
+    }
+  }
+};
+
+const isPreviewVisible = (snapshot: PreviewSnapshot): boolean =>
+  snapshot.cancel === CANCEL_PROMPTS.pressAgain ||
+  (snapshot.stage !== "hidden" &&
+    (snapshot.stage === "locked" || snapshot.text !== ""));
+
+const acceptsPreviewLevel = (snapshot: PreviewSnapshot): boolean =>
+  isPreviewVisible(snapshot) &&
+  (snapshot.stage === "listening" || snapshot.stage === "locked");
+
 /** Fixed codes only: the panel never reports what it shows. */
 const reportPreviewFailure = (
   code: "invokeFailed" | "invalidResponse",
@@ -98,6 +135,7 @@ const reportPreviewFailure = (
 const DictationPreviewApp = () => {
   const t = useTranslations("dictation.preview");
   const [snapshot, setSnapshot] = useState<PreviewSnapshot>(HIDDEN);
+  const loudnessRef = useRef(SILENT_DBFS);
 
   useMountEffect(() => {
     let disposed = false;
@@ -116,6 +154,9 @@ const DictationPreviewApp = () => {
         reportPreviewFailure("invalidResponse");
         return;
       }
+      if (!acceptsPreviewLevel(result.value)) {
+        loudnessRef.current = SILENT_DBFS;
+      }
       setSnapshot(result.value);
     };
     const stopListening = subscribeDesktopEvent({
@@ -132,10 +173,22 @@ const DictationPreviewApp = () => {
         void refresh();
       },
     });
+    const stopLevelListening = subscribeDesktopEvent<unknown>({
+      event: PREVIEW_LEVEL_EVENT,
+      handler: ({ payload }) => {
+        if (isPreviewLevel(payload)) {
+          loudnessRef.current = payload.loudness;
+        }
+      },
+      onError: (rejection) => {
+        reportPreviewFailure("invokeFailed", rejection);
+      },
+    });
     void refresh();
     return () => {
       disposed = true;
       stopListening();
+      stopLevelListening();
     };
   });
 
@@ -153,9 +206,7 @@ const DictationPreviewApp = () => {
   const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
   // A locked dictation shows how to finish before any text arrives, and a
   // cancel to confirm shows even beside a password field.
-  const visible =
-    asksToCancel ||
-    (stage !== "hidden" && (stage === "locked" || snapshot.text !== ""));
+  const visible = isPreviewVisible(snapshot);
   return (
     <main
       className="dictation-preview-window flex h-dvh justify-center p-2"
@@ -168,14 +219,16 @@ const DictationPreviewApp = () => {
           className="bg-background/95 text-foreground w-full rounded-xl border px-3 py-2 shadow-lg backdrop-blur"
         >
           {stage === "hidden" ? null : (
-            <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
-              <span
-                aria-hidden="true"
-                className="dictation-preview-dot bg-destructive size-1.5 shrink-0 rounded-full"
-                data-stage={stage}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-muted-foreground text-xs font-medium">
+                {t(STAGE_LABELS[stage])}
+              </p>
+              <DotScope
+                className="shrink-0"
+                loudnessRef={loudnessRef}
+                phase={dotScopePhaseFor(stage)}
               />
-              {t(STAGE_LABELS[stage])}
-            </p>
+            </div>
           )}
           {asksToCancel ? (
             <p className="text-destructive mt-0.5 text-xs font-medium">
