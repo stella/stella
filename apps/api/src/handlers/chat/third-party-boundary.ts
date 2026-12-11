@@ -544,6 +544,50 @@ const escapeRegex = (value: string) => value.replaceAll(REGEX_SPECIALS, "\\$&");
  * matching, the internal DB lookup queries the literal string
  * "PERSON_1" and finds nothing.
  */
+const lenientReplacerCache = new WeakMap<
+  Map<string, string>,
+  { size: number; replacer: LenientReplacer | null }
+>();
+
+const literalLenientReplacerCache = new WeakMap<
+  Map<string, string>,
+  { size: number; replacer: LenientReplacer | null }
+>();
+
+const getCachedLenientReplacer = (
+  redactionMap: Map<string, string>,
+): LenientReplacer | null => {
+  if (redactionMap.size === 0) {
+    return null;
+  }
+  const cached = lenientReplacerCache.get(redactionMap);
+  if (cached !== undefined && cached.size === redactionMap.size) {
+    return cached.replacer;
+  }
+  const replacer = buildLenientReplacer(redactionMap);
+  lenientReplacerCache.set(redactionMap, {
+    size: redactionMap.size,
+    replacer,
+  });
+  return replacer;
+};
+
+const getCachedLiteralLenientReplacer = (
+  boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
+): LenientReplacer | null => {
+  const aliases = boundary.literalPlaceholderAliases;
+  if (aliases.size === 0) {
+    return null;
+  }
+  const cached = literalLenientReplacerCache.get(aliases);
+  if (cached !== undefined && cached.size === aliases.size) {
+    return cached.replacer;
+  }
+  const replacer = buildLenientReplacer(literalPlaceholderRestoreMap(boundary));
+  literalLenientReplacerCache.set(aliases, { size: aliases.size, replacer });
+  return replacer;
+};
+
 export const deanonymizeUnknownStringsFromBoundary = (
   boundary: ChatThirdPartyBoundary,
   value: unknown,
@@ -552,14 +596,16 @@ export const deanonymizeUnknownStringsFromBoundary = (
   if (boundary.type === "raw") {
     return value;
   }
-  const literalRestorations = literalPlaceholderRestoreMap(boundary);
   if (mode === "strict") {
     const deanonymized = walkStrict(value, boundary.redactionMap);
-    return walkStrict(deanonymized, literalRestorations);
+    if (boundary.literalPlaceholderAliases.size === 0) {
+      return deanonymized;
+    }
+    return walkStrict(deanonymized, literalPlaceholderRestoreMap(boundary));
   }
-  const lenient = buildLenientReplacer(boundary.redactionMap);
+  const lenient = getCachedLenientReplacer(boundary.redactionMap);
   const deanonymized = lenient === null ? value : walkLenient(value, lenient);
-  const literalLenient = buildLenientReplacer(literalRestorations);
+  const literalLenient = getCachedLiteralLenientReplacer(boundary);
   return literalLenient === null
     ? deanonymized
     : walkLenient(deanonymized, literalLenient);
