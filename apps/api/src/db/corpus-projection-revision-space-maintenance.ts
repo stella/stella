@@ -165,6 +165,8 @@ export const CORPUS_PROJECTION_REVISION_SPACE_MAINTENANCE: OnlineMaintenanceUnit
       type: "code",
       owner: "src/db/corpus-projection-revision-space-maintenance.ts",
     },
+    // Its two indexes rebuild in minutes while the sweep is paused.
+    rebuildBudget: "bounded",
     readCompletion: async (connection) =>
       (await readReceipt(connection))?.completed
         ? { type: "complete" }

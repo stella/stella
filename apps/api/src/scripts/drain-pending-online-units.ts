@@ -13,6 +13,7 @@ import {
 import {
   describeMaintenanceDeferral,
   ONLINE_MAINTENANCE_EXIT_CODE,
+  ONLINE_MAINTENANCE_UNIT_NAMES,
   ONLINE_MIGRATION_REPAIRS,
   onlineMaintenanceExitCode,
   runNextPendingOnlineUnit,
@@ -33,9 +34,9 @@ import { APP_COMMIT_SHA } from "../lib/version";
 
 // Builds every pending online entry a `migrate --online=finalized` run left,
 // one unit per session, through the same health gate as the deploy.
-const selector = "--maintenance-unit=corpus-projection-revision-space";
+const SELECTOR_PREFIX = "--maintenance-unit=";
 const argument = process.argv[2];
-const usage = `Usage: db:drain-pending-online [${selector}]
+const usage = `Usage: db:drain-pending-online [${SELECTOR_PREFIX}<unit>]
 
 Without an argument, builds every pending online unit and waits out each
 deferral until nothing is pending. A repair blocked on rows or a key only an
@@ -43,7 +44,9 @@ operator corrects, or held by an admission signal whose owning scheduler job
 a running scheduler will not run, is set aside while the rest build; the
 drain then exits 1, naming each one.
 
-With ${selector}, runs that one maintenance unit once and exits:
+Maintenance units: ${ONLINE_MAINTENANCE_UNIT_NAMES.join(", ")}.
+
+With ${SELECTOR_PREFIX}<unit>, runs that one maintenance unit once and exits:
   ${ONLINE_MAINTENANCE_EXIT_CODE.done}   done
   ${ONLINE_MAINTENANCE_EXIT_CODE["deferred-busy"]}  deferred: it prints the steps this run completed, or that nothing
       was changed, and where it deferred; safe to dispatch again after the
@@ -108,7 +111,20 @@ const printMaintenanceDeferral = (
   );
 };
 
-const runMaintenance = async () => {
+/** The maintenance unit an argument selects, or undefined when it selects none. */
+const selectedMaintenanceUnit = (
+  value: string | undefined,
+): string | undefined => {
+  if (value === undefined || !value.startsWith(SELECTOR_PREFIX)) {
+    return undefined;
+  }
+  const name = value.slice(SELECTOR_PREFIX.length);
+  return ONLINE_MAINTENANCE_UNIT_NAMES.includes(name)
+    ? name
+    : panic(`Unknown maintenance unit ${JSON.stringify(name)}\n\n${usage}`);
+};
+
+const runMaintenance = async (unit: string) => {
   const result = await Result.tryPromise({
     try: async () => {
       if (process.argv.length !== 3) {
@@ -116,20 +132,16 @@ const runMaintenance = async () => {
       }
       const { url, ebs } = resolveMaintenanceDatabase();
       const { pool, reserveObserver } = databaseAccess(url);
-      return await runSelectedOnlineMaintenance(
-        "corpus-projection-revision-space",
-        pool,
-        {
-          indexGate: { ebs, hold: createOnlineIndexHold() },
-          readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
-          reserveObserver,
-          reportWriterWindowDiagnostic: (diagnostic) => {
-            process.stderr.write(
-              `${JSON.stringify(sanitizeErrorAttributesForOutput(diagnostic))}\n`,
-            );
-          },
+      return await runSelectedOnlineMaintenance(unit, pool, {
+        indexGate: { ebs, hold: createOnlineIndexHold() },
+        readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
+        reserveObserver,
+        reportWriterWindowDiagnostic: (diagnostic) => {
+          process.stderr.write(
+            `${JSON.stringify(sanitizeErrorAttributesForOutput(diagnostic))}\n`,
+          );
         },
-      );
+      });
     },
     catch: (cause: unknown): OnlineMaintenanceTerminal => ({
       type: "failed-step",
@@ -168,8 +180,9 @@ await runScriptWithErrorOutput(async () => {
     process.stdout.write(`${usage}\n`);
     return;
   }
-  if (argument === selector) {
-    await runMaintenance();
+  const unit = selectedMaintenanceUnit(argument);
+  if (unit !== undefined) {
+    await runMaintenance(unit);
     return;
   }
   if (argument !== undefined) {

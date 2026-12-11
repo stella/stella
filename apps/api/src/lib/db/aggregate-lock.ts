@@ -86,6 +86,7 @@ import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
+import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/db/case-law-bulk-load-run";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -129,6 +130,87 @@ export const tryShareCorpusSchemaLaneForMaintenance = async (
       )
     ).at(0),
   ).granted;
+
+const BULK_LOAD_RUN_KEY = [
+  CASE_LAW_BULK_LOAD_RUN.domain,
+  CASE_LAW_BULK_LOAD_RUN.lane,
+] as const;
+
+/** A bulk load marks its run, shared, on a session it keeps for the whole run
+ * (see `CASE_LAW_BULK_LOAD_RUN`); false while a rebuild fences loads off.
+ * The caller closes the connection to release it. */
+export const tryHoldCaseLawBulkLoadRun = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) =>
+  v.parse(
+    grantedLock,
+    (
+      await connection.query(
+        "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+        BULK_LOAD_RUN_KEY,
+      )
+    ).at(0),
+  ).granted;
+
+/** Index maintenance fences bulk loads off for one rebuild; false while a
+ * load runs. Release it with `releaseCaseLawBulkLoadFence` on the same session. */
+export const tryFenceCaseLawBulkLoads = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) =>
+  v.parse(
+    grantedLock,
+    (
+      await connection.query(
+        "SELECT pg_try_advisory_lock(hashtext($1), hashtext($2)) AS granted",
+        BULK_LOAD_RUN_KEY,
+      )
+    ).at(0),
+  ).granted;
+
+/**
+ * A bulk load's write handle whose every transaction holds the load's key,
+ * shared, for its own life. The run mark lives on a separate session; if that
+ * session dies mid-load, this still keeps a rebuild from starting during a
+ * write, and a write from starting during a rebuild.
+ */
+export const fenceCaseLawBulkLoadWrites =
+  (
+    ingestionDb: <T>(fn: (tx: Transaction) => Promise<T>) => Promise<T>,
+  ): (<T>(fn: (tx: Transaction) => Promise<T>) => Promise<T>) =>
+  async (fn) =>
+    await ingestionDb(async (tx) => {
+      const { granted } = v.parse(
+        grantedLock,
+        executedRows(
+          await tx.execute(
+            sql`SELECT pg_try_advisory_xact_lock_shared(hashtext(${CASE_LAW_BULK_LOAD_RUN.domain}), hashtext(${CASE_LAW_BULK_LOAD_RUN.lane})) AS granted`,
+          ),
+        ).at(0),
+      );
+      if (!granted) {
+        panic(
+          "An index rebuild holds the bulk load key, so this write did not run. Stop the load, then run the part again once the rebuild has finished: it resumes from its ledger.",
+        );
+      }
+      return await fn(tx);
+    });
+
+export const releaseCaseLawBulkLoadFence = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) => {
+  const { released } = v.parse(
+    v.object({ released: v.boolean() }),
+    (
+      await connection.query(
+        "SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released",
+        BULK_LOAD_RUN_KEY,
+      )
+    ).at(0),
+  );
+  if (!released) {
+    panic("The bulk load fence was not held at release");
+  }
+};
 
 /** Projection append, generation changes and fenced pruning use this key.
  * This lock ends with the caller’s bounded transaction. */

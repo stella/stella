@@ -31,16 +31,23 @@ test("the maintenance writer window and migration runner load without applicatio
   expect(child.exitCode).toBe(0);
 });
 
-test.each([
-  ["disabled storage signal", { DB_LOAD_GATE_EBS_SIGNAL: "disabled" }],
-  ["database URL override", { DATABASE_URL: "postgres://fixture/db" }],
-  [
-    "different metric target",
-    { DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "other" },
-  ],
-] as const)(
-  "the maintenance entrypoint rejects %s at configuration",
-  async (_label, settings) => {
+test.each(
+  (["corpus-projection-revision-space", "space-reclaim"] as const).flatMap(
+    (unit) =>
+      (
+        [
+          ["disabled storage signal", { DB_LOAD_GATE_EBS_SIGNAL: "disabled" }],
+          ["database URL override", { DATABASE_URL: "postgres://fixture/db" }],
+          [
+            "different metric target",
+            { DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "other" },
+          ],
+        ] as const
+      ).map(([label, settings]) => [unit, label, settings] as const),
+  ),
+)(
+  "the %s maintenance entrypoint rejects %s at configuration",
+  async (unit, _label, settings) => {
     const child = Bun.spawn({
       cmd: [
         process.execPath,
@@ -48,7 +55,7 @@ test.each([
         fileURLToPath(
           new URL("drain-pending-online-units.ts", import.meta.url),
         ),
-        "--maintenance-unit=corpus-projection-revision-space",
+        `--maintenance-unit=${unit}`,
       ],
       env: {
         DB_HOST: "fixture-db.abcdefgh1234.eu-west-1.rds.amazonaws.com",
@@ -164,4 +171,26 @@ test("the help says what a deferred run reports and why it may be dispatched aga
   );
   expect(help).toContain("skips an index that a previous run already rebuilt");
   expect(help).toContain("1   a step failed");
+  expect(help).toContain(
+    "Maintenance units: corpus-projection-revision-space, space-reclaim.",
+  );
+});
+
+test("an unknown maintenance unit is refused before any configuration is read", () => {
+  const child = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "--no-env-file",
+      fileURLToPath(new URL("drain-pending-online-units.ts", import.meta.url)),
+      "--maintenance-unit=space-reclaim-typo",
+    ],
+    env: {},
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(child.exitCode).toBe(1);
+  expect(new TextDecoder().decode(child.stdout)).toBe("");
+  expect(new TextDecoder().decode(child.stderr)).toContain(
+    'Unknown maintenance unit "space-reclaim-typo"',
+  );
 });
