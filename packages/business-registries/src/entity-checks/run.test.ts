@@ -10,14 +10,14 @@ import { runEntityCheck } from "./run.js";
 // Fixtures are ISIR_CUZK_WS responses captured on 2026-09-26, with the
 // party particulars replaced by invented ones:
 //   isir-company-found*.xml   IČO 99300516, a company in reorganisation
-//   isir-company-clear.xml    IČO 26377608, no proceedings (WS2)
+//   isir-company-clear.xml    IČO 89644255, no proceedings (WS2)
 //   isir-person-clear.xml     a fictitious name and birth date (WS2)
 //   isir-invalid-combination  a first name without a surname (WS1)
 //   isir-soap-fault.xml       an out-of-range relevance cap (HTTP 500)
 //   isir-outage-page.html     the register's "system unavailable" page
 // and ADIS rozhraniCRPDPH responses captured the same day, rewritten alike:
-//   adis-vat-payer-clear.xml   DIČ CZ26377608, a reliable VAT payer
-//   adis-unreliable-payer.xml  DIČ CZ20692552, a published unreliable payer
+//   adis-vat-payer-clear.xml   DIČ CZ89644255, a reliable VAT payer
+//   adis-unreliable-payer.xml  DIČ CZ00001236, a published unreliable payer
 //   adis-not-found.xml         a DIČ the VAT register does not hold
 
 const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
@@ -90,7 +90,7 @@ const INSOLVENT_COMPANY: EntityCheckSubject = {
 };
 const HEALTHY_COMPANY: EntityCheckSubject = {
   type: "company-id",
-  value: "26377608",
+  value: "89644255",
 };
 
 const soapBody = (inner: string): string =>
@@ -616,7 +616,7 @@ describe("Czech insolvency check input", () => {
     const requests = stubFetch([]);
     const result = await check({
       kind: "cz-insolvency",
-      subject: { type: "tax-id", value: "CZ26377608" },
+      subject: { type: "tax-id", value: "CZ89644255" },
     });
     expect(result).toMatchObject({
       status: "not-covered",
@@ -694,7 +694,7 @@ describe("Czech VAT reliability check", () => {
     ]);
     const result = await check({
       kind: "cz-vat-reliability",
-      subject: { type: "tax-id", value: "CZ 263 77 608" },
+      subject: { type: "tax-id", value: "CZ 896 44 255" },
     });
 
     expect(result.status).toBe("clear");
@@ -703,7 +703,7 @@ describe("Czech VAT reliability check", () => {
     }
     expect(result.subject).toEqual({
       type: "tax-id",
-      value: "CZ26377608",
+      value: "CZ89644255",
       derivedFrom: null,
     });
     expect(result.record).toMatchObject({
@@ -724,7 +724,7 @@ describe("Czech VAT reliability check", () => {
       publishedOn: "2013-04-01",
       withdrawnOn: null,
     });
-    expect(requests[0]?.body).toContain("<roz:dic>26377608</roz:dic>");
+    expect(requests[0]?.body).toContain("<roz:dic>89644255</roz:dic>");
     expect(requests[0]?.soapAction).toBe(
       '"http://adis.mfcr.cz/rozhraniCRPDPH/getStatusNespolehlivySubjektRozsirenyV2"',
     );
@@ -734,14 +734,14 @@ describe("Czech VAT reliability check", () => {
     stubFetch([{ body: await fixture("adis-unreliable-payer.xml") }]);
     const result = await check({
       kind: "cz-vat-reliability",
-      subject: { type: "company-id", value: "20692552" },
+      subject: { type: "company-id", value: "00001236" },
     });
     expect(result).toMatchObject({
       status: "found",
       subject: {
         type: "tax-id",
-        value: "CZ20692552",
-        derivedFrom: { type: "company-id", value: "20692552" },
+        value: "CZ00001236",
+        derivedFrom: { type: "company-id", value: "00001236" },
       },
       findings: [{ type: "unreliable-vat-payer", publishedOn: "2017-03-16" }],
       record: {
@@ -792,13 +792,13 @@ describe("Czech VAT reliability check", () => {
     stubFetch([
       {
         body: adisBody(
-          `${ADIS_OK}<statusSubjektu typSubjektu="NESPOLEHLIVA_OSOBA" dic="26377608" nespolehlivyPlatce="NENALEZEN" datumZverejneniNespolehlivosti="2024-01-02"><nazevSubjektu>X</nazevSubjektu></statusSubjektu>`,
+          `${ADIS_OK}<statusSubjektu typSubjektu="NESPOLEHLIVA_OSOBA" dic="89644255" nespolehlivyPlatce="NENALEZEN" datumZverejneniNespolehlivosti="2024-01-02"><nazevSubjektu>X</nazevSubjektu></statusSubjektu>`,
         ),
       },
     ]);
     const result = await check({
       kind: "cz-vat-reliability",
-      subject: { type: "tax-id", value: "CZ26377608" },
+      subject: { type: "tax-id", value: "CZ89644255" },
     });
     expect(result).toMatchObject({
       status: "found",
@@ -823,9 +823,9 @@ describe("Czech VAT reliability check", () => {
 });
 
 describe("Czech VAT reliability check never reports clear without an explicit answer", () => {
-  const PAYER = { type: "tax-id", value: "CZ26377608" } as const;
+  const PAYER = { type: "tax-id", value: "CZ89644255" } as const;
   const entry = (attributes: string) =>
-    adisBody(`${ADIS_OK}<statusSubjektu dic="26377608" ${attributes}/>`);
+    adisBody(`${ADIS_OK}<statusSubjektu dic="89644255" ${attributes}/>`);
   const failures: readonly FailureCase[] = [
     ...["2", "3", "9"].map((code): FailureCase => ({
       name: `status code ${code}`,
@@ -856,8 +856,8 @@ describe("Czech VAT reliability check never reports clear without an explicit an
       name: "an answer for another DIČ",
       reply: async () => ({
         body: (await fixture("adis-vat-payer-clear.xml")).replace(
-          'dic="26377608"',
-          'dic="26377609"',
+          'dic="89644255"',
+          'dic="89644256"',
         ),
       }),
       reason: "malformed-response",
@@ -871,7 +871,7 @@ describe("Czech VAT reliability check never reports clear without an explicit an
       name: "no status element",
       reply: async () => ({
         body: adisBody(
-          '<statusSubjektu dic="26377608" typSubjektu="PLATCE_DPH" nespolehlivyPlatce="NE"/>',
+          '<statusSubjektu dic="89644255" typSubjektu="PLATCE_DPH" nespolehlivyPlatce="NE"/>',
         ),
       }),
       reason: "malformed-response",
@@ -1056,7 +1056,7 @@ describe("Polish VAT status check", () => {
     for (const [taxId, date] of [
       ["6621635637", "2099-12-02"],
       ["6621635637", "2026-02-31"],
-      ["7740001455", asOf],
+      ["6621635638", asOf],
     ] as const) {
       const result = await runEntityCheck({
         kind: "pl-vat-status",

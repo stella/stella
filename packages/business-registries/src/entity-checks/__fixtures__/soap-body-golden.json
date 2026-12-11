@@ -96,7 +96,7 @@
                 "stat": "Česká republika"
               },
               "@typSubjektu": "PLATCE_DPH",
-              "@dic": "20692552",
+              "@dic": "00001236",
               "@nespolehlivyPlatce": "ANO",
               "@datumZverejneniNespolehlivosti": "2017-03-16",
               "@cisloFu": "456"
@@ -136,7 +136,7 @@
               "stat": "Česká republika"
             },
             "@typSubjektu": "PLATCE_DPH",
-            "@dic": "20692552",
+            "@dic": "00001236",
             "@nespolehlivyPlatce": "ANO",
             "@datumZverejneniNespolehlivosti": "2017-03-16",
             "@cisloFu": "456"
@@ -173,7 +173,7 @@
               "stat": "Česká republika"
             },
             "@typSubjektu": "PLATCE_DPH",
-            "@dic": "20692552",
+            "@dic": "00001236",
             "@nespolehlivyPlatce": "ANO",
             "@datumZverejneniNespolehlivosti": "2017-03-16",
             "@cisloFu": "456"
@@ -320,7 +320,7 @@
                 "stat": "Česká republika"
               },
               "@typSubjektu": "PLATCE_DPH",
-              "@dic": "26377608",
+              "@dic": "89644255",
               "@nespolehlivyPlatce": "NE",
               "@cisloFu": "13"
             }
@@ -465,7 +465,7 @@
               "stat": "Česká republika"
             },
             "@typSubjektu": "PLATCE_DPH",
-            "@dic": "26377608",
+            "@dic": "89644255",
             "@nespolehlivyPlatce": "NE",
             "@cisloFu": "13"
           }
@@ -607,7 +607,7 @@
               "stat": "Česká republika"
             },
             "@typSubjektu": "PLATCE_DPH",
-            "@dic": "26377608",
+            "@dic": "89644255",
             "@nespolehlivyPlatce": "NE",
             "@cisloFu": "13"
           }
@@ -1802,14 +1802,14 @@
     },
     {
       "name": "leading zero values",
-      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>20692552</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00001236</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
       "repeated": [
         "statusSubjektu",
         "ucet"
       ],
       "body": {
         "r": {
-          "ico": "20692552",
+          "ico": "00001236",
           "n": "1e3",
           "b": "true"
         }
@@ -1817,13 +1817,13 @@
     },
     {
       "name": "leading zero values",
-      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>20692552</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00001236</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
       "repeated": [
         "data"
       ],
       "body": {
         "r": {
-          "ico": "20692552",
+          "ico": "00001236",
           "n": "1e3",
           "b": "true"
         }
@@ -1831,11 +1831,11 @@
     },
     {
       "name": "leading zero values",
-      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>20692552</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
+      "xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\"><soapenv:Header/><soapenv:Body><r><ico>00001236</ico><n>1e3</n><b>true</b></r></soapenv:Body></soapenv:Envelope>",
       "repeated": [],
       "body": {
         "r": {
-          "ico": "20692552",
+          "ico": "00001236",
           "n": "1e3",
           "b": "true"
         }

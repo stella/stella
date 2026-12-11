@@ -120,7 +120,7 @@ describe("SOAP request schema contracts", () => {
     const bodies = captureRequests([await fixture("adis-vat-payer-clear.xml")]);
     const subject: CheckedEntityCheckSubject = {
       type: "tax-id",
-      value: "CZ26377608",
+      value: "CZ89644255",
       derivedFrom: null,
     };
     await checkCzVatReliability(subject, undefined, "unobserved");
@@ -143,7 +143,7 @@ describe("SOAP request schema contracts", () => {
     ]);
     const subject: CheckedEntityCheckSubject = {
       type: "tax-id",
-      value: "CZ26377608",
+      value: "CZ89644255",
       derivedFrom: null,
     };
     await checkCzVatReliability(subject, undefined, "unobserved");
