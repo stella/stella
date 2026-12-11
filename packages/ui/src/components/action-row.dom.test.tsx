@@ -43,8 +43,9 @@ describe("ActionRow", () => {
       if (!(row instanceof HTMLElement)) {
         throw new TypeError("ActionRow renders no root element");
       }
-      expect(row.dataset.density).toBe(density);
-      expect(row.dataset.uiRow).toBe("");
+      expect(row.matches(`[data-ui-row][data-density="${density}"]`)).toBe(
+        true,
+      );
       const items = [...view.container.querySelectorAll("[data-ui-row-item]")];
       // Two buttons, the meta text and the "…" button the row adopted.
       expect(items).toHaveLength(4);

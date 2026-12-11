@@ -123,12 +123,15 @@ type ActionRowButtonProps = Omit<
   ComponentProps<typeof Button>,
   "className" | "layout" | "size" | "variant"
 > & {
+  /** The row sets its items on one line; a wrapping item breaks its rhythm. */
+  layout?: never;
   /** Quiet by default; `outline` for the one action a state asks for. */
   variant?: "muted" | "outline";
 };
 
 /** A labelled action in the row, at the row's metrics. */
 export const ActionRowButton = ({
+  layout: _layout,
   variant = "muted",
   ...props
 }: ActionRowButtonProps) => {
@@ -140,7 +143,6 @@ export const ActionRowButton = ({
       // Last, so nothing passed in resizes an item; that includes a class a
       // trigger rendering this button would merge in (none in use passes one).
       className={CONTROL_CLASS[density]}
-      layout={undefined}
       size="xs"
       variant={variant}
     />
