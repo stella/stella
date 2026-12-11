@@ -132,23 +132,23 @@ const DecisionCitationLabel = ({
         badge
       ) : (
         <span className="inline-flex items-baseline gap-1">
-          {badge}
-          {paragraph}
+          {badge} {paragraph}
         </span>
       );
     case DECISION_CITATION_PRESENTATION.expanded:
       return (
         <span className="inline-flex items-baseline gap-1">
           <LandmarkIcon aria-hidden="true" className="size-3 shrink-0" />
-          {badge}
-          <BidiText as="span">{decision.caseNumber}</BidiText>
-          {paragraph}
+          {badge} <BidiText as="span">{decision.caseNumber}</BidiText>
+          {paragraph === null ? null : <> {paragraph}</>}
         </span>
       );
     case DECISION_CITATION_PRESENTATION.inline:
       // Inside a line of prose: the badge takes the text's face as a non-underlined
       // prefix, while the docket inherits font weight and carries the same dotted
-      // underline cue as badge-less inline citations.
+      // underline cue as badge-less inline citations. The space text nodes are
+      // ignored by flex layout (gap-1 controls visual spacing) while preserving
+      // word boundaries in textContent and copy/paste.
       return (
         <span className="inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums">
           <DocumentIdentityBadge
@@ -157,7 +157,7 @@ const DecisionCitationLabel = ({
               courtAbbreviation: decision.courtShortCode,
             }}
             size="prose"
-          />
+          />{" "}
           <span
             className={cn(
               UNDERLINED_CITATION_CLASS_NAME,
@@ -166,7 +166,7 @@ const DecisionCitationLabel = ({
           >
             <BidiText as="span">{decision.caseNumber}</BidiText>
           </span>
-          {paragraph}
+          {paragraph === null ? null : <> {paragraph}</>}
         </span>
       );
     default:

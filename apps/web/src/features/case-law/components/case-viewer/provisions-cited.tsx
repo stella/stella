@@ -235,7 +235,14 @@ export const ProvisionsCited = ({
     if (!open) {
       return null;
     }
-    return <section className="flex flex-col gap-2">{content}</section>;
+    return (
+      <section
+        aria-label={t("caseLaw.viewer.provisionsCited")}
+        className="flex flex-col gap-2"
+      >
+        {content}
+      </section>
+    );
   }
 
   return (

@@ -20,7 +20,8 @@ const text = (
 ) =>
   inlineDecisionCitationText({ citingText, leadIn, decision, paragraphMark });
 
-test("prose that names the court in full words keeps the court's code out", () => {
+test("prose that names the court keeps the court's code out", () => {
+  expect(text("", "Shodně NS ")).toBe("30 Cdo 1/2020 ¶ 6");
   expect(text("", "Shodně Nejvyšší soud ")).toBe("30 Cdo 1/2020 ¶ 6");
 });
 

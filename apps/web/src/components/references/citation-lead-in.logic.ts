@@ -67,6 +67,9 @@ const wordsOf = (text: string): string[] =>
     .map((word) => fold(trimEdgePunctuation(word)))
     .filter((word) => word.length > 0);
 
+const escapeRegExp = (value: string) =>
+  value.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
 // Court names are declined in the languages Stella reads ("Nejvyššího soudu",
 // "Ústavného súdu", "Sądu Najwyższego"), so a word of the name and a prose word
 // are the same word when they differ only by a case ending: "soud", "soudu"
@@ -188,9 +191,21 @@ export const leadInNamesCourt = (
   }
   const shortCode = courtShortCode.trim();
   const nameWords = wordsOf(court);
-  // Only full court names drop the badge; a bare abbreviation in prose is
-  // absorbed by `rehypeCitationLeadIn` so the chip renders consistently.
+  // A bare trailing abbreviation immediately before a link is absorbed by
+  // `rehypeCitationLeadIn` before `leadIn` is computed. Any abbreviation still
+  // present in `leadIn` (for example "(NS) in" or before a non-link marker)
+  // remains in prose, so the badge yields to avoid repeating it.
   const allWords = wordsOf(prose);
+  const window = allWords.slice(-LEAD_IN_WORDS).join(" ");
+  if (
+    shortCode !== "" &&
+    new RegExp(
+      `(?:^|[^\\p{L}\\p{N}])${escapeRegExp(fold(shortCode))}(?:$|[^\\p{L}\\p{N}])`,
+      "u",
+    ).test(window)
+  ) {
+    return true;
+  }
   const nameWindow = allWords.slice(-(LEAD_IN_WORDS + nameWords.length));
   if (namesWordRun(nameWindow, nameWords)) {
     return true;

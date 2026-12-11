@@ -28,7 +28,10 @@ describe("prose that names the cited court", () => {
     ).toBe(true);
   });
 
-  test("inside punctuation around the full court name", () => {
+  test("by its abbreviation, inside punctuation", () => {
+    expect(
+      leadInNamesCourt("Likewise the Supreme Court (NS) in", CZ_SUPREME),
+    ).toBe(true);
     expect(leadInNamesCourt("Podle „Nejvyššího soudu“,", CZ_SUPREME)).toBe(
       true,
     );
@@ -39,12 +42,6 @@ describe("prose that names the cited court", () => {
 });
 
 describe("prose that does not name the cited court", () => {
-  test("a bare court abbreviation (absorbed by rehypeCitationLeadIn instead)", () => {
-    expect(leadInNamesCourt("Podle NS", CZ_SUPREME)).toBe(false);
-    expect(
-      leadInNamesCourt("Likewise the Supreme Court (NS) in", CZ_SUPREME),
-    ).toBe(false);
-  });
   test("an adjective that shares the name's stem", () => {
     expect(leadInNamesCourt("Nejvyšší soudní rada uvádí", CZ_SUPREME)).toBe(
       false,

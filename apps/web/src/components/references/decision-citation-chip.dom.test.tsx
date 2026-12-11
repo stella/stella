@@ -75,7 +75,7 @@ for (const presentation of Object.values(DECISION_CITATION_PRESENTATION)) {
     expect(trigger.textContent).toBe(
       presentation === DECISION_CITATION_PRESENTATION.compact
         ? "SYN"
-        : "SYNSYN 12/2026",
+        : "SYN SYN 12/2026",
     );
     expect(trigger.textContent).not.toContain(passage);
     expect(trigger.getAttribute("aria-label")).toBe(reference);
@@ -92,8 +92,8 @@ for (const presentation of Object.values(DECISION_CITATION_PRESENTATION)) {
     expect(trigger.dataset["citationPresentation"]).toBe(presentation);
     expect(trigger.textContent).toBe(
       presentation === DECISION_CITATION_PRESENTATION.compact
-        ? "SYN\u00b6\u00a08"
-        : "SYNSYN 12/2026\u00b6\u00a08",
+        ? "SYN \u00b6\u00a08"
+        : "SYN SYN 12/2026 \u00b6\u00a08",
     );
     expect(view.queryByRole("link", { name: reference })).toBeNull();
   });
@@ -125,7 +125,7 @@ test("the paragraph number follows the reader's locale", () => {
     </IntlProvider>,
   );
   const trigger = view.getByRole("link", { name: /SYN/u });
-  expect(trigger.textContent).toBe("SYN\u00b6\u00a01.234");
+  expect(trigger.textContent).toBe("SYN \u00b6\u00a01.234");
   expect(trigger.getAttribute("aria-label")).toEndWith(", Randnummer 1.234");
 });
 
