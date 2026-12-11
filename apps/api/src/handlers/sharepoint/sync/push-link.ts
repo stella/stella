@@ -35,6 +35,7 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import {
   type SharepointWriteRefusal,
+  UPLOAD_COMMIT_WINDOW_MS,
   uploadDriveItemContent,
   type UploadedDriveItem,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
@@ -50,8 +51,12 @@ import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
-/** A started attempt younger than this may still be uploading. */
-const PUSH_LEASE_MS = 10 * 60_000;
+/**
+ * A started attempt younger than this may still be uploading. An upload
+ * cannot commit past its window, and the minute on top covers the claim that
+ * comes before it, so an attempt older than this has an outcome to read.
+ */
+const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + 60_000;
 
 /** The link as the push read it; every write is fenced on `generation`. */
 export type PushableLink = {

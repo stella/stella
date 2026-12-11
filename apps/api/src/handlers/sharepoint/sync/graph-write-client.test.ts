@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -12,6 +12,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   type SharepointWriteRefusal,
+  UPLOAD_COMMIT_WINDOW_MS,
   UPLOAD_FRAGMENT_BYTES,
   uploadDriveItemContent,
   writeRefusalError,
@@ -305,6 +306,79 @@ describe("writing a linked file to SharePoint", () => {
     expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(ORIGINAL.eTag);
   });
 
+  test("a session that asks for bytes it already took does not keep the upload going", async () => {
+    const graph = driveWith();
+    let fragments = 0;
+    // The upload host asks for the second fragment, then for the first again.
+    const rewinding: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        if (init?.method !== "PUT") {
+          return await graph.fetch(input, init);
+        }
+        fragments += 1;
+        return Response.json(
+          {
+            nextExpectedRanges: [
+              fragments % 2 === 1 ? `${UPLOAD_FRAGMENT_BYTES}-` : "0-",
+            ],
+          },
+          { status: 202 },
+        );
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    const result = await write(
+      graph,
+      fileOf(UPLOAD_FRAGMENT_BYTES + 1),
+      rewinding,
+    );
+
+    expect(refusalOf(result)).toBe(SHAREPOINT_WRITE_REFUSAL.upstream);
+    expect(fragments).toBe(4);
+    expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(ORIGINAL.eTag);
+  });
+
+  test("a write sends no fragment once its commit window could not hold it", async () => {
+    const graph = driveWith();
+    const startedAt = 1_800_000_000_000;
+    setSystemTime(startedAt);
+    // Each fragment takes the whole window to answer.
+    const slow: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const response = await graph.fetch(input, init);
+        if (init?.method === "PUT") {
+          setSystemTime(
+            new Date(
+              startedAt +
+                fragmentRanges(graph).length * UPLOAD_COMMIT_WINDOW_MS,
+            ),
+          );
+        }
+        return response;
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    const result = await (async () => {
+      try {
+        return await write(graph, fileOf(2 * UPLOAD_FRAGMENT_BYTES + 7), slow);
+      } finally {
+        setSystemTime();
+      }
+    })();
+
+    expect(refusalOf(result)).toBe(SHAREPOINT_WRITE_REFUSAL.upstream);
+    expect(fragmentRanges(graph)).toHaveLength(1);
+    expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(ORIGINAL.eTag);
+  });
+
   const LENGTHS = [
     1,
     1019,
@@ -330,6 +404,7 @@ describe("writing a linked file to SharePoint", () => {
         fc.array(faultArbitrary, { maxLength: 4 }),
         async (length, faults) => {
           const graph = driveWith();
+          const before = graph.item(DRIVE_ID, ITEM_ID).bytes;
           const bytes = FILES.get(length) ?? fileOf(length);
           graph.failFragments(...faults);
 
@@ -347,6 +422,9 @@ describe("writing a linked file to SharePoint", () => {
                 result.error.kind === SHAREPOINT_WRITE_REFUSAL.upstream,
             ).toBe(true);
             expect(sameBytes(stored.bytes, bytes)).toBe(true);
+          } else {
+            expect(sameBytes(stored.bytes, before)).toBe(true);
+            expect(stored.eTag).toBe(ORIGINAL.eTag);
           }
           expect(
             uploadHostRequests(graph).every(
