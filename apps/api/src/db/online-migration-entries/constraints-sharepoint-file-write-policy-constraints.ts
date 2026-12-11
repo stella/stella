@@ -3,7 +3,7 @@ import { SHAREPOINT_FILE_WRITE_POLICY_CONSTRAINTS } from "../sharepoint-file-wri
 
 export default {
   id: "constraints-sharepoint-file-write-policy-constraints",
-  introducedBy: "20261210041354_sharepoint_file_write_policy",
+  introducedBy: "20261211161750_sharepoint_file_write_policy",
   lifecycle: "pending",
   type: "constraints",
   values: [...SHAREPOINT_FILE_WRITE_POLICY_CONSTRAINTS],

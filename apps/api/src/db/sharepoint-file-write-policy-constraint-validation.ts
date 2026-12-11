@@ -3,10 +3,10 @@ import { validateOnlineConstraints } from "./online-ddl";
 import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
-const INTRODUCED_BY = "20261210041354_sharepoint_file_write_policy";
+const INTRODUCED_BY = "20261211161750_sharepoint_file_write_policy";
 
 /**
- * The write opt-in check migration 20261210041354_sharepoint_file_write_policy adds NOT VALID. Every existing row
+ * The write opt-in check migration 20261211161750_sharepoint_file_write_policy adds NOT VALID. Every existing row
  * holds the column's default, false, so validation has no data work.
  */
 export const SHAREPOINT_FILE_WRITE_POLICY_CONSTRAINTS = [

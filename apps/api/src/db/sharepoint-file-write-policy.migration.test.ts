@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 const migrations = [
   "20260728120000_sharepoint_connections",
   "20261120134500_sharepoint_calendar_capability",
-  "20261210041354_sharepoint_file_write_policy",
+  "20261211161750_sharepoint_file_write_policy",
 ].map(
   (name) => new URL(`../../drizzle/${name}/migration.sql`, import.meta.url),
 );
