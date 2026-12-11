@@ -69,4 +69,24 @@ describe("conditionIncludesKind", () => {
     expect(conditionIncludesKind(filters, "task")).toBe(true);
     expect(conditionIncludesKind(filters, "document")).toBe(false);
   });
+
+  test("ignores kind predicates inside a negated group", () => {
+    const excluded: ConditionNode[] = [
+      {
+        type: "group",
+        combinator: "and",
+        negated: true,
+        children: [
+          {
+            type: "predicate",
+            operand: { type: "kind" },
+            op: "in",
+            value: ["task"],
+          },
+        ],
+      },
+    ];
+
+    expect(conditionIncludesKind(excluded, "task")).toBe(false);
+  });
 });

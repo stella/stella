@@ -288,10 +288,11 @@ const reduceNumeric = (
         // Minor units are integers; an average or a median can land between
         // two of them, so the reduction rounds to the nearest minor unit.
         const reduced = REDUCERS[kind](amounts);
-        if (!Number.isFinite(reduced)) {
+        const rounded = Math.round(reduced);
+        if (!Number.isSafeInteger(rounded)) {
           return { type: "unsupported", kind, reason: "non-numeric" };
         }
-        totals.add(currency, cents(Math.round(reduced)));
+        totals.add(currency, cents(rounded));
       }
       return { type: "money", kind, totals: totals.entries() };
     }

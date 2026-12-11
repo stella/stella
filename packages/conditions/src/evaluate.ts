@@ -82,7 +82,7 @@ const normScalar = (value: ConditionValue): string => {
 
 const toNumber = (value: ConditionValue): number | undefined => {
   if (typeof value === "number") {
-    return value;
+    return Number.isFinite(value) ? value : undefined;
   }
   if (typeof value === "string" && value.trim() !== "") {
     const n = Number(value);
@@ -237,12 +237,23 @@ const isIncompleteLeaf = (node: CompareNode | PredicateNode): boolean => {
   if (node.type === "compare") {
     return node.right.type === "literal" && String(node.right.value) === "";
   }
-  return (
-    node.op !== "is_empty" &&
-    node.op !== "is_not_empty" &&
-    node.op !== "is_truthy" &&
-    asArray(node.value).length === 0
-  );
+  const { op, value } = node;
+  switch (op) {
+    case "is_empty":
+    case "is_not_empty":
+    case "is_truthy":
+      return false;
+    case "contains":
+    case "not_contains":
+    case "starts_with":
+    case "ends_with":
+      return value === undefined || String(value) === "";
+    case "contains_all":
+    case "in":
+      return asArray(value).length === 0;
+    default:
+      return assertNever(op);
+  }
 };
 
 /**
