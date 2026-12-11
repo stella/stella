@@ -2404,6 +2404,11 @@ const decisionStaticFields = ({
       ? { metadata }
       : {}),
     ...(read.source.allowsDerivedAi &&
+    includedFields.has("metadata") &&
+    read.publisherMetadataConflicts !== undefined
+      ? { publisherMetadataConflicts: read.publisherMetadataConflicts }
+      : {}),
+    ...(read.source.allowsDerivedAi &&
     includedFields.has("textFields") &&
     Object.keys(textFields).length > 0
       ? { textFields }
