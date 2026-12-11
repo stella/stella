@@ -112,6 +112,28 @@ describe("a thread's file links", () => {
     expect(api.asked).toHaveLength(3);
   });
 
+  test("times a kept link on the phone's clock, so a phone behind the server keeps no expired link", async () => {
+    const api = linkRoute();
+    // The phone reads an hour behind the server that signed the link.
+    let clock = EXPIRES_AT - 75 * 60_000;
+    const links = createUserFileLinks({ ...api, now: () => clock });
+    const first = (await links.link(THUMBNAIL)).unwrap();
+    clock += 9 * 60_000;
+    expect((await links.link(THUMBNAIL)).unwrap()).toBe(first);
+    clock += 2 * 60_000;
+    expect((await links.link(THUMBNAIL)).unwrap()).not.toBe(first);
+    expect(api.asked).toHaveLength(2);
+  });
+
+  test("asks again for a link that was forgotten after it failed to load", async () => {
+    const api = linkRoute();
+    const links = createUserFileLinks({ ...api, now: () => 0 });
+    const first = (await links.link(THUMBNAIL)).unwrap();
+    links.forget(THUMBNAIL);
+    expect((await links.link(THUMBNAIL)).unwrap()).not.toBe(first);
+    expect(api.asked).toHaveLength(2);
+  });
+
   test("asks once for a link many cards want at the same time", async () => {
     const api = linkRoute();
     const links = createUserFileLinks({ ...api, now: () => 0 });

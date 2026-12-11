@@ -247,6 +247,10 @@ export const SentAttachment = ({
           image={image}
           name={file.name}
           onError={() => {
+            thread.links.forget({
+              fileId: look.fileId,
+              rendition: USER_FILE_RENDITION.thumbnail,
+            });
             setFailedFileId(look.fileId);
           }}
           onPress={onPress}

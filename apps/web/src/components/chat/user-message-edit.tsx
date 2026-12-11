@@ -13,6 +13,7 @@ import { useTranslations } from "use-intl";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { sleep } from "@stll/concurrency/sleep";
 import { Button } from "@stll/ui/button";
 import {
@@ -419,7 +420,9 @@ const UserMessageEditAttachments = ({
         if (!isChatPastedTextPart(attachment.part)) {
           const url = attachment.part.source.value;
           const contentUrl = getUserFileContentUrl(url) ?? undefined;
-          const placeholder = attachment.part.metadata?.placeholder;
+          const placeholder =
+            thumbnailPlaceholderOf(attachment.part.metadata?.placeholder) ??
+            undefined;
           const thumbnailUrl =
             placeholder === undefined ? null : getUserFileThumbnailUrl(url);
           if (mimeType.startsWith("image/")) {

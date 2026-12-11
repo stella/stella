@@ -1036,8 +1036,8 @@ export const uploadUserFile = async ({
       placeholder: string;
     } | null = null;
     const thumbnailResult = await generateThumbnail({
-      bytes: file.bytes,
-      mimeType: file.mimeType,
+      bytes: new Uint8Array(scanned.bytes),
+      mimeType: scanned.mimeType,
     });
     if (Result.isError(thumbnailResult)) {
       captureError(

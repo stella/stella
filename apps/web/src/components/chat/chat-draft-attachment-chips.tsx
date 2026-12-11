@@ -208,11 +208,14 @@ const ChatDraftPdfAttachment = ({
     preview: DraftPdfPreview;
   } | null>(null);
 
+  // Settles the render of `renderedFile`, which may no longer be the card's
+  // file: the state is keyed by it, so a late result never shows under a
+  // file picked since.
   const settle = useLatestCallback(
-    (rendered: Result<string, PDFViewerError>) => {
+    (renderedFile: File, rendered: Result<string, PDFViewerError>) => {
       if (rendered.isOk()) {
         setPreview({
-          file,
+          file: renderedFile,
           preview: { type: "rendered", src: rendered.value },
         });
         return;
@@ -227,7 +230,7 @@ const ChatDraftPdfAttachment = ({
           scope: { type: "handler", handlerId: "chatDraftPdfPreview:failure" },
         });
       }
-      setPreview({ file, preview: { type: "unavailable" } });
+      setPreview({ file: renderedFile, preview: { type: "unavailable" } });
     },
   );
 
@@ -240,7 +243,9 @@ const ChatDraftPdfAttachment = ({
         file,
         widthPx: THUMBNAIL_CARD_SIZE_PX * getDevicePixelRatio(),
         signal: controller.signal,
-      }).then(settle),
+      }).then((rendered) =>
+        controller.signal.aborted ? undefined : settle(file, rendered),
+      ),
       "chat-draft-pdf-preview.render",
     );
     return () => controller.abort();

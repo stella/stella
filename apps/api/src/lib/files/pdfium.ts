@@ -30,6 +30,7 @@ export const PDFIUM_PASSWORD_ERROR = 4;
 
 const PDFIUM_OPERATIONS = {
   allocate: "allocate",
+  createBitmap: "create-bitmap",
   loadDocument: "load-document",
   loadPage: "load-page",
   loadText: "load-text",
@@ -179,6 +180,16 @@ export const openPdfiumDocument = async (bytes: Uint8Array) => {
         pixels.value,
         stride,
       );
+      if (bitmap === 0) {
+        wasmExports.free(pixels.value);
+        return Result.err(
+          new PdfiumError({
+            message: `PDFium could not create a ${width}x${height} bitmap`,
+            operation: PDFIUM_OPERATIONS.createBitmap,
+            code: 0,
+          }),
+        );
+      }
       try {
         pdfium.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, OPAQUE_WHITE);
         pdfium.FPDF_RenderPageBitmap(

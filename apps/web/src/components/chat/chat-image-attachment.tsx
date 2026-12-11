@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { documentFormat } from "@stll/api-contract/document-format";
+import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import {
@@ -225,6 +226,7 @@ export const ChatThumbnailCard = ({
 }: ChatThumbnailCardProps) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const { kind, label } = documentFormat(mimeType, filename);
+  const blur = thumbnailPlaceholderOf(placeholder);
   const isImage = kind === "image";
 
   const visibleThumbnailSrc =
@@ -255,10 +257,10 @@ export const ChatThumbnailCard = ({
             onError={() => setFailedSrc(visibleThumbnailSrc)}
             src={visibleThumbnailSrc}
             style={
-              placeholder === undefined
+              blur === null
                 ? undefined
                 : {
-                    backgroundImage: `url("${placeholder}")`,
+                    backgroundImage: `url("${blur}")`,
                     backgroundPosition: isImage ? "center" : "top",
                     backgroundSize: "cover",
                   }

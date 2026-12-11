@@ -11,6 +11,8 @@ import { isPdfRenderCancellation } from "@/lib/pdf/pdf-renderer.logic";
 import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
 import type { RenderTask } from "@/lib/pdf/pdfjs-loader";
 
+const MAX_PREVIEW_ASPECT = 4;
+
 type RenderPdfFirstPagePreviewOptions = {
   file: Blob;
   /** The drawn width in device pixels; the height follows the page. */
@@ -74,14 +76,28 @@ export const renderPdfFirstPagePreview = async ({
       signal.throwIfAborted();
       const page = await document.getPage(1);
       signal.throwIfAborted();
-      const scale = widthPx / page.getViewport({ scale: 1 }).width;
+      const { width, height } = page.getViewport({ scale: 1 });
+      if (!(width > 0 && height > 0)) {
+        return Result.err(
+          new PDFViewerError({
+            code: "NO_RENDERABLE_PAGES",
+            message: "The PDF's first page has no area",
+          }),
+        );
+      }
+      // The card shows the page's top; a very tall page is drawn no taller
+      // than this many card widths, so its canvas stays small.
+      const scale = Math.min(
+        widthPx / width,
+        (widthPx * MAX_PREVIEW_ASPECT) / height,
+      );
       const viewport = page.getViewport({ scale });
       const canvas = window.document.createElement("canvas");
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
       renderTask = page.render({ canvas, viewport });
       await renderTask.promise;
-      return canvas.toDataURL();
+      return Result.ok(canvas.toDataURL());
     },
     catch: (cause) => {
       if (
@@ -107,7 +123,7 @@ export const renderPdfFirstPagePreview = async ({
         cause,
       });
     },
-  });
+  }).then(Result.flatten);
 
   signal.removeEventListener("abort", onAbort);
   await destroyPDFDocument({ loadingTask, attachmentLoadingTasks: [] });
