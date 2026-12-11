@@ -46,19 +46,31 @@ fi
 # The proposal only ever touches the managed paths, so any other file it
 # carries also makes it stale.
 mapfile -t desired_files < <(git diff --name-only -- "$@" | sort)
-mapfile -t existing_files < <(
+mapfile -t existing_entries < <(
   bash "$gh_retry_script" api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/files" |
-    jq -r '.[][] | .filename' |
+    jq -r '.[][] | "\(.filename)\t\(.status // "modified")"' |
     sort
 )
 
 current=true
-if [[ "${#desired_files[@]}" -ne "${#existing_files[@]}" ]]; then
+if [[ "${#desired_files[@]}" -ne "${#existing_entries[@]}" ]]; then
   current=false
 else
   for index in "${!desired_files[@]}"; do
     path="${desired_files[$index]}"
-    if [[ "$path" != "${existing_files[$index]}" ]]; then
+    IFS=$'\t' read -r existing_path existing_status <<< "${existing_entries[$index]}"
+    if [[ "$path" != "$existing_path" ]]; then
+      current=false
+      break
+    fi
+    if [[ ! -e "$path" ]]; then
+      if [[ "$existing_status" != "removed" ]]; then
+        current=false
+        break
+      fi
+      continue
+    fi
+    if [[ "$existing_status" == "removed" ]]; then
       current=false
       break
     fi
