@@ -27,10 +27,12 @@ import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
 import { runBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
+import { assertCaseLawBulkLoadRunHeld } from "@/api/lib/case-law/bulk-load-run-lock";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { holdCaseLawBulkLoadRun } from "@/api/lib/db/aggregate-lock";
 import { createRdsFreeStorageReader } from "@/api/lib/db/ebs-balance-reader";
 import {
   CORPUS_UPLOAD_INTENT_LEASE_MS,
@@ -47,6 +49,8 @@ import {
   rejectUnknownFlags,
   requiredFlagValue,
 } from "@/api/scripts/repair-flags";
+
+import { openOnlineRepairConnection } from "../db/online-index-observer";
 
 const USAGE =
   "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
@@ -106,7 +110,11 @@ await runScriptWithErrorOutput(async () => {
   process.once("SIGTERM", () => {
     stop.abort(new DOMException("The task was stopped", "AbortError"));
   });
-  const { ebs } = resolveMaintenanceDatabase();
+  const { url, ebs } = resolveMaintenanceDatabase();
+  // Marks this run for the whole process, so index maintenance waits for it.
+  // The session stays open until the process exits, which releases the mark.
+  const runMark = await openOnlineRepairConnection(url);
+  await holdCaseLawBulkLoadRun(runMark);
   const reads = await openCaseLawReadOnlySession();
   const s3 = s3BulkPartObjects({
     bucket,
@@ -135,6 +143,7 @@ await runScriptWithErrorOutput(async () => {
     mode: corpusStorageMode(),
     read: reads.ingestionDb,
     write: async (work) => {
+      await assertCaseLawBulkLoadRunHeld(runMark);
       const ran = await enterCaseLawMaintenanceLane({
         mode: "bounded",
         signal: stop.signal,

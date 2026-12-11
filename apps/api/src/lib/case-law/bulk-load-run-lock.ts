@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+import * as v from "valibot";
+
 /**
  * The mark of a running bulk load: a session-level advisory lock a load
  * holds, shared, from its first read to its exit, so several loads may run
@@ -31,9 +34,22 @@ export const CASE_LAW_BULK_LOAD_RUNNING = {
   params: KEY,
 } as const;
 
-/** Whether the asking session still holds its load's mark. */
-export const CASE_LAW_BULK_LOAD_RUN_HELD_HERE = {
-  sql: `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l
-    WHERE l.pid = pg_backend_pid() AND ${HOLDER_PREDICATE}) AS held`,
-  params: KEY,
-} as const;
+const HELD_HERE_SQL = `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l
+    WHERE l.pid = pg_backend_pid() AND ${HOLDER_PREDICATE}) AS held`;
+
+/**
+ * Stops a load whose mark is gone before it writes again. The mark's session
+ * may have ended (a network fault, a terminated backend) while the load's
+ * other connections live on; from then on nothing shows a load running.
+ */
+export const assertCaseLawBulkLoadRunHeld = async (connection: {
+  query: (query: string, params?: readonly string[]) => Promise<unknown[]>;
+}) => {
+  const row = (await connection.query(HELD_HERE_SQL, KEY)).at(0);
+  if (v.parse(v.object({ held: v.boolean() }), row).held) {
+    return;
+  }
+  panic(
+    "The bulk load lost its run mark; nothing shows it running. Stop it, then run the part again: it resumes from its ledger.",
+  );
+};
