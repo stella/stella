@@ -919,7 +919,12 @@ export class SnapshotPartReconciler {
       if (index === -1) {
         panic("Streamed text lost its canonical slot");
       }
-      parts.splice(index, 1, ...(fragmentsByCanonical.get(canonical) ?? []));
+      const replacements = fragmentsByCanonical.get(canonical);
+      if (replacements === undefined) {
+        parts.splice(index, 1);
+      } else {
+        parts.splice(index, 1, ...replacements);
+      }
     }
     for (const range of incomingRanges) {
       textSelections.set(
