@@ -5,41 +5,57 @@ import {
   useSearchDialogStore,
 } from "./search-dialog-store";
 
+const snapshot = () => {
+  const { state, handOff } = useSearchDialogStore.getState();
+  return { state, handOff };
+};
+
 beforeEach(() => {
   useSearchDialogStore.setState({
     state: SEARCH_DIALOG_STATES.idle,
-    handedOverQuery: null,
+    handOff: { id: 0, query: "" },
   });
 });
 
-test("handing a query over opens the dialog with that query", () => {
+test("handing a query over opens a fresh dialog seeded with it", () => {
   useSearchDialogStore.getState().openWithQuery("y comb");
-  const { state, handedOverQuery } = useSearchDialogStore.getState();
-  expect(state).toBe(SEARCH_DIALOG_STATES.open);
-  expect(handedOverQuery).toBe("y comb");
+  expect(snapshot()).toEqual({
+    state: SEARCH_DIALOG_STATES.open,
+    handOff: { id: 1, query: "y comb" },
+  });
 });
 
-test("closing the dialog forgets the handed-over query, by button or shortcut", () => {
+test("every hand-off mounts a fresh dialog, even with the same query", () => {
   const store = useSearchDialogStore.getState();
   store.openWithQuery("y comb");
   store.setOpen(false);
-  expect(useSearchDialogStore.getState().handedOverQuery).toBeNull();
+  store.openWithQuery("y comb");
+  expect(snapshot().handOff).toEqual({ id: 2, query: "y comb" });
+});
+
+test("closing keeps the mounted dialog but never replays its query", () => {
+  const store = useSearchDialogStore.getState();
+  store.openWithQuery("y comb");
+  store.setOpen(false);
+  expect(snapshot()).toEqual({
+    state: SEARCH_DIALOG_STATES.closed,
+    handOff: { id: 1, query: "" },
+  });
   store.openWithQuery("y comb");
   store.toggle();
-  expect(useSearchDialogStore.getState()).toMatchObject({
+  expect(snapshot()).toEqual({
     state: SEARCH_DIALOG_STATES.closed,
-    handedOverQuery: null,
+    handOff: { id: 2, query: "" },
   });
 });
 
-test("opening without a query hands nothing over", () => {
+test("opening by button or shortcut keeps the mounted dialog", () => {
   const store = useSearchDialogStore.getState();
   store.toggle();
-  expect(useSearchDialogStore.getState()).toMatchObject({
-    state: SEARCH_DIALOG_STATES.open,
-    handedOverQuery: null,
-  });
   store.setOpen(false);
   store.setOpen(true);
-  expect(useSearchDialogStore.getState().handedOverQuery).toBeNull();
+  expect(snapshot()).toEqual({
+    state: SEARCH_DIALOG_STATES.open,
+    handOff: { id: 0, query: "" },
+  });
 });

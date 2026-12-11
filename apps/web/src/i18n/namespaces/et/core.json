@@ -815,7 +815,7 @@
         "chats": "Vestlused",
         "folders": "Kaustad"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "Ka mujal rakenduses stella ei leidu vasteid.",
       "searching": "Otsitakse mujal rakenduses stella…",
       "showAll": "Kuva kõik tulemused otsingus"

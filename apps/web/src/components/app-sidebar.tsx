@@ -302,9 +302,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const user = useAuthenticatedUser();
 
   const searchState = useSearchDialogStore((store) => store.state);
-  const handedOverQuery = useSearchDialogStore(
-    (store) => store.handedOverQuery,
-  );
+  const searchHandOff = useSearchDialogStore((store) => store.handOff);
   const setSearchOpen = useSearchDialogStore((store) => store.setOpen);
   const toggleSearch = useSearchDialogStore((store) => store.toggle);
   useFindModalBoundary(searchState === SEARCH_DIALOG_STATES.open);
@@ -911,9 +909,10 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
       {searchState !== SEARCH_DIALOG_STATES.idle && (
         <Suspense fallback={null}>
           <SearchDialog
+            initialQuery={searchHandOff.query}
+            key={searchHandOff.id}
             onOpenChange={setSearchOpen}
             open={searchState === SEARCH_DIALOG_STATES.open}
-            handedOverQuery={handedOverQuery}
           />
         </Suspense>
       )}

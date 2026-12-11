@@ -615,28 +615,11 @@ type SearchDialogProps = {
   onOpenChange: (open: boolean) => void;
   initialWorkspaceId?: string | undefined;
   mode?: SearchDialogMode;
-  /** A query another surface handed over to search; null when none. */
-  handedOverQuery?: string | null;
-};
-
-/**
- * A query another surface handed over replaces what the field held, as if
- * typed and settled. It applies once per hand-over (the store forgets it on
- * close), so the reader can edit it.
- */
-const useHandedOverQuery = (
-  query: string | null | undefined,
-  apply: (query: string) => void,
-) => {
-  // Nothing applied yet: the dialog mounts lazily, on the very hand-over
-  // that opened it.
-  const [applied, setApplied] = useState<string | null | undefined>(null);
-  if (query !== applied) {
-    setApplied(query);
-    if (query) {
-      apply(query);
-    }
-  }
+  /**
+   * The query the dialog opens with: empty, or one another surface handed
+   * over (a page's search miss). The caller keys the dialog per hand-off.
+   */
+  initialQuery: string;
 };
 
 const emptyRecentSearches = (): RecentSearch[] => [];
@@ -745,7 +728,7 @@ export const SearchDialog = ({
   onOpenChange,
   initialWorkspaceId,
   mode = BROWSE_MODE,
-  handedOverQuery,
+  initialQuery,
 }: SearchDialogProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
@@ -809,7 +792,7 @@ export const SearchDialog = ({
       window.removeEventListener("blur", resetModifier);
     };
   }, [open, setLocationModifierHeld]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [selectedSearchScope, setSearchScope] = useState<SearchScope>("all");
   const searchScope = resolveSearchScope(selectedSearchScope, publicLawEnabled);
   const [scopeFilterOpen, setScopeFilterOpen] = useState(false);
@@ -818,7 +801,7 @@ export const SearchDialog = ({
     useState<CaseLawExpansion | null>(null);
   const [supplementalPreview, setSupplementalPreview] =
     useState<SupplementalPreview>({ type: "internal" });
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const [highlightedHitId, setHighlightedHitId] = useState<string | null>(null);
   const [previewEnabled, setPreviewEnabled] = useState(true);
   const readSearches = useCallback(
@@ -856,10 +839,6 @@ export const SearchDialog = ({
   const debouncedSetQuery = useDebouncedCallback((value: string) => {
     setDebouncedQuery(value);
   }, DEBOUNCE_MS);
-  useHandedOverQuery(handedOverQuery, (handedOver) => {
-    setQuery(handedOver);
-    setDebouncedQuery(handedOver);
-  });
   const debouncedSetHighlightedHitId = useDebouncedCallback(
     setHighlightedHitId,
     PREVIEW_HIGHLIGHT_DEBOUNCE_MS,

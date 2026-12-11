@@ -815,7 +815,7 @@
         "chats": "Chats",
         "folders": "Ordner"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "Auch sonst passt nichts in stella.",
       "searching": "Der Rest von stella wird durchsucht…",
       "showAll": "Alle Ergebnisse in der Suche anzeigen"

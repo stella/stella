@@ -815,7 +815,7 @@
         "chats": "الدردشات",
         "folders": "المجلدات"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "لا يوجد ما يطابق في بقية stella أيضًا.",
       "searching": "جارٍ البحث في بقية stella…",
       "showAll": "عرض كل النتائج في البحث"

@@ -815,7 +815,7 @@
         "chats": "Conversations",
         "folders": "Répertoires"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "Rien d’autre ne correspond dans stella.",
       "searching": "Recherche dans le reste de stella…",
       "showAll": "Voir tous les résultats dans la recherche"

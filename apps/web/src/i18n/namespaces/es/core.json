@@ -815,7 +815,7 @@
         "chats": "Chats",
         "folders": "Carpetas"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "Tampoco hay coincidencias en el resto de stella.",
       "searching": "Buscando en el resto de stella…",
       "showAll": "Ver todos los resultados en la búsqueda"

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { useNavigate } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { ListItemDescription } from "@stll/ui/list";
@@ -13,6 +14,7 @@ import {
 } from "@/components/search-miss-elsewhere";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import type { QueryView } from "@/lib/query-view.logic";
 import type { Workspace } from "@/lib/workspaces/types";
 
@@ -29,6 +31,7 @@ export const MattersOtherStatusGroup = ({
   view,
   matters,
 }: MattersOtherStatusGroupProps): ReactNode => {
+  const t = useTranslations();
   const navigate = useNavigate();
   if (view.type === "error") {
     return <QueryViewFeedback view={view} />;
@@ -55,6 +58,8 @@ export const MattersOtherStatusGroup = ({
               navigate({
                 to: "/workspaces/$workspaceId",
                 params: { workspaceId: matter.id },
+              }).catch((error: unknown) => {
+                notifyUserError(error, t("common.somethingWentWrong"));
               }),
               "search-miss.open-matter",
             )

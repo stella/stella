@@ -815,7 +815,7 @@
         "chats": "Chaty",
         "folders": "Priečinky"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "Ani inde v aplikácii stella nič nezodpovedá.",
       "searching": "Prehľadáva sa zvyšok aplikácie stella…",
       "showAll": "Zobraziť všetky výsledky vo vyhľadávaní"

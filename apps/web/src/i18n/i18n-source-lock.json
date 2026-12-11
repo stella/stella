@@ -5529,7 +5529,7 @@
   "search.miss.failed": "Could not search the rest of stella.",
   "search.miss.groups.chats": "Chats",
   "search.miss.groups.folders": "Folders",
-  "search.miss.hitMeta": "{matter} · {date}",
+  "search.miss.hitMeta": "<bdi>{matter}</bdi> · {date}",
   "search.miss.nothingElsewhere": "Nothing else in stella matches either.",
   "search.miss.searching": "Searching the rest of stella…",
   "search.miss.showAll": "Show all results in search",

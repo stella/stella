@@ -171,8 +171,7 @@ const MattersContent = ({
     status === WORKSPACE_STATUS.active
       ? WORKSPACE_STATUS.archived
       : WORKSPACE_STATUS.active;
-  const searchMissed =
-    query !== "" && searched.length === 0 && workspaces.length > 0;
+  const searchMissed = query !== "" && searched.length === 0;
   const otherStatusView = queryView(
     useQuery({
       ...workspacesRouteOptions(activeOrganizationId, otherStatus),

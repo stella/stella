@@ -815,7 +815,7 @@
         "chats": "Czaty",
         "folders": "Foldery"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "Nic innego w stella też nie pasuje.",
       "searching": "Przeszukiwanie reszty stella…",
       "showAll": "Pokaż wszystkie wyniki w wyszukiwaniu"

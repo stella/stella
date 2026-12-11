@@ -5,12 +5,11 @@ import {
   type RefObject,
   use,
   useRef,
-  useState,
 } from "react";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
+import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -45,6 +44,7 @@ import { useStorageOwner } from "@/lib/account/use-owner-scoped-state";
 import type { GlobalSearchHit } from "@/lib/api-contract";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { searchInfiniteOptions } from "@/lib/search";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -87,11 +87,7 @@ export const SearchMissElsewhere = ({
   const user = useAuthenticatedUser();
   const openSearch = useSearchDialogStore((store) => store.openWithQuery);
   const resultsRef = useRef<HTMLDivElement>(null);
-  const [settledQuery, setSettledQuery] = useState(query);
-  const settle = useDebouncedCallback(setSettledQuery, SEARCH_DEBOUNCE_MS);
-  if (settledQuery !== query) {
-    settle(query);
-  }
+  const [settledQuery] = useDebounce(query, SEARCH_DEBOUNCE_MS);
   const specs = elsewhereGroups(own);
   const search = useInfiniteQuery(
     searchInfiniteOptions({
@@ -353,45 +349,59 @@ const MissFooter = ({
   onShowAll,
 }: MissFooterProps): ReactNode => {
   const t = useTranslations();
-  if (searchStatus === "pending" || leadStatus.type === "pending") {
-    return (
-      <p className="text-muted-foreground text-sm" role="status">
-        {t("search.miss.searching")}
+  const state = footerState({ searchStatus, leadStatus, found });
+  // One live region that stays mounted, so each change of state is announced.
+  return (
+    <div className="flex items-center gap-3">
+      <p className="text-muted-foreground text-sm empty:hidden" role="status">
+        {FOOTER_LINES[state] === null ? null : t(FOOTER_LINES[state])}
       </p>
-    );
-  }
-  if (searchStatus === "failed") {
-    return (
-      <div className="flex items-center gap-3">
-        <p className="text-muted-foreground text-sm" role="status">
-          {t("search.miss.failed")}
-        </p>
+      {state === "failed" && (
         <Button onClick={onRetry} size="sm" variant="outline">
           {t("common.retry")}
         </Button>
-      </div>
-    );
-  }
-  if (found) {
-    return (
-      <div>
+      )}
+      {state === "found" && (
         <Button onClick={onShowAll} size="sm" variant="outline">
           {t("search.miss.showAll")}
         </Button>
-      </div>
-    );
+      )}
+    </div>
+  );
+};
+
+type FooterState = "searching" | "failed" | "found" | "nothing" | "lead-failed";
+
+const footerState = ({
+  searchStatus,
+  leadStatus,
+  found,
+}: Pick<
+  MissFooterProps,
+  "searchStatus" | "leadStatus" | "found"
+>): FooterState => {
+  if (searchStatus === "pending" || leadStatus.type === "pending") {
+    return "searching";
+  }
+  if (searchStatus === "failed") {
+    return "failed";
+  }
+  if (found) {
+    return "found";
   }
   // A page whose own rows failed to load says so itself; "nothing matches"
   // would contradict it.
-  if (leadStatus.type === "failed") {
-    return null;
-  }
-  return (
-    <p className="text-muted-foreground text-sm" role="status">
-      {t("search.miss.nothingElsewhere")}
-    </p>
-  );
+  return leadStatus.type === "failed" ? "lead-failed" : "nothing";
 };
+
+/** The footer's line for each state; null when the buttons say it all. */
+const FOOTER_LINES = {
+  searching: "search.miss.searching",
+  failed: "search.miss.failed",
+  nothing: "search.miss.nothingElsewhere",
+  found: null,
+  "lead-failed": null,
+} as const satisfies Record<FooterState, TranslationKey | null>;
 
 const HitRow = ({ hit }: { hit: GlobalSearchHit }): ReactNode => {
   const t = useTranslations();
@@ -433,10 +443,23 @@ const HitRow = ({ hit }: { hit: GlobalSearchHit }): ReactNode => {
       media={<SearchHitIcon hit={hit} />}
       meta={
         <span className="text-muted-foreground text-xs tabular-nums">
-          {where ? t("search.miss.hitMeta", { matter: where, date }) : date}
+          {where
+            ? t.rich("search.miss.hitMeta", {
+                bdi: (chunks) => <BidiText>{chunks}</BidiText>,
+                matter: where,
+                date,
+              })
+            : date}
         </span>
       }
-      onOpen={() => detached(openHit(hit), "search-miss.open-hit")}
+      onOpen={() =>
+        detached(
+          openHit(hit).catch((error: unknown) => {
+            notifyUserError(error, t("common.somethingWentWrong"));
+          }),
+          "search-miss.open-hit",
+        )
+      }
       title={hit.title || hit.id}
     />
   );

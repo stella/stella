@@ -211,12 +211,16 @@ export const CollectionEmpty = (props: CollectionEmptyProps): ReactNode => {
         data-collection-empty={reason.kind}
       >
         <div className="flex items-center justify-between gap-4">
-          <p
-            className="text-foreground min-w-0 text-sm font-medium"
-            role="status"
-          >
-            {miss.line}
-          </p>
+          <div className="min-w-0">
+            <p className="text-foreground text-sm font-medium" role="status">
+              {miss.line}
+            </p>
+            {miss.hint && (
+              <p className="text-foreground-strong-muted mt-1 text-xs">
+                {miss.hint}
+              </p>
+            )}
+          </div>
           <Button onClick={miss.clear.onClear} size="sm" variant="secondary">
             {miss.clear.label}
           </Button>

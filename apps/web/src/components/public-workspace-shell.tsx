@@ -407,7 +407,11 @@ const PublicSidebar = ({
       </SidebarFooter>
       {authStatus.isAuthenticated && (
         <Suspense fallback={null}>
-          <SearchDialog onOpenChange={setSearchOpen} open={searchOpen} />
+          <SearchDialog
+            initialQuery=""
+            onOpenChange={setSearchOpen}
+            open={searchOpen}
+          />
         </Suspense>
       )}
     </Sidebar>

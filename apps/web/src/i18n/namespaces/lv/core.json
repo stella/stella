@@ -815,7 +815,7 @@
         "chats": "Tērzēšanas",
         "folders": "Mapes"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "Arī citur stella nekas neatbilst.",
       "searching": "Meklē pārējā stella daļā…",
       "showAll": "Rādīt visus rezultātus meklēšanā"

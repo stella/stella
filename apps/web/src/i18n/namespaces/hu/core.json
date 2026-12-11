@@ -815,7 +815,7 @@
         "chats": "Csevegések",
         "folders": "Mappák"
       },
-      "hitMeta": "{matter} · {date}",
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
       "nothingElsewhere": "A stella többi részében sincs találat.",
       "searching": "Keresés a stella többi részében…",
       "showAll": "Összes találat megjelenítése a keresésben"
