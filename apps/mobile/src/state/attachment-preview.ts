@@ -1,23 +1,6 @@
 import { CHAT_FILE_TYPE_CONFIG } from "@stll/api-contract/chat-file-types";
 
 /**
- * The ThumbHash blur the server stores beside a thumbnail, rendered as a PNG
- * data URL (`apps/api/src/lib/files/image-derivative.ts`), as the web checks
- * it. Anything else is never drawn.
- */
-const PLACEHOLDER_PATTERN = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/u;
-
-/**
- * The blur a stored file part carries, when it is the server's; null for none
- * or for anything else. The server stores one only beside a thumbnail it
- * made, so it marks that one exists, whatever the file's type.
- */
-export const thumbnailPlaceholderOf = (placeholder: unknown): string | null =>
-  typeof placeholder === "string" && PLACEHOLDER_PATTERN.test(placeholder)
-    ? placeholder
-    : null;
-
-/**
  * The file's type as its preview names it in a corner ("PDF"), from the
  * extension chat knows it by; none for an image, which shows what it is.
  */

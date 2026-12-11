@@ -1,24 +1,23 @@
 import { useState } from "react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 
+import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { cn } from "@stll/ui/utils";
 
 import { apiUrl } from "@/lib/api-url";
 
-// The API renders the ThumbHash blur as a PNG data URL. Anything else is not
-// placed into a CSS `url()`.
-const PLACEHOLDER_PATTERN = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/u;
-
 const placeholderStyle = (
   placeholder: string | null | undefined,
-): CSSProperties | undefined =>
-  placeholder && PLACEHOLDER_PATTERN.test(placeholder)
-    ? {
-        backgroundImage: `url("${placeholder}")`,
+): CSSProperties | undefined => {
+  const blur = thumbnailPlaceholderOf(placeholder);
+  return blur === null
+    ? undefined
+    : {
+        backgroundImage: `url("${blur}")`,
         backgroundPosition: "center",
         backgroundSize: "cover",
-      }
-    : undefined;
+      };
+};
 
 /** Where a matter file field's generated preview image is served. */
 const matterFileThumbnailUrl = (workspaceId: string, fieldId: string) =>

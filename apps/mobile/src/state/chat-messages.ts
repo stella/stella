@@ -38,13 +38,15 @@ import {
   knownUnscannedContentReasons,
   type UnscannedContentReason,
 } from "@stll/api-contract/file-scan-warnings";
-import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
+import {
+  thumbnailPlaceholderOf,
+  userFileIdFromUrl,
+} from "@stll/api-contract/user-file-url";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
-import { thumbnailPlaceholderOf } from "@/state/attachment-preview";
 import { answerBlocks, messageText } from "@/state/chat-answer";
 import type { AnswerBlock } from "@/state/chat-answer";
 import type { ChatDraft, SentFile } from "@/state/chat-attachments";

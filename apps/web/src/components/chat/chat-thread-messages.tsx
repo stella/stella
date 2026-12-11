@@ -55,6 +55,7 @@ import { chatElapsedReading } from "@stll/api-contract/chat-turn-duration";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
+import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { Temporal } from "@stll/time";
 import {
   ActionRow,
@@ -1330,7 +1331,8 @@ const getAttachmentFilename = (part: ChatAttachmentPart): string | undefined =>
 
 const getAttachmentPlaceholder = (
   part: ChatAttachmentPart,
-): string | undefined => part.metadata?.placeholder;
+): string | undefined =>
+  thumbnailPlaceholderOf(part.metadata?.placeholder) ?? undefined;
 
 const getAttachmentUnscannedContent = (part: ChatAttachmentPart) =>
   knownUnscannedContentReasons(part.metadata?.unscannedContent);
