@@ -75,11 +75,8 @@ import {
   detectFileEncryption,
   encryptedContentError,
 } from "@/api/lib/files/detect-file-encryption";
-import {
-  generateImageThumbnail,
-  isThumbnailableMimeType,
-  THUMBNAIL_MIME_TYPE,
-} from "@/api/lib/files/image-derivative";
+import { generateFileThumbnail } from "@/api/lib/files/file-thumbnail";
+import { THUMBNAIL_MIME_TYPE } from "@/api/lib/files/image-derivative";
 import {
   OrganizationFileUsageError,
   organizationFileUsageHandlerError,
@@ -725,7 +722,7 @@ type ReserveChatObjectCleanupIntents = (options: {
 >;
 
 export type UploadUserFileDependencies = {
-  generateImageThumbnail?: typeof generateImageThumbnail;
+  generateFileThumbnail?: typeof generateFileThumbnail;
   organizationFileUsageDb?: Parameters<typeof writeOrganizationFile>[0]["db"];
   putS3ObjectWithSignal?: typeof putS3ObjectWithSignal;
   reserveChatObjectCleanupIntents?: ReserveChatObjectCleanupIntents;
@@ -950,7 +947,7 @@ export const uploadUserFile = async ({
       dependencies?.settleObjectCleanupIntentsAfterWriter ??
       settleObjectCleanupIntentsAfterWriter;
     const generateThumbnail =
-      dependencies?.generateImageThumbnail ?? generateImageThumbnail;
+      dependencies?.generateFileThumbnail ?? generateFileThumbnail;
     const putS3Object =
       dependencies?.putS3ObjectWithSignal ?? putS3ObjectWithSignal;
     const { ledgerDeleteOptions, ledgerWriteOptions } = chatLedgerOptions(
@@ -1028,43 +1025,44 @@ export const uploadUserFile = async ({
             prepareChatAttachmentText(scanned, zipNameCodePage),
           );
 
-    // Best-effort image thumbnail + blur placeholder. A failure here never
-    // blocks the upload: the original still serves; the row just carries no
-    // derivative.
+    // Best-effort thumbnail + blur placeholder of an image or of a PDF's
+    // first page. A failure here never blocks the upload: the original still
+    // serves; the row just carries no derivative. An encrypted PDF was
+    // refused above, and image types carry no encryption.
     let preparedThumbnail: {
       bytes: Uint8Array;
       fileId: string;
       key: string;
       placeholder: string;
     } | null = null;
-    // Image types carry no encryption, so the type alone decides here.
-    if (isThumbnailableMimeType(file.mimeType)) {
-      const thumbnailResult = await generateThumbnail(file.bytes);
-      if (Result.isError(thumbnailResult)) {
-        captureError(
-          thumbnailResult.error,
-          handlerErrorContext("chat.uploadUserFile.thumbnailResult_error", {
-            stage: "chat-thumbnail-generate",
-            userFileId: id,
-          }),
-        );
-      } else {
-        const generatedThumbnailId = Bun.randomUUIDv7();
-        const key =
-          createUserFileThumbnailKey({
-            sourceKey: s3Key,
-            thumbnailFileId: generatedThumbnailId,
-            organizationId,
-            uploaderUserId: userId,
-          }) ??
-          panic("The freshly created attachment key must have a valid owner");
-        preparedThumbnail = {
-          bytes: thumbnailResult.value.webp,
-          fileId: generatedThumbnailId,
-          key,
-          placeholder: thumbnailResult.value.placeholder,
-        };
-      }
+    const thumbnailResult = await generateThumbnail({
+      bytes: file.bytes,
+      mimeType: file.mimeType,
+    });
+    if (Result.isError(thumbnailResult)) {
+      captureError(
+        thumbnailResult.error,
+        handlerErrorContext("chat.uploadUserFile.thumbnailResult_error", {
+          stage: "chat-thumbnail-generate",
+          userFileId: id,
+        }),
+      );
+    } else if (thumbnailResult.value !== null) {
+      const generatedThumbnailId = Bun.randomUUIDv7();
+      const key =
+        createUserFileThumbnailKey({
+          sourceKey: s3Key,
+          thumbnailFileId: generatedThumbnailId,
+          organizationId,
+          uploaderUserId: userId,
+        }) ??
+        panic("The freshly created attachment key must have a valid owner");
+      preparedThumbnail = {
+        bytes: thumbnailResult.value.webp,
+        fileId: generatedThumbnailId,
+        key,
+        placeholder: thumbnailResult.value.placeholder,
+      };
     }
 
     const reserved = await reserveUploadCleanupIntents({
