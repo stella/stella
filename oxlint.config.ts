@@ -487,6 +487,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-repeated-glob-construction.fixture.ts", [
     "no-repeated-glob-construction/no-repeated-glob-construction",
   ]),
+  fixtureRuleOverride("no-text-encoder-byte-length.fixture.ts", [
+    "no-text-encoder-byte-length/no-text-encoder-byte-length",
+  ]),
   fixtureRuleOverride("prefer-bun-native.fixture.ts", [
     "prefer-bun-native/no-buffer-string-encoding",
     "prefer-bun-native/no-headers-from-entries",
@@ -1530,6 +1533,7 @@ const customCssClassNames = [
 const bunNativeFiles = [
   ".oxlint-plugins/__tests__/no-raw-sha256.test.ts",
   ".oxlint-plugins/__tests__/no-redundant-base64-copy.test.ts",
+  ".oxlint-plugins/__tests__/no-text-encoder-byte-length.test.ts",
   ".oxlint-plugins/__tests__/prefer-bun-native.test.ts",
   "apps/api/evals/template-authoring.ts",
   "apps/api/scripts/ai-native-image-canary.ts",
@@ -2620,6 +2624,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-enqueue-from-event-listener.ts",
     "./.oxlint-plugins/no-redundant-base64-copy.ts",
     "./.oxlint-plugins/no-repeated-glob-construction.ts",
+    "./.oxlint-plugins/no-text-encoder-byte-length.ts",
     "./.oxlint-plugins/prefer-bun-native.ts",
     "./.oxlint-plugins/request-lifetime.ts",
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
@@ -4509,6 +4514,7 @@ const config = defineConfig({
         "prefer-bun-native/no-buffer-string-encoding": "error",
         "prefer-bun-native/no-headers-from-entries": "error",
         "no-redundant-base64-copy/no-redundant-base64-copy": "error",
+        "no-text-encoder-byte-length/no-text-encoder-byte-length": "error",
         "no-raw-sha256/no-raw-sha256": ["error", { hmacTarget: "bun" }],
       },
     },
