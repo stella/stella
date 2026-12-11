@@ -526,7 +526,6 @@
       "ActionRowButton",
       "ActionRowGroup",
       "ActionRowMeta",
-      "ActionRowSeparator",
       "actionRowControlClass",
       "useActionRowDensity"
     ],
@@ -2105,6 +2104,7 @@
     "AccordionTrigger.variant": ["default", "muted"],
     "ActionRow.density": ["compact", "default"],
     "ActionRowButton.variant": ["muted", "outline"],
+    "ActionRowGroup.lead": ["divider", "none"],
     "AlertDialogBackdrop.layer": [
       "chrome",
       "chrome-raised",

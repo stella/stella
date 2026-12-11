@@ -10,7 +10,6 @@ import {
   ActionRowButton,
   ActionRowGroup,
   ActionRowMeta,
-  ActionRowSeparator,
 } from "@stll/ui/action-row";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -94,8 +93,7 @@ export const SourceChips = ({
   // width below.
   return (
     <div className="contents" data-chat-answer-citations>
-      <ActionRowGroup>
-        <ActionRowSeparator data-chat-answer-citations-divider />
+      <ActionRowGroup data-chat-answer-citations-divider lead="divider">
         <ActionRowMeta>{t("sources")}</ActionRowMeta>
       </ActionRowGroup>
       {groups.map((group) => (

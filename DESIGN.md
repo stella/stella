@@ -351,6 +351,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `AccordionTrigger` `variant`: `default`, `muted`
 - `ActionRow` `density`: `compact`, `default`
 - `ActionRowButton` `variant`: `muted`, `outline`
+- `ActionRowGroup` `lead`: `divider`, `none`
 - `AlertDialogBackdrop`, `AlertDialogContent`, `AlertDialogOverlay`, `AlertDialogPopup`, `AlertDialogViewport`, `DatePickerPopover`, `DateRangeFilter`, `DialogBackdrop`, `DialogContent`, `DialogOverlay`, `DialogPopup`, `DialogViewport`, `PopoverContent`, `PopoverPopup` `layer`: `chrome`, `chrome-raised`, `default`, `popup`, `search`, `search-child`
 - `AlertDialogFooter`, `DialogFooter`, `SheetFooter` `variant`: `bare`, `default`
 - `AnimatedPreview`, `AnimatedPreviewMotion` `pace`: `beat`, `glance`, `read`

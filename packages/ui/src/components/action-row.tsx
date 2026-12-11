@@ -1,12 +1,18 @@
 "use client";
 
-import { type ComponentProps, createContext, use } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  use,
+  useId,
+  useState,
+} from "react";
 
 import { panic } from "better-result";
 
+import { useObservedValue } from "../effects/dom";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
-import { Separator } from "./separator";
 
 /**
  * A row of quiet actions and the metadata beside them (an answer's Copy,
@@ -23,8 +29,14 @@ export type ActionRowDensity = "compact" | "default";
 
 const ActionRowContext = createContext<ActionRowDensity | null>(null);
 
-/** The gap between items, in a row and in each group inside it. */
-const GAP_CLASS = "gap-1";
+/** The ids of the divided groups that start a line of the row, spaced. */
+const LineStartContext = createContext("");
+
+/**
+ * The gap between items, in a row and in each group inside it, kept in a
+ * custom property so a group's divider can centre itself in it.
+ */
+const GAP_CLASS = "[--action-row-gap:--spacing(1)] gap-(--action-row-gap)";
 
 /** The row's type, which every item and stray text in it takes. */
 const TEXT_CLASS = {
@@ -56,14 +68,71 @@ const META_CLASS = {
 } as const satisfies Record<ActionRowDensity, string>;
 
 /**
- * A divider spans one line of the row's text, not its controls' boxes, and
- * keeps the items' inset on both sides, so the gap from a word to the rule
- * is the gap between two items' words.
+ * A group's divider: a rule as tall as a line of the row's text, centred in
+ * the gap before the group. It takes no room, so showing or dropping it never
+ * moves an item.
  */
-const SEPARATOR_CLASS = {
-  compact: "mx-2 h-4",
-  default: "mx-2 h-5",
+const DIVIDER_CLASS = {
+  compact:
+    "bg-border pointer-events-none absolute top-1/2 h-4 w-px -translate-y-1/2 start-[calc(var(--action-row-gap)*-0.5_-_0.5px)]",
+  default:
+    "bg-border pointer-events-none absolute top-1/2 h-5 w-px -translate-y-1/2 start-[calc(var(--action-row-gap)*-0.5_-_0.5px)]",
 } as const satisfies Record<ActionRowDensity, string>;
+
+/**
+ * The divided groups of `row` whose inline start is the row's: the first on
+ * their line, where a divider would lead the line instead of parting two
+ * items. Re-read whenever the row or anything in it resizes, which is
+ * whenever its lines can break differently.
+ */
+const observeLineStarts = (
+  row: HTMLDivElement,
+  emit: (ids: string) => void,
+): (() => void) => {
+  const measure = () => {
+    const rtl = getComputedStyle(row).direction === "rtl";
+    const edge = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return rtl ? box.right : box.left;
+    };
+    const rowEdge = edge(row);
+    emit(
+      [...row.querySelectorAll("[data-ui-row-divided]")]
+        .flatMap((group) =>
+          group instanceof HTMLElement &&
+          group.closest("[data-ui-row]") === row &&
+          Math.abs(edge(group) - rowEdge) < 1
+            ? [group.dataset["uiRowDivided"] ?? ""]
+            : [],
+        )
+        .join(" "),
+    );
+  };
+  measure();
+  if (typeof ResizeObserver === "undefined") {
+    return () => undefined;
+  }
+  const resized = new ResizeObserver(measure);
+  const observeAll = () => {
+    resized.disconnect();
+    resized.observe(row);
+    for (const child of row.querySelectorAll(
+      "[data-ui-row-item], [data-ui-row-group]",
+    )) {
+      resized.observe(child);
+    }
+  };
+  observeAll();
+  const changed = new MutationObserver(() => {
+    observeAll();
+    measure();
+  });
+  changed.observe(row, { childList: true, subtree: true });
+  return () => {
+    changed.disconnect();
+    resized.disconnect();
+  };
+};
 
 /** Marks each item, so a measurement can find every item of any row. */
 const ROW_ITEM_ATTRIBUTE = { "data-ui-row-item": "" } as const;
@@ -88,35 +157,66 @@ type ActionRowProps = Omit<ComponentProps<"div">, "className"> & {
   density: ActionRowDensity;
 };
 
-export const ActionRow = ({ density, ...props }: ActionRowProps) => (
-  <ActionRowContext value={density}>
-    <div
-      {...props}
-      className={cn(
-        "flex min-w-0 flex-wrap items-center",
-        GAP_CLASS,
-        TEXT_CLASS[density],
-      )}
-      data-density={density}
-      data-ui-row=""
-    />
-  </ActionRowContext>
-);
+export const ActionRow = ({ density, ...props }: ActionRowProps) => {
+  const [row, setRow] = useState<HTMLDivElement | null>(null);
+  const lineStarts = useObservedValue(row, observeLineStarts, [], "");
+  return (
+    <ActionRowContext value={density}>
+      <LineStartContext value={lineStarts}>
+        <div
+          {...props}
+          ref={setRow}
+          className={cn(
+            "flex min-w-0 flex-wrap items-center",
+            GAP_CLASS,
+            TEXT_CLASS[density],
+          )}
+          data-density={density}
+          data-ui-row=""
+        />
+      </LineStartContext>
+    </ActionRowContext>
+  );
+};
+
+type ActionRowGroupProps = Omit<ComponentProps<"div">, "className"> & {
+  /** `divider`: a rule parts this group from the items before it, dropped
+   *  when the group starts a line. */
+  lead?: "divider" | "none";
+};
 
 /**
- * Items that stay together when the row wraps (actions, a divider and its
- * label), spaced as the row spaces its own.
+ * Items that stay together when the row wraps (actions, a label and what it
+ * names), spaced as the row spaces its own.
  */
-export const ActionRowGroup = (
-  props: Omit<ComponentProps<"div">, "className">,
-) => {
-  useRowDensity("ActionRowGroup");
+export const ActionRowGroup = ({
+  children,
+  lead = "none",
+  ...props
+}: ActionRowGroupProps) => {
+  const density = useRowDensity("ActionRowGroup");
+  const id = useId();
+  const startsLine = use(LineStartContext).split(" ").includes(id);
   return (
     <div
       {...props}
-      className={cn("flex min-w-0 items-center", GAP_CLASS)}
+      className={cn(
+        "flex min-w-0 items-center",
+        GAP_CLASS,
+        lead === "divider" && "relative",
+      )}
+      data-ui-row-divided={lead === "divider" ? id : undefined}
       data-ui-row-group=""
-    />
+    >
+      {lead === "divider" && !startsLine && (
+        <span
+          aria-hidden="true"
+          className={DIVIDER_CLASS[density]}
+          data-ui-row-divider=""
+        />
+      )}
+      {children}
+    </div>
   );
 };
 
@@ -163,21 +263,6 @@ export const ActionRowMeta = (
         "text-muted-foreground inline-flex shrink-0 items-center",
         META_CLASS[density],
       )}
-    />
-  );
-};
-
-/** A divider between two groups of the row, as tall as a line of its text. */
-export const ActionRowSeparator = (
-  props: Omit<ComponentProps<typeof Separator>, "className" | "orientation">,
-) => {
-  const density = useRowDensity("ActionRowSeparator");
-  return (
-    <Separator
-      {...props}
-      className={SEPARATOR_CLASS[density]}
-      data-ui-row-separator=""
-      orientation="vertical"
     />
   );
 };

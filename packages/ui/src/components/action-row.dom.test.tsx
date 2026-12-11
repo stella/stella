@@ -1,17 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register();
 const { cleanup, render } = await import("@testing-library/react");
-const {
-  ActionRow,
-  ActionRowButton,
-  ActionRowGroup,
-  ActionRowMeta,
-  ActionRowSeparator,
-} = await import("./action-row");
+const { ActionRow, ActionRowButton, ActionRowGroup, ActionRowMeta } =
+  await import("./action-row");
 const { EntityActions, EntityActionsButton } = await import("./entity-actions");
 
 afterEach(cleanup);
@@ -32,8 +27,9 @@ describe("ActionRow", () => {
             <ActionRowButton>Copy</ActionRowButton>
             <ActionRowButton variant="outline">Continue</ActionRowButton>
           </ActionRowGroup>
-          <ActionRowSeparator />
-          <ActionRowMeta>Worked for 8 s</ActionRowMeta>
+          <ActionRowGroup lead="divider">
+            <ActionRowMeta>Worked for 8 s</ActionRowMeta>
+          </ActionRowGroup>
           <EntityActions actions={[{ label: "Rename" }]} label="More">
             <EntityActionsButton />
           </EntityActions>
@@ -72,6 +68,39 @@ describe("ActionRow", () => {
             );
           }
         }
+      }
+    },
+  );
+
+  // The row reads where each divided group starts: a group whose inline
+  // start is the row's leads its line, and a divider there would too.
+  test.each([
+    { groupStart: 0, divider: false },
+    { groupStart: 120, divider: true },
+  ])(
+    "a group starting at $groupStart px keeps its divider: $divider",
+    ({ groupStart, divider }) => {
+      const rect = spyOn(
+        HTMLElement.prototype,
+        "getBoundingClientRect",
+      ).mockImplementation(function (this: HTMLElement) {
+        const left = this.matches("[data-ui-row-divided]") ? groupStart : 0;
+        return new DOMRect(left, 0, 80, 24);
+      });
+      try {
+        const view = render(
+          <ActionRow density="default">
+            <ActionRowMeta>Worked for 8 s</ActionRowMeta>
+            <ActionRowGroup lead="divider">
+              <ActionRowMeta>Sources</ActionRowMeta>
+            </ActionRowGroup>
+          </ActionRow>,
+        );
+        expect(
+          view.container.querySelector("[data-ui-row-divider]") !== null,
+        ).toBe(divider);
+      } finally {
+        rect.mockRestore();
       }
     },
   );

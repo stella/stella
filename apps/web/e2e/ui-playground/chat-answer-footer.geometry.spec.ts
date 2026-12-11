@@ -47,7 +47,9 @@ test("the answer footer keeps its actions and consulted sources on one row", asy
   expectGeometry(duration, actions, EPSILON_PX);
   expectGeometry(closed.y + closed.height / 2, actions, EPSILON_PX);
   await expect(
-    footer.locator("[data-chat-answer-citations-divider]"),
+    footer.locator(
+      "[data-chat-answer-citations-divider] [data-ui-row-divider]",
+    ),
   ).toBeVisible();
 
   await trigger.click();

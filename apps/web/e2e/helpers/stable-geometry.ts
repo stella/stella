@@ -241,11 +241,14 @@ type UniformRowOptions = {
 const ROW_METRIC_TOLERANCE_PX = 1;
 /** Drift allowed between visible gaps: text ink is measured, not boxes. */
 const ROW_GAP_TOLERANCE_PX = 2;
+/** How far a divider's centre may sit from its line's items' centre. */
+const ROW_LINE_TOLERANCE_PX = 4;
 
 /**
  * An `ActionRow` (`[data-ui-row]`, `@stll/ui/action-row`) sets every item it
  * holds alike: each item (`[data-ui-row-item]`) has the same font size, line
- * height, glyph box and height, and the visible gaps on one line are equal.
+ * height, glyph box and height, and the visible gaps on one line are equal;
+ * a divider sits centred between two items, never first or last on a line.
  * A visible gap runs between the ink of neighbours (an item's shown glyphs
  * and text, a divider's rule), not their boxes, so reserved or uneven inner
  * space reads as the uneven gap it looks like. Items of a nested row are that
@@ -343,23 +346,29 @@ export const expectUniformRow = async (
       }
       return rects.filter((rect) => rect.width > 1 && rect.height > 1);
     };
-    const spaced = own("[data-ui-row-item], [data-ui-row-separator]").map(
+    // A divider is a rule with no glyphs or text: its box is its ink.
+    const dividers = own("[data-ui-row-divider], [data-ui-row-separator]").map(
       (element) => {
         const box = element.getBoundingClientRect();
-        // A divider is a rule with no glyphs or text: its box is its ink.
-        const rects = element.matches("[data-ui-row-separator]")
-          ? [box]
-          : ink(element);
         return {
           centre: box.top + box.height / 2,
-          end: Math.max(...rects.map((rect) => rect.right)),
-          label: (element.textContent ?? "").trim() || "|",
-          painted: rects.length > 0,
-          start: Math.min(...rects.map((rect) => rect.left)),
+          end: box.right,
+          start: box.left,
         };
       },
     );
-    return { items, spaced };
+    const spaced = own("[data-ui-row-item]").map((element) => {
+      const box = element.getBoundingClientRect();
+      const rects = ink(element);
+      return {
+        centre: box.top + box.height / 2,
+        end: Math.max(...rects.map((rect) => rect.right)),
+        label: (element.textContent ?? "").trim() || "|",
+        painted: rects.length > 0,
+        start: Math.min(...rects.map((rect) => rect.left)),
+      };
+    });
+    return { dividers, items, spaced };
   });
   const [first] = measured.items;
   if (first === undefined || measured.items.length < 2) {
@@ -389,6 +398,34 @@ export const expectUniformRow = async (
       Math.abs(glyph.height - (glyphs.at(0)?.height ?? 0)),
     ).toBeLessThanOrEqual(tolerancePx);
   }
+  // A divider stands between two items on its line, centred in their gap: a
+  // wrapped row never starts or ends a line with one.
+  const misplaced = measured.dividers.flatMap((divider) => {
+    const line = measured.spaced.filter(
+      (box) => Math.abs(box.centre - divider.centre) <= ROW_LINE_TOLERANCE_PX,
+    );
+    const before = line
+      .filter((box) => box.end <= divider.start + tolerancePx)
+      .toSorted((a, b) => b.end - a.end)
+      .at(0);
+    const after = line
+      .filter((box) => box.start >= divider.end - tolerancePx)
+      .toSorted((a, b) => a.start - b.start)
+      .at(0);
+    if (before === undefined || after === undefined) {
+      return [
+        `a divider at x=${String(Math.round(divider.start))} sits at an edge of its line`,
+      ];
+    }
+    const lead = divider.start - before.end;
+    const trail = after.start - divider.end;
+    return Math.abs(lead - trail) <= ROW_GAP_TOLERANCE_PX
+      ? []
+      : [
+          `a divider between ${before.label} and ${after.label} is off centre: ${lead.toFixed(1)} / ${trail.toFixed(1)}`,
+        ];
+  });
+  expect(misplaced).toEqual([]);
   // Gaps are read per line, in visual order, so a wrapped row and a
   // right-to-left one are measured alike.
   const lines = new Map<

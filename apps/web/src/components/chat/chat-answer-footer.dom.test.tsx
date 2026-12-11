@@ -174,12 +174,10 @@ test("assistant footer holds the turn's duration and consulted sources in the ac
       ?.querySelector('[data-slot="collapsible"]')
       ?.classList.contains("contents"),
   ).toBe(true);
-  // The divider travels with the row's "Sources" label, so it never ends a
-  // wrapped line.
+  // The divider leads the row's "Sources" group, so it never ends a wrapped
+  // line.
   expect(
-    view
-      .getByText("Sources:")
-      .parentElement?.querySelector("[data-chat-answer-citations-divider]"),
+    view.getByText("Sources:").closest("[data-chat-answer-citations-divider]"),
   ).toBeTruthy();
 });
 
