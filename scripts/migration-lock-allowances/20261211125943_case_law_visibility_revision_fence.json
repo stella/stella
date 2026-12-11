@@ -1,0 +1,3 @@
+{
+  "create-trigger": "Installing the two deferred constraint triggers on case_law_decisions takes SHARE ROW EXCLUSIVE for the catalog update only, with no row rewrite or scan. Writers queue while the lock is held, and the 1s lock_timeout fails the migration rather than stalling ingestion."
+}

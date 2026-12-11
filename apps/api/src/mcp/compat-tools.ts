@@ -34,8 +34,8 @@ import {
 import {
   EMPTY_CORPUS_CURSORS,
   hasMoreCorpusPages,
+  readCompatCorpus,
   resolveCompatCorpusScope,
-  waitForCompatCorpus,
 } from "@/api/mcp/compat-corpus";
 import {
   COMPAT_ID_HINT,
@@ -483,24 +483,25 @@ const handleCompatSearchTool: McpToolHandler<
     };
   }
 
-  const corpus = await waitForCompatCorpus({
+  const corpus = await readCompatCorpus({
     context,
     ...(await resolveCompatCorpusScope(context)),
     cursors: position.corpus,
     query,
+    retryNonce: position.retryNonce,
   });
   if (corpus.type === "failed") {
     return corpus.result;
   }
-  if (corpus.type === "still_running") {
-    // Nothing here says "running", so the page says it is cut short and its
-    // cursor runs the same corpus page again.
+  if (corpus.type === "deadline") {
+    // The cursor retries the same corpus page after the deadline.
     return {
       egress: "compatSearch",
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
       nextCursor: encodeCompatSearchCursor({
         matter: matter.nextCursor ?? null,
         corpus: position.corpus,
+        retryNonce: corpus.retryNonce,
       }),
       results: matter.results,
     };

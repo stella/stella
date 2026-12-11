@@ -1383,6 +1383,11 @@ const createContext = ({
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     testDependencies: {
       ...testDependencies,
+      compatCorpusContinuation:
+        testDependencies.compatCorpusContinuation ??
+        createCompatCorpusContinuation({
+          store: createFakeContinuationStore().store,
+        }),
       anonymizeTextFields: anonymizeTextFieldsMock,
       getSearchReader: () => ({
         search: searchProviderSearchMock,
@@ -4653,6 +4658,60 @@ describe("OpenAI-compatible MCP tools", () => {
       gate.resolve(undefined);
     });
 
+    test("a visibility change expires both progress and the finished page", async () => {
+      const { store, hasProgress, hasFinished } = createFakeContinuationStore();
+      const gate = Promise.withResolvers<undefined>();
+      let revision = "1";
+      const versionedContext = (ownerId: string) => {
+        const context = contextFor(store, ownerId);
+        return {
+          ...context,
+          get caseLawVisibilityRevision() {
+            return revision;
+          },
+        };
+      };
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ body: { query } }: { body: { query: string } }) => {
+          if (query === "slow") {
+            await gate.promise;
+          }
+          return answered(query);
+        },
+      );
+      const args = { country: "CZE", queries: ["fast", "slow"] };
+      const owner = versionedContext("task-a");
+      const collector = versionedContext("task-b");
+      const continuation_token = tokenOf(await search(owner, args));
+      const poll = { ...args, continuation_token };
+      const expectExpired = async () =>
+        expectErrorEnvelope(await search(collector, poll), {
+          code: "continuation_expired",
+          message: "This continuation_token is unknown or has expired",
+          hint: "Call search_case_law again with the original arguments and without continuation_token; the search runs again.",
+        });
+      try {
+        await waitFor(
+          () => (hasProgress(continuation_token) ? true : undefined),
+          { description: "the first phrasing's progress is stored" },
+        );
+        expect(parseToolPayload(await search(collector, poll))).toMatchObject({
+          status: "running",
+          partial: { decisions: [{ decisionId: "dec-fast" }] },
+        });
+        revision = "2";
+        await expectExpired();
+      } finally {
+        gate.resolve(undefined);
+      }
+      await waitFor(
+        () => (hasFinished(continuation_token) ? true : undefined),
+        { description: "the old generation's finished page is stored" },
+      );
+      await expectExpired();
+      expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(2);
+    });
+
     test("keeps a phrasing that ran out of time among the pending ones", async () => {
       const { store, hasProgress } = createFakeContinuationStore();
       const gate = Promise.withResolvers<undefined>();
@@ -4686,19 +4745,10 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     describe("the OpenAI-compatible search", () => {
-      const compatContext = (
-        store: ReturnType<typeof createFakeContinuationStore>["store"],
-        deadline: ResponseDeadline,
-      ) =>
+      const compatContext = (deadlineMs = PUBLIC_READ_RESPONSE_DEADLINE_MS) =>
         createContext({
           testDependencies: {
-            compatCorpusContinuation: createCompatCorpusContinuation({
-              store,
-              ownerId: "task-a",
-              limits,
-              ...RESPONSE_DEADLINE[deadline].continuation,
-            }),
-            publicReadResponseDeadlineMs: RESPONSE_DEADLINE[deadline].ms,
+            publicReadResponseDeadlineMs: deadlineMs,
           },
         });
       type CompatPage = {
@@ -4711,22 +4761,43 @@ describe("OpenAI-compatible MCP tools", () => {
         args: McpToolCallInput<"search">,
       ) => await handleMcpToolCall({ args, context, toolName: "search" });
 
-      test("waits for a search that finishes within the wait", async () => {
-        const { store } = createFakeContinuationStore();
-        searchDecisionsHandlerMock.mockImplementation(
-          async ({ body: { query } }: { body: { query: string } }) =>
-            answered(query),
+      test("builds each compatibility page from the current search answer", async () => {
+        let current = "before";
+        searchDecisionsHandlerMock.mockImplementation(async () =>
+          answered(current),
         );
-        const result = await compatSearch(compatContext(store, "never"), {
-          query: "náhrada",
-        });
+        const searchIds = async () => {
+          const result = await compatSearch(compatContext(), {
+            query: "náhrada",
+          });
+          expect(result.isError).not.toBe(true);
+          return asTestRaw<CompatPage>(parseToolPayload(result)).results.map(
+            ({ id }) => id,
+          );
+        };
+        expect(await searchIds()).toContain("decision:dec-before");
+        current = "after";
+        const ids = await searchIds();
+        expect(ids).toContain("decision:dec-after");
+        expect(ids).not.toContain("decision:dec-before");
+      });
+
+      test("forwards the admitted case-law revision to the underlying search", async () => {
+        searchDecisionsHandlerMock.mockImplementation(async () =>
+          answered("available"),
+        );
+        const caseLawVisibilityRevision = "42";
+        const result = await compatSearch(
+          { ...compatContext(), caseLawVisibilityRevision },
+          { query: "náhrada" },
+        );
         expect(result.isError).not.toBe(true);
-        const page = asTestRaw<CompatPage>(parseToolPayload(result));
-        expect(page.results.length).toBeGreaterThan(0);
+        expect(searchDecisionsHandlerMock).toHaveBeenCalledWith(
+          expect.objectContaining({ caseLawVisibilityRevision }),
+        );
       });
 
       test("reads matters under the caller's slot and gives it back before the corpus wait", async () => {
-        const { store } = createFakeContinuationStore();
         let slots = 0;
         let slotsDuringMatterRead = -1;
         let slotsAtCorpusRead = -1;
@@ -4736,7 +4807,7 @@ describe("OpenAI-compatible MCP tools", () => {
             return await Promise.resolve(answered(query));
           },
         );
-        const context = compatContext(store, "never");
+        const context = compatContext();
         const result = await compatSearch(
           {
             ...context,
@@ -4769,35 +4840,110 @@ describe("OpenAI-compatible MCP tools", () => {
         expect(slotsAtCorpusRead).toBe(1);
       });
 
-      test("answers cut short with a cursor that runs the same page again", async () => {
-        const { store, hasAnyFinished } = createFakeContinuationStore();
-        const gate = gatedSearch();
-        const first = await compatSearch(compatContext(store, "short"), {
-          query: "náhrada",
-        });
-        expect(first.isError).not.toBe(true);
-        const page = asTestRaw<CompatPage>(parseToolPayload(first));
-        expect(page.results).toEqual([]);
-        expect(page.paginationOutcome).toEqual(
-          SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-        );
-        expect(page.nextCursor).not.toBeNull();
+      for (const caseLawVisibilityRevision of [undefined, "42"]) {
+        test(`collects a 26-second corpus search using its retry cursor (revision ${caseLawVisibilityRevision ?? "none"})`, async () => {
+          const { store, hasAnyFinished } = createFakeContinuationStore();
+          const deadlineStarted = Promise.withResolvers<number>();
+          const deadlinePassed = Promise.withResolvers<undefined>();
+          const searchStarted = Promise.withResolvers<undefined>();
+          const searchFinished = Promise.withResolvers<undefined>();
+          let now = 0;
+          const owner = createCompatCorpusContinuation({
+            store,
+            ownerId: "compat-owner",
+            clock: {
+              now: () => now,
+              sleep: async (ms) => {
+                deadlineStarted.resolve(ms);
+                await deadlinePassed.promise;
+              },
+            },
+          });
+          const collector = createCompatCorpusContinuation({
+            store,
+            ownerId: "compat-collector",
+            ...RESPONSE_DEADLINE.never.continuation,
+          });
+          const contextWith = (compatCorpusContinuation: typeof owner) => ({
+            ...createContext({
+              testDependencies: { compatCorpusContinuation },
+            }),
+            caseLawVisibilityRevision,
+          });
+          searchDecisionsHandlerMock.mockImplementation(async () => {
+            searchStarted.resolve(undefined);
+            await searchFinished.promise;
+            return answered("slow");
+          });
+          const first = compatSearch(contextWith(owner), { query: "náhrada" });
+          let cursor: string;
+          try {
+            await searchStarted.promise;
+            expect(await deadlineStarted.promise).toBe(25_000);
+            now = 25_000;
+            deadlinePassed.resolve(undefined);
+            const page = asTestRaw<CompatPage>(parseToolPayload(await first));
+            expect(page.results).toEqual([]);
+            expect(page.paginationOutcome).toEqual(
+              SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+            );
+            cursor = page.nextCursor ?? panic("Expected a next cursor");
+          } finally {
+            now = 26_000;
+            searchFinished.resolve(undefined);
+          }
+          await waitFor(() => (hasAnyFinished() ? true : undefined), {
+            description: "the detached search stores its completed page",
+          });
+          const initialCalls = searchDecisionsHandlerMock.mock.calls.length;
+          expect(initialCalls).toBeGreaterThan(0);
+          const retry = { query: "náhrada", cursor };
+          const second = await compatSearch(contextWith(collector), retry);
+          const page = asTestRaw<CompatPage>(parseToolPayload(second));
+          expect(page.results.map(({ id }) => id)).toContain(
+            "decision:dec-slow",
+          );
+          expect(page.nextCursor).toBeNull();
+          expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(
+            initialCalls,
+          );
 
-        gate.resolve(undefined);
-        // The cursor names the same work, so it collects the stored page
-        // instead of following a run on a clock that never moves.
-        await waitFor(() => (hasAnyFinished() ? true : undefined), {
-          description: "the cut-short search stores its page",
+          searchDecisionsHandlerMock.mockResolvedValue(answered("current"));
+          const fresh = await compatSearch(contextWith(collector), {
+            query: retry.query,
+          });
+          expect(
+            asTestRaw<CompatPage>(parseToolPayload(fresh)).results,
+          ).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ id: "decision:dec-current" }),
+            ]),
+          );
+          const otherCaller = await compatSearch(
+            {
+              ...contextWith(collector),
+              userId: toSafeId<"user">("other-user"),
+            },
+            retry,
+          );
+          const otherIds = asTestRaw<CompatPage>(
+            parseToolPayload(otherCaller),
+          ).results.map(({ id }) => id);
+          expect(otherIds).toContain("decision:dec-current");
+          expect(otherIds).not.toContain("decision:dec-slow");
+          if (caseLawVisibilityRevision !== undefined) {
+            const updated = await compatSearch(
+              { ...contextWith(collector), caseLawVisibilityRevision: "43" },
+              retry,
+            );
+            const updatedIds = asTestRaw<CompatPage>(
+              parseToolPayload(updated),
+            ).results.map(({ id }) => id);
+            expect(updatedIds).toContain("decision:dec-current");
+            expect(updatedIds).not.toContain("decision:dec-slow");
+          }
         });
-        const second = await compatSearch(compatContext(store, "never"), {
-          query: "náhrada",
-          cursor: page.nextCursor ?? panic("Expected a next cursor"),
-        });
-        expect(second.isError).not.toBe(true);
-        expect(
-          asTestRaw<CompatPage>(parseToolPayload(second)).results.length,
-        ).toBeGreaterThan(0);
-      });
+      }
     });
 
     test("the response deadline stays under the search budget", () => {

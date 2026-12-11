@@ -45,6 +45,28 @@ describe("case-law search coalescing key", () => {
     );
   });
 
+  test("authenticated search answers are scoped to their revision and serving route", () => {
+    const revision = "0";
+    const cursorTarget = "serving-contract";
+    const admitted = caseLawSearchCoalescingKey(body(), generation, {
+      revision,
+      cursorTarget,
+    });
+    expect(admitted).not.toBe(caseLawSearchCoalescingKey(body(), generation));
+    expect(admitted).not.toBe(
+      caseLawSearchCoalescingKey(body(), generation, {
+        revision: "1",
+        cursorTarget,
+      }),
+    );
+    expect(admitted).not.toBe(
+      caseLawSearchCoalescingKey(body(), generation, {
+        revision,
+        cursorTarget: "other-contract",
+      }),
+    );
+  });
+
   test("every filter that shapes the answer enters the key", () => {
     const base = caseLawSearchCoalescingKey(body(), generation);
     for (const filter of [

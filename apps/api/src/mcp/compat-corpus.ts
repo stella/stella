@@ -31,8 +31,10 @@ import {
   searchCaseLawCountries,
   subCursorArgument,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
+import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   ACTION_COST_CALL_KIND,
@@ -53,11 +55,12 @@ import {
 } from "@/api/mcp/public-law-handlers";
 import {
   createToolContinuation,
-  waitForPublicRead,
+  runContinuablePublicRead,
 } from "@/api/mcp/public-read-continuation";
-import type {
-  InternalToolErrorResult,
-  McpCompatSearchResult,
+import {
+  type InternalToolErrorResult,
+  isMcpEgressPlan,
+  type McpCompatSearchResult,
 } from "@/api/mcp/tool-types";
 import {
   buildCaseLawDecisionAppUrl,
@@ -202,6 +205,11 @@ assertCapCoversAdmittedCountries(
   PUBLIC_LEGISLATION_COUNTRIES,
 );
 
+type CompatCorpusSearchContext = Pick<
+  McpRequestResources,
+  "caseLawVisibilityRevision" | "organizationId" | "testDependencies"
+>;
+
 const searchDecisions = async ({
   context,
   countries,
@@ -209,24 +217,31 @@ const searchDecisions = async ({
   query,
   readingLanguages,
 }: {
-  context: McpRequestResources;
+  context: CompatCorpusSearchContext;
   countries: readonly PublicCaseLawCountry[];
   cursors: CorpusSubCursors;
   query: string;
   readingLanguages: readonly string[];
 }): Promise<CorpusPageOutcome> => {
+  const { caseLawVisibilityRevision } = context;
+  const search =
+    context.testDependencies?.searchDecisionsHandler ??
+    defaultSearchDecisionsHandler;
   const outcome = await searchCaseLawCountries({
     query,
     countries,
     cursors,
     cap: LIMITS.mcpCompatDecisionPageSizeDefault,
+    signal: getPublicReadSignal(),
     observer: actionRequestObserver(
       context.organizationId,
       ACTION_COST_CALL_KIND.corpusRequest,
     ),
     search:
-      context.testDependencies?.searchDecisionsHandler ??
-      defaultSearchDecisionsHandler,
+      caseLawVisibilityRevision === undefined
+        ? search
+        : async (options) =>
+            await search({ ...options, caseLawVisibilityRevision }),
   });
   if (outcome.type === "failed") {
     return {
@@ -283,7 +298,7 @@ const searchStatutes = async ({
   cursors,
   query,
 }: {
-  context: McpRequestResources;
+  context: CompatCorpusSearchContext;
   countries: readonly PublicLegislationCountry[];
   cursors: CorpusSubCursors;
   query: string;
@@ -417,7 +432,7 @@ const searchCompatCorpus = async ({
   query,
   readingLanguages,
 }: {
-  context: McpRequestResources;
+  context: CompatCorpusSearchContext;
   countries: CompatCorpusCountries;
   cursors: CompatCorpusCursors;
   query: string;
@@ -460,11 +475,12 @@ const searchCompatCorpus = async ({
   };
 };
 
-/** How long `search` waits on the server for a continued corpus read. */
+/** Leave time to write the compatibility page before the request deadline. */
 const COMPAT_CORPUS_WAIT_MS = 25_000;
 
-const compatSubCursors = v.record(v.string(), v.nullable(v.string()));
+type CompatCorpusDeadline = { type: "deadline"; retryNonce: string };
 
+const compatSubCursors = v.record(v.string(), v.nullable(v.string()));
 const compatCorpusWorkArgs = v.strictObject({
   countries: v.strictObject({
     caseLaw: v.array(v.picklist(PUBLIC_CASE_LAW_COUNTRIES)),
@@ -476,12 +492,11 @@ const compatCorpusWorkArgs = v.strictObject({
   }),
   query: v.string(),
   readingLanguages: v.array(v.string()),
+  nonce: v.pipe(v.string(), v.uuid()),
+  callerKey: v.string(),
 });
 
-type CompatCorpusPage = Omit<
-  Extract<CompatCorpusSearchOutcome, { type: "page" }>,
-  "type"
->;
+type CompatCorpusPage = Extract<CompatCorpusSearchOutcome, { type: "page" }>;
 
 export const createCompatCorpusContinuation = (
   options: Pick<
@@ -500,31 +515,30 @@ export type CompatCorpusContinuation = ReturnType<
 
 let compatCorpusContinuation: CompatCorpusContinuation | undefined;
 
-/** One per process, so concurrent calls on this task can find each other. */
 const getCompatCorpusContinuation = (): CompatCorpusContinuation => {
   compatCorpusContinuation ??= createCompatCorpusContinuation();
   return compatCorpusContinuation;
 };
 
-type WaitForCompatCorpusOptions = {
+/** Only a deadline cursor can reattach to this request's corpus work. */
+export const readCompatCorpus = async ({
+  retryNonce,
+  ...options
+}: Omit<Parameters<typeof searchCompatCorpus>[0], "context"> & {
   context: McpRequestResources;
-  countries: CompatCorpusCountries;
-  cursors: CompatCorpusCursors;
-  query: string;
-  readingLanguages: readonly string[];
-};
+  retryNonce?: string | undefined;
+}): Promise<CompatCorpusSearchOutcome | CompatCorpusDeadline> => {
+  const { context, countries, cursors, query, readingLanguages } = options;
+  const { caseLawVisibilityRevision, organizationId, testDependencies } =
+    context;
+  const searchContext = {
+    caseLawVisibilityRevision,
+    organizationId,
+    ...(testDependencies === undefined ? {} : { testDependencies }),
+  };
 
-/** The corpus half of `search`, continued like the other public searches. */
-export const waitForCompatCorpus = async ({
-  context,
-  countries,
-  cursors,
-  query,
-  readingLanguages,
-}: WaitForCompatCorpusOptions): Promise<
-  CompatCorpusSearchOutcome | { type: "still_running" }
-> => {
-  const waited = await waitForPublicRead({
+  const nonce = retryNonce ?? Bun.randomUUIDv7();
+  const result = await runContinuablePublicRead({
     toolName: "search",
     continuation:
       context.testDependencies?.compatCorpusContinuation ??
@@ -537,26 +551,35 @@ export const waitForCompatCorpus = async ({
       cursors,
       query,
       readingLanguages: [...readingLanguages],
+      nonce,
+      callerKey: mcpPublicReadCallerKey(context),
     },
+    continuationToken: undefined,
+    resumeMatchingArgs: retryNonce !== undefined,
+    responseWaitMs: COMPAT_CORPUS_WAIT_MS,
+    // V2 admits separate-database callers against the public visibility revision.
+    ...(caseLawVisibilityRevision === undefined
+      ? {}
+      : { visibilityRevision: caseLawVisibilityRevision }),
     context,
-    waitMs: COMPAT_CORPUS_WAIT_MS,
-    execute: async (workArgs) => {
-      const outcome = await searchCompatCorpus({ context, ...workArgs });
-      return outcome.type === "failed"
-        ? outcome.result
-        : toolDataResult({
-            results: [...outcome.results],
-            cursors: outcome.cursors,
-            paginationOutcome: outcome.paginationOutcome,
-          });
+    execute: async (args) => {
+      const outcome = await searchCompatCorpus({
+        ...args,
+        context: searchContext,
+      });
+      return outcome.type === "page" ? toolDataResult(outcome) : outcome.result;
     },
+    finish: async (answer) => await Promise.resolve(answer),
   });
-  if (waited.type === "still_running") {
-    return waited;
+  if (isMcpEgressPlan(result)) {
+    return panic("Compatibility corpus search emitted an egress plan");
   }
-  return waited.result.status === "error"
-    ? { type: "failed", result: waited.result }
-    : { type: "page", ...waited.result.data };
+  if (result.status === "error") {
+    return { type: "failed", result };
+  }
+  return "status" in result.data
+    ? { type: "deadline", retryNonce: nonce }
+    : result.data;
 };
 
 /** Whether any corpus source can still answer a further page. */

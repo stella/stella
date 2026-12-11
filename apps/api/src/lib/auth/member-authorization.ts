@@ -53,6 +53,8 @@ export type MemberAuthorizationLookup = {
    * no cost.
    */
   aiClient?: AiClientLookup | undefined;
+  /** Project the case-law revision when this connection owns the corpus. */
+  caseLawVisibility?: "local" | undefined;
 };
 
 /**
@@ -86,6 +88,7 @@ export type MemberAuthorization = {
   emailVerified: boolean;
   userDeleted: boolean;
   enrolledFeatureIds: readonly string[];
+  caseLawVisibilityRevision?: string | undefined;
   /**
    * The account's professional-use state, read in the same statement: a
    * signed-in session requires `accepted`.

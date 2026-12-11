@@ -18,6 +18,7 @@ import {
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -120,6 +121,7 @@ beforeEach(async () => {
 });
 
 test("redaction queues the erase the projection worker applies", async () => {
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
   const before = await db
     .select({ desiredAction: corpusIndexProjectionStates.desiredAction })
     .from(corpusIndexProjectionStates)
@@ -139,6 +141,9 @@ test("redaction queues the erase the projection worker applies", async () => {
     erasure: "deleted",
     legacyRaw: "none",
   });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
   expect(
     await db
       .select({
@@ -157,6 +162,88 @@ test("redaction queues the erase the projection worker applies", async () => {
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, DECISION_ID)),
   ).toEqual([{ contentHash: null, fulltext: null }]);
+});
+
+test("clearing an unmarked decision's payload advances visibility only at commit", async () => {
+  const revision = await scopedDb(readCaseLawVisibilityRevisionTx);
+  await scopedDb(async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ fulltext: null, contentHash: null })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(revision);
+  });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (BigInt(revision) + 1n).toString(),
+  );
+});
+
+test("fifty visibility transitions in a transaction advance the revision once", async () => {
+  const count = 50;
+  await scopedDb(async (tx) => {
+    const decisions = await tx
+      .insert(caseLawDecisions)
+      .values(
+        Array.from({ length: count - 1 }, (_, index) => ({
+          id: createSafeId<"caseLawDecision">(),
+          sourceId: SOURCE_ID,
+          sourceDocumentId: `batch-${index}`,
+          caseNumber: `4 As ${index + 10}/2008`,
+          court: "Nejvyšší správní soud",
+          country: "CZE",
+          language: "cs",
+          fulltext: "Rozhodnutí.",
+        })),
+      )
+      .returning({ id: caseLawDecisions.id });
+    for (const { id } of decisions) {
+      await ensureCorpusProjectionDesiredStateTx(
+        tx,
+        { family: "case_law", entityId: id },
+        SERVING_GENERATION,
+      );
+    }
+  });
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
+
+  await scopedDb(async (tx) => {
+    const withdrawn = await tx
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date("2026-01-03T00:00:00Z") })
+      .where(eq(caseLawDecisions.sourceId, SOURCE_ID))
+      .returning({ id: caseLawDecisions.id });
+    expect(withdrawn).toHaveLength(count);
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(revision.toString());
+  });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
+});
+
+test("rolling back an early fence at a savepoint lets the transaction advance it again", async () => {
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
+  const next = (revision + 1n).toString();
+  const withdrawnAt = new Date("2026-01-03T00:00:00Z");
+  await scopedDb(async (tx) => {
+    await tx.execute(sql`SAVEPOINT fence_writer`);
+    await tx.execute(
+      sql`SET CONSTRAINTS case_law_visibility_revision_update IMMEDIATE`,
+    );
+    await tx
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: withdrawnAt })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(next);
+
+    await tx.execute(sql`ROLLBACK TO SAVEPOINT fence_writer`);
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(revision.toString());
+    await tx
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: withdrawnAt })
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+    expect(await readCaseLawVisibilityRevisionTx(tx)).toBe(revision.toString());
+  });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(next);
 });
 
 test("redaction records one audit row naming no generation", async () => {
@@ -383,6 +470,7 @@ test("redaction clears the inline raw column a row may still hold", async () => 
 });
 
 test("a failed file delete keeps the redaction a retry target", async () => {
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
   const owner = {
     family: RAW_SOURCE_FAMILY.CASE_LAW,
     sourceId: SOURCE_ID,
@@ -416,6 +504,9 @@ test("a failed file delete keeps the redaction a retry target", async () => {
   expect(Result.isOk(outcome) && outcome.value).toMatchObject({
     type: "corpus-objects-remain",
   });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
   expect(
     await db
       .select({ sourceRawS3Key: caseLawDecisions.sourceRawS3Key })
@@ -424,5 +515,15 @@ test("a failed file delete keeps the redaction a retry target", async () => {
   ).toEqual([{ sourceRawS3Key: "case-law/raw/envelope" }]);
   expect(fakeS3.objects.has(`${envBase.S3_BUCKET}/${file.location}`)).toBe(
     true,
+  );
+  (
+    await redactCaseLawDecision({
+      reason: "takedown",
+      decisionId: DECISION_ID,
+      scopedDb,
+    })
+  ).unwrap();
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
   );
 });

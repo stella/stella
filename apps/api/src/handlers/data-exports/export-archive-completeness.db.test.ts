@@ -237,6 +237,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawSearchDocuments: RESEARCH_CORPUS_EXCLUSION,
   caseLawSitemapChanges: RESEARCH_CORPUS_EXCLUSION,
   caseLawSitemapCountryGenerations: RESEARCH_CORPUS_EXCLUSION,
+  caseLawVisibilityRevision: RESEARCH_CORPUS_EXCLUSION,
   caseLawSitemapDrainProgress: RESEARCH_CORPUS_EXCLUSION,
   caseLawSitemapRefreshCursor: RESEARCH_CORPUS_EXCLUSION,
   caseLawSitemapShardCounts: RESEARCH_CORPUS_EXCLUSION,

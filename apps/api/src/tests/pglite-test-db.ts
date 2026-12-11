@@ -61,6 +61,7 @@ import {
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
+  installPgliteCaseLawVisibilityRevisionFence,
   installPgliteChatMessageRevisionsRls,
   installPgliteChatRunLogRls,
   installPgliteChatSecretRls,
@@ -475,6 +476,7 @@ export const availableSchemaRelationNames = new Set(
 
 const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
   getTableName(schema.caseLawDecisionAliases),
+  getTableName(schema.caseLawVisibilityRevision),
 ]);
 
 /**
@@ -675,6 +677,11 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "corpus_generation_routes" TO stella_ingestion`,
   `
     GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_sitemap_country_generations"
+    TO stella_ingestion
+  `,
+  `GRANT SELECT ON TABLE "case_law_visibility_revision" TO stella_ingestion`,
+  `
+    GRANT UPDATE ("revision") ON TABLE "case_law_visibility_revision"
     TO stella_ingestion
   `,
   // Provision extraction state: request code reads it and ingestion updates
@@ -1069,6 +1076,13 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   for (const statement of sqlStatements) {
     await db.execute(sql.raw(statement));
   }
+  await db.insert(schema.caseLawVisibilityRevision).values({
+    id: schema.CASE_LAW_VISIBILITY_REVISION_ID,
+    revision: 0n,
+  });
+  await db.execute(
+    sql`ALTER TABLE ${schema.caseLawVisibilityRevision} FORCE ROW LEVEL SECURITY`,
+  );
   await installPgliteFlowTransitions(db);
   await installPgliteWorkspaceAccessObjects(db);
   await installPgliteInvoiceObjects(db);
@@ -1099,6 +1113,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawObservationFence(db);
   await installPgliteCaseLawParsedSourceInvalidation(db);
   await installPgliteCaseLawContentChangedAt(db);
+  await installPgliteCaseLawVisibilityRevisionFence(db);
   await installPgliteCitationIdentifierMatchKey(db);
   await installPgliteCaseLawSitemapChanges(db);
   await installPgliteCaseLawRankingSignalChanges(db);
@@ -1484,6 +1499,14 @@ export const capturePgliteDatabaseBaseline = async (
 const objectKey = ({ identity, kind }: PgliteStructuralObject) =>
   `${kind}:${identity}`;
 
+/** Populated singleton baseline tables with deterministic reset SQL. */
+const RESTORABLE_BASELINE_TABLES = new Map<string, string>([
+  [
+    "public.case_law_visibility_revision",
+    `DELETE FROM "public"."case_law_visibility_revision"; INSERT INTO "public"."case_law_visibility_revision" ("id", "revision") VALUES (1, 0)`,
+  ],
+]);
+
 /** Restore a captured schema-only baseline without scanning application rows. */
 export const resetPgliteDatabase = async (
   client: PGlite,
@@ -1496,8 +1519,10 @@ export const resetPgliteDatabase = async (
     readStructuralFingerprint(client),
   ]);
   const writtenTables = writtenRows.map(({ identity }) => identity);
-  const populatedWrite = writtenTables.find((identity) =>
-    baseline.populatedTables.has(identity),
+  const populatedWrite = writtenTables.find(
+    (identity) =>
+      baseline.populatedTables.has(identity) &&
+      !RESTORABLE_BASELINE_TABLES.has(identity),
   );
   if (populatedWrite !== undefined) {
     panic(
@@ -1571,10 +1596,22 @@ export const resetPgliteDatabase = async (
       `ALTER TABLE ${quoteSqlIdentifier(schemaName)}.${quoteSqlIdentifier(tableName)} ${action} TRIGGER ${quoteSqlIdentifier(triggerName)}`,
     );
   }
-  if (writtenTables.length > 0) {
+  const truncatableTables = writtenTables.filter(
+    (identity) => !RESTORABLE_BASELINE_TABLES.has(identity),
+  );
+  const restorableTables = writtenTables.filter((identity) =>
+    RESTORABLE_BASELINE_TABLES.has(identity),
+  );
+  if (truncatableTables.length > 0) {
     statements.push(
-      `TRUNCATE ${writtenTables.map(quoteQualifiedName).join(", ")} RESTART IDENTITY CASCADE`,
+      `TRUNCATE ${truncatableTables.map(quoteQualifiedName).join(", ")} RESTART IDENTITY CASCADE`,
     );
+  }
+  for (const identity of restorableTables) {
+    const restoreSql = RESTORABLE_BASELINE_TABLES.get(identity);
+    if (restoreSql !== undefined) {
+      statements.push(restoreSql);
+    }
   }
   statements.push(`TRUNCATE ${RESET_SCHEMA}.written_tables`);
   await client.exec(`${statements.join(";\n")};`);

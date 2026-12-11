@@ -1689,6 +1689,9 @@ const handleSearchCaseLawTool: TypedMcpToolHandler<SearchCaseLawData> = async ({
   }
   const { continuation_token: continuationToken, ...searchArgs } =
     parsed.output;
+  // A call admitted before a visibility change commits may finish under its revision.
+  // Public-law dispatches acquire revision authority in V2, once granted.
+  const { caseLawVisibilityRevision } = context;
   const observer = actionRequestObserver(
     context.organizationId,
     ACTION_COST_CALL_KIND.corpusRequest,
@@ -1698,6 +1701,9 @@ const handleSearchCaseLawTool: TypedMcpToolHandler<SearchCaseLawData> = async ({
     continuation: caseLawContinuationFor(context),
     args: searchArgs,
     continuationToken,
+    ...(caseLawVisibilityRevision === undefined
+      ? {}
+      : { visibilityRevision: caseLawVisibilityRevision }),
     context,
     // One record per run of the work, which a continuation token reattaches
     // to rather than repeats.
@@ -1784,6 +1790,17 @@ type SearchCaseLawWorkOptions = {
   observer: ReturnType<typeof actionRequestObserver>;
   signal: AbortSignal;
   reportProgress: (progress: SearchCaseLawPartial) => void;
+};
+
+const caseLawSearchHandlerFor = (context: AuthorizedMcpRequestContext) => {
+  const search =
+    context.testDependencies?.searchDecisionsHandler ??
+    defaultSearchDecisionsHandler;
+  const { caseLawVisibilityRevision } = context;
+  return caseLawVisibilityRevision === undefined
+    ? search
+    : async (options: Parameters<typeof search>[0]) =>
+        await search({ ...options, caseLawVisibilityRevision });
 };
 
 /**
@@ -1875,9 +1892,7 @@ const searchCaseLawWork = async ({
   // `limit`.
   const perQueryLimit = Math.max(1, Math.floor(limit / queries.length));
 
-  const search =
-    context.testDependencies?.searchDecisionsHandler ??
-    defaultSearchDecisionsHandler;
+  const search = caseLawSearchHandlerFor(context);
   const requests = caseLawPhrasingRequests({
     context,
     country: publicCountry,

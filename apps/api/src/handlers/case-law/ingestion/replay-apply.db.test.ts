@@ -96,6 +96,7 @@ import {
   storeDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
@@ -1177,6 +1178,7 @@ test("a re-parse its parsing budget refuses keeps the stored text and records th
 
 test("the withdrawal takes the document and keeps the decision", async () => {
   const { id, sourceId } = await insertRowHoldingAPage({ label: "withdraw" });
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
 
   // The dry run says what it would do and does none of it, so the count an
   // operator decides on is the one the applying run acts on.
@@ -1189,6 +1191,9 @@ test("the withdrawal takes the document and keeps the decision", async () => {
     throw new TypeError("Expected the capable adapter to run");
   }
   expect(dry.report.outcomes[REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]).toBe(1);
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    revision.toString(),
+  );
   expect((await storedDocumentOf(id))?.fulltext).toBe(STORED_PAGE_TEXT);
 
   const sourceLease = await acquireCaseLawSourceIngestionLease({
@@ -1208,6 +1213,9 @@ test("the withdrawal takes the document and keeps the decision", async () => {
     throw new TypeError("Expected the capable adapter to run");
   }
   expect(run.report.outcomes[REPLAY_ROW_OUTCOME.WITHDRAWN]).toBe(1);
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
   // Still counted under the reason the re-parse gave, so the report says
   // why each withdrawn row was withdrawn.
   expect(run.report.rejections[STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT]).toBe(
@@ -1265,6 +1273,9 @@ test("the withdrawal takes the document and keeps the decision", async () => {
   }
   expect(second.report.outcomes[REPLAY_ROW_OUTCOME.WITHDRAWN]).toBe(0);
   expect(second.report.outcomes[REPLAY_ROW_OUTCOME.REJECTED]).toBe(1);
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
 
   await sourceLease.release();
 });

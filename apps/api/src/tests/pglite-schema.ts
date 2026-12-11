@@ -303,6 +303,21 @@ const readMigrationStatements = (migrationPath: string): string[] =>
 const executableSql = (statement: string): string =>
   statement.replace(/^[ \t]*--[^\n]*/gmu, "").trim();
 
+export const installPgliteCaseLawVisibilityRevisionFence = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261211125943_case_law_visibility_revision_fence",
+      "migration.sql",
+    ),
+  ).filter((statement) => !executableSql(statement).startsWith("SET "));
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /**
  * PGlite ships no `unaccent`, so the production `legislation_title_fold`
  * (migration 20260901130000) and `search_fold` (migration 20261026210000)

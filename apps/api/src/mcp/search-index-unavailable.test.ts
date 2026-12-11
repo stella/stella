@@ -222,13 +222,13 @@ const createContext = (): AuthorizedMcpRequestContext => {
       readCaseLawCourtNames: async () => await Promise.resolve([]),
       searchDecisionsHandler: asTestRaw(scanUnreachableIndex),
       searchLegislationHandler: asTestRaw(scanUnreachableIndex),
+      compatCorpusContinuation: createCompatCorpusContinuation({
+        store: createFakeContinuationStore().store,
+      }),
       caseLawSearchContinuation: createCaseLawContinuation({
         store: createFakeContinuationStore().store,
       }),
       legislationSearchContinuation: createLegislationContinuation({
-        store: createFakeContinuationStore().store,
-      }),
-      compatCorpusContinuation: createCompatCorpusContinuation({
         store: createFakeContinuationStore().store,
       }),
     },
@@ -625,12 +625,6 @@ const installSlowEngine = (): void => {
   );
 };
 
-/** What a continued tool answers when its read has not finished. */
-const continuedAnswer = (toolName: string): Record<string, unknown> =>
-  toolName === "search"
-    ? { paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET }
-    : { status: "running" };
-
 /** A tool call inside the latency scope the MCP server opens for it. */
 const callWithinBudget = async (
   tool: IndexBackedTool,
@@ -650,10 +644,17 @@ describe("a search the tool's latency budget ends is a timeout", () => {
       // A query of its own: this engine never answers, and a later test must
       // not join the search it leaves behind.
       const result = await callWithinBudget(tool, 50, "slow engine");
-      if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
-        // The caller is told the search continues; nothing timed out for it.
+      if (tool.toolName === "search") {
         expect(result.isError).not.toBe(true);
-        expect(payloadOf(result)).toMatchObject(continuedAnswer(tool.toolName));
+        expect(payloadOf(result)).toMatchObject({
+          paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+          nextCursor: expect.any(String),
+        });
+        return;
+      }
+      if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
+        expect(result.isError).not.toBe(true);
+        expect(payloadOf(result)).toMatchObject({ status: "running" });
         return;
       }
       expect(result.isError).toBe(true);
@@ -824,14 +825,23 @@ describe("public corpus statement budgets", () => {
     expect(classes.has("search_boe_legislation")).toBe(false);
     const exercised: string[] = [];
     const admitted: string[] = [];
-    for (const toolName of classes.keys()) {
-      await handleMcpToolCall({
+    // Compatibility search leases its corpus and matter reads within the tool.
+    const leasesAtDispatch = (name: string) =>
+      name !== "search" && !CONTINUABLE_PUBLIC_READ_TOOLS.has(name);
+    const success = {
+      content: [{ type: "text", text: "read complete" }],
+    } satisfies CallToolResult;
+    for (const [toolName, corpusClass] of classes) {
+      const result = await handleMcpToolCall({
         toolName: uncheckedMcpToolName(
           toolName,
           "sends {} to each corpus tool, so dispatch admits it under its class budget whatever its input",
         ),
         args: {},
-        context: createContext(),
+        context: {
+          ...createContext(),
+          request: new Request("https://example.test/mcp"),
+        },
         dependencies: {
           admitPublicRead: async ({ run }) => {
             admitted.push(toolName);
@@ -842,14 +852,10 @@ describe("public corpus statement budgets", () => {
           },
           dispatchGatewayToolCall: async () => {
             exercised.push(toolName);
-            if (!CONTINUABLE_PUBLIC_READ_TOOLS.has(toolName)) {
+            if (leasesAtDispatch(toolName)) {
               expect(admitted.at(-1)).toBe(toolName);
             }
             expect(getPublicReadSignal()).toBeDefined();
-            const corpusClass = classes.get(toolName);
-            if (corpusClass === undefined) {
-              throw new Error("Missing corpus class");
-            }
             expect(getPublicReadStatementTimeoutMs()).toBe(
               PUBLIC_READ_STATEMENT_TIMEOUT_MS[corpusClass],
             );
@@ -857,17 +863,16 @@ describe("public corpus statement budgets", () => {
             expect(getPublicReadStatementTimeoutMs()).toBe(
               PUBLIC_READ_STATEMENT_TIMEOUT_MS[corpusClass],
             );
-            return null;
+            return { type: "external_mcp", result: success };
           },
         },
       });
+      expect(result, toolName).toEqual(success);
       expect(getPublicReadStatementTimeoutMs()).toBeUndefined();
     }
     expect(exercised.toSorted()).toEqual([...classes.keys()].toSorted());
     expect(admitted.toSorted()).toEqual(
-      exercised
-        .filter((name) => !CONTINUABLE_PUBLIC_READ_TOOLS.has(name))
-        .toSorted(),
+      exercised.filter(leasesAtDispatch).toSorted(),
     );
   });
 

@@ -25,6 +25,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -186,8 +187,12 @@ test("a publisher document written between the mark and the emptying is kept and
 test("corpus pointers moved between the mark and the emptying are kept", async () => {
   const stored = await storedWithObject("emptying-2");
   const moved = "synthetic-corpus/emptying-2/moved";
+  const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
 
   const outcome = await withdrawWith(stored.id, async () => {
+    expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+      (revision + 1n).toString(),
+    );
     await db
       .update(caseLawDecisions)
       .set({ textS3Key: moved })
@@ -201,6 +206,16 @@ test("corpus pointers moved between the mark and the emptying are kept", async (
   expect(row.textWithdrawnAt).not.toBeNull();
   expect(row.textS3Key).toBe(moved);
   expect(row.fulltext).toBe(FIRST_TEXT);
+  expect(
+    await withdrawWith(stored.id, async () => {
+      expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+        (revision + 1n).toString(),
+      );
+    }),
+  ).toEqual({ type: "withdrawn" });
+  expect(await scopedDb(readCaseLawVisibilityRevisionTx)).toBe(
+    (revision + 1n).toString(),
+  );
 });
 
 test("a withdrawal with nothing between its steps empties the row", async () => {

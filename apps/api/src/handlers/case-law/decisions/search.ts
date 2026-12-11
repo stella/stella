@@ -499,7 +499,10 @@ type PostgresSearchBody = Omit<
 type SearchDecisionsHandlerArgs = Omit<
   SearchCorpusIndexDecisionsOptions,
   "dependencies"
->;
+> & {
+  /** Visibility authority already read by the authenticated caller. */
+  caseLawVisibilityRevision?: string;
+};
 
 /**
  * Answers an API process keeps per search it has answered. The time to live is
@@ -553,11 +556,13 @@ export const caseLawSearchCoalescingKey = (
     ...request
   }: SearchDecisionsBody,
   serving: ServingCorpusIndexGeneration,
+  admission?: { revision: string; cursorTarget: string | null },
 ): string =>
   sha256Hex(
     canonicalCorpusJson({
       family: "case_law",
       serving,
+      ...(admission === undefined ? {} : { admission }),
       request: {
         ...request,
         limit: normalizeTenantPageLimit(
@@ -584,6 +589,7 @@ export const searchDecisionsHandler = async ({
   observer,
   signal,
   callScope,
+  caseLawVisibilityRevision,
 }: SearchDecisionsHandlerArgs) => {
   const readFilterScope = callScope?.readFilterScope ?? readCaseLawFilterScope;
   const countryRead = readPublicLawCountry(body.country, {
@@ -709,12 +715,20 @@ export const searchDecisionsHandler = async ({
     if (Result.isError(servingTarget)) {
       return await run(signal);
     }
+    // Earlier admissions may finish. Later revisions cannot join their search.
     return await searchCoalescedCaseLawPhrasing(
       async (ownRun) =>
         await caseLawSearchCoalescer.search({
           key: caseLawSearchCoalescingKey(
             scopedBody,
             servingTarget.value.serving,
+            // HTTP uses its existing key until the V2 public-reader grant deploys.
+            caseLawVisibilityRevision === undefined
+              ? undefined
+              : {
+                  revision: caseLawVisibilityRevision,
+                  cursorTarget: servingTarget.value.cursorTarget,
+                },
           ),
           signal,
           cacheable: isCacheableCaseLawSearch,

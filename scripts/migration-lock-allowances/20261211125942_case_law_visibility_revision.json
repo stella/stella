@@ -1,0 +1,4 @@
+{
+  "row-level-security": "Enabling and forcing row security changes only the catalog for case_law_visibility_revision, which this migration creates empty before any caller reads or writes it. The 1s lock_timeout bounds the wait.",
+  "create-policy": "Creating the owner and ingestion policies changes only the catalog for case_law_visibility_revision, which this migration creates empty before any caller reads or writes it. The 1s lock_timeout bounds the wait."
+}
