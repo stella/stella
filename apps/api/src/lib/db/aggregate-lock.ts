@@ -6094,6 +6094,7 @@ export const lockWorkspaceView = async (
 export const lockWorkspaceViewsForReorder = async (
   tx: Transaction,
   workspaceId: SafeId<"workspace">,
+  limit: number,
 ) =>
   await lockRowsForWrite({
     table: workspaceViews,
@@ -6106,5 +6107,5 @@ export const lockWorkspaceViewsForReorder = async (
       .from(workspaceViews)
       .where(eq(workspaceViews.workspaceId, workspaceId))
       .orderBy(workspaceViews.id)
-      .limit(LIMITS.viewsCount + 1),
+      .limit(limit),
   });

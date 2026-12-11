@@ -76,7 +76,11 @@ const reorderViews = createSafeHandler(
     // match the existing views in this workspace in one transaction.
     yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        const locked = await lockWorkspaceViewsForReorder(tx, workspaceId);
+        const locked = await lockWorkspaceViewsForReorder(
+          tx,
+          workspaceId,
+          LIMITS.viewsCount + 1,
+        );
         const existing = locked.rows;
 
         const accessStatus = avtViewAccessStatus({
