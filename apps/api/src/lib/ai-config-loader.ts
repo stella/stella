@@ -94,11 +94,15 @@ const selectAISettingsRow = async (
 ) => {
   // PostgreSQL aborts the current transaction on a failed statement. Catch
   // outside the nested transaction so its rollback restores the caller first.
+  // On a standalone database handle (outside an open transaction), run the
+  // single SELECT directly without opening an explicit BEGIN/COMMIT pair.
   const result = await Result.tryPromise(async () =>
-    withAggregateSavepoint(
-      db,
-      async (tx) => await queryAISettingsRow(tx, organizationId),
-    ),
+    "rollback" in db
+      ? await withAggregateSavepoint(
+          db,
+          async (tx) => await queryAISettingsRow(tx, organizationId),
+        )
+      : await queryAISettingsRow(db, organizationId),
   );
   if (Result.isOk(result)) {
     return { type: "ready", row: result.value } as const;
