@@ -18,10 +18,10 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { IntelligenceLibraryView } from "@/features/knowledge/views/intelligence-library-view";
 import type { LibraryKindStatus } from "@/features/knowledge/views/intelligence-library-view";
 import { IntelligenceLibraryPendingView } from "@/features/knowledge/views/intelligence-library.pending";
-import { languageDisplayName } from "@/features/knowledge/views/templates/template-row-view";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useWorkflowsPreviewEnabled } from "@/hooks/use-workflows-preview";
 import { useFormattingLocale } from "@/i18n/formatting-context";
+import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -329,7 +329,7 @@ export const MemberKnowledgeLanding = () => {
       detail:
         clause.language === null
           ? null
-          : languageDisplayName(clause.language, messageLocale),
+          : languagePickerLabel(clause.language, messageLocale),
       updatedAt: clause.updatedAt,
       updatedBy: clause.updatedBy,
       // No server event marks a clause as used.

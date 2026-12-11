@@ -120,6 +120,7 @@ import { TranscribeSidebar } from "./TranscribeSidebar";
 import type { Selected, SessionRow } from "./TranscribeSidebar";
 import {
   DeleteTranscriptDialog,
+  TranscribeCloseGuard,
   UnsavedChangesDialog,
   useGuardedSwitch,
   useHistoryList,
@@ -518,6 +519,7 @@ const TranscribeApp = () => {
         open={held.held}
         retryable={held.retryable}
       />
+      <TranscribeCloseGuard report={report} writers={writers} />
     </Shell>
   );
 };

@@ -396,7 +396,7 @@ mod tests {
   #[test]
   fn the_dictation_is_found_only_when_it_shows_once() {
     assert_eq!(
-      locate("Ahoj. Pošli to Novakovi.", " Pošli to Novakovi."),
+      locate("Ahoj. Pošli to Prvakovi.", " Pošli to Prvakovi."),
       Some((6, 25))
     );
     assert_eq!(locate("ano ano", "ano"), None);
@@ -408,43 +408,43 @@ mod tests {
   fn an_edit_counts_once_two_reads_find_it() {
     let watched = watched(
       &[
-        "Pošli to Novakovi.",
-        "Pošli to Novkovi.",
-        "Pošli to Novákovi.",
-        "Pošli to Novákovi.",
+        "Pošli to Prvakovi.",
+        "Pošli to Prvkovi.",
+        "Pošli to Prvákovi.",
+        "Pošli to Prvákovi.",
       ],
-      "Pošli to Novakovi.",
+      "Pošli to Prvakovi.",
     )
     .unwrap();
-    assert_eq!(watched.stable.as_deref(), Some("Pošli to Novákovi."));
+    assert_eq!(watched.stable.as_deref(), Some("Pošli to Prvákovi."));
     let span = watched.span();
-    assert_eq!(&span.text[span.start..span.end], "Pošli to Novakovi.");
+    assert_eq!(&span.text[span.start..span.end], "Pošli to Prvakovi.");
   }
 
   #[test]
   fn an_edit_still_being_typed_never_counts() {
     let watched = watched(
-      &["Pošli to Novakovi.", "Pošli to Novakovi.", "Pošli to Nov."],
-      "Pošli to Novakovi.",
+      &["Pošli to Prvakovi.", "Pošli to Prvakovi.", "Pošli to Prv."],
+      "Pošli to Prvakovi.",
     )
     .unwrap();
-    assert_eq!(watched.stable.as_deref(), Some("Pošli to Novakovi."));
+    assert_eq!(watched.stable.as_deref(), Some("Pošli to Prvakovi."));
   }
 
   #[test]
   fn an_emptied_field_keeps_the_text_before_it() {
     let watched = watched(
       &[
-        "Ahoj, pošli to Novakovi",
-        "Ahoj, pošli to Novákovi",
-        "Ahoj, pošli to Novákovi",
+        "Ahoj, pošli to Prvakovi",
+        "Ahoj, pošli to Prvákovi",
+        "Ahoj, pošli to Prvákovi",
         "",
         "",
       ],
-      "pošli to Novakovi",
+      "pošli to Prvakovi",
     )
     .unwrap();
-    assert_eq!(watched.stable.as_deref(), Some("Ahoj, pošli to Novákovi"));
+    assert_eq!(watched.stable.as_deref(), Some("Ahoj, pošli to Prvákovi"));
   }
 
   #[test]

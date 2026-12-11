@@ -41,6 +41,7 @@ import {
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { ConfirmAction } from "@/features/billing/confirm-action";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -52,7 +53,6 @@ import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
-import { ConfirmAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/confirm-action";
 import {
   checkPaymentAmount,
   invoiceTakesPayments,

@@ -128,7 +128,7 @@ const STEPS = (ref: string) =>
         action: BROWSER_CONTROL_ACTION.fill,
         page: PAGE,
         target: target("textbox", ref),
-        value: "Jane",
+        value: "Hello",
       },
     },
     {

@@ -249,6 +249,7 @@ if (!databaseUrl || !runPostgresTests) {
           tx,
           archived,
           new Date("2026-10-02T00:00:00Z"),
+          null,
         ),
       }));
       expect(result.seller).toBeUndefined();
@@ -339,6 +340,7 @@ if (!databaseUrl || !runPostgresTests) {
                 tx,
                 series.id,
                 new Date("2026-10-02T00:00:00Z"),
+                null,
               )
             ).unwrap().number,
           );

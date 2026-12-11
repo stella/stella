@@ -94,7 +94,7 @@ const renderPane = async (native: {
           return [
             {
               type: "accessible",
-              matter: { id: matterId, name: "Hartwell lease renewal" },
+              matter: { id: matterId, name: "Quayside lease renewal" },
             },
           ];
         }
@@ -110,7 +110,7 @@ const renderPane = async (native: {
             evidence: [
               {
                 app: "Microsoft Word",
-                title: "Hartwell lease renewal",
+                title: "Quayside lease renewal",
                 documentPath: null,
                 browserHost: null,
                 durationMs: 600_000,
@@ -200,12 +200,12 @@ test("editing a rule previews the selected day before a save", async () => {
     });
   const input = await findByRole("textbox", { name: messages.matterRuleValue });
   expect(rulePreviewDates).toEqual([]);
-  fireEvent.change(input, { target: { value: "Hartwell" } });
+  fireEvent.change(input, { target: { value: "Quayside" } });
   await findByText(messages.matterRulePreviewNew);
   await findByText(messages.matterRulePreviewProtected);
   expect(await findAllByText("10 min")).toHaveLength(2);
   expect(rulePreviewDates).toEqual([SETTINGS.date]);
-  fireEvent.change(input, { target: { value: "Corrigan" } });
+  fireEvent.change(input, { target: { value: "Woodland" } });
   await findByText(messages.matterRulePreviewEmpty);
   expect(queryByText(messages.matterRulePreviewNew)).toBeNull();
   expect(rulePreviewDates).toEqual([SETTINGS.date]);

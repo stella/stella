@@ -23,13 +23,13 @@ describe("fix panel", () => {
   });
 
   test("picked words read as one phrase", () => {
-    const words = ["Ask", "jon", "smith", "today"];
-    expect(pickWords(words, { end: 2, start: 1 })).toBe("jon smith");
+    const words = ["Ask", "the", "lessor", "today"];
+    expect(pickWords(words, { end: 2, start: 1 })).toBe("the lessor");
   });
 
   test("only the shapes the native side sends are read", () => {
     expect(isFixRequest({ lastWords: ["a"], selection: null })).toBe(true);
-    expect(isFixRequest({ lastWords: [], selection: "Novak" })).toBe(true);
+    expect(isFixRequest({ lastWords: [], selection: "Najem" })).toBe(true);
     expect(isFixRequest({ lastWords: [1], selection: null })).toBe(false);
     expect(isFixSaved({ status: "saved" })).toBe(true);
     expect(isFixSaved({ reason: "tooManyWords", status: "refused" })).toBe(
@@ -43,10 +43,10 @@ describe("fix panel", () => {
 
 describe("learned fixes", () => {
   const fix = (status: string) => ({
-    from: "novak",
+    from: "najem",
     seen: 2,
     status,
-    to: "Novák",
+    to: "Nájem",
   });
 
   test("Settings lists fixes that are on or switched off", () => {

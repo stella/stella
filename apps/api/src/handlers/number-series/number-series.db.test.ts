@@ -9,7 +9,6 @@ import {
 import { eq, inArray } from "drizzle-orm";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   numberSeries,
   numberSeriesAllocations,
@@ -26,6 +25,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   getRlsFixture,
@@ -77,7 +77,7 @@ const allocateInOrg = async (
     ids.userA1,
   )(
     async (scoped) =>
-      await allocateNumber(asTestRaw<Transaction>(scoped), seriesId, issuedAt),
+      await allocateNumber(testTransaction(scoped), seriesId, issuedAt, null),
   );
 
 beforeAll(async () => {
@@ -371,9 +371,10 @@ describe("number series allocation", () => {
     const rootAllocation = await testDb.transaction(
       async (tx) =>
         await allocateNumber(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           orgBSeries,
           new Date("2026-03-02T12:00:00.000Z"),
+          null,
         ),
     );
     expect(rootAllocation.isErr()).toBe(true);

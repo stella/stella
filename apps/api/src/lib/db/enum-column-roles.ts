@@ -77,6 +77,10 @@ export const ENUM_COLUMN_ROLES = {
   case_law_browse_facet_counts: {
     kind: ATTRIBUTE,
   },
+  case_law_bulk_load_exceptions: {
+    kind: ATTRIBUTE,
+    line_file: ATTRIBUTE,
+  },
   case_law_citation_doctrine_reviews: {
     doctrinal_treatment: ATTRIBUTE,
     origin: ATTRIBUTE,

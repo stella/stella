@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/bulk-load/survey.ts",
+  "delta": 1,
+  "reason": "The survey runs the pre-check once per chunk in file order, one set statement each, exactly as the load will run them: chunks are bounded by the settled writer's row limit, and merging them would check keys the load never checks together."
+}

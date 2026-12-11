@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { and, inArray, or, sql } from "drizzle-orm";
 
 import { invoiceSends } from "@/api/db/schema";
 import type { InvoiceSendDeliveryStatus } from "@/api/db/schema";
@@ -15,6 +15,46 @@ export type InvoiceSendDeliveryOutcome = Exclude<
   InvoiceSendDeliveryStatus,
   "pending"
 >;
+
+/**
+ * Statuses whose sends may have put the invoice in a recipient's hands. A
+ * pending send may have left before its outcome was recorded.
+ */
+const REACHING_STATUSES = [
+  "pending",
+  "delivered",
+  "partial",
+] as const satisfies readonly InvoiceSendDeliveryStatus[];
+
+/**
+ * Statuses whose sends reached a recipient unless every recipient refused
+ * them. A send withdrawn during transport is recorded `failed` with only the
+ * recipients the provider refused, so the email may still have left.
+ */
+const REACHING_UNLESS_ALL_REFUSED_STATUSES = [
+  "failed",
+] as const satisfies readonly InvoiceSendDeliveryStatus[];
+
+// A new delivery status must be classified before it counts as evidence.
+true satisfies Exclude<
+  InvoiceSendDeliveryStatus,
+  | (typeof REACHING_STATUSES)[number]
+  | (typeof REACHING_UNLESS_ALL_REFUSED_STATUSES)[number]
+> extends never
+  ? true
+  : never;
+
+/** The sends that may have put their invoice in a recipient's hands. */
+export const invoiceSendMayHaveReachedRecipient = () =>
+  or(
+    inArray(invoiceSends.deliveryStatus, [...REACHING_STATUSES]),
+    and(
+      inArray(invoiceSends.deliveryStatus, [
+        ...REACHING_UNLESS_ALL_REFUSED_STATUSES,
+      ]),
+      sql`cardinality(${invoiceSends.failedRecipients}) < cardinality(${invoiceSends.recipients})`,
+    ),
+  );
 
 type CompleteInvoiceSendDeliveryOptions = {
   sendId: SafeId<"invoiceSend">;

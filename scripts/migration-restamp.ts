@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 
 import { panic } from "better-result";
-import { Glob } from "bun";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -16,7 +15,6 @@ import {
   migrationStampToDate,
   readMigrationBaseSnapshot,
 } from "./migration-stamps";
-import { PR_GENERATORS } from "./pr-regeneration";
 
 export {
   findMigrationTimestampViolations,
@@ -44,16 +42,6 @@ export class MigrationRestampBinaryReferenceError extends Error {
   override name = "MigrationRestampBinaryReferenceError";
   readonly _tag = "MigrationRestampBinaryReferenceError";
 }
-
-/**
- * The files the CI regeneration may write. Autofix runs `--write` without
- * `--update-references` and checks its changes against these outputs. A local
- * re-stamp with `--update-references` moves every reference with the
- * migration instead (source such as an online step's `introducedBy`, tests,
- * and every file named after it), so no reference is re-stamped by hand.
- */
-const GENERATOR_OUTPUTS: readonly string[] =
-  PR_GENERATORS["migration-restamp"].outputs;
 
 /** Stamps carry whole seconds, the finest unit the 14-digit name holds. */
 const SECOND = 1000;
@@ -239,19 +227,21 @@ const renameThroughParking = (
   }
 };
 
+/**
+ * Moves every stale or far-future migration the branch adds past the newest
+ * base one, with every reference to it: each tracked text reference is
+ * rewritten (an online step's `introducedBy`, tests, generated files) and
+ * every file named after it moves, so no reference is re-stamped by hand. The
+ * CI regeneration checks the result is exactly such a move
+ * (pr-regeneration.ts), so it runs this same command.
+ */
 export const restampMigrations = ({
   baseRef,
   cwd,
-  updateReferences = false,
   now,
 }: {
   baseRef: string;
   cwd: string;
-  /**
-   * Rewrite every tracked text reference to a moved migration and move every
-   * file named after it, wherever it lives, not only the generator outputs.
-   */
-  updateReferences?: boolean;
   /**
    * The clock a re-stamp reads. Branches re-stamped against the same base at
    * different seconds get different stamps, so one landing does not leave
@@ -259,7 +249,6 @@ export const restampMigrations = ({
    */
   now: Date;
 }) => {
-  const writableOutputs = GENERATOR_OUTPUTS.map((pattern) => new Glob(pattern));
   const snapshot = readMigrationBaseSnapshot({ baseRef, cwd });
   const stale = findMigrationTimestampViolations({
     addedDirectories: snapshot.changes.addedDirectories,
@@ -352,16 +341,6 @@ export const restampMigrations = ({
       ),
     })),
   );
-  const outside = updateReferences
-    ? []
-    : [...referenceFiles, ...namedFiles.map(({ file }) => file)].filter(
-        (file) => !writableOutputs.some((pattern) => pattern.match(file)),
-      );
-  if (outside.length > 0) {
-    throw new MigrationRestampScopeError(
-      `Migration references outside the re-stamp outputs; move them with the migration: ${MIGRATION_RESTAMP_COMMAND}: ${outside.join(", ")}`,
-    );
-  }
   renameThroughParking(cwd, [
     plan.map(({ directory, movedDirectory }) => ({
       from: directory,
@@ -466,36 +445,20 @@ export const checkMigrationStamps = ({
 };
 
 const usage =
-  "Usage: bun scripts/migration-restamp.ts (--check|--write) --base <ref> [--update-references]";
+  "Usage: bun scripts/migration-restamp.ts (--check|--write) --base <ref>";
 
-/**
- * `--update-references` applies to `--write` only; the CI regeneration does
- * not pass it.
- */
 export const parseRestampArguments = (arguments_: readonly string[]) => {
   const [mode, baseFlag, baseRef, ...options] = arguments_;
   if (
     (mode !== "--check" && mode !== "--write") ||
     baseFlag !== "--base" ||
     baseRef === undefined ||
-    baseRef.startsWith("--")
+    baseRef.startsWith("--") ||
+    options.length > 0
   ) {
     throw new MigrationRestampUsageError(usage);
   }
-  let updateReferences = false;
-  for (const option of options) {
-    if (option === "--update-references" && !updateReferences) {
-      updateReferences = true;
-    } else {
-      throw new MigrationRestampUsageError(usage);
-    }
-  }
-  if (mode === "--check" && updateReferences) {
-    throw new MigrationRestampUsageError(
-      `--update-references applies to --write. ${usage}`,
-    );
-  }
-  return { mode, baseRef, updateReferences };
+  return { mode, baseRef };
 };
 
 if (import.meta.main) {
@@ -509,22 +472,17 @@ if (import.meta.main) {
     console.error(error.message);
     process.exit(2);
   }
-  const { mode, baseRef, updateReferences } = parsed;
+  const { mode, baseRef } = parsed;
   const now = new Date();
   try {
     if (mode === "--write") {
-      const moved = restampMigrations({
-        baseRef,
-        cwd: REPO_ROOT,
-        updateReferences,
-        now,
-      });
+      const moved = restampMigrations({ baseRef, cwd: REPO_ROOT, now });
       for (const { oldName, newName } of moved) {
         console.log(`${oldName} -> ${newName}`);
       }
       // The lock check fails on an allowance whose migration folder is gone,
-      // so a local re-stamp proves every allowance moved before it returns.
-      if (moved.length > 0 && updateReferences) {
+      // so a re-stamp proves every allowance moved before it returns.
+      if (moved.length > 0) {
         const locks = Bun.spawnSync(
           ["bun", "scripts/check-migration-locks.ts", "--base", baseRef],
           { cwd: REPO_ROOT, stdout: "inherit", stderr: "inherit" },

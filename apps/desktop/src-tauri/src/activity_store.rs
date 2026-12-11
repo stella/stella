@@ -1549,7 +1549,7 @@ mod tests {
         "learning": {
           "rules": [rule],
           "learned": [
-            association("dvořáková"),
+            association("pohledávky"),
             association("cz6508000000192000145399"),
             association("4000000000000002"),
             association("redacted"),
@@ -1571,7 +1571,7 @@ mod tests {
     assert_eq!(learning["rules"], serde_json::json!([rule]));
     assert_eq!(
       learning["learned"],
-      serde_json::json!([association("dvořáková")])
+      serde_json::json!([association("pohledávky")])
     );
     assert_eq!(
       learning["tallies"],

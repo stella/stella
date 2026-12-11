@@ -1,54 +1,54 @@
 [
   {
     "name": "a dictated word is written as learned",
-    "text": "Poslal jsem to dvorakovi včera.",
-    "fixes": [{ "from": "dvorakovi", "to": "Dvořákovi" }],
-    "expected": "Poslal jsem to Dvořákovi včera."
+    "text": "Poslal jsem to plznakovi včera.",
+    "fixes": [{ "from": "plznakovi", "to": "Plzňákovi" }],
+    "expected": "Poslal jsem to Plzňákovi včera."
   },
   {
     "name": "the match ignores case and keeps a sentence's capital",
-    "text": "Novacek přijde zítra.",
-    "fixes": [{ "from": "novacek", "to": "nováček" }],
-    "expected": "Nováček přijde zítra."
+    "text": "Prvacek přijde zítra.",
+    "fixes": [{ "from": "prvacek", "to": "prváček" }],
+    "expected": "Prváček přijde zítra."
   },
   {
     "name": "the longest phrase wins over one of its words",
-    "text": "Ask jon smith and smith.",
+    "text": "Ask ad hok and hok.",
     "fixes": [
-      { "from": "smith", "to": "Smyth" },
-      { "from": "jon smith", "to": "Jon Smyth" }
+      { "from": "hok", "to": "Hoc" },
+      { "from": "ad hok", "to": "Ad Hoc" }
     ],
-    "expected": "Ask Jon Smyth and Smyth."
+    "expected": "Ask Ad Hoc and Hoc."
   },
   {
     "name": "only whole words change",
-    "text": "kubicek and kubicekova",
-    "fixes": [{ "from": "kubicek", "to": "Kubíček" }],
-    "expected": "Kubíček and kubicekova"
+    "text": "kotlicek and kotlicekova",
+    "fixes": [{ "from": "kotlicek", "to": "Kotlíček" }],
+    "expected": "Kotlíček and kotlicekova"
   },
   {
     "name": "a hyphenated word is one word",
-    "text": "Novak-Hill signed.",
-    "fixes": [{ "from": "novak", "to": "Novák" }],
-    "expected": "Novak-Hill signed."
+    "text": "Prvak-Line signed.",
+    "fixes": [{ "from": "prvak", "to": "Prvák" }],
+    "expected": "Prvak-Line signed."
   },
   {
     "name": "punctuation between the words of a phrase stops it",
-    "text": "jon, smith",
-    "fixes": [{ "from": "jon smith", "to": "Jon Smyth" }],
-    "expected": "jon, smith"
+    "text": "ad, hok",
+    "fixes": [{ "from": "ad hok", "to": "Ad Hoc" }],
+    "expected": "ad, hok"
   },
   {
     "name": "spaces between the words of a phrase are taken with it",
-    "text": "call jon  smith now",
-    "fixes": [{ "from": "jon smith", "to": "Jon Smyth" }],
-    "expected": "call Jon Smyth now"
+    "text": "call ad  hok now",
+    "fixes": [{ "from": "ad hok", "to": "Ad Hoc" }],
+    "expected": "call Ad Hoc now"
   },
   {
     "name": "a curly apostrophe matches a straight one",
-    "text": "o’brien called",
-    "fixes": [{ "from": "o'brien", "to": "O'Brien" }],
-    "expected": "O'Brien called"
+    "text": "o’clock called",
+    "fixes": [{ "from": "o'clock", "to": "O'Clock" }],
+    "expected": "O'Clock called"
   },
   {
     "name": "a fix whose dictated words hold punctuation never matches their words alone",

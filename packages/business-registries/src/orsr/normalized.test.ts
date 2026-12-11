@@ -56,9 +56,9 @@ describe("ORSR normalized projection", () => {
 
   test("projects search rows without inventing unavailable status", () => {
     const result = toNormalizedSearchResult({
-      ico: "31333532",
-      name: "ESET, spol. s r.o.",
-      address: "Einsteinova 24, Bratislava",
+      ico: "98004310",
+      name: "Dunajská logistika, s.r.o.",
+      address: "Tematínska 9, Bratislava",
     });
     expect(result.status).toEqual({ availability: "not-supported" });
   });

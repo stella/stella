@@ -121,7 +121,7 @@ describe("Table", () => {
   });
 
   test("a text cell keeps the reading edge without an alignment class", () => {
-    const markup = renderToStaticMarkup(<TableCell>Novák</TableCell>);
+    const markup = renderToStaticMarkup(<TableCell>Nájem</TableCell>);
 
     expect(markup).not.toContain("text-end");
     expect(markup).not.toContain("text-start");

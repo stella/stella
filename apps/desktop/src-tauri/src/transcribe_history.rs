@@ -1519,7 +1519,7 @@ mod tests {
     });
     cleaned.saved_to_matter = Some(SavedToMatter {
       matter_id: "m-1".to_string(),
-      matter_name: "Novák v. Svoboda".to_string(),
+      matter_name: "Pronajímatel v. Nájemce".to_string(),
       folder_name: "Recordings".to_string(),
     });
     let mut history = History::open(&mut vault, NOW + 5).unwrap();
@@ -1545,7 +1545,7 @@ mod tests {
     assert_eq!(
       list[0].saved_to_matter,
       Some(SavedMatterName {
-        matter_name: "Novák v. Svoboda".to_string()
+        matter_name: "Pronajímatel v. Nájemce".to_string()
       })
     );
 

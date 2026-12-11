@@ -142,7 +142,7 @@ describe("AnimatedPreview", () => {
                 inline
                 pace="beat"
                 stages={[
-                  { id: "name", content: "Jana" },
+                  { id: "name", content: "Nájem" },
                   { id: "placeholder", content: "[PERSON_1]" },
                 ]}
               />

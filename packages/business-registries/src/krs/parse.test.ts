@@ -78,10 +78,12 @@ describe("parseAddress", () => {
 
 describe("parseStatus", () => {
   test("maps an entity with no lifecycle entries to `active`", () => {
-    expect(parseStatus(undefined, "CD PROJEKT SPÓŁKA AKCYJNA")).toEqual({
+    expect(
+      parseStatus(undefined, "BAŁTYCKA GRUPA MEBLOWA SPÓŁKA AKCYJNA"),
+    ).toEqual({
       type: "active",
     });
-    expect(parseStatus({}, "CD PROJEKT SPÓŁKA AKCYJNA")).toEqual({
+    expect(parseStatus({}, "BAŁTYCKA GRUPA MEBLOWA SPÓŁKA AKCYJNA")).toEqual({
       type: "active",
     });
   });
@@ -406,9 +408,9 @@ describe("parseEntity (fixture-driven)", () => {
     // Defensive: every nested field is optional in the typings. A
     // malformed-but-200 response must not produce a 500.
     const minimal: KrsLookupResponse = { odpis: { naglowekA: {} } };
-    const entity = parseEntity(minimal, "0000006865");
-    expect(entity.krsNumber).toBe("0000006865");
-    expect(entity.name).toBe("0000006865");
+    const entity = parseEntity(minimal, "0001946283");
+    expect(entity.krsNumber).toBe("0001946283");
+    expect(entity.name).toBe("0001946283");
     expect(entity.legalForm).toBeNull();
     expect(entity.identifiers).toEqual({ nip: null, regon: null });
     expect(entity.shareCapital).toBeNull();

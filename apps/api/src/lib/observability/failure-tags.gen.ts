@@ -53,6 +53,7 @@ export const FAILURE_TAGS = [
   "BrTstParseError",
   "BufferIntentOwnershipError",
   "BufferIntentWorkspaceUnavailableError",
+  "BulkLoadRefusedError",
   "CalendarGraphError",
   "CanaryRateLimitError",
   "CanaryTargetError",

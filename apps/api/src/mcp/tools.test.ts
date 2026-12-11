@@ -2181,7 +2181,7 @@ describe("OpenAI-compatible MCP tools", () => {
         }),
       );
       await handleMcpToolCall({
-        args: { registry: "orsr", query: "31333532", detail: "full" },
+        args: { registry: "orsr", query: "98004310", detail: "full" },
         context: {
           ...baseContext,
           testDependencies: {

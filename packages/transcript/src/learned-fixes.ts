@@ -106,7 +106,7 @@ const soundKey = (folded: string): string =>
 
 /**
  * Whether dictated `from` written as `to` is plausibly a slip of speech
- * recognition, the same words misheard or misspelled ("Novak" as "Nowak",
+ * recognition, the same words misheard or misspelled ("Prvak" as "Prwak",
  * "Libenska" as "Libeňská"), rather than other words the person chose
  * instead ("Sunday" for "Saturday", "include" for "exclude"). Case,
  * diacritics, apostrophes, hyphens and spaces never count; spellings of

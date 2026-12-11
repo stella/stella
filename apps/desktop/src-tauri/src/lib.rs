@@ -21,6 +21,7 @@ mod activity_setup;
 mod activity_store;
 mod activity_titles;
 mod activity_window;
+mod app_exit;
 mod app_lifecycle;
 mod app_window;
 mod appearance;
@@ -279,7 +280,6 @@ pub fn run() {
     .plugin(tauri_plugin_global_shortcut::Builder::new().build())
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_opener::init())
-    .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_updater::Builder::new().build())
     .manage::<AppState>(Arc::clone(&manager))
     .manage::<account::AccountState>(Arc::clone(&account))
@@ -474,10 +474,15 @@ pub fn run() {
           tauri::async_runtime::spawn(async move {
             match menu_action {
               tray::MenuAction::Quit => {
+                let Some(exit) =
+                  app_exit::ready(&handle, app_exit::Asker::Speaker).await
+                else {
+                  return;
+                };
                 let mgr = manager.lock().await;
                 mgr.persist_sessions_public().await;
                 drop(mgr);
-                handle.exit(0);
+                app_exit::exit(&handle, &exit, 0);
               }
               tray::MenuAction::OpenPreferences(tab) => {
                 ensure_main_window(&handle, tab);
@@ -674,11 +679,8 @@ pub fn run() {
       #[cfg(target_os = "macos")]
       tauri::RunEvent::Reopen { .. } => app_window::reopen(app),
       tauri::RunEvent::ExitRequested { api, code, .. } => {
-        if app_lifecycle::should_prevent_exit(code) {
-          tracing::info!("prevented background desktop process from exiting");
+        if app_exit::exit_requested(app, code) {
           api.prevent_exit();
-        } else {
-          tracing::info!(?code, "desktop process received an explicit exit request");
         }
       }
       tauri::RunEvent::Exit => {

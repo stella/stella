@@ -1103,7 +1103,7 @@ mod tests {
     let details = sanitized_details(
       WindowOwner::Word,
       Some(title),
-      Some("/Spisy/2024-017 Dvořáková/Plna_moc_rc_855210-1239.docx".into()),
+      Some("/Spisy/2024-017 Pohledávky/Plna_moc_rc_855210-1239.docx".into()),
     );
     let kept = details.window_title.unwrap();
     assert!(kept.len() <= MAX_DETAIL_BYTES);
@@ -1111,7 +1111,7 @@ mod tests {
     assert!(!kept.contains("8552"), "{kept}");
     assert_eq!(
       details.document.as_deref(),
-      Some("/Spisy/2024-017 Dvořáková/Plna_moc_rc_[redacted].docx")
+      Some("/Spisy/2024-017 Pohledávky/Plna_moc_rc_[redacted].docx")
     );
     // The private-window check reads the raw caption first.
     assert!(private(

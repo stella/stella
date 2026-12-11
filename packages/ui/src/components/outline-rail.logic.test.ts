@@ -57,7 +57,7 @@ describe("reconcileOutlineItems", () => {
     id: (item) => ({ ...item, id: "91" }),
     portraits: (item) => ({
       ...item,
-      portraits: [{ image: null, name: "Svatoň Jan" }],
+      portraits: [{ image: null, name: "Soudce zpravodaj" }],
     }),
     portraitCredit: (item) => ({ ...item, portraitCredit: "Source: Court" }),
   } as const satisfies Record<

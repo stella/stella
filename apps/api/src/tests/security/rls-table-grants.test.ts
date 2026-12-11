@@ -319,6 +319,10 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // drain consumes them, both on the ingestion role; request code never
   // reads them.
   "case_law_citation_arrivals",
+  // Bulk load ledger: the ingestion role's loader writes and reads its
+  // progress and exceptions; request code never reads them.
+  "case_law_bulk_load_shards",
+  "case_law_bulk_load_exceptions",
   // Hosts whose reopened citations the drain still decides: written by the
   // ingestion role; readers ask the owner's definer whether one host is
   // queued, and request code never reads it.

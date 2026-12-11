@@ -48,7 +48,7 @@ const activity = (
     details,
     labels,
     link: "app.stll.dev://timers",
-    matterNames: new Map([["m1", "Novák v. Acme"]]),
+    matterNames: new Map([["m1", "Pronájem v. Brázdil"]]),
     now: NOW,
     timers,
   });
@@ -94,7 +94,7 @@ describe("the timer's Live Activity", () => {
       actions: true,
       clock: "0:15:00",
       countingFromMs: NOW - 900_000,
-      detail: "Novák v. Acme",
+      detail: "Pronájem v. Brázdil",
       link: "app.stll.dev://timers",
       running: true,
       status: "Running",
@@ -139,7 +139,7 @@ describe("the timer's Live Activity", () => {
       timerId: "t1",
       title: "Timer",
     });
-    expect(JSON.stringify(shown)).not.toMatch(/Draft|Novák/u);
+    expect(JSON.stringify(shown)).not.toMatch(/Draft|Pronájem/u);
   });
 
   test("follows the running timer over paused ones, and says how many more there are", () => {
@@ -189,7 +189,7 @@ describe("the timer's Live Activity", () => {
       detail: "",
       running: false,
       timerId: "long",
-      title: "Novák v. Acme",
+      title: "Pronájem v. Brázdil",
     });
   });
 

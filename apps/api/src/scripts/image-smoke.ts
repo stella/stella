@@ -274,7 +274,7 @@ await probe("text-search native binding", () => {
 // which loads lazily on first call; a well-formed IČO proves the addon is
 // embedded and callable.
 await probe("stdnum native binding", () => {
-  if (!validateIco("27082440")) {
+  if (!validateIco("99000008")) {
     panic("stdnum rejected a well-formed identifier");
   }
 });

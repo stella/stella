@@ -3522,6 +3522,12 @@
       }
     },
     {
+      "id": "POST /v1/invoices/:workspaceId/:invoiceId/corrections",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/invoices/:workspaceId/:invoiceId/entries",
       "reason": {
         "type": "awaits-write-harness"

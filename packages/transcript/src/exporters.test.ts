@@ -17,8 +17,8 @@ const fixture = {
   language: "cs",
   durationMs: 5000,
   segments: [
-    { startMs: 0, endMs: 1500, text: "Paní Žárková předložila listinu." },
-    { startMs: 2500, endMs: 5000, text: "Pán Ľubor Čerešňa súhlasí." },
+    { startMs: 0, endMs: 1500, text: "Paní žalobkyně předložila listinu." },
+    { startMs: 2500, endMs: 5000, text: "Ľudová čerešňa súhlasí." },
   ],
 } satisfies Transcript;
 
@@ -75,25 +75,25 @@ const parseSubtitles = (output: string, format: "srt" | "vtt") => {
 describe("text export fixtures", () => {
   test("emits the plain paragraphs", () => {
     expect(exportTxt(fixture).unwrap()).toBe(
-      "Paní Žárková předložila listinu.\n\nPán Ľubor Čerešňa súhlasí.",
+      "Paní žalobkyně předložila listinu.\n\nĽudová čerešňa súhlasí.",
     );
   });
   test("emits Markdown with optional timestamps and literal punctuation", () => {
     expect(exportMarkdown(fixture).unwrap()).toBe(
-      "Paní Žárková předložila listinu\\.\n\nPán Ľubor Čerešňa súhlasí\\.",
+      "Paní žalobkyně předložila listinu\\.\n\nĽudová čerešňa súhlasí\\.",
     );
     expect(exportMarkdown(fixture, { timestamps: true }).unwrap()).toBe(
-      "[00:00:00.000] Paní Žárková předložila listinu\\.\n\n[00:00:02.500] Pán Ľubor Čerešňa súhlasí\\.",
+      "[00:00:00.000] Paní žalobkyně předložila listinu\\.\n\n[00:00:02.500] Ľudová čerešňa súhlasí\\.",
     );
   });
   test("emits numbered SRT cues", () => {
     expect(exportSrt(fixture).unwrap()).toBe(
-      "1\n00:00:00,000 --> 00:00:01,500\nPaní Žárková předložila listinu.\n\n2\n00:00:02,500 --> 00:00:05,000\nPán Ľubor Čerešňa súhlasí.\n",
+      "1\n00:00:00,000 --> 00:00:01,500\nPaní žalobkyně předložila listinu.\n\n2\n00:00:02,500 --> 00:00:05,000\nĽudová čerešňa súhlasí.\n",
     );
   });
   test("emits a VTT header and dot-separated milliseconds", () => {
     expect(exportVtt(fixture).unwrap()).toBe(
-      "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nPaní Žárková předložila listinu.\n\n00:00:02.500 --> 00:00:05.000\nPán Ľubor Čerešňa súhlasí.\n",
+      "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nPaní žalobkyně předložila listinu.\n\n00:00:02.500 --> 00:00:05.000\nĽudová čerešňa súhlasí.\n",
     );
   });
   test("emits canonical versioned JSON", () => {
@@ -106,12 +106,12 @@ describe("text export fixtures", () => {
       {
         "startMs": 0,
         "endMs": 1500,
-        "text": "Paní Žárková předložila listinu."
+        "text": "Paní žalobkyně předložila listinu."
       },
       {
         "startMs": 2500,
         "endMs": 5000,
-        "text": "Pán Ľubor Čerešňa súhlasí."
+        "text": "Ľudová čerešňa súhlasí."
       }
     ]
   }
@@ -164,7 +164,7 @@ test("subtitle text cannot introduce cue blocks or markup", () => {
   const transcript = {
     durationMs: 1000,
     segments: [
-      { startMs: 0, endMs: 1000, text: "<b>Žárková</b>\n\n --> &lt;" },
+      { startMs: 0, endMs: 1000, text: "<b>Žalobkyně</b>\n\n --> &lt;" },
     ],
   } satisfies Transcript;
   for (const [format, output] of [
@@ -173,7 +173,7 @@ test("subtitle text cannot introduce cue blocks or markup", () => {
   ] as const) {
     const parsed = parseSubtitles(output, format);
     expect(parsed).toHaveLength(1);
-    expect(parsed.at(0)?.text).toBe("<b>Žárková</b> --> &lt;");
+    expect(parsed.at(0)?.text).toBe("<b>Žalobkyně</b> --> &lt;");
     expect(output).not.toContain("<b>");
   }
 });
@@ -196,8 +196,8 @@ const subtitleArbitrary = fc
       durationMs: fc.integer({ min: 1000, max: 20_000 }),
       words: fc.array(
         fc.constantFrom(
-          "Žárková",
-          "Ľubor",
+          "Žalobkyně",
+          "Ľudová",
           "Čerešňa",
           "listina",
           "předložila",
@@ -354,7 +354,7 @@ test("subtitle partitions preserve all nonwhitespace text for feasible cue count
     fc.property(
       fc.array(
         fc.record({
-          word: fc.constantFrom("ab", "Žofii", "č", "Ľubor", "🗂️"),
+          word: fc.constantFrom("ab", "Žábě", "č", "Ľudová", "🗂️"),
           whitespace: whitespaceRun,
         }),
         { minLength: 1, maxLength: 20 },
