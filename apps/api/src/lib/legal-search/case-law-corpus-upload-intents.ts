@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, lte, notExists, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
+import type { PgColumn } from "drizzle-orm/pg-core";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -30,7 +31,8 @@ import {
   lockActiveCorpusProjectionSourceTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { CORPUS_PAYLOAD_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
+import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
+import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
 import { reclaimCorpusUpload } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -590,8 +592,9 @@ export const claimStagedCaseLawCorpusUploadsTx = async (
 
 /**
  * Finish claimed staged reservations in the transaction that inserted their
- * rows: the rows now point at the payloads, so the pack references take over
- * from the reservations in the same commit.
+ * rows: the rows now point at the payloads (and raw envelope), so the pack
+ * references of every member kind take over from the reservations in the
+ * same commit.
  */
 export const settleClaimedCaseLawCorpusUploadsTx = async (
   tx: Transaction,
@@ -600,7 +603,10 @@ export const settleClaimedCaseLawCorpusUploadsTx = async (
   if (claims.length === 0) {
     return;
   }
-  await recordCorpusPackRefsTx(tx, claims);
+  await recordCorpusPackRefsTx(
+    tx,
+    claims.map(({ decisionId }) => decisionId),
+  );
   // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
   const removed = await tx
     .delete(caseLawCorpusUploadIntents)
@@ -655,38 +661,23 @@ export const releaseCaseLawCorpusUploadIntentsTx = async (
     );
 };
 
-/** The pack references these pointers make, one per packed pointer. */
-const packRefsOf = (
-  decisionId: SafeId<"caseLawDecision">,
-  written: WriteCorpusResult | null,
-) =>
-  (
-    [
-      ["text", written?.textKey ?? null],
-      ["sections", written?.sectionsKey ?? null],
-      ["ast", written?.astKey ?? null],
-    ] as const
-  ).flatMap(([kind, storedKey]) => {
-    if (storedKey === null) {
-      return [];
-    }
-    const location = parseCorpusLocation(storedKey);
-    return location.type === "packed"
-      ? [
-          {
-            decisionId,
-            kind,
-            packKey: location.packKey,
-            location: storedKey,
-          },
-        ]
-      : [];
-  });
+/**
+ * The decision row's live pointer for each pack member kind. A new member
+ * kind does not typecheck until it names the column that keeps it alive.
+ * `parsed_source_raw_s3_key` is parse provenance, not a live pointer.
+ */
+export const PACK_MEMBER_POINTER = {
+  text: caseLawDecisions.textS3Key,
+  sections: caseLawDecisions.normalizedS3Key,
+  ast: caseLawDecisions.astS3Key,
+  raw: caseLawDecisions.sourceRawS3Key,
+} as const satisfies Record<PackMemberKind, PgColumn>;
 
 /**
- * Record which pack each of these decisions' pointers now addresses, in the
- * transaction that writes those pointers. One delete and one insert for any
- * number of decisions.
+ * Record which pack each of these decisions' rows now addresses, every
+ * member kind, from the pointers the rows hold in this transaction. Call it
+ * in the transaction that writes those pointers, after the write. One read,
+ * one delete and one insert for any number of decisions.
  *
  * Delete-then-insert rather than an upsert: a repoint may move a decision
  * from a pack to standalone objects, and the reference that stops being true
@@ -694,24 +685,37 @@ const packRefsOf = (
  */
 export const recordCorpusPackRefsTx = async (
   tx: Transaction,
-  records: readonly {
-    decisionId: SafeId<"caseLawDecision">;
-    written: WriteCorpusResult | null;
-  }[],
+  decisionIds: readonly SafeId<"caseLawDecision">[],
 ): Promise<void> => {
-  if (records.length === 0) {
+  if (decisionIds.length === 0) {
     return;
   }
-  const refs = records.flatMap(({ decisionId, written }) =>
-    packRefsOf(decisionId, written),
+  const rows = await tx
+    .select({ decisionId: caseLawDecisions.id, ...PACK_MEMBER_POINTER })
+    .from(caseLawDecisions)
+    .where(inArray(caseLawDecisions.id, [...decisionIds]));
+  const refs = rows.flatMap((row) =>
+    PACK_MEMBER_KINDS.flatMap((kind) => {
+      const storedKey = row[kind];
+      if (storedKey === null) {
+        return [];
+      }
+      const location = parseCorpusLocation(storedKey);
+      return location.type === "packed"
+        ? [
+            {
+              decisionId: row.decisionId,
+              kind,
+              packKey: location.packKey,
+              location: storedKey,
+            },
+          ]
+        : [];
+    }),
   );
   await tx.delete(caseLawCorpusPackRefs).where(
     and(
-      inArray(caseLawCorpusPackRefs.kind, CORPUS_PAYLOAD_MEMBER_KINDS),
-      inArray(
-        caseLawCorpusPackRefs.decisionId,
-        records.map(({ decisionId }) => decisionId),
-      ),
+      inArray(caseLawCorpusPackRefs.decisionId, [...decisionIds]),
       refs.length === 0
         ? undefined
         : sql`(${caseLawCorpusPackRefs.decisionId}, ${caseLawCorpusPackRefs.kind}) NOT IN (${sql.join(
@@ -889,7 +893,7 @@ export const settleReservedCaseLawCorpusUpload = async <
       return outcome;
     }
 
-    await recordCorpusPackRefsTx(tx, [{ decisionId, written }]);
+    await recordCorpusPackRefsTx(tx, [decisionId]);
 
     const removed = (
       await tx

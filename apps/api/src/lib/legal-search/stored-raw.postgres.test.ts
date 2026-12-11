@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import { compareCodeUnit } from "@stll/collation";
 
 import {
   caseLawCorpusPackRefs,
@@ -295,29 +296,40 @@ if (!databaseUrl || !runPostgresTests) {
               packKey: reservedPack.packKey,
               leaseExpiresAt: new Date("2099-01-01T00:00:00Z"),
             });
-            await tx.insert(caseLawCorpusPackRefs).values([
-              {
-                decisionId,
-                kind: "raw",
-                packKey: pack.packKey,
-                location: address,
-              },
-              {
-                decisionId: survivorId,
-                kind: "raw",
-                packKey: pack.packKey,
-                location: survivorAddress,
-              },
-            ]);
-            await recordCorpusPackRefsTx(tx, [{ decisionId, written: null }]);
+            await recordCorpusPackRefsTx(tx, [decisionId, survivorId]);
             expect(
               await tx
-                .select({ kind: caseLawCorpusPackRefs.kind })
-                .from(caseLawCorpusPackRefs),
-            ).toEqual([{ kind: "raw" }, { kind: "raw" }]);
-            await recordCorpusPackRefsTx(tx, [
-              { decisionId, written: canonicalKeys },
-            ]);
+                .select({
+                  decisionId: caseLawCorpusPackRefs.decisionId,
+                  kind: caseLawCorpusPackRefs.kind,
+                  packKey: caseLawCorpusPackRefs.packKey,
+                  location: caseLawCorpusPackRefs.location,
+                })
+                .from(caseLawCorpusPackRefs)
+                .orderBy(
+                  caseLawCorpusPackRefs.decisionId,
+                  caseLawCorpusPackRefs.kind,
+                ),
+            ).toEqual(
+              (
+                [
+                  [decisionId, "ast", ast],
+                  [decisionId, "raw", packed],
+                  [decisionId, "sections", sections],
+                  [decisionId, "text", text],
+                  [survivorId, "raw", survivor],
+                ] as const
+              )
+                .map(([refDecisionId, kind, location]) => ({
+                  decisionId: refDecisionId,
+                  kind,
+                  packKey: location.packKey,
+                  location: formatCorpusLocation(location),
+                }))
+                .toSorted((left, right) =>
+                  compareCodeUnit(left.decisionId, right.decisionId),
+                ),
+            );
           });
           const readTombstones = async (addresses: readonly string[]) =>
             await scopedDb(
