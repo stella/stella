@@ -7,18 +7,28 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import { organization } from "@/api/db/auth-schema";
-import { auditLogs, flowRuns, workspaces } from "@/api/db/schema";
+import {
+  auditLogs,
+  caseLawIngestionFailureEvidence as evidence,
+  caseLawSources,
+  flowRuns,
+  systemAuditRuns,
+  workspaces,
+} from "@/api/db/schema";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { EVIDENCE_RETRY_STATE } from "@/api/lib/case-law/failure-evidence-retry-values";
+import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import {
   defineKeyedTransitions,
   transition,
   transitionBatch,
+  withRetainedEvidenceTransitions,
 } from "@/api/lib/db/transitions";
 import { isPgError } from "@/api/lib/pg-error";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -31,6 +41,7 @@ const organizationId = mintAuthProviderId<"organization">();
 const workspaceId = createSafeId<"workspace">();
 const runId = createSafeId<"flowRun">();
 const actor = "transition-audit-test";
+const retainedEvidenceActor = "system:case-law-retained-evidence-transition";
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
@@ -89,6 +100,107 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await client.close();
+});
+
+const seedRetainedEvidence = async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: `retained-${sourceId}`,
+    name: "Retained evidence fixture",
+  });
+  const observations = ["2025-11-184", "2025-11-185"].map((recordIdentity) => ({
+    sourceId,
+    recordIdentity,
+    identityKind: INGESTION_FAILURE_IDENTITY_KIND.SOURCE_DOCUMENT,
+    payloadHash: "a".repeat(64),
+    payload: "{}",
+    errorType: "detail-unavailable",
+    observationOrder: 1n,
+    observedAt: new Date(stateClock.now()),
+  }));
+  await db.insert(evidence).values(observations);
+  return observations;
+};
+
+const readRetainedEvidenceAudit = async () =>
+  await db
+    .select({ actor: systemAuditRuns.actor, counts: systemAuditRuns.counts })
+    .from(systemAuditRuns)
+    .where(eq(systemAuditRuns.actor, retainedEvidenceActor))
+    .orderBy(systemAuditRuns.id);
+
+test("a batch of retained observations records summed updates and supersessions", async () => {
+  const observations = await seedRetainedEvidence();
+  await db.insert(evidence).values(
+    observations.map((observation) => ({
+      ...observation,
+      payloadHash: "b".repeat(64),
+    })),
+  );
+  const before = await readRetainedEvidenceAudit();
+  const observeAt = async (observationOrder: bigint) =>
+    await db.transaction(async (tx) =>
+      withRetainedEvidenceTransitions(withBunRows(tx), async (transitions) => {
+        for (const observation of observations) {
+          // db-await-in-loop: exercise sequential observations in one batch
+          await transitions.observe({
+            evidence,
+            observation: { ...observation, observationOrder },
+            values: {
+              observationOrder,
+              retryState: EVIDENCE_RETRY_STATE.PENDING,
+            },
+          });
+        }
+      }),
+    );
+
+  await observeAt(1n);
+  expect(await readRetainedEvidenceAudit()).toEqual(before);
+  await observeAt(2n);
+  expect(await readRetainedEvidenceAudit()).toEqual([
+    ...before,
+    { actor: retainedEvidenceActor, counts: { updated: 2, superseded: 2 } },
+  ]);
+});
+
+test("a batch of fenced retained evidence writes audits only matching claims", async () => {
+  const observations = await seedRetainedEvidence();
+  const before = await readRetainedEvidenceAudit();
+  const claimPending = async (changed: boolean) =>
+    await db.transaction(async (tx) =>
+      withRetainedEvidenceTransitions(withBunRows(tx), async (transitions) => {
+        for (const {
+          sourceId,
+          recordIdentity,
+          observationOrder,
+        } of observations) {
+          // db-await-in-loop: exercise sequential fenced writes in one batch
+          const claimed = await transitions.retry({
+            evidence,
+            predicate: sql`${evidence.sourceId} = ${sourceId}
+              AND ${evidence.recordIdentity} = ${recordIdentity}
+              AND ${evidence.observationOrder} = ${observationOrder}`,
+            from: EVIDENCE_RETRY_STATE.PENDING,
+            values: {
+              retryState: EVIDENCE_RETRY_STATE.RESERVED,
+              retryClaimOrder: observationOrder,
+            },
+          });
+          expect(claimed).toBe(changed);
+        }
+      }),
+    );
+
+  await claimPending(true);
+  const expected = [
+    ...before,
+    { actor: retainedEvidenceActor, counts: { updated: 2, superseded: 0 } },
+  ] satisfies typeof before;
+  expect(await readRetainedEvidenceAudit()).toEqual(expected);
+  await claimPending(false);
+  expect(await readRetainedEvidenceAudit()).toEqual(expected);
 });
 
 test("a successful transition commits one system audit; a stale transition records none", async () => {

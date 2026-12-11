@@ -914,6 +914,30 @@ export const invokedCallee = (call: AstNode): AstNode | null => {
   return callee;
 };
 
+const firstInvokedArgument = (call: AstNode): unknown => {
+  const args: unknown[] = Array.isArray(call.arguments) ? call.arguments : [];
+  const callee = unwrapExpression(call.callee);
+  if (callee?.type === "MemberExpression") {
+    const receiver = args.at(0);
+    switch (memberPropertyName(callee)) {
+      case "call":
+        return isAstNode(receiver) && receiver.type === "SpreadElement"
+          ? undefined
+          : args.at(1);
+      case "apply": {
+        const applied = unwrapExpression(args.at(1));
+        return isAstNode(receiver) &&
+          receiver.type !== "SpreadElement" &&
+          applied?.type === "ArrayExpression" &&
+          Array.isArray(applied.elements)
+          ? applied.elements.at(0)
+          : undefined;
+      }
+    }
+  }
+  return args.at(0);
+};
+
 // --- Database writes --------------------------------------------------------
 //
 // A Drizzle row write: `<handle>.insert(...)`, `.update(...)` or `.delete(...)`
@@ -1103,7 +1127,7 @@ const replayRawWriteCall = (
   if (call?.type !== "CallExpression") {
     return null;
   }
-  const binding = resolveImport(context, call.callee);
+  const binding = resolveImport(context, invokedCallee(call));
   return binding?.moduleId === "apps/api/src/lib/case-law/replay-write" &&
     binding.imported === "replayRawWrite"
     ? call
@@ -1168,8 +1192,7 @@ const replayRawWriteTarget = (
   context: DatabaseWriteContext,
   call: AstNode,
 ): string => {
-  const args: unknown[] = Array.isArray(call.arguments) ? call.arguments : [];
-  const options = replayInitializer(context, args.at(0));
+  const options = replayInitializer(context, firstInvokedArgument(call));
   const table = resolveImport(context, replayLiteralProperty(options, "table"));
   const schema = "apps/api/src/db/schema";
   const named =
@@ -1199,7 +1222,7 @@ export const isDatabaseWriteCall = (
   if (call?.type !== "CallExpression") {
     return false;
   }
-  const callee = unwrapExpression(call.callee);
+  const callee = invokedCallee(call);
   if (callee?.type !== "MemberExpression") {
     return replayExecution(context, callee) !== null;
   }
@@ -1213,7 +1236,7 @@ export const isDatabaseWriteCall = (
   if (replayExecution(context, callee) !== null) {
     return true;
   }
-  const text = writeSqlText(context, call.arguments.at(0));
+  const text = writeSqlText(context, firstInvokedArgument(call));
   return text !== null && WRITE_SQL.some((pattern) => pattern.test(text));
 };
 
@@ -1249,20 +1272,21 @@ export const databaseWriteTarget = (
   node: unknown,
 ): string => {
   const call = unwrapExpression(node);
-  const callee =
-    call?.type === "CallExpression" ? unwrapExpression(call.callee) : null;
+  if (call?.type !== "CallExpression") {
+    return "execute:?";
+  }
+  const callee = invokedCallee(call);
   const method =
     callee?.type === "MemberExpression" ? memberPropertyName(callee) : null;
-  const args =
-    call !== null && Array.isArray(call.arguments) ? call.arguments : [];
+  const argument = firstInvokedArgument(call);
   if (method !== null && MUTATION_METHODS.has(method)) {
-    return `${method}:${dottedName(args.at(0)) ?? "?"}`;
+    return `${method}:${dottedName(argument) ?? "?"}`;
   }
   const replay = replayExecution(context, callee);
   if (replay !== null) {
     return replayRawWriteTarget(context, replay);
   }
-  const text = writeSqlText(context, args.at(0));
+  const text = writeSqlText(context, argument);
   const match = text === null ? null : SQL_WRITE_TARGET.exec(text);
   const verb = match?.at(1)?.split(/\s+/u).at(0)?.toLowerCase();
   const table = match?.at(2)?.replaceAll('"', "");

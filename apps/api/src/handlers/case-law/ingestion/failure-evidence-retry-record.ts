@@ -14,6 +14,10 @@ import { EVIDENCE_RETRY_HOLD_REASON } from "@/api/lib/case-law/failure-evidence-
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawFailureEvidenceRetryBudget } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import {
+  type RetainedEvidenceTransitions,
+  withRetainedEvidenceTransitions,
+} from "@/api/lib/db/transitions";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import type { FailureEvidenceIdentity } from "./failure-evidence-retry-types";
@@ -32,17 +36,25 @@ export type RecordFailureEvidenceAuditEvent = (
   count: number,
 ) => void;
 
+export type FailureEvidenceAuditedWrites = {
+  recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent;
+  transitions: RetainedEvidenceTransitions;
+};
+
 /** Record one counts-only event for the batch or retry operation in its transaction. */
 export const withFailureEvidenceRetryAudit = async <T>(
   tx: Transaction,
-  work: (
-    recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
-  ) => Promise<T>,
+  work: (writes: FailureEvidenceAuditedWrites) => Promise<T>,
 ): Promise<T> => {
   const counts = emptyFailureEvidenceAccounting();
-  const result = await work((operation, count) => {
-    counts[operation] += count;
-  });
+  const result = await withRetainedEvidenceTransitions(tx, (transitions) =>
+    work({
+      recordFailureEvidenceAuditEvent: (operation, count) => {
+        counts[operation] += count;
+      },
+      transitions,
+    }),
+  );
   await recordSystemAudit(tx, "system:case-law-evidence-retry-accounting", {
     subject: createSafeId<"systemScriptRun">(),
     counts,

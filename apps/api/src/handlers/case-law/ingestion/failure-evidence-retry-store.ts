@@ -28,7 +28,6 @@ import {
   lockCaseLawDecisionRows,
   lockCaseLawFailureEvidenceClaim,
 } from "@/api/lib/db/aggregate-lock";
-import { transitionRetainedEvidenceRetry } from "@/api/lib/db/transitions";
 import { recordReplayMaintenanceAuditEvent } from "@/api/lib/legal-search/case-law-replay-audit";
 
 import {
@@ -452,7 +451,7 @@ export const pickUpFailureEvidenceRetry = async (
 ): Promise<FailureEvidencePickup> =>
   await withFailureEvidenceRetryAudit(
     tx,
-    async (recordFailureEvidenceAuditEvent) => {
+    async ({ recordFailureEvidenceAuditEvent, transitions }) => {
       const { sourceId, utcDay } = reservation;
       const due = and(
         failureEvidenceDuePredicate({ sourceId, utcDay, now: now(), versions }),
@@ -540,8 +539,7 @@ export const pickUpFailureEvidenceRetry = async (
           sql`${evidence.retryRuleVersion} IS NOT DISTINCT FROM ${row.retryRuleVersion}`,
         ) ?? panic("Retained evidence reservation has no predicate");
       if (
-        !(await transitionRetainedEvidenceRetry({
-          tx,
+        !(await transitions.retry({
           evidence,
           predicate,
           from: row.retryState,
@@ -637,7 +635,7 @@ export const settleFailureEvidenceRetry = async (
 ): Promise<FailureEvidenceReplayOutcome> =>
   await withFailureEvidenceRetryAudit(
     tx,
-    async (recordFailureEvidenceAuditEvent) => {
+    async ({ recordFailureEvidenceAuditEvent, transitions }) => {
       const budget = await lockExistingFailureEvidenceRetryRecord(tx, claim);
       if (
         budget === undefined ||
@@ -684,8 +682,7 @@ export const settleFailureEvidenceRetry = async (
         next = failureEvidenceRetryAfterAttempt(claim, now);
       }
       if (
-        !(await transitionRetainedEvidenceRetry({
-          tx,
+        !(await transitions.retry({
           evidence,
           predicate: owned,
           from: EVIDENCE_RETRY_STATE.RESERVED,
