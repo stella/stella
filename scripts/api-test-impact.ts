@@ -144,9 +144,15 @@ const declaredAppChanges = (
   inputs: readonly string[],
   readers: Set<string>,
 ): { file: string; app: string }[] | undefined => {
+  const matchers = inputs.map((input) => ({
+    input,
+    glob: new Bun.Glob(input),
+  }));
   const changes: { file: string; app: string }[] = [];
   for (const file of changed) {
-    const matched = inputs.filter((input) => new Bun.Glob(input).match(file));
+    const matched = matchers
+      .filter(({ glob }) => glob.match(file))
+      .map(({ input }) => input);
     if (matched.length === 0) {
       continue;
     }
