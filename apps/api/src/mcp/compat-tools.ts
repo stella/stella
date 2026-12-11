@@ -405,6 +405,7 @@ const searchMatterKnowledge = async ({
     organizationId: context.organizationId,
     workspaceIds: context.accessibleWorkspaceIds,
     limit: normalizeTenantPageLimit(DEFAULT_COMPAT_SEARCH_LIMIT),
+    resultMode: "hits_only",
     ...(cursor === undefined ? {} : { cursor }),
   });
 

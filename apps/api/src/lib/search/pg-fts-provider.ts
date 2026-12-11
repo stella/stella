@@ -57,14 +57,19 @@ const search = async (
 ): Promise<SearchResult> => {
   const { hitsQuery, countQuery, kindFacetQuery, workspaceFacetQuery } =
     buildDocumentSearchQueries(query);
-  const { limit } = query;
+  const { limit, resultMode = "full" } = query;
 
-  // All four queries are independent; run in parallel.
   const [hitsResult, countResult, kindResult, wsResult] = await Promise.all([
     database.execute(hitsQuery, "objects"),
-    database.execute(countQuery, "objects"),
-    database.execute(kindFacetQuery, "objects"),
-    database.execute(workspaceFacetQuery, "objects"),
+    resultMode === "hits_only"
+      ? Promise.resolve<RawRow[]>([])
+      : database.execute(countQuery, "objects"),
+    resultMode === "full"
+      ? database.execute(kindFacetQuery, "objects")
+      : Promise.resolve<RawRow[]>([]),
+    resultMode === "full"
+      ? database.execute(workspaceFacetQuery, "objects")
+      : Promise.resolve<RawRow[]>([]),
   ]);
 
   const hasMore = hitsResult.length > limit;

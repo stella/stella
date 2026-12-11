@@ -69,12 +69,19 @@ export const findExtractionFileField = (
   return field?.content ?? null;
 };
 
+export type SearchResultMode = "full" | "hits_and_total" | "hits_only";
+
 type SearchQueryBase = {
   query: string;
   organizationId: SafeId<"organization">;
   kinds?: EntityKind[] | undefined;
   cursor?: string | undefined;
   limit: number;
+  /**
+   * Controls which companion count/facet SQL queries run alongside hits.
+   * Defaults to `"full"` (hits + total + kind facets + workspace facets).
+   */
+  resultMode?: SearchResultMode | undefined;
 };
 
 export type SearchQuery = SearchQueryBase &

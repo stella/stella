@@ -110,20 +110,22 @@ const previewExternalSource = createSafeRootHandler(
     }
 
     const body = readResponseText(response);
-    const title =
-      contentType !== null && HTML_CONTENT_TYPES.has(contentType)
-        ? extractHtmlTitle(body)
-        : null;
-    const preview =
-      contentType !== null && HTML_CONTENT_TYPES.has(contentType)
-        ? {
-            format: "markdown" as const,
-            text: extractReadableMarkdownFromHtml(body, url),
-          }
-        : {
-            format: "text" as const,
-            text: limitText(body.trim(), MAX_PREVIEW_CHARS),
-          };
+    let title: string | null = null;
+    let preview:
+      { format: "markdown"; text: string } | { format: "text"; text: string };
+    if (contentType !== null && HTML_CONTENT_TYPES.has(contentType)) {
+      const $ = load(body);
+      title = extractHtmlTitleFromDom($);
+      preview = {
+        format: "markdown" as const,
+        text: extractReadableMarkdownFromDom($, url),
+      };
+    } else {
+      preview = {
+        format: "text" as const,
+        text: limitText(body.trim(), MAX_PREVIEW_CHARS),
+      };
+    }
 
     if (normalizeWhitespace(preview.text).length < MIN_READABLE_TEXT_CHARS) {
       return Result.err(
@@ -209,8 +211,12 @@ export const extractReadableTextFromHtml = (html: string): string => {
 export const extractReadableMarkdownFromHtml = (
   html: string,
   baseUrl: URL,
+): string => extractReadableMarkdownFromDom(load(html), baseUrl);
+
+const extractReadableMarkdownFromDom = (
+  $: ReturnType<typeof load>,
+  baseUrl: URL,
 ): string => {
-  const $ = load(html);
   sanitizePreviewHtml($, baseUrl);
 
   const root = findReadableRoot($);
@@ -335,8 +341,7 @@ const renderReadableBlockMarkdown = (
   return paragraph;
 };
 
-const extractHtmlTitle = (html: string): string | null => {
-  const $ = load(html);
+const extractHtmlTitleFromDom = ($: ReturnType<typeof load>): string | null => {
   const title =
     $("meta[property='og:title']").attr("content") ??
     $("meta[name='twitter:title']").attr("content") ??
