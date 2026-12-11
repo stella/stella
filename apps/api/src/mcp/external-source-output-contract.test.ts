@@ -214,7 +214,7 @@ describe("external-source output contracts", () => {
           args: {
             source: {
               type: "cz-isir",
-              file_number: "25 INS 10525/2016",
+              file_number: "25 INS 61432/2016",
               court: "KSOS",
             },
           },
@@ -226,7 +226,7 @@ describe("external-source output contracts", () => {
       data: {
         proceeding: {
           source: "cz-isir",
-          fileNumber: "25 INS 10525/2016",
+          fileNumber: "25 INS 61432/2016",
           court: "Krajský soud v Ostravě",
           courtCode: "KSOS",
           phase: "ongoing",
