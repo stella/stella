@@ -84,4 +84,15 @@ run_decision; assert_output 'outcome=write'
 # A missing branch or pathspec is a usage error, not a write.
 status=0; (cd "$fixture_root/repo" && bash decision.sh "$PRUNE_BRANCH") > /dev/null 2>&1 || status=$?
 [[ "$status" == 2 ]]
+# Identical deletions (e.g. inert ratchet-allowance pruning) converge to
+# outcome=current without requesting raw file contents for removed files.
+rm "$fixture_root/repo/apps/web/bunfig.toml"
+printf '[[{"filename":"bunfig.toml","status":"modified"},{"filename":"apps/web/bunfig.toml","status":"removed"}]]\n' > "$PR_FILES"
+printf 'minimumReleaseAge = 4\n' > "$PROPOSAL_ROOT/bunfig.toml"
+run_decision; assert_output 'outcome=current'
+[[ "$(cat "$CALLS")" == $'list\nfiles\ncontent:bunfig.toml' ]]
+# A local deletion disagrees with a proposal that still modifies that file.
+printf '[[{"filename":"bunfig.toml","status":"modified"},{"filename":"apps/web/bunfig.toml","status":"modified"}]]\n' > "$PR_FILES"
+run_decision; assert_output 'outcome=write'
+[[ "$(cat "$CALLS")" == $'list\nfiles' ]]
 echo 'refresh-pr decision scenarios passed'
