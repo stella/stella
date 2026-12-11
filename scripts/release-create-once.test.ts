@@ -59,9 +59,26 @@ afterEach(async () => {
 
 type Step = { name?: unknown; run?: unknown };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
 const workflowJobs = async (): Promise<Record<string, { steps?: Step[] }>> => {
   const parsed: unknown = Bun.YAML.parse(await readFile(WORKFLOW, "utf-8"));
-  return (parsed as { jobs: Record<string, { steps?: Step[] }> }).jobs;
+  if (!isRecord(parsed) || !isRecord(parsed["jobs"])) {
+    throw new TypeError("release.yml has no jobs map");
+  }
+  const jobs: Record<string, { steps?: Step[] }> = {};
+  for (const [name, job] of Object.entries(parsed["jobs"])) {
+    if (!isRecord(job)) {
+      continue;
+    }
+    const rawSteps = job["steps"];
+    const steps = Array.isArray(rawSteps)
+      ? rawSteps.filter(isRecord)
+      : undefined;
+    jobs[name] = { steps };
+  }
+  return jobs;
 };
 
 /** The step that creates a candidate's draft release, as release.yml runs it. */
@@ -128,18 +145,21 @@ const runDraftStep = async ({ pages, fault }: RunOptions) => {
     child.exited,
     new Response(child.stderr).text(),
   ]);
-  const releases = (
-    JSON.parse(
-      await readFile(path.join(root, "releases.json"), "utf-8"),
-    ) as Release[][]
-  ).flat();
+  const rawReleases: unknown = JSON.parse(
+    await readFile(path.join(root, "releases.json"), "utf-8"),
+  );
+  const releases = Array.isArray(rawReleases)
+    ? rawReleases.flatMap((page) =>
+        Array.isArray(page) ? page.filter(isRecord) : [],
+      )
+    : [];
   const calls = (await readFile(path.join(root, "calls"), "utf-8"))
     .trim()
     .split("\n");
   return {
     exit,
     stderr,
-    withTag: releases.filter(({ tag_name }) => tag_name === TAG).length,
+    withTag: releases.filter((release) => release["tag_name"] === TAG).length,
     creates: calls.filter((call) => call.startsWith("release create")),
     sleeps: await readFile(path.join(root, "sleeps"), "utf-8").then(
       (text) => text.trim().split("\n"),
