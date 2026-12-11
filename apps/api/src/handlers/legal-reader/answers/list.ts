@@ -204,7 +204,8 @@ export const listReaderAnswersHandler = async function* ({
   }
   const items = page.items.map(({ answer: storedAnswer }): ReaderAnswer => {
     const answer = projection.answer(storedAnswer);
-    const answerMessages = messagesByAnswerId.get(answer.id) ?? [];
+    const grouped = messagesByAnswerId.get(answer.id);
+    const answerMessages = grouped === undefined ? [] : grouped;
     return {
       id: answer.id,
       decisionId: answer.decisionId,

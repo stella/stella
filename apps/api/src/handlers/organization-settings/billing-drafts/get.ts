@@ -81,11 +81,11 @@ const readBillingDraftConfiguration = createSafeRootHandler(
     const clientId = query.clientId;
     const [orgResult, filesResult] = await Promise.all([
       safeDb(async (tx) => {
-        const loadedSettings = await tx.query.organizationSettings.findFirst({
+        const settings = await tx.query.organizationSettings.findFirst({
           where: { organizationId: { eq: organizationId } },
           columns: { aiBillingDraftsMode: true, updatedAt: true },
         });
-        const loadedClient = clientId
+        const client = clientId
           ? await tx.query.contacts.findFirst({
               where: {
                 id: { eq: clientId },
@@ -94,7 +94,7 @@ const readBillingDraftConfiguration = createSafeRootHandler(
               columns: { timeBillingFormat: true },
             })
           : undefined;
-        return { settings: loadedSettings, client: loadedClient };
+        return { settings, client };
       }),
       loadBillingGuidelines({
         safeDb,
