@@ -31,8 +31,14 @@ import {
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import { captureError } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  checkDocxEditRevisions,
+  DOCX_EDIT_REVISION_FAILURES,
+  type DocxEditRevisionFailure,
+} from "@/api/lib/docx-authoring/check-edit-revisions";
 import {
   authorizeDocumentWrite,
   documentWriteRefusalChatToolError,
@@ -48,10 +54,12 @@ import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-enti
 import { resolveDocxEditAuthorName } from "@/api/lib/entity-versions/resolve-docx-edit-author-name";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import type { ChatToolErrorKind } from "@/api/lib/errors/tagged-errors";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
@@ -65,7 +73,8 @@ import { DOCX_MIME_TYPE } from "@/api/mime-types";
  * projected from `getFolioToolDefinitions`, the lenient parser comes from
  * `executeFolioToolCall`, and the batch-level `documentVersion` pin comes from
  * `FolioSuggestChangesOptions`. This module only adds what the host owns:
- * author resolution, the document load, and the version write.
+ * author resolution, the document load, the tracked-change check, and the
+ * version write.
  */
 
 /**
@@ -94,6 +103,19 @@ const resolveAuthorForChatTool = async (
 };
 
 const SUGGEST_CHANGES_AUTHOR_NAME_REQUIRED_CODE = "author_name_required";
+
+/**
+ * How the model should treat a refused edit: an engine output that breaks
+ * attribution cannot be fixed by retrying the same call, while a placement
+ * refusal asks for a different target.
+ */
+const REVISION_FAILURE_TOOL_ERROR_KIND = {
+  [DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged]: "server-defect",
+  [DOCX_EDIT_REVISION_FAILURES.insertionInForeignRemoval]: "invalid-input",
+  [DOCX_EDIT_REVISION_FAILURES.insertionBeforeForeignMarkRemoval]:
+    "invalid-input",
+  [DOCX_EDIT_REVISION_FAILURES.unreadableDocument]: "server-defect",
+} as const satisfies Record<DocxEditRevisionFailure, ChatToolErrorKind>;
 
 const operationIdSchema = v.strictObject({ id: v.string() });
 
@@ -296,7 +318,8 @@ export type CreateAutoApplySuggestChangesToolsProps = {
 /**
  * Server-executed `suggest_changes` for the `auto` review mode. Applies the
  * batch through folio's reviewer bridge (`createReviewerBridge` over
- * `FolioDocxReviewer`), then validates, scans, and writes the result as a
+ * `FolioDocxReviewer`), then validates, checks its tracked changes against
+ * the loaded document, scans, and writes the result as a
  * new entity version -- no browser review panel, no per-suggestion accept
  * step.
  *
@@ -453,6 +476,33 @@ export const createAutoApplySuggestChangesTools = ({
             new ChatToolError({
               kind: "invalid-input",
               message: `The edited document failed validation: ${validation.error}`,
+            }),
+          );
+        }
+
+        const revisionCheck = await checkDocxEditRevisions({
+          source: loaded.scanned.bytes,
+          output: edited,
+          actingAuthor: authorName ?? "",
+        });
+        if (Result.isError(revisionCheck)) {
+          captureError(
+            revisionCheck.error,
+            handlerErrorContext(
+              "tools.autoApplySuggestChanges.revisionCheck_error",
+              {
+                reason: revisionCheck.error.reason,
+                representation: docxEditRepresentation,
+              },
+            ),
+          );
+          return Result.err(
+            new ChatToolError({
+              kind: REVISION_FAILURE_TOOL_ERROR_KIND[
+                revisionCheck.error.reason
+              ],
+              message: revisionCheck.error.message,
+              cause: revisionCheck.error,
             }),
           );
         }
