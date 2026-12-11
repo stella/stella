@@ -30,10 +30,10 @@ export type BulkLoadRefusal =
   /** Another load moved the shard's ledger since this chunk read it. */
   | { type: "ledger-moved" }
   /**
-   * A raw envelope cannot ride in its decision's pack: packs take no raw
-   * member yet, or the decision has no document for a pack to hold.
+   * A raw envelope cannot ride in its decision's pack: the decision has no
+   * document for a pack to hold.
    */
-  | { type: "raw-unpackable"; reason: "kind-undefined" | "no-document" }
+  | { type: "raw-unpackable"; reason: "no-document" }
   /** Some payloads of the chunk did not land in a pack; load it again. */
   | { type: "payloads-unstaged"; decisions: number }
   /** An online write reserved a publisher document the chunk was writing. */
