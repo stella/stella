@@ -76,6 +76,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "bilingual_translation_rows.warnings",
   "bilingual_translation_runs.glossary",
   "case_law_analysis_failures.provider_diagnostic",
+  // The transform's output bucket and prefix and its verified shard manifest.
+  "case_law_bulk_load_shards.finalization",
   // Citation evidence stores source-text offsets, not member identities.
   "case_law_citations.polarity_evidence_windows",
   // Global corpus coverage counts and source metadata contain no member identifiers.
