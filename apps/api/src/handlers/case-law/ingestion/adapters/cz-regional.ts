@@ -1252,7 +1252,7 @@ const publisherConflictObservations = (
   doc: CzRegionalFinaldoc,
 ): PublisherMetadataConflict[] => {
   const metadata = doc.metadata;
-  const opening = (doc.header ?? [])
+  const opening = arrayOrEmpty(doc.header)
     .map(({ texts }) => texts.map(({ text }) => text).join(""))
     .filter((line) => line.trim() !== "");
   return czRegionalPublisherMetadataConflicts({
@@ -2335,7 +2335,13 @@ export const inspectCzRegionalPublisherMetadata = (
 ):
   | { type: "evaluated"; conflicts: readonly PublisherMetadataConflict[] }
   | { type: "unassessed" } => {
-  const parts = decodeSourceRawEnvelope(new TextDecoder().decode(raw));
+  const decoded = Result.try(() =>
+    new TextDecoder("utf-8", { fatal: true }).decode(raw),
+  );
+  if (decoded.isErr()) {
+    return { type: "unassessed" };
+  }
+  const parts = decodeSourceRawEnvelope(decoded.value);
   const documentRaw = parts?.[RAW_PART.DOCUMENT];
   if (parts === null || documentRaw === undefined) {
     return { type: "unassessed" };

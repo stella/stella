@@ -29,7 +29,7 @@ const collapseSpace = (value: string): string =>
 
 const courtKey = (name: string): string =>
   collapseSpace(normalizeUnicode(name, "NFC"))
-    .replace(/\s*[-–—]\s*/gu, " – ")
+    .replace(/ ?[-–—] ?/gu, " – ")
     .toLocaleLowerCase("cs");
 
 const observedCourt = (
@@ -73,7 +73,7 @@ const equivalentCourt = (left: string, right: string): boolean =>
 
 const ISSUER_ACTION = / rozhodl(?:a|o|y)?\b/iu;
 const ISSUER_AT_SITTING =
-  / v(?:e)? (?:veřejném|neveřejném) zasedání konaném dne (?<day>\d{1,2})\.\s*(?<month>\d{1,2})\.\s*(?<year>\d{4}) (?:projednal|rozhodl)(?:a|o|y)?\b/iu;
+  / v(?:e)? (?:veřejném|neveřejném) zasedání konaném dne (?<day>\d{1,2})\. ?(?<month>\d{1,2})\. ?(?<year>\d{4}) (?:projednal|rozhodl)(?:a|o|y)?\b/iu;
 
 const openingIssuer = (
   line: string,

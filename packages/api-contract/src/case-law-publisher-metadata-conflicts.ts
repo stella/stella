@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import { isApiDate } from "./api-date";
@@ -87,6 +88,10 @@ const hasCorroboratedEvidence = (
       );
     case "decision-date-precedes-docket-year":
       return true;
+    default: {
+      conflict satisfies never;
+      return panic("Unexpected publisher metadata conflict kind");
+    }
   }
 };
 

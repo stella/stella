@@ -67,8 +67,7 @@ await runScriptWithErrorOutput(async () => {
       (row) => row.type === "inspected" && row.inspection.type === "unassessed",
     ).length,
   };
-  await Bun.write(
-    Bun.stdout,
+  process.stdout.write(
     `${JSON.stringify({
       scanned: observations.length,
       evaluated: evaluated.length,
