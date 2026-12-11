@@ -264,10 +264,11 @@ for ((attempt=1; attempt<=max_attempts; attempt+=1)); do
     if [[ "$response_after" =~ ^[0-9]+$ ]]; then
       # Strip decimal padding before Bash arithmetic; large waits exceed the budget.
       response_after="${response_after#"${response_after%%[!0]*}"}"
-      if ((${#response_after} > 2)); then
-        response_after=60
+      if ((${#response_after} > 3)); then
+        response_after=$budget
       else
         response_after=$((10#${response_after:-0}))
+        ((response_after <= budget)) || response_after=$budget
       fi
     fi
     if [[ "$response_after" != -1 && ! "$response_after" =~ ^[0-9]+$ ]]; then
@@ -365,7 +366,8 @@ for ((attempt=1; attempt<=max_attempts; attempt+=1)); do
     transient=true
   fi
   if [[ "$release_exists" == true && "$transient" != true ]] &&
-    { ((permanent == 404 || http == 404)) || grep -q 'release not found' "$scratch/trace"; }; then
+    ((permanent == 0 || permanent == 404)) &&
+    { ((http == 404)) || grep -qx 'release not found' "$scratch/trace"; }; then
     failure="release not found yet"
     transient=true
   fi

@@ -1344,7 +1344,7 @@ jobs:
   alias-manifest:
     name: Alias the proven RC artifacts
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 16
     needs: resolve
     if: ${{ success() && needs.resolve.outputs.channel == 'final' }}
     permissions:
@@ -1393,7 +1393,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Alias RC digests and release assets
         id: alias
-        timeout-minutes: 5
+        # Each lookup of the drafts this run made may wait out a not-found
+        # for up to 150 s (scripts/gh-retry.sh, GH_RETRY_RELEASE_EXISTS).
+        timeout-minutes: 12
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}

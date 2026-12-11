@@ -545,14 +545,41 @@ test("a release stated to exist recovers from not-found with bounded waits", asy
     expect(unstated.exit).toBe(1);
     expect(unstated.calls).toHaveLength(1);
   }
-  // Writes other than a clobber upload stay single-shot either way.
-  const created = await scenario({
-    args: ["release", "create", "v1"],
+  // The draft lookup's 404 followed by a failed fallback query, in one attempt.
+  const fallbackFailed = await scenario({
+    args: ["release", "view", "v1"],
     env: exists,
-    responses: [notFound, success],
+    responses: [{ exit: 1, http: 404, error: "< HTTP/2.0 504" }, success],
   });
-  expect(created.exit).toBe(1);
-  expect(created.calls).toHaveLength(1);
+  expect(fallbackFailed.exit).toBe(0);
+  expect(fallbackFailed.calls).toHaveLength(2);
+  // Another refusal, or a wait past the budget, is still an answer.
+  for (const response of [
+    { exit: 1, http: 403, error: "release not found" },
+    { exit: 1, http: 429, after: 3600 },
+  ]) {
+    const refused = await scenario({
+      args: ["release", "view", "v1"],
+      env: exists,
+      responses: [response, success],
+    });
+    expect(refused.exit).toBe(1);
+    expect(refused.calls).toHaveLength(1);
+    expect(refused.sleeps).toEqual([]);
+  }
+  // Writes other than a clobber upload stay single-shot either way.
+  for (const args of [
+    ["release", "create", "v1"],
+    ["release", "upload", "v1", "asset.txt"],
+  ]) {
+    const written = await scenario({
+      args,
+      env: exists,
+      responses: [notFound, success],
+    });
+    expect(written.exit).toBe(1);
+    expect(written.calls).toHaveLength(1);
+  }
 });
 
 test("GraphQL reads and clobber uploads admit transient recovery", async () => {
