@@ -27,12 +27,12 @@ import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
 import { runBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
-import { assertCaseLawBulkLoadRunHeld } from "@/api/lib/case-law/bulk-load-run-lock";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
-import { holdCaseLawBulkLoadRun } from "@/api/lib/db/aggregate-lock";
+import { tryHoldCaseLawBulkLoadRun } from "@/api/lib/db/aggregate-lock";
+import { assertCaseLawBulkLoadRunHeld } from "@/api/lib/db/case-law-bulk-load-run";
 import { createRdsFreeStorageReader } from "@/api/lib/db/ebs-balance-reader";
 import {
   CORPUS_UPLOAD_INTENT_LEASE_MS,
@@ -50,7 +50,7 @@ import {
   requiredFlagValue,
 } from "@/api/scripts/repair-flags";
 
-import { openOnlineRepairConnection } from "../db/online-index-observer";
+import { openBoundedDatabaseObserver } from "../db/online-index-observer";
 
 const USAGE =
   "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
@@ -102,6 +102,9 @@ if (!extractPrefix.endsWith("/")) {
 const CHUNK_STATEMENT_TIMEOUT_MS = 120_000;
 /** How long a chunk waits for the graph, or a row, before it is tried again. */
 const CHUNK_LOCK_TIMEOUT_MS = 30_000;
+/** The run mark's session answers catalog reads only, so its budgets stay short. */
+const RUN_MARK_STATEMENT_TIMEOUT_MS = 30_000;
+const RUN_MARK_LOCK_TIMEOUT_MS = 5000;
 /** How long a chunk waits for the maintenance lane before it is tried again. */
 const LANE_WAIT_MS = 10 * 60_000;
 
@@ -111,10 +114,22 @@ await runScriptWithErrorOutput(async () => {
     stop.abort(new DOMException("The task was stopped", "AbortError"));
   });
   const { url, ebs } = resolveMaintenanceDatabase();
-  // Marks this run for the whole process, so index maintenance waits for it.
-  // The session stays open until the process exits, which releases the mark.
-  const runMark = await openOnlineRepairConnection(url);
-  await holdCaseLawBulkLoadRun(runMark);
+  // A load marks its run for the whole process, so no index rebuild starts
+  // beside it; the session stays open until the process exits, which
+  // releases the mark. A dry run writes nothing and takes no mark.
+  const runMark = apply
+    ? await openBoundedDatabaseObserver({
+        url,
+        statementTimeoutMs: RUN_MARK_STATEMENT_TIMEOUT_MS,
+        lockTimeoutMs: RUN_MARK_LOCK_TIMEOUT_MS,
+        applicationName: "stella_case_law_bulk_load",
+      })
+    : undefined;
+  if (runMark !== undefined && !(await tryHoldCaseLawBulkLoadRun(runMark))) {
+    panic(
+      "An index rebuild is running, so the load did not start. Run the part again once db:drain-pending-online --maintenance-unit=space-reclaim has stopped.",
+    );
+  }
   const reads = await openCaseLawReadOnlySession();
   const s3 = s3BulkPartObjects({
     bucket,
@@ -143,7 +158,9 @@ await runScriptWithErrorOutput(async () => {
     mode: corpusStorageMode(),
     read: reads.ingestionDb,
     write: async (work) => {
-      await assertCaseLawBulkLoadRunHeld(runMark);
+      await assertCaseLawBulkLoadRunHeld(
+        runMark ?? panic("A dry run writes nothing"),
+      );
       const ran = await enterCaseLawMaintenanceLane({
         mode: "bounded",
         signal: stop.signal,

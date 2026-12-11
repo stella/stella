@@ -4,7 +4,10 @@ import * as v from "valibot";
 import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
-import { CASE_LAW_BULK_LOAD_RUNNING } from "../lib/case-law/bulk-load-run-lock";
+import {
+  releaseCaseLawBulkLoadFence,
+  tryFenceCaseLawBulkLoads,
+} from "../lib/db/aggregate-lock";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import type {
   OnlineMaintenanceUnit,
@@ -238,6 +241,7 @@ const receiptSchema = v.object({
   indexes: v.record(v.string(), indexReceiptSchema),
 });
 type Receipt = v.InferOutput<typeof receiptSchema>;
+type IndexReceipt = v.InferOutput<typeof indexReceiptSchema>;
 
 const indexStateSchema = v.object({ oid: count, bytes: count });
 
@@ -265,8 +269,11 @@ const readIndex = async (
 // What one rebuilt index's entries need: per entry, the index tuple header and
 // the columns' average stored widths, each aligned to 8 bytes, plus a line
 // pointer; per leaf page, the page less its header and the btree special
-// space, filled to the index's fillfactor (90 unless set). A column without
-// statistics, or a table never analysed, leaves no estimate.
+// space, filled to the index's fillfactor (90 unless set). The widths count
+// every column as present: a partial index may hold only the table's non-null
+// values, so the table's null fraction would undercount it. A column without
+// statistics, or an index whose entry count reads zero or unknown, leaves no
+// estimate, and the index's current size stands in.
 const REBUILT_ESTIMATE_SQL = `
 WITH target AS (
   SELECT i.indexrelid, i.indrelid, i.indnatts, i.indkey,
@@ -290,9 +297,9 @@ WITH target AS (
       ON t.indkey[k.position - 1] = 0 AND ia.attrelid = t.indexrelid AND ia.attnum = k.position
 )
 SELECT t.tuples, t.block_size, t.fillfactor,
-       sum((1 - coalesce(s.null_frac, 0)) * s.avg_width)::float8 AS data_width,
+       sum(s.avg_width)::float8 AS data_width,
        coalesce(max(s.null_frac), 0) > 0 AS has_nulls,
-       count(s.avg_width) = count(*) AND t.tuples >= 0 AS complete
+       count(s.avg_width) = count(*) AND t.tuples > 0 AS complete
   FROM target t
   CROSS JOIN columns col
   LEFT JOIN pg_catalog.pg_stats s
@@ -332,7 +339,8 @@ export const estimateRebuiltIndexBytes = ({
   return (1 + Math.ceil(tuples / perPage)) * blockSize;
 };
 
-const readRebuiltEstimate = async (
+/** The bytes the index takes once rebuilt, or null without usable statistics. */
+export const readRebuiltEstimate = async (
   connection: Pick<OnlineMigrationConnection, "query">,
   target: RequiredMigrationIndex,
 ): Promise<number | null> => {
@@ -416,17 +424,6 @@ const saveReceipt = async (
   );
 };
 
-const isBulkLoadRunning = async (
-  connection: Pick<OnlineMigrationConnection, "query">,
-) => {
-  const row = (
-    await connection.query(CASE_LAW_BULK_LOAD_RUNNING.sql, [
-      ...CASE_LAW_BULK_LOAD_RUNNING.params,
-    ])
-  ).at(0);
-  return v.parse(v.object({ running: v.boolean() }), row).running;
-};
-
 const defer = (step: string, reason: string): OnlineMigrationOutcome => ({
   type: "deferred",
   step,
@@ -485,19 +482,11 @@ export const SPACE_RECLAIM_MAINTENANCE: OnlineMaintenanceUnit = {
     }
     await saveReceipt(connection, receipt);
     markCompleted("baseline");
-    for (const target of SPACE_RECLAIM_INDEXES) {
-      const state =
-        receipt.indexes[target.name] ?? panic("Missing index receipt");
-      if (state.afterBytes !== null) {
-        continue;
-      }
-      markStep("loader-idle");
-      // A load may start between two rebuilds, so ask before each.
-      if (await isBulkLoadRunning(connection)) {
-        return defer("loader-idle", "bulk-load-running");
-      }
+    const reclaim = async (
+      target: RequiredMigrationIndex,
+      state: IndexReceipt,
+    ): Promise<OnlineMigrationOutcome> => {
       markStep(target.name);
-      // Rebuilds run one at a time, each admitted by the shared gate.
       if (await hasIndexArtifacts(target)) {
         const cleaned = await reindex(target, false);
         if (cleaned.type === "deferred") {
@@ -555,6 +544,30 @@ export const SPACE_RECLAIM_MAINTENANCE: OnlineMaintenanceUnit = {
         afterBytes: rebuilt.bytes,
       });
       markCompleted(target.name);
+      return { type: "complete" };
+    };
+    for (const target of SPACE_RECLAIM_INDEXES) {
+      const state =
+        receipt.indexes[target.name] ?? panic("Missing index receipt");
+      if (state.afterBytes !== null) {
+        continue;
+      }
+      markStep("loader-idle");
+      // Rebuilds run one at a time, each admitted by the shared gate and each
+      // fenced off from bulk loads: none runs now, and none starts until the
+      // rebuild is recorded.
+      if (!(await tryFenceCaseLawBulkLoads(connection))) {
+        return defer("loader-idle", "bulk-load-running");
+      }
+      let outcome: OnlineMigrationOutcome;
+      try {
+        outcome = await reclaim(target, state);
+      } finally {
+        await releaseCaseLawBulkLoadFence(connection);
+      }
+      if (outcome.type === "deferred") {
+        return outcome;
+      }
     }
     return { type: "complete" };
   },

@@ -1,13 +1,15 @@
 import { panic, Result } from "better-result";
 import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
 
 import { readOnlineIndexConfig } from "../env-online-index";
-import { holdCaseLawBulkLoadRun } from "../lib/db/aggregate-lock";
+import { tryHoldCaseLawBulkLoadRun } from "../lib/db/aggregate-lock";
+import { CASE_LAW_BULK_LOAD_RUN } from "../lib/db/case-law-bulk-load-run";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { withGatedTestClients } from "../tests/gated-test-database";
@@ -16,10 +18,14 @@ import {
   openOnlineIndexObserver,
   openOnlineRepairConnection,
 } from "./online-index-observer";
-import type { OnlineMigrationConnection } from "./online-migration-connection";
+import type {
+  OnlineMigrationConnection,
+  OnlineMigrationParam,
+} from "./online-migration-connection";
 import { runSelectedOnlineMaintenance } from "./online-migrations";
 import {
   estimateRebuiltIndexBytes,
+  readRebuiltEstimate,
   requiredFreeBytes,
   SPACE_RECLAIM_INDEXES,
 } from "./space-reclaim-maintenance";
@@ -31,12 +37,23 @@ const PLENTY = Number.MAX_SAFE_INTEGER;
 const testClock = createTestClock();
 
 /** Marks a running load on a reserved test session, as the loader does. */
-const holdLoadRun = async (session: SQL) => {
-  await holdCaseLawBulkLoadRun({
+const tryLoadRun = async (session: SQL) =>
+  await tryHoldCaseLawBulkLoadRun({
     query: async (query, params = []) =>
       await session.unsafe<unknown[]>(query, [...params]),
   });
-};
+
+/** Whether a statement is the unit raising its fence against bulk loads. */
+const isLoadFence = (
+  query: string,
+  params: readonly OnlineMigrationParam[] | undefined,
+) =>
+  query.startsWith("SELECT pg_try_advisory_lock(") &&
+  JSON.stringify(params) ===
+    JSON.stringify([
+      CASE_LAW_BULK_LOAD_RUN.domain,
+      CASE_LAW_BULK_LOAD_RUN.lane,
+    ]);
 // A table both the declared list and the fixture writer touch, small enough
 // to rebuild in the test database.
 const LEFTOVER_TARGET =
@@ -55,18 +72,38 @@ const oids = async (client: SQL) =>
     ).map(({ name, oid }) => [name, oid]),
   );
 
-const artifacts = async (client: SQL) =>
-  await client<{ name: string; valid: boolean }[]>`
+const artifacts = async (client: SQL) => [
+  ...(await client<{ name: string; valid: boolean }[]>`
     SELECT c.relname AS name, i.indisvalid AS valid
       FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
       JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = 'public' AND c.relname ~ '_cc(new|old)[0-9]*$'`;
+     WHERE n.nspname = 'public' AND c.relname ~ '_cc(new|old)[0-9]*$'`),
+];
 
-const receipt = async (client: SQL) =>
-  (
-    await client<{ cursor: string }[]>`
-      SELECT cursor FROM public.database_backfill_states WHERE name = ${UNIT}`
-  ).at(0)?.cursor;
+const savedReceiptSchema = v.object({
+  indexes: v.record(
+    v.string(),
+    v.object({
+      initialOid: v.number(),
+      afterBytes: v.nullable(v.number()),
+    }),
+  ),
+});
+
+const receipt = async (client: SQL) => {
+  const cursor =
+    (
+      await client<{ cursor: string }[]>`
+        SELECT cursor FROM public.database_backfill_states WHERE name = ${UNIT}`
+    ).at(0)?.cursor ?? panic("Missing receipt");
+  const value: unknown = JSON.parse(cursor);
+  return v.parse(savedReceiptSchema, value);
+};
+
+const sessionTimeoutsSchema = v.object({
+  lock: v.string(),
+  statement: v.string(),
+});
 
 /**
  * Leaves the invalid copy a cancelled `REINDEX INDEX CONCURRENTLY` commits:
@@ -131,6 +168,10 @@ type RunChecks = {
   ) => Promise<void>;
   /** Answers each rebuild as done without running it. */
   dropRebuilds?: boolean;
+  beforeQuery?: (
+    query: string,
+    params: readonly OnlineMigrationParam[] | undefined,
+  ) => Promise<void>;
 };
 
 const withFixture = async (
@@ -165,6 +206,10 @@ const withFixture = async (
               const connection = await openOnlineRepairConnection(url);
               return {
                 ...connection,
+                query: async (query, params) => {
+                  await checks?.beforeQuery?.(query, params);
+                  return await connection.query(query, params);
+                },
                 execute: async (statement, params) => {
                   if (statement.startsWith("REINDEX INDEX CONCURRENTLY ")) {
                     await checks?.beforeReindex?.(statement, connection);
@@ -250,7 +295,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
            WHERE n.nspname = 'public'
              AND c.relname = ANY(${SPACE_RECLAIM_INDEXES.map(({ name }) => name)})
            ORDER BY c.relname`;
-        expect(rows).toEqual(
+        expect([...rows]).toEqual(
           SPACE_RECLAIM_INDEXES.map((index) => ({
             name: index.name,
             table: index.tableName,
@@ -273,7 +318,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
                   "SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement",
                 )
               ).at(0);
-              settings.push(row as { lock: string; statement: string });
+              settings.push(v.parse(sessionTimeoutsSchema, row));
             },
           }),
         ).toMatchObject({ type: "done" });
@@ -286,14 +331,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           expect(after[name]).toBeDefined();
           expect(after[name]).not.toBe(before[name]);
         }
-        const saved = JSON.parse(
-          (await receipt(owner)) ?? panic("Missing receipt"),
-        ) as {
-          indexes: Record<
-            string,
-            { initialOid: number; afterBytes: number | null }
-          >;
-        };
+        const saved = await receipt(owner);
         for (const { name } of SPACE_RECLAIM_INDEXES) {
           expect(saved.indexes[name]?.initialOid).toBe(before[name]);
           expect(saved.indexes[name]?.afterBytes).toBeGreaterThan(0);
@@ -324,10 +362,69 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         ).toMatchObject({ type: "done" });
         expect(rebuilds).toBe(0);
         expect(await oids(owner)).toEqual(after);
-        const saved = JSON.parse(
-          (await receipt(owner)) ?? panic("Missing receipt"),
-        ) as { indexes: Record<string, { afterBytes: number | null }> };
+        const saved = await receipt(owner);
         expect(saved.indexes[lost.name]?.afterBytes).toBeGreaterThan(0);
+      });
+    });
+
+    test("the rebuilt-size estimate covers a partial index over a mostly null column, and gives none without an entry count", async () => {
+      await withFixture(async ({ owner }) => {
+        const table = "space_reclaim_estimate_fixture";
+        const target = {
+          name: `${table}_label_idx`,
+          tableName: table,
+          isUnique: false,
+          definitionBody: `ON public.${table} USING btree (label) WHERE (label IS NOT NULL)`,
+        };
+        const reader: Pick<OnlineMigrationConnection, "query"> = {
+          query: async (query, params = []) => [
+            ...(await owner.unsafe<unknown[]>(query, [...params])),
+          ],
+        };
+        const actualBytes = async () =>
+          (
+            await owner<{ bytes: number }[]>`
+              SELECT pg_relation_size(${`public.${target.name}`}::regclass)::float8 AS bytes`
+          ).at(0)?.bytes ?? panic("Missing index size");
+        await owner.unsafe(`DROP TABLE IF EXISTS public.${table}`);
+        await owner.unsafe(
+          `CREATE TABLE public.${table} (id bigint, label text)`,
+        );
+        try {
+          // Nine rows in ten have no label, so the table's null fraction is 0.9
+          // while every entry of the partial index holds one.
+          await owner.unsafe(`INSERT INTO public.${table}
+            SELECT n, CASE WHEN n % 10 = 0 THEN 'label-' || lpad(n::text, 40, '0') END
+              FROM generate_series(1, 50000) AS n`);
+          await owner.unsafe(`ANALYZE public.${table}`);
+          await owner.unsafe(
+            `CREATE INDEX ${target.name} ON public.${table} (label) WHERE label IS NOT NULL`,
+          );
+          const estimate =
+            (await readRebuiltEstimate(reader, target)) ??
+            panic("Missing estimate");
+          const actual = await actualBytes();
+          expect(estimate).toBeGreaterThanOrEqual(actual * 0.8);
+          expect(estimate).toBeLessThanOrEqual(actual * 3);
+          // Statistics outlive the rows: an index whose entry count reads
+          // zero leaves the caller its current size, not a one-page guess.
+          await owner.unsafe(`DELETE FROM public.${table}`);
+          // A rebuild of the emptied index leaves its count unknown (-1)...
+          await owner.unsafe(`REINDEX INDEX public.${target.name}`);
+          expect(await readRebuiltEstimate(reader, target)).toBeNull();
+          // ...and a vacuum records it as zero.
+          await owner.unsafe(`VACUUM public.${table}`);
+          expect(
+            (
+              await owner<{ tuples: number }[]>`
+                SELECT reltuples::float8 AS tuples FROM pg_class
+                 WHERE oid = ${`public.${target.name}`}::regclass`
+            ).at(0)?.tuples,
+          ).toBe(0);
+          expect(await readRebuiltEstimate(reader, target)).toBeNull();
+        } finally {
+          await owner.unsafe(`DROP TABLE IF EXISTS public.${table}`);
+        }
       });
     });
 
@@ -349,7 +446,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           await run({
             freeStorage: () => ({
               type: "unavailable",
-              reason: "no-datapoint",
+              reason: "stale-sample",
             }),
           }),
         ).toMatchObject({ type: "deferred-busy", step: "free-storage" });
@@ -417,7 +514,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         const before = await oids(owner);
         const loader = await openClient().reserve();
         try {
-          await holdLoadRun(loader);
+          expect(await tryLoadRun(loader)).toBe(true);
           expect(await run()).toMatchObject({
             type: "deferred-busy",
             step: "loader-idle",
@@ -430,16 +527,25 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           await loader`SELECT pg_advisory_unlock_all()`;
           await loader.release();
         }
-        // A load that starts during the first rebuild stops the unit at the next.
+        // A load cannot start during a rebuild; one that starts after the
+        // first rebuild stops the unit before the second.
         const lateLoader = await openClient().reserve();
         try {
           let rebuilds = 0;
+          let fences = 0;
+          const duringRebuild: boolean[] = [];
           expect(
             await run({
               beforeReindex: async () => {
                 rebuilds += 1;
-                if (rebuilds === 1) {
-                  await holdLoadRun(lateLoader);
+                duringRebuild.push(await tryLoadRun(lateLoader));
+              },
+              beforeQuery: async (query, params) => {
+                if (isLoadFence(query, params)) {
+                  fences += 1;
+                  if (fences === 2) {
+                    expect(await tryLoadRun(lateLoader)).toBe(true);
+                  }
                 }
               },
             }),
@@ -449,6 +555,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
             reason: "bulk-load-running",
           });
           expect(rebuilds).toBe(1);
+          expect(duringRebuild).toEqual([false]);
           const after = await oids(owner);
           const first = SPACE_RECLAIM_INDEXES.at(0) ?? panic("Empty list");
           expect(after[first.name]).not.toBe(before[first.name]);
@@ -530,9 +637,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           step: "verify",
         });
         expect(await oids(owner)).toEqual(before);
-        const saved = JSON.parse(
-          (await receipt(owner)) ?? panic("Missing receipt"),
-        ) as { indexes: Record<string, { afterBytes: number | null }> };
+        const saved = await receipt(owner);
         expect(saved.indexes[first.name]?.afterBytes).toBeNull();
       });
     });
