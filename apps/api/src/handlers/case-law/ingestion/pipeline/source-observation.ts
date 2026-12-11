@@ -21,17 +21,28 @@ export const storedObservationPrecedes = ({ order }: SourceObservation) =>
     lt(caseLawDecisions.sourceObservationOrder, order),
   );
 
+/**
+ * What a bulk load chunk takes its order under instead of a lease: it holds
+ * none, and a crawl of the same source may run beside it. The increment
+ * alone keeps the two apart, every order taken once; a decision the crawl
+ * observes after the chunk took its order is the newer observation and
+ * replaces what the chunk wrote, as between two crawl batches.
+ */
+export const BULK_LOAD_OBSERVATION = "bulk-load";
+
 type AllocateSourceObservationOrderOptions = {
-  leaseToken: SafeId<"caseLawSourceIngestionLease">;
+  leaseToken:
+    SafeId<"caseLawSourceIngestionLease"> | typeof BULK_LOAD_OBSERVATION;
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
 };
 
 /**
  * Take the next observation order for a source, under the lease that owns
- * its ingestion. Exported so an operator replay orders its writes on the
- * same counter a crawl does: the row-level guards compare orders, so a
- * replay that minted its own numbering could overwrite a newer observation.
+ * its ingestion, or for a bulk load chunk (`BULK_LOAD_OBSERVATION`).
+ * Exported so an operator replay orders its writes on the same counter a
+ * crawl does: the row-level guards compare orders, so a replay that minted
+ * its own numbering could overwrite a newer observation.
  */
 export const allocateSourceObservationOrder = async ({
   leaseToken,
@@ -48,17 +59,22 @@ export const allocateSourceObservationOrder = async ({
           updatedAt: sql`${caseLawSources.updatedAt}`,
         })
         .where(
-          and(
-            eq(caseLawSources.id, sourceId),
-            eq(caseLawSources.ingestionLeaseToken, leaseToken),
-            sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
-          ),
+          leaseToken === BULK_LOAD_OBSERVATION
+            ? eq(caseLawSources.id, sourceId)
+            : and(
+                eq(caseLawSources.id, sourceId),
+                eq(caseLawSources.ingestionLeaseToken, leaseToken),
+                sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
+              ),
         )
         .returning({ order: caseLawSources.observationOrder })
     ).at(0);
     if (!allocated) {
       throw new ConcurrentModificationError({
-        message: "Case-law source ingestion lease was lost before ordering",
+        message:
+          leaseToken === BULK_LOAD_OBSERVATION
+            ? "Case-law source was removed before a bulk load chunk"
+            : "Case-law source ingestion lease was lost before ordering",
       });
     }
     return allocated.order;

@@ -20,8 +20,8 @@ const SCREENSHOTS = process.env["TRANSCRIBE_SCREENSHOTS"];
 
 const MATTER = {
   id: "0198c5e2-7c1f-7a6e-9a3b-2f4d5e6f7a8b",
-  name: "Novák v Stavby Praha",
-  reference: "NSP-2026-014",
+  name: "Spor o nájem skladu",
+  reference: "SNS-2026-014",
   color: "--option-emerald",
 };
 
@@ -46,6 +46,8 @@ type Variant = {
   };
   /** The transcripts kept before the window first opens; none by default. */
   history?: readonly KeptTranscript[];
+  /** Updates of a kept transcript land only once the spec releases them. */
+  historyHeld?: boolean;
 };
 
 /** A transcript as `transcribe_history_get` returns it. */
@@ -118,6 +120,7 @@ const open = async (
           saveHeld,
           folderShortfall,
           history,
+          historyHeld,
         },
         failsFlag,
         releaseCleanup,
@@ -220,7 +223,7 @@ const open = async (
               expiresAt: entry.createdAt + 30 * DAY_MS,
             })),
         transcribe_history_get: ({ id }) => keptFor(id),
-        transcribe_history_put: ({ entry }) => {
+        transcribe_history_put: async ({ entry }) => {
           if (typeof entry !== "object" || entry === null) {
             throw new Error("the window sent no transcript");
           }
@@ -247,11 +250,16 @@ const open = async (
               kept: { id, revision: 0, expiresAt: kept["expiresAt"] },
             };
           }
+          if (historyHeld === true && !released) {
+            await new Promise<void>((resolve) => {
+              held.push(resolve);
+            });
+          }
+          const current = readKept().find((kept) => kept.id === id);
           // Deleted or expired since it was opened.
-          if (stored === undefined) {
+          if (current === undefined) {
             return { status: "gone" };
           }
-          const current = stored;
           if (request["revision"] !== current.revision) {
             throw new Error("this transcript changed since it was opened");
           }
@@ -263,7 +271,7 @@ const open = async (
             revision: current.revision + 1,
           };
           writeKept(
-            entries.map((kept) => (kept.id === current.id ? updated : kept)),
+            readKept().map((kept) => (kept.id === current.id ? updated : kept)),
           );
           return {
             status: "kept",
@@ -274,6 +282,7 @@ const open = async (
             },
           };
         },
+        transcribe_close_answer: () => null,
         transcribe_history_delete: ({ id }) => {
           writeKept(readKept().filter((kept) => kept.id !== id));
           return null;
@@ -423,7 +432,7 @@ const PIECES = [
   [
     0,
     0,
-    "Memo to file in Novák versus Stavby Praha. I spoke with opposing counsel this morning about the inspection of the site at Libeňská 12.",
+    "Memo to file in the warehouse lease dispute. I spoke with opposing counsel this morning about the inspection of the site at the north gate.",
   ],
   [
     1,
@@ -964,7 +973,7 @@ const KEPT = [
     createdAt: KEPT_AT,
     revision: 0,
     expiresAt: KEPT_AT + 30 * DAY_MS,
-    fileName: "Porada Horáková 2026-11-12.m4a",
+    fileName: "Porada s klientem 2026-11-12.m4a",
     format: "M4A",
     durationMs: 18 * 60_000,
     model: "Scribe v3",
@@ -997,7 +1006,7 @@ const KEPT = [
     createdAt: KEPT_AT - 2 * DAY_MS,
     revision: 3,
     expiresAt: KEPT_AT + 28 * DAY_MS,
-    fileName: "Jednání Kratochvíl 2026-11-10.wav",
+    fileName: "Jednání o smíru 2026-11-10.wav",
     format: "WAV",
     durationMs: 7 * 60_000,
     model: "thisComputer",
@@ -1106,7 +1115,7 @@ test("a past transcript opens from the list, takes edits and shows them after a 
 }) => {
   const { pageErrors } = await open(page, "light", { history: KEPT });
   const t = en.transcribe;
-  const settlement = historyRow(page, "Porada Horáková");
+  const settlement = historyRow(page, "Porada s klientem");
   await expect(settlement).toBeVisible();
   if (SCREENSHOTS) {
     await page.screenshot({ path: `${SCREENSHOTS}/history-list.png` });
@@ -1151,7 +1160,7 @@ test("a past transcript opens from the list, takes edits and shows them after a 
   ).toContain(EDIT);
 
   // A transcript kept without cleanup says so, and its text still opens.
-  await historyRow(page, "Jednání Kratochvíl").click();
+  await historyRow(page, "Jednání o smíru").click();
   await expect(cleanedPane(page)).toContainText(t.history.notCleaned);
   await expect(
     page.getByText("Hearing adjourned until the expert report is filed."),
@@ -1166,7 +1175,7 @@ test("an edit to a transcript no longer kept is never shown as kept, and stays u
 }) => {
   const { pageErrors } = await open(page, "light", { history: KEPT });
   const t = en.transcribe;
-  await historyRow(page, "Porada Horáková").click();
+  await historyRow(page, "Porada s klientem").click();
   const editor = cleanedEditor(page);
   await expect(
     editor.getByRole("heading", { name: "Settlement" }),
@@ -1206,12 +1215,133 @@ test("an edit to a transcript no longer kept is never shown as kept, and stays u
   expect(await unexpectedTauriCalls(page)).toEqual([]);
 });
 
+/** What the window answered native code's asks before closing. */
+const closeAnswers = async (page: Page) =>
+  (await tauriInvocations(page))
+    .filter((call) => call.command === "transcribe_close_answer")
+    .map((call) => call.args["answer"]);
+
+test("an edit made just before the window closes is written first, and is there when it opens again", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", {
+    history: KEPT,
+    historyHeld: true,
+  });
+  await historyRow(page, "Porada s klientem").click();
+  const editor = cleanedEditor(page);
+  await expect(
+    editor.getByRole("heading", { name: "Settlement" }),
+  ).toBeVisible();
+  await typeAfter(page, "with costs", ` ${EDIT}`);
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page)).some(
+        (call) => call.command === "transcribe_history_put",
+      ),
+    )
+    .toBe(true);
+  // The window is closed while the edit is still on its way.
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect.poll(async () => closeAnswers(page)).toEqual(["writing"]);
+  await page.evaluate((global) => {
+    const release: unknown = Reflect.get(window, global);
+    if (typeof release === "function") {
+      Reflect.apply(release, window, []);
+    }
+  }, RELEASE_CLEANUP);
+  // It closes once the edit is written.
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "close"]);
+  expect(
+    (await lastCall(page, "transcribe_history_put"))["entry"],
+  ).toMatchObject({
+    id: KEPT[0].id,
+    cleaned: { edited: expect.stringContaining(EDIT) },
+  });
+
+  // Opened again, the edit is there.
+  await page.reload();
+  await historyRow(page, "Porada s klientem").click();
+  await expect(cleanedEditor(page)).toContainText(EDIT);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("a window still open after it let a close go answers the next ask again", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", { history: KEPT });
+  await historyRow(page, "Porada s klientem").click();
+  await expect(
+    cleanedEditor(page).getByRole("heading", { name: "Settlement" }),
+  ).toBeVisible();
+  // An update that did not install leaves the window open.
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "close"]);
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "close", "writing", "close"]);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
+test("a close with an edit that cannot be kept asks first, and closes only when told to", async ({
+  page,
+}) => {
+  const { pageErrors } = await open(page, "light", { history: KEPT });
+  const t = en.transcribe;
+  await historyRow(page, "Porada s klientem").click();
+  const editor = cleanedEditor(page);
+  await expect(
+    editor.getByRole("heading", { name: "Settlement" }),
+  ).toBeVisible();
+  // The transcript is deleted elsewhere, so the edit cannot be kept.
+  await page.evaluate(
+    ([store, id]) => {
+      const stored: unknown = JSON.parse(sessionStorage.getItem(store) ?? "[]");
+      sessionStorage.setItem(
+        store,
+        JSON.stringify(
+          Array.isArray(stored)
+            ? stored.filter((kept) => Reflect.get(kept, "id") !== id)
+            : [],
+        ),
+      );
+    },
+    [HISTORY_STORE, KEPT[0].id] as const,
+  );
+  await typeAfter(page, "with costs", ` ${EDIT}`);
+  await expect(page.getByRole("alert")).toHaveText(t.history.gone);
+
+  await emitTauriEvent(page, "transcribe-close-requested");
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(t.history.closeTitle);
+  // Keep open: the window stays, with the edit to copy.
+  await dialog.getByRole("button", { name: t.history.keepOpen }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(editor).toContainText(EDIT);
+  expect(await closeAnswers(page)).toEqual(["writing", "stay"]);
+
+  await emitTauriEvent(page, "transcribe-close-requested");
+  await dialog.getByRole("button", { name: t.history.closeAnyway }).click();
+  await expect
+    .poll(async () => closeAnswers(page))
+    .toEqual(["writing", "stay", "writing", "close"]);
+  expect(pageErrors).toEqual([]);
+  expect(await unexpectedTauriCalls(page)).toEqual([]);
+});
+
 test("a transcript is deleted from the list once the delete is confirmed", async ({
   page,
 }) => {
   const { pageErrors } = await open(page, "light", { history: KEPT });
   const t = en.transcribe;
-  const settlement = historyRow(page, "Porada Horáková");
+  const settlement = historyRow(page, "Porada s klientem");
   await settlement.click();
   await expect(cleanedEditor(page)).toBeVisible();
   const openDelete = async () => {
@@ -1224,7 +1354,10 @@ test("a transcript is deleted from the list once the delete is confirmed", async
   await openDelete();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText(
-    t.history.deleteDescription.replace("{name}", "Porada Horáková 2026-11-12"),
+    t.history.deleteDescription.replace(
+      "{name}",
+      "Porada s klientem 2026-11-12",
+    ),
   );
   // Cancelling keeps it.
   await dialog.getByRole("button", { name: t.history.cancel }).click();
@@ -1240,7 +1373,7 @@ test("a transcript is deleted from the list once the delete is confirmed", async
     KEPT[0].id,
   );
   await page.reload();
-  await expect(historyRow(page, "Jednání Kratochvíl")).toBeVisible();
+  await expect(historyRow(page, "Jednání o smíru")).toBeVisible();
   await expect(settlement).toHaveCount(0);
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);

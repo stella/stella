@@ -15,7 +15,7 @@ need:
 ```ts
 import { lookupByIco } from "@stll/business-registries/ares";
 
-const company = await lookupByIco("27082440");
+const company = await lookupByIco("99000008");
 ```
 
 A namespace re-export is also available from the root entry:
@@ -23,7 +23,7 @@ A namespace re-export is also available from the root entry:
 ```ts
 import { ares } from "@stll/business-registries";
 
-await ares.lookupByIco("27082440");
+await ares.lookupByIco("99000008");
 ```
 
 Browser applications initialize the validation runtime once during startup. Calls
@@ -64,7 +64,7 @@ import { runEntityCheck } from "@stll/business-registries/entity-checks";
 
 const result = await runEntityCheck({
   kind: "cz-insolvency",
-  subject: { type: "company-id", value: "26863154" },
+  subject: { type: "company-id", value: "99300516" },
 });
 ```
 

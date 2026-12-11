@@ -22,7 +22,6 @@ const { COMPOSER_LIST_VIEWPORT_CLASS_NAME } =
   await import("./composer-submenu-search");
 const { ChatMatterPicker } = await import("./chat-matter-picker");
 
-afterEach(cleanup);
 afterAll(async () => {
   cleanup();
   await unregisterDomEnvironment();
@@ -66,6 +65,7 @@ const firstMatterHref = `/workspaces/${firstMatter.id}`;
 /** Every selection the picker reported, in order. */
 const changes: unknown[] = [];
 afterEach(() => {
+  cleanup();
   changes.length = 0;
 });
 

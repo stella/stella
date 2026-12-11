@@ -14,43 +14,43 @@ import type { VocabularyCandidate } from "./vocabulary";
 
 test("vocabulary keeps ranked Czech and Slovak spelling and distinct inflections", () => {
   const candidates = [
-    { term: "ZOFIA HRUSKOVA", kind: "person", weight: 1 },
-    { term: "Žofia Hrušková", kind: "party", weight: 4 },
-    { term: "Žofii Hruškové", kind: "person", weight: 3 },
-    { term: "Žofie Hruškové", kind: "person", weight: 3 },
-    { term: "  ŽOFIA   HRUŠKOVÁ  ", kind: "glossary", weight: 2 },
-    { term: "Řehoř Vřesovec", kind: "person", weight: 3, lastUsedAt: 20 },
-    { term: "Řehoř Vřesovec", kind: "person", weight: 3, lastUsedAt: 10 },
+    { term: "ZLUTA HRUSKA", kind: "person", weight: 1 },
+    { term: "Žlutá Hruška", kind: "party", weight: 4 },
+    { term: "Žluté Hrušce", kind: "person", weight: 3 },
+    { term: "Žluté Hrušky", kind: "person", weight: 3 },
+    { term: "  ŽLUTÁ   HRUŠKA  ", kind: "glossary", weight: 2 },
+    { term: "Řeřicha Vřesovec", kind: "person", weight: 3, lastUsedAt: 20 },
+    { term: "Řeřicha Vřesovec", kind: "person", weight: 3, lastUsedAt: 10 },
   ] as const satisfies readonly VocabularyCandidate[];
   const selection = budgetVocabulary({
     candidates,
     mechanism: "groq-prompt",
   }).unwrap();
   expect(selection.terms).toEqual([
-    "Žofia Hrušková",
-    "Řehoř Vřesovec",
-    "Žofii Hruškové",
-    "Žofie Hruškové",
+    "Žlutá Hruška",
+    "Řeřicha Vřesovec",
+    "Žluté Hrušce",
+    "Žluté Hrušky",
   ]);
   expect(selection.mechanism).toBe("groq-prompt");
   if (selection.mechanism === "groq-prompt") {
     expect(selection.prompt).toBe(selection.terms.join(", "));
   }
-  expect(candidates.at(0)?.term).toBe("ZOFIA HRUSKOVA");
+  expect(candidates.at(0)?.term).toBe("ZLUTA HRUSKA");
 });
 
 test("vocabulary deduplicates canonically equivalent Unicode without changing selected spelling", () => {
-  const decomposed = "Z\u030cofia Hrus\u030ckova\u0301";
-  expect(decomposed).not.toBe("Žofia Hrušková");
+  const decomposed = "Z\u030cluta\u0301 Hrus\u030cka";
+  expect(decomposed).not.toBe("Žlutá Hruška");
   expect(
     budgetVocabulary({
       mechanism: "context-hint",
       candidates: [
-        { term: "Žofia Hrušková", kind: "person", weight: 2 },
+        { term: "Žlutá Hruška", kind: "person", weight: 2 },
         { term: decomposed, kind: "person", weight: 1 },
       ],
     }).unwrap().terms,
-  ).toEqual(["Žofia Hrušková"]);
+  ).toEqual(["Žlutá Hruška"]);
 });
 
 test("vocabulary skips oversized terms and budgets prompt separators", () => {
@@ -94,11 +94,11 @@ test("vocabulary disables hints and enforces phrase count limits", () => {
 test("vocabulary rejects malformed ranking inputs", () => {
   for (const candidate of [
     { term: " ", kind: "person", weight: 1 },
-    { term: "Žofia", kind: "person", weight: Number.NaN },
-    { term: "Žofia", kind: "person", weight: Number.POSITIVE_INFINITY },
-    { term: "Žofia", kind: "person", weight: 1, lastUsedAt: -1 },
-    { term: "Žofia", kind: "person", weight: 1, lastUsedAt: 1.5 },
-    { term: "Žofia", kind: "person", weight: 1, lastUsedAt: Number.NaN },
+    { term: "Žlutá", kind: "person", weight: Number.NaN },
+    { term: "Žlutá", kind: "person", weight: Number.POSITIVE_INFINITY },
+    { term: "Žlutá", kind: "person", weight: 1, lastUsedAt: -1 },
+    { term: "Žlutá", kind: "person", weight: 1, lastUsedAt: 1.5 },
+    { term: "Žlutá", kind: "person", weight: 1, lastUsedAt: Number.NaN },
   ] as const satisfies readonly VocabularyCandidate[]) {
     const result = budgetVocabulary({
       candidates: [candidate],
@@ -121,14 +121,7 @@ const mechanismArbitrary = fc.constantFrom(
 const candidate = fc.record({
   term: fc
     .array(
-      fc.constantFrom(
-        "Žofia",
-        "Hrušková",
-        "Hruškovej",
-        "Řehoř",
-        "Vřesovce",
-        "🗂️",
-      ),
+      fc.constantFrom("Žlutá", "Hruška", "Hrušky", "Řeřicha", "Vřesovce", "🗂️"),
       {
         minLength: 1,
         maxLength: 12,

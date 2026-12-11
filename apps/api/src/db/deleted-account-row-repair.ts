@@ -12,6 +12,8 @@
  * to gate and never defers.
  */
 
+import { runRawTransaction } from "../lib/db/raw-transaction";
+import { abortTransaction } from "../lib/db/transaction-abort";
 import {
   setDedicatedLockTimeout,
   setDedicatedStatementTimeout,
@@ -58,20 +60,19 @@ const readCompletion = async (
       };
 
 const repair = async (connection: OnlineMigrationConnection): Promise<void> => {
-  await connection.execute("BEGIN");
   // A failure is rolled back so the session stays usable for the lock
   // release, then rethrown to fail the migrate task.
-  try {
+  const repaired = await runRawTransaction(connection, "BEGIN", async () => {
     await setDedicatedLockTimeout(connection.execute, LOCK_TIMEOUT_MS);
     await setDedicatedStatementTimeout(
       connection.execute,
       STATEMENT_TIMEOUT_MS,
     );
     await connection.execute(CLEAR_SQL);
-    await connection.execute("COMMIT");
-  } catch (error: unknown) {
-    await connection.execute("ROLLBACK");
-    throw error;
+    return { end: "commit", value: undefined };
+  });
+  if (repaired.isErr()) {
+    abortTransaction(repaired.error);
   }
 };
 

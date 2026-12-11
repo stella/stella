@@ -59,8 +59,8 @@ afterEach(() => {
 
 describe("lookupByIco", () => {
   test("finds the record by IČO, then reads its current view", async () => {
-    const search = await readFixture<unknown>("search-by-ico-eset.json");
-    const entity = await readFixture<unknown>("entity-eset.json");
+    const search = await readFixture<unknown>("search-by-ico-sro.json");
+    const entity = await readFixture<unknown>("entity-sro.json");
     const requests: URL[] = [];
     restore = installFetchStub(async (url) => {
       requests.push(url);
@@ -68,27 +68,27 @@ describe("lookupByIco", () => {
     });
 
     const result = (
-      await lookupByIco("31 333 532", { observer: "unobserved" })
+      await lookupByIco("98 327 381", { observer: "unobserved" })
     ).unwrap();
 
     expect(requests.map((url) => url.pathname)).toEqual([
       "/rpo/v1/search",
-      "/rpo/v1/entity/937053",
+      "/rpo/v1/entity/1418226",
     ]);
-    expect(requests[0]?.searchParams.get("identifier")).toBe("31333532");
+    expect(requests[0]?.searchParams.get("identifier")).toBe("98327381");
     expect(requests[1]?.searchParams.has("showHistoricalData")).toBe(false);
-    expect(result?.name).toBe("ESET, spol. s r.o.");
+    expect(result?.name).toBe("Tavira Systems, spol. s r.o.");
     // The current view has one seat; the search row supplies the history.
-    expect(result?.address?.street).toBe("Einsteinova 24");
+    expect(result?.address?.street).toBe("Kopčianska 92");
     expect(result?.formerAddresses.map(({ value }) => value.street)).toEqual([
-      "Pionierska 9/A",
-      "Ondavská 3",
+      "Račianska 33/A",
+      "Svätoplukova 11",
     ]);
   });
 
   test("asks for historical data in the historical view", async () => {
-    const search = await readFixture<unknown>("search-by-ico-eset.json");
-    const entity = await readFixture<unknown>("entity-eset-historical.json");
+    const search = await readFixture<unknown>("search-by-ico-sro.json");
+    const entity = await readFixture<unknown>("entity-sro-historical.json");
     const entityUrls: URL[] = [];
     restore = installFetchStub(async (url) => {
       if (isEntityRequest(url)) {
@@ -99,7 +99,7 @@ describe("lookupByIco", () => {
     });
 
     const result = (
-      await lookupByIco("31333532", {
+      await lookupByIco("98327381", {
         observer: "unobserved",
         view: "historical",
       })
@@ -115,24 +115,24 @@ describe("lookupByIco", () => {
 
   test("names a terminated entity from its search row", async () => {
     const { results } = await readFixture<RpoRawSearchResponse>(
-      "search-by-name-slovnaft.json",
+      "search-by-name.json",
     );
-    const search = { results: results.filter(({ id }) => id === 297_265) };
+    const search = { results: results.filter(({ id }) => id === 612_904) };
     const entity = await readFixture<unknown>("entity-terminated.json");
     restore = installFetchStub(async (url) =>
       jsonResponse(isEntityRequest(url) ? entity : search),
     );
 
     const result = (
-      await lookupByIco("35681039", { observer: "unobserved" })
+      await lookupByIco("98155466", { observer: "unobserved" })
     ).unwrap();
 
     expect(result).toMatchObject({
-      name: "Slovnaft Retail, s.r.o.",
-      status: { type: "terminated", terminatedAt: "2023-07-05" },
+      name: "Vahonaft Retail, s.r.o.",
+      status: { type: "terminated", terminatedAt: "2022-07-05" },
       statutoryBodies: [],
       successors: [
-        { ico: "31322832", name: "SLOVNAFT, a.s.", validFrom: "2023-07-05" },
+        { ico: "98171003", name: "VAHONAFT, a.s.", validFrom: "2022-07-05" },
       ],
     });
     expect(result?.formerNames.length).toBeGreaterThan(0);
@@ -141,36 +141,36 @@ describe("lookupByIco", () => {
 
   test("keeps the record's name and seat when the search row has none", async () => {
     const { results } = await readFixture<RpoRawSearchResponse>(
-      "search-by-ico-eset.json",
+      "search-by-ico-sro.json",
     );
     const row = results.at(0);
     if (!row) {
-      throw new Error("ESET search fixture must hold a row");
+      throw new Error("recorded search fixture must hold a row");
     }
     const bare = { ...row, fullNames: [], addresses: [] };
-    const entity = await readFixture<unknown>("entity-eset.json");
+    const entity = await readFixture<unknown>("entity-sro.json");
     restore = installFetchStub(async (url) =>
       jsonResponse(isEntityRequest(url) ? entity : { results: [bare] }),
     );
 
     const result = (
-      await lookupByIco("31333532", { observer: "unobserved" })
+      await lookupByIco("98327381", { observer: "unobserved" })
     ).unwrap();
 
-    expect(result?.name).toBe("ESET, spol. s r.o.");
-    expect(result?.address?.street).toBe("Einsteinova 24");
+    expect(result?.name).toBe("Tavira Systems, spol. s r.o.");
+    expect(result?.address?.street).toBe("Kopčianska 92");
   });
 
   test("prefers the record still in existence when an IČO has several", async () => {
     const { results } = await readFixture<RpoRawSearchResponse>(
-      "search-by-ico-eset.json",
+      "search-by-ico-sro.json",
     );
     const live = results.at(0);
     if (!live) {
-      throw new Error("ESET search fixture must hold a row");
+      throw new Error("recorded search fixture must hold a row");
     }
     const ended = { ...live, id: live.id + 1, termination: "2000-01-01" };
-    const entity = await readFixture<unknown>("entity-eset.json");
+    const entity = await readFixture<unknown>("entity-sro.json");
     let entityPath = "";
     restore = installFetchStub(async (url) => {
       if (isEntityRequest(url)) {
@@ -180,7 +180,7 @@ describe("lookupByIco", () => {
       return jsonResponse({ results: [ended, live] });
     });
 
-    (await lookupByIco("31333532", { observer: "unobserved" })).unwrap();
+    (await lookupByIco("98327381", { observer: "unobserved" })).unwrap();
 
     expect(entityPath).toBe(`/rpo/v1/entity/${live.id}`);
   });
@@ -196,20 +196,20 @@ describe("lookupByIco", () => {
     });
 
     expect(
-      (await lookupByIco("31333532", { observer: "unobserved" })).unwrap(),
+      (await lookupByIco("98004310", { observer: "unobserved" })).unwrap(),
     ).toBeNull();
     expect(requests.some(isEntityRequest)).toBe(false);
   });
 
   test("returns null when the entity record is gone", async () => {
-    const search = await readFixture<unknown>("search-by-ico-eset.json");
+    const search = await readFixture<unknown>("search-by-ico-sro.json");
     const notFound = await readFixture<unknown>("entity-not-found.json");
     restore = installFetchStub(async (url) =>
       isEntityRequest(url) ? jsonResponse(notFound, 404) : jsonResponse(search),
     );
 
     expect(
-      (await lookupByIco("31333532", { observer: "unobserved" })).unwrap(),
+      (await lookupByIco("98327381", { observer: "unobserved" })).unwrap(),
     ).toBeNull();
   });
 
@@ -234,7 +234,7 @@ describe("lookupByIco", () => {
       return jsonResponse({ results: [] });
     });
 
-    for (const input of ["3133353", "313335322", "ESET"]) {
+    for (const input of ["9800431", "980043100", "Dunajská logistika"]) {
       expect(
         await errorOf(lookupByIco(input, { observer: "unobserved" })),
       ).toBeInstanceOf(RpoValidationError);
@@ -254,7 +254,7 @@ describe("upstream failures", () => {
     );
 
     expect(
-      (await errorOf(lookupByIco("31333532", { observer: "unobserved" })))
+      (await errorOf(lookupByIco("98004310", { observer: "unobserved" })))
         ?.message,
     ).toBe("RPO 200: invalid JSON payload");
   });
@@ -264,7 +264,7 @@ describe("upstream failures", () => {
     restore = installFetchStub(async () => jsonResponse(body, 400));
 
     const rejection = await errorOf(
-      searchByName("ESET", { observer: "unobserved" }),
+      searchByName("Dunajská logistika", { observer: "unobserved" }),
     );
 
     expect(rejection).toBeInstanceOf(RpoAPIError);
@@ -280,7 +280,9 @@ describe("upstream failures", () => {
     );
 
     expect(
-      await errorOf(searchByName("ESET", { observer: "unobserved" })),
+      await errorOf(
+        searchByName("Dunajská logistika", { observer: "unobserved" }),
+      ),
     ).toMatchObject({
       name: "RpoAPIError",
       httpStatus: 502,
@@ -294,7 +296,7 @@ describe("upstream failures", () => {
     });
 
     expect(
-      await errorOf(lookupByIco("31333532", { observer: "unobserved" })),
+      await errorOf(lookupByIco("98004310", { observer: "unobserved" })),
     ).toBeInstanceOf(RpoRequestError);
   });
 
@@ -302,8 +304,11 @@ describe("upstream failures", () => {
     restore = installFetchStub(async () => jsonResponse({ data: [] }));
 
     expect(
-      (await errorOf(searchByName("ESET", { observer: "unobserved" })))
-        ?.message,
+      (
+        await errorOf(
+          searchByName("Dunajská logistika", { observer: "unobserved" }),
+        )
+      )?.message,
     ).toContain("unexpected JSON payload shape");
   });
 
@@ -313,7 +318,7 @@ describe("upstream failures", () => {
     );
 
     expect(
-      await errorOf(lookupByIco("31333532", { observer: "unobserved" })),
+      await errorOf(lookupByIco("98004310", { observer: "unobserved" })),
     ).toBeInstanceOf(RpoAPIError);
   });
 
@@ -323,16 +328,19 @@ describe("upstream failures", () => {
         results: [
           {
             id: 1,
-            identifiers: [{ value: "31333532" }],
-            fullNames: [{ value: { text: "ESET" } }],
+            identifiers: [{ value: "98004310" }],
+            fullNames: [{ value: { text: "Dunajská logistika" } }],
           },
         ],
       }),
     );
 
     expect(
-      (await errorOf(searchByName("ESET", { observer: "unobserved" })))
-        ?.message,
+      (
+        await errorOf(
+          searchByName("Dunajská logistika", { observer: "unobserved" }),
+        )
+      )?.message,
     ).toContain("unexpected JSON payload shape");
   });
 });
@@ -340,7 +348,7 @@ describe("upstream failures", () => {
 describe("searchByName", () => {
   test("ranks whole-name matches and live entities first", async () => {
     const fixture = await readFixture<RpoRawSearchResponse>(
-      "search-by-name-slovnaft.json",
+      "search-by-name.json",
     );
     let fullName = "";
     restore = installFetchStub(async (url) => {
@@ -349,24 +357,24 @@ describe("searchByName", () => {
     });
 
     const results = (
-      await searchByName(" slovnaft ", { observer: "unobserved", limit: 100 })
+      await searchByName(" vahonaft ", { observer: "unobserved", limit: 100 })
     ).unwrap();
 
-    expect(fullName).toBe("slovnaft");
+    expect(fullName).toBe("vahonaft");
     // Every upstream row survives the ranking.
     const byNumber = (a: number, b: number): number => a - b;
     expect(results.map(({ rpoId }) => rpoId).toSorted(byNumber)).toEqual(
       fixture.results.map(({ id }) => id).toSorted(byNumber),
     );
     const first = results.at(0);
-    expect(first?.name.toLowerCase()).toStartWith("slovnaft");
+    expect(first?.name.toLowerCase()).toStartWith("vahonaft");
     expect(first?.status.type).toBe("active");
     // A row whose name lacks the query never outranks one that has it,
-    // matched regardless of case and diacritics ("Slovnafť").
+    // matched regardless of case and diacritics ("Vahonafť").
     const hasQuery = results.map(({ name }) =>
       stripUnicodeMarks(name, { form: "NFD", markClass: "combining" })
         .toLowerCase()
-        .includes("slovnaft"),
+        .includes("vahonaft"),
     );
     expect(hasQuery).toContain(false);
     expect(hasQuery.indexOf(false)).toBeGreaterThan(hasQuery.lastIndexOf(true));
@@ -374,15 +382,15 @@ describe("searchByName", () => {
 
   test("applies the limit after ranking", async () => {
     const fixture = await readFixture<RpoRawSearchResponse>(
-      "search-by-name-slovnaft.json",
+      "search-by-name.json",
     );
     restore = installFetchStub(async () => jsonResponse(fixture));
 
     const all = (
-      await searchByName("slovnaft", { observer: "unobserved", limit: 100 })
+      await searchByName("vahonaft", { observer: "unobserved", limit: 100 })
     ).unwrap();
     const top = (
-      await searchByName("slovnaft", { observer: "unobserved", limit: 3 })
+      await searchByName("vahonaft", { observer: "unobserved", limit: 3 })
     ).unwrap();
 
     expect(top).toEqual(all.slice(0, 3));

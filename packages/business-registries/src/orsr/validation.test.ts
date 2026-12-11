@@ -4,31 +4,29 @@ import { normalizeIco, validateIco } from "./validation.js";
 
 describe("normalizeIco", () => {
   test("strips spaces and dashes", () => {
-    expect(normalizeIco(" 31 333 532 ")).toBe("31333532");
-    expect(normalizeIco("31-333-532")).toBe("31333532");
+    expect(normalizeIco(" 98 004 310 ")).toBe("98004310");
+    expect(normalizeIco("98-004-310")).toBe("98004310");
   });
 });
 
 describe("validateIco", () => {
   test("accepts known-valid Slovak IČOs", () => {
-    // ESET, spol. s r.o.
-    expect(validateIco("31333532")).toBe(true);
-    // VOLKSWAGEN SLOVAKIA, a.s.
-    expect(validateIco("35757442")).toBe(true);
-    // Slovak Telekom, a.s.
-    expect(validateIco("35763469")).toBe(true);
+    // Synthetic, registered to no one
+    expect(validateIco("98004310")).toBe(true);
+    expect(validateIco("98901923")).toBe(true);
+    expect(validateIco("98595580")).toBe(true);
   });
 
   test("rejects wrong-length / non-digit inputs", () => {
-    expect(validateIco("3133353")).toBe(false);
-    expect(validateIco("313335322")).toBe(false);
+    expect(validateIco("9800431")).toBe(false);
+    expect(validateIco("980043100")).toBe(false);
     expect(validateIco("abcdefgh")).toBe(false);
     expect(validateIco("")).toBe(false);
   });
 
   test("rejects bad MOD-11 checksums", () => {
-    // 31333532 is valid; bump the last digit.
-    expect(validateIco("31333531")).toBe(false);
-    expect(validateIco("31333533")).toBe(false);
+    // 98004310 is valid; bump the last digit.
+    expect(validateIco("98004311")).toBe(false);
+    expect(validateIco("98004319")).toBe(false);
   });
 });

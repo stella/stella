@@ -232,6 +232,18 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   createCreditNote: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  // Deleting an invoice returns its time entries and expenses to unbilled.
+  deleteInvoice: {
+    resources: [
+      RESOURCE_TYPE.INVOICE,
+      RESOURCE_TYPE.TIME_ENTRY,
+      RESOURCE_TYPE.EXPENSE,
+    ],
+  },
+  // A delivered invoice corrected by a credit note and a linked replacement draft.
+  correctInvoice: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   createAdvanceInvoice: {
     resources: [RESOURCE_TYPE.INVOICE],
   },

@@ -2337,6 +2337,66 @@ export const releaseInvoiceTimeEntries = async (
   return reverted;
 };
 
+/** Every expense an invoice bills, or those a credit note credits in full. */
+type ReleasedExpenses =
+  | { type: "invoice" }
+  | { type: "credited"; expenseIds: readonly SafeId<"expense">[] };
+
+/** Expenses return to approved and unbilled, each audited. */
+export const releaseInvoiceExpenses = async (
+  tx: Transaction,
+  {
+    invoiceId,
+    selection,
+    now,
+    recordAuditEvent,
+  }: {
+    invoiceId: SafeId<"invoice">;
+    selection: ReleasedExpenses;
+    now: Date;
+    recordAuditEvent: AuditRecorder;
+  },
+) => {
+  const selected = (() => {
+    switch (selection.type) {
+      case "invoice":
+        return undefined;
+      case "credited":
+        return inArray(expenses.id, [...selection.expenseIds]);
+      default:
+        selection satisfies never;
+        return panic("Unknown expense release");
+    }
+  })();
+  const released = await tx
+    .update(expenses)
+    .set({
+      status: BILLING_STATUS.APPROVED,
+      invoiceId: null,
+      updatedAt: now,
+    })
+    .where(and(eq(expenses.invoiceId, invoiceId), selected))
+    .returning({ id: expenses.id });
+  if (released.length > 0) {
+    await recordAuditEvent(
+      tx,
+      released.map((row) => ({
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
+        resourceId: row.id,
+        changes: {
+          status: {
+            old: BILLING_STATUS.BILLED,
+            new: BILLING_STATUS.APPROVED,
+          },
+          invoiceId: { old: invoiceId, new: null },
+        },
+      })),
+    );
+  }
+  return released;
+};
+
 type DeriveCaseLawParsedInputStateBatchOptions = {
   tx: Transaction;
   ids: readonly SafeId<"caseLawDecision">[];

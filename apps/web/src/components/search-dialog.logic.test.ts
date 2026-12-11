@@ -113,7 +113,7 @@ describe("lazy search groups", () => {
   test("only starts an expanded group in an open All browse search", () => {
     const modes = ["browse", "pick"] as const;
     const scopes = SEARCH_SCOPES;
-    const queries = ["", " ", "\t\n", "\u00a0", "ALZA", " 27082440 ", "عقد"];
+    const queries = ["", " ", "\t\n", "\u00a0", "LHOTICE", " 99000008 ", "عقد"];
     let activeStates = 0;
     for (const open of [false, true]) {
       for (const mode of modes) {

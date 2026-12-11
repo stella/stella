@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 
 import { mapWithConcurrency } from "@stll/concurrency";
+import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -158,9 +159,18 @@ export type CorpusPackStageEntry = {
 };
 
 type StagedPlan = {
-  entry: CorpusPackStageEntry;
+  decisionId: SafeId<"caseLawDecision">;
+  jurisdiction: string;
   members: CorpusPackMemberInput[];
   contentHash: string;
+  /** The UTF-8 size of the full text the text member frames (`fulltextBytesOf`). */
+  fulltextBytes: number | null;
+};
+
+/** A staged decision's write and every member address its pack gave it. */
+export type LandedStage = {
+  write: StagedCorpusWrite;
+  locations: PackedMemberLocations;
 };
 
 const stagedCorpusWrite = (
@@ -215,11 +225,140 @@ export const stageNewCorpusPayloads = async ({
       operation: planStagedEntry,
     })
   ).flatMap((outcome) => (outcome.type === "planned" ? [outcome.plan] : []));
+  for (const [decisionId, { write }] of await stagePlans({
+    scopedDb,
+    putPacks,
+    planned,
+    ...(signal === undefined ? {} : { signal }),
+    ...(s3Policy === undefined ? {} : { s3Policy }),
+  })) {
+    staged.set(decisionId, write);
+  }
+  return staged;
+};
+
+/** One decision's members as the bulk transform stored them, digest beside. */
+export type FramedCorpusMember = {
+  kind: CorpusPackMemberInput["kind"];
+  /** The member's footer hash: the document's, or a raw member's envelope's. */
+  contentHash: string;
+  /** The stored frame, exactly as a pack keeps it. */
+  bytes: Uint8Array;
+  /** SHA-256 of `bytes`, as the transform recorded it. */
+  sha256: string;
+};
+
+export type FramedCorpusStageEntry = {
+  decisionId: SafeId<"caseLawDecision">;
+  jurisdiction: string;
+  /** The document's content hash, which the row's corpus pointers carry. */
+  contentHash: string;
+  /** The UTF-8 size of the full text the text member frames. */
+  fulltextBytes: number | null;
+  /** Its text, sections and ast frames, and any other member that rides with them. */
+  members: readonly FramedCorpusMember[];
+};
+
+/**
+ * Stage decisions whose members a bulk transform already framed: the same
+ * packing, reservation and transfer as `stageNewCorpusPayloads`, which stays
+ * the only way a pack is put, without planning the frames again. Each
+ * member's bytes are checked against the digest the transform recorded before
+ * anything is packed, so a pack only ever takes the bytes the transform
+ * wrote; a mismatch panics, since the shard that held it was admitted whole.
+ *
+ * Every entry must carry its text, sections and ast frames, as a row's
+ * corpus pointers name all three. A decision comes back with every address
+ * its pack gave it (a raw member's among them) only once that pack landed
+ * under its reservation; one already stored, reserved elsewhere or whose
+ * pack did not land is absent, and the caller treats it as not loaded.
+ */
+export const stageFramedCorpusPayloads = async ({
+  scopedDb,
+  putPacks,
+  signal,
+  s3Policy,
+  entries,
+}: {
+  scopedDb: ScopedDb;
+  putPacks: typeof putCorpusPacks;
+  signal?: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+  entries: readonly FramedCorpusStageEntry[];
+}): Promise<Map<SafeId<"caseLawDecision">, LandedStage>> => {
+  if (signal?.aborted === true) {
+    return new Map();
+  }
+  if (
+    new Set(entries.map(({ decisionId }) => decisionId)).size !== entries.length
+  ) {
+    return panic("A framed stage names a decision twice");
+  }
+  const planned = entries.map((entry): StagedPlan => {
+    const kinds = new Set(entry.members.map(({ kind }) => kind));
+    if (
+      kinds.size !== entry.members.length ||
+      !kinds.has("text") ||
+      !kinds.has("sections") ||
+      !kinds.has("ast")
+    ) {
+      return panic(
+        `Framed members of ${entry.decisionId} are not one text, sections and ast frame each`,
+      );
+    }
+    for (const member of entry.members) {
+      if (sha256Hex(member.bytes) !== member.sha256) {
+        return panic(
+          `Framed ${member.kind} member of ${entry.decisionId} does not match its digest`,
+        );
+      }
+    }
+    return {
+      decisionId: entry.decisionId,
+      jurisdiction: entry.jurisdiction,
+      members: entry.members.map(({ kind, contentHash, bytes }) => ({
+        documentId: entry.decisionId,
+        kind,
+        contentHash,
+        bytes,
+      })),
+      contentHash: entry.contentHash,
+      fulltextBytes: entry.fulltextBytes,
+    };
+  });
+  return await stagePlans({
+    scopedDb,
+    putPacks,
+    planned,
+    ...(signal === undefined ? {} : { signal }),
+    ...(s3Policy === undefined ? {} : { s3Policy }),
+  });
+};
+
+/**
+ * Pack planned decisions per jurisdiction under the ceiling, one pack in
+ * flight at a time, and keep what landed. Never throws: a pack that did not
+ * land costs its decisions their stage, and its cause is reported.
+ */
+const stagePlans = async ({
+  scopedDb,
+  putPacks,
+  signal,
+  s3Policy,
+  planned,
+}: {
+  scopedDb: ScopedDb;
+  putPacks: typeof putCorpusPacks;
+  signal?: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
+  planned: readonly StagedPlan[];
+}): Promise<Map<SafeId<"caseLawDecision">, LandedStage>> => {
+  const staged = new Map<SafeId<"caseLawDecision">, LandedStage>();
   const byJurisdiction = new Map<string, StagedPlan[]>();
   for (const plan of planned) {
-    const group = byJurisdiction.get(plan.entry.jurisdiction);
+    const group = byJurisdiction.get(plan.jurisdiction);
     if (group === undefined) {
-      byJurisdiction.set(plan.entry.jurisdiction, [plan]);
+      byJurisdiction.set(plan.jurisdiction, [plan]);
     } else {
       group.push(plan);
     }
@@ -256,8 +395,8 @@ export const stageNewCorpusPayloads = async ({
       });
       continue;
     }
-    for (const [decisionId, write] of pack.value) {
-      staged.set(decisionId, write);
+    for (const [decisionId, landedStage] of pack.value) {
+      staged.set(decisionId, landedStage);
     }
   }
   return staged;
@@ -329,13 +468,16 @@ const planStagedEntry = async (
   return {
     type: "planned",
     plan: {
-      entry: { ...entry, payload },
+      decisionId: entry.decisionId,
+      jurisdiction: entry.jurisdiction,
       members: [
         member("text", frames.text),
         member("sections", frames.sections),
         member("ast", frames.ast),
       ],
       contentHash: plan.written.contentHash,
+      // The text member is framed from this text (`corpusPayloadFrames`).
+      fulltextBytes: fulltextBytesOf(payload.text),
     },
   };
 };
@@ -354,10 +496,8 @@ const stagePack = async ({
   group: readonly StagedPlan[];
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
-}): Promise<
-  Result<Map<SafeId<"caseLawDecision">, StagedCorpusWrite>, unknown>
-> => {
-  const landed = new Map<SafeId<"caseLawDecision">, StagedCorpusWrite>();
+}): Promise<Result<Map<SafeId<"caseLawDecision">, LandedStage>, unknown>> => {
+  const landed = new Map<SafeId<"caseLawDecision">, LandedStage>();
   // Aborted between packs: reserve nothing more; the decisions stop at
   // their own abort checks.
   if (signal?.aborted === true) {
@@ -372,14 +512,14 @@ const stagePack = async ({
   }
   const addressed = group.map((plan) => {
     const locations =
-      packed.value.locations.get(plan.entry.decisionId) ??
+      packed.value.locations.get(plan.decisionId) ??
       panic("Staged members lost their addresses");
     return {
-      decisionId: plan.entry.decisionId,
+      decisionId: plan.decisionId,
+      locations,
       packKey: solePackKey(locations),
       written: packedWrite(locations, plan.contentHash),
-      // The text member is framed from this text (`corpusPayloadFrames`).
-      fulltextBytes: fulltextBytesOf(plan.entry.payload.text),
+      fulltextBytes: plan.fulltextBytes,
     };
   });
   const reserved = await reserveNewCaseLawCorpusUploadIntents({
@@ -413,13 +553,13 @@ const stagePack = async ({
     });
     return Result.err(transferred.error);
   }
-  for (const { decisionId, written, fulltextBytes } of addressed) {
+  for (const { decisionId, locations, written, fulltextBytes } of addressed) {
     const intentId = reserved.intents.get(decisionId);
     if (intentId !== undefined) {
-      landed.set(
-        decisionId,
-        stagedCorpusWrite(intentId, written, fulltextBytes),
-      );
+      landed.set(decisionId, {
+        write: stagedCorpusWrite(intentId, written, fulltextBytes),
+        locations,
+      });
     }
   }
   return Result.ok(landed);

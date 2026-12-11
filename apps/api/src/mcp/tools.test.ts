@@ -2129,7 +2129,7 @@ describe("OpenAI-compatible MCP tools", () => {
         },
       );
       const result = await handleMcpToolCall({
-        args: { registry: "krs", query: "0000123456" },
+        args: { registry: "krs", query: "0001952764" },
         context: {
           ...baseContext,
           loadEnabledRegistrySlugs: async () =>
@@ -2151,7 +2151,7 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(executeRegistryLookupMock).toHaveBeenCalledTimes(1);
       expect(executeRegistryLookupMock.mock.calls.at(0)?.at(0)).toMatchObject({
         handler: { slug: "krs" },
-        query: "0000123456",
+        query: "0001952764",
       });
     });
 
@@ -2186,7 +2186,7 @@ describe("OpenAI-compatible MCP tools", () => {
         }),
       );
       await handleMcpToolCall({
-        args: { registry: "orsr", query: "31333532", detail: "full" },
+        args: { registry: "orsr", query: "98004310", detail: "full" },
         context: {
           ...baseContext,
           testDependencies: {
@@ -2328,7 +2328,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
   describe("check_counterparty", () => {
     const source = CZ_INSOLVENCY_SOURCE;
-    const company = { type: "company-id", value: "26863154" } as const;
+    const company = { type: "company-id", value: "99300516" } as const;
     const clearOutcome = {
       status: "clear",
       kind: "cz-insolvency",
@@ -2346,8 +2346,8 @@ describe("OpenAI-compatible MCP tools", () => {
         source: CZ_VAT_RELIABILITY_SOURCE,
         subject: {
           type: "tax-id",
-          value: "CZ00121100",
-          derivedFrom: { type: "company-id", value: "00121100" },
+          value: "CZ89277562",
+          derivedFrom: { type: "company-id", value: "89277562" },
         },
         checkedAt: "2026-09-26T14:00:00Z",
         sourceDataAsOf: null,
@@ -2355,12 +2355,12 @@ describe("OpenAI-compatible MCP tools", () => {
         findings: [{ type: "unreliable-vat-payer", publishedOn: "2017-03-16" }],
         record: {
           subjectType: "vat-payer",
-          name: "LIDRU, A.S.",
-          address: "153, LIBOTENICE, 41201 LIBOTENICE, Česká republika",
+          name: "LIBOCHOVICKÁ ZEMĚDĚLSKÁ, A.S.",
+          address: "48, LIBOCHOVICE, 41117 LIBOCHOVICE, Česká republika",
           taxOfficeCode: "456",
           publishedAccounts: [
             {
-              account: "258795779/0600",
+              account: "2874193017/0600",
               publishedOn: "2023-07-26",
               withdrawnOn: null,
             },
@@ -2385,21 +2385,21 @@ describe("OpenAI-compatible MCP tools", () => {
         totalMatches: 1,
         findings: [
           {
-            fileNumber: "25 INS 10525/2016",
+            fileNumber: "25 INS 61432/2016",
             court: "Krajský soud v Ostravě",
             phase: "ongoing",
             stateCode: "REORGANIZ",
             matchedBy: "company-id",
             debtor: {
-              name: "Správa pohledávek OKD, a.s.",
+              name: "Doubravská správa pohledávek, a.s.",
               firstName: null,
-              companyId: "26863154",
+              companyId: "99300516",
               birthDate: null,
-              address: "Stonavská 2179, 735 06 Karviná",
+              address: "Hornosušská 412, 735 06 Karviná",
             },
             insolvencyDeclaredOn: "2016-05-09",
             insolvencyEndedOn: null,
-            url: "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=3BD92F3EAA724B37ACCEDD86B31BE055",
+            url: "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=7C1A05E9D3B84F62A91E40B7C25D6F18",
           },
         ],
         record: null,
@@ -2445,7 +2445,7 @@ describe("OpenAI-compatible MCP tools", () => {
           async () => Result.ok(structuredClone(outcome)),
           {
             check: "cz-insolvency",
-            subject: { type: "company-id", company_id: "26863154" },
+            subject: { type: "company-id", company_id: "99300516" },
           },
         );
         expect(result.isError).toBeUndefined();
@@ -2462,7 +2462,7 @@ describe("OpenAI-compatible MCP tools", () => {
           authority: "Ministerstwo Finansów",
           url: "https://www.gov.pl/web/kas/api-wykazu-podatnikow-vat",
         },
-        subject: { type: "tax-id", value: "7740001454", derivedFrom: null },
+        subject: { type: "tax-id", value: "6621635637", derivedFrom: null },
         checkedAt: "2026-12-02T10:00:00Z",
         sourceDataAsOf: null,
         vatRegistration: {
@@ -2476,12 +2476,12 @@ describe("OpenAI-compatible MCP tools", () => {
       );
       const result = await callWith(runEntityCheck, {
         check: "pl-vat-status",
-        subject: { type: "tax-id", tax_id: "7740001454" },
+        subject: { type: "tax-id", tax_id: "6621635637" },
         as_of: "2026-12-02",
       });
       expect(runEntityCheck.mock.calls.at(0)?.at(0)).toMatchObject({
         kind: "pl-vat-status",
-        subject: { type: "tax-id", value: "7740001454" },
+        subject: { type: "tax-id", value: "6621635637" },
         asOf: "2026-12-02",
       });
       expect(result.isError).toBeUndefined();
@@ -2647,12 +2647,12 @@ describe("OpenAI-compatible MCP tools", () => {
         );
         const result = await callSanctions(runSanctionsCheck, {
           type: "company-id",
-          company_id: "0000028860",
+          company_id: "0001946305",
           country: "Poland",
         });
         expect(runSanctionsCheck.mock.calls.at(0)?.at(0)?.subject).toEqual({
           type: "company-id",
-          value: "0000028860",
+          value: "0001946305",
           country: "PL",
         });
         expect(parseToolPayload(result)).toMatchObject({
@@ -2673,12 +2673,12 @@ describe("OpenAI-compatible MCP tools", () => {
         });
         await callSanctions(runSanctionsCheck, {
           type: "company-id",
-          company_id: "35757442",
+          company_id: "98901923",
           country: "Slovakia",
         });
         await callSanctions(runSanctionsCheck, {
           type: "company-id",
-          company_id: "26863154",
+          company_id: "99300516",
         });
         expect(
           runSanctionsCheck.mock.calls.map((call) => call.at(0)?.subject),
@@ -2690,8 +2690,8 @@ describe("OpenAI-compatible MCP tools", () => {
             dateOfBirth: { precision: "year", year: 1960 },
             nationalityCodes: ["RU", "SK"],
           },
-          { type: "company-id", value: "35757442", country: "SK" },
-          { type: "company-id", value: "26863154", country: "CZ" },
+          { type: "company-id", value: "98901923", country: "SK" },
+          { type: "company-id", value: "99300516", country: "CZ" },
         ]);
       });
 
@@ -2700,7 +2700,7 @@ describe("OpenAI-compatible MCP tools", () => {
           async () => panic("The lists must not be screened"),
           {
             type: "tax-id",
-            tax_id: "CZ45274649",
+            tax_id: "CZ89644255",
           },
         );
         const error = validationEnvelope(result);

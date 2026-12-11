@@ -88,22 +88,22 @@ const authorFieldMarkers = async (
 };
 
 const KRS_ADDRESS = {
-  line1: "ul. Stanisława Matyi 8",
+  line1: "ul. Głogowska 214/3",
   line2: null,
-  postalCode: "61-586",
+  postalCode: "60-104",
   city: "Poznań",
   region: "wielkopolskie",
   country: "Polska",
-  textAddress: "ul. Stanisława Matyi 8, 61-586 Poznań",
+  textAddress: "ul. Głogowska 214/3, 60-104 Poznań",
 };
 
 const KRS_HIT: BusinessRegistryHit = {
   registry: "krs",
-  id: "0000123456",
-  name: "Żabka Polska sp. z o.o.",
+  id: "0001952764",
+  name: "Chłodnie Rataje sp. z o.o.",
   legalForm: "spółka z ograniczoną odpowiedzialnością",
   address: KRS_ADDRESS,
-  registryUrl: "https://example.invalid/krs/0000123456",
+  registryUrl: "https://example.invalid/krs/0001952764",
 };
 
 // An empty default template falls back to the deterministic "name, address"
@@ -119,8 +119,8 @@ const hitResolver =
 
 describe("isPlausibleLookupValue", () => {
   test("accepts a 10-digit KRS number, whitespace-tolerant", () => {
-    expect(isPlausibleLookupValue("krs", "0000123456")).toBe(true);
-    expect(isPlausibleLookupValue("krs", " 0000 592 109 ")).toBe(true);
+    expect(isPlausibleLookupValue("krs", "0001952764")).toBe(true);
+    expect(isPlausibleLookupValue("krs", " 0001 970 042 ")).toBe(true);
   });
 
   test("accepts a numeric DENUE establishment Id", () => {
@@ -130,7 +130,7 @@ describe("isPlausibleLookupValue", () => {
 
   test("rejects short, long, and non-numeric inputs", () => {
     expect(isPlausibleLookupValue("krs", "123456")).toBe(false);
-    expect(isPlausibleLookupValue("krs", "00001234560")).toBe(false);
+    expect(isPlausibleLookupValue("krs", "00019527640")).toBe(false);
     expect(isPlausibleLookupValue("krs", "KRS0123456")).toBe(false);
   });
 });
@@ -138,7 +138,7 @@ describe("isPlausibleLookupValue", () => {
 describe("renderLookupHit", () => {
   test("renders a registry-specific identification reference", () => {
     expect(renderLookupHit(KRS_HIT)).toBe(
-      "**Żabka Polska sp. z o.o.**, siedziba: Poznań, adres: ul. Stanisława Matyi 8, 61-586 Poznań, numer w Krajowym Rejestrze Sądowym: 0000123456",
+      "**Chłodnie Rataje sp. z o.o.**, siedziba: Poznań, adres: ul. Głogowska 214/3, 60-104 Poznań, numer w Krajowym Rejestrze Sądowym: 0001952764",
     );
   });
 
@@ -149,10 +149,10 @@ describe("renderLookupHit", () => {
         address: { ...KRS_ADDRESS, textAddress: null },
       }),
     ).toBe(
-      "**Żabka Polska sp. z o.o.**, siedziba: Poznań, numer w Krajowym Rejestrze Sądowym: 0000123456",
+      "**Chłodnie Rataje sp. z o.o.**, siedziba: Poznań, numer w Krajowym Rejestrze Sądowym: 0001952764",
     );
     expect(renderLookupHit({ ...KRS_HIT, address: null })).toBe(
-      "**Żabka Polska sp. z o.o.**, numer w Krajowym Rejestrze Sądowym: 0000123456",
+      "**Chłodnie Rataje sp. z o.o.**, numer w Krajowym Rejestrze Sądowym: 0001952764",
     );
   });
 
@@ -208,12 +208,12 @@ describe("renderLookupHit", () => {
 
   test("keeps a French legal entity's SIREN distinct from a branch SIRET", () => {
     const headOffice = {
-      siret: "55208131700018",
+      siret: "41624824300014",
       isHeadOffice: true,
       address: {
-        textAddress: "22 avenue de Wagram, 75008 Paris",
-        street: "22 avenue de Wagram",
-        postalCode: "75008",
+        textAddress: "37 rue de Turbigo, 75003 Paris",
+        street: "37 rue de Turbigo",
+        postalCode: "75003",
         city: "Paris",
         country: "France",
       },
@@ -224,7 +224,7 @@ describe("renderLookupHit", () => {
     } as const;
     const branch = {
       ...headOffice,
-      siret: "55208131701234",
+      siret: "41624824301234",
       isHeadOffice: false,
       address: {
         ...headOffice.address,
@@ -237,7 +237,7 @@ describe("renderLookupHit", () => {
     const hit = {
       registry: "recherche-entreprises",
       id: branch.siret,
-      name: "EXEMPLE SA",
+      name: "FERRONNERIE VALMOREL SA",
       legalForm: "5599",
       address: {
         line1: branch.address.street,
@@ -248,12 +248,12 @@ describe("renderLookupHit", () => {
         country: branch.address.country,
         textAddress: branch.address.textAddress,
       },
-      registryUrl: "https://example.invalid/fr/552081317",
+      registryUrl: "https://example.invalid/fr/416248243",
       details: {
         registry: "recherche-entreprises",
         company: {
-          siren: "552081317",
-          name: "EXEMPLE SA",
+          siren: "416248243",
+          name: "FERRONNERIE VALMOREL SA",
           legalFormCode: "5599",
           shortName: null,
           headOffice,
@@ -262,32 +262,32 @@ describe("renderLookupHit", () => {
           registeredAt: null,
           ceasedAt: null,
           directors: [],
-          registryUrl: "https://example.invalid/fr/552081317",
+          registryUrl: "https://example.invalid/fr/416248243",
         },
       },
     } satisfies BusinessRegistryHit;
 
     expect(renderLookupOutput(null, hit)).toBe(
-      "**EXEMPLE SA**, dont le siège social est situé 22 avenue de Wagram, 75008 Paris, numéro SIREN 552 081 317",
+      "**FERRONNERIE VALMOREL SA**, dont le siège social est situé 37 rue de Turbigo, 75003 Paris, numéro SIREN 416 248 243",
     );
     expect(
       renderLookupOutput("SIREN [SIREN spaced], SIRET [SIRET spaced]", hit),
-    ).toBe("SIREN 552 081 317, SIRET 552 081 317 01234");
+    ).toBe("SIREN 416 248 243, SIRET 416 248 243 01234");
   });
 
   test("renders a French head-office hit without a branch SIRET", () => {
     const hit = {
       registry: "recherche-entreprises",
-      id: "552081317",
-      name: "EXEMPLE SA",
+      id: "416248243",
+      name: "FERRONNERIE VALMOREL SA",
       legalForm: "5599",
       address: null,
-      registryUrl: "https://example.invalid/fr/552081317",
+      registryUrl: "https://example.invalid/fr/416248243",
       details: {
         registry: "recherche-entreprises",
         company: {
-          siren: "552081317",
-          name: "EXEMPLE SA",
+          siren: "416248243",
+          name: "FERRONNERIE VALMOREL SA",
           legalFormCode: "5599",
           shortName: null,
           headOffice: null,
@@ -296,25 +296,25 @@ describe("renderLookupHit", () => {
           registeredAt: null,
           ceasedAt: null,
           directors: [],
-          registryUrl: "https://example.invalid/fr/552081317",
+          registryUrl: "https://example.invalid/fr/416248243",
         },
       },
     } satisfies BusinessRegistryHit;
     expect(
       renderLookupOutput("SIREN [SIREN spaced] SIRET [SIRET spaced]", hit),
-    ).toBe("SIREN 552 081 317 SIRET");
+    ).toBe("SIREN 416 248 243 SIRET");
   });
 
   test.each([
-    ["942404110", "94-2404110"],
+    ["079104382", "07-9104382"],
     // EDGAR has returned a punctuated EIN before: it is passed through, not
     // punctuated twice.
-    ["94-2404110", "94-2404110"],
+    ["07-9104382", "07-9104382"],
     [null, ""],
   ])("punctuates the EDGAR EIN %s for a US party block", (ein, dashed) => {
     const company = {
-      cik: "0000320193",
-      name: "Apple Inc.",
+      cik: "0009871203",
+      name: "Harlow Creek Instruments, Inc.",
       sic: null,
       sicDescription: null,
       tickers: [],
@@ -324,7 +324,7 @@ describe("renderLookupHit", () => {
       formerNames: [],
       recentFilings: [],
       status: { type: "active" },
-      registryUrl: "https://example.invalid/us/0000320193",
+      registryUrl: "https://example.invalid/us/0009871203",
     } satisfies EdgarCompany;
     const hit = {
       registry: "edgar",
@@ -343,15 +343,15 @@ describe("renderLookupHit", () => {
   test("groups a Norwegian organisasjonsnummer", () => {
     const hit = {
       registry: "brreg",
-      id: "923609016",
-      name: "EXEMPLE AS",
+      id: "960913485",
+      name: "FJORDVIK MARITIM AS",
       legalForm: "AS",
       address: null,
-      registryUrl: "https://example.invalid/no/923609016",
+      registryUrl: "https://example.invalid/no/960913485",
     } satisfies BusinessRegistryHit;
     expect(
       renderLookupOutput("organisasjonsnummer [registry number spaced]", hit),
-    ).toBe("organisasjonsnummer 923 609 016");
+    ).toBe("organisasjonsnummer 960 913 485");
   });
 });
 
@@ -360,39 +360,39 @@ describe("renderLookupOutput", () => {
     [
       "Městský soud v Praze",
       "B",
-      "8573",
+      "4471",
       "Praha 7",
-      "**Example a.s.**, se sídlem Praha 7, IČO: 270 82 440, zapsaná v obchodním rejstříku vedeném Městským soudem v Praze pod sp. zn. B 8573",
+      "**Lhotická energetika a.s.**, se sídlem Praha 7, IČO: 990 00 008, zapsaná v obchodním rejstříku vedeném Městským soudem v Praze pod sp. zn. B 4471",
     ],
     [
       "UNKNOWN",
       "B",
-      "8573",
+      "4471",
       "Praha 7",
-      "**Example a.s.**, se sídlem Praha 7, IČO: 270 82 440",
+      "**Lhotická energetika a.s.**, se sídlem Praha 7, IČO: 990 00 008",
     ],
-    [null, "B", "8573", null, "**Example a.s.**, IČO: 270 82 440"],
+    [null, "B", "4471", null, "**Lhotická energetika a.s.**, IČO: 990 00 008"],
     [
       "Městský soud v Praze",
       "",
-      "8573",
+      "4471",
       "Praha 7",
-      "**Example a.s.**, se sídlem Praha 7, IČO: 270 82 440",
+      "**Lhotická energetika a.s.**, se sídlem Praha 7, IČO: 990 00 008",
     ],
     [
       "Městský soud v Praze",
       "B",
       "",
       "Praha 7",
-      "**Example a.s.**, se sídlem Praha 7, IČO: 270 82 440",
+      "**Lhotická energetika a.s.**, se sídlem Praha 7, IČO: 990 00 008",
     ],
   ])(
     "uses the ARES default without inventing absent particulars: %s/%s/%s/%s",
     (court, section, insert, address, expected) => {
       const company = {
         ...parseResRecord({
-          ico: "27082440",
-          obchodniJmeno: "Example a.s.",
+          ico: "99000008",
+          obchodniJmeno: "Lhotická energetika a.s.",
           pravniForma: "121",
           primarniZaznam: true,
         }),
@@ -416,7 +416,7 @@ describe("renderLookupOutput", () => {
           "Custom **[company name]** ([registry number])",
           hit,
         ),
-      ).toBe("Custom **Example a.s.** (27082440)");
+      ).toBe("Custom **Lhotická energetika a.s.** (99000008)");
       expect(stripLookupMarkdown(renderLookupOutput(null, hit))).toBe(
         expected.replaceAll("**", ""),
       );
@@ -504,15 +504,15 @@ describe("renderLookupOutput", () => {
   });
 
   test.each([
-    ["Městský soud v Praze", "B", "8573"],
+    ["Městský soud v Praze", "B", "4471"],
     [null, "", ""],
   ])(
     "a saved copy of the previous ARES built-in still renders as the built-in: %s",
     (court, section, insert) => {
       const company = {
         ...parseResRecord({
-          ico: "27082440",
-          obchodniJmeno: "Example a.s.",
+          ico: "99000008",
+          obchodniJmeno: "Lhotická energetika a.s.",
           pravniForma: "121",
           primarniZaznam: true,
         }),
@@ -537,8 +537,8 @@ describe("renderLookupOutput", () => {
     (legalForm) => {
       const company = {
         ...parseResRecord({
-          ico: "27082440",
-          obchodniJmeno: "Example",
+          ico: "99000008",
+          obchodniJmeno: "Lhotická energetika",
           primarniZaznam: true,
         }),
         legalForm,
@@ -558,10 +558,10 @@ describe("renderLookupOutput", () => {
         details: { registry: "ares", company },
       } satisfies BusinessRegistryHit;
       expect(renderLookupOutput(null, hit)).toBe(
-        "**Example**, IČO: 270 82 440",
+        "**Lhotická energetika**, IČO: 990 00 008",
       );
       expect(renderLookupOutput(ARES_DEFAULT_FORMAT, hit)).toBe(
-        "**Example**, IČO: 270 82 440",
+        "**Lhotická energetika**, IČO: 990 00 008",
       );
     },
   );
@@ -580,12 +580,12 @@ describe("renderLookupOutput", () => {
     (court, instrumental, genitive) => {
       const company = {
         ...parseResRecord({
-          ico: "27082440",
-          obchodniJmeno: "Alza.cz a.s.",
+          ico: "99000008",
+          obchodniJmeno: "Lhotická energetika a.s.",
           primarniZaznam: true,
         }),
         courtFile:
-          court === null ? null : { court, section: "B", insert: "8573" },
+          court === null ? null : { court, section: "B", insert: "4471" },
       };
       const hit = {
         registry: "ares",
@@ -603,7 +603,7 @@ describe("renderLookupOutput", () => {
         `u ${genitive}`.trim(),
       );
       expect(renderLookupOutput("IČO: [registry number spaced]", hit)).toBe(
-        "IČO: 270 82 440",
+        "IČO: 990 00 008",
       );
     },
   );
@@ -619,11 +619,11 @@ describe("renderLookupOutput", () => {
     "renders the declined ORSR court token from %s",
     (courtName, court, genitive) => {
       const company = {
-        ico: "31322832",
-        name: "ESET, spol. s r.o.",
+        ico: "98004310",
+        name: "Dunajská logistika, s.r.o.",
         legalForm: "Spoločnosť s ručením obmedzeným",
         address: null,
-        courtFile: { court, courtName, section: "Sro", insertNumber: "3586" },
+        courtFile: { court, courtName, section: "Sro", insertNumber: "48217" },
         establishedAt: null,
         terminatedAt: null,
         shareCapital: null,
@@ -632,7 +632,7 @@ describe("renderLookupOutput", () => {
         status: { type: "active" },
         statutoryBodies: [],
         stakeholders: [],
-        registryUrl: "https://example.invalid/sk/31322832",
+        registryUrl: "https://example.invalid/sk/98004310",
       } satisfies OrsrCompany;
       const hit = {
         registry: "orsr",
@@ -647,21 +647,21 @@ describe("renderLookupOutput", () => {
         renderLookupOutput("v Obchodnom registri [court genitive]", hit),
       ).toBe(`v Obchodnom registri ${genitive}`.trim());
       expect(renderLookupOutput("IČO: [registry number spaced]", hit)).toBe(
-        "IČO: 31 322 832",
+        "IČO: 98 004 310",
       );
     },
   );
   test("groups a Slovak IČO on a search row carrying no extract", () => {
     const hit = {
       registry: "orsr",
-      id: "00151653",
-      name: "Slovenská sporiteľňa, a.s.",
+      id: "00960683",
+      name: "Hornonitrianske sklady, a.s.",
       legalForm: null,
       address: null,
-      registryUrl: "https://example.invalid/sk/00151653",
+      registryUrl: "https://example.invalid/sk/00960683",
     } satisfies BusinessRegistryHit;
     expect(renderLookupOutput("IČO: [registry number spaced]", hit)).toBe(
-      "IČO: 00 151 653",
+      "IČO: 00 960 683",
     );
     expect(
       renderLookupOutput("v Obchodnom registri [court genitive]", hit),
@@ -670,8 +670,8 @@ describe("renderLookupOutput", () => {
   test("renders ARES output tokens as readable company particulars", () => {
     const company = {
       ...parseResRecord({
-        ico: "12345678",
-        obchodniJmeno: "Example s.r.o.",
+        ico: "99602164",
+        obchodniJmeno: "Kalous & Brejcha s.r.o.",
         pravniForma: "112",
         datumZapisu: "2020-09-05",
         primarniZaznam: true,
@@ -684,9 +684,9 @@ describe("renderLookupOutput", () => {
           organName: "Statutární orgán",
           members: [
             {
-              name: "Jan Novák",
+              name: "Vojtěch Kalous",
               role: "jednatel",
-              address: "Dlouhá 1, Praha",
+              address: "Kamenická 35, Praha 7",
               since: "2020-09-05",
             },
           ],
@@ -708,13 +708,13 @@ describe("renderLookupOutput", () => {
         hit,
       ),
     ).toBe(
-      "Společnost s ručením omezeným\n50 000,- Kč\n5. 9. 2020\nJednatel jedná samostatně.\n\nPodepisuje se za společnost.\nStatutární orgán\nJan Novák, jednatel, Dlouhá 1, Praha, od 5. 9. 2020",
+      "Společnost s ručením omezeným\n50 000,- Kč\n5. 9. 2020\nJednatel jedná samostatně.\n\nPodepisuje se za společnost.\nStatutární orgán\nVojtěch Kalous, jednatel, Kamenická 35, Praha 7, od 5. 9. 2020",
     );
   });
   test("renders the format template with its formatting markers intact", () => {
     expect(
       renderLookupOutput("**[company name]**, seat in *[seat]*", KRS_HIT),
-    ).toBe("**Żabka Polska sp. z o.o.**, seat in *Poznań*");
+    ).toBe("**Chłodnie Rataje sp. z o.o.**, seat in *Poznań*");
   });
 
   test("uses the KRS registered seat instead of the postal-address city", () => {
@@ -752,9 +752,9 @@ describe("renderLookupOutput", () => {
 
   test("uses the built-in format for null and the generic fallback for blank custom formats", () => {
     const fallback =
-      "Żabka Polska sp. z o.o., ul. Stanisława Matyi 8, 61-586 Poznań";
+      "Chłodnie Rataje sp. z o.o., ul. Głogowska 214/3, 60-104 Poznań";
     expect(renderLookupOutput(null, KRS_HIT)).toBe(
-      "**Żabka Polska sp. z o.o.**, siedziba: Poznań, adres: ul. Stanisława Matyi 8, 61-586 Poznań, numer w Krajowym Rejestrze Sądowym: 0000123456",
+      "**Chłodnie Rataje sp. z o.o.**, siedziba: Poznań, adres: ul. Głogowska 214/3, 60-104 Poznań, numer w Krajowym Rejestrze Sądowym: 0001952764",
     );
     expect(renderLookupOutput("  ", KRS_HIT)).toBe(fallback);
     // A template of only unknown tokens renders empty → same fallback.
@@ -764,8 +764,8 @@ describe("renderLookupOutput", () => {
 
 describe("parseLookupMarkdown", () => {
   test("parses **bold** spans into bold runs", () => {
-    expect(parseLookupMarkdown("**Acme** Ltd")).toEqual([
-      { text: "Acme", bold: true },
+    expect(parseLookupMarkdown("**Rataje** Ltd")).toEqual([
+      { text: "Rataje", bold: true },
       { text: " Ltd" },
     ]);
   });
@@ -779,9 +779,9 @@ describe("parseLookupMarkdown", () => {
 
   test("parses mixed bold and italic spans in one string", () => {
     expect(
-      parseLookupMarkdown("**Acme**, with its seat in *Poznań*, KRS 123"),
+      parseLookupMarkdown("**Rataje**, with its seat in *Poznań*, KRS 123"),
     ).toEqual([
-      { text: "Acme", bold: true },
+      { text: "Rataje", bold: true },
       { text: ", with its seat in " },
       { text: "Poznań", italic: true },
       { text: ", KRS 123" },
@@ -807,8 +807,8 @@ describe("parseLookupMarkdown", () => {
 
 describe("stripLookupMarkdown", () => {
   test("strips formatting markers for the plain-text preview", () => {
-    expect(stripLookupMarkdown("**Acme**, seat in *Poznań*")).toBe(
-      "Acme, seat in Poznań",
+    expect(stripLookupMarkdown("**Rataje**, seat in *Poznań*")).toBe(
+      "Rataje, seat in Poznań",
     );
   });
 
@@ -819,16 +819,18 @@ describe("stripLookupMarkdown", () => {
 
 describe("lookupValueFromRendered", () => {
   test("returns the plain string when no formatting is present", () => {
-    expect(lookupValueFromRendered("Acme Ltd, Poznań")).toBe(
-      "Acme Ltd, Poznań",
+    expect(lookupValueFromRendered("Rataje Ltd, Poznań")).toBe(
+      "Rataje Ltd, Poznań",
     );
     // Unmatched asterisks stay literal, so the value stays a plain string.
     expect(lookupValueFromRendered("a * b")).toBe("a * b");
   });
 
   test("returns a rich patch value when formatting is present", () => {
-    expect(lookupValueFromRendered("**Acme** Ltd")).toEqual({
-      paragraphs: [{ runs: [{ text: "Acme", bold: true }, { text: " Ltd" }] }],
+    expect(lookupValueFromRendered("**Rataje** Ltd")).toEqual({
+      paragraphs: [
+        { runs: [{ text: "Rataje", bold: true }, { text: " Ltd" }] },
+      ],
     });
   });
 });
@@ -875,21 +877,21 @@ describe("resolveLookupFields", () => {
 
   test("rejects when the registry has no match, naming the field", async () => {
     const result = await resolveLookupFields({
-      values: { buyer_krs: "0000123456" },
+      values: { buyer_krs: "0001952764" },
       fields: [krsField],
       resolve: async () => ({ type: "not-found" }),
     });
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.errors.at(0)?.message).toBe(
-        'Field "buyer_krs": no company found in KRS for "0000123456".',
+        'Field "buyer_krs": no company found in KRS for "0001952764".',
       );
     }
   });
 
   test("rejects on an upstream error, surfacing its message", async () => {
     const result = await resolveLookupFields({
-      values: { buyer_krs: "0000123456" },
+      values: { buyer_krs: "0001952764" },
       fields: [krsField],
       resolve: async () => ({ type: "error", message: "KRS API error: 503" }),
     });
@@ -903,14 +905,14 @@ describe("resolveLookupFields", () => {
 
   test("replaces the number with the deterministic rendering", async () => {
     const result = await resolveLookupFields({
-      values: { buyer_krs: "0000123456", other: "kept" },
+      values: { buyer_krs: "0001952764", other: "kept" },
       fields: [krsField],
       resolve: hitResolver(KRS_HIT),
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.values["buyer_krs"]).toBe(
-        "Żabka Polska sp. z o.o., ul. Stanisława Matyi 8, 61-586 Poznań",
+        "Chłodnie Rataje sp. z o.o., ul. Głogowska 214/3, 60-104 Poznań",
       );
       expect(result.values["other"]).toBe("kept");
     }
@@ -918,7 +920,7 @@ describe("resolveLookupFields", () => {
 
   test("replaces a nested value where resolvePath found it", async () => {
     const result = await resolveLookupFields({
-      values: { buyer: { krs: "0000123456" } },
+      values: { buyer: { krs: "0001952764" } },
       fields: [
         {
           path: "buyer.krs",
@@ -933,7 +935,7 @@ describe("resolveLookupFields", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.values["buyer"]).toEqual({
-        krs: "Żabka Polska sp. z o.o., ul. Stanisława Matyi 8, 61-586 Poznań",
+        krs: "Chłodnie Rataje sp. z o.o., ul. Głogowska 214/3, 60-104 Poznań",
       });
     }
   });
@@ -947,7 +949,7 @@ describe("resolveLookupFields", () => {
     // which is what the bare `{{ company.krs }}` marker renders.
     const result = await resolveLookupFields({
       values: {
-        companies: [{ krs: "0000123456" }, { krs: "0000123456" }],
+        companies: [{ krs: "0001952764" }, { krs: "0001952764" }],
       },
       fields: [
         {
@@ -966,9 +968,9 @@ describe("resolveLookupFields", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       const row = {
-        krs: "Żabka Polska sp. z o.o.",
-        "krs.output_1": "Żabka Polska sp. z o.o.",
-        "krs.full": "Żabka Polska sp. z o.o., seat in Poznań",
+        krs: "Chłodnie Rataje sp. z o.o.",
+        "krs.output_1": "Chłodnie Rataje sp. z o.o.",
+        "krs.full": "Chłodnie Rataje sp. z o.o., seat in Poznań",
       };
       expect(result.values["companies"]).toEqual([row, row]);
     }
@@ -1004,7 +1006,7 @@ describe("resolveLookupFields", () => {
     // [token] template is substituted from the hit, no formatter involved.
     // Grammar adjustments happen downstream in the per-occurrence aiAdapt pass.
     const result = await resolveLookupFields({
-      values: { buyer_krs: "0000123456" },
+      values: { buyer_krs: "0001952764" },
       fields: [
         {
           path: "buyer_krs",
@@ -1022,14 +1024,14 @@ describe("resolveLookupFields", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.values["buyer_krs"]).toBe(
-        "Żabka Polska sp. z o.o., seat: Poznań",
+        "Chłodnie Rataje sp. z o.o., seat: Poznań",
       );
     }
   });
 
   test("turns **bold** / *italic* in the format into a rich patch value", async () => {
     const result = await resolveLookupFields({
-      values: { buyer_krs: "0000123456" },
+      values: { buyer_krs: "0001952764" },
       fields: [
         {
           path: "buyer_krs",
@@ -1052,7 +1054,7 @@ describe("resolveLookupFields", () => {
         paragraphs: [
           {
             runs: [
-              { text: "Żabka Polska sp. z o.o.", bold: true },
+              { text: "Chłodnie Rataje sp. z o.o.", bold: true },
               { text: ", with its seat in " },
               { text: "Poznań", italic: true },
             ],
@@ -1065,7 +1067,7 @@ describe("resolveLookupFields", () => {
   test("renders two named formats off one hit alongside the default", async () => {
     let calls = 0;
     const result = await resolveLookupFields({
-      values: { company: "0000123456" },
+      values: { company: "0001952764" },
       fields: [
         {
           path: "company",
@@ -1089,13 +1091,13 @@ describe("resolveLookupFields", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       // The default marker {{company}} renders the first format.
-      expect(result.values["company"]).toBe("Żabka Polska sp. z o.o.");
+      expect(result.values["company"]).toBe("Chłodnie Rataje sp. z o.o.");
       // Each named format renders the same hit through its own template,
       // addressed by a flat dotted key matching the {{company.<key>}} marker.
       expect(result.values["company.full"]).toBe(
-        "Żabka Polska sp. z o.o., seat in Poznań",
+        "Chłodnie Rataje sp. z o.o., seat in Poznań",
       );
-      expect(result.values["company.short"]).toBe("Żabka Polska sp. z o.o.");
+      expect(result.values["company.short"]).toBe("Chłodnie Rataje sp. z o.o.");
     }
     // Resolved once for the default + both named formats.
     expect(calls).toBe(1);
@@ -1103,7 +1105,7 @@ describe("resolveLookupFields", () => {
 
   test("emits no value for an undeclared format key (stays unmatched)", async () => {
     const result = await resolveLookupFields({
-      values: { company: "0000123456" },
+      values: { company: "0001952764" },
       fields: [
         {
           path: "company",
@@ -1121,7 +1123,7 @@ describe("resolveLookupFields", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.values["company.full"]).toBe(
-        "Żabka Polska sp. z o.o., Poznań",
+        "Chłodnie Rataje sp. z o.o., Poznań",
       );
       // An unknown key was never declared, so no value is emitted for it; the
       // {{company.unknown}} marker stays unmatched (the fill's diagnostic).
@@ -1131,7 +1133,7 @@ describe("resolveLookupFields", () => {
 
   test("named-format values inherit the field's bold/italic markdown", async () => {
     const result = await resolveLookupFields({
-      values: { company: "0000123456" },
+      values: { company: "0001952764" },
       fields: [
         {
           path: "company",
@@ -1150,7 +1152,7 @@ describe("resolveLookupFields", () => {
     if (result.ok) {
       expect(result.values["company.full"]).toEqual({
         paragraphs: [
-          { runs: [{ text: "Żabka Polska sp. z o.o.", bold: true }] },
+          { runs: [{ text: "Chłodnie Rataje sp. z o.o.", bold: true }] },
         ],
       });
     }
@@ -1160,7 +1162,7 @@ describe("resolveLookupFields", () => {
     // The aiAdapt pass rewrites plain string stubs only, so the rendered
     // output stays a string with the markers removed.
     const result = await resolveLookupFields({
-      values: { buyer_krs: "0000123456" },
+      values: { buyer_krs: "0001952764" },
       fields: [
         {
           path: "buyer_krs",
@@ -1181,7 +1183,7 @@ describe("resolveLookupFields", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.values["buyer_krs"]).toBe(
-        "Żabka Polska sp. z o.o., seat: Poznań",
+        "Chłodnie Rataje sp. z o.o., seat: Poznań",
       );
     }
   });
@@ -1202,14 +1204,14 @@ describe("engine substitution of formatted lookup values", () => {
         "</w:p>",
       ].join(""),
     );
-    const value = lookupValueFromRendered("**Acme**, seat in *Poznań*");
+    const value = lookupValueFromRendered("**Rataje**, seat in *Poznań*");
 
     const result = patchXmlPart(xml, { buyer_krs: value });
 
     expect(result.changed).toBe(true);
     expect(result.xml).toContain("<w:b");
     expect(result.xml).toContain("<w:i");
-    expect(result.xml).toContain("Acme");
+    expect(result.xml).toContain("Rataje");
     expect(result.xml).toContain(", seat in ");
     expect(result.xml).toContain("Poznań");
     // Each replacement run inherits the marker run's other formatting:
@@ -1235,7 +1237,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
       permit,
       dispatch: stubDispatch({ lookup: async () => KRS_HIT }),
     });
-    const outcome = await resolver({ registry: "krs", query: "0000123456" });
+    const outcome = await resolver({ registry: "krs", query: "0001952764" });
     expect(outcome).toEqual({ type: "hit", hit: KRS_HIT });
   });
 
@@ -1246,7 +1248,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
       permit,
       dispatch: stubDispatch({ lookup: async () => null }),
     });
-    const outcome = await resolver({ registry: "krs", query: "0000123456" });
+    const outcome = await resolver({ registry: "krs", query: "0001952764" });
     expect(outcome).toEqual({ type: "not-found" });
   });
 
@@ -1261,7 +1263,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
         },
       }),
     });
-    const outcome = await resolver({ registry: "krs", query: "0000123456" });
+    const outcome = await resolver({ registry: "krs", query: "0001952764" });
     expect(outcome).toEqual({
       type: "error",
       message: "KRS number must be 10 digits",
@@ -1283,7 +1285,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
         },
       },
     });
-    const outcome = await resolver({ registry: "orsr", query: "31333532" });
+    const outcome = await resolver({ registry: "orsr", query: "98004310" });
     expect(outcome).toMatchObject({
       type: "error",
       upstreamFailure: { code: "upstream_unavailable", retryable: false },
@@ -1304,7 +1306,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
         },
       }),
     });
-    const outcome = await resolver({ registry: "krs", query: "0000123456" });
+    const outcome = await resolver({ registry: "krs", query: "0001952764" });
     expect(outcome).toMatchObject({
       type: "error",
       message: "Configure credentials for the 'krs' registry before using it",
@@ -1347,7 +1349,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
 
 describe("applyLookupFields — fill flow over a mocked dispatch", () => {
   test("rewrites the submitted KRS number in place and returns null", async () => {
-    const values: Record<string, unknown> = { buyer_krs: "0000123456" };
+    const values: Record<string, unknown> = { buyer_krs: "0001952764" };
     const error = await applyLookupFields(
       values,
       { fields: [krsField] },
@@ -1368,12 +1370,12 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
     );
     expect(error).toBeNull();
     expect(values["buyer_krs"]).toBe(
-      "Żabka Polska sp. z o.o., ul. Stanisława Matyi 8, 61-586 Poznań",
+      "Chłodnie Rataje sp. z o.o., ul. Głogowska 214/3, 60-104 Poznań",
     );
   });
 
   test("returns the combined message when a lookup fails", async () => {
-    const values: Record<string, unknown> = { buyer_krs: "0000123456" };
+    const values: Record<string, unknown> = { buyer_krs: "0001952764" };
     const error = await applyLookupFields(
       values,
       { fields: [krsField] },
@@ -1393,23 +1395,23 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
       },
     );
     expect(error).toEqual({
-      message: 'Field "buyer_krs": no company found in KRS for "0000123456".',
+      message: 'Field "buyer_krs": no company found in KRS for "0001952764".',
     });
-    expect(values["buyer_krs"]).toBe("0000123456");
+    expect(values["buyer_krs"]).toBe("0001952764");
   });
 
   test("is a no-op without a manifest", async () => {
-    const values: Record<string, unknown> = { buyer_krs: "0000123456" };
+    const values: Record<string, unknown> = { buyer_krs: "0001952764" };
     const error = await applyLookupFields(values, null, {
       resolve: hitResolver(KRS_HIT),
     });
     expect(error).toBeNull();
-    expect(values["buyer_krs"]).toBe("0000123456");
+    expect(values["buyer_krs"]).toBe("0001952764");
   });
 
   test("refuses an unconfigured registry during fill without calling it", async () => {
     let lookupCalls = 0;
-    const values: Record<string, unknown> = { buyer_krs: "0000123456" };
+    const values: Record<string, unknown> = { buyer_krs: "0001952764" };
     const error = await applyLookupFields(
       values,
       { fields: [krsField] },
@@ -1444,11 +1446,11 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
     });
     // The registry was never called; the submitted number is left untouched.
     expect(lookupCalls).toBe(0);
-    expect(values["buyer_krs"]).toBe("0000123456");
+    expect(values["buyer_krs"]).toBe("0001952764");
   });
 
   test("resolves a deployed registry through fill without jurisdiction preferences", async () => {
-    const values: Record<string, unknown> = { buyer_krs: "0000123456" };
+    const values: Record<string, unknown> = { buyer_krs: "0001952764" };
     const error = await applyLookupFields(
       values,
       { fields: [krsField] },
@@ -1470,7 +1472,7 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
     );
     expect(error).toBeNull();
     expect(values["buyer_krs"]).toBe(
-      "Żabka Polska sp. z o.o., ul. Stanisława Matyi 8, 61-586 Poznań",
+      "Chłodnie Rataje sp. z o.o., ul. Głogowska 214/3, 60-104 Poznań",
     );
   });
 });
@@ -1526,8 +1528,8 @@ describe("named-format lookup — end-to-end fill", () => {
     version: 1,
     fields: [companyField],
   };
-  const DEFAULT_RENDER = "Żabka Polska sp. z o.o.";
-  const FULL_RENDER = "Żabka Polska sp. z o.o., seat in Poznań";
+  const DEFAULT_RENDER = "Chłodnie Rataje sp. z o.o.";
+  const FULL_RENDER = "Chłodnie Rataje sp. z o.o., seat in Poznań";
 
   test("discovery + merge keeps the lookup field, drops the format marker", async () => {
     const docx = await makeDocx(
@@ -1547,7 +1549,7 @@ describe("named-format lookup — end-to-end fill", () => {
       WRAP([P("{{company}}"), P("{{company.full}}")].join("")),
     );
     const withManifest = await authorFieldMarkers(docx, manifest.fields);
-    const values: TemplateData = { company: "0000123456" };
+    const values: TemplateData = { company: "0001952764" };
 
     const stepError = await applyManifestFillSteps({
       values,
@@ -1575,7 +1577,7 @@ describe("named-format lookup — end-to-end fill", () => {
     );
     const withManifest = await authorFieldMarkers(docx, manifest.fields);
     const values: TemplateData = {
-      company: "0000123456",
+      company: "0001952764",
       items: [{ label: "A" }, { label: "B" }],
     };
 
@@ -1601,7 +1603,7 @@ describe("named-format lookup — end-to-end fill", () => {
       ),
     );
     const withManifest = await authorFieldMarkers(docx, manifest.fields);
-    const values: TemplateData = { company: "0000123456" };
+    const values: TemplateData = { company: "0001952764" };
 
     const stepError = await applyManifestFillSteps({
       values,
@@ -1621,7 +1623,7 @@ describe("named-format lookup — end-to-end fill", () => {
     // No marker carries the lookup: `company` has none of its own here, so
     // the configuration reaches the fill steps directly.
     const docx = await makeDocx(WRAP(P("{{company.unknown}}")));
-    const values: TemplateData = { company: "0000123456" };
+    const values: TemplateData = { company: "0001952764" };
 
     const stepError = await applyManifestFillSteps({
       values,
@@ -1669,12 +1671,12 @@ describe("lookup formats are addressed by their keys", () => {
     return (await zip.entry("word/document.xml")?.text()) ?? "";
   };
 
-  const NAME_RENDER = "Żabka Polska sp. z o.o.";
-  const KRS_RENDER = "KRS 0000123456";
+  const NAME_RENDER = "Chłodnie Rataje sp. z o.o.";
+  const KRS_RENDER = "KRS 0001952764";
 
   test("the first format is addressable by its key, not only by the bare marker", async () => {
     const result = await resolveLookupFields({
-      values: { company: "0000123456" },
+      values: { company: "0001952764" },
       fields: [
         {
           path: "company",
@@ -1733,7 +1735,7 @@ describe("lookup formats are addressed by their keys", () => {
     expect(resolved.map((f) => f.path)).toEqual(["company"]);
 
     let calls = 0;
-    const values: TemplateData = { company: "0000123456" };
+    const values: TemplateData = { company: "0001952764" };
     const stepError = await applyManifestFillSteps({
       values,
       manifest,
@@ -1783,7 +1785,7 @@ describe("lookup formats are addressed by their keys", () => {
     expect(resolved.map((f) => f.path)).toEqual(["company"]);
 
     let calls = 0;
-    const values: TemplateData = { company: "0000123456" };
+    const values: TemplateData = { company: "0001952764" };
     const stepError = await applyManifestFillSteps({
       values,
       manifest,
@@ -1823,15 +1825,15 @@ describe("built-in party clauses", () => {
         };
 
   const ORSR_COMPANY = {
-    ico: "31322832",
-    name: "ESET, spol. s r.o.",
+    ico: "98004310",
+    name: "Dunajská logistika, s.r.o.",
     legalForm: "Spoločnosť s ručením obmedzeným",
     address: null,
     courtFile: {
       court: "B",
       courtName: "Mestský súd Bratislava III",
       section: "Sro",
-      insertNumber: "3586",
+      insertNumber: "48217",
     },
     establishedAt: null,
     terminatedAt: null,
@@ -1841,7 +1843,7 @@ describe("built-in party clauses", () => {
     status: { type: "active" },
     statutoryBodies: [],
     stakeholders: [],
-    registryUrl: "https://example.invalid/sk/31322832",
+    registryUrl: "https://example.invalid/sk/98004310",
   } satisfies OrsrCompany;
 
   const orsrHit = (
@@ -1861,23 +1863,23 @@ describe("built-in party clauses", () => {
     expect(
       renderLookupOutput(
         null,
-        orsrHit(ORSR_COMPANY, "Einsteinova 24, Bratislava"),
+        orsrHit(ORSR_COMPANY, "Tematínska 9, Bratislava"),
       ),
     ).toBe(
-      "**ESET, spol. s r.o.**, so sídlom Einsteinova 24, Bratislava, IČO: 31 322 832, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 3586/B",
+      "**Dunajská logistika, s.r.o.**, so sídlom Tematínska 9, Bratislava, IČO: 98 004 310, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 48217/B",
     );
   });
 
   test("ORSR drops the address and the citation when they are absent", () => {
     expect(renderLookupOutput(null, orsrHit(ORSR_COMPANY, null))).toBe(
-      "**ESET, spol. s r.o.**, IČO: 31 322 832, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 3586/B",
+      "**Dunajská logistika, s.r.o.**, IČO: 98 004 310, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 48217/B",
     );
     expect(
       renderLookupOutput(
         null,
         orsrHit({ ...ORSR_COMPANY, courtFile: null }, null),
       ),
-    ).toBe("**ESET, spol. s r.o.**, IČO: 31 322 832");
+    ).toBe("**Dunajská logistika, s.r.o.**, IČO: 98 004 310");
   });
 
   test("ORSR drops the citation when the court is not a known one", () => {
@@ -1896,19 +1898,19 @@ describe("built-in party clauses", () => {
           null,
         ),
       ),
-    ).toBe("**ESET, spol. s r.o.**, IČO: 31 322 832");
+    ).toBe("**Dunajská logistika, s.r.o.**, IČO: 98 004 310");
   });
 
   test("ORSR cites the court file in the register's own order", () => {
     expect(
       renderLookupOutput("[court file]", orsrHit(ORSR_COMPANY, "Bratislava")),
-    ).toBe("Sro 3586/B");
+    ).toBe("Sro 48217/B");
     expect(
       renderLookupOutput(
         "oddiel [section], vložka [insert]",
         orsrHit(ORSR_COMPANY, "Bratislava"),
       ),
-    ).toBe("oddiel Sro, vložka 3586/B");
+    ).toBe("oddiel Sro, vložka 48217/B");
   });
 
   const rpoHit = (
@@ -1976,26 +1978,28 @@ describe("built-in party clauses", () => {
 
   const brregHit = (textAddress: string | null): BusinessRegistryHit => ({
     registry: "brreg",
-    id: "923609016",
-    name: "EXEMPLE AS",
+    id: "960913485",
+    name: "FJORDVIK MARITIM AS",
     legalForm: "AS",
     address: textAddressOf(textAddress),
-    registryUrl: "https://example.invalid/no/923609016",
+    registryUrl: "https://example.invalid/no/960913485",
   });
 
   test("brreg renders the Norwegian party clause with and without an address", () => {
     expect(
-      renderLookupOutput(null, brregHit("Snarøyveien 30, 1360 Fornebu")),
-    ).toBe("**EXEMPLE AS**, org.nr. 923 609 016, Snarøyveien 30, 1360 Fornebu");
+      renderLookupOutput(null, brregHit("Strandveien 12, 1366 Lysaker")),
+    ).toBe(
+      "**FJORDVIK MARITIM AS**, org.nr. 960 913 485, Strandveien 12, 1366 Lysaker",
+    );
     expect(renderLookupOutput(null, brregHit(null))).toBe(
-      "**EXEMPLE AS**, org.nr. 923 609 016",
+      "**FJORDVIK MARITIM AS**, org.nr. 960 913 485",
     );
   });
 
   const prhHit = (textAddress: string | null): BusinessRegistryHit => ({
     registry: "prh",
     id: "0992445-3",
-    name: "EXEMPLE OY",
+    name: "KUUSILAHDEN KONEPAJA OY",
     legalForm: null,
     address: textAddressOf(textAddress),
     registryUrl: "https://example.invalid/fi/0992445-3",
@@ -2004,9 +2008,11 @@ describe("built-in party clauses", () => {
   test("prh keeps the Y-tunnus hyphenated and parenthesised", () => {
     expect(
       renderLookupOutput(null, prhHit("Mannerheimintie 1, Helsinki")),
-    ).toBe("**EXEMPLE OY** (Y-tunnus 0992445-3), Mannerheimintie 1, Helsinki");
+    ).toBe(
+      "**KUUSILAHDEN KONEPAJA OY** (Y-tunnus 0992445-3), Mannerheimintie 1, Helsinki",
+    );
     expect(renderLookupOutput(null, prhHit(null))).toBe(
-      "**EXEMPLE OY** (Y-tunnus 0992445-3)",
+      "**KUUSILAHDEN KONEPAJA OY** (Y-tunnus 0992445-3)",
     );
   });
 
@@ -2113,12 +2119,12 @@ describe("built-in party clauses", () => {
   });
 
   const FR_HEAD_OFFICE = {
-    siret: "55208131700018",
+    siret: "41624824300014",
     isHeadOffice: true,
     address: {
-      textAddress: "22 avenue de Wagram, 75008 Paris",
-      street: "22 avenue de Wagram",
-      postalCode: "75008",
+      textAddress: "37 rue de Turbigo, 75003 Paris",
+      street: "37 rue de Turbigo",
+      postalCode: "75003",
       city: "Paris",
       country: "France",
     },
@@ -2131,16 +2137,16 @@ describe("built-in party clauses", () => {
   const frenchHit = (headOffice: typeof FR_HEAD_OFFICE | null) =>
     ({
       registry: "recherche-entreprises",
-      id: "552081317",
-      name: "EXEMPLE SA",
+      id: "416248243",
+      name: "FERRONNERIE VALMOREL SA",
       legalForm: "5599",
       address: null,
-      registryUrl: "https://example.invalid/fr/552081317",
+      registryUrl: "https://example.invalid/fr/416248243",
       details: {
         registry: "recherche-entreprises",
         company: {
-          siren: "552081317",
-          name: "EXEMPLE SA",
+          siren: "416248243",
+          name: "FERRONNERIE VALMOREL SA",
           legalFormCode: "5599",
           shortName: null,
           headOffice,
@@ -2149,19 +2155,19 @@ describe("built-in party clauses", () => {
           registeredAt: null,
           ceasedAt: null,
           directors: [],
-          registryUrl: "https://example.invalid/fr/552081317",
+          registryUrl: "https://example.invalid/fr/416248243",
         },
       },
     }) satisfies BusinessRegistryHit;
 
   test("recherche-entreprises names the siège social only when it has one", () => {
     expect(renderLookupOutput(null, frenchHit(FR_HEAD_OFFICE))).toBe(
-      "**EXEMPLE SA**, dont le siège social est situé 22 avenue de Wagram, 75008 Paris, numéro SIREN 552 081 317",
+      "**FERRONNERIE VALMOREL SA**, dont le siège social est situé 37 rue de Turbigo, 75003 Paris, numéro SIREN 416 248 243",
     );
     // A branch address is not the siège social, so the clause drops rather
     // than describing the wrong establishment.
     expect(renderLookupOutput(null, frenchHit(null))).toBe(
-      "**EXEMPLE SA**, numéro SIREN 552 081 317",
+      "**FERRONNERIE VALMOREL SA**, numéro SIREN 416 248 243",
     );
   });
 
@@ -2175,21 +2181,21 @@ describe("built-in party clauses", () => {
   ) =>
     ({
       registry: "krs",
-      id: "0000006865",
-      name: "CD PROJEKT S.A.",
+      id: "0001946283",
+      name: "Bałtycka Grupa Meblowa S.A.",
       legalForm: "spółka akcyjna",
       address: KRS_ADDRESS,
-      registryUrl: "https://example.invalid/krs/0000006865",
+      registryUrl: "https://example.invalid/krs/0001946283",
       details: {
         registry: "krs",
         entity: {
-          krsNumber: "0000006865",
+          krsNumber: "0001946283",
           register: "RejP",
-          name: "CD PROJEKT S.A.",
+          name: "Bałtycka Grupa Meblowa S.A.",
           legalForm: "spółka akcyjna",
           identifiers: {
-            nip: entity.nip === undefined ? "7342867148" : entity.nip,
-            regon: entity.regon === undefined ? "492707333" : entity.regon,
+            nip: entity.nip === undefined ? "7824165930" : entity.nip,
+            regon: entity.regon === undefined ? "302518476" : entity.regon,
           },
           shareCapital:
             entity.shareCapital === undefined
@@ -2211,7 +2217,7 @@ describe("built-in party clauses", () => {
           status: { type: "active" },
           registeredAt: null,
           lastEntryAt: null,
-          registryUrl: "https://example.invalid/krs/0000006865",
+          registryUrl: "https://example.invalid/krs/0001946283",
         },
       },
     }) satisfies BusinessRegistryHit;
@@ -2228,7 +2234,7 @@ describe("built-in party clauses", () => {
             entity: { ...hit.details.entity, register },
           },
         }),
-      ).toContain("numer w Krajowym Rejestrze Sądowym: 0000006865");
+      ).toContain("numer w Krajowym Rejestrze Sądowym: 0001946283");
     },
   );
 
@@ -2238,14 +2244,14 @@ describe("built-in party clauses", () => {
       const hit = frenchHit(FR_HEAD_OFFICE);
       hit.details.company.legalFormCode = legalFormCode;
       const output = renderLookupOutput(null, hit);
-      expect(output).toContain("numéro SIREN 552 081 317");
+      expect(output).toContain("numéro SIREN 416 248 243");
       expect(output).not.toContain("commerce et des sociétés");
     },
   );
 
   test("krs renders the komparycja particulars it has", () => {
     expect(renderLookupOutput(null, krsHit({}))).toBe(
-      "**CD PROJEKT S.A.**, siedziba: Warszawa, adres: ul. Stanisława Matyi 8, 61-586 Poznań, numer w Krajowym Rejestrze Sądowym: 0000006865, NIP 7342867148, REGON 492707333, kapitał zakładowy 100 000 000,00 PLN",
+      "**Bałtycka Grupa Meblowa S.A.**, siedziba: Warszawa, adres: ul. Głogowska 214/3, 60-104 Poznań, numer w Krajowym Rejestrze Sądowym: 0001946283, NIP 7824165930, REGON 302518476, kapitał zakładowy 100 000 000,00 PLN",
     );
   });
 
@@ -2256,7 +2262,7 @@ describe("built-in party clauses", () => {
         krsHit({ nip: null, regon: null, shareCapital: null, seat: null }),
       ),
     ).toBe(
-      "**CD PROJEKT S.A.**, adres: ul. Stanisława Matyi 8, 61-586 Poznań, numer w Krajowym Rejestrze Sądowym: 0000006865",
+      "**Bałtycka Grupa Meblowa S.A.**, adres: ul. Głogowska 214/3, 60-104 Poznań, numer w Krajowym Rejestrze Sądowym: 0001946283",
     );
   });
 
@@ -2264,8 +2270,8 @@ describe("built-in party clauses", () => {
    *  built-in row, so it must still render through the built-in path rather
    *  than as authored text frozen on the old wording. */
   test.each([
-    ["orsr", orsrHit(ORSR_COMPANY, "Einsteinova 24, Bratislava")],
-    ["brreg", brregHit("Snarøyveien 30, 1360 Fornebu")],
+    ["orsr", orsrHit(ORSR_COMPANY, "Tematínska 9, Bratislava")],
+    ["brreg", brregHit("Strandveien 12, 1366 Lysaker")],
     ["prh", prhHit("Mannerheimintie 1, Helsinki")],
     ["companies-house", companiesHouseHit("scotland", "7 Rowan Lane")],
     ["recherche-entreprises", frenchHit(FR_HEAD_OFFICE)],

@@ -358,8 +358,8 @@ mod tests {
   fn a_title_is_cleaned_and_cut_to_its_first_characters() {
     assert_eq!(bounded_title("  \u{202E}\n ", 200), None);
     assert_eq!(
-      bounded_title(" Kupní smlouva\u{2028}– Novák.docx\u{7} ", 200).as_deref(),
-      Some("Kupní smlouva– Novák.docx")
+      bounded_title(" Kupní smlouva\u{2028}– Příloha.docx\u{7} ", 200).as_deref(),
+      Some("Kupní smlouva– Příloha.docx")
     );
     let long = "📄".repeat(250);
     let cut = bounded_title(&long, 200).unwrap();

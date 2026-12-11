@@ -33,7 +33,7 @@ export type DictationTermReading =
   | { type: "invalid" };
 
 /** The key two spellings of one word share: lowercase, NFC. Diacritics stay,
- *  so "Novák" and "Novak" are two words. */
+ *  so "Prvák" and "Prvak" are two words. */
 export const dictationTermKey = (term: string): string =>
   normalizeUnicode(term, "NFC").toLowerCase();
 

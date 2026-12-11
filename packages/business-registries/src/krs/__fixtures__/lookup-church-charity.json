@@ -1,0 +1,253 @@
+{
+  "odpis": {
+    "rodzaj": "Aktualny",
+    "naglowekA": {
+      "rejestr": "RejS",
+      "numerKRS": "0001946313",
+      "dataCzasOdpisu": "11.06.2026 06:14:00",
+      "stanZDnia": "30.03.2026",
+      "dataRejestracjiWKRS": "16.03.2004",
+      "numerOstatniegoWpisu": 37,
+      "dataOstatniegoWpisu": "30.03.2026",
+      "sygnaturaAktSprawyDotyczacejOstatniegoWpisu": "WA.XIII NS-REJ.KRS/20817/26/463",
+      "oznaczenieSaduDokonujacegoOstatniegoWpisu": "SĄD REJONOWY DLA M.ST. WARSZAWY W WARSZAWIE, XIII WYDZIAŁ GOSPODARCZY KRAJOWEGO REJESTRU SĄDOWEGO",
+      "stanPozycji": 3
+    },
+    "dane": {
+      "dzial1": {
+        "danePodmiotu": {
+          "formaPrawna": "KOŚCIELNA OSOBA PRAWNA BĘDĄCA ORGANIZACJĄ POŻYTKU PUBLICZNEGO",
+          "identyfikatory": {
+            "regon": "30653451000000",
+            "nip": "6777586427"
+          },
+          "nazwa": "DZIEŁO POMOCY BRATERSKIEJ",
+          "daneOWczesniejszejRejestracji": {
+            "sadProwadzacyRejestr": "NAZWA ORGANU PROWADZĄCEGO REJESTR - MINISTER SPRAW WEWNĘTRZNYCH I ADMINISTRACJI - W TRYBIE ART. 13 UST. 1 I 2 PKT 1 I UST. 5 NA PODSTAWIE ART. 7 UST. 2 PKT 2 USTAWY Z DNIA 17 MAJA 1989R. O STOSUNKU PAŃSTWA DO KOŚCIOŁA KATOLICKIEGO W RZECZYPOSPOLITEJ POLSKIEJ (DZ. U. NR 29, POZ. 154 Z PÓŹN. ZM.)"
+          },
+          "czyPosiadaStatusOPP": true
+        },
+        "siedzibaIAdres": {
+          "siedziba": {
+            "kraj": "POLSKA",
+            "wojewodztwo": "MAZOWIECKIE",
+            "powiat": "M. ST. WARSZAWA",
+            "gmina": "M. ST. WARSZAWA",
+            "miejscowosc": "WARSZAWA"
+          },
+          "adres": {
+            "ulica": "LESZNO",
+            "nrDomu": "38",
+            "miejscowosc": "WARSZAWA",
+            "kodPocztowy": "01-192",
+            "poczta": "WARSZAWA",
+            "kraj": "POLSKA"
+          },
+          "adresStronyInternetowej": "WWW.DZIELOPOMOCYBRATERSKIEJ.PL",
+          "adresDoDoreczenElektronicznychWpisanyDoBAE": "AE:PL-60418-25397-KTRNB-52"
+        },
+        "umowaStatut": {
+          "informacjaOZawarciuZmianieUmowyStatutu": [
+            {
+              "zawarcieZmianaUmowyStatutu": "21.10.1990 R., ZMIANA § 22 UST. 2 STATUTU"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "09.10.2008 R., ZMIANA § 24 UST. 3 STATUTU"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "26.03.2011 R., ZMIANA § 6 UST. 3 STATUTU"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "20.10.2013 R., ZMIANA § 8 UST. 3 STATUTU"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "20.06.2015 R., ZMIANA § 4 UST. 3 STATUTU"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "15.10.2016 R., ZMIANA § 9 UST. 1 STATUTU"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "06.10.2018 R., ZMIANA § 13 UST. 3 STATUTU"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "22.06.2021 R., ZMIANA § 22 UST. 3 STATUTU"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "24.03.2023 R., ZMIANA § 11 UST. 2 STATUTU"
+            }
+          ]
+        },
+        "pozostaleInformacje": {
+          "czasNaJakiUtworzonyZostalPodmiot": "NIEOZNACZONY"
+        },
+        "organSprawujacyNadzor": {
+          "nazwa": "KURIA DIECEZJALNA NADWIŚLAŃSKA"
+        }
+      },
+      "dzial2": {
+        "reprezentacja": {
+          "nazwaOrganu": "DYREKTOR",
+          "sposobReprezentacji": "- DYREKTOR REPREZENTUJE JEDNOOSOBOWO DZIEŁO POMOCY BRATERSKIEJ I WYSTĘPUJE W JEJ IMIENIU ZGODNIE Z PRZEPISAMI PRAWA [§12 UST.1 PKT 2) W ZW. Z §10 STATUTU];\n- REPREZENTOWANIE DZIEŁO POMOCY BRATERSKIEJ PRZEZ ZASTĘPCĘ DYREKTORA MOŻLIWE JEST WYŁĄCZNIE NA PODSTAWIE I W ZAKRESIE PEŁNOMOCNICTWA UDZIELONEGO PRZEZ DYREKTORA W IMIENIU DZIEŁO POMOCY BRATERSKIEJ [§13 UST.2 W ZW. Z §10 STATUTU]",
+          "sklad": [
+            {
+              "nazwisko": {
+                "nazwiskoICzlon": "W****"
+              },
+              "imiona": {
+                "imie": "H******",
+                "imieDrugie": "K*****"
+              },
+              "identyfikator": {
+                "pesel": "6**********"
+              },
+              "funkcjaWOrganie": "DYREKTOR"
+            }
+          ]
+        },
+        "organNadzoru": [
+          {
+            "nazwa": "KOMISJA NADZORCZA",
+            "sklad": [
+              {
+                "nazwisko": {
+                  "nazwiskoICzlon": "W****"
+                },
+                "imiona": {
+                  "imie": "H****"
+                },
+                "identyfikator": {
+                  "pesel": "5**********"
+                }
+              },
+              {
+                "nazwisko": {
+                  "nazwiskoICzlon": "G********"
+                },
+                "imiona": {
+                  "imie": "S*********",
+                  "imieDrugie": "B******"
+                },
+                "identyfikator": {
+                  "pesel": "6**********"
+                }
+              },
+              {
+                "nazwisko": {
+                  "nazwiskoICzlon": "H*****"
+                },
+                "imiona": {
+                  "imie": "S*********",
+                  "imieDrugie": "Z****"
+                },
+                "identyfikator": {
+                  "pesel": "6**********"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "dzial3": {
+        "wzmiankiOZlozonychDokumentach": {
+          "wzmiankaOZlozeniuRocznegoSprawozdaniaFinansowego": [
+            {
+              "dataZlozenia": "07.07.2006",
+              "zaOkresOdDo": "01.01.2005-31.12.2005"
+            },
+            {
+              "dataZlozenia": "14.04.2007",
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006"
+            },
+            {
+              "dataZlozenia": "27.07.2008",
+              "zaOkresOdDo": "01.01.2007 - 31.12.2007"
+            },
+            {
+              "dataZlozenia": "24.07.2009",
+              "zaOkresOdDo": "01.01.2008 R. -  31.12.2008 R."
+            }
+          ],
+          "wzmiankaOZlozeniuSprawozdaniaZDzialalnosci": [
+            {
+              "zaOkresOdDo": "SPRAWOZDANIE MERYTORYCZNE Z DZIAŁALNOŚCI 01.01.2005-31.12.2005"
+            },
+            {
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006 SPRAWOZDANIE Z DZIAŁALNOŚCI ORGANIZACJI POŻYTKU PUBLICZNEGO"
+            },
+            {
+              "zaOkresOdDo": "01.01.2007 - 31.12.2007 MERYTORYCZNE SPRAWOZDANIE Z DZIAŁALNOŚCI ORGANIZACJI POŻYTKU PUBLICZNEGO"
+            },
+            {
+              "zaOkresOdDo": "01.01.2008 R.-31.12.2008 R. MERYTORYCZNE SPRAWOZDANIE Z DZIAŁALNOŚCI ORGANIZACJI POŻYTKU PUBLICZNEGO"
+            }
+          ]
+        },
+        "celDzialaniaOrganizacji": {
+          "celDzialania": "CELEM DZIEŁA JEST KOŚCIELNA DZIAŁALNOŚĆ MIŁOSIERDZIA REALIZOWANA W ZAKRESIE POTRZEB DUCHOWYCH I MATERIALNYCH CZŁOWIEKA ORAZ DZIAŁALNOŚĆ POŻYTKU PUBLICZNEGO W SFERZE ZADAŃ OKREŚLONYCH W STATUCIE, W TYM DZIAŁALNOŚĆ CHARYTATYWNA I HUMANITARNA PEŁNIONA W DUCHU POSZANOWANIA OSOBY LUDZKIEJ BEZ WZGLĘDU NA WYZNANIE, ŚWIATOPOGLĄD, NARODOWOŚĆ, RASĘ I PRZEKONANIE."
+        },
+        "przedmiotDzialalnosciOPP": {
+          "odplatnyPkd": [],
+          "nieodplatnyPkd": [
+            {
+              "opis": "DZIAŁALNOŚĆ POZOSTAŁYCH ORGANIZACJI CZŁONKOWSKICH,GDZIE INDZIEJ NIESKLASYFIKOWANA",
+              "kodDzial": "94",
+              "kodKlasa": "99",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "POZOSTAŁA POMOC SPOŁECZNA BEZ ZAKWATEROWANIA, GDZIE INDZIEJ NIESKLASYFIKOWANA",
+              "kodDzial": "88",
+              "kodKlasa": "99",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "WYDAWANIE KSIĄŻEK",
+              "kodDzial": "58",
+              "kodKlasa": "11",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "DZIAŁALNOŚĆ ZWIĄZANA Z ORGANIZACJĄ TARGÓW, WYSTAW I KONGRESÓW",
+              "kodDzial": "82",
+              "kodKlasa": "30",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "DZIAŁALNOŚĆ WSPOMAGAJĄCA EDUKACJĘ, GDZIE INDZIEJ NIESKLASYFIKOWANA",
+              "kodDzial": "85",
+              "kodKlasa": "69",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "POMOC SPOŁECZNA Z ZAKWATEROWANIEM DLA OSÓB Z ZABURZENIAMI PSYCHICZNYMI LUB UZALEŻNIENIAMI",
+              "kodDzial": "87",
+              "kodKlasa": "20",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "POMOC SPOŁECZNA Z ZAKWATEROWANIEM ZAPEWNIAJĄCA OPIEKĘ PIELĘGNIARSKĄ",
+              "kodDzial": "87",
+              "kodKlasa": "10",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "POZOSTAŁA POMOC SPOŁECZNA Z ZAKWATEROWANIEM, GDZIE INDZIEJ NIESKLASYFIKOWANA",
+              "kodDzial": "87",
+              "kodKlasa": "99",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "POMOC SPOŁECZNA BEZ ZAKWATEROWANIA DLA OSÓB STARSZYCH LUB OSÓB Z NIEPEŁNOSPRAWNOŚCIAMI",
+              "kodDzial": "88",
+              "kodKlasa": "10",
+              "kodPodklasa": "Z"
+            }
+          ]
+        }
+      },
+      "dzial4": {},
+      "dzial5": {},
+      "dzial6": {}
+    }
+  }
+}

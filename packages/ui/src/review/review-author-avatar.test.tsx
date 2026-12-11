@@ -10,7 +10,7 @@ import {
 describe("ReviewAuthorAvatar", () => {
   test("falls back to initials when there is no image", () => {
     const markup = renderToStaticMarkup(
-      <ReviewAuthorAvatar name="Eva Schmidt" />,
+      <ReviewAuthorAvatar name="East Side" />,
     );
 
     expect(markup).toContain("ES");
@@ -31,7 +31,7 @@ describe("ReviewAuthorAvatar", () => {
 
   test("a deleted account reads as inactive", () => {
     const markup = renderToStaticMarkup(
-      <ReviewAuthorAvatar deleted name="Eva Schmidt" />,
+      <ReviewAuthorAvatar deleted name="East Side" />,
     );
 
     expect(markup).toContain("grayscale");

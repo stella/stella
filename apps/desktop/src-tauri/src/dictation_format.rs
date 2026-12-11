@@ -802,13 +802,13 @@ mod tests {
       Segment::LineBreak,
       bold("děkuji"),
       Segment::ParagraphBreak,
-      text("Jan"),
+      text("Tým"),
     ];
     for identifier in [Some("com.example.unknown"), None] {
       let class = AppClass::of(identifier);
       assert_eq!(
         plan(&segments, class),
-        vec![typed("Vážení, děkuji Jan ")],
+        vec![typed("Vážení, děkuji Tým ")],
         "{identifier:?}"
       );
     }

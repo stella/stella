@@ -24,7 +24,7 @@ const headings: OutlineItem[] = Array.from({ length: 64 }, (_, index) => ({
   meta: String(Math.floor(index / 8) + 1),
 }));
 
-const PEOPLE = ["Nováková Jana", "Dvořák Petr", "Malá Eva", "Černý Jiří"];
+const PEOPLE = ["Předsedkyně senátu", "Soudce zpravodaj", "Přísedící soudkyně", "Člen senátu"];
 
 const items: OutlineItem[] =
   new URLSearchParams(window.location.search).get("people") === "true"

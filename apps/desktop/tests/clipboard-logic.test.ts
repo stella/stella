@@ -249,11 +249,11 @@ describe("clipboardSearchPreviewText", () => {
   });
 
   test("windows to a match found across diacritics", () => {
-    const text = `${"x".repeat(200)} rozsudek Čapek v. Novák`;
-    const preview = clipboardSearchPreviewText({ plainText: text }, "capek");
+    const text = `${"x".repeat(200)} rozsudek o čerpání úvěru`;
+    const preview = clipboardSearchPreviewText({ plainText: text }, "cerpani");
 
     expect(preview.truncated).toBe(true);
-    expect(preview.text).toContain("Čapek");
+    expect(preview.text).toContain("čerpání");
   });
 });
 
@@ -264,13 +264,13 @@ describe("diacritic-insensitive search", () => {
     groupedAt: null,
     id: "three",
     name: null,
-    plainText: "Karel Čapek, Uherské Hradiště",
+    plainText: "Návrh čerpání, Uherské Hradiště",
     sourceApp: null,
     type: "text",
   } satisfies ClipboardItem;
 
   test("a plain query matches accented text and vice versa", () => {
-    expect(filterClipboardItems([ACCENTED_ITEM], "capek hradiste")).toEqual([
+    expect(filterClipboardItems([ACCENTED_ITEM], "cerpani hradiste")).toEqual([
       ACCENTED_ITEM,
     ]);
     expect(
@@ -284,9 +284,9 @@ describe("diacritic-insensitive search", () => {
   });
 
   test("highlights the accented original for a plain query", () => {
-    expect(highlightClipboardText("Karel Čapek", "capek")).toEqual([
-      { match: false, start: 0, text: "Karel " },
-      { match: true, start: 6, text: "Čapek" },
+    expect(highlightClipboardText("Návrh čerpání", "cerpani")).toEqual([
+      { match: false, start: 0, text: "Návrh " },
+      { match: true, start: 6, text: "čerpání" },
     ]);
   });
 });
@@ -298,14 +298,14 @@ describe("clipboard search options", () => {
     groupedAt: null,
     id: "four",
     name: null,
-    plainText: "ČEZ ESCO, a.s., se sídlem Duhová 1444/2, Praha 4",
+    plainText: "ČEP, smlouva číslo 1444/2, Praha 4",
     sourceApp: null,
     type: "text",
   } satisfies ClipboardItem;
   const PREFIX_ITEM = {
     ...ENTITY_ITEM,
     id: "five",
-    plainText: "Čezký dodavatel, Praha",
+    plainText: "Čepec dodavatele, Praha",
   } satisfies ClipboardItem;
   const items = [ENTITY_ITEM, PREFIX_ITEM];
   const search = (query: string, options: Partial<ClipboardSearchOptions>) =>
@@ -315,27 +315,27 @@ describe("clipboard search options", () => {
     }).map(({ id }) => id);
 
   test("an exact phrase needs the words together and in order", () => {
-    expect(search("praha čez", {})).toEqual(["four", "five"]);
-    expect(search("praha čez", { exactPhrase: true })).toEqual([]);
-    expect(search("duhová 1444", { exactPhrase: true })).toEqual(["four"]);
+    expect(search("praha čep", {})).toEqual(["four", "five"]);
+    expect(search("praha čep", { exactPhrase: true })).toEqual([]);
+    expect(search("číslo 1444", { exactPhrase: true })).toEqual(["four"]);
   });
 
   test("whole words drops a match inside a longer word", () => {
-    expect(search("čez", { wholeWords: true })).toEqual(["four"]);
-    expect(search("čez praha", { wholeWords: true })).toEqual(["four"]);
+    expect(search("čep", { wholeWords: true })).toEqual(["four"]);
+    expect(search("čep praha", { wholeWords: true })).toEqual(["four"]);
   });
 
   test("match case and match diacritics narrow the folds", () => {
-    expect(search("čez", { matchCase: true })).toEqual([]);
-    expect(search("ČEZ", { matchCase: true })).toEqual(["four"]);
-    expect(search("cez", { matchDiacritics: true })).toEqual([]);
-    expect(search("čez", { matchDiacritics: true })).toEqual(["four", "five"]);
+    expect(search("čep", { matchCase: true })).toEqual([]);
+    expect(search("ČEP", { matchCase: true })).toEqual(["four"]);
+    expect(search("cep", { matchDiacritics: true })).toEqual([]);
+    expect(search("čep", { matchDiacritics: true })).toEqual(["four", "five"]);
   });
 
   test("switching options re-folds a cached clip", () => {
-    expect(search("cez", {})).toEqual(["four", "five"]);
-    expect(search("cez", { matchDiacritics: true })).toEqual([]);
-    expect(search("cez", {})).toEqual(["four", "five"]);
+    expect(search("cep", {})).toEqual(["four", "five"]);
+    expect(search("cep", { matchDiacritics: true })).toEqual([]);
+    expect(search("cep", {})).toEqual(["four", "five"]);
   });
 
   test("highlights and previews follow the options", () => {
@@ -344,13 +344,13 @@ describe("clipboard search options", () => {
       wholeWords: true,
     };
     expect(
-      highlightClipboardText("Čezký ČEZ", "čez", options).filter(
+      highlightClipboardText("Čepec ČEP", "čep", options).filter(
         ({ match }) => match,
       ),
-    ).toEqual([{ match: true, start: 6, text: "ČEZ" }]);
-    const plainText = `${"čezký ".repeat(30)}ČEZ`;
-    expect(clipboardSearchPreviewText({ plainText }, "čez", options)).toEqual({
-      text: `${"čezký ".repeat(3)}ČEZ`,
+    ).toEqual([{ match: true, start: 6, text: "ČEP" }]);
+    const plainText = `${"čepec ".repeat(30)}ČEP`;
+    expect(clipboardSearchPreviewText({ plainText }, "čep", options)).toEqual({
+      text: `${"čepec ".repeat(3)}ČEP`,
       truncated: true,
     });
   });

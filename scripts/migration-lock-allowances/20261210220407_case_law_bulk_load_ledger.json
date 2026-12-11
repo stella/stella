@@ -1,0 +1,5 @@
+{
+  "create-table-references": "The foreign key to case_law_sources is created with the empty ledger table: a catalog-only SHARE ROW EXCLUSIVE on case_law_sources with no row scan, bounded by 1s lock_timeout; a lost wait rolls the migration back for the runner's lock-retry ladder.",
+  "row-level-security": "ENABLE and FORCE RLS apply to the ledger tables created empty in the same migration, before anything writes them, under 1s lock_timeout and 5s statement_timeout.",
+  "create-policy": "The ingestion policies apply to the ledger tables created empty in the same migration, before anything writes them, under 1s lock_timeout."
+}

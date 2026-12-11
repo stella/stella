@@ -86,11 +86,11 @@ describe("lookupByIco optional VR enrichment", () => {
       }
       return new Response(
         JSON.stringify({
-          icoId: "27082440",
+          icoId: "99000008",
           zaznamy: [
             {
-              ico: "27082440",
-              obchodniJmeno: "Example a.s.",
+              ico: "99000008",
+              obchodniJmeno: "Hřebenář a.s.",
               primarniZaznam: true,
             },
           ],
@@ -103,7 +103,7 @@ describe("lookupByIco optional VR enrichment", () => {
     });
 
     let observedError: AresRequestError | undefined;
-    const result = await lookupByIco("27082440", {
+    const result = await lookupByIco("99000008", {
       observer: "unobserved",
       onVrError: (error) => {
         if (error instanceof AresRequestError) {
@@ -113,8 +113,8 @@ describe("lookupByIco optional VR enrichment", () => {
     });
 
     expect(result).toMatchObject({
-      ico: "27082440",
-      name: "Example a.s.",
+      ico: "99000008",
+      name: "Hřebenář a.s.",
       vrEnrichmentStatus: "unavailable",
     });
     expect(observedError).toBeInstanceOf(AresRequestError);
@@ -129,7 +129,7 @@ describe("lookupByIco optional VR enrichment", () => {
     });
 
     expect(
-      await rejectionOf(lookupByIco("27082440", { observer: "unobserved" })),
+      await rejectionOf(lookupByIco("99000008", { observer: "unobserved" })),
     ).toBeInstanceOf(AresRequestError);
   });
 
@@ -168,7 +168,7 @@ describe("lookupByIco optional VR enrichment", () => {
       preconnect: originalFetch.preconnect,
     });
 
-    const outcome = await lookupByIco("27082440", {
+    const outcome = await lookupByIco("99000008", {
       observer: "unobserved",
     }).then(
       () => "resolved" as const,
@@ -217,7 +217,7 @@ describe("lookupByIco optional VR enrichment", () => {
       preconnect: originalFetch.preconnect,
     });
 
-    const outcome = await lookupByIco("27082440", {
+    const outcome = await lookupByIco("99000008", {
       observer: "unobserved",
     }).then(
       () => null,
@@ -266,11 +266,11 @@ describe("lookupByIco optional VR enrichment", () => {
       }
       return new Response(
         JSON.stringify({
-          icoId: "27082440",
+          icoId: "99000008",
           zaznamy: [
             {
-              ico: "27082440",
-              obchodniJmeno: "Example a.s.",
+              ico: "99000008",
+              obchodniJmeno: "Hřebenář a.s.",
               primarniZaznam: true,
             },
           ],
@@ -285,7 +285,7 @@ describe("lookupByIco optional VR enrichment", () => {
       throw new Error("Caller cancellation must not be reported as VR outage");
     };
 
-    const lookup = lookupByIco("27082440", {
+    const lookup = lookupByIco("99000008", {
       observer: "unobserved",
       onVrError,
       signal: controller.signal,
@@ -331,7 +331,7 @@ describe("lookupByIco optional VR enrichment", () => {
       preconnect: originalFetch.preconnect,
     });
 
-    const lookup = lookupByIco("27082440", {
+    const lookup = lookupByIco("99000008", {
       observer: "unobserved",
       includeVr: false,
       signal: controller.signal,
@@ -370,7 +370,7 @@ describe("searchByName limit clamping", () => {
     const ctx = captureSearchRequest();
     restore = ctx.restore;
 
-    await searchByName("Alza", { observer: "unobserved" });
+    await searchByName("Hřebenář", { observer: "unobserved" });
     expect(ctx.captured.pocet).toBe(50);
   });
 
@@ -378,7 +378,7 @@ describe("searchByName limit clamping", () => {
     const ctx = captureSearchRequest();
     restore = ctx.restore;
 
-    await searchByName("Alza", { observer: "unobserved", limit: 3 });
+    await searchByName("Hřebenář", { observer: "unobserved", limit: 3 });
     expect(ctx.captured.pocet).toBe(3);
   });
 
@@ -386,7 +386,7 @@ describe("searchByName limit clamping", () => {
     const ctx = captureSearchRequest();
     restore = ctx.restore;
 
-    await searchByName("Alza", { observer: "unobserved", limit: 5000 });
+    await searchByName("Hřebenář", { observer: "unobserved", limit: 5000 });
     expect(ctx.captured.pocet).toBe(100);
   });
 
@@ -394,7 +394,7 @@ describe("searchByName limit clamping", () => {
     const ctx = captureSearchRequest();
     restore = ctx.restore;
 
-    await searchByName("Alza", { observer: "unobserved", limit: 0 });
+    await searchByName("Hřebenář", { observer: "unobserved", limit: 0 });
     expect(ctx.captured.pocet).toBe(1);
   });
 
@@ -403,7 +403,7 @@ describe("searchByName limit clamping", () => {
     restore = ctx.restore;
     const controller = new AbortController();
 
-    const search = searchByName("Alza", {
+    const search = searchByName("Hřebenář", {
       observer: "unobserved",
       signal: controller.signal,
     });

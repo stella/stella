@@ -335,6 +335,7 @@ describe("the migration order CLI in CI", () => {
     for (const file of [
       "check-migration-order.ts",
       "migration-stamps.ts",
+      "migration-stamp-order.ts",
       "migration-order-refs.ts",
     ]) {
       copyFileSync(

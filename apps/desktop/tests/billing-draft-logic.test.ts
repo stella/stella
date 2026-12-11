@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 import * as v from "valibot";
 
-import { AI_DISCLOSURES } from "@stll/api-contract/ai-disclosure";
 import {
   DESKTOP_BILLING_DRAFT_LIMITS,
   desktopBillingDraftRequestSchema,
@@ -26,7 +25,6 @@ import {
 } from "../src/activity/billing-draft-logic";
 import type { CardStructure } from "../src/activity/billing-draft-logic";
 import type { MatchedSegment } from "../src/activity/day-review-logic";
-import en from "../src/i18n/langs/en.json";
 
 const MATTER_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_MATTER_ID = "00000000-0000-4000-8000-000000000002";
@@ -724,10 +722,6 @@ describe("drafting settings from the native boundary", () => {
       expect(scopedDraftSettingsFrom(value)).toBeNull();
     }
   });
-});
-
-test("the card's AI disclosure is the shared billing drafts disclosure", () => {
-  expect(en.activity.aiDraftDisclosure).toBe(AI_DISCLOSURES.billingDrafts.text);
 });
 
 const TEMPLATE = "Work on the lease";

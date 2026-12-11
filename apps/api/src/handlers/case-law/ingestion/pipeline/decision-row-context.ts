@@ -178,18 +178,42 @@ export const parsedGenerationProofColumns = ({
   ) {
     return null;
   }
-  return {
-    parsedSourceHash: result.rawHash,
-    parsedSourceHashVersion: sourceFingerprintVersion,
-    parsedSourceRawS3Key: sourceRawS3Key,
-    sharedTextRuleEpoch:
-      SHARED_TEXT_RULE_CURRENT_EPOCH === SHARED_TEXT_RULE_BASELINE_EPOCH
-        ? null
-        : SHARED_TEXT_RULE_CURRENT_EPOCH,
-    sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
-    sharedTextRuleEvidence: result.sharedTextRuleEvidence ?? null,
-  };
+  return parseProofOf({
+    sourceHash: result.rawHash,
+    sourceHashVersion: sourceFingerprintVersion,
+    sourceRawS3Key,
+    sharedTextRuleEvidence: result.sharedTextRuleEvidence,
+  });
 };
+
+/**
+ * The parse proof of a payload parsed now from the raw object stored under
+ * `sourceRawS3Key`, whose fingerprint is `sourceHash`: under the shared text
+ * rules as they stand. The online insert and the bulk loader both record it
+ * from here.
+ */
+export const parseProofOf = ({
+  sourceHash,
+  sourceHashVersion,
+  sourceRawS3Key,
+  sharedTextRuleEvidence,
+}: {
+  sourceHash: string;
+  sourceHashVersion: number;
+  sourceRawS3Key: string;
+  sharedTextRuleEvidence:
+    SettledDecisionProof["sharedTextRuleEvidence"] | undefined;
+}): SettledDecisionProof => ({
+  parsedSourceHash: sourceHash,
+  parsedSourceHashVersion: sourceHashVersion,
+  parsedSourceRawS3Key: sourceRawS3Key,
+  sharedTextRuleEpoch:
+    SHARED_TEXT_RULE_CURRENT_EPOCH === SHARED_TEXT_RULE_BASELINE_EPOCH
+      ? null
+      : SHARED_TEXT_RULE_CURRENT_EPOCH,
+  sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleEvidence: sharedTextRuleEvidence ?? null,
+});
 
 export const recordParsedGenerationTx = async (
   tx: Pick<Transaction, "update">,

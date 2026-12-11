@@ -36,7 +36,7 @@ describe("site note content", () => {
 
   test("refuses addresses with a query string, and keeps a bare path", () => {
     expect(
-      refusalOf("Go to https://example.com/search?q=smith&court=2 directly"),
+      refusalOf("Go to https://example.com/search?q=lease&court=2 directly"),
     ).toBe(BROWSER_SITE_NOTE_REFUSAL_CODE.urlQuery);
     expect(refusalOf("www.example.com/find?term=x works")).toBe(
       BROWSER_SITE_NOTE_REFUSAL_CODE.urlQuery,

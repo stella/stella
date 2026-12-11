@@ -49,12 +49,12 @@ describe("Outlook AI responses", () => {
 
   test("a draft response carries its text", () => {
     const parsed = parseOutlookAIDraftResponse({
-      draft: "Dear Ms Novak,",
+      draft: "Dear colleagues,",
       ranOn: { target: "cloud" },
     });
 
     expect(parsed.success && parsed.output).toEqual({
-      draft: "Dear Ms Novak,",
+      draft: "Dear colleagues,",
       ranOn: { target: "cloud" },
     });
     expect(

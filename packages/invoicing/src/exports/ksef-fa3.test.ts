@@ -52,7 +52,7 @@ const between = (xml: string, tag: string): string[] =>
 
 const SELLER: InvoiceExportSeller = {
   name: "Kancelaria Prawna Kowalski i Wspólnicy sp.k.",
-  registrationNumber: "0000123456",
+  registrationNumber: "0001952764",
   vatId: "PL 123-456-32-18",
   addressLine1: "ul. Marszałkowska 10/12",
   city: "Warszawa",

@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -22,7 +22,6 @@ import {
   CheckIcon,
   EditIcon,
   SendIcon,
-  Trash2Icon,
   UndoIcon,
   XCircleIcon,
 } from "@stll/ui/icons";
@@ -47,6 +46,11 @@ import {
 } from "@/components/billing/format-plain-date";
 import { InvoicePdfDownloadButton } from "@/components/billing/invoice-pdf-download-button";
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import { ConfirmAction } from "@/features/billing/confirm-action";
+import {
+  CorrectedInvoiceLink,
+  InvoiceRemovalAction,
+} from "@/features/billing/invoice-removal-action";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -73,7 +77,6 @@ import {
 } from "@/lib/workspaces/queries/invoices";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
-import { ConfirmAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/confirm-action";
 import { CreditNoteDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog";
 import { isCreditableLine } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.logic";
 import {
@@ -162,7 +165,6 @@ const InvoiceDetail = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [sendDialog, setSendDialog] = useState<SendDialogState>({
@@ -229,23 +231,6 @@ const InvoiceDetail = ({
     invoiceId: toSafeId<"invoice">(invoiceId),
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: async () =>
-      await invokeCapability("invoices.delete", async (request) =>
-        unwrapApiResponse(await endpoint.delete({}, request)),
-      ),
-    onSuccess: async () => {
-      invalidateAll();
-      await navigate({
-        to: "/workspaces/$workspaceId/invoices",
-        params: { workspaceId },
-      });
-    },
-    onError: (error) => {
-      showErrorToast(error, t("common.somethingWentWrong"));
-    },
-  });
-
   const removeEntryMutation = useMutation({
     mutationFn: async (timeEntryId: string) =>
       await invokeCapability("invoices.entries.remove", async (request) =>
@@ -305,6 +290,10 @@ const InvoiceDetail = ({
             <InvoiceDocumentTypeBadge documentType={invoice.documentType} />
           </div>
           <InvoiceCreditLinks invoice={invoice} workspaceId={workspaceId} />
+          <CorrectedInvoiceLink
+            corrected={invoice.correctedInvoice}
+            workspaceId={workspaceId}
+          />
           {(invoiceTakesPayments(invoiceStatus) ||
             invoiceStatus === "paid") && (
             <p className="text-muted-foreground text-sm tabular-nums">
@@ -345,13 +334,13 @@ const InvoiceDetail = ({
           <DeductAdvanceAction invoice={invoice} workspaceId={workspaceId} />
           <InvoiceActions
             invoiceStatus={invoiceStatus}
-            onDelete={() => deleteMutation.mutate()}
             onEdit={() => setEditOpen(true)}
             onSend={() => setSendDialog({ type: "open", recipients: null })}
             onTransition={(action) =>
               transitionMutation.mutate({ action, workspaceId })
             }
           />
+          <InvoiceRemovalAction invoice={invoice} workspaceId={workspaceId} />
         </div>
       </div>
 
@@ -894,7 +883,6 @@ const InvoiceActions = ({
   invoiceStatus,
   onTransition,
   onEdit,
-  onDelete,
   onSend,
 }: {
   invoiceStatus: InvoiceStatus;
@@ -902,13 +890,11 @@ const InvoiceActions = ({
     action: "finalize" | "send" | "void" | "revert_to_draft",
   ) => void;
   onEdit: () => void;
-  onDelete: () => void;
   onSend: () => void;
 }) => {
   const t = useTranslations("billing.invoices");
   const rootT = useTranslations();
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
-  const canDeleteInvoice = usePermissions({ invoice: ["delete"] });
 
   switch (invoiceStatus) {
     case "draft":
@@ -929,17 +915,6 @@ const InvoiceActions = ({
               <CheckIcon className="size-3.5" />
               {t("finalize")}
             </Button>
-          )}
-          {canDeleteInvoice && (
-            <ConfirmAction
-              description={t("confirmDelete")}
-              onConfirm={onDelete}
-            >
-              <Button size="sm" variant="destructive">
-                <Trash2Icon className="size-3.5" />
-                {rootT("common.delete")}
-              </Button>
-            </ConfirmAction>
           )}
         </>
       );

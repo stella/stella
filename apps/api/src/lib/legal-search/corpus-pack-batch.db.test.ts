@@ -5,6 +5,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
 import { persistedDocumentAstSchema } from "@stll/legal-ast/document-ast";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -24,6 +26,10 @@ import {
   CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
   reconcileCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  corpusContentHash,
+  type CorpusPayload,
+} from "@/api/lib/legal-search/corpus-content-hash";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   CorpusPackError,
@@ -33,6 +39,7 @@ import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import {
   openCorpusPackBatch,
   reservedTransferSignal,
+  stageFramedCorpusPayloads,
   stageNewCorpusPayloads,
 } from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
@@ -41,7 +48,9 @@ import type {
   CorpusPackBatchOutcomes,
   CorpusPackStageEntry,
   CorpusTransfer,
+  FramedCorpusStageEntry,
 } from "@/api/lib/legal-search/corpus-pack-batch";
+import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   CORPUS_TRANSFER_MAX_BYTES,
   planCorpusDocumentWrite,
@@ -1189,5 +1198,104 @@ test("invalid structure without text is rejected before reservation or transfer"
   expect(unwrapOutcomes(await batch.flush()).size).toBe(0);
   expect(transferred).toHaveLength(0);
   expect(settled).toHaveLength(0);
+  expect(await db.select().from(caseLawCorpusUploadIntents)).toHaveLength(0);
+});
+
+const FRAMED_KINDS = ["text", "sections", "ast"] as const;
+
+/** Decisions nothing stores yet, framed as a bulk transform frames them. */
+const framedEntries = async (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<FramedCorpusStageEntry[]> =>
+  await Promise.all(
+    decisionIds.map(async (decisionId, index) => {
+      const text = `Rozsudek ${index} ve věci 6 Ads ${index}/2019.`;
+      const payload: CorpusPayload = {
+        text,
+        sections: [{ index: 0, type: "ruling", title: null, text }],
+        ast: null,
+      };
+      const frames = await corpusPayloadFrames(payload);
+      const contentHash = corpusContentHash(payload);
+      return {
+        decisionId,
+        jurisdiction: "CZE",
+        contentHash,
+        fulltextBytes: new TextEncoder().encode(text).byteLength,
+        members: FRAMED_KINDS.map((kind) => ({
+          kind,
+          contentHash,
+          bytes: frames[kind],
+          sha256: sha256Hex(frames[kind]),
+        })),
+      };
+    }),
+  );
+
+const FRAMED_DECISION_IDS = [
+  toSafeId<"caseLawDecision">("0198e331-e578-7000-8000-0000000003c1"),
+  toSafeId<"caseLawDecision">("0198e331-e578-7000-8000-0000000003c2"),
+];
+
+test("framed members land in one pack byte for byte, reserved before the transfer", async () => {
+  const entries = await framedEntries(FRAMED_DECISION_IDS);
+  const { transferred, reservedAtTransfer, transfer } = recordingTransfer();
+
+  const staged = await stageFramedCorpusPayloads({
+    scopedDb,
+    putPacks: transfer.putPacks,
+    entries,
+  });
+
+  expect(transferred).toHaveLength(1);
+  const pack = transferred.at(0) ?? expect.unreachable();
+  expect(reservedAtTransfer).toEqual([pack.packKey, pack.packKey]);
+  for (const entry of entries) {
+    const landed = staged.get(entry.decisionId) ?? expect.unreachable();
+    expect(landed.write.written.contentHash).toBe(entry.contentHash);
+    expect(landed.write.fulltextBytes).toBe(entry.fulltextBytes);
+    for (const member of entry.members) {
+      const location = landed.locations[member.kind] ?? expect.unreachable();
+      expect(location.packKey).toBe(pack.packKey);
+      // Kept as the transform framed it: same digest, same bytes.
+      expect(location.sha256).toBe(member.sha256);
+      expect(
+        pack.bytes.subarray(location.offset, location.offset + location.length),
+      ).toEqual(member.bytes);
+    }
+  }
+});
+
+test("a framed member that differs from its digest, or a missing frame, stops the stage before any reservation", async () => {
+  const [first, second] = await framedEntries(FRAMED_DECISION_IDS);
+  const entry = first ?? expect.unreachable();
+  const tampered = {
+    ...entry,
+    members: entry.members.map((member) =>
+      member.kind === "sections"
+        ? { ...member, bytes: member.bytes.toReversed() }
+        : member,
+    ),
+  };
+  const withoutAst = {
+    ...entry,
+    members: entry.members.filter(({ kind }) => kind !== "ast"),
+  };
+  const { transferred, transfer } = recordingTransfer();
+  for (const bad of [tampered, withoutAst]) {
+    // db-await-in-loop: two refused stages, each checked on its own.
+    expect(
+      String(
+        await rejectionOf(
+          stageFramedCorpusPayloads({
+            scopedDb,
+            putPacks: transfer.putPacks,
+            entries: [bad, second ?? expect.unreachable()],
+          }),
+        ),
+      ),
+    ).toMatch(/does not match its digest|not one text, sections and ast/u);
+  }
+  expect(transferred).toHaveLength(0);
   expect(await db.select().from(caseLawCorpusUploadIntents)).toHaveLength(0);
 });

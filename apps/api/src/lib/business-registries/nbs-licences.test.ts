@@ -25,13 +25,13 @@ const options = {
   observeRequest: () => undefined,
 } as const;
 const today = Date.parse("2026-12-02T09:00:00Z");
-const ICO = "00686930";
+const ICO = "00374954";
 // Invented eight-digit identifiers without valid check digits.
 const SYNTHETIC_ICO = "87342019";
 const UNLISTED_ICO = "87342018";
 
-// Factual selection of the Tatra banka entry from the NBS 2026-12-01 edition.
-const tatra = {
+// Invented entry shaped like one in the NBS 2026-12-01 edition.
+const hronska = {
   id: ICO,
   country: "SK",
   licenses: [
@@ -81,9 +81,9 @@ const archiveBytes = async (
 test("projects the NBS factual fields and coalesces one publisher download", async () => {
   const bytes = await archiveBytes([
     {
-      ...tatra,
-      name: "Tatra banka, a.s.",
-      address: "Hodžovo námestie 3",
+      ...hronska,
+      name: "Hronská úverová banka, a.s.",
+      address: "Hlavná 41",
     },
     { ...syntheticInstitution, id: "" },
     { ...syntheticInstitution, id: null },
@@ -100,7 +100,7 @@ test("projects the NBS factual fields and coalesces one publisher download", asy
   const [licensed, absent, notCovered] = await Promise.all([
     lookup(ICO, options),
     lookup(UNLISTED_ICO, options),
-    lookup("Tatra banka", options),
+    lookup("Hronská banka", options),
   ]);
   expect(downloads).toBe(1);
   expect(licensed).toEqual({

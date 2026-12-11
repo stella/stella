@@ -84,40 +84,36 @@ const lockedPublicationIntentIds = new WeakMap<
   object,
   readonly SafeId<"pendingUpload">[]
 >();
-const lockCopyPublicationIntentsMock = mock(
-  async ({
-    intentIds,
-    tx,
-    workspaceMode,
-  }: Parameters<typeof lockCopyPublicationIntentsInTransaction>[0]) => {
-    expect(intentIds.length).toBeGreaterThan(0);
-    // Entity-cap admission later locks the destination for update.
-    expect(workspaceMode).toBe("update");
-    const reserved = await fileUsageDb
-      .select({ id: bufferObjectCleanupIntents.id })
-      .from(bufferObjectCleanupIntents)
-      .where(inArray(bufferObjectCleanupIntents.id, intentIds));
-    expect(reserved.map(({ id }) => id).toSorted()).toEqual(
-      intentIds.toSorted(),
-    );
-    lockedPublicationIntentIds.set(tx, intentIds);
-    return Result.ok(undefined);
-  },
-);
-const retirePublishedCopyIntentsMock = mock(
-  async ({
-    intentIds,
-    tx,
-  }: Parameters<typeof retirePublishedCopyIntentsInTransaction>[0]) => {
-    const lockedIntentIds = lockedPublicationIntentIds.get(tx);
-    if (!lockedIntentIds) {
-      panic("Copy publication intents were not locked");
-    }
-    expect([...intentIds]).toEqual([...lockedIntentIds]);
-    lockedPublicationIntentIds.delete(tx);
-    return Result.ok(undefined);
-  },
-);
+const lockCopyPublicationIntentsImpl = async ({
+  intentIds,
+  tx,
+  workspaceMode,
+}: Parameters<typeof lockCopyPublicationIntentsInTransaction>[0]) => {
+  expect(intentIds.length).toBeGreaterThan(0);
+  // Entity-cap admission later locks the destination for update.
+  expect(workspaceMode).toBe("update");
+  const reserved = await fileUsageDb
+    .select({ id: bufferObjectCleanupIntents.id })
+    .from(bufferObjectCleanupIntents)
+    .where(inArray(bufferObjectCleanupIntents.id, intentIds));
+  expect(reserved.map(({ id }) => id).toSorted()).toEqual(intentIds.toSorted());
+  lockedPublicationIntentIds.set(tx, intentIds);
+  return Result.ok(undefined);
+};
+const lockCopyPublicationIntentsMock = mock(lockCopyPublicationIntentsImpl);
+const retirePublishedCopyIntentsImpl = async ({
+  intentIds,
+  tx,
+}: Parameters<typeof retirePublishedCopyIntentsInTransaction>[0]) => {
+  const lockedIntentIds = lockedPublicationIntentIds.get(tx);
+  if (!lockedIntentIds) {
+    panic("Copy publication intents were not locked");
+  }
+  expect([...intentIds]).toEqual([...lockedIntentIds]);
+  lockedPublicationIntentIds.delete(tx);
+  return Result.ok(undefined);
+};
+const retirePublishedCopyIntentsMock = mock(retirePublishedCopyIntentsImpl);
 const duplicateEntity = createDuplicateEntity({
   enqueueDocumentProcessingRun: enqueueDocumentProcessingRunMock,
   enqueueEntitySearchRepairs: enqueueEntitySearchRepairsMock,

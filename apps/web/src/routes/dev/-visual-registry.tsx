@@ -66,6 +66,13 @@ const visualLoaders = {
       return { default: HandoffConfirmationPlayground };
     },
   },
+  "invoice-removal": {
+    load: async () => {
+      const { InvoiceRemovalPlayground } =
+        await import("./-components/invoice-removal-playground");
+      return { default: InvoiceRemovalPlayground };
+    },
+  },
   "case-law-text-availability": {
     load: async () => {
       const { CaseLawTextAvailabilityPlayground } =

@@ -3,13 +3,13 @@
     {
       "name": "a replaced word is a correction",
       "before": "",
-      "dictated": "Pošli to panu Novakovi zítra.",
+      "dictated": "Pošli to panu Prvakovi zítra.",
       "after": "",
-      "final": "Pošli to panu Novákovi zítra.",
+      "final": "Pošli to panu Prvákovi zítra.",
       "corrections": [
         {
-          "from": "Novakovi",
-          "to": "Novákovi"
+          "from": "Prvakovi",
+          "to": "Prvákovi"
         }
       ],
       "kept": [["Pošli", "to", "panu"], ["zítra"]]
@@ -17,17 +17,17 @@
     {
       "name": "a short phrase is a correction",
       "before": "",
-      "dictated": "Smlouvu připraví Baker Mc Kenzie do pátku.",
+      "dictated": "Smlouvu připraví Agile Dev Ops do pátku.",
       "after": "",
-      "final": "Smlouvu připraví Baker McKenzie do pátku.",
+      "final": "Smlouvu připraví Agile DevOps do pátku.",
       "corrections": [
         {
-          "from": "Mc Kenzie",
-          "to": "McKenzie"
+          "from": "Dev Ops",
+          "to": "DevOps"
         }
       ],
       "kept": [
-        ["Smlouvu", "připraví", "Baker"],
+        ["Smlouvu", "připraví", "Agile"],
         ["do", "pátku"]
       ]
     },
@@ -57,9 +57,9 @@
     {
       "name": "identical text teaches nothing",
       "before": "Ahoj, ",
-      "dictated": "pošlu smlouvu Novakovi zítra.",
+      "dictated": "pošlu smlouvu Prvakovi zítra.",
       "after": "",
-      "final": "Ahoj, pošlu smlouvu Novakovi zítra.",
+      "final": "Ahoj, pošlu smlouvu Prvakovi zítra.",
       "corrections": [],
       "kept": []
     },
@@ -141,46 +141,46 @@
     {
       "name": "a dictation rewritten for more than half its words teaches nothing",
       "before": "",
-      "dictated": "Pošli Novakovi smlouvu dnes.",
+      "dictated": "Pošli Prvakovi smlouvu dnes.",
       "after": "",
-      "final": "Zavolej Novákovi hned teď.",
+      "final": "Zavolej Prvákovi hned teď.",
       "corrections": [],
       "kept": []
     },
     {
       "name": "a deleted word teaches nothing",
       "before": "",
-      "dictated": "Pošli to panu Novakovi zítra ráno.",
+      "dictated": "Pošli to panu Prvakovi zítra ráno.",
       "after": "",
-      "final": "Pošli to Novakovi zítra ráno.",
+      "final": "Pošli to Prvakovi zítra ráno.",
       "corrections": [],
       "kept": [
         ["Pošli", "to"],
-        ["Novakovi", "zítra", "ráno"]
+        ["Prvakovi", "zítra", "ráno"]
       ]
     },
     {
       "name": "an inserted word teaches nothing",
       "before": "",
-      "dictated": "Pošli to panu Novakovi zítra ráno.",
+      "dictated": "Pošli to panu Prvakovi zítra ráno.",
       "after": "",
-      "final": "Pošli to panu Novakovi hned zítra ráno.",
+      "final": "Pošli to panu Prvakovi hned zítra ráno.",
       "corrections": [],
       "kept": [
-        ["Pošli", "to", "panu", "Novakovi"],
+        ["Pošli", "to", "panu", "Prvakovi"],
         ["zítra", "ráno"]
       ]
     },
     {
       "name": "words kept in an edited dictation are reported",
       "before": "",
-      "dictated": "Stela poslala smlouvu Novakovi.",
+      "dictated": "Stela poslala smlouvu Prvakovi.",
       "after": "",
-      "final": "Stela poslala smlouvu Novákovi.",
+      "final": "Stela poslala smlouvu Prvákovi.",
       "corrections": [
         {
-          "from": "Novakovi",
-          "to": "Novákovi"
+          "from": "Prvakovi",
+          "to": "Prvákovi"
         }
       ],
       "kept": [["Stela", "poslala", "smlouvu"]]
@@ -188,13 +188,13 @@
     {
       "name": "a capital inside a word is a fix",
       "before": "",
-      "dictated": "Volal pan Mckenzie včera.",
+      "dictated": "Volal pan Devops včera.",
       "after": "",
-      "final": "Volal pan McKenzie včera.",
+      "final": "Volal pan DevOps včera.",
       "corrections": [
         {
-          "from": "Mckenzie",
-          "to": "McKenzie"
+          "from": "Devops",
+          "to": "DevOps"
         }
       ],
       "kept": [["Volal", "pan"], ["včera"]]
@@ -202,9 +202,9 @@
     {
       "name": "a capital at the start of a word alone is not",
       "before": "",
-      "dictated": "Volala dana včera.",
+      "dictated": "Volala sova včera.",
       "after": "",
-      "final": "Volala Dana včera.",
+      "final": "Volala Sova včera.",
       "corrections": [],
       "kept": [["Volala"], ["včera"]]
     },
@@ -232,36 +232,36 @@
     {
       "name": "words put in between dictated words part their kept run",
       "before": "",
-      "dictated": "Mc Kenzie volal dnes ráno Novakovi.",
+      "dictated": "Dev Ops volal dnes ráno Prvakovi.",
       "after": "",
-      "final": "Mc John Kenzie volal dnes ráno Novákovi.",
+      "final": "Dev Sec Ops volal dnes ráno Prvákovi.",
       "corrections": [
         {
-          "from": "Novakovi",
-          "to": "Novákovi"
+          "from": "Prvakovi",
+          "to": "Prvákovi"
         }
       ],
-      "kept": [["Mc"], ["Kenzie", "volal", "dnes", "ráno"]]
+      "kept": [["Dev"], ["Ops", "volal", "dnes", "ráno"]]
     },
     {
       "name": "a curly apostrophe made straight is no edit",
       "before": "",
-      "dictated": "Volal O’Neill včera.",
+      "dictated": "Volal O’Clock včera.",
       "after": "",
-      "final": "Volal O'Neill včera.",
+      "final": "Volal O'Clock včera.",
       "corrections": [],
       "kept": []
     },
     {
       "name": "offsets count after letters of any width",
       "before": "Žluťoučký kůň úpěl. ",
-      "dictated": "Novak přijde zítra.",
+      "dictated": "Prvak přijde zítra.",
       "after": "",
-      "final": "Žluťoučký kůň úpěl. Novák přijde zítra.",
+      "final": "Žluťoučký kůň úpěl. Prvák přijde zítra.",
       "corrections": [
         {
-          "from": "novak",
-          "to": "novák"
+          "from": "prvak",
+          "to": "prvák"
         }
       ],
       "kept": [["přijde", "zítra"]]
@@ -269,13 +269,13 @@
     {
       "name": "text typed after the dictation leaves its correction",
       "before": "",
-      "dictated": "Volal Novak včera večer.",
+      "dictated": "Volal Prvak včera večer.",
       "after": "",
-      "final": "Volal Novák včera večer. A pak odešel.",
+      "final": "Volal Prvák včera večer. A pak odešel.",
       "corrections": [
         {
-          "from": "Novak",
-          "to": "Novák"
+          "from": "Prvak",
+          "to": "Prvák"
         }
       ],
       "kept": [["Volal"], ["včera", "večer"]]
@@ -297,23 +297,23 @@
     {
       "name": "a correction on a new line keeps its first capital out",
       "before": "Dobrý den,\n",
-      "dictated": "Hrubes poslal smlouvu.",
+      "dictated": "Gulas poslal smlouvu.",
       "after": "",
-      "final": "Dobrý den,\nHrubeš poslal smlouvu.",
+      "final": "Dobrý den,\nGuláš poslal smlouvu.",
       "corrections": [
         {
-          "from": "hrubes",
-          "to": "hrubeš"
+          "from": "gulas",
+          "to": "guláš"
         }
       ],
       "kept": [["poslal", "smlouvu"]]
     },
     {
       "name": "an edit before the dictation teaches nothing",
-      "before": "Pan Novak řekl: ",
+      "before": "Pan Prvak řekl: ",
       "dictated": "pošlu smlouvu zítra.",
       "after": "",
-      "final": "Pan Novák řekl: pošlu smlouvu zítra.",
+      "final": "Pan Prvák řekl: pošlu smlouvu zítra.",
       "corrections": [],
       "kept": []
     }
@@ -332,21 +332,21 @@
       "edits": {
         "corrections": [
           {
-            "from": "Novakovi",
-            "to": "Novákovi"
+            "from": "Prvakovi",
+            "to": "Prvákovi"
           },
           {
-            "from": "Novakovi",
-            "to": "Novákovi"
+            "from": "Prvakovi",
+            "to": "Prvákovi"
           }
         ],
-        "kept": [["stela", "poslala", "Novakovi"]]
+        "kept": [["stela", "poslala", "Prvakovi"]]
       },
       "changes": [
         {
           "type": "corrected",
-          "from": "Novakovi",
-          "to": "Novákovi"
+          "from": "Prvakovi",
+          "to": "Prvákovi"
         },
         {
           "type": "kept",
@@ -354,7 +354,7 @@
         },
         {
           "type": "kept",
-          "from": "Novakovi"
+          "from": "Prvakovi"
         }
       ]
     },
@@ -378,8 +378,8 @@
       "name": "the right spelling kept elsewhere does not keep a case fix",
       "fixes": [
         {
-          "from": "Mckenzie",
-          "to": "McKenzie",
+          "from": "Devops",
+          "to": "DevOps",
           "seen": 1,
           "status": "learning"
         }
@@ -387,17 +387,17 @@
       "edits": {
         "corrections": [
           {
-            "from": "Novakovi",
-            "to": "Novákovi"
+            "from": "Prvakovi",
+            "to": "Prvákovi"
           }
         ],
-        "kept": [["pan", "McKenzie", "volal"]]
+        "kept": [["pan", "DevOps", "volal"]]
       },
       "changes": [
         {
           "type": "corrected",
-          "from": "Novakovi",
-          "to": "Novákovi"
+          "from": "Prvakovi",
+          "to": "Prvákovi"
         }
       ]
     },
@@ -405,8 +405,8 @@
       "name": "a case fix kept as written is kept",
       "fixes": [
         {
-          "from": "Mckenzie",
-          "to": "McKenzie",
+          "from": "Devops",
+          "to": "DevOps",
           "seen": 1,
           "status": "learning"
         }
@@ -414,21 +414,21 @@
       "edits": {
         "corrections": [
           {
-            "from": "Novakovi",
-            "to": "Novákovi"
+            "from": "Prvakovi",
+            "to": "Prvákovi"
           }
         ],
-        "kept": [["pan", "Mckenzie", "volal"]]
+        "kept": [["pan", "Devops", "volal"]]
       },
       "changes": [
         {
           "type": "corrected",
-          "from": "Novakovi",
-          "to": "Novákovi"
+          "from": "Prvakovi",
+          "to": "Prvákovi"
         },
         {
           "type": "kept",
-          "from": "Mckenzie"
+          "from": "Devops"
         }
       ]
     },
@@ -445,8 +445,8 @@
       "edits": {
         "corrections": [
           {
-            "from": "Novakovi",
-            "to": "Novákovi"
+            "from": "Prvakovi",
+            "to": "Prvákovi"
           }
         ],
         "kept": [["Stela", "volala"]]
@@ -454,8 +454,8 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "Novakovi",
-          "to": "Novákovi"
+          "from": "Prvakovi",
+          "to": "Prvákovi"
         },
         {
           "type": "kept",
@@ -466,8 +466,8 @@
   ],
   "slips": [
     {
-      "from": "Novak",
-      "to": "Nowak",
+      "from": "Prvak",
+      "to": "Prwak",
       "plausible": true
     },
     {
@@ -476,43 +476,43 @@
       "plausible": true
     },
     {
-      "from": "Hrubeš",
-      "to": "Hrubesch",
+      "from": "Guláš",
+      "to": "Gulasch",
       "plausible": true
     },
     {
-      "from": "Lorenc",
-      "to": "Lorentz",
+      "from": "Glanc",
+      "to": "Glantz",
       "plausible": true
     },
     {
-      "from": "Kubitsa",
-      "to": "Kubica",
+      "from": "Palitsa",
+      "to": "Palica",
       "plausible": true
     },
     {
-      "from": "Philip",
-      "to": "Filip",
+      "from": "Pharma",
+      "to": "Farma",
       "plausible": true
     },
     {
-      "from": "Mueller",
-      "to": "Müller",
+      "from": "Muehle",
+      "to": "Mühle",
       "plausible": true
     },
     {
-      "from": "Dvorzak",
-      "to": "Dvořák",
+      "from": "Lekarz",
+      "to": "Lékař",
       "plausible": true
     },
     {
-      "from": "Schmidt",
-      "to": "Schmitt",
+      "from": "Werkstadt",
+      "to": "Werkstatt",
       "plausible": true
     },
     {
-      "from": "Catherine",
-      "to": "Katherine",
+      "from": "Caramel",
+      "to": "Karamel",
       "plausible": true
     },
     {
@@ -526,23 +526,23 @@
       "plausible": true
     },
     {
-      "from": "Mckenzie",
-      "to": "McKenzie",
+      "from": "Devops",
+      "to": "DevOps",
       "plausible": true
     },
     {
-      "from": "Mc Kenzie",
-      "to": "McKenzie",
+      "from": "Dev Ops",
+      "to": "DevOps",
       "plausible": true
     },
     {
-      "from": "O’Neill",
-      "to": "O'Neill",
+      "from": "O’Clock",
+      "to": "O'Clock",
       "plausible": true
     },
     {
-      "from": "Novakovi",
-      "to": "Novákovi",
+      "from": "Prvakovi",
+      "to": "Prvákovi",
       "plausible": true
     },
     {
@@ -606,8 +606,8 @@
       "plausible": false
     },
     {
-      "from": "Jana",
-      "to": "Jano",
+      "from": "Lana",
+      "to": "Lano",
       "plausible": false
     },
     {
@@ -616,8 +616,8 @@
       "plausible": false
     },
     {
-      "from": "Ján",
-      "to": "Jan",
+      "from": "Pán",
+      "to": "Pan",
       "plausible": false
     },
     {
@@ -626,13 +626,13 @@
       "plausible": false
     },
     {
-      "from": "Novak4",
-      "to": "Novák4",
+      "from": "Prvak4",
+      "to": "Prvák4",
       "plausible": false
     },
     {
-      "from": "Novak",
-      "to": "Svoboda",
+      "from": "Prvak",
+      "to": "Doprava",
       "plausible": false
     },
     {
@@ -648,14 +648,14 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "Hrubeš",
-          "to": "Hrubesch"
+          "from": "Guláš",
+          "to": "Gulasch"
         }
       ],
       "expected": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 1,
           "status": "learning"
         }
@@ -665,8 +665,8 @@
       "name": "a correction seen twice the same way turns on",
       "fixes": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 1,
           "status": "learning"
         }
@@ -674,14 +674,14 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "hrubeš",
-          "to": "Hrubesch"
+          "from": "guláš",
+          "to": "Gulasch"
         }
       ],
       "expected": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "on"
         }
@@ -691,8 +691,8 @@
       "name": "a correction made another way contradicts the fix for good",
       "fixes": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 1,
           "status": "learning"
         }
@@ -700,19 +700,19 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "Hrubeš",
-          "to": "Hrubesh"
+          "from": "Guláš",
+          "to": "Gulash"
         },
         {
           "type": "corrected",
-          "from": "Hrubeš",
-          "to": "Hrubesch"
+          "from": "Guláš",
+          "to": "Gulasch"
         }
       ],
       "expected": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "contradicted"
         }
@@ -722,14 +722,14 @@
       "name": "turning a fix's words back contradicts it, unless it is off",
       "fixes": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "on"
         },
         {
-          "from": "Lorenc",
-          "to": "Lorentz",
+          "from": "Glanc",
+          "to": "Glantz",
           "seen": 2,
           "status": "off"
         }
@@ -737,37 +737,37 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "Hrubesch",
-          "to": "Hrubeš"
+          "from": "Gulasch",
+          "to": "Guláš"
         },
         {
           "type": "corrected",
-          "from": "Lorentz",
-          "to": "Lorenc"
+          "from": "Glantz",
+          "to": "Glanc"
         }
       ],
       "expected": [
         {
-          "from": "Lorenc",
-          "to": "Lorentz",
+          "from": "Glanc",
+          "to": "Glantz",
           "seen": 2,
           "status": "off"
         },
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "contradicted"
         },
         {
-          "from": "Hrubesch",
-          "to": "Hrubeš",
+          "from": "Gulasch",
+          "to": "Guláš",
           "seen": 1,
           "status": "learning"
         },
         {
-          "from": "Lorentz",
-          "to": "Lorenc",
+          "from": "Glantz",
+          "to": "Glanc",
           "seen": 1,
           "status": "learning"
         }
@@ -779,19 +779,19 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "Mckenzie",
-          "to": "McKenzie"
+          "from": "Devops",
+          "to": "DevOps"
         },
         {
           "type": "corrected",
-          "from": "Mckenzie",
-          "to": "McKenzie"
+          "from": "Devops",
+          "to": "DevOps"
         }
       ],
       "expected": [
         {
-          "from": "Mckenzie",
-          "to": "McKenzie",
+          "from": "Devops",
+          "to": "DevOps",
           "seen": 2,
           "status": "on"
         }
@@ -801,8 +801,8 @@
       "name": "a fix of case alone turned back is contradicted",
       "fixes": [
         {
-          "from": "Mckenzie",
-          "to": "McKenzie",
+          "from": "Devops",
+          "to": "DevOps",
           "seen": 2,
           "status": "on"
         }
@@ -810,14 +810,14 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "McKenzie",
-          "to": "Mckenzie"
+          "from": "DevOps",
+          "to": "Devops"
         }
       ],
       "expected": [
         {
-          "from": "Mckenzie",
-          "to": "McKenzie",
+          "from": "Devops",
+          "to": "DevOps",
           "seen": 2,
           "status": "contradicted"
         }
@@ -827,14 +827,14 @@
       "name": "words kept as dictated contradict their fix",
       "fixes": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "on"
         },
         {
-          "from": "Lorenc",
-          "to": "Lorentz",
+          "from": "Glanc",
+          "to": "Glantz",
           "seen": 2,
           "status": "off"
         }
@@ -842,23 +842,23 @@
       "changes": [
         {
           "type": "kept",
-          "from": "HRUBEŠ"
+          "from": "GULÁŠ"
         },
         {
           "type": "kept",
-          "from": "lorenc"
+          "from": "glanc"
         }
       ],
       "expected": [
         {
-          "from": "Lorenc",
-          "to": "Lorentz",
+          "from": "Glanc",
+          "to": "Glantz",
           "seen": 2,
           "status": "off"
         },
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "contradicted"
         }
@@ -868,14 +868,14 @@
       "name": "a taught fix is on at once and replaces what was learned",
       "fixes": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesh",
+          "from": "Guláš",
+          "to": "Gulash",
           "seen": 3,
           "status": "contradicted"
         },
         {
-          "from": "Lorenc",
-          "to": "Lorentz",
+          "from": "Glanc",
+          "to": "Glantz",
           "seen": 2,
           "status": "on"
         }
@@ -883,20 +883,20 @@
       "changes": [
         {
           "type": "taught",
-          "from": "hrubeš",
-          "to": "Hrubesch"
+          "from": "guláš",
+          "to": "Gulasch"
         }
       ],
       "expected": [
         {
-          "from": "Lorenc",
-          "to": "Lorentz",
+          "from": "Glanc",
+          "to": "Glantz",
           "seen": 2,
           "status": "on"
         },
         {
-          "from": "hrubeš",
-          "to": "Hrubesch",
+          "from": "guláš",
+          "to": "Gulasch",
           "seen": 4,
           "status": "on"
         }
@@ -906,14 +906,14 @@
       "name": "a switch sets the status of a known fix and moves it last",
       "fixes": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "on"
         },
         {
-          "from": "Lorenc",
-          "to": "Lorentz",
+          "from": "Glanc",
+          "to": "Glantz",
           "seen": 2,
           "status": "on"
         }
@@ -921,25 +921,25 @@
       "changes": [
         {
           "type": "switched",
-          "from": "hrubeš",
+          "from": "guláš",
           "status": "off"
         },
         {
           "type": "switched",
-          "from": "Novák",
+          "from": "Prvák",
           "status": "on"
         }
       ],
       "expected": [
         {
-          "from": "Lorenc",
-          "to": "Lorentz",
+          "from": "Glanc",
+          "to": "Glantz",
           "seen": 2,
           "status": "on"
         },
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "off"
         }
@@ -951,19 +951,19 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "O’Neill",
-          "to": "O'Neill"
+          "from": "O’Clock",
+          "to": "O'Clock"
         },
         {
           "type": "corrected",
-          "from": "O’Neill",
-          "to": "O'Neill"
+          "from": "O’Clock",
+          "to": "O'Clock"
         }
       ],
       "expected": [
         {
-          "from": "O’Neill",
-          "to": "O'Neill",
+          "from": "O’Clock",
+          "to": "O'Clock",
           "seen": 2,
           "status": "on"
         }
@@ -990,8 +990,8 @@
       "name": "a correction to other words leaves a learning fix alone",
       "fixes": [
         {
-          "from": "Novak",
-          "to": "Nowak",
+          "from": "Prvak",
+          "to": "Prwak",
           "seen": 1,
           "status": "learning"
         }
@@ -999,14 +999,14 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "Novak",
-          "to": "Svoboda"
+          "from": "Prvak",
+          "to": "Doprava"
         }
       ],
       "expected": [
         {
-          "from": "Novak",
-          "to": "Nowak",
+          "from": "Prvak",
+          "to": "Prwak",
           "seen": 1,
           "status": "learning"
         }
@@ -1795,28 +1795,28 @@
       "changes": [
         {
           "type": "corrected",
-          "from": "Hrubeš",
-          "to": "Hrubesch"
+          "from": "Guláš",
+          "to": "Gulasch"
         },
         {
           "type": "kept",
-          "from": "Lorenc"
+          "from": "Glanc"
         },
         {
           "type": "corrected",
-          "from": "Hrubeš",
-          "to": "Hrubesch"
+          "from": "Guláš",
+          "to": "Gulasch"
         },
         {
           "type": "switched",
-          "from": "Hrubeš",
+          "from": "Guláš",
           "status": "off"
         }
       ],
       "expected": [
         {
-          "from": "Hrubeš",
-          "to": "Hrubesch",
+          "from": "Guláš",
+          "to": "Gulasch",
           "seen": 2,
           "status": "off"
         }

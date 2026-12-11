@@ -925,6 +925,10 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
     );
     copyFileSync(path.join(import.meta.dir, "migration-stamps.ts"), stampsPath);
     copyFileSync(
+      path.join(import.meta.dir, "migration-stamp-order.ts"),
+      path.join(cwd, "scripts/migration-stamp-order.ts"),
+    );
+    copyFileSync(
       path.join(import.meta.dir, "migration-order-refs.ts"),
       path.join(cwd, "scripts/migration-order-refs.ts"),
     );
@@ -989,7 +993,7 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
       "Re-stamp the unmerged migration",
     );
     expect(stale.stderr.toString()).toContain(
-      "Fix on the branch: git fetch origin main && bun scripts/migration-restamp.ts --write --base origin/main --update-references",
+      "Fix on the branch: git fetch origin main && bun scripts/migration-restamp.ts --write --base origin/main",
     );
     runGit("switch", "main");
 

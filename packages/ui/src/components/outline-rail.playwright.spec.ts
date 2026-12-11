@@ -193,10 +193,10 @@ test("a tick with people draws no face until it is asked", async ({ page }) => {
 
   await expect(card).toBeVisible();
   for (const name of [
-    "Nováková Jana",
-    "Dvořák Petr",
-    "Malá Eva",
-    "Černý Jiří",
+    "Předsedkyně senátu",
+    "Soudce zpravodaj",
+    "Přísedící soudkyně",
+    "Člen senátu",
     "Dissenting opinion",
     "Portrait source: Court",
   ]) {
@@ -212,7 +212,7 @@ test("a tick with people opens its card on keyboard focus", async ({
   await page.keyboard.press("Tab");
   await tick.focus();
   await expect(page.locator('[data-slot="tooltip-popup"]')).toContainText(
-    "Černý Jiří",
+    "Člen senátu",
   );
 });
 

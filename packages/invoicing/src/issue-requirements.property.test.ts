@@ -44,7 +44,7 @@ const DOCUMENT_TYPES = [
 const IDENTIFIERS = {
   CZ: { country: "CZ", taxId: null, vatId: "CZ12345678" },
   SK: { country: "SK", taxId: "2020123456", vatId: "SK2020123456" },
-  PL: { country: "PL", taxId: "5260001246", vatId: "PL5260001246" },
+  PL: { country: "PL", taxId: "3607739190", vatId: "PL3607739190" },
   EU: { country: "DE", taxId: null, vatId: "DE123456789" },
 } as const satisfies Record<
   InvoiceCountry,

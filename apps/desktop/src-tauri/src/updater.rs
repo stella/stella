@@ -230,12 +230,26 @@ impl Handoffs {
     self.in_flight.load(Ordering::SeqCst)
   }
 
-  fn close_for_relaunch(&self) {
+  /// Holds new handoffs back until the returned gate drops, however the
+  /// relaunch check ends: answered, failed, or dropped while it waits.
+  fn close_for_relaunch(&self) -> RelaunchGate<'_> {
     self.relaunch_cleared.store(true, Ordering::SeqCst);
+    RelaunchGate { handoffs: self }
   }
+}
 
-  fn reopen(&self) {
-    self.relaunch_cleared.store(false, Ordering::SeqCst);
+/// New handoffs wait while one is held.
+#[must_use = "new handoffs wait only while the gate is held"]
+struct RelaunchGate<'a> {
+  handoffs: &'a Handoffs,
+}
+
+impl Drop for RelaunchGate<'_> {
+  fn drop(&mut self) {
+    self
+      .handoffs
+      .relaunch_cleared
+      .store(false, Ordering::SeqCst);
   }
 }
 
@@ -452,19 +466,22 @@ pub(crate) fn restart_for_activity(handle: &AppHandle) {
 }
 
 mod clearance {
-  use super::{Handoffs, RelaunchBlocker, UpdaterHost};
+  use super::{RelaunchBlocker, RelaunchGate, UpdaterHost};
+  use crate::app_exit::ExitClearance;
 
   /// Proof that nothing blocked a relaunch when the updater last asked. Only
   /// `ask` makes one, and installing or relaunching takes one, so nothing
   /// installs past a blocker. While it is held no new handoff starts;
   /// dropping it (an install or relaunch that failed) lets them start again.
   pub(crate) struct RelaunchClearance<'a> {
-    handoffs: &'a Handoffs,
+    _gate: RelaunchGate<'a>,
+    exit: ExitClearance,
   }
 
-  impl Drop for RelaunchClearance<'_> {
-    fn drop(&mut self) {
-      self.handoffs.reopen();
+  impl RelaunchClearance<'_> {
+    /// What lets the relaunch exit the app.
+    pub(crate) fn exit_clearance(&self) -> &ExitClearance {
+      &self.exit
     }
   }
 
@@ -472,14 +489,32 @@ mod clearance {
   /// the one owner of that answer, asked right before every install. A
   /// handoff under way other than the asking one comes first, then an open
   /// edit session, then an agent run; see `Handoffs` for why in that order.
+  /// Only when none holds it is the app asked to exit (`app_exit::ready`):
+  /// a window still writing its changes holds it like an edit session.
   pub(super) async fn ask<Host: UpdaterHost>(
     host: &Host,
   ) -> Result<RelaunchClearance<'_>, RelaunchBlocker> {
-    let handoffs = host.handoffs();
-    handoffs.close_for_relaunch();
+    let gate = host.handoffs().close_for_relaunch();
+    Err(match blocker(host).await {
+      None => match host.exit_clearance().await {
+        Some(exit) => return Ok(RelaunchClearance { _gate: gate, exit }),
+        None => RelaunchBlocker::EditSessions,
+      },
+      Some(blocker) => blocker,
+    })
+  }
+
+  /// What holds a relaunch now, short of asking the app to exit: for a
+  /// check that only decides whether to download.
+  pub(super) async fn held<Host: UpdaterHost>(host: &Host) -> Option<RelaunchBlocker> {
+    let _gate = host.handoffs().close_for_relaunch();
+    blocker(host).await
+  }
+
+  async fn blocker<Host: UpdaterHost>(host: &Host) -> Option<RelaunchBlocker> {
     // Handoffs are counted before edit sessions are read, and only when
     // none is under way are edit sessions asked at all.
-    let blocker = if handoffs.in_flight() > usize::from(host.own_handoff())
+    if host.handoffs().in_flight() > usize::from(host.own_handoff())
       || host.edit_sessions().await
     {
       Some(RelaunchBlocker::EditSessions)
@@ -487,13 +522,6 @@ mod clearance {
       Some(RelaunchBlocker::AgentRuns)
     } else {
       None
-    };
-    match blocker {
-      None => Ok(RelaunchClearance { handoffs }),
-      Some(blocker) => {
-        handoffs.reopen();
-        Err(blocker)
-      }
     }
   }
 }
@@ -557,7 +585,8 @@ pub enum UpdaterState {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum RelaunchBlocker {
-  // A document is open for desktop editing, or a handoff is opening one.
+  // A document is open for desktop editing, a handoff is opening one, or a
+  // window has not finished writing its changes.
   EditSessions,
   // A local agent run on this computer has not finished.
   AgentRuns,
@@ -621,9 +650,14 @@ trait UpdaterHost: Sync {
   fn edit_sessions(&self) -> impl Future<Output = bool> + Send;
   /// Whether a local agent run has not finished; only `clearance::ask` asks.
   fn agent_runs(&self) -> bool;
+  /// Whether the app may exit now (`app_exit::ready`); only
+  /// `clearance::ask` asks, once nothing else holds the relaunch.
+  fn exit_clearance(
+    &self,
+  ) -> impl Future<Output = Option<crate::app_exit::ExitClearance>> + Send;
   /// Returns when it is worth asking `clearance::ask` again.
   fn blockers_may_have_changed(&self) -> impl Future<Output = ()> + Send;
-  fn install(
+  fn install_package(
     &self,
     update: &Self::Update,
     package: &Self::Package,
@@ -709,11 +743,15 @@ impl UpdaterHost for TauriHost<'_> {
       .is_some_and(|runner| runner.has_running_run())
   }
 
+  async fn exit_clearance(&self) -> Option<crate::app_exit::ExitClearance> {
+    crate::app_exit::ready(self.handle, crate::app_exit::Asker::Update).await
+  }
+
   async fn blockers_may_have_changed(&self) {
     tokio::time::sleep(RELAUNCH_RECHECK).await;
   }
 
-  fn install(
+  fn install_package(
     &self,
     update: &Self::Update,
     package: &Self::Package,
@@ -919,7 +957,7 @@ impl UpdaterBoard {
     let version = Host::version(&update);
     // A check that does not wait leaves the download to the one that does.
     if when_blocked == WhenBlocked::Defer
-      && let Err(blocker) = clearance::ask(host).await
+      && let Some(blocker) = clearance::held(host).await
     {
       self.defer(host, &version, blocker);
       return CheckOutcome::Deferred { version };
@@ -970,7 +1008,7 @@ impl UpdaterBoard {
         version: version.clone(),
       },
     );
-    if let Err(err) = host.install(&update, &package, &clearance) {
+    if let Err(err) = host.install_package(&update, &package, &clearance) {
       host.resume_after_failed_update();
       host.notify("stella update failed", &err);
       self.set(host, install_failed());
@@ -988,6 +1026,8 @@ impl UpdaterBoard {
       ));
     }
 
+    // The app exits asynchronously; no handoff starts before it does.
+    std::mem::forget(clearance);
     CheckOutcome::Installed { version }
   }
 }
@@ -1174,6 +1214,11 @@ mod tests {
     reported: std::sync::Mutex<Option<RelaunchBlocker>>,
     edit_checks: AtomicUsize,
     during_edit_check: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Whether the app may exit, per ask, repeating the last answer.
+    exits: std::sync::Mutex<VecDeque<bool>>,
+    exit_checks: AtomicUsize,
+    /// The app is asked to exit and never answers.
+    exit_unanswered: bool,
     installs: AtomicUsize,
     relaunches: AtomicUsize,
     notices: std::sync::Mutex<Vec<String>>,
@@ -1202,6 +1247,9 @@ mod tests {
         reported: std::sync::Mutex::new(None),
         edit_checks: AtomicUsize::new(0),
         during_edit_check: std::sync::Mutex::new(None),
+        exits: std::sync::Mutex::new(VecDeque::from([true])),
+        exit_checks: AtomicUsize::new(0),
+        exit_unanswered: false,
         installs: AtomicUsize::new(0),
         relaunches: AtomicUsize::new(0),
         notices: std::sync::Mutex::new(Vec::new()),
@@ -1211,6 +1259,11 @@ mod tests {
 
     fn blocked_by(self, answers: &[Option<RelaunchBlocker>]) -> Self {
       *self.blockers.lock().unwrap() = answers.iter().copied().collect();
+      self
+    }
+
+    fn exits(self, answers: &[bool]) -> Self {
+      *self.exits.lock().unwrap() = answers.iter().copied().collect();
       self
     }
 
@@ -1290,12 +1343,33 @@ mod tests {
       *self.reported.lock().unwrap() == Some(RelaunchBlocker::AgentRuns)
     }
 
+    fn exit_clearance(
+      &self,
+    ) -> impl Future<Output = Option<crate::app_exit::ExitClearance>> + Send {
+      self.exit_checks.fetch_add(1, Ordering::SeqCst);
+      let exits = {
+        let mut exits = self.exits.lock().unwrap();
+        if exits.len() > 1 {
+          exits.pop_front().unwrap_or(true)
+        } else {
+          exits.front().copied().unwrap_or(true)
+        }
+      };
+      let answers = !self.exit_unanswered;
+      async move {
+        if !answers {
+          std::future::pending::<()>().await;
+        }
+        exits.then(crate::app_exit::ExitClearance::for_tests)
+      }
+    }
+
     async fn blockers_may_have_changed(&self) {
       self.waiting.notify_one();
       self.recheck.notified().await;
     }
 
-    fn install(
+    fn install_package(
       &self,
       _update: &Self::Update,
       package: &Self::Package,
@@ -1372,6 +1446,92 @@ mod tests {
     assert_eq!(FakeHost::count(&host.installs), 1);
     assert_eq!(FakeHost::count(&host.relaunches), 1);
     assert_eq!(FakeHost::count(&host.blocker_checks), 2);
+  }
+
+  #[tokio::test]
+  async fn a_window_still_writing_is_asked_last_and_holds_the_install() {
+    let board = UpdaterBoard::new();
+    let host = FakeHost::offering("0.9.90")
+      .blocked_by(&[Some(RelaunchBlocker::AgentRuns), None])
+      .exits(&[false, true]);
+
+    let update = board.run_check(&host, WhenBlocked::Wait);
+    let run = async {
+      // An agent run holds it: the app is not asked to exit.
+      host.waiting.notified().await;
+      assert_eq!(FakeHost::count(&host.exit_checks), 0);
+      host.recheck.notify_one();
+      // The window has not finished writing: nothing installs.
+      host.waiting.notified().await;
+      assert_eq!(FakeHost::count(&host.exit_checks), 1);
+      assert_eq!(
+        board.snapshot().state,
+        deferred(RelaunchBlocker::EditSessions)
+      );
+      assert_eq!(FakeHost::count(&host.installs), 0);
+      assert_eq!(FakeHost::count(&host.relaunches), 0);
+      host.recheck.notify_one();
+    };
+    let (outcome, ()) =
+      tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(update, run) })
+        .await
+        .expect("the install goes ahead once the window lets the app exit");
+
+    assert!(matches!(outcome, CheckOutcome::Installed { .. }));
+    assert_eq!(FakeHost::count(&host.exit_checks), 2);
+    assert_eq!(FakeHost::count(&host.installs), 1);
+    assert_eq!(FakeHost::count(&host.relaunches), 1);
+  }
+
+  #[tokio::test]
+  async fn an_install_dropped_while_the_window_is_asked_lets_handoffs_start_again() {
+    use futures_util::FutureExt;
+
+    let board = UpdaterBoard::new();
+    let host = FakeHost {
+      exit_unanswered: true,
+      ..FakeHost::offering("0.9.90")
+    };
+    {
+      let mut install = std::pin::pin!(board.run_check(&host, WhenBlocked::Wait));
+      assert!(install.as_mut().now_or_never().is_none());
+      assert_eq!(FakeHost::count(&host.exit_checks), 1);
+      // While the window is asked, no handoff starts.
+      assert!(host.handoffs.reserve().now_or_never().is_none());
+    }
+    // The install was dropped while it waited.
+    assert!(host.handoffs.reserve().now_or_never().is_some());
+    assert_eq!(FakeHost::count(&host.installs), 0);
+  }
+
+  #[tokio::test]
+  async fn no_handoff_starts_once_the_app_relaunches_into_an_update() {
+    use futures_util::FutureExt;
+
+    let board = UpdaterBoard::new();
+    let host = FakeHost::offering("0.9.90");
+
+    let outcome = board.run_check(&host, WhenBlocked::Wait).await;
+
+    assert!(matches!(outcome, CheckOutcome::Installed { .. }));
+    assert!(host.handoffs.reserve().now_or_never().is_none());
+  }
+
+  #[tokio::test]
+  async fn a_check_that_does_not_wait_asks_the_window_only_right_before_the_install() {
+    let board = UpdaterBoard::new();
+    let host = FakeHost::offering("0.9.90").exits(&[false]);
+
+    let outcome = board.run_check(&host, WhenBlocked::Defer).await;
+
+    assert!(matches!(outcome, CheckOutcome::Deferred { .. }));
+    assert_eq!(FakeHost::count(&host.downloads), 1);
+    assert_eq!(FakeHost::count(&host.exit_checks), 1);
+    assert_eq!(FakeHost::count(&host.installs), 0);
+    assert_eq!(
+      board.snapshot().state,
+      deferred(RelaunchBlocker::EditSessions)
+    );
   }
 
   #[tokio::test]

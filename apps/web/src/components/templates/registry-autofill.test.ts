@@ -9,38 +9,38 @@ import {
   type RegistryHit,
 } from "@/components/templates/registry-autofill";
 
-// Shaped after a real KRS OdpisAktualny lookup (CD Projekt S.A.).
+// Shaped after a KRS OdpisAktualny lookup.
 const krsHit = {
   registry: "krs",
-  id: "0000006865",
-  name: "CD PROJEKT SPÓŁKA AKCYJNA",
+  id: "0001946283",
+  name: "BAŁTYCKA GRUPA MEBLOWA SPÓŁKA AKCYJNA",
   legalForm: "SPÓŁKA AKCYJNA",
   address: {
-    line1: "JAGIELLOŃSKA 74",
+    line1: "KAWĘCZYŃSKA 36",
     line2: null,
-    postalCode: "03-301",
+    postalCode: "03-772",
     city: "WARSZAWA",
     region: null,
     country: "POLSKA",
-    textAddress: "JAGIELLOŃSKA 74, 03-301 WARSZAWA, POLSKA",
+    textAddress: "KAWĘCZYŃSKA 36, 03-772 WARSZAWA, POLSKA",
   },
   registryUrl:
-    "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0000006865?rejestr=P&format=json",
+    "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0001946283?rejestr=P&format=json",
   details: {
     registry: "krs",
     entity: {
-      krsNumber: "0000006865",
+      krsNumber: "0001946283",
       register: "RejP",
-      name: "CD PROJEKT SPÓŁKA AKCYJNA",
+      name: "BAŁTYCKA GRUPA MEBLOWA SPÓŁKA AKCYJNA",
       legalForm: "SPÓŁKA AKCYJNA",
-      identifiers: { nip: "7342867148", regon: "49270733300000" },
-      shareCapital: { amount: "99910510,00", currency: "PLN" },
+      identifiers: { nip: "7824165930", regon: "30251847600000" },
+      shareCapital: { amount: "12400000,00", currency: "PLN" },
       address: {
-        street: "JAGIELLOŃSKA 74",
-        postalCode: "03-301",
+        street: "KAWĘCZYŃSKA 36",
+        postalCode: "03-772",
         city: "WARSZAWA",
         country: "POLSKA",
-        textAddress: "JAGIELLOŃSKA 74, 03-301 WARSZAWA, POLSKA",
+        textAddress: "KAWĘCZYŃSKA 36, 03-772 WARSZAWA, POLSKA",
       },
       registeredSeat: {
         country: "POLSKA",
@@ -52,10 +52,10 @@ const krsHit = {
       email: null,
       website: null,
       status: { type: "active" },
-      registeredAt: "06.04.2001",
+      registeredAt: "14.09.2011",
       lastEntryAt: null,
       registryUrl:
-        "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0000006865?rejestr=P&format=json",
+        "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0001946283?rejestr=P&format=json",
     },
   },
 } satisfies RegistryHit;
@@ -63,22 +63,22 @@ const krsHit = {
 describe("extractRegistryFields", () => {
   test("maps a KRS hit onto canonical attributes incl. share capital", () => {
     expect(extractRegistryFields(krsHit)).toEqual({
-      name: "CD PROJEKT SPÓŁKA AKCYJNA",
+      name: "BAŁTYCKA GRUPA MEBLOWA SPÓŁKA AKCYJNA",
       legalForm: "SPÓŁKA AKCYJNA",
-      registrationId: "0000006865",
-      address: "JAGIELLOŃSKA 74, 03-301 WARSZAWA, POLSKA",
-      taxId: "7342867148",
-      statId: "49270733300000",
-      shareCapital: "99910510,00 PLN",
+      registrationId: "0001946283",
+      address: "KAWĘCZYŃSKA 36, 03-772 WARSZAWA, POLSKA",
+      taxId: "7824165930",
+      statId: "30251847600000",
+      shareCapital: "12400000,00 PLN",
     });
   });
 
   test("fills Slovak share capital from RPO", () => {
     const entity = parseEntity({
-      id: 937_053,
-      identifiers: [{ value: "31333532" }],
-      fullNames: [{ value: "ESET, spol. s r.o." }],
-      equities: [{ value: 140_000, currency: { code: "EUR" } }],
+      id: 4_218_906,
+      identifiers: [{ value: "98004310" }],
+      fullNames: [{ value: "Dunajská logistika, s.r.o." }],
+      equities: [{ value: 25_000, currency: { code: "EUR" } }],
     });
     if (entity === null) {
       throw new Error("Expected the RPO company fixture to parse");
@@ -93,7 +93,7 @@ describe("extractRegistryFields", () => {
       details: { registry: "rpo", entity },
     } satisfies RegistryHit;
     expect(buildAutofillUpdates([{ path: "company.capital" }], hit)).toEqual([
-      { path: "company.capital", value: "140000 EUR" },
+      { path: "company.capital", value: "25000 EUR" },
     ]);
   });
 
@@ -123,16 +123,16 @@ describe("buildAutofillUpdates", () => {
     ];
 
     expect(buildAutofillUpdates(groupFields, krsHit)).toEqual([
-      { path: "tenant.name", value: "CD PROJEKT SPÓŁKA AKCYJNA" },
+      { path: "tenant.name", value: "BAŁTYCKA GRUPA MEBLOWA SPÓŁKA AKCYJNA" },
       { path: "tenant.legal_form", value: "SPÓŁKA AKCYJNA" },
-      { path: "tenant.krs", value: "0000006865" },
-      { path: "tenant.nip", value: "7342867148" },
-      { path: "tenant.regon", value: "49270733300000" },
+      { path: "tenant.krs", value: "0001946283" },
+      { path: "tenant.nip", value: "7824165930" },
+      { path: "tenant.regon", value: "30251847600000" },
       {
         path: "tenant.address",
-        value: "JAGIELLOŃSKA 74, 03-301 WARSZAWA, POLSKA",
+        value: "KAWĘCZYŃSKA 36, 03-772 WARSZAWA, POLSKA",
       },
-      { path: "tenant.share_capital", value: "99910510,00 PLN" },
+      { path: "tenant.share_capital", value: "12400000,00 PLN" },
     ]);
   });
 });

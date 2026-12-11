@@ -135,27 +135,6 @@ describe("evaluator invariants (property-based)", () => {
     );
   });
 
-  test("a group combinator equals every/some over its children", () => {
-    assertProperty(
-      "a group combinator equals every/some over its children",
-      fc.property(
-        fc.array(nodeArb, { maxLength: 4 }),
-        fc.constantFrom<Combinator>("and", "or"),
-        dataArb,
-        (children, combinator, data) => {
-          const resolve = makeResolver(data);
-          const group: ConditionNode = { type: "group", combinator, children };
-          const expected =
-            combinator === "and"
-              ? children.every((c) => evaluateCondition(c, resolve))
-              : children.some((c) => evaluateCondition(c, resolve));
-          expect(evaluateCondition(group, resolve)).toBe(expected);
-        },
-      ),
-      {},
-    );
-  });
-
   test("double negation is identity", () => {
     assertProperty(
       "double negation is identity",

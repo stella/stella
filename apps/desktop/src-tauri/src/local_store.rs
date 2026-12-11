@@ -490,7 +490,8 @@ pub fn disable_autostart(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 /// On Windows the installer takes over and quits the app, so an install is a
-/// relaunch too: it asks for the updater's relaunch clearance.
+/// relaunch too: it asks for the updater's relaunch clearance, which carries
+/// the `app_exit::ExitClearance` every exit takes.
 pub fn install_update(
   update: &tauri_plugin_updater::Update,
   package: &crate::updater::VerifiedUpdatePackage,

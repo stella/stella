@@ -7,8 +7,6 @@ import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
-import { compareByLocale } from "@stll/collation";
-import { displayLanguageName, LANGUAGES, toLanguageCode } from "@stll/locales";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -19,14 +17,6 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-} from "@stll/ui/combobox";
 import {
   Dialog,
   DialogClose,
@@ -69,12 +59,10 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { InlineEdit } from "@/components/inline-edit";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
-import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -97,6 +85,7 @@ import type { ParagraphDiff } from "@/routes/knowledge/-components/clause-diff";
 import { ClauseDiffView } from "@/routes/knowledge/-components/clause-diff-view";
 import type { ClauseRewrite } from "@/routes/knowledge/-components/clause-editor";
 import { ClauseEditor } from "@/routes/knowledge/-components/clause-editor";
+import { ClauseLanguageField } from "@/routes/knowledge/-components/clause-language-field";
 import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseFieldSave } from "@/routes/knowledge/-components/use-clause-field-save";
@@ -438,6 +427,22 @@ export const DetailContent = ({
     });
   };
 
+  // The clause language autosaves on pick; clearing it saves `null`.
+  const saveLanguage = async (language: string | null) => {
+    const response = await api.clauses({ clauseId }).post({ language });
+
+    if (response.error) {
+      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
+        description: userErrorMessage(
+          response.error,
+          t("common.unexpectedError"),
+        ),
+      });
+      return;
+    }
+
+    onRefresh();
+  };
   return (
     <div className="mx-auto w-full max-w-2xl p-6">
       <ClauseHeader
@@ -498,8 +503,9 @@ export const DetailContent = ({
         />
         <ClauseLanguageField
           canEdit={canEdit}
-          clauseId={clauseId}
-          onRefresh={onRefresh}
+          onSave={(language) => {
+            detached(saveLanguage(language), "clause-detail.save");
+          }}
           value={detail.language}
         />
       </div>
@@ -1059,126 +1065,6 @@ const ClauseInlineTextField = ({
         placeholder={placeholder}
         value={draft}
       />
-    </div>
-  );
-};
-
-// ── Language field (searchable single-select over ISO 639-1) ─
-
-type LanguagePick = {
-  code: string;
-  label: string;
-};
-
-/** Single nullable clause language, picked from the canonical
- *  {@link LANGUAGES} list via a searchable combobox and autosaved as the
- *  base ISO 639-1 code (region tags canonicalized through `toLanguageCode`).
- *  Clearing the selection saves `null`. Legacy free-text values outside the
- *  enum still render (via `displayLanguageName`) and stay selected until the
- *  user re-picks. */
-const ClauseLanguageField = ({
-  value,
-  clauseId,
-  canEdit,
-  onRefresh,
-}: {
-  value: string | null;
-  clauseId: string;
-  canEdit: boolean;
-  onRefresh: () => void;
-}) => {
-  const t = useTranslations();
-  const lang = useI18nStore(selectLang);
-
-  const compareLabel = compareByLocale(lang);
-  const options: LanguagePick[] = LANGUAGES.map((language) => ({
-    code: language.code,
-    label: displayLanguageName(language.code, { displayLocale: lang }),
-  })).toSorted((a, b) => compareLabel(a.label, b.label));
-
-  // Keep a legacy/out-of-enum stored value selectable rather than dropping it.
-  const selected: LanguagePick | null =
-    value === null
-      ? null
-      : (options.find((option) => option.code === toLanguageCode(value)) ?? {
-          code: value,
-          label: displayLanguageName(value, { displayLocale: lang }),
-        });
-
-  const save = async (next: string | null) => {
-    const response = await api.clauses({ clauseId }).post({ language: next });
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
-          t("common.unexpectedError"),
-        ),
-      });
-      return;
-    }
-
-    onRefresh();
-  };
-
-  const handleChange = (pick: LanguagePick | null) => {
-    const next = pick === null ? null : (toLanguageCode(pick.code) ?? null);
-    if (next === value) {
-      return;
-    }
-    detached(save(next), "clause-detail.save");
-  };
-
-  if (!canEdit) {
-    if (selected === null) {
-      return null;
-    }
-    return (
-      <div className="grid gap-1">
-        <span className="text-muted-foreground text-xs font-medium">
-          {t("common.language")}
-        </span>
-        <p className="text-muted-foreground text-sm">{selected.label}</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid gap-1.5">
-      <Label htmlFor="clause-language">{t("common.language")}</Label>
-      <Combobox<LanguagePick>
-        autoHighlight
-        filter={matchesComboboxItem}
-        isItemEqualToValue={(a, b) => a.code === b.code}
-        items={options}
-        itemToStringLabel={(item) => item.label}
-        onValueChange={handleChange}
-        value={selected}
-      >
-        <ComboboxInput
-          className="w-60"
-          id="clause-language"
-          placeholder={t("clauses.languagePlaceholder")}
-          showClear
-          triggerLabel={t("common.showOptions")}
-          clearLabel={t("common.clearSelection")}
-        />
-        <ComboboxPopup>
-          <ComboboxList>
-            {(item: LanguagePick) => (
-              <ComboboxItem key={item.code} value={item}>
-                {item.label}
-                <span className="text-muted-foreground ms-2 uppercase">
-                  {item.code}
-                </span>
-              </ComboboxItem>
-            )}
-          </ComboboxList>
-          <ComboboxEmpty>
-            {t("translate.dialog.noLanguagesFound")}
-          </ComboboxEmpty>
-        </ComboboxPopup>
-      </Combobox>
     </div>
   );
 };

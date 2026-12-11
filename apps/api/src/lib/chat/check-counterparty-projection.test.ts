@@ -25,7 +25,7 @@ const registerClear = {
   status: "clear",
   kind: "cz-insolvency",
   source: CZ_INSOLVENCY_SOURCE,
-  subject: { type: "company-id", value: "26863154" },
+  subject: { type: "company-id", value: "99300516" },
   checkedAt: "2026-09-29T08:00:00Z",
   sourceDataAsOf: null,
   record: null,
@@ -49,14 +49,14 @@ const unPossibleMatchList = {
       editionId: "0b8f7c1e-3a52-4c1b-9d0e-4f6a2b7c8d90",
       score: 0.93,
       source_url: "https://lists.example/un/6908555",
-      name: "ACME TRADING COMPANY",
+      name: "BREJCHA TRADING COMPANY",
       referenceNumber: "QDe.001",
       entityType: "organisation",
       programme: null,
       listedOn: null,
       evidence: {
         nameScore: 0.93,
-        matchedName: "ACME TRADING COMPANY",
+        matchedName: "BREJCHA TRADING COMPANY",
         birthDate: "not-compared",
         nationality: "not-compared",
         entityType: "match",
@@ -72,11 +72,11 @@ const sanctionsPossibleMatch = {
   status: "possible-match",
   subject: {
     type: "organization",
-    name: "Acme Trading",
-    identifiers: ["26863154"],
+    name: "Brejcha Trading",
+    identifiers: ["99300516"],
     resolvedFrom: {
       type: "company-id",
-      value: "26863154",
+      value: "99300516",
       country: "CZ",
       registry: "ares",
     },
@@ -120,7 +120,7 @@ describe("check_counterparty projection", () => {
     (reason) => {
       const screening = {
         kind: "sanctions",
-        subject: { type: "company-id", value: "26863154", country: "CZ" },
+        subject: { type: "company-id", value: "99300516", country: "CZ" },
         ...withPublisherLinkKeys(
           signedInScreening(
             unavailableSanctionsScreening({
