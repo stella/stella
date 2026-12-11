@@ -238,4 +238,47 @@ describe("signed-in route guard", () => {
       }
     }
   });
+
+  test("reuses professional-use state returned by two-factor-requirement without a second request", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+    const requestedPaths: string[] = [];
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: Parameters<typeof globalThis.fetch>[0]) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          requestedPaths.push(url.pathname);
+          if (url.pathname === "/v1/me/two-factor-requirement") {
+            return Response.json({
+              status: "not_required",
+              professionalUse: { status: "required" },
+            });
+          }
+          return panic(`unexpected request ${url.pathname}`);
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    try {
+      const guarded = await Result.tryPromise({
+        try: async () =>
+          await loadProtectedContext({
+            context: { queryClient },
+            location: { hash: "", pathname: "/workspaces", searchStr: "" },
+          }),
+        catch: (thrown) => thrown,
+      });
+      const thrown = Result.isError(guarded) ? guarded.error : undefined;
+      expect(isRedirect(thrown)).toBe(true);
+      expect(thrown).toMatchObject({
+        options: { to: "/auth/professional-use" },
+      });
+      expect(requestedPaths).toEqual(["/v1/me/two-factor-requirement"]);
+    } finally {
+      fetch.mockRestore();
+      queryClient.clear();
+    }
+  });
 });

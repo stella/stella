@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { DataTag, QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 
@@ -39,6 +39,15 @@ export const loadAuthContext = async (queryClient: QueryClient) => {
 
 type AuthContext = Awaited<ReturnType<typeof loadAuthContext>>;
 
+type ProfessionalUseResponse =
+  ReturnType<typeof professionalUseOptions>["queryKey"] extends DataTag<
+    unknown,
+    infer TData,
+    unknown
+  >
+    ? TData
+    : never;
+
 type ProfessionalUseGuardArgs = {
   authContext?: AuthContext;
   queryClient: QueryClient;
@@ -48,6 +57,12 @@ type ProfessionalUseGuardArgs = {
    * organization's two-factor requirement: start that read beside this one.
    */
   entersSignedInFrame?: boolean;
+  /**
+   * When the two-factor requirement read already returned the caller's
+   * professional-use state from the same member-authorization lookup, pass it
+   * here to avoid a redundant `/v1/me/professional-use` round trip.
+   */
+  professionalUse?: ProfessionalUseResponse | undefined;
 };
 
 /**
@@ -60,6 +75,7 @@ export const requireProfessionalUseForSignedInRoute = async ({
   queryClient,
   location,
   entersSignedInFrame = false,
+  professionalUse: suppliedProfessionalUse,
 }: ProfessionalUseGuardArgs): Promise<AuthContext> => {
   const authContext =
     suppliedAuthContext ?? (await loadAuthContext(queryClient));
@@ -84,10 +100,21 @@ export const requireProfessionalUseForSignedInRoute = async ({
     );
   }
 
-  const professionalUse = await ensureRouteQueryData(
-    queryClient,
-    professionalUseOptions(authContext.session.userId),
-  );
+  let professionalUse: ProfessionalUseResponse;
+  if (suppliedProfessionalUse !== undefined) {
+    if (suppliedProfessionalUse.status === PROFESSIONAL_USE_STATUS.accepted) {
+      queryClient.setQueryData(
+        professionalUseOptions(userId).queryKey,
+        suppliedProfessionalUse,
+      );
+    }
+    professionalUse = suppliedProfessionalUse;
+  } else {
+    professionalUse = await ensureRouteQueryData(
+      queryClient,
+      professionalUseOptions(userId),
+    );
+  }
   switch (professionalUse.status) {
     case PROFESSIONAL_USE_STATUS.accepted:
       return authContext;
