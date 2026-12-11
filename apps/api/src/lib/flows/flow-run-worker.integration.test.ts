@@ -61,6 +61,7 @@ import { removeWorkspaceMemberHandler } from "@/api/handlers/workspaces/members/
 import { authorizeHandlerRunSize } from "@/api/lib/api-handlers";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/create-from-buffer";
 import {
@@ -2662,5 +2663,177 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     expect(run).toEqual({ status: "failed", error: "Flow step failed" });
     expect(step).toEqual({ status: "failed", error: "Flow step failed" });
     expect(JSON.stringify({ run, step })).not.toContain(SENTINEL_FOREIGN_TEXT);
+  });
+
+  test("runs an AI step on a member's connected desktop without cloud dispatch", async () => {
+    const definitionId = createSafeId<"flowDefinition">();
+    await testDb.insert(flowDefinitions).values({
+      id: definitionId,
+      organizationId,
+      name: "Desktop AI flow",
+      steps: [AI_STEP],
+      trigger: MANUAL_TRIGGER,
+      enabled: true,
+      createdByUserId: userId,
+    });
+    const safeDb = asTestRaw<SafeDb>(
+      createSafeDb(testDb, [workspaceId], organizationId, userId),
+    );
+    const started = await startFlowRun({
+      admit: async () =>
+        await authorizeHandlerRunSize({
+          metering: null,
+          orgAIConfig: null,
+          organizationId,
+          workspaceId,
+          userId,
+          safeDb,
+          estimatedUnits: 0,
+          confirmedUnits: undefined,
+        }),
+      safeDb,
+      organizationId,
+      workspaceId,
+      definitionId,
+      triggerSource: { type: "manual", userId },
+      inputEntityIds: [],
+      enqueueStep: enqueueFlowStepMock,
+    });
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    const { runId } = started.value;
+    expect(enqueuedSteps.pop()).toEqual({ runId, stepIndex: 0 });
+
+    let cloudCalls = 0;
+    const desktopRunId = "flow-desktop-run-1";
+    const desktopAnswer = "# Desktop Memo\n\nProduced on local subscription.";
+    const fixedTime = new Date("2026-08-03T12:00:00.000Z");
+    const runBell = createLocalRunBell();
+
+    await executeFlowStep(
+      { runId, stepIndex: 0 },
+      new AbortController().signal,
+      {
+        admission: {
+          ...testModelAdmission(organizationId, "flow.background"),
+          userId,
+        },
+        database: flowDatabase,
+        generateTextForTask: async () => {
+          cloudCalls += 1;
+          return await Promise.reject(new Error("cloud should not be called"));
+        },
+        completionDeps: () => ({
+          control: {
+            readMemberRunners: async () =>
+              await Promise.resolve(
+                Result.ok([
+                  {
+                    desktopId: "desktop-1",
+                    appVersion: "1.0.0",
+                    connected: true,
+                    lastSeenAt: fixedTime,
+                    harnesses: [
+                      {
+                        id: "claude-code",
+                        state: "ready" as const,
+                        version: "1.0.0",
+                        capabilities: ["completion" as const],
+                        approvalModes: ["plan" as const],
+                        models: [
+                          {
+                            id: "claude-sonnet-4-5",
+                            label: "Claude Sonnet 4.5",
+                            isDefault: true,
+                            reasoningEfforts: [],
+                          },
+                        ],
+                      },
+                    ],
+                    linkedFolders: [],
+                    approvedFolderIds: [],
+                  },
+                ]),
+              ),
+            countOpenCompletionRuns: async () =>
+              await Promise.resolve(Result.ok(0)),
+            startCompletionRun: async () =>
+              await Promise.resolve(
+                Result.ok({
+                  type: "assigned" as const,
+                  runId: desktopRunId,
+                }),
+              ),
+            readRun: async () =>
+              await Promise.resolve(
+                Result.ok({
+                  runId: desktopRunId,
+                  desktopId: "desktop-1",
+                  harness: "claude-code" as const,
+                  harnessVersion: "1.0.0",
+                  state: "finished" as const,
+                  outcome: "completed" as const,
+                  rejectReason: null,
+                  harnessSessionId: null,
+                  ackSeq: 1,
+                  leaseExpiresAt: fixedTime,
+                  createdAt: fixedTime,
+                  deliveredAt: fixedTime,
+                  lostReason: null,
+                  acceptedAt: fixedTime,
+                }),
+              ),
+            readEvents: async () =>
+              await Promise.resolve(
+                Result.ok({
+                  items: [
+                    {
+                      seq: 1,
+                      createdAt: fixedTime,
+                      message: {
+                        type: "run.event",
+                        chunk: {
+                          type: "TEXT_MESSAGE_CONTENT",
+                          messageId: "msg-1",
+                          delta: desktopAnswer,
+                        },
+                      },
+                    },
+                  ],
+                  nextAfterSeq: null,
+                }),
+              ),
+            cancelRun: async () =>
+              await Promise.resolve(Result.ok({ type: "queued" as const })),
+          },
+          runBell,
+          readPolicy: async () => await Promise.resolve("preferred" as const),
+          now: () => fixedTime.getTime(),
+          answerMs: 5000,
+          pollMs: 50,
+        }),
+        makeScopedDb,
+        makeSafeDb,
+        enqueueStep: enqueueFlowStepMock,
+        broadcastUpdate,
+        flushSearchRepairs,
+      },
+    );
+
+    expect(cloudCalls).toBe(0);
+    const run = await testDb.query.flowRuns.findFirst({
+      where: { id: { eq: runId } },
+      columns: { status: true },
+    });
+    const step = await testDb.query.flowRunSteps.findFirst({
+      where: { runId: { eq: runId }, index: { eq: 0 } },
+      columns: { status: true, output: true },
+    });
+    expect(run).toEqual({ status: "completed" });
+    expect(step).toEqual({
+      status: "completed",
+      output: { kind: "ai", markdown: desktopAnswer },
+    });
   });
 });

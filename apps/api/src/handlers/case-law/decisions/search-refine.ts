@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
@@ -9,6 +10,7 @@ import {
 import { corpusMorphologyLanguage } from "@stll/legal-morphology/corpus-language";
 import { functionWordsFor } from "@stll/legal-morphology/function-words";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_SEARCH_REFINE_SYSTEM,
   caseLawRefineOutputSchema,
@@ -19,16 +21,20 @@ import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
-import type {
-  HandlerConfig,
-  SafeHandlerGenerator,
-} from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   readPublicLawCountry,
@@ -37,7 +43,6 @@ import {
 import type { PublicCountryUnavailableAnswer } from "@/api/lib/legal-search/public-law-country";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const CASE_LAW_REFINE_MAX_ATTEMPTS = 3;
 const CASE_LAW_REFINE_TIMEOUT_MS = 20_000;
@@ -69,155 +74,176 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "search-expand" },
 } satisfies HandlerConfig;
 
-const refineCaseLawSearch = createSafeRootHandler(
-  config,
-  async function* ({
-    modelAdmission,
-    body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    promptCachingEnabled,
-    request,
-    safeDb,
-    session,
-    user,
-  }): SafeHandlerGenerator<{ query: string } | PublicCountryUnavailableAnswer> {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-
-    const countryRead = readPublicLawCountry(body.country, {
-      domain: "caseLaw",
-      admitted: PUBLIC_CASE_LAW_COUNTRIES,
-      surface: "search",
-    });
-    if (countryRead.kind === "unavailable") {
-      return Result.ok(countryRead.answer);
-    }
-    if (countryRead.kind === "unreadable") {
-      return Result.err(
-        new HandlerError({ status: 400, message: countryRead.message }),
-      );
-    }
-    const country = publicCaseLawCountry(countryRead.country);
-    if (country === null) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Not Found" }),
-      );
-    }
-
-    yield* requireTanStackAIAvailableForTask({
-      dataClass: "customer",
-      configStatus: orgAIConfigStatus,
-      orgConfig: orgAIConfig,
-      task: "search-expand",
-    });
-
-    // The language the search stems and drops function words in, so the
-    // model writes, and the check below counts, the words that search will
-    // require. Null for a jurisdiction publishing in several languages (the
-    // EU index), where the model keeps the reader's language.
-    const corpusLanguage = corpusMorphologyLanguage(country);
-    const functionWords = functionWordsFor(corpusLanguage);
-    const organizationId = session.activeOrganizationId;
-    const analytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
-        organizationId,
-        safeDb,
-        serviceTier: "standard",
-        userId: user.id,
-        workspaceId: null,
-      },
-      feature: "case-law.search.refine",
-      modelTask: "search-expand",
+export const createRefineCaseLawSearch = (
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps &
+    Partial<
+      Pick<CustomerObjectDeps, "generateObject">
+    > = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      modelAdmission,
+      body,
       orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: organizationId, jurisdiction: country },
-      traceId: Bun.randomUUIDv7(),
-    });
+      managedAIResidency,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+      request,
+      safeDb,
+      session,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return yield* Result.err(storedAIConfigUnreadableError());
+      }
 
-    let lastValidationError: string | null = null;
-    for (
-      let attempt = 1;
-      attempt <= CASE_LAW_REFINE_MAX_ATTEMPTS;
-      attempt += 1
-    ) {
-      // Sequential by construction: the next attempt's prompt carries this
-      // attempt's rejection.
-      const prompt = JSON.stringify({
-        attempt,
-        jurisdiction: country,
-        corpusLanguage,
-        locale: body.locale ?? null,
-        query: body.query,
-        previousValidationError: lastValidationError,
+      const countryRead = readPublicLawCountry(body.country, {
+        domain: "caseLaw",
+        admitted: PUBLIC_CASE_LAW_COUNTRIES,
+        surface: "search",
       });
-      const generated = await Result.tryPromise({
-        try: async () =>
-          await generateTanStackObjectForTask({
-            userId: user.id,
-            dataClass: "customer",
-            admission: configuredModelAdmission({ modelAdmission }),
-            task: "search-expand",
-            serviceTier: "standard",
-            orgAIConfig,
-            managedAIResidency,
-            organizationId,
-            tenantWorkspaceIds: [],
-            analytics,
-            caching: resolveCaching({
-              promptCachingEnabled,
-              task: "search-expand",
-              scopeKey: null,
-            }),
-            system: CASE_LAW_SEARCH_REFINE_SYSTEM,
-            prompt,
-            outputSchema: caseLawRefineOutputSchema,
-            maxOutputTokens: 120,
-            abortSignal: request.signal,
-            deadlineMs: CASE_LAW_REFINE_TIMEOUT_MS,
+      if (countryRead.kind === "unavailable") {
+        return Result.ok<
+          OwnedResult<{ query: string }> | PublicCountryUnavailableAnswer
+        >(countryRead.answer);
+      }
+      if (countryRead.kind === "unreadable") {
+        return yield* Result.err(
+          new HandlerError({
+            status: 400,
+            code: "validation_error",
+            message: countryRead.message,
           }),
-        catch: (error: unknown) => {
-          analytics.captureError(error);
-          return error;
-        },
-      });
-      if (generated.isErr()) {
-        if (
-          attempt < CASE_LAW_REFINE_MAX_ATTEMPTS &&
-          isIncompleteCaseLawRefineGeneration(generated.error)
-        ) {
-          continue;
-        }
-        return Result.err(
-          aiHandlerError(generated.error, {
-            status: 502,
-            message: REFINE_FAILED_MESSAGE,
+        );
+      }
+      const country = publicCaseLawCountry(countryRead.country);
+      if (country === null) {
+        return yield* Result.err(
+          new HandlerError({
+            status: 404,
+            code: "not_found",
+            message: "Not Found",
           }),
         );
       }
 
-      const normalized = normalizeCaseLawRefinedQuery(
-        generated.value.query,
-        functionWords,
-      );
-      if (normalized.isOk()) {
-        return Result.ok({ query: normalized.value });
+      // The language the search stems and drops function words in, so the
+      // model writes, and the check below counts, the words that search will
+      // require. Null for a jurisdiction publishing in several languages (the
+      // EU index), where the model keeps the reader's language.
+      const corpusLanguage = corpusMorphologyLanguage(country);
+      const functionWords = functionWordsFor(corpusLanguage);
+      const organizationId = session.activeOrganizationId;
+      const analytics = createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        usageMetering: {
+          actionType: "chat",
+          organizationId,
+          safeDb,
+          serviceTier: "standard",
+          userId: user.id,
+          workspaceId: null,
+        },
+        feature: "case-law.search.refine",
+        modelTask: "search-expand",
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+        properties: { organization_id: organizationId, jurisdiction: country },
+        traceId: Bun.randomUUIDv7(),
+      });
+
+      let lastValidationError: string | null = null;
+      for (
+        let attempt = 1;
+        attempt <= CASE_LAW_REFINE_MAX_ATTEMPTS;
+        attempt += 1
+      ) {
+        // Sequential by construction: the next attempt's prompt carries this
+        // attempt's rejection.
+        const prompt = JSON.stringify({
+          attempt,
+          jurisdiction: country,
+          corpusLanguage,
+          locale: body.locale ?? null,
+          query: body.query,
+          previousValidationError: lastValidationError,
+        });
+        const generated = await Result.tryPromise({
+          try: async () =>
+            await generateCustomerObject(
+              {
+                userId: user.id,
+                dataClass: "customer",
+                admission: configuredModelAdmission({ modelAdmission }),
+                task: "search-expand",
+                serviceTier: "standard",
+                orgAIConfig,
+                managedAIResidency,
+                organizationId,
+                tenantWorkspaceIds: [],
+                analytics,
+                caching: resolveCaching({
+                  promptCachingEnabled,
+                  task: "search-expand",
+                  scopeKey: null,
+                }),
+                system: CASE_LAW_SEARCH_REFINE_SYSTEM,
+                prompt,
+                outputSchema: caseLawRefineOutputSchema,
+                maxOutputTokens: 120,
+                abortSignal: request.signal,
+                deadlineMs: CASE_LAW_REFINE_TIMEOUT_MS,
+              },
+              {
+                generateObject: async (cloud) =>
+                  await generateTanStackObjectForTask(cloud),
+                ...completionDeps(safeDb),
+              },
+            ),
+          catch: (error: unknown) => {
+            analytics.captureError(error);
+            return error;
+          },
+        });
+        if (generated.isErr()) {
+          if (
+            attempt < CASE_LAW_REFINE_MAX_ATTEMPTS &&
+            isIncompleteCaseLawRefineGeneration(generated.error)
+          ) {
+            continue;
+          }
+          return Result.err(
+            aiHandlerError(generated.error, {
+              status: 502,
+              message: REFINE_FAILED_MESSAGE,
+            }),
+          );
+        }
+
+        const normalized = normalizeCaseLawRefinedQuery(
+          generated.value.object.query,
+          functionWords,
+        );
+        if (normalized.isOk()) {
+          return Result.ok({
+            query: normalized.value,
+            ranOn: ranOnOf(generated.value.execution),
+          });
+        }
+        lastValidationError = normalized.error;
       }
-      lastValidationError = normalized.error;
-    }
 
-    return Result.err(
-      new HandlerError({
-        code: AI_FAILURE_CODES.output_invalid,
-        status: 502,
-        message: REFINE_FAILED_MESSAGE,
-      }),
-    );
-  },
-);
+      return Result.err(
+        new HandlerError({
+          code: AI_FAILURE_CODES.output_invalid,
+          status: 502,
+          message: REFINE_FAILED_MESSAGE,
+        }),
+      );
+    },
+  );
 
-export default refineCaseLawSearch;
+export default createRefineCaseLawSearch();

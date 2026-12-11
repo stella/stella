@@ -29,6 +29,12 @@ import {
   loadManagedAIResidency,
   loadOrgAIConfig,
 } from "@/api/lib/ai-config-loader";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerTextDeps,
+  generateCustomerText,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
@@ -181,6 +187,7 @@ export const executeFlowStep = async (
     admission,
     database,
     generateTextForTask = generateTanStackTextForTask,
+    completionDeps = customerCompletionDeps,
     makeScopedDb,
     makeSafeDb,
     inputDb,
@@ -200,6 +207,13 @@ export const executeFlowStep = async (
     database: Pick<typeof rootDb, "query">;
     /** External model-dispatch boundary; supplied by focused integration tests. */
     generateTextForTask?: typeof generateTanStackTextForTask | undefined;
+    /** Completion routing boundary; supplied by focused tests. */
+    completionDeps?:
+      | ((
+          safeDb: SafeDb,
+        ) => CustomerCompletionDeps &
+          Partial<Pick<CustomerTextDeps, "generateText">>)
+      | undefined;
     makeScopedDb: MakeFlowScopedDb;
     makeSafeDb?: MakeFlowSafeDb | undefined;
     /** Membership-scoped handle for reading input documents under the requester's current access. */
@@ -343,6 +357,7 @@ export const executeFlowStep = async (
         }),
         signal,
         dispatchText: async (options) => await generateTextForTask(options),
+        completionDeps,
         loadAIConfig,
       });
       await completeStepAndAdvance({
@@ -461,6 +476,9 @@ type RunAiStepArgs = {
   safeDb: SafeDb;
   signal: AbortSignal;
   dispatchText: typeof generateTanStackTextForTask;
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps & Partial<Pick<CustomerTextDeps, "generateText">>;
   loadAIConfig: typeof loadOrgAIConfig;
 };
 
@@ -479,6 +497,7 @@ const runAiStep = async ({
   safeDb,
   signal,
   dispatchText,
+  completionDeps,
   loadAIConfig,
 }: RunAiStepArgs): Promise<FlowStepOutput> => {
   const priorOutputs = await scopedDb(
@@ -557,35 +576,40 @@ const runAiStep = async ({
     "The workflow actor is no longer authorized in this matter.",
   );
 
-  // `generateTanStackTextForTask` throws on provider/config failure; that is
-  // exactly the retry signal the worker wants, so we let it propagate. Works
-  // unchanged under `USE_MOCK_AI` (model resolution short-circuits to the mock
-  // adapter). No tools are ever passed.
-  const markdown = await dispatchText({
-    userId: admission.userId,
-    dataClass: "customer",
-    task: "chat",
-    organizationId,
-    admission,
-    tenantWorkspaceIds: [run.workspaceId],
-    orgAIConfig,
-    managedAIResidency,
-    analytics,
-    system: FLOW_AI_SYSTEM_PROMPT,
-    prompt,
-    finishPolicy: "require-complete",
-    // Enforced, not advisory: the initiator's estimate assumes this per
-    // step, so the run cannot settle above what it was admitted for.
-    maxOutputTokens: FLOW_AI_STEP_MAX_OUTPUT_TOKENS,
-    caching: resolveCaching({
-      promptCachingEnabled: false,
+  // Runs on the acting member's connected desktop when available, falling back
+  // to cloud (`dispatchText`) when offline or unattended. Throws on provider/
+  // config failure so the BullMQ worker retries. No tools are ever passed.
+  const { text: markdown } = await generateCustomerText(
+    {
+      userId: admission.userId,
+      dataClass: "customer",
       task: "chat",
-      scopeKey: organizationId,
-    }),
-    serviceTier: "standard",
-    abortSignal: signal,
-    deadlineMs: FLOW_AI_GENERATION_TIMEOUT_MS,
-  });
+      organizationId,
+      admission,
+      tenantWorkspaceIds: [run.workspaceId],
+      orgAIConfig,
+      managedAIResidency,
+      analytics,
+      system: FLOW_AI_SYSTEM_PROMPT,
+      prompt,
+      finishPolicy: "require-complete",
+      // Enforced, not advisory: the initiator's estimate assumes this per
+      // step, so the run cannot settle above what it was admitted for.
+      maxOutputTokens: FLOW_AI_STEP_MAX_OUTPUT_TOKENS,
+      caching: resolveCaching({
+        promptCachingEnabled: false,
+        task: "chat",
+        scopeKey: organizationId,
+      }),
+      serviceTier: "standard",
+      abortSignal: signal,
+      deadlineMs: FLOW_AI_GENERATION_TIMEOUT_MS,
+    },
+    {
+      generateText: async (cloud) => await dispatchText(cloud),
+      ...completionDeps(safeDb),
+    },
+  );
 
   return { kind: "ai", markdown };
 };

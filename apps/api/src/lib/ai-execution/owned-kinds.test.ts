@@ -34,6 +34,8 @@ const SHARED_CALL_SITES: Readonly<
   "templates.suggest-fields": ["lib/templates/suggest-template-fields.ts"],
   "properties.suggest-prompt": ["lib/properties/column-prompt-suggestion.ts"],
   "versions.summarize": ["lib/ai-change-summary.ts"],
+  "search.refine": ["handlers/search/ai.ts"],
+  "search.summarize": ["handlers/search/ai.ts"],
 };
 
 /** Every production source file of the API, with the action kinds it names. */
@@ -74,8 +76,6 @@ describe("which action kinds go through the customer completion owner", () => {
       "billing.activity-drafts",
       "case-law.analysis",
       "case-law.research-answers",
-      "case-law.search-expand",
-      "case-law.search-refine",
       "cells.translate",
       "chat.background",
       "chat.send",
@@ -103,8 +103,6 @@ describe("which action kinds go through the customer completion owner", () => {
       "properties.preview",
       "report-export.background",
       "report-export.start",
-      "search.refine",
-      "search.summarize",
       "templates.fill",
       "templates.prefill",
       "workflow.background",
