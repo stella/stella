@@ -10,6 +10,8 @@
  * stateless (rules reload from DB on every call).
  */
 
+// parser-output-unchanged: [case-law-citations] precompile global regex without changing matching behavior
+
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
@@ -43,6 +45,7 @@ const invalidPolarityRule = failureSink({
 type CompiledRuleBase = {
   id: SafeId<"caseLawPolarityRule">;
   regex: RegExp;
+  globalRegex: RegExp;
   /** Kept for the specificity tiebreak; the compiled regex hides its length. */
   pattern: string;
   confidence: number;
@@ -222,6 +225,7 @@ export const compileRules = (
     compiled.push({
       id: row.id,
       regex,
+      globalRegex: new RegExp(regex.source, `${regex.flags}g`),
       pattern: row.pattern,
       confidence: row.confidence,
       ...typedRuleKindPolarity(row),
@@ -248,11 +252,7 @@ const selectMentionRule = (
         rule.pattern.includes(`(?<${REPORTED_PARTY_SUBMISSION_GROUP}>`),
     )
     .flatMap((rule) =>
-      [
-        ...window.matchAll(
-          new RegExp(rule.regex.source, `${rule.regex.flags}g`),
-        ),
-      ].flatMap((match) => {
+      [...window.matchAll(rule.globalRegex)].flatMap((match) => {
         const span = match.indices?.groups?.[REPORTED_PARTY_SUBMISSION_GROUP];
         return span ? [{ span, rule }] : [];
       }),
@@ -273,9 +273,7 @@ const selectMentionRule = (
       }
       continue;
     }
-    for (const match of window.matchAll(
-      new RegExp(rule.regex.source, `${rule.regex.flags}g`),
-    )) {
+    for (const match of window.matchAll(rule.globalRegex)) {
       const end = match.index + match[0].length;
       const submission = submissions.find(
         ({ span }) => match.index >= span[0] && end <= span[1],
