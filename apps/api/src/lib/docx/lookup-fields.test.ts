@@ -619,11 +619,11 @@ describe("renderLookupOutput", () => {
     "renders the declined ORSR court token from %s",
     (courtName, court, genitive) => {
       const company = {
-        ico: "31322832",
-        name: "ESET, spol. s r.o.",
+        ico: "98004310",
+        name: "Dunajská logistika, s.r.o.",
         legalForm: "Spoločnosť s ručením obmedzeným",
         address: null,
-        courtFile: { court, courtName, section: "Sro", insertNumber: "3586" },
+        courtFile: { court, courtName, section: "Sro", insertNumber: "48217" },
         establishedAt: null,
         terminatedAt: null,
         shareCapital: null,
@@ -632,7 +632,7 @@ describe("renderLookupOutput", () => {
         status: { type: "active" },
         statutoryBodies: [],
         stakeholders: [],
-        registryUrl: "https://example.invalid/sk/31322832",
+        registryUrl: "https://example.invalid/sk/98004310",
       } satisfies OrsrCompany;
       const hit = {
         registry: "orsr",
@@ -647,7 +647,7 @@ describe("renderLookupOutput", () => {
         renderLookupOutput("v Obchodnom registri [court genitive]", hit),
       ).toBe(`v Obchodnom registri ${genitive}`.trim());
       expect(renderLookupOutput("IČO: [registry number spaced]", hit)).toBe(
-        "IČO: 31 322 832",
+        "IČO: 98 004 310",
       );
     },
   );
@@ -1283,7 +1283,7 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
         },
       },
     });
-    const outcome = await resolver({ registry: "orsr", query: "31333532" });
+    const outcome = await resolver({ registry: "orsr", query: "98004310" });
     expect(outcome).toMatchObject({
       type: "error",
       upstreamFailure: { code: "upstream_unavailable", retryable: false },
@@ -1823,15 +1823,15 @@ describe("built-in party clauses", () => {
         };
 
   const ORSR_COMPANY = {
-    ico: "31322832",
-    name: "ESET, spol. s r.o.",
+    ico: "98004310",
+    name: "Dunajská logistika, s.r.o.",
     legalForm: "Spoločnosť s ručením obmedzeným",
     address: null,
     courtFile: {
       court: "B",
       courtName: "Mestský súd Bratislava III",
       section: "Sro",
-      insertNumber: "3586",
+      insertNumber: "48217",
     },
     establishedAt: null,
     terminatedAt: null,
@@ -1841,7 +1841,7 @@ describe("built-in party clauses", () => {
     status: { type: "active" },
     statutoryBodies: [],
     stakeholders: [],
-    registryUrl: "https://example.invalid/sk/31322832",
+    registryUrl: "https://example.invalid/sk/98004310",
   } satisfies OrsrCompany;
 
   const orsrHit = (
@@ -1861,23 +1861,23 @@ describe("built-in party clauses", () => {
     expect(
       renderLookupOutput(
         null,
-        orsrHit(ORSR_COMPANY, "Einsteinova 24, Bratislava"),
+        orsrHit(ORSR_COMPANY, "Tematínska 9, Bratislava"),
       ),
     ).toBe(
-      "**ESET, spol. s r.o.**, so sídlom Einsteinova 24, Bratislava, IČO: 31 322 832, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 3586/B",
+      "**Dunajská logistika, s.r.o.**, so sídlom Tematínska 9, Bratislava, IČO: 98 004 310, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 48217/B",
     );
   });
 
   test("ORSR drops the address and the citation when they are absent", () => {
     expect(renderLookupOutput(null, orsrHit(ORSR_COMPANY, null))).toBe(
-      "**ESET, spol. s r.o.**, IČO: 31 322 832, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 3586/B",
+      "**Dunajská logistika, s.r.o.**, IČO: 98 004 310, zapísaná v Obchodnom registri Mestského súdu Bratislava III, oddiel: Sro, vložka č. 48217/B",
     );
     expect(
       renderLookupOutput(
         null,
         orsrHit({ ...ORSR_COMPANY, courtFile: null }, null),
       ),
-    ).toBe("**ESET, spol. s r.o.**, IČO: 31 322 832");
+    ).toBe("**Dunajská logistika, s.r.o.**, IČO: 98 004 310");
   });
 
   test("ORSR drops the citation when the court is not a known one", () => {
@@ -1896,19 +1896,19 @@ describe("built-in party clauses", () => {
           null,
         ),
       ),
-    ).toBe("**ESET, spol. s r.o.**, IČO: 31 322 832");
+    ).toBe("**Dunajská logistika, s.r.o.**, IČO: 98 004 310");
   });
 
   test("ORSR cites the court file in the register's own order", () => {
     expect(
       renderLookupOutput("[court file]", orsrHit(ORSR_COMPANY, "Bratislava")),
-    ).toBe("Sro 3586/B");
+    ).toBe("Sro 48217/B");
     expect(
       renderLookupOutput(
         "oddiel [section], vložka [insert]",
         orsrHit(ORSR_COMPANY, "Bratislava"),
       ),
-    ).toBe("oddiel Sro, vložka 3586/B");
+    ).toBe("oddiel Sro, vložka 48217/B");
   });
 
   const rpoHit = (
@@ -2175,21 +2175,21 @@ describe("built-in party clauses", () => {
   ) =>
     ({
       registry: "krs",
-      id: "0000006865",
-      name: "CD PROJEKT S.A.",
+      id: "0001946283",
+      name: "Bałtycka Grupa Meblowa S.A.",
       legalForm: "spółka akcyjna",
       address: KRS_ADDRESS,
-      registryUrl: "https://example.invalid/krs/0000006865",
+      registryUrl: "https://example.invalid/krs/0001946283",
       details: {
         registry: "krs",
         entity: {
-          krsNumber: "0000006865",
+          krsNumber: "0001946283",
           register: "RejP",
-          name: "CD PROJEKT S.A.",
+          name: "Bałtycka Grupa Meblowa S.A.",
           legalForm: "spółka akcyjna",
           identifiers: {
-            nip: entity.nip === undefined ? "7342867148" : entity.nip,
-            regon: entity.regon === undefined ? "492707333" : entity.regon,
+            nip: entity.nip === undefined ? "7824165930" : entity.nip,
+            regon: entity.regon === undefined ? "302518476" : entity.regon,
           },
           shareCapital:
             entity.shareCapital === undefined
@@ -2211,7 +2211,7 @@ describe("built-in party clauses", () => {
           status: { type: "active" },
           registeredAt: null,
           lastEntryAt: null,
-          registryUrl: "https://example.invalid/krs/0000006865",
+          registryUrl: "https://example.invalid/krs/0001946283",
         },
       },
     }) satisfies BusinessRegistryHit;
@@ -2228,7 +2228,7 @@ describe("built-in party clauses", () => {
             entity: { ...hit.details.entity, register },
           },
         }),
-      ).toContain("numer w Krajowym Rejestrze Sądowym: 0000006865");
+      ).toContain("numer w Krajowym Rejestrze Sądowym: 0001946283");
     },
   );
 
@@ -2245,7 +2245,7 @@ describe("built-in party clauses", () => {
 
   test("krs renders the komparycja particulars it has", () => {
     expect(renderLookupOutput(null, krsHit({}))).toBe(
-      "**CD PROJEKT S.A.**, siedziba: Warszawa, adres: ul. Stanisława Matyi 8, 61-586 Poznań, numer w Krajowym Rejestrze Sądowym: 0000006865, NIP 7342867148, REGON 492707333, kapitał zakładowy 100 000 000,00 PLN",
+      "**Bałtycka Grupa Meblowa S.A.**, siedziba: Warszawa, adres: ul. Stanisława Matyi 8, 61-586 Poznań, numer w Krajowym Rejestrze Sądowym: 0001946283, NIP 7824165930, REGON 302518476, kapitał zakładowy 100 000 000,00 PLN",
     );
   });
 
@@ -2256,7 +2256,7 @@ describe("built-in party clauses", () => {
         krsHit({ nip: null, regon: null, shareCapital: null, seat: null }),
       ),
     ).toBe(
-      "**CD PROJEKT S.A.**, adres: ul. Stanisława Matyi 8, 61-586 Poznań, numer w Krajowym Rejestrze Sądowym: 0000006865",
+      "**Bałtycka Grupa Meblowa S.A.**, adres: ul. Stanisława Matyi 8, 61-586 Poznań, numer w Krajowym Rejestrze Sądowym: 0001946283",
     );
   });
 
@@ -2264,7 +2264,7 @@ describe("built-in party clauses", () => {
    *  built-in row, so it must still render through the built-in path rather
    *  than as authored text frozen on the old wording. */
   test.each([
-    ["orsr", orsrHit(ORSR_COMPANY, "Einsteinova 24, Bratislava")],
+    ["orsr", orsrHit(ORSR_COMPANY, "Tematínska 9, Bratislava")],
     ["brreg", brregHit("Snarøyveien 30, 1360 Fornebu")],
     ["prh", prhHit("Mannerheimintie 1, Helsinki")],
     ["companies-house", companiesHouseHit("scotland", "7 Rowan Lane")],

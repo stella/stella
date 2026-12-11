@@ -26,19 +26,19 @@ const readFixture = async <T>(name: string): Promise<T> => {
 describe("parseAddress", () => {
   test("composes a Slovak address with DDD DD postal-code formatting", () => {
     const raw: OrsrRawAddress = {
-      streetName: "Einsteinova",
-      buildingNumber: "24",
+      streetName: "Tematínska",
+      buildingNumber: "9",
       country: { item: { codelistItem: { itemName: "Slovenská republika" } } },
       municipality: { item: { codelistItem: { itemName: "Bratislava" } } },
-      deliveryAddress: { postalCode: "85101" },
+      deliveryAddress: { postalCode: "85105" },
     };
     const parsed = parseAddress(raw);
-    expect(parsed.street).toBe("Einsteinova 24");
-    expect(parsed.postalCode).toBe("851 01");
+    expect(parsed.street).toBe("Tematínska 9");
+    expect(parsed.postalCode).toBe("851 05");
     expect(parsed.city).toBe("Bratislava");
     expect(parsed.country).toBe("Slovenská republika");
     expect(parsed.textAddress).toBe(
-      "Einsteinova 24, 851 01 Bratislava, Slovenská republika",
+      "Tematínska 9, 851 05 Bratislava, Slovenská republika",
     );
   });
 
@@ -370,15 +370,15 @@ describe("parseSearchHit", () => {
   test("composes a search hit from the registry's two address lines", () => {
     const hit: OrsrRawSearchHit = {
       id: 5994,
-      registrationNumber: "31333532",
-      corporateBodyFullName: "ESET, spol. s r.o.",
-      physicalAddressLine1: "Einsteinova 24",
-      physicalAddressLine2: "851 01 Bratislava",
+      registrationNumber: "98004310",
+      corporateBodyFullName: "Dunajská logistika, s.r.o.",
+      physicalAddressLine1: "Tematínska 9",
+      physicalAddressLine2: "851 05 Bratislava",
     };
     expect(parseSearchHit(hit)).toEqual({
-      ico: "31333532",
-      name: "ESET, spol. s r.o.",
-      address: "Einsteinova 24, 851 01 Bratislava",
+      ico: "98004310",
+      name: "Dunajská logistika, s.r.o.",
+      address: "Tematínska 9, 851 05 Bratislava",
     });
   });
 

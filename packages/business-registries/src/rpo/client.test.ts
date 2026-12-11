@@ -196,7 +196,7 @@ describe("lookupByIco", () => {
     });
 
     expect(
-      (await lookupByIco("31333532", { observer: "unobserved" })).unwrap(),
+      (await lookupByIco("98004310", { observer: "unobserved" })).unwrap(),
     ).toBeNull();
     expect(requests.some(isEntityRequest)).toBe(false);
   });
@@ -234,7 +234,7 @@ describe("lookupByIco", () => {
       return jsonResponse({ results: [] });
     });
 
-    for (const input of ["3133353", "313335322", "ESET"]) {
+    for (const input of ["9800431", "980043100", "Dunajská logistika"]) {
       expect(
         await errorOf(lookupByIco(input, { observer: "unobserved" })),
       ).toBeInstanceOf(RpoValidationError);
@@ -254,7 +254,7 @@ describe("upstream failures", () => {
     );
 
     expect(
-      (await errorOf(lookupByIco("31333532", { observer: "unobserved" })))
+      (await errorOf(lookupByIco("98004310", { observer: "unobserved" })))
         ?.message,
     ).toBe("RPO 200: invalid JSON payload");
   });
@@ -264,7 +264,7 @@ describe("upstream failures", () => {
     restore = installFetchStub(async () => jsonResponse(body, 400));
 
     const rejection = await errorOf(
-      searchByName("ESET", { observer: "unobserved" }),
+      searchByName("Dunajská logistika", { observer: "unobserved" }),
     );
 
     expect(rejection).toBeInstanceOf(RpoAPIError);
@@ -280,7 +280,9 @@ describe("upstream failures", () => {
     );
 
     expect(
-      await errorOf(searchByName("ESET", { observer: "unobserved" })),
+      await errorOf(
+        searchByName("Dunajská logistika", { observer: "unobserved" }),
+      ),
     ).toMatchObject({
       name: "RpoAPIError",
       httpStatus: 502,
@@ -294,7 +296,7 @@ describe("upstream failures", () => {
     });
 
     expect(
-      await errorOf(lookupByIco("31333532", { observer: "unobserved" })),
+      await errorOf(lookupByIco("98004310", { observer: "unobserved" })),
     ).toBeInstanceOf(RpoRequestError);
   });
 
@@ -302,8 +304,11 @@ describe("upstream failures", () => {
     restore = installFetchStub(async () => jsonResponse({ data: [] }));
 
     expect(
-      (await errorOf(searchByName("ESET", { observer: "unobserved" })))
-        ?.message,
+      (
+        await errorOf(
+          searchByName("Dunajská logistika", { observer: "unobserved" }),
+        )
+      )?.message,
     ).toContain("unexpected JSON payload shape");
   });
 
@@ -313,7 +318,7 @@ describe("upstream failures", () => {
     );
 
     expect(
-      await errorOf(lookupByIco("31333532", { observer: "unobserved" })),
+      await errorOf(lookupByIco("98004310", { observer: "unobserved" })),
     ).toBeInstanceOf(RpoAPIError);
   });
 
@@ -323,16 +328,19 @@ describe("upstream failures", () => {
         results: [
           {
             id: 1,
-            identifiers: [{ value: "31333532" }],
-            fullNames: [{ value: { text: "ESET" } }],
+            identifiers: [{ value: "98004310" }],
+            fullNames: [{ value: { text: "Dunajská logistika" } }],
           },
         ],
       }),
     );
 
     expect(
-      (await errorOf(searchByName("ESET", { observer: "unobserved" })))
-        ?.message,
+      (
+        await errorOf(
+          searchByName("Dunajská logistika", { observer: "unobserved" }),
+        )
+      )?.message,
     ).toContain("unexpected JSON payload shape");
   });
 });
