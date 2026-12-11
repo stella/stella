@@ -11,7 +11,6 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, entityVersions, fields } from "@/api/db/schema";
 import {
   buildArchivePaths,
-  buildErrorManifest,
   groupFileContentsByEntityId,
   uniquePath,
 } from "@/api/handlers/entities/zip-archive";
@@ -35,6 +34,7 @@ import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
+import { buildErrorManifest } from "@/api/lib/zip-error-manifest";
 
 const downloadZipParamsSchema = workspaceParams({
   entityId: resourceIdSchema("entity"),

@@ -3343,6 +3343,7 @@ describe("chat turns on a computer", () => {
               url: `${USER_FILE_URL_PREFIX}${fileId}`,
               filename: "report.pdf",
               mimeType: "application/pdf",
+              sizeBytes: 10,
             },
           ],
         },

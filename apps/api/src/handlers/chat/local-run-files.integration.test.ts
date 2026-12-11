@@ -372,9 +372,14 @@ describe("a file a turn on the computer hands back", () => {
       // What the scan could not read is said of the file live and after a
       // reload alike, and only of the file it holds for.
       expect(fileParts(reload).map(({ metadata }) => metadata)).toEqual([
-        { filename: "report.pdf", unscannedContent: ["encrypted"] },
+        {
+          filename: "report.pdf",
+          sizeBytes: 10,
+          unscannedContent: ["encrypted"],
+        },
         {
           filename: "chart.png",
+          sizeBytes: 10,
           placeholder: "data:image/png;base64,AAAA",
         },
       ]);

@@ -188,6 +188,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/chat/threads/:threadId/local-run-steps/:callId/content": "crud",
   "GET /v1/chat/threads/:threadId/messages": "crud",
   "GET /v1/chat/threads/:threadId/messages/:messageId": "crud",
+  "GET /v1/chat/threads/:threadId/messages/:messageId/files.zip": "download",
   "GET /v1/chat/threads/:threadId/messages/:messageId/revisions": "crud",
   "GET /v1/chat/threads/:threadId/messages/:messageId/rewrites/:rewriteId":
     "crud",

@@ -395,7 +395,7 @@
     "forkedThread": "Issue d’une autre conversation",
     "forkingThread": "Création d’une nouvelle conversation…",
     "generatedFiles": {
-      "count": "{count, plural, one {# fichier créé} other {# fichiers créés}}",
+      "count": "{count, plural, one {# fichier créé} many {# fichiers créés} other {# fichiers créés}}",
       "downloadAll": "Tout télécharger",
       "downloadFailed": "Impossible de télécharger les fichiers",
       "fileTypes": {

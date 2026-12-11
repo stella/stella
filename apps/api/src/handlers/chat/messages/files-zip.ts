@@ -4,8 +4,6 @@ import * as v from "valibot";
 
 import { streamWithConcurrency } from "@stll/concurrency";
 import { createZipStream } from "@stll/docx-core/zip/stream";
-import { fetchWithTimeout } from "@stll/fetch";
-import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads, userFiles } from "@/api/db/schema";
@@ -16,8 +14,6 @@ import {
   uniqueZipEntryName,
 } from "@/api/handlers/chat/messages/files-zip.logic";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
-import { buildErrorManifest } from "@/api/handlers/entities/zip-archive";
-import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -27,14 +23,17 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { storedUserFileKey } from "@/api/lib/file-key";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { getS3 } from "@/api/lib/s3";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { requireRequestExceptionScope } from "@/api/lib/observability/request-context";
+import { readS3BytesBounded } from "@/api/lib/s3";
 import {
   brandPersistedUserFileId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
+import { buildErrorManifest } from "@/api/lib/zip-error-manifest";
 
 const messageFilesZipParamsSchema = v.object({
   threadId: resourceIdSchema("chatThread"),
@@ -44,10 +43,13 @@ const messageFilesZipParamsSchema = v.object({
 // At most this many files are fetched from S3 at once. Bounds the
 // archive's memory footprint and the load on storage.
 const FETCH_CONCURRENCY = 6;
-const PRESIGN_TTL_SECONDS = 900;
 const FETCH_TIMEOUT_MS = 30_000;
 const ERROR_MANIFEST_NAME = "_DOWNLOAD ERRORS.txt";
-const ZIP_FETCH_KEY = "chat.messageFilesZipEntries";
+
+const MESSAGE_FILES_ZIP_FETCH_FAILED = failureSink({
+  event: "chat.message_files_zip_entry_fetch_failed",
+  expected: [],
+});
 
 class MessageFilesZipFetchError extends TaggedError(
   "MessageFilesZipFetchError",
@@ -74,9 +76,6 @@ const fetchArchiveFile = async ({
   file,
   signal: requestSignal,
 }: FetchArchiveFileOptions): Promise<FetchedFile> => {
-  const presignedUrl = getS3().presign(file.s3Key, {
-    expiresIn: PRESIGN_TTL_SECONDS,
-  });
   const failed: FetchedFile = {
     type: "error",
     entryName: file.entryName,
@@ -86,16 +85,8 @@ const fetchArchiveFile = async ({
     async () =>
       await withTimeout(
         async (signal): Promise<FetchedFile> => {
-          const response = await fetchWithTimeout(presignedUrl, {
-            timeout: { type: "headers", ms: FETCH_TIMEOUT_MS },
-            signal,
-          });
-          if (!response.ok) {
-            await response.body?.cancel();
-            return failed;
-          }
-          const data = await readBodyWithIdleDeadline(response, {
-            idleMs: FETCH_TIMEOUT_MS,
+          const data = await readS3BytesBounded({
+            key: file.s3Key,
             maxBytes: FILE_SIZE_LIMIT_BYTES.document,
             signal,
           });
@@ -111,8 +102,8 @@ const fetchArchiveFile = async ({
   return fetched.unwrapOr(failed);
 };
 
-export type DownloadMessageFilesZipProps = {
-  signal: AbortSignal;
+type DownloadMessageFilesZipProps = {
+  request: Request;
   safeDb: SafeDb;
   threadId: SafeId<"chatThread">;
   messageId: SafeId<"chatMessage">;
@@ -122,8 +113,8 @@ export type DownloadMessageFilesZipProps = {
   now?: () => Date;
 };
 
-export const downloadMessageFilesZipHandler = async function* ({
-  signal: requestSignal,
+const downloadMessageFilesZipHandler = async function* ({
+  request,
   safeDb,
   threadId,
   messageId,
@@ -132,6 +123,7 @@ export const downloadMessageFilesZipHandler = async function* ({
   recordAuditEvent,
   now = () => new Date(),
 }: DownloadMessageFilesZipProps) {
+  const requestSignal = request.signal;
   const loaded = yield* Result.await(
     safeDb(async (tx) => {
       const reader = { organizationId, userId };
@@ -272,14 +264,16 @@ export const downloadMessageFilesZipHandler = async function* ({
     }
 
     if (failedPaths.length > 0) {
-      const message = `${String(failedPaths.length)} file(s) failed to fetch from S3`;
+      const message = `${String(failedPaths.length)} file(s) failed to fetch from S3 (${failedFileIds.join(",")})`;
       const error = new MessageFilesZipFetchError({ message });
-      const context = {
-        threadId,
-        messageId,
-        fileIds: failedFileIds.join(","),
-      };
-      captureError(error, handlerErrorContext(ZIP_FETCH_KEY, context));
+      observeFailure(error, {
+        sink: MESSAGE_FILES_ZIP_FETCH_FAILED,
+        scope: requireRequestExceptionScope(request),
+        ctx: {
+          threadId,
+        },
+        request,
+      });
       yield {
         path: uniqueZipEntryName(seenNames, ERROR_MANIFEST_NAME),
         data: buildErrorManifest(failedPaths),
@@ -323,7 +317,7 @@ const downloadMessageFilesZip = createSafeRootHandler(
     request,
   }) {
     return yield* downloadMessageFilesZipHandler({
-      signal: request.signal,
+      request,
       safeDb,
       threadId,
       messageId,

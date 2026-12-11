@@ -395,7 +395,7 @@
     "forkedThread": "De outro chat",
     "forkingThread": "Criando um novo chat…",
     "generatedFiles": {
-      "count": "{count, plural, one {# arquivo criado} other {# arquivos criados}}",
+      "count": "{count, plural, one {# arquivo criado} many {# arquivos criados} other {# arquivos criados}}",
       "downloadAll": "Baixar tudo",
       "downloadFailed": "Não foi possível baixar os arquivos",
       "fileTypes": {

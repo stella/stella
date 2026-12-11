@@ -1,7 +1,10 @@
+import { Result } from "better-result";
+
 import { fetchWithTimeout } from "@stll/fetch";
+import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import { toBrowserApiUrl } from "@/lib/api-origins";
-import { APIError } from "@/lib/errors/api";
+import { APIError, toAPIError } from "@/lib/errors/api";
 import type { StorageFetchPurpose } from "@/lib/files/file-metadata-query.logic";
 
 type FetchStorageArrayBufferOptions = {
@@ -86,4 +89,73 @@ const getCauseType = (error: unknown): string => {
   }
 
   return typeof error;
+};
+
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+const ERROR_BODY_MAX_BYTES = 64 * 1024;
+
+type FetchAuthenticatedDownloadOptions = {
+  url: string;
+};
+
+export type AuthenticatedDownloadResult = {
+  blob: Blob;
+  contentDisposition: string | null;
+};
+
+/**
+ * Fetch an authenticated same-origin/API binary download with bounded header
+ * and idle-body deadlines.
+ */
+export const fetchAuthenticatedDownload = async ({
+  url,
+}: FetchAuthenticatedDownloadOptions): Promise<
+  Result<AuthenticatedDownloadResult, unknown>
+> => {
+  const responseResult = await Result.tryPromise(
+    async () =>
+      await fetchWithTimeout(url, {
+        credentials: "include",
+        timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
+      }),
+  );
+  if (Result.isError(responseResult)) {
+    return Result.err(responseResult.error);
+  }
+  const response = responseResult.value;
+  if (!response.ok) {
+    const payloadResult = await Result.tryPromise(async () => {
+      const errorBytes = await readBodyWithIdleDeadline(response, {
+        idleMs: DOWNLOAD_TIMEOUT_MS,
+        maxBytes: ERROR_BODY_MAX_BYTES,
+      });
+      const parsed: unknown = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(errorBytes),
+      );
+      return parsed;
+    });
+    return Result.err(
+      toAPIError({
+        status: response.status,
+        value: Result.isError(payloadResult) ? undefined : payloadResult.value,
+      }),
+    );
+  }
+  const bytesResult = await Result.tryPromise(
+    async () =>
+      await readBodyWithIdleDeadline(response, {
+        idleMs: DOWNLOAD_TIMEOUT_MS,
+      }),
+  );
+  if (Result.isError(bytesResult)) {
+    return Result.err(bytesResult.error);
+  }
+  const contentType =
+    response.headers.get("content-type") ?? "application/octet-stream";
+  return Result.ok({
+    blob: new Blob([Uint8Array.from(bytesResult.value).buffer], {
+      type: contentType,
+    }),
+    contentDisposition: response.headers.get("content-disposition"),
+  });
 };

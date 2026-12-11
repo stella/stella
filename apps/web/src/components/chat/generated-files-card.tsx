@@ -6,7 +6,6 @@ import { useTranslations } from "use-intl";
 import { documentFormat } from "@stll/api-contract/document-format";
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
-import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import { formatFileSize } from "@stll/ui/file-size";
 import { DownloadIcon } from "@stll/ui/icons";
@@ -31,12 +30,11 @@ import { UnscannedContentMark } from "@/components/inspector/unscanned-content-n
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
 import { getUserFileContentUrl } from "@/lib/user-files";
 import { downloadFile } from "@/lib/utils";
 
-const DOWNLOAD_TIMEOUT_MS = 60_000;
 const FALLBACK_ZIP_NAME = "stella-files.zip";
 
 const getPartMimeType = (part: ChatAttachmentPart): string =>
@@ -112,42 +110,16 @@ const fetchAndDownloadUrl = async ({
   fallbackFileName: string;
   errorTitle: string;
 }): Promise<void> => {
-  const responseResult = await Result.tryPromise(
-    async () =>
-      await fetchWithTimeout(url, {
-        credentials: "include",
-        timeoutMs: DOWNLOAD_TIMEOUT_MS,
-      }),
-  );
-  if (Result.isError(responseResult)) {
-    notifyUserError(responseResult.error, errorTitle);
-    return;
-  }
-  const response = responseResult.value;
-  if (!response.ok) {
-    const body = await Result.tryPromise(async () => {
-      const payload: unknown = await response.json();
-      return payload;
-    });
-    notifyUserError(
-      toAPIError({
-        status: response.status,
-        value: Result.isError(body) ? undefined : body.value,
-      }),
-      errorTitle,
-    );
-    return;
-  }
-  const blobResult = await Result.tryPromise(async () => await response.blob());
-  if (Result.isError(blobResult)) {
-    notifyUserError(blobResult.error, errorTitle);
+  const downloadResult = await fetchAuthenticatedDownload({ url });
+  if (Result.isError(downloadResult)) {
+    notifyUserError(downloadResult.error, errorTitle);
     return;
   }
   const fileName = parseDownloadFileName(
-    response.headers.get("content-disposition"),
+    downloadResult.value.contentDisposition,
     fallbackFileName,
   );
-  downloadFile(blobResult.value, fileName);
+  downloadFile(downloadResult.value.blob, fileName);
 };
 
 const downloadSingleGeneratedFile = async ({
@@ -247,25 +219,20 @@ export const GeneratedFilesCard = ({
       return;
     }
     setIsDownloadingAll(true);
-    try {
-      const onlyItem = downloadableItems.at(0);
-      if (downloadableItems.length === 1 && onlyItem !== undefined) {
-        await downloadSingleGeneratedFile({
-          item: onlyItem,
-          errorTitle: t("chat.generatedFiles.downloadFailed"),
-        });
-        return;
-      }
-      if (threadId !== undefined && messageId !== undefined) {
-        await fetchAndDownloadUrl({
-          url: chatMessageFilesZipUrl(threadId, messageId),
-          fallbackFileName: FALLBACK_ZIP_NAME,
-          errorTitle: t("chat.generatedFiles.downloadFailed"),
-        });
-      }
-    } finally {
-      setIsDownloadingAll(false);
+    const onlyItem = downloadableItems.at(0);
+    if (downloadableItems.length === 1 && onlyItem !== undefined) {
+      await downloadSingleGeneratedFile({
+        item: onlyItem,
+        errorTitle: t("chat.generatedFiles.downloadFailed"),
+      });
+    } else if (threadId !== undefined && messageId !== undefined) {
+      await fetchAndDownloadUrl({
+        url: chatMessageFilesZipUrl(threadId, messageId),
+        fallbackFileName: FALLBACK_ZIP_NAME,
+        errorTitle: t("chat.generatedFiles.downloadFailed"),
+      });
     }
+    setIsDownloadingAll(false);
   };
 
   const handleDownloadRow = async (item: ResolvedGeneratedFile) => {
@@ -273,14 +240,11 @@ export const GeneratedFilesCard = ({
       return;
     }
     setDownloadingKey(item.key);
-    try {
-      await downloadSingleGeneratedFile({
-        item,
-        errorTitle: t("chat.generatedFiles.downloadFailed"),
-      });
-    } finally {
-      setDownloadingKey(null);
-    }
+    await downloadSingleGeneratedFile({
+      item,
+      errorTitle: t("chat.generatedFiles.downloadFailed"),
+    });
+    setDownloadingKey(null);
   };
 
   const renderRowLinkOrAction = (
@@ -421,7 +385,7 @@ export const GeneratedFilesCard = ({
           return (
             <li
               className={cn(
-                "group/row flex items-center gap-2 px-2.5 py-2 transition-colors",
+                "group/row flex items-center gap-2 px-2.5 py-2",
                 isUnavailable
                   ? "opacity-50"
                   : "hover:bg-muted/60 focus-within:bg-muted/60",
