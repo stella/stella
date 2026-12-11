@@ -16,6 +16,7 @@ import {
   findInternalIdArguments,
   findMissingPluralCategories,
   findPlaceholderMismatch,
+  fixStellaPrepositions,
   hasAsciiEllipsis,
   hasBareUngrammaticalStella,
   hasEmDash,
@@ -127,7 +128,7 @@ describe("stella brand form across inflected locales", () => {
     );
   });
 
-  test("flags bare ungrammatical preposition/verb + stella in cs and sk while allowing compound names", () => {
+  test("allows compound names after verbs and flags them after prepositions", () => {
     expect(hasBareUngrammaticalStella("Přidat do stella", "cs")).toBe(true);
     expect(hasBareUngrammaticalStella("Otevřít stella", "cs")).toBe(true);
     expect(hasBareUngrammaticalStella("Otvoriť stella", "sk")).toBe(true);
@@ -138,8 +139,104 @@ describe("stella brand form across inflected locales", () => {
       false,
     );
     expect(hasBareUngrammaticalStella("Vytvořit ze stella Style", "cs")).toBe(
-      false,
+      true,
     );
+  });
+
+  test.each([
+    [
+      "cs",
+      "v ve z ze do od k ke o na po při s se u za bez pro přes mimo kromě",
+    ],
+    ["sk", "v vo z zo do od k ku o na po pri s so u za bez pre cez mimo okrem"],
+  ])(
+    "flags every %s preposition before a bare or compound brand name",
+    (locale, prepositions) => {
+      for (const preposition of prepositions.split(" ")) {
+        expect(
+          hasBareUngrammaticalStella(`${preposition} stella`, locale),
+        ).toBe(true);
+        expect(
+          hasBareUngrammaticalStella(
+            `(${preposition.toUpperCase()} STELLA desktop)`,
+            locale,
+          ),
+        ).toBe(true);
+      }
+    },
+  );
+
+  test.each([
+    ["cs", "v aplikaci stella"],
+    ["cs", "z aplikace stella desktop"],
+    ["sk", "v aplikácii stella"],
+    ["sk", "z aplikácie stella desktop"],
+    ["cs", "úv stella"],
+    ["sk", "v stellač"],
+    ["cs", "vo stella"],
+    ["sk", "při stella"],
+    ["de", "v stella"],
+  ])("allows %s text %s", (locale, value) => {
+    expect(hasBareUngrammaticalStella(value, locale)).toBe(false);
+  });
+
+  test.each([
+    [
+      "cs",
+      "Ve stella desktop, ze stella Style a přes stella web.",
+      "V aplikaci stella desktop, z aplikace stella Style a přes aplikaci stella web.",
+    ],
+    [
+      "cs",
+      "Ke stella, s stella a PŘI STELLA.",
+      "K aplikaci stella, s aplikací stella a PŘI aplikaci stella.",
+    ],
+    [
+      "sk",
+      "Vo stella a zo stella cez stella desktop.",
+      "V aplikácii stella a z aplikácie stella cez aplikáciu stella desktop.",
+    ],
+    [
+      "sk",
+      "Ku stella, s stella a pre stella.",
+      "K aplikácii stella, s aplikáciou stella a pre aplikáciu stella.",
+    ],
+    [
+      "cs",
+      "úv stella, v stellač, otevřít stella",
+      "úv stella, v stellač, otevřít stella",
+    ],
+    ["de", "v stella", "v stella"],
+  ])(
+    "inserts the declined noun in %s text %s and is idempotent",
+    (locale, value, expected) => {
+      expect(fixStellaPrepositions(value, locale)).toEqual({
+        value: expected,
+        needsReview: [],
+      });
+      expect(fixStellaPrepositions(expected, locale)).toEqual({
+        value: expected,
+        needsReview: [],
+      });
+    },
+  );
+
+  test("reports ambiguous matches even when the same message can be partly fixed", () => {
+    expect(
+      fixStellaPrepositions(
+        "Jak se stella liší v stella desktop? Na stella, za stella a po stella.",
+        "cs",
+      ),
+    ).toEqual({
+      value:
+        "Jak se stella liší v aplikaci stella desktop? Na stella, za stella a po stella.",
+      needsReview: ["se stella", "Na stella", "za stella", "po stella"],
+    });
+    const value = "So stella, na stella, za stella a po stella.";
+    expect(fixStellaPrepositions(value, "sk")).toEqual({
+      value,
+      needsReview: ["So stella", "na stella", "za stella", "po stella"],
+    });
   });
 });
 

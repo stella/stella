@@ -23,6 +23,7 @@
  * catches only NEW regressions. Burn the baseline down over time.
  *
  * Usage: i18n-lint <langs-dir> [--write-baseline]
+ *        i18n-lint --fix <catalog-file>...
  *
  * --write-baseline  Regenerate i18n-lint-baseline.json from the current
  *                   state, grandfathering today's violations.
@@ -32,6 +33,7 @@ import type { MessageFormatElement } from "@formatjs/icu-messageformat-parser";
 import { panic } from "better-result";
 import path from "node:path";
 
+import { repoRelativePath } from "@stll/portable-path";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { parseGlossary } from "./glossary-gen";
@@ -593,9 +595,80 @@ const INFLECTED_STELLA_LOCALES = new Set([
 const INFLECTED_STELLA_PATTERN =
   /(?<!\p{L})(?:stell(?:y|u|e|ou|i|ę|ą|át|ába|ából|ában|ához|ának|án|ával|asse|ast|as|at|aga|ale|al|alt|ai|os|oje|ā)|stella-(?:st|sse|s|ga|le|l|lt))(?!\p{L})/iu;
 
-const BARE_STELLA_LOCALES = new Set(["cs", "sk"]);
-const BARE_STELLA_PATTERN =
-  /(?<!\p{L})(?:do|od|ze|zo|k|ke|ku|pro|pre|otevřít|otevřete|otvoriť|otvorte|připojit|připojte|pripojiť|pripojte)\s+stella(?!\p{L}|\s+(?:desktop|web|CLI|MCP|Style|AI|Legal|Editor)\b)/iu;
+const BARE_STELLA_VERB_PATTERN =
+  /(?<!\p{L})(?:otevřít|otevřete|otvoriť|otvorte|připojit|připojte|pripojiť|pripojte)\s+stella(?!\p{L}|\s+(?:desktop|web|CLI|MCP|Style|AI|Legal|Editor)\b)/iu;
+
+const stellaPrepositionRule = (
+  replacements: ReadonlyMap<string, string | null>,
+) => {
+  const pattern = String.raw`(?<!\p{L})(${[...replacements.keys()].join("|")})\s+stella(?!\p{L})`;
+  return {
+    replacements,
+    pattern: new RegExp(pattern, "iu"),
+    fixPattern: new RegExp(pattern, "giu"),
+  };
+};
+
+// A null replacement requires context to choose the case or distinguish a
+// preposition from a reflexive construction.
+const STELLA_PREPOSITIONS = new Map([
+  [
+    "cs",
+    stellaPrepositionRule(
+      new Map([
+        ["v", "v aplikaci"],
+        ["ve", "v aplikaci"],
+        ["z", "z aplikace"],
+        ["ze", "z aplikace"],
+        ["do", "do aplikace"],
+        ["od", "od aplikace"],
+        ["k", "k aplikaci"],
+        ["ke", "k aplikaci"],
+        ["o", "o aplikaci"],
+        ["na", null],
+        ["po", null],
+        ["při", "při aplikaci"],
+        ["s", "s aplikací"],
+        ["se", null],
+        ["u", "u aplikace"],
+        ["za", null],
+        ["bez", "bez aplikace"],
+        ["pro", "pro aplikaci"],
+        ["přes", "přes aplikaci"],
+        ["mimo", "mimo aplikaci"],
+        ["kromě", "kromě aplikace"],
+      ]),
+    ),
+  ],
+  [
+    "sk",
+    stellaPrepositionRule(
+      new Map([
+        ["v", "v aplikácii"],
+        ["vo", "v aplikácii"],
+        ["z", "z aplikácie"],
+        ["zo", "z aplikácie"],
+        ["do", "do aplikácie"],
+        ["od", "od aplikácie"],
+        ["k", "k aplikácii"],
+        ["ku", "k aplikácii"],
+        ["o", "o aplikácii"],
+        ["na", null],
+        ["po", null],
+        ["pri", "pri aplikácii"],
+        ["s", "s aplikáciou"],
+        ["so", null],
+        ["u", "u aplikácie"],
+        ["za", null],
+        ["bez", "bez aplikácie"],
+        ["pre", "pre aplikáciu"],
+        ["cez", "cez aplikáciu"],
+        ["mimo", "mimo aplikácie"],
+        ["okrem", "okrem aplikácie"],
+      ]),
+    ),
+  ],
+]);
 
 export const hasInflectedStella = (value: string, locale: string): boolean =>
   INFLECTED_STELLA_LOCALES.has(locale) && INFLECTED_STELLA_PATTERN.test(value);
@@ -603,8 +676,50 @@ export const hasInflectedStella = (value: string, locale: string): boolean =>
 export const hasBareUngrammaticalStella = (
   value: string,
   locale: string,
-): boolean =>
-  BARE_STELLA_LOCALES.has(locale) && BARE_STELLA_PATTERN.test(value);
+): boolean => {
+  const rule = STELLA_PREPOSITIONS.get(locale);
+  return (
+    rule !== undefined &&
+    (rule.pattern.test(value) || BARE_STELLA_VERB_PATTERN.test(value))
+  );
+};
+
+export const fixStellaPrepositions = (value: string, locale: string) => {
+  const needsReview: string[] = [];
+  const rule = STELLA_PREPOSITIONS.get(locale);
+  if (rule === undefined) {
+    return { value, needsReview };
+  }
+
+  const fixed = value.replaceAll(
+    rule.fixPattern,
+    (match: string, preposition: string) => {
+      const lower = preposition.toLowerCase();
+      const replacement = rule.replacements.get(
+        normalizeUnicode(lower, "NFKC"),
+      );
+      if (replacement === undefined) {
+        return panic(
+          `Missing stella preposition for ${locale}: ${preposition}`,
+        );
+      }
+      if (replacement === null) {
+        needsReview.push(match);
+        return match;
+      }
+      const cased = replacement.replace(/^\p{L}+/u, (word) => {
+        if (preposition === lower) {
+          return word;
+        }
+        return preposition === preposition.toUpperCase()
+          ? word.toUpperCase()
+          : word.charAt(0).toUpperCase() + word.slice(1);
+      });
+      return `${cased} stella`;
+    },
+  );
+  return { value: fixed, needsReview };
+};
 
 export const INFLECTED_STELLA_GUIDANCE =
   "keep stella uninflected; decline a noun in front of it (e.g. cs 'do aplikace stella', pl 'w aplikacji stella', hu 'a stella alkalmazásba', et 'rakenduses stella')";
@@ -1057,9 +1172,67 @@ export const isSuppressed = ({
 
 // --- CLI ---
 
+const FIXABLE_STELLA_CATALOGS = [
+  new Bun.Glob("apps/web/src/i18n/namespaces/{cs,sk}/*.json"),
+  new Bun.Glob("apps/web/src/**/i18n/langs/{cs,sk}.json"),
+  new Bun.Glob("apps/{desktop,mobile}/src/i18n/langs/{cs,sk}.json"),
+  new Bun.Glob("apps/landing/src/i18n/messages/{cs,sk}.json"),
+  new Bun.Glob("packages/transactional/i18n/langs/{cs,sk}.json"),
+];
+
+const fixStellaCatalogs = async (files: readonly string[]) => {
+  const root = process.cwd();
+  for (const file of new Set(
+    files.map((candidate) => repoRelativePath(root, path.resolve(candidate))),
+  )) {
+    if (
+      file.startsWith("apps/web/src/i18n/langs/") ||
+      file.split("/").includes("__fixtures__") ||
+      !FIXABLE_STELLA_CATALOGS.some((glob) => glob.match(file))
+    ) {
+      continue;
+    }
+
+    const locale = file.startsWith("apps/web/src/i18n/namespaces/")
+      ? path.basename(path.dirname(file))
+      : path.basename(file, ".json");
+    const catalog = parseNestedMessages(await Bun.file(file).text(), file);
+    let fixed = 0;
+    const fixMessages = (messages: NestedMessages, prefix = "") => {
+      for (const [key, value] of Object.entries(messages)) {
+        const messageKey = prefix ? `${prefix}.${key}` : key;
+        if (typeof value !== "string") {
+          fixMessages(value, messageKey);
+          continue;
+        }
+
+        const result = fixStellaPrepositions(value, locale);
+        for (const match of result.needsReview) {
+          console.log(
+            `${file}: ${messageKey} needs review: ${JSON.stringify(match)}`,
+          );
+        }
+        if (result.value !== value) {
+          messages[key] = result.value;
+          fixed += 1;
+        }
+      }
+    };
+    fixMessages(catalog);
+    if (fixed > 0) {
+      await Bun.write(file, `${JSON.stringify(catalog, null, 2)}\n`);
+      console.log(`${file}: fixed ${fixed} message(s)`);
+    }
+  }
+};
+
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2);
+    if (args[0] === "--fix") {
+      await fixStellaCatalogs(args.slice(1));
+      process.exit(0);
+    }
     const langsDir =
       args.find((a) => !a.startsWith("--")) ??
       panic("Usage: i18n-lint <langs-dir> [--write-baseline]");
