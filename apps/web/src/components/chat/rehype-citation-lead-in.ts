@@ -79,17 +79,18 @@ const textOf = (node: ElementContent): string => {
 const isInline = (parent: Parent): parent is Element =>
   parent.type === "element" && INLINE_ELEMENTS.has(parent.tagName);
 
+type AncestorFrame = { parent: Parent; childIndex: number };
+
 /** The prose before `node` inside its sentence's block, closest last. */
-const leadInOf = (node: ElementContent, ancestors: readonly Parent[]) => {
+const leadInOf = (ancestors: readonly AncestorFrame[]) => {
   let text = "";
-  let current: ElementContent = node;
   for (let level = ancestors.length - 1; level >= 0; level -= 1) {
-    const parent = ancestors[level];
-    if (parent === undefined) {
+    const frame = ancestors[level];
+    if (frame === undefined) {
       break;
     }
-    const index = parent.children.indexOf(current);
-    for (let sibling = index - 1; sibling >= 0; sibling -= 1) {
+    const { parent, childIndex } = frame;
+    for (let sibling = childIndex - 1; sibling >= 0; sibling -= 1) {
       const child = parent.children[sibling];
       if (child === undefined || child.type === "doctype") {
         continue;
@@ -102,7 +103,6 @@ const leadInOf = (node: ElementContent, ancestors: readonly Parent[]) => {
     if (!isInline(parent)) {
       break;
     }
-    current = parent;
   }
   return text;
 };
@@ -111,8 +111,7 @@ type TextSite = { text: Text; parent: Parent };
 
 /** The text node right next to `node` on one side, within its block. */
 const adjacentText = (
-  node: ElementContent,
-  ancestors: readonly Parent[],
+  ancestors: readonly AncestorFrame[],
   side: "before" | "after",
 ): TextSite | undefined => {
   const edgeText = (child: ElementContent, parent: Parent): TextSite | null => {
@@ -126,24 +125,22 @@ const adjacentText = (
       side === "before" ? child.children.at(-1) : child.children.at(0);
     return inner === undefined ? null : edgeText(inner, child);
   };
-  let current: ElementContent = node;
   for (let level = ancestors.length - 1; level >= 0; level -= 1) {
-    const parent = ancestors[level];
-    if (parent === undefined) {
+    const frame = ancestors[level];
+    if (frame === undefined) {
       return undefined;
     }
-    const index = parent.children.indexOf(current);
+    const { parent, childIndex } = frame;
     const neighbour =
       side === "before"
-        ? parent.children[index - 1]
-        : parent.children[index + 1];
+        ? parent.children[childIndex - 1]
+        : parent.children[childIndex + 1];
     if (neighbour !== undefined && neighbour.type !== "doctype") {
       return edgeText(neighbour, parent) ?? undefined;
     }
     if (!isInline(parent)) {
       return undefined;
     }
-    current = parent;
   }
   return undefined;
 };
@@ -161,12 +158,12 @@ const TRAILING_COURT_ABBREVIATION =
  */
 const absorbTrailingCourtAbbreviation = (
   link: Element,
-  ancestors: readonly Parent[],
+  ancestors: readonly AncestorFrame[],
 ): string | undefined => {
   if (link.tagName !== "a") {
     return undefined;
   }
-  const before = adjacentText(link, ancestors, "before");
+  const before = adjacentText(ancestors, "before");
   if (before === undefined) {
     return undefined;
   }
@@ -195,14 +192,15 @@ const absorbTrailingCourtAbbreviation = (
  * own words sit between it and the text before it, so they hold its bracket;
  * the punctuation a site closes on is its own text, so it may hold the other.
  */
-const tightenParentheses = (link: Element, ancestors: readonly Parent[]) => {
+const tightenParentheses = (
+  link: Element,
+  ancestors: readonly AncestorFrame[],
+) => {
   const own = siteText(link);
   const closing = own === undefined ? undefined : link.children.at(0);
   const closesOnSite =
     closing?.type === "text" && CLOSES_PARENTHESIS.test(closing.value);
-  const after = closesOnSite
-    ? undefined
-    : adjacentText(link, ancestors, "after");
+  const after = closesOnSite ? undefined : adjacentText(ancestors, "after");
   if (
     !closesOnSite &&
     (after === undefined || !CLOSES_PARENTHESIS.test(after.text.value))
@@ -221,7 +219,7 @@ const tightenParentheses = (link: Element, ancestors: readonly Parent[]) => {
     }
     return;
   }
-  const before = adjacentText(link, ancestors, "before");
+  const before = adjacentText(ancestors, "before");
   if (before === undefined || !OPENS_PARENTHESIS.test(before.text.value)) {
     return;
   }
@@ -236,19 +234,29 @@ const tightenParentheses = (link: Element, ancestors: readonly Parent[]) => {
  * tightens the parentheses around it. Runs after the source-offset pass, whose anchors it keeps.
  */
 export const rehypeCitationLeadIn = () => (tree: Root) => {
-  const visit = (parent: Parent, ancestors: readonly Parent[]) => {
-    const chain = [...ancestors, parent];
-    for (const child of parent.children) {
-      if (child.type !== "element" || SKIPPED_ELEMENTS.has(child.tagName)) {
+  const ancestors: AncestorFrame[] = [];
+  const visit = (parent: Parent) => {
+    for (
+      let childIndex = 0;
+      childIndex < parent.children.length;
+      childIndex += 1
+    ) {
+      const child = parent.children[childIndex];
+      if (
+        child === undefined ||
+        child.type !== "element" ||
+        SKIPPED_ELEMENTS.has(child.tagName)
+      ) {
         continue;
       }
+      ancestors.push({ parent, childIndex });
       if (
         child.tagName === "a" ||
         child.properties[CITATION_SITE_PROPERTY] !== undefined
       ) {
-        const absorbedCourt = absorbTrailingCourtAbbreviation(child, chain);
-        tightenParentheses(child, chain);
-        const leadIn = leadInOf(child, chain);
+        const absorbedCourt = absorbTrailingCourtAbbreviation(child, ancestors);
+        tightenParentheses(child, ancestors);
+        const leadIn = leadInOf(ancestors);
         child.properties = {
           ...child.properties,
           [CITATION_LEAD_IN_PROPERTY]: leadIn,
@@ -256,10 +264,11 @@ export const rehypeCitationLeadIn = () => (tree: Root) => {
             ? {}
             : { [CITATION_ABSORBED_COURT_PROPERTY]: absorbedCourt }),
         };
-        continue;
+      } else {
+        visit(child);
       }
-      visit(child, chain);
+      ancestors.pop();
     }
   };
-  visit(tree, []);
+  visit(tree);
 };
