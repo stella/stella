@@ -5,6 +5,7 @@ import type {
   ChatLocalFilesUndo,
   ChatLocalFilesUndoRead,
 } from "@stll/api-contract/chat-local-files-undo";
+import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 
 import type { Fetch } from "@/connection/http";
 import {
@@ -79,6 +80,9 @@ const LEASE = {
   },
   metadata: { filename: "Lease.pdf" },
 };
+// A ThumbHash blur as the server renders it: a PNG data URL.
+const THUMBHASH_PLACEHOLDER =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB1sAAAAASUVORK5CYII=";
 const PASTED = {
   type: "text",
   content: "\n  Clause 4: rent\nis due monthly",
@@ -149,6 +153,7 @@ describe("the edit's draft", () => {
         name: "Lease.pdf",
         mimeType: "application/pdf",
         part: LEASE,
+        preview: { type: "none" },
         unscannedContent: [],
       },
       // A paste reads as its first line with words, as its chip on the web.
@@ -157,6 +162,7 @@ describe("the edit's draft", () => {
         name: "  Clause 4: rent",
         mimeType: "text/plain",
         part: PASTED,
+        preview: { type: "none" },
         unscannedContent: [],
       },
     ]);
@@ -179,10 +185,16 @@ describe("the edit's draft", () => {
   });
 
   test("shows the edited message with its files' names while its answer runs", () => {
-    // A kept file part of which was not scanned keeps saying so.
+    // A kept file part of which was not scanned keeps saying so, and one
+    // with a thumbnail keeps showing it.
     const locked = {
       ...LEASE,
-      metadata: { filename: "Lease.pdf", unscannedContent: ["encrypted"] },
+      source: { ...LEASE.source, value: `${USER_FILE_URL_PREFIX}file-lease` },
+      metadata: {
+        filename: "Lease.pdf",
+        placeholder: THUMBHASH_PLACEHOLDER,
+        unscannedContent: ["encrypted"],
+      },
     };
     expect(
       editedEntry({
@@ -201,6 +213,11 @@ describe("the edit's draft", () => {
           name: "Lease.pdf",
           mimeType: "application/pdf",
           unscannedContent: ["encrypted"],
+          preview: {
+            type: "thumbnail",
+            fileId: "file-lease",
+            placeholder: THUMBHASH_PLACEHOLDER,
+          },
         },
       ],
       drafts: [],

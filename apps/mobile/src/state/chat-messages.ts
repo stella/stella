@@ -43,6 +43,11 @@ import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
+import {
+  type AttachmentPreview,
+  attachmentPreviewOf,
+  NO_ATTACHMENT_PREVIEW,
+} from "@/state/attachment-preview";
 import { answerBlocks, messageText } from "@/state/chat-answer";
 import type { AnswerBlock } from "@/state/chat-answer";
 import type { ChatDraft, SentFile } from "@/state/chat-attachments";
@@ -71,16 +76,22 @@ const partSchema = v.looseObject({
 });
 
 /**
- * An attached file's part: an image or a document, with the file's name and
- * type, and why some of its content was not scanned, if it was not. A reason
- * this build does not know is skipped rather than failing the file.
+ * An attached file's part: an image or a document, with the file's address,
+ * name and type, why some of its content was not scanned, if it was not, and
+ * the blur of the thumbnail the server made of it, if it made one. A reason
+ * this build does not know, or a blur it cannot read, is skipped rather than
+ * failing the file.
  */
 const filePartSchema = v.object({
   type: v.picklist(["image", "document"]),
-  source: v.looseObject({ mimeType: v.optional(v.string()) }),
+  source: v.looseObject({
+    value: v.optional(v.string()),
+    mimeType: v.optional(v.string()),
+  }),
   metadata: v.optional(
     v.looseObject({
       filename: v.optional(v.string()),
+      placeholder: v.optional(v.unknown()),
       unscannedContent: v.optional(v.unknown()),
     }),
   ),
@@ -90,6 +101,8 @@ const filePartSchema = v.object({
 export type ShownFile = SentFile & {
   /** Why some of the file's content was not scanned when it was stored. */
   readonly unscannedContent: readonly UnscannedContentReason[];
+  /** The thumbnail shown instead of the file's chip, when the server made one. */
+  readonly preview: AttachmentPreview;
 };
 
 /** The file a stored part attaches, as the thread shows it; null for any other part. */
@@ -102,6 +115,10 @@ export const shownFileOf = (part: unknown): ShownFile | null => {
         unscannedContent: knownUnscannedContentReasons(
           file.output.metadata?.unscannedContent,
         ),
+        preview: attachmentPreviewOf({
+          placeholder: file.output.metadata?.placeholder,
+          url: file.output.source.value,
+        }),
       }
     : null;
 };
@@ -398,11 +415,13 @@ export const sentEntry = ({
   createdAt,
   text,
   blocks: [],
-  // The thread names each file; its bytes have gone with the message.
+  // The thread names each file; its bytes have gone with the message, and
+  // its thumbnail comes with the stored message.
   files: files.map(({ mimeType, name }) => ({
     mimeType,
     name,
     unscannedContent: [],
+    preview: NO_ATTACHMENT_PREVIEW,
   })),
   drafts: [],
   contextNotice: null,

@@ -18,20 +18,15 @@ import {
 } from "@stll/api-contract/chat-local-run-step-content-view";
 import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 
-import { SignedOutError } from "@/connection/errors";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { ApiRequestError, requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
-
-/**
- * How the phone loads a stored image: the API's address for the chat file,
- * which sends the image on to storage, and the token it takes.
- */
-type StepImageSource = {
-  readonly uri: string;
-  readonly headers: { readonly Authorization: string };
-};
+import {
+  USER_FILE_IMAGE,
+  type UserFileImageSource,
+  userFileImageSource,
+} from "@/state/user-file-image";
 
 /**
  * A step's content as far as it was read. `failed`: the last read did not
@@ -41,12 +36,12 @@ export type StepContentRead =
   | {
       readonly type: "read";
       readonly view: LocalRunStepOutputView;
-      readonly image: StepImageSource | null;
+      readonly image: UserFileImageSource | null;
     }
   | {
       readonly type: "failed";
       readonly view: LocalRunStepOutputView;
-      readonly image: StepImageSource | null;
+      readonly image: UserFileImageSource | null;
       readonly error: ApiError;
     };
 
@@ -80,9 +75,6 @@ export const stepContentPath = ({
   readonly threadId: string;
 }) =>
   `/v1/chat/threads/${encodeURIComponent(threadId)}/local-run-steps/${encodeURIComponent(callId)}/content?start=${String(start)}`;
-
-const userFileContentPath = (fileId: string) =>
-  `/v1/user-files/${encodeURIComponent(fileId)}/content`;
 
 /**
  * Whether a text is read whole in one go: a subagent's conversation shows
@@ -154,23 +146,15 @@ const stepImageSource = async ({
 }: {
   readonly fileUrl: string;
   readonly source: AccessTokenSource;
-}): Promise<Result<StepImageSource, ApiError>> =>
-  await Result.gen(async function* () {
-    const fileId = userFileIdFromUrl(fileUrl);
-    if (fileId === null) {
-      return Result.err(
+}): Promise<Result<UserFileImageSource, ApiError>> => {
+  const fileId = userFileIdFromUrl(fileUrl);
+  return fileId === null
+    ? Result.err(
         new ApiRequestError({ message: "The step's image names no file" }),
-      );
-    }
-    const token = yield* Result.await(source.accessToken());
-    const session = source.session();
-    if (session === undefined) {
-      return Result.err(
-        new SignedOutError({ message: "The session is no longer current" }),
-      );
-    }
-    return Result.ok({
-      uri: `${session.serverUrl}${userFileContentPath(fileId)}`,
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  });
+      )
+    : await userFileImageSource({
+        fileId,
+        image: USER_FILE_IMAGE.content,
+        source,
+      });
+};

@@ -19,7 +19,7 @@ import {
   AnswerSteps,
   AnswerSubagent,
 } from "@/components/answer-steps";
-import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
+import { SentAttachment } from "@/components/chat-attachment-preview";
 import {
   LimitResetChoice,
   LimitResetMessage,
@@ -69,12 +69,10 @@ export const ChatMessage = ({
           <ChatThreadPersonLine person={entry.author} />
         )}
         {keyedFiles(entry.files).map(({ file, key }) => (
-          <ChatAttachmentChip
-            status={uploading ? "busy" : "idle"}
+          <SentAttachment
+            file={file}
             key={key}
-            mimeType={file.mimeType}
-            name={file.name}
-            unscannedContent={file.unscannedContent}
+            status={uploading ? "busy" : "idle"}
           />
         ))}
         {entry.text === "" ? null : (

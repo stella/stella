@@ -22,6 +22,7 @@ import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
+import { NO_ATTACHMENT_PREVIEW } from "@/state/attachment-preview";
 import { sendRefusal } from "@/state/chat-attachments";
 import type { SendRefusal } from "@/state/chat-attachments";
 import { shownFileOf } from "@/state/chat-messages";
@@ -87,6 +88,7 @@ export const editDraftOf = (parts: readonly unknown[]): EditDraft => {
         name: pastedTitle(part.content),
         mimeType: "text/plain",
         part,
+        preview: NO_ATTACHMENT_PREVIEW,
         unscannedContent: [],
       });
       continue;
@@ -133,9 +135,10 @@ export const editedEntry = ({
   createdAt,
   text: draft.text.trim(),
   blocks: [],
-  files: draft.kept.map(({ mimeType, name, unscannedContent }) => ({
+  files: draft.kept.map(({ mimeType, name, preview, unscannedContent }) => ({
     mimeType,
     name,
+    preview,
     unscannedContent,
   })),
   drafts: [],

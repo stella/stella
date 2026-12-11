@@ -13,6 +13,7 @@ import { Text } from "@stll/ui/text";
 import { Textarea } from "@stll/ui/textarea";
 
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
+import { ChatAttachmentPreviewCard } from "@/components/chat-attachment-preview";
 import { ComposerAttachMenu } from "@/components/composer-attach-menu";
 import {
   dictationClock,
@@ -568,7 +569,11 @@ function useNoticeText({
   return undefined;
 }
 
-/** A file in the composer: its size once read, or where it stands. */
+/**
+ * A file in the composer: its size once read, or where it stands. An image
+ * shows itself from the phone's own copy; any other file keeps its chip, as
+ * does an image that could not be read or drawn.
+ */
 const DraftChip = ({
   attachment,
   onRemove,
@@ -578,6 +583,7 @@ const DraftChip = ({
 }) => {
   const t = useTranslations("chat");
   const scanT = useTranslations("scan");
+  const [undrawn, setUndrawn] = useState(false);
   const { status } = attachment.state;
   const size = sizeInUnits(attachment.size ?? 0);
   const detail = {
@@ -586,6 +592,26 @@ const DraftChip = ({
     ready: scanT(size.unit, { size: size.value }),
   }[status];
 
+  if (
+    attachment.mimeType.startsWith("image/") &&
+    status !== "failed" &&
+    !undrawn
+  ) {
+    return (
+      <ChatAttachmentPreviewCard
+        badge={null}
+        image={{ uri: attachment.uri }}
+        name={attachment.name}
+        onError={() => {
+          setUndrawn(true);
+        }}
+        onRemove={onRemove}
+        placeholder={undefined}
+        size="draft"
+        status={CHIP_STATUS[status]}
+      />
+    );
+  }
   return (
     <ChatAttachmentChip
       detail={detail}
@@ -612,6 +638,8 @@ const styles = StyleSheet.create({
     borderRadius: 27,
   },
   chips: {
+    // An image's card stands taller than a file's chip.
+    alignItems: "center",
     gap: 8,
     paddingHorizontal: 8,
     paddingTop: 8,
