@@ -668,6 +668,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "pl-courts",
+    "parserVersion": 40,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "pl-kio",
     "parserVersion": 33,
     "type": "pending-enrolment-wave",

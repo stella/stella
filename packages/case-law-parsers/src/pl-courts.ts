@@ -2046,12 +2046,104 @@ const plainTextParagraphsToInlines = (text: string): Inline[] => {
   return inlines;
 };
 
-const parsePlainText = (state: ParserState, content: string): void => {
-  const paragraphs = content.split(/\n{2,}/u).flatMap((paragraph) => {
+const plainTextParagraphs = (content: string): string[] =>
+  content.split(/\n{2,}/u).flatMap((paragraph) => {
     const normalized = normalizeWhitespace(paragraph);
     return normalized ? [normalized] : [];
   });
 
+// parser-output-unchanged: [pl-ncourt] Only the SAOS plaintext adapter enters the legacy export reader.
+const SAOS_REPORTER_RULE_RE = /\n={10,}$/u;
+const SAOS_REASON_LABEL_RE = /^uzasadnienie(?: wyroku| postanowienia)?:?$/iu;
+const SAOS_OPERATIVE_POINT_RE = /^\d{1,2}[.)] +(?=\p{L})/u;
+const SAOS_TITLE_WITH_DATE_RE = /^(.*?) (z dnia .+)$/iu;
+const SAOS_REPORTER_HOLDING_RE = /^oddalił(?:a)? kasację\.$/iu;
+const SAOS_REPORTER_BENCH_RE = /^przewodniczący SSN /iu;
+const SAOS_REPORTER_RECITAL_RE = /^sąd najwyższy, po rozpoznaniu /iu;
+const SAOS_KIO_HEADER_RE = /^sygn\. akt:? KIO[ /]/iu;
+const SAOS_KIO_PAGE_LENGTH = { min: 30, max: 42 };
+const SAOS_KIO_FILLED_LINE_RE = /^.{68,}[\p{L}\d][ \t]+$/u;
+
+const isKioPageInterval = (distance: number): boolean =>
+  distance >= SAOS_KIO_PAGE_LENGTH.min && distance <= SAOS_KIO_PAGE_LENGTH.max;
+
+const isSaosReasonLabel = (line: string): boolean =>
+  SAOS_REASON_LABEL_RE.test(line) || isPlNumberedReasonsHeading(line);
+
+const isSaosKioContinuation = (line: string): boolean =>
+  /^\p{Ll}/u.test(line) &&
+  !isPlHoldingHeading(line) &&
+  !isSaosReasonLabel(line.trim()) &&
+  !isPlInstructionHeading(line) &&
+  !DECISION_ITEM_PREFIX_RE.test(line);
+
+const joinSaosKioPageLines = (content: string): string => {
+  const lines = content.replaceAll("\r\n", "\n").split("\n");
+  // Only this export uses space-filled lines for paragraphs and totally
+  // empty lines at roughly one printed page's interval.
+  if (!lines.some((line) => /^[ \t]+$/u.test(line))) {
+    return content;
+  }
+  const emptyLines = lines.flatMap((line, index) =>
+    line === "" ? [index] : [],
+  );
+  const joins = new Set<number>();
+  for (const [position, index] of emptyLines.entries()) {
+    const before = position > 0 ? emptyLines.at(position - 1) : undefined;
+    const after = emptyLines.at(position + 1);
+    if (
+      ((before !== undefined && isKioPageInterval(index - before)) ||
+        (after !== undefined && isKioPageInterval(after - index))) &&
+      SAOS_KIO_FILLED_LINE_RE.test(lines.at(index - 1) ?? "") &&
+      isSaosKioContinuation(lines.at(index + 1) ?? "")
+    ) {
+      joins.add(index);
+    }
+  }
+
+  let text = lines.at(0) ?? "";
+  for (let index = 1; index < lines.length; index += 1) {
+    if (joins.has(index)) {
+      continue;
+    }
+    text += (joins.has(index - 1) ? "" : "\n") + lines.at(index);
+  }
+  return text;
+};
+
+const saosReporterText = (content: string): string => {
+  let page = 2;
+  const lines = content.replace(SAOS_REPORTER_RULE_RE, "").split("\n");
+  const pageLabels = lines.filter((line) => /^\d+$/u.test(line));
+  const hasPageLabels =
+    pageLabels.length > 1 &&
+    pageLabels.every((line, index) => line === String(index + 2));
+  const joined: string[] = [];
+  let previous = "";
+  for (const [index, line] of lines.entries()) {
+    const next = lines.at(index + 1);
+    // This export numbers successive pages on unadorned lines inside the
+    // body, including in the middle of a word. An entry number before the
+    // document's title belongs to a different export and stays in the AST.
+    if (hasPageLabels && line === String(page) && previous && next) {
+      page += 1;
+      continue;
+    }
+    if (/\p{L}-$/u.test(previous) && /^\p{Ll}/u.test(line)) {
+      previous = previous.slice(0, -1) + line;
+      continue;
+    }
+    joined.push(previous);
+    previous = line;
+  }
+  joined.push(previous);
+  return joined.join("\n").trim();
+};
+
+const parsePlainText = (
+  state: ParserState,
+  paragraphs: readonly string[],
+): void => {
   for (const paragraph of paragraphs) {
     const inlines = plainTextParagraphsToInlines(paragraph);
 
@@ -2063,6 +2155,128 @@ const parsePlainText = (state: ParserState, content: string): void => {
 
     pushParagraph(state, paragraph, inlines, role);
   }
+};
+
+const saosLegacyLayout = (content: string, normalized: string) => {
+  if (SAOS_REPORTER_RULE_RE.test(normalized)) {
+    return { reporter: true, text: saosReporterText(normalized) };
+  }
+  if (SAOS_KIO_HEADER_RE.test(normalized)) {
+    return {
+      reporter: false,
+      text: normalizeLegacyPlainText(joinSaosKioPageLines(content)),
+    };
+  }
+  return { reporter: false, text: normalized };
+};
+
+const saosTitleWithDate = (line: string): string[] | undefined => {
+  const match = SAOS_TITLE_WITH_DATE_RE.exec(line);
+  const title = match?.at(1);
+  const date = match?.at(2);
+  if (
+    title &&
+    date &&
+    isDecisionTitleText(title) &&
+    isPlDecisionDateLine(date)
+  ) {
+    return [title.toLocaleUpperCase("pl-PL"), date];
+  }
+  return undefined;
+};
+
+const isSaosOpeningLabel = (state: ParserState, line: string): boolean =>
+  (!state.sawDecisionTitle && isDecisionTitleText(line)) ||
+  isCaseNumberText(state, line) ||
+  isPlDecisionDateLine(line) ||
+  isPlHoldingHeading(line);
+
+const saosReporterEntryNumber = (
+  lines: readonly string[],
+): string | undefined => {
+  const firstLine = lines.at(0);
+  return firstLine !== undefined &&
+    /^\d+$/u.test(firstLine) &&
+    isDecisionTitleText(
+      lines.find((line, index) => index > 0 && line !== "") ?? "",
+    )
+    ? firstLine
+    : undefined;
+};
+
+const parseSaosLegacyText = (
+  state: ParserState,
+  content: string,
+  normalized: string,
+): void => {
+  const { reporter, text } = saosLegacyLayout(content, normalized);
+  const lines = text.split("\n");
+  const entryNumber = saosReporterEntryNumber(lines);
+  if (entryNumber !== undefined) {
+    pushParagraph(state, entryNumber, textInline(entryNumber), "apparatus");
+  }
+  let run: string[] = [];
+  const flush = (): void => {
+    if (run.length > 0) {
+      parsePlainText(state, [run.join("\n")]);
+      run = [];
+    }
+  };
+
+  for (const [index, line] of lines.entries()) {
+    if (!line || (entryNumber !== undefined && index === 0)) {
+      flush();
+      continue;
+    }
+
+    const opening =
+      state.section !== "holding" && state.section !== "reasoning";
+    const titledDate =
+      opening && !state.sawDecisionTitle ? saosTitleWithDate(line) : undefined;
+    if (titledDate !== undefined) {
+      flush();
+      parsePlainText(state, titledDate);
+      continue;
+    }
+
+    if (
+      reporter &&
+      opening &&
+      SAOS_REPORTER_HOLDING_RE.test(line) &&
+      isSaosReasonLabel(lines.at(index + 1) ?? "")
+    ) {
+      flush();
+      pushParagraph(state, line, textInline(line), "holding");
+      state.section = "holding";
+      continue;
+    }
+
+    if (
+      isSaosReasonLabel(line) ||
+      (opening && isSaosOpeningLabel(state, line)) ||
+      isPlInstructionHeading(line)
+    ) {
+      flush();
+      parsePlainText(state, [line]);
+      continue;
+    }
+
+    if (
+      (reporter &&
+        opening &&
+        (SAOS_REPORTER_BENCH_RE.test(line) ||
+          SAOS_REPORTER_RECITAL_RE.test(line))) ||
+      (state.section === "holding" && SAOS_OPERATIVE_POINT_RE.test(line))
+    ) {
+      flush();
+    }
+    if (opening && SAOS_OPERATIVE_POINT_RE.test(line) && opensPlRuling(line)) {
+      flush();
+      state.section = "holding";
+    }
+    run.push(line);
+  }
+  flush();
 };
 
 /**
@@ -2144,8 +2358,9 @@ const enforcePlainTextExpansionBudget = (
   }
 };
 
-export const parsePlDecisionContent = (
+const parsePlDecision = (
   input: ParsePlDecisionInput,
+  parser?: "pl-courts" | "pl-ncourt",
 ): ParsePlDecisionOutput => {
   const loadHtml = input.loadHtml ?? load;
   const state = createState({
@@ -2174,20 +2389,17 @@ export const parsePlDecisionContent = (
     parseChildren($, state, root);
   } else {
     enforcePlainTextExpansionBudget(input.content, input.htmlExpansionBudget);
-    const normalizedContent = normalizeLegacyPlainText(
-      stripHtml(input.content),
-    );
-    const paragraphs = normalizedContent
-      .split(/\n{2,}/u)
-      .flatMap((paragraph) => {
-        const normalized = normalizeWhitespace(paragraph);
-        return normalized ? [normalized] : [];
-      });
+    const content = stripHtml(input.content);
+    const normalized = normalizeLegacyPlainText(content);
+    const paragraphs = plainTextParagraphs(normalized);
     // Check expansion before allocating paragraph ASTs for bounded sources:
-    // their loader charges its DOM budget on the paragraphs' markup and
-    // rejects the document past it, which is that source's stored outcome.
+    // their loader charges its DOM budget on the paragraphs' markup.
     input.loadHtml?.(plainTextParagraphsHtml(paragraphs));
-    parsePlainText(state, normalizedContent);
+    if (parser === "pl-courts") {
+      parseSaosLegacyText(state, content, normalized);
+    } else {
+      parsePlainText(state, paragraphs);
+    }
   }
 
   joinOpeningRecitalLines(state);
@@ -2267,6 +2479,9 @@ export const parsePlDecisionContent = (
   };
 };
 
+export const parsePlDecisionContent = (input: ParsePlDecisionInput) =>
+  parsePlDecision(input);
+
 /**
  * A common court's decision, as SAOS and the courts' own portal publish it.
  * Neither marks the court's paragraph numbers as structure: the portal's
@@ -2280,10 +2495,13 @@ export const parsePlCommonCourtDecision = (
   input: Omit<ParsePlDecisionInput, "markup">,
   parser: "pl-courts" | "pl-ncourt",
 ): ParsePlDecisionOutput => {
-  const parsed = parsePlDecisionContent({
-    ...input,
-    markup: PL_DECISION_MARKUP.COMMON_COURT,
-  });
+  const parsed = parsePlDecision(
+    {
+      ...input,
+      markup: PL_DECISION_MARKUP.COMMON_COURT,
+    },
+    parser,
+  );
   const blocks = courtParagraphNumbers(parsed.documentAst.blocks, {
     parser,
     caseNumber: input.caseNumber,
