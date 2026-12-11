@@ -368,7 +368,9 @@ export const ChatThumbnailCard = ({
           view={view}
         />
       </ThumbnailCardTrigger>
-      {!isImage && label !== undefined && view.status === "ready" && (
+      {/* The tag names the format over its page, or over the page's blur
+          while its link arrives; the file icon names it once there is none. */}
+      {!isImage && label !== undefined && view.status !== "unavailable" && (
         <Badge
           className="pointer-events-none absolute start-1 bottom-1"
           size="xs"

@@ -1,5 +1,14 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -14,6 +23,8 @@ const { act, cleanup, fireEvent, render, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { browserApiOrigin } = await import("@/lib/api-origins");
+const { AnalyticsContext } = await import("@/lib/analytics/provider");
+const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { EAGER_MEDIA_LOADING, USER_FILE_RENDITION, useMediaSource } =
   await import("@/lib/files/api-file-source");
 
@@ -21,34 +32,72 @@ const THUMBNAIL_PATH = "/v1/user-files/file_lease/thumbnail";
 const storageUrl = (n: number) =>
   `https://documents.example.test/thumb-${String(n)}.webp`;
 
-/** The API as the test sets it: every link it answered, and how it answers. */
+/** How the API answers one link request. */
+type Answer =
+  | { type: "link"; expiresAt: string }
+  | { type: "malformed" }
+  | { type: "not_found" }
+  | { type: "unavailable" };
+
+const LASTING_LINK = {
+  type: "link",
+  expiresAt: "2099-01-01T00:00:00.000Z",
+} as const satisfies Answer;
+
+/**
+ * The API as the test sets it: every link request it got, the answers it
+ * gives in turn (then lasting links), and an optional gate each request
+ * waits on before it is answered.
+ */
 const api: {
-  answer: "link" | "not_found";
+  answers: Answer[];
   asked: { path: string; credentials: RequestCredentials | undefined }[];
-} = { answer: "link", asked: [] };
+  gate: Promise<undefined> | null;
+  signals: (AbortSignal | null | undefined)[];
+} = { answers: [], asked: [], gate: null, signals: [] };
+
+const respond = (answer: Answer, n: number): Response => {
+  switch (answer.type) {
+    case "link":
+      return Response.json({ url: storageUrl(n), expiresAt: answer.expiresAt });
+    case "malformed":
+      return Response.json({ url: n, expiresAt: "soon" });
+    case "not_found":
+      return Response.json(
+        { error: { code: "not_found", message: "Not found" } },
+        { status: 404 },
+      );
+    case "unavailable":
+      return Response.json(
+        { error: { code: "unavailable", message: "Try again" } },
+        { status: 503 },
+      );
+    default:
+      answer satisfies never;
+      return Response.json({ error: "unexpected answer" }, { status: 599 });
+  }
+};
 
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
-  api.answer = "link";
+  api.answers = [];
   api.asked = [];
+  api.gate = null;
+  api.signals = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(
         input instanceof Request ? input.url : input.toString(),
       );
       api.asked.push({ path: url.pathname, credentials: init?.credentials });
+      api.signals.push(init?.signal);
+      const n = api.asked.length;
       if (url.searchParams.get("delivery") !== "link") {
         return Response.json({ error: "unexpected request" }, { status: 599 });
       }
-      return api.answer === "link"
-        ? Response.json({
-            url: storageUrl(api.asked.length),
-            expiresAt: "2099-01-01T00:00:00.000Z",
-          })
-        : Response.json(
-            { error: { code: "not_found", message: "Not found" } },
-            { status: 404 },
-          );
+      const answer = api.answers.shift() ?? LASTING_LINK;
+      await api.gate;
+      return respond(answer, n);
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -56,6 +105,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setSystemTime();
   globalThis.fetch = originalFetch;
 });
 
@@ -81,12 +131,44 @@ const Probe = ({ label }: { label: string }) => {
   );
 };
 
-const renderProbe = (client: InstanceType<typeof QueryClient>, label: string) =>
-  render(
+const renderProbe = (
+  client: InstanceType<typeof QueryClient>,
+  label: string,
+  captured: unknown[] = [],
+) => {
+  const analytics = {
+    ...noopAnalytics,
+    captureError: (error: unknown) => {
+      captured.push(error);
+    },
+  };
+  const Providers = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
-      <Probe label={label} />
-    </QueryClientProvider>,
+      <AnalyticsContext value={analytics}>{children}</AnalyticsContext>
+    </QueryClientProvider>
   );
+  return render(<Probe label={label} />, { wrapper: Providers });
+};
+
+const NOW = new Date("2031-04-02T08:00:00.000Z");
+
+/**
+ * A link that storage honours for `seconds` after NOW, the clock these tests
+ * set: too short to have a reuse window.
+ */
+const shortLink = (seconds: number): Answer => ({
+  type: "link",
+  expiresAt: new Date(NOW.getTime() + seconds * 1000).toISOString(),
+});
+
+const gated = () => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  api.gate = promise;
+  return () => {
+    api.gate = null;
+    resolve(undefined);
+  };
+};
 
 test("the test deployment reaches the API on another origin", () => {
   expect(browserApiOrigin()).toBe("cross-origin");
@@ -141,12 +223,135 @@ test("a link whose image fails is shown as unavailable and asked for again by th
 });
 
 test("a file the API does not answer for is unavailable", async () => {
-  api.answer = "not_found";
+  api.answers = [{ type: "not_found" }];
   const client = new QueryClient();
   const view = renderProbe(client, "gone");
 
   await waitFor(() => {
     expect(view.getByLabelText("gone").textContent).toBe("unavailable");
   });
+  client.clear();
+});
+
+test("a cached link that fails is renewed once, and a renewed link that fails is final", async () => {
+  const client = new QueryClient();
+  const first = renderProbe(client, "first");
+  await first.findByAltText("first");
+  first.unmount();
+
+  // Taken from the cache: it may have run out while it sat there.
+  const second = renderProbe(client, "second");
+  act(() => {
+    fireEvent.error(second.getByAltText("second"));
+  });
+  const renewed = await second.findByAltText("second");
+  expect(renewed.getAttribute("src")).toBe(storageUrl(2));
+
+  // Fetched for this element a moment ago: the file, not the link, fails.
+  act(() => {
+    fireEvent.error(renewed);
+  });
+  expect(second.getByLabelText("second").textContent).toBe("unavailable");
+  // No further link is on its way.
+  expect(client.isFetching()).toBe(0);
+  expect(api.asked).toHaveLength(2);
+  client.clear();
+});
+
+test("media held unplayed past its link's lifetime asks for a fresh link when it plays", async () => {
+  setSystemTime(NOW);
+  const client = new QueryClient();
+  const view = renderProbe(client, "hearing");
+  await view.findByAltText("hearing");
+
+  setSystemTime(new Date(NOW.getTime() + 20 * 60_000));
+  act(() => {
+    fireEvent.error(view.getByAltText("hearing"));
+  });
+  const renewed = await view.findByAltText("hearing");
+  expect(renewed.getAttribute("src")).toBe(storageUrl(2));
+
+  act(() => {
+    fireEvent.error(renewed);
+  });
+  expect(view.getByLabelText("hearing").textContent).toBe("unavailable");
+  expect(api.asked).toHaveLength(2);
+  client.clear();
+});
+
+test("a stale link waits for its replacement and is never shown", async () => {
+  setSystemTime(NOW);
+  api.answers = [shortLink(30)];
+  const client = new QueryClient();
+  const first = renderProbe(client, "first");
+  expect((await first.findByAltText("first")).getAttribute("src")).toBe(
+    storageUrl(1),
+  );
+  first.unmount();
+
+  const open = gated();
+  const second = renderProbe(client, "second");
+  await waitFor(() => {
+    expect(api.asked).toHaveLength(2);
+  });
+  expect(second.getByLabelText("second").textContent).toBe("pending");
+  expect(second.queryByAltText("second")).toBeNull();
+  open();
+  expect((await second.findByAltText("second")).getAttribute("src")).toBe(
+    storageUrl(2),
+  );
+  client.clear();
+});
+
+test("a stale link whose replacement cannot be had is unavailable, not reused", async () => {
+  setSystemTime(NOW);
+  api.answers = [shortLink(30), { type: "unavailable" }];
+  const client = new QueryClient();
+  const first = renderProbe(client, "first");
+  await first.findByAltText("first");
+  first.unmount();
+
+  const second = renderProbe(client, "second");
+  await waitFor(() => {
+    expect(second.getByLabelText("second").textContent).toBe("unavailable");
+  });
+  expect(api.asked).toHaveLength(2);
+  client.clear();
+});
+
+test("a link answer of the wrong shape is unavailable and reported", async () => {
+  api.answers = [{ type: "malformed" }];
+  const captured: unknown[] = [];
+  const client = new QueryClient();
+  const view = renderProbe(client, "lease", captured);
+
+  await waitFor(() => {
+    expect(view.getByLabelText("lease").textContent).toBe("unavailable");
+  });
+  await waitFor(() => {
+    expect(captured).toHaveLength(1);
+  });
+  client.clear();
+});
+
+test("an element unmounted while its link is on its way cancels the request and reports nothing", async () => {
+  const open = gated();
+  const captured: unknown[] = [];
+  const client = new QueryClient();
+  const view = renderProbe(client, "leaving", captured);
+  await waitFor(() => {
+    expect(api.signals).toHaveLength(1);
+  });
+  const signal = api.signals.at(0);
+  expect(signal?.aborted).toBe(false);
+
+  view.unmount();
+
+  expect(signal?.aborted).toBe(true);
+  open();
+  await waitFor(() => {
+    expect(client.isFetching()).toBe(0);
+  });
+  expect(captured).toEqual([]);
   client.clear();
 });

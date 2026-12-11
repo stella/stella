@@ -21,6 +21,7 @@ import { api } from "@/lib/api";
 import { browserApiOrigin } from "@/lib/api-origins";
 import type { BrowserApiOrigin } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
+import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -112,6 +113,17 @@ export const mediaLoadFor = (
       return panic("Unhandled media source");
   }
 };
+
+/**
+ * Whether `source` loads through a storage link on this deployment. Only such
+ * a source is asked for lazily, so only its element needs one stable box to
+ * watch; an element that loads the API URL itself is drawn as it always was.
+ */
+export const loadsThroughStorageLink = (
+  source: MediaSource | undefined,
+): boolean =>
+  source !== undefined &&
+  mediaLoadFor(source, browserApiOrigin()).type === "storage_link";
 
 /**
  * A link is reused until this long before storage stops honouring it, so an
@@ -241,10 +253,25 @@ export type MediaView =
 const LAZY_ROOT_MARGIN = "200px";
 
 /**
+ * A link fetched for an element counts as just issued for this long, or
+ * while it may still be reused, whichever is longer. Its failure is then the
+ * file's, not the link's: an element loads its source as soon as it has it,
+ * so only a link held unplayed outlives this. A floor rather than the reuse
+ * window alone, because a short-lived link may have none.
+ */
+const JUST_ISSUED_MS = 30_000;
+
+/**
  * The one way an element gets an API file's bytes: on a cross-origin API it
- * loads the file's storage link, on the page's own origin the API URL. A
- * source that fails to load is shown as unavailable until it changes, and
- * its link is no longer reused, so the next element to show it asks again.
+ * loads the file's storage link, on the page's own origin the API URL.
+ *
+ * A link may have run out before its element loads it: one taken from the
+ * cache, or one held past its reuse window because the element sat unplayed
+ * (`preload="none"` media). Its failure asks for a fresh link. A link just
+ * issued for this element failing (or an API URL failing) shows the source
+ * as unavailable until it changes; its link is no longer reused, so the next
+ * element to show it asks again. A renewed link is just issued when it
+ * loads, so a file storage cannot serve costs at most two link requests.
  */
 export const useMediaSource = (
   source: MediaSource | undefined,
@@ -252,17 +279,18 @@ export const useMediaSource = (
 ): MediaView => {
   const queryClient = useQueryClient();
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const near = useIntersecting(
-    loading.type === "lazy" ? loading.element : null,
-    { once: true, rootMargin: LAZY_ROOT_MARGIN },
-  );
   const load =
     source === undefined ? undefined : mediaLoadFor(source, browserApiOrigin());
+  const needsLink = load?.type === "storage_link";
+  // Only a storage link is deferred: an element loading the API URL itself
+  // keeps the browser's own lazy loading and watches nothing.
+  const near = useIntersecting(
+    needsLink && loading.type === "lazy" ? loading.element : null,
+    { once: true, rootMargin: LAZY_ROOT_MARGIN },
+  );
   const linkOptions = storageLinkOptions({
     file:
-      load?.type === "storage_link" && (loading.type === "eager" || near)
-        ? load.file
-        : undefined,
+      needsLink && (loading.type === "eager" || near) ? load.file : undefined,
     now: () => Temporal.Now.instant().epochMilliseconds,
   });
   const link = useQuery(linkOptions);
@@ -300,13 +328,28 @@ export const useMediaSource = (
       if (link.isStale && link.isFetching) {
         return { status: "pending" };
       }
-      const { url } = linkView.items;
+      const { url, freshMs } = linkView.items;
+      const { dataUpdatedAt, isFetchedAfterMount } = link;
       return ready(url, () => {
-        setFailedSrc(url);
-        queryClient
-          .getQueryCache()
-          .find({ queryKey: linkOptions.queryKey, exact: true })
-          ?.invalidate();
+        const heldMs = Temporal.Now.instant().epochMilliseconds - dataUpdatedAt;
+        const justIssued =
+          isFetchedAfterMount && heldMs < Math.max(freshMs, JUST_ISSUED_MS);
+        if (justIssued) {
+          setFailedSrc(url);
+          queryClient
+            .getQueryCache()
+            .find({ queryKey: linkOptions.queryKey, exact: true })
+            ?.invalidate();
+          return;
+        }
+        // The renewed link arrives just issued, so its own failure is final.
+        detached(
+          queryClient.invalidateQueries({
+            queryKey: linkOptions.queryKey,
+            exact: true,
+          }),
+          "media-source.renew-link",
+        );
       });
     }
     default:
