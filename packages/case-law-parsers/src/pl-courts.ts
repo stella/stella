@@ -1766,19 +1766,10 @@ const parsePrintedLineChildren = (
     }
     const wrapper = $("<span></span>").append($(run).clone());
     replacePublisherBreaks(wrapper, PUBLISHER_BREAK.SPACE);
-    // Reparse to coalesce text nodes inserted for adjacent breaks, then apply
-    // the export's rendered-whitespace rules without consuming `&nbsp;`.
-    const normalizedWrapper = $("<span></span>").html(wrapper.html() ?? "");
-    normalizedWrapper
-      .find("*")
-      .addBack()
-      .contents()
-      .each((_, node) => {
-        if (isText(node)) {
-          node.data = node.data.replace(/[\t\n\f\r ]+/gu, " ");
-        }
-      });
-    if (parseParagraphElement($, state, normalizedWrapper, pendingMarker)) {
+    // Folding a printed break can expose spaces at either edge of a run.
+    // Render the assembled paragraph with its new whitespace boundaries.
+    wrapper.each((_, assembled) => renderHtmlWhiteSpace(assembled));
+    if (parseParagraphElement($, state, wrapper, pendingMarker)) {
       parsed = true;
       pendingMarker = undefined;
     }
