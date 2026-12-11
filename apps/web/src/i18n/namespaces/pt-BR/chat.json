@@ -409,8 +409,7 @@
         "text": "Arquivo de texto",
         "word": "Documento do Word"
       },
-      "showLess": "Mostrar menos",
-      "showMore": "Mostrar mais {count}"
+      "showLess": "Mostrar menos"
     },
     "generatedView": "Visualização gerada",
     "generatedViewDrill": "Busque decisões com o filtro de tribunal {court} e o ano {year}.",

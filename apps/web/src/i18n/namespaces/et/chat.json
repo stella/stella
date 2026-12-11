@@ -409,8 +409,7 @@
         "text": "Tekstifail",
         "word": "Wordi dokument"
       },
-      "showLess": "Näita vähem",
-      "showMore": "Näita veel {count}"
+      "showLess": "Näita vähem"
     },
     "generatedView": "Loodud vaade",
     "generatedViewDrill": "Otsi kohtulahendeid kohtufiltriga {court} ja aastaga {year}.",

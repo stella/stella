@@ -409,8 +409,7 @@
         "text": "Textový súbor",
         "word": "Dokument Word"
       },
-      "showLess": "Zobraziť menej",
-      "showMore": "Zobraziť ďalších {count}"
+      "showLess": "Zobraziť menej"
     },
     "generatedView": "Vygenerovaný prehľad",
     "generatedViewDrill": "Vyhľadaj rozhodnutia s filtrom súdu {court} a rokom {year}.",

@@ -409,8 +409,7 @@
         "text": "Plik tekstowy",
         "word": "Dokument Word"
       },
-      "showLess": "Pokaż mniej",
-      "showMore": "Pokaż jeszcze {count}"
+      "showLess": "Pokaż mniej"
     },
     "generatedView": "Wygenerowany widok",
     "generatedViewDrill": "Wyszukaj orzeczenia z filtrem sądu {court} i rokiem {year}.",

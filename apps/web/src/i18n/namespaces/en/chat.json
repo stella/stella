@@ -409,8 +409,7 @@
         "text": "Text file",
         "word": "Word document"
       },
-      "showLess": "Show fewer",
-      "showMore": "Show {count} more"
+      "showLess": "Show fewer"
     },
     "generatedView": "Generated view",
     "generatedViewDrill": "Search decisions with court filter {court} and year {year}.",

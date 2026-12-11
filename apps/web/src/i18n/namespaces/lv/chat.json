@@ -409,8 +409,7 @@
         "text": "Teksta fails",
         "word": "Word dokuments"
       },
-      "showLess": "Rādīt mazāk",
-      "showMore": "Rādīt vēl {count}"
+      "showLess": "Rādīt mazāk"
     },
     "generatedView": "Ģenerēts skats",
     "generatedViewDrill": "Meklē nolēmumus ar tiesas filtru {court} un gadu {year}.",

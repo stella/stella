@@ -409,8 +409,7 @@
         "text": "ملف نصي",
         "word": "مستند Word"
       },
-      "showLess": "عرض أقل",
-      "showMore": "عرض {count} إضافية"
+      "showLess": "عرض أقل"
     },
     "generatedView": "عرض مُنشأ",
     "generatedViewDrill": "ابحث عن القرارات باستخدام مرشح المحكمة {court} والسنة {year}.",

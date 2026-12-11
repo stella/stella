@@ -409,8 +409,7 @@
         "text": "Szövegfájl",
         "word": "Word-dokumentum"
       },
-      "showLess": "Kevesebb megjelenítése",
-      "showMore": "További {count} megjelenítése"
+      "showLess": "Kevesebb megjelenítése"
     },
     "generatedView": "Létrehozott nézet",
     "generatedViewDrill": "Keress határozatokat a(z) {court} bíróságszűrővel és a(z) {year} évre.",

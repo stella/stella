@@ -409,8 +409,7 @@
         "text": "Textdatei",
         "word": "Word-Dokument"
       },
-      "showLess": "Weniger anzeigen",
-      "showMore": "{count} weitere anzeigen"
+      "showLess": "Weniger anzeigen"
     },
     "generatedView": "Generierte Ansicht",
     "generatedViewDrill": "Suche Entscheidungen mit dem Gerichtsfilter {court} und dem Jahr {year}.",

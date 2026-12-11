@@ -443,7 +443,7 @@ export const GeneratedFilesCard = ({
           >
             {isExpanded
               ? t("chat.generatedFiles.showLess")
-              : t("chat.generatedFiles.showMore", {
+              : t("common.showMoreCount", {
                   count: format.number(hiddenCount),
                 })}
           </Button>

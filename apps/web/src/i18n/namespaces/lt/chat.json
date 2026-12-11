@@ -409,8 +409,7 @@
         "text": "Tekstinis failas",
         "word": "Word dokumentas"
       },
-      "showLess": "Rodyti mažiau",
-      "showMore": "Rodyti dar {count}"
+      "showLess": "Rodyti mažiau"
     },
     "generatedView": "Sugeneruotas vaizdas",
     "generatedViewDrill": "Ieškok sprendimų pagal teismo filtrą {court} ir metus {year}.",

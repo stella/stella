@@ -1836,7 +1836,6 @@
   "chat.generatedFiles.fileTypes.text": "Text file",
   "chat.generatedFiles.fileTypes.word": "Word document",
   "chat.generatedFiles.showLess": "Show fewer",
-  "chat.generatedFiles.showMore": "Show {count} more",
   "chat.generatedView": "Generated view",
   "chat.generatedViewDrill": "Search decisions with court filter {court} and year {year}.",
   "chat.greeting": "What would you like to work on?",
