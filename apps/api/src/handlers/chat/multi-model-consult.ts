@@ -393,8 +393,8 @@ const resolveConsultSynthesizer = async ({
       new ChatConsultPlanError({
         message:
           "No cloud model is configured to synthesize this consult. Select a local synthesizer or configure a cloud provider.",
-        status: 422,
-        code: "consult_no_cloud_model",
+        status: 400,
+        code: "consult_provider_unsupported",
       }),
     );
   }

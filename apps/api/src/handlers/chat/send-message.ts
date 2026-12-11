@@ -19,6 +19,7 @@ import { isHarnessChatToolCall } from "@stll/api-contract/chat";
 import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
 import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
 import {
+  type ChatConsultRequest,
   hasLocalConsultTargets,
   isAllLocalConsultRequest,
 } from "@stll/api-contract/chat-consult";
@@ -2709,7 +2710,7 @@ const requireCloudChatAvailableUnlessAllLocalConsult = ({
   configStatus,
   orgConfig,
 }: {
-  consult: ChatSendRequestBody["consult"];
+  consult: ChatConsultRequest | undefined;
   configStatus: Parameters<
     typeof requireTanStackAIAvailableForTask
   >[0]["configStatus"];

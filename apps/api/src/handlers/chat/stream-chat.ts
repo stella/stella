@@ -788,6 +788,138 @@ const resolveOptionalConsultPlan = async ({
   return { type: "ok", plan: planResult.value };
 };
 
+const resolveOptionalPrimaryModel = async ({
+  isAllLocalConsult,
+  localRun,
+  turnModelSelection,
+  modelAdmission,
+  organizationId,
+  orgAIConfig,
+  managedAIResidency,
+  safeDb,
+  usageLane,
+  threadId,
+  userId,
+  workspaceId,
+  run,
+}: {
+  isAllLocalConsult: boolean;
+  localRun: LocalChatRun | undefined;
+  turnModelSelection: ReturnType<typeof resolveChatTurnModel>;
+  modelAdmission: ModelDispatchAdmission;
+  organizationId: SafeId<"organization">;
+  orgAIConfig: OrgAIConfig | null;
+  managedAIResidency: ManagedAIResidency;
+  safeDb: SafeDb;
+  usageLane: UsageEventLane;
+  threadId: SafeId<"chatThread">;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace"> | null;
+  run: Pick<StreamChatProps["run"], "attributeProvider">;
+}): Promise<ResolvedTanStackTextModel | undefined> => {
+  if (isAllLocalConsult) {
+    return undefined;
+  }
+  const primaryModel = await resolveRunModel({
+    abortSignal: undefined,
+    generation: undefined,
+    analytics:
+      localRun === undefined
+        ? createChatAttemptAnalytics({
+            feature: "chat.stream",
+            modelTask: "chat",
+            modelTier: modelAdmission.modelTier,
+            organizationId,
+            orgAIConfig,
+            safeDb,
+            // The model this request resolves; it reports no usage.
+            selectedModelId: turnModelSelection.modelId,
+            usageLane,
+            threadId,
+            userId,
+            workspaceId,
+          })
+        : undefined,
+    resolve: async () =>
+      await resolveTanStackTextModel({
+        userId: modelAdmission.userId,
+        dataClass: "customer",
+        modelId: turnModelSelection.modelId,
+        organizationId,
+        admission: modelAdmission,
+        orgAIConfig,
+        managedAIResidency,
+        reasoningEffort: turnModelSelection.reasoningEffort,
+        task: "chat",
+      }),
+  });
+  if (localRun === undefined) {
+    run.attributeProvider(primaryModel.provider);
+  }
+  return primaryModel;
+};
+
+const validatePrimaryCloudModelInputs = ({
+  primaryModel,
+  modelRejectsImages,
+  modelRejectsAnyDocument,
+  modelRejectsStreamingTools,
+}: {
+  primaryModel: ResolvedTanStackTextModel | undefined;
+  modelRejectsImages: (model: ResolvedTanStackTextModel) => boolean;
+  modelRejectsAnyDocument: (model: ResolvedTanStackTextModel) => boolean;
+  modelRejectsStreamingTools: (model: ResolvedTanStackTextModel) => boolean;
+}): { type: "refused"; response: ChatTurnFailureResponse } | null => {
+  if (primaryModel === undefined) {
+    return null;
+  }
+  if (modelRejectsImages(primaryModel)) {
+    return {
+      type: "refused",
+      response: new ChatTurnFailureResponse({
+        failureCode: "unsupported-input",
+        payload: {
+          code: IMAGE_INPUT_UNSUPPORTED_CODE,
+          message: imageInputUnsupportedError().message,
+        },
+        status: 422,
+      }),
+    };
+  }
+  if (modelRejectsAnyDocument(primaryModel)) {
+    // A plain 422, NOT a third-party-boundary refusal: that code is the sole
+    // trigger for the "send without anonymization" retry, which cannot fix a
+    // model that simply cannot read the attachment's format.
+    return {
+      type: "refused",
+      response: new ChatTurnFailureResponse({
+        failureCode: "unsupported-input",
+        payload: {
+          code: CHAT_INPUT_REFUSAL_CODE.documentUnsupported,
+          message:
+            "This model cannot read one of the attached documents. Remove the attachment or switch to a model that supports it.",
+        },
+        status: 422,
+      }),
+    };
+  }
+  if (modelRejectsStreamingTools(primaryModel)) {
+    return {
+      type: "refused",
+      response: new ChatTurnFailureResponse({
+        failureCode: "unsupported-input",
+        payload: {
+          code: CHAT_INPUT_REFUSAL_CODE.toolsUnsupported,
+          message:
+            "This model cannot use tools while streaming, so it cannot answer chat questions about your matter. Switch to a model that supports tool use.",
+        },
+        status: 422,
+      }),
+    };
+  }
+  return null;
+};
+
 export const streamChat = async ({
   visualOrigin,
   devModelId,
@@ -936,49 +1068,21 @@ export const streamChat = async ({
     canServe: (modelId) =>
       Result.isOk(validateTanStackDevModelOverride(modelId, orgAIConfig)),
   });
-  const isAllLocalConsult = isAllLocalConsultRequest(consult);
-  // The turn's request opens before its model resolves, so a model that
-  // fails to resolve still ends it. A local turn or 100% local consult
-  // dispatches no cloud model of its own, so it resolves and records none.
-  const primaryModel = isAllLocalConsult
-    ? undefined
-    : await resolveRunModel({
-        abortSignal: undefined,
-        generation: undefined,
-        analytics:
-          localRun === undefined
-            ? createChatAttemptAnalytics({
-                feature: "chat.stream",
-                modelTask: "chat",
-                modelTier: modelAdmission.modelTier,
-                organizationId,
-                orgAIConfig,
-                safeDb,
-                // The model this request resolves; it reports no usage.
-                selectedModelId: turnModelSelection.modelId,
-                usageLane,
-                threadId,
-                userId,
-                workspaceId,
-              })
-            : undefined,
-        resolve: async () =>
-          await resolveTanStackTextModel({
-            userId: modelAdmission.userId,
-            dataClass: "customer",
-            modelId: turnModelSelection.modelId,
-            organizationId,
-            admission: modelAdmission,
-            orgAIConfig,
-            managedAIResidency,
-            reasoningEffort: turnModelSelection.reasoningEffort,
-            task: "chat",
-          }),
-      });
-  // A local turn or all-local consult dispatches no cloud model.
-  if (localRun === undefined && primaryModel !== undefined) {
-    run.attributeProvider(primaryModel.provider);
-  }
+  const primaryModel = await resolveOptionalPrimaryModel({
+    isAllLocalConsult: isAllLocalConsultRequest(consult),
+    localRun,
+    turnModelSelection,
+    modelAdmission,
+    organizationId,
+    orgAIConfig,
+    managedAIResidency,
+    safeDb,
+    usageLane,
+    threadId,
+    userId,
+    workspaceId,
+    run,
+  });
 
   // Tool schemas are mostly server-built but may include org-configured
   // external MCP tool descriptions, so a hit here is telemetry, not a
@@ -1018,63 +1122,17 @@ export const streamChat = async ({
     chatTurnRejectsStreamingTools({ model, toolCount: modelTools.length });
 
   // The cloud model's input limits do not bind a harness on the computer.
-  if (
-    localRun === undefined &&
-    primaryModel !== undefined &&
-    modelRejectsImages(primaryModel)
-  ) {
-    return {
-      type: "refused",
-      response: new ChatTurnFailureResponse({
-        failureCode: "unsupported-input",
-        payload: {
-          code: IMAGE_INPUT_UNSUPPORTED_CODE,
-          message: imageInputUnsupportedError().message,
-        },
-        status: 422,
-      }),
-    };
-  }
-
-  if (
-    localRun === undefined &&
-    primaryModel !== undefined &&
-    modelRejectsAnyDocument(primaryModel)
-  ) {
-    // A plain 422, NOT a third-party-boundary refusal: that code is the sole
-    // trigger for the "send without anonymization" retry, which cannot fix a
-    // model that simply cannot read the attachment's format.
-    return {
-      type: "refused",
-      response: new ChatTurnFailureResponse({
-        failureCode: "unsupported-input",
-        payload: {
-          code: CHAT_INPUT_REFUSAL_CODE.documentUnsupported,
-          message:
-            "This model cannot read one of the attached documents. Remove the attachment or switch to a model that supports it.",
-        },
-        status: 422,
-      }),
-    };
-  }
-
-  if (
-    localRun === undefined &&
-    primaryModel !== undefined &&
-    modelRejectsStreamingTools(primaryModel)
-  ) {
-    return {
-      type: "refused",
-      response: new ChatTurnFailureResponse({
-        failureCode: "unsupported-input",
-        payload: {
-          code: CHAT_INPUT_REFUSAL_CODE.toolsUnsupported,
-          message:
-            "This model cannot use tools while streaming, so it cannot answer chat questions about your matter. Switch to a model that supports tool use.",
-        },
-        status: 422,
-      }),
-    };
+  const inputRefusal =
+    localRun === undefined
+      ? validatePrimaryCloudModelInputs({
+          primaryModel,
+          modelRejectsImages,
+          modelRejectsAnyDocument,
+          modelRejectsStreamingTools,
+        })
+      : null;
+  if (inputRefusal !== null) {
+    return inputRefusal;
   }
 
   const consultPlanOutcome = await resolveOptionalConsultPlan({

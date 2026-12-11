@@ -540,7 +540,6 @@ describe("local-only multi-model consult", () => {
       safeDb: passthroughSafeDb,
       localAgentsEnabled: true,
       readDesktopAIActionPolicy: async () => Result.ok("on"),
-      assertUsageAvailable: async () => Result.ok(undefined),
     });
 
     expect(Result.isOk(planResult)).toBe(true);
@@ -563,11 +562,10 @@ describe("local-only multi-model consult", () => {
       ...baseDeps,
       attachments: [
         {
-          fileId: toSafeId<"userFile">("00000000-0000-4000-8000-000000000099"),
+          path: "exhibit.png",
+          fileId: "00000000-0000-4000-8000-000000000099",
           fileName: "exhibit.png",
-          storageKey: "uploads/exhibit.png",
-          mimeType: "image/png",
-          byteSize: 128,
+          s3Key: "uploads/exhibit.png",
         },
       ],
       control: {
