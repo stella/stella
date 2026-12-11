@@ -40,14 +40,18 @@ const readDevicePixelRatio = (): number =>
     ? 1
     : Math.min(Math.max(window.devicePixelRatio || 1, 1), MAX_DPR);
 
+type DrawOptions = {
+  readonly isDark: boolean;
+  readonly dpr: number;
+};
+
 const drawDotScope = (
   ctx: CanvasRenderingContext2D,
   state: DotScopeState,
-  isDark: boolean,
+  { isDark, dpr }: DrawOptions,
 ): void => {
   const { config, dots } = state;
   const { columns, rows, pitch, width, height, edgeFade } = config;
-  const dpr = readDevicePixelRatio();
   const targetWidth = Math.round(width * dpr);
   const targetHeight = Math.round(height * dpr);
   if (ctx.canvas.width !== targetWidth || ctx.canvas.height !== targetHeight) {
@@ -118,10 +122,12 @@ export const DotScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
   const stateRef = useRef<DotScopeState | null>(null);
   const reduceMotion = usePrefersReducedMotion();
   const [isDark, setIsDark] = useState(readIsDarkTheme);
+  const [dpr, setDpr] = useState(readDevicePixelRatio);
 
   const phaseRef = useLatest(phase);
   const reduceMotionRef = useLatest(reduceMotion);
   const isDarkRef = useLatest(isDark);
+  const dprRef = useLatest(dpr);
 
   useMountEffect(() => {
     const root = document.documentElement;
@@ -133,8 +139,29 @@ export const DotScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
       attributes: true,
       attributeFilter: ["class"],
     });
+
+    const dprController = new AbortController();
+    const watchDpr = () => {
+      if (dprController.signal.aborted) {
+        return;
+      }
+      const media = window.matchMedia(
+        `(resolution: ${window.devicePixelRatio}dppx)`,
+      );
+      media.addEventListener(
+        "change",
+        () => {
+          setDpr(readDevicePixelRatio());
+          watchDpr();
+        },
+        { once: true, signal: dprController.signal },
+      );
+    };
+    watchDpr();
+
     return () => {
       observer.disconnect();
+      dprController.abort();
     };
   });
 
@@ -165,19 +192,30 @@ export const DotScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
         loudness: loudnessRef.current,
         reduceMotion: reduceMotionRef.current,
       });
-      drawDotScope(ctx, state, isDarkRef.current);
+      drawDotScope(ctx, state, {
+        isDark: isDarkRef.current,
+        dpr: dprRef.current,
+      });
       if (!isDotScopeSettled(state)) {
         rafId = window.requestAnimationFrame(tick);
       }
     };
 
-    // Draw an immediate frame so phase or theme changes land without a blank gap.
-    advanceDotScope(state, INITIAL_DT, {
+    // Draw an immediate frame so phase, theme, or display scale changes land
+    // without a blank gap or resuming a paused animation.
+    const nextFrame = {
       phase,
       loudness: loudnessRef.current,
       reduceMotion,
-    });
-    drawDotScope(ctx, state, isDark);
+    };
+    if (
+      !isDotScopeSettled(state) ||
+      state.phase !== phase ||
+      state.reduceMotion !== reduceMotion
+    ) {
+      advanceDotScope(state, INITIAL_DT, nextFrame);
+    }
+    drawDotScope(ctx, state, { isDark, dpr });
 
     if (!isDotScopeSettled(state)) {
       rafId = window.requestAnimationFrame(tick);
@@ -192,10 +230,12 @@ export const DotScope = ({ phase, loudnessRef, className }: DotScopeProps) => {
     phase,
     reduceMotion,
     isDark,
+    dpr,
     loudnessRef,
     phaseRef,
     reduceMotionRef,
     isDarkRef,
+    dprRef,
   ]);
 
   return (

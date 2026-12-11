@@ -104,6 +104,15 @@ const dotScopePhaseFor = (stage: PreviewStage): DotScopePhase => {
   }
 };
 
+const isPreviewVisible = (snapshot: PreviewSnapshot): boolean =>
+  snapshot.cancel === CANCEL_PROMPTS.pressAgain ||
+  (snapshot.stage !== "hidden" &&
+    (snapshot.stage === "locked" || snapshot.text !== ""));
+
+const acceptsPreviewLevel = (snapshot: PreviewSnapshot): boolean =>
+  isPreviewVisible(snapshot) &&
+  (snapshot.stage === "listening" || snapshot.stage === "locked");
+
 /** Fixed codes only: the panel never reports what it shows. */
 const reportPreviewFailure = (
   code: "invokeFailed" | "invalidResponse",
@@ -145,10 +154,7 @@ const DictationPreviewApp = () => {
         reportPreviewFailure("invalidResponse");
         return;
       }
-      if (
-        result.value.stage === "hidden" ||
-        result.value.stage === "finishing"
-      ) {
+      if (!acceptsPreviewLevel(result.value)) {
         loudnessRef.current = SILENT_DBFS;
       }
       setSnapshot(result.value);
@@ -200,9 +206,7 @@ const DictationPreviewApp = () => {
   const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
   // A locked dictation shows how to finish before any text arrives, and a
   // cancel to confirm shows even beside a password field.
-  const visible =
-    asksToCancel ||
-    (stage !== "hidden" && (stage === "locked" || snapshot.text !== ""));
+  const visible = isPreviewVisible(snapshot);
   return (
     <main
       className="dictation-preview-window flex h-dvh justify-center p-2"

@@ -1603,7 +1603,7 @@ fn capture(
   ready: &Sender<Option<Opened>>,
   stopped: &Receiver<()>,
 ) {
-  let opened = open_stream(choice);
+  let opened = open_stream(choice, meter.is_some());
   let handed = opened.as_ref().map(|(_, opened)| Opened {
     tape: Arc::clone(&opened.tape),
     channels: opened.channels,
@@ -1620,11 +1620,12 @@ fn capture(
   };
   // Ends when `Recorder::finish` drops the sender, or the recorder is gone.
   if let Some(app) = meter {
-    while let Err(RecvTimeoutError::Timeout) =
-      stopped.recv_timeout(METER_INTERVAL)
-    {
+    while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(METER_INTERVAL) {
+      // Always drain the peak so hidden intervals do not leave stale readings,
+      // and drop the audio lock before emitting over IPC.
+      let dbfs = lock(&opened.tape).take_level();
       if dictation_preview::accepts_level(app)
-        && let Some(dbfs) = lock(&opened.tape).take_level()
+        && let Some(dbfs) = dbfs
       {
         dictation_preview::level(app, dbfs);
       }
@@ -1795,7 +1796,10 @@ fn pick_device(choice: Option<&Choice>) -> Option<(cpal::Device, Option<String>)
 /// rate. Only a microphone stella may hear is listened to: a denied one
 /// delivers zeros in every format, and opens once so its recording fails
 /// into the permission notice.
-fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
+fn open_stream(
+  choice: Option<&Choice>,
+  metered: bool,
+) -> Option<(cpal::Stream, Opened)> {
   let (device, missing) = pick_device(choice)?;
   let key = device.id().ok().map(|id| id.to_string());
   let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
@@ -1822,7 +1826,7 @@ fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
     candidates,
     probe,
     |format| {
-      let (stream, mut opened) = open_in(&device, format)?;
+      let (stream, mut opened) = open_in(&device, format, metered)?;
       opened.device.clone_from(&name);
       opened.missing.clone_from(&missing);
       Some((stream, opened))
@@ -1847,7 +1851,11 @@ fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
 
 /// A playing stream on `device` in `format`, recording onto a tape of its
 /// own.
-fn open_in(device: &cpal::Device, format: Format) -> Option<(cpal::Stream, Opened)> {
+fn open_in(
+  device: &cpal::Device,
+  format: Format,
+  metered: bool,
+) -> Option<(cpal::Stream, Opened)> {
   let channels = usize::from(format.channels);
   let rate = format.rate;
   let limit = MAX_RECORDING_SECONDS * rate as usize * channels;
@@ -1858,10 +1866,10 @@ fn open_in(device: &cpal::Device, format: Format) -> Option<(cpal::Stream, Opene
     buffer_size: cpal::BufferSize::Default,
   };
   let stream = match format.sample {
-    Sample::F32 => build::<f32>(device, &stream_config, &tape, limit),
-    Sample::I32 => build::<i32>(device, &stream_config, &tape, limit),
-    Sample::I16 => build::<i16>(device, &stream_config, &tape, limit),
-    Sample::U16 => build::<u16>(device, &stream_config, &tape, limit),
+    Sample::F32 => build::<f32>(device, &stream_config, &tape, limit, metered),
+    Sample::I32 => build::<i32>(device, &stream_config, &tape, limit, metered),
+    Sample::I16 => build::<i16>(device, &stream_config, &tape, limit, metered),
+    Sample::U16 => build::<u16>(device, &stream_config, &tape, limit, metered),
   }?;
   if let Err(error) = stream.play() {
     tracing::warn!(%error, "dictation microphone stream did not start");
@@ -1919,6 +1927,7 @@ fn build<T>(
   config: &cpal::StreamConfig,
   tape: &Shared,
   limit: usize,
+  metered: bool,
 ) -> Option<cpal::Stream>
 where
   T: SizedSample,
@@ -1940,7 +1949,7 @@ where
             .take(room)
             .map(|sample| sample.to_sample::<f32>()),
         );
-        if tape.samples.len() > start {
+        if metered && tape.samples.len() > start {
           let dbfs = level_dbfs(&tape.samples[start..]);
           tape.push_level(dbfs);
         }

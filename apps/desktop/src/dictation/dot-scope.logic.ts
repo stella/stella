@@ -760,6 +760,48 @@ const stepSimulation = (state: DotScopeState, frame: DotScopeFrame): void => {
   }
 };
 
+const INITIAL_TRACE_PHASES: readonly [
+  readonly [number, number, number, number],
+  readonly [number, number, number, number],
+] = [
+  [0.1, 1.7, 3.3, 4.6],
+  [2.4, 0.6, 5.1, 1.9],
+];
+
+const clearSpeechBuffers = (state: DotScopeState): void => {
+  state.level = 0;
+  state.carrier = 0;
+  state.flowOffset = 0;
+  state.flowTurn = 0;
+  for (let k = 0; k < 2; k += 1) {
+    const voice = state.voices[k];
+    if (voice) {
+      voice.level = 0;
+      voice.reservoir = 0;
+      voice.energy = 0;
+      voice.kick = 0;
+      voice.kickVelocity = 0;
+      voice.band = 0;
+    }
+    const trace = state.traces[k];
+    const initialPhases = INITIAL_TRACE_PHASES[k];
+    if (trace && initialPhases) {
+      trace.envelope = 0;
+      trace.amplitude = 0;
+      trace.amplitudeVelocity = 0;
+      trace.phases[0] = initialPhases[0];
+      trace.phases[1] = initialPhases[1];
+      trace.phases[2] = initialPhases[2];
+      trace.phases[3] = initialPhases[3];
+      trace.history.fill(0);
+      trace.head = 0;
+    }
+    state.head[k]?.fill(0);
+    state.tail[k]?.fill(0);
+  }
+  state.dots.fill(0);
+};
+
 /** Advances the simulation by `dt` seconds in fixed 240 Hz steps. */
 export const advanceDotScope = (
   state: DotScopeState,
@@ -773,7 +815,13 @@ export const advanceDotScope = (
     state.phase = frame.phase;
     state.elapsed = 0;
   }
+  const enteredReducedMotion = frame.reduceMotion && !state.reduceMotion;
   state.reduceMotion = frame.reduceMotion;
+  if (enteredReducedMotion) {
+    clearSpeechBuffers(state);
+    state.live = state.phase === DOT_SCOPE_PHASES.listening ? 1 : 0;
+    stepBeam(state, 0);
+  }
   state.pending += clamp(Number.isFinite(dt) ? dt : 0, 0, 0.25);
   while (state.pending >= STEP) {
     state.pending -= STEP;

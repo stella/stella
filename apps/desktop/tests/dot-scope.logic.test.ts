@@ -225,6 +225,36 @@ describe("dot-scope simulation", () => {
     }
     expect(maxDrift).toBeLessThan(1e-3);
   });
+
+  test("clears live speech history when reduced motion is enabled mid-speech", () => {
+    const freshReduced = createDotScopeState();
+    const reducedFrame: DotScopeFrame = {
+      phase: DOT_SCOPE_PHASES.listening,
+      loudness: -24,
+      reduceMotion: true,
+    };
+    runFor(freshReduced, 1.2, reducedFrame);
+
+    const midSpeech = createDotScopeState();
+    runFor(midSpeech, 0.9, {
+      phase: DOT_SCOPE_PHASES.listening,
+      loudness: -18,
+      reduceMotion: false,
+    });
+    advanceDotScope(midSpeech, 1 / 60, reducedFrame);
+    expect(isDotScopeSettled(midSpeech)).toBe(true);
+
+    let maxDiff = 0;
+    for (let i = 0; i < freshReduced.dots.length; i += 2) {
+      const diff = Math.abs(
+        (freshReduced.dots[i] ?? 0) - (midSpeech.dots[i] ?? 0),
+      );
+      if (diff > maxDiff) {
+        maxDiff = diff;
+      }
+    }
+    expect(maxDiff).toBeLessThan(1e-3);
+  });
 });
 
 describe("dot-scope visual math", () => {
