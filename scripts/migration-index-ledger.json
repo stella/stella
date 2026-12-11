@@ -84,7 +84,6 @@
     "case_law_index_jobs_redaction_decision_idx",
     "case_law_preview_passages_lookup_idx",
     "case_law_preview_passages_tsv_idx",
-    "case_law_provision_citations_eli_idx",
     "case_law_provision_citations_work_idx",
     "case_law_provision_extractions_blocked_idx",
     "case_law_provision_extractions_due_idx",

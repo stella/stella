@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { is } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -26,6 +28,8 @@ import {
   ONLINE_INDEX_REPLACEMENTS,
   replacementTableName,
 } from "./online-migrations";
+import * as schema from "./schema";
+import { SPACE_RECLAIM_INDEXES } from "./space-reclaim-maintenance";
 
 const root = path.resolve(import.meta.dirname, "../../../..");
 type FixtureOrder = { revision: number } | { introducedBy: string };
@@ -585,6 +589,27 @@ describe("online entry lifecycles", () => {
         replacementNames: [],
       }),
     ).toThrow("names no replacement and no table");
+  });
+
+  // The online phase drops a retired index; a schema that still declares it
+  // would have the next generated migration build it again, and a
+  // maintenance unit that still names it would refuse on the missing index.
+  test("no retired index is still declared or maintained", () => {
+    const retired = new Set(
+      ONLINE_INDEX_REPLACEMENTS.map(({ legacyName }) => legacyName),
+    );
+    const declared = Object.values(schema)
+      .filter((value) => is(value, PgTable))
+      .flatMap((table) =>
+        getTableConfig(table).indexes.map(({ config }) => config.name),
+      );
+    expect(declared.length).toBeGreaterThan(0);
+    expect(
+      declared.filter((name) => name !== undefined && retired.has(name)),
+    ).toEqual([]);
+    expect(
+      SPACE_RECLAIM_INDEXES.filter(({ name }) => retired.has(name)),
+    ).toEqual([]);
   });
 
   test("every entry is pending or finalized", () => {
