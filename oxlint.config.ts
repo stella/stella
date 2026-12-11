@@ -595,6 +595,9 @@ const fixtureRuleOverrides = [
     "no-raw-api-url/no-direct-api-env",
     "no-raw-api-url/no-raw-api-url",
   ]),
+  fixtureRuleOverride("no-api-media-url.fixture.tsx", [
+    "no-raw-api-url/no-api-media-url",
+  ]),
   fixtureRuleOverride("no-raw-resource-uri.fixture.ts", [
     "no-raw-resource-uri/no-raw-resource-uri",
     "no-raw-resource-uri/require-rfc3986-resource-encoding",
@@ -5752,6 +5755,7 @@ const config = defineConfig({
         "require-stable-editor-options/require-stable-editor-options": "error",
         "no-raw-api-url/no-direct-api-env": "error",
         "no-raw-api-url/no-raw-api-url": "error",
+        "no-raw-api-url/no-api-media-url": "error",
         // Catch raw JSX copy across product UI. Use narrow disables only for
         // non-user-facing literals such as technical fixtures or brand marks.
         "no-untranslated-jsx-literal/no-untranslated-jsx-literal": [

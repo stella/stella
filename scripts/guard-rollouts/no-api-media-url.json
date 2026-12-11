@@ -1,0 +1,18 @@
+{
+  "id": "no-api-media-url",
+  "rules": ["no-raw-api-url/no-api-media-url"],
+  "type": "full",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-raw-api-url/no-api-media-url",
+    "apps/web/src",
+    "packages/mcp-apps/src"
+  ]
+}
