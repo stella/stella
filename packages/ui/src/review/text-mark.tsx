@@ -273,7 +273,7 @@ const HIGHLIGHT_WASH_PERCENT = {
   Record<TextMarkState, { light: number; dark: number }>
 >;
 
-/** Each variant's line, as `VARIANT_CLASS` draws it; a fill has none. */
+/** Each variant's line, as `VARIANT_CLASS` draws it; a wash has none. */
 const HIGHLIGHT_LINE = {
   fill: null,
   tint: null,

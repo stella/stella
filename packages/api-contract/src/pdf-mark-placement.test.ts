@@ -8,7 +8,9 @@ import { readPdfPageGlyphText } from "./pdf-mark-placement";
 const coordinate = fc.double({ min: -2000, max: 2000, noNaN: true });
 
 // A glyph as a font descriptor may state it: any descent (zero, positive,
-// below the baseline) and any ascent, around an exact baseline and size.
+// below the baseline) and any ascent, around an exact baseline and size. A
+// box that does not rise above its baseline stands for text turned 180° or
+// clockwise.
 const glyph = fc
   .record({
     baseline: coordinate,
@@ -33,9 +35,9 @@ const glyph = fc
 const EPSILON = 1e-6;
 
 describe("readPdfPageGlyphText", () => {
-  test("a glyph box reaches below the baseline and covers what the font stated", () => {
+  test("an upright glyph box reaches below the baseline; no box shrinks", () => {
     assertProperty(
-      "pdf glyph boxes span the nominal band and never shrink",
+      "pdf glyph boxes span the nominal band when upright and never shrink",
       fc.property(glyph, (char) => {
         const [box] = readPdfPageGlyphText({
           lines: [{ spans: [{ chars: [char] }] }],
@@ -44,13 +46,20 @@ describe("readPdfPageGlyphText", () => {
         if (box === undefined || box === null) {
           return;
         }
-        // An underline drawn along the box's bottom edge sits under the words.
-        expect(box.y).toBeLessThanOrEqual(
-          char.baseline - 0.2 * char.fontSize + EPSILON,
-        );
-        expect(box.y + box.height).toBeGreaterThanOrEqual(
-          char.baseline + 0.8 * char.fontSize - EPSILON,
-        );
+        const upright =
+          char.bbox.y + char.bbox.height - char.baseline >= 0.3 * char.fontSize;
+        if (upright) {
+          // An underline along the box's bottom edge sits under the words.
+          expect(box.y).toBeLessThanOrEqual(
+            char.baseline - 0.2 * char.fontSize + EPSILON,
+          );
+          expect(box.y + box.height).toBeGreaterThanOrEqual(
+            char.baseline + 0.8 * char.fontSize - EPSILON,
+          );
+        } else {
+          // Turned text: the baseline is not a vertical reference.
+          expect(box).toEqual(char.bbox);
+        }
         // Never smaller than the stated box: a redaction still covers it.
         expect(box.x).toBe(char.bbox.x);
         expect(box.width).toBe(char.bbox.width);
