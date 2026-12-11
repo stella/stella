@@ -718,6 +718,16 @@ jobs:
             [[ -f "$app/.env" ]] || cp "$app/.env.example" "$app/.env"
           done
 
+      - name: Fix stella prepositions in changed catalogs
+        if: steps.preflight.outputs.run == 'true'
+        env:
+          STELLA_LOCAL_AUTOFIX: "true"
+        run: |
+          set -euo pipefail
+          paths=()
+          while IFS= read -r -d '' path; do paths+=("$path"); done < "$RUNNER_TEMP/autofix-format-paths"
+          bun packages/scripts/src/i18n-lint.ts --fix ${paths[@]+"${paths[@]}"}
+
       # Generated exports must exist before the compiler can check source fixes.
       # Regenerate again below because lint may rewrite generator inputs.
       - name: Prepare selected MCP app exports

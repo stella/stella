@@ -114,6 +114,8 @@ describe("push-scoped autofix plan", () => {
     "bunfig.toml",
     ".oxlint-plugins/rules/example.ts",
     "apps/api/tsconfig.json",
+    "packages/scripts/src/i18n-lint.ts",
+    "packages/scripts/src/i18n-catalog-paths.ts",
     "bun.lock",
   ])(
     "a base-branch merge that changes fixer input %s refixes every pull request file",

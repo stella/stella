@@ -756,7 +756,7 @@ describe("changed-file autofix boundary", () => {
       ({ write }) => write.join(" "),
     );
     const sourceFixer =
-      /\boxlint\b[^\n]*--fix\b|\bbun fmt\b|scripts\/fix-[\w-]+\.ts|scripts\/typecheck-coverage\.ts[^\n]*--autofix\b/u;
+      /\boxlint\b[^\n]*--fix\b|\bbun fmt\b|scripts\/fix-[\w-]+\.ts|scripts\/i18n-lint\.ts --fix\b|scripts\/typecheck-coverage\.ts[^\n]*--autofix\b/u;
     const isGenerator = (run: string) =>
       /scripts\/autofix-plan\.ts run\b/u.test(run) ||
       generatorCommands.some((command) => run.includes(command));
@@ -987,6 +987,7 @@ describe("changed-file autofix boundary", () => {
     for (const name of [
       "Install dependencies",
       "Prepare environment",
+      "Fix stella prepositions in changed catalogs",
       "Fix changed files",
       "Restrict autofix changes",
       "Push autofixes",
@@ -1008,6 +1009,12 @@ describe("changed-file autofix boundary", () => {
     expect(selection).toContain("bun scripts/autofix-select-paths.ts");
     expect(selection).toContain('"$RUNNER_TEMP/autofix-format-paths"');
     expect(selection).toContain('"$RUNNER_TEMP/autofix-lint-paths"');
+    const catalogFix = job.slice(
+      job.indexOf("- name: Fix stella prepositions in changed catalogs"),
+      job.indexOf("- name: Prepare selected MCP app exports"),
+    );
+    expect(catalogFix).toContain('done < "$RUNNER_TEMP/autofix-format-paths"');
+    expect(catalogFix).toContain("bun packages/scripts/src/i18n-lint.ts --fix");
     expect(fix).toContain(
       `bun --bun oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --type-aware --fix "\${safe_rule_args[@]}" "\${lint_paths[@]}"`,
     );

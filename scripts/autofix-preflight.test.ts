@@ -11,6 +11,7 @@ type DecisionFixture = {
   formatClean?: boolean;
   fixPaths?: string[];
   lintPaths?: string[];
+  stellaCatalogPaths?: string[];
   formatError?: boolean;
 };
 
@@ -20,6 +21,7 @@ const decide = ({
   formatClean = true,
   fixPaths = ["README.md"],
   lintPaths = [],
+  stellaCatalogPaths = [],
   formatError = false,
 }: DecisionFixture = {}) =>
   decideAutofixPreflight(
@@ -29,6 +31,7 @@ const decide = ({
       fixPaths,
       formatPaths: ["./README.md"],
       lintPaths,
+      stellaCatalogPaths,
     },
     {
       formatClean: () => {
@@ -54,6 +57,12 @@ test("a lint path runs the fixers", () => {
   expect(decide({ lintPaths: ["./source.ts"] })).toBe("run");
 });
 
+test("a selected Czech or Slovak catalog runs the fixers without a lint path", () => {
+  expect(
+    decide({ stellaCatalogPaths: ["./apps/mobile/src/i18n/langs/sk.json"] }),
+  ).toBe("run");
+});
+
 test("a selected generator runs the fixers", () => {
   expect(decide({ generatorSelected: true })).toBe("run");
 });
@@ -75,30 +84,51 @@ test("a formatter error fails closed and runs the fixers", () => {
   expect(decide({ formatError: true })).toBe("run");
 });
 
-test("the CLI emits only its GitHub output decision when a child writes stdout", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "autofix-preflight-"));
-  const fixPaths = path.join(root, "fix-paths");
-  const formatPaths = path.join(root, "format-paths");
-  const lintPaths = path.join(root, "lint-paths");
-  const fakeBun = path.join(root, "bun");
-  writeFileSync(fixPaths, "README.md\0");
-  writeFileSync(formatPaths, "./README.md\0");
-  writeFileSync(lintPaths, "");
-  writeFileSync(fakeBun, "#!/bin/sh\necho child-output\nexit 0\n");
-  chmodSync(fakeBun, 0o755);
+test.each([
+  ["README.md", "README.md", "false"],
+  [
+    "apps/web/src/i18n/namespaces/cs/core.json",
+    "apps/web/src/i18n/namespaces/cs/core.json",
+    "true",
+  ],
+  [
+    "apps/web/src/components/pdf/manual-redaction/i18n/langs/sk.json",
+    "apps/web/src/components/pdf/manual-redaction/i18n/langs/sk.json",
+    "true",
+  ],
+  [
+    "apps/web/src/i18n/langs/sk.json",
+    "apps/web/src/i18n/langs/sk.json",
+    "false",
+  ],
+  ["apps/mobile/src/i18n/langs/sk.json", "README.md", "false"],
+])(
+  "the CLI scopes preflight to selected catalog paths (%s, selected %s)",
+  (changed, selected, run) => {
+    const root = mkdtempSync(path.join(tmpdir(), "autofix-preflight-"));
+    const fixPaths = path.join(root, "fix-paths");
+    const formatPaths = path.join(root, "format-paths");
+    const lintPaths = path.join(root, "lint-paths");
+    const fakeBun = path.join(root, "bun");
+    writeFileSync(fixPaths, `${changed}\0`);
+    writeFileSync(formatPaths, `./${selected}\0`);
+    writeFileSync(lintPaths, "");
+    writeFileSync(fakeBun, "#!/bin/sh\necho child-output\nexit 0\n");
+    chmodSync(fakeBun, 0o755);
 
-  const result = Bun.spawnSync(
-    [
-      process.execPath,
-      path.join(import.meta.dir, "autofix-preflight.ts"),
-      fixPaths,
-      formatPaths,
-      lintPaths,
-      "false",
-      "false",
-    ],
-    { env: { ...process.env, PATH: `${root}:${process.env["PATH"] ?? ""}` } },
-  );
-  expect(result.exitCode).toBe(0);
-  expect(result.stdout.toString()).toBe("run=false\n");
-});
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        path.join(import.meta.dir, "autofix-preflight.ts"),
+        fixPaths,
+        formatPaths,
+        lintPaths,
+        "false",
+        "false",
+      ],
+      { env: { ...process.env, PATH: `${root}:${process.env["PATH"] ?? ""}` } },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe(`run=${run}\n`);
+  },
+);
