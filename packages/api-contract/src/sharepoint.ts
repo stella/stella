@@ -41,7 +41,7 @@ export const SHAREPOINT_REFUSAL_CODE = {
   remoteDeleted: "sharepoint_remote_deleted",
   /** The link changed while the request ran; read it and send it again. */
   linkChanged: "sharepoint_link_changed",
-  /** The file changed in SharePoint since the document last took it; nothing was written. */
+  /** The file changed in SharePoint since the document last took it; the version was not confirmed written. */
   remoteChanged: "sharepoint_remote_changed",
   /** The file is locked in SharePoint, for example checked out or open for editing. */
   remoteLocked: "sharepoint_remote_locked",
@@ -113,8 +113,9 @@ export type SharepointFileLinkFailure =
   (typeof SHAREPOINT_FILE_LINK_FAILURE)[keyof typeof SHAREPOINT_FILE_LINK_FAILURE];
 
 /**
- * Why SharePoint refused writing a document's version to its file. Every
- * refusal leaves the file as it was.
+ * Why writing a document's version to its SharePoint file was not confirmed.
+ * A lost answer reads as `remote_changed` or `upstream`: after those two the
+ * bytes may have landed. Every other refusal leaves the file as it was.
  */
 export const SHAREPOINT_WRITE_REFUSAL = {
   /** The file changed since the version the write was based on. */

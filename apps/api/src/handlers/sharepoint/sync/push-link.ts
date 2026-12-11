@@ -1,9 +1,9 @@
 /**
- * Writes a linked document's version to its SharePoint file. The write is
- * conditional on the tag the link last recorded (`if-match`), so a file that
- * changed in SharePoint is never overwritten. An attempt row commits before
- * the upload: after a crash or a lost answer the next push resolves that
- * attempt instead of writing blind. Every link write is fenced on
+ * Writes a linked document's version to its SharePoint file. The upload
+ * session opens on the tag the link last recorded (`if-match`), so a file
+ * that changed in SharePoint before then is refused. An attempt row commits
+ * before the upload: after a crash or a lost answer the next push resolves
+ * that attempt instead of writing blind. Every link write is fenced on
  * `generation`, so a late push cannot mark a newer version synced.
  */
 import { panic, Result } from "better-result";
@@ -602,9 +602,10 @@ const linkStatusOf = (refusal: SharepointWriteRefusal) => {
 };
 
 /**
- * Records a write SharePoint refused: the link records a changed file
- * (`push_refused`) or a lock or throttling (`push_blocked`); any other
- * refusal leaves it as it is, and only the caller hears why.
+ * Records a write that was refused, or not confirmed, on its attempt: the
+ * link records a changed file (`push_refused`) or a lock or throttling
+ * (`push_blocked`); any other refusal leaves it as it is, and only the caller
+ * hears why.
  */
 const settleRefused = async ({
   writer,
@@ -615,7 +616,7 @@ const settleRefused = async ({
   refusal,
 }: RefuseOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
-    // audit: skip - a refused attempt changes nothing in SharePoint or the document; a link status change is audited below
+    // audit: skip - a refused attempt records no confirmed write and leaves the document as it was; a link status change is audited below
     const settled = await transitionBatch({
       tx,
       spec: TRANSITIONS.sharepointPushAttempts,

@@ -59,9 +59,9 @@ const config = {
   description:
     "Write a linked document's current version to its SharePoint or " +
     "OneDrive file with the caller's own Microsoft account, which must have " +
-    "granted file write access. The write only lands on the file as the " +
-    "document last took it: a file changed in SharePoint is never " +
-    "overwritten. pushed means the file now holds the version, in_sync that " +
+    "granted file write access. The upload opens only on the file as the " +
+    "document last took it: a file that changed in SharePoint before then " +
+    "is refused. pushed means the file now holds the version, in_sync that " +
     "it already did; superseded means another write or push moved the link " +
     "first. Only a synced link is pushed; refused while the matter is " +
     "archived.",

@@ -49,7 +49,11 @@ const UPLOAD_BUDGET_MS = 8 * 60_000;
 export const UPLOAD_COMMIT_WINDOW_MS = UPLOAD_BUDGET_MS + FRAGMENT_TIMEOUT_MS;
 const RETRYABLE_FRAGMENT_STATUSES = new Set([416, 500, 502, 504]);
 
-/** Why a write did not land; SharePoint holds what it held before. */
+/**
+ * Why a write was not confirmed. After `remoteChanged` and `upstream` the
+ * bytes may have landed (see `uploadDriveItemContent`); after the others
+ * SharePoint holds what it held before.
+ */
 export type SharepointWriteRefusal =
   /** The item no longer carries the tag the write was based on. */
   | { kind: typeof SHAREPOINT_WRITE_REFUSAL.remoteChanged }
@@ -90,7 +94,7 @@ export const writeRefusalError = (
         status: 409,
         code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
         message:
-          "The SharePoint file changed since the last sync; nothing was written",
+          "The SharePoint file changed since the last sync; this version was not confirmed written",
         hint: "Compare the SharePoint file with this version before writing again.",
       });
     case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
