@@ -7,6 +7,7 @@ import type { ChatSendMode } from "@stll/anonymize-chat";
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   BROWSER_CONTROL_PROTOCOL_VERSION,
+  CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_INPUT_REFUSAL_CODE,
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
@@ -2784,7 +2785,7 @@ export const createSendMessage = (
           return Result.err(
             new HandlerError({
               status: 422,
-              code: "consult_invalid_request",
+              code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
               message:
                 "Multi-model consult cannot be combined with a tool approval or interrupt continuation.",
             }),

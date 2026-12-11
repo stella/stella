@@ -684,13 +684,17 @@ const runSingleConsultWorker = async ({
   const timeoutController = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutOutcome = new Promise<SubagentOutcome>((resolve) => {
+  const timeoutOutcome = new Promise<
+    Awaited<ReturnType<ExecuteCloudConsultWorkerFn>>
+  >((resolve) => {
     timer = setTimeout(() => {
       timedOut = true;
       timeoutController.abort();
       resolve({
         outcome: "failed",
-        error: "The model timed out before completing a response.",
+        reason: "aborted",
+        message: "The model timed out before completing a response.",
+        usage: undefined,
       });
     }, workerTimeoutMs);
   });
