@@ -32,10 +32,14 @@ import {
   useCurrentWorkspaceView,
 } from "@/lib/workspaces/use-workspace-view-params";
 
+type DocumentHit = Extract<GlobalSearchHit, { type: "document" }>;
+
 type OpenSearchHitOptions = {
   scope: SearchRecentsScope;
   /** Receives the recent-files list after an opened file joins it. */
   onRecentFiles: (files: RecentFileWithIdentity[]) => void;
+  openEntityLocation: (location: EntityLocation) => Promise<void>;
+  resolveCurrentFileFieldId: (hit: DocumentHit) => Promise<string | null>;
 };
 
 type InspectorFile = {
@@ -45,22 +49,12 @@ type InspectorFile = {
   workspaceId: string;
 };
 
-/**
- * Opens a global search hit where it lives, for every surface that lists
- * hits (the search dialog, a collection's search miss), so a hit opens the
- * same way wherever the reader found it.
- */
-export const useOpenSearchHit = ({
-  scope,
-  onRecentFiles,
-}: OpenSearchHitOptions) => {
-  const t = useTranslations();
+export const useOpenEntityLocation = (scope: SearchRecentsScope) => {
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const currentView = useCurrentWorkspaceView();
 
-  const openEntityLocation = async (location: EntityLocation) => {
+  return async (location: EntityLocation) => {
     if (!isSearchRecentsScopeCurrent(scope)) {
       return;
     }
@@ -85,6 +79,39 @@ export const useOpenSearchHit = ({
       targetWorkspaceId: location.workspaceId,
     });
   };
+};
+
+export const useResolveRecentFileField = (scope: SearchRecentsScope) => {
+  const queryClient = useQueryClient();
+  return async (hit: DocumentHit): Promise<string | null> =>
+    await queryClient.query(
+      recentFilePreviewFieldOptions({
+        entityId: hit.entityId,
+        fileFieldId: hit.fileFieldId,
+        filePropertyId: hit.filePropertyId,
+        mimeType: hit.mimeType,
+        organizationId: scope.organizationId,
+        userId: scope.userId,
+        workspaceId: hit.workspaceId,
+      }),
+    );
+};
+
+/**
+ * Opens a global search hit where it lives, for every surface that lists
+ * hits (the search dialog, a collection's search miss), so a hit opens the
+ * same way wherever the reader found it.
+ */
+export const useOpenSearchHit = ({
+  scope,
+  onRecentFiles,
+  openEntityLocation,
+  resolveCurrentFileFieldId,
+}: OpenSearchHitOptions) => {
+  const t = useTranslations();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const currentView = useCurrentWorkspaceView();
 
   // Formats without a mime-only full-screen viewer (emails, markdown,
   // anything unknown) open inside their matter: reveal the entity in the
@@ -166,17 +193,7 @@ export const useOpenSearchHit = ({
           currentView,
           hit,
           resolveCurrentFileFieldId: async () =>
-            await queryClient.query(
-              recentFilePreviewFieldOptions({
-                entityId: hit.entityId,
-                fileFieldId: hit.fileFieldId,
-                filePropertyId: hit.filePropertyId,
-                mimeType: hit.mimeType,
-                organizationId: scope.organizationId,
-                userId: scope.userId,
-                workspaceId: hit.workspaceId,
-              }),
-            ),
+            await resolveCurrentFileFieldId(hit),
         });
         if (!isSearchRecentsScopeCurrent(scope)) {
           return;
@@ -220,5 +237,5 @@ export const useOpenSearchHit = ({
     }
   };
 
-  return { openHit, openEntityLocation, openFileInWorkspaceInspector };
+  return { openHit, openFileInWorkspaceInspector };
 };

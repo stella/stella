@@ -37,7 +37,11 @@ import { SEARCH_HIT_DESCENDANT_MARK_CLASS } from "@stll/ui/text-mark";
 import type { SearchQuery } from "@/components/collection-empty.logic";
 import { SearchHitIcon } from "@/components/search-dialog-results";
 import { useSearchDialogStore } from "@/components/search-dialog-store";
-import { useOpenSearchHit } from "@/components/use-open-search-hit";
+import {
+  useOpenEntityLocation,
+  useOpenSearchHit,
+  useResolveRecentFileField,
+} from "@/components/use-open-search-hit";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useStorageOwner } from "@/lib/account/use-owner-scoped-state";
@@ -103,10 +107,14 @@ export const SearchMissElsewhere = ({
       limit: ELSEWHERE_LIMIT,
     }),
   );
-  const hits = (search.data?.pages.at(0)?.hits ?? []).filter(
-    (hit) =>
-      hit.type !== "matter" || !lead?.shownMatterIds.has(hit.workspaceId),
-  );
+  const firstPage = search.data?.pages.at(0);
+  const hits =
+    firstPage === undefined
+      ? []
+      : firstPage.hits.filter(
+          (hit) =>
+            hit.type !== "matter" || !lead?.shownMatterIds.has(hit.workspaceId),
+        );
   const groups = specs
     .map((spec) => ({
       ...spec,
@@ -408,14 +416,19 @@ const HitRow = ({ hit }: { hit: GlobalSearchHit }): ReactNode => {
   const format = useFormatter();
   const user = useAuthenticatedUser();
   const owner = useStorageOwner();
+  const scope = {
+    owner,
+    organizationId: user.activeOrganizationId,
+    userId: user.id,
+  };
+  const openEntityLocation = useOpenEntityLocation(scope);
+  const resolveCurrentFileFieldId = useResolveRecentFileField(scope);
   const { openHit } = useOpenSearchHit({
-    scope: {
-      owner,
-      organizationId: user.activeOrganizationId,
-      userId: user.id,
-    },
+    scope,
     // The dialog reads recents from storage each time it opens.
     onRecentFiles: () => undefined,
+    openEntityLocation,
+    resolveCurrentFileFieldId,
   });
   const date = format.dateTime(new Date(hit.updatedAt), {
     day: "numeric",

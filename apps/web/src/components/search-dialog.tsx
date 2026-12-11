@@ -146,7 +146,11 @@ import {
 import type { SearchFilters } from "@/components/search-filters.logic";
 import { SearchScopeFilter, SearchScopeInput } from "@/components/search-scope";
 import type { SearchScope } from "@/components/search-scope";
-import { useOpenSearchHit } from "@/components/use-open-search-hit";
+import {
+  useOpenEntityLocation,
+  useOpenSearchHit,
+  useResolveRecentFileField,
+} from "@/components/use-open-search-hit";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
@@ -1457,11 +1461,15 @@ export const SearchDialog = ({
 
   // Opens the matter's file tree with the entity's row revealed, or the
   // matter itself for entities the tree does not list.
-  const { openHit, openEntityLocation, openFileInWorkspaceInspector } =
-    useOpenSearchHit({
-      scope: searchRecentsScope,
-      onRecentFiles: setRecentFiles,
-    });
+  const openEntityLocation = useOpenEntityLocation(searchRecentsScope);
+  const resolveCurrentFileFieldId =
+    useResolveRecentFileField(searchRecentsScope);
+  const { openHit, openFileInWorkspaceInspector } = useOpenSearchHit({
+    scope: searchRecentsScope,
+    onRecentFiles: setRecentFiles,
+    openEntityLocation,
+    resolveCurrentFileFieldId,
+  });
 
   const openRecentFile = (file: RecentFileWithIdentity) => {
     const location = getRecentFileLocation(file);
