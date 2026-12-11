@@ -20,7 +20,8 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src && bun run test:tear",
+    "test": "bun run test:bun && bun run test:tear",
+    "test:bun": "bun test src",
     "test:tear": "bun --bun tear test --seed 20260901 --runs 100",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/concurrency",

@@ -262,7 +262,7 @@ export const tearTestCollects = (
     targets.push(target);
   }
   return (
-    targets.length === 0 ||
+    (targets.length === 0 && file.split("/").length - 1 <= 4) ||
     targets.some((target) => file === target || file.startsWith(`${target}/`))
   );
 };

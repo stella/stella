@@ -118,7 +118,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "apps/web/package.json:test",
       },
       {
-        "command": "bun test src scripts && bun run test:tear",
+        "command": "bun run test:bun && bun run test:tear",
         "reason": "shell-syntax",
         "script": "packages/agent-engine/package.json:test",
       },
@@ -128,7 +128,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/catalogue/package.json:test",
       },
       {
-        "command": "bun test src && bun run test:tear",
+        "command": "bun run test:bun && bun run test:tear",
         "reason": "shell-syntax",
         "script": "packages/chat/package.json:test",
       },
@@ -138,7 +138,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/cli/package.json:test",
       },
       {
-        "command": "bun test src && bun run test:tear",
+        "command": "bun run test:bun && bun run test:tear",
         "reason": "shell-syntax",
         "script": "packages/concurrency/package.json:test",
       },

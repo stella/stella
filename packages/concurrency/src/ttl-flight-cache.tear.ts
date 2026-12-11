@@ -47,6 +47,7 @@ type PendingRead = {
   readId: number;
   key: string;
   readStartedAt: number;
+  readStartedSeq: number;
   settled: boolean;
   outcome?:
     | { ok: true; value: LoadResult; settledAt: number }
@@ -58,10 +59,12 @@ type SettledLoad = {
   loadStartedAt: number;
   kind: "kept" | "degraded" | "failed";
   settledAt: number;
+  settledSeq: number;
 };
 
 type CacheHarness = {
   now: number;
+  eventSeq: number;
   nextLoadId: number;
   nextReadId: number;
   cache: ReturnType<typeof createTtlFlightCache<LoadResult>>;
@@ -98,6 +101,7 @@ type Snap = {
     readId: number;
     key: string;
     readStartedAt: number;
+    readStartedSeq: number;
     outcome:
       | {
           ok: true;
@@ -133,6 +137,7 @@ const cacheHost = host<CacheHarness, Act, Reply, Snap>({
       set now(value: number) {
         now = value;
       },
+      eventSeq: 0,
       nextLoadId: 1,
       nextReadId: 1,
       cache,
@@ -149,11 +154,13 @@ const cacheHost = host<CacheHarness, Act, Reply, Snap>({
     if (a.op === "startRead") {
       const readId = h.nextReadId++;
       const readStartedAt = h.now;
+      const readStartedSeq = ++h.eventSeq;
       let startedLoadId: number | null = null;
       const rec: PendingRead = {
         readId,
         key: a.key,
         readStartedAt,
+        readStartedSeq,
         settled: false,
       };
       h.reads.push(rec);
@@ -228,11 +235,13 @@ const cacheHost = host<CacheHarness, Act, Reply, Snap>({
     }
     await flushMicrotasks();
     const settledAt = h.now;
+    const settledSeq = ++h.eventSeq;
     h.settledLoads.set(load.loadId, {
       key: load.key,
       loadStartedAt: load.loadStartedAt,
       kind: a.kind,
       settledAt,
+      settledSeq,
     });
     return { op: "settleLoad", loadId: a.loadId, kind: a.kind, settledAt };
   },
@@ -248,6 +257,7 @@ const cacheHost = host<CacheHarness, Act, Reply, Snap>({
           readId: r.readId,
           key: r.key,
           readStartedAt: r.readStartedAt,
+          readStartedSeq: r.readStartedSeq,
           outcome: r.outcome.ok
             ? {
                 ok: true as const,
@@ -313,9 +323,9 @@ export default test<Act, Record<string, never>, { cache: typeof cacheHost }>({
       );
       if (load.kind === "failed" || load.kind === "degraded") {
         assert(
-          r.readStartedAt <= load.settledAt,
+          r.readStartedSeq <= load.settledSeq,
           `no-cached-${load.kind}`,
-          `read ${r.readId} at t=${r.readStartedAt} received ${load.kind} load ${load.loadId} that settled at t=${load.settledAt}`,
+          `read ${r.readId} at seq=${r.readStartedSeq} received ${load.kind} load ${load.loadId} that settled at seq=${load.settledSeq}`,
         );
       }
     }

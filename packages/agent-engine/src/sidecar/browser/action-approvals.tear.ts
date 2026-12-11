@@ -109,6 +109,12 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
     h.drainPromise = (async () => {
       for await (const ev of approvals.withEvents(fakeHarness)) {
         h.events.push(ev);
+        if (ev.type === "approval.requested") {
+          const unassigned = h.reqs.find((r) => r.requestId === null);
+          if (unassigned !== undefined) {
+            unassigned.requestId = ev.request.requestId;
+          }
+        }
       }
       h.streamClosed = true;
     })();
@@ -132,7 +138,6 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
       };
       h.reqs.push(rec);
 
-      const prevLen = h.events.length;
       const site = a.site;
       const reason = (() => {
         if (site === null) {
@@ -165,18 +170,6 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
 
       await flushMicrotasks();
       await Promise.race([requestPromise, Promise.resolve()]);
-      for (let i = prevLen; i < h.events.length; i += 1) {
-        const ev = h.events.at(i);
-        if (ev?.type === "approval.requested") {
-          const alreadyAssigned = h.reqs.some(
-            (r) => r.requestId === ev.request.requestId,
-          );
-          if (!alreadyAssigned) {
-            rec.requestId = ev.request.requestId;
-            break;
-          }
-        }
-      }
       return { op: "request", ok: true };
     }
 

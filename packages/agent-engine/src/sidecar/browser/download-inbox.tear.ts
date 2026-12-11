@@ -298,6 +298,9 @@ const inboxHost = host<InboxHarness, Act, Reply, Snap>({
       };
       h.takes.push(rec);
       const since = h.inbox.mark();
+      if (h.startedDeliveries.length === 0) {
+        h.waitingSettledCount = 0;
+      }
       const takePromise = h.inbox
         .take(
           {
@@ -326,7 +329,6 @@ const inboxHost = host<InboxHarness, Act, Reply, Snap>({
         .then((res) => {
           rec.settled = true;
           rec.result = res;
-          h.waitingSettledCount = 0;
           for (const d of res.downloads) {
             if (d.status === "saved") {
               const owners = h.handedOutPaths.get(d.path) ?? [];

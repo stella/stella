@@ -30,7 +30,7 @@ type ActiveRun = {
 
 type TrackedTicket = {
   ticketId: number;
-  requestedAfterRunCount: number;
+  minExpectedRunCount: number;
   settled: "pending" | "fulfilled" | "rejected";
   settledAtRunCount: number | null;
 };
@@ -59,7 +59,7 @@ type Snap = {
   settlementFailures: number;
   tickets: {
     ticketId: number;
-    requestedAfterRunCount: number;
+    minExpectedRunCount: number;
     settled: "pending" | "fulfilled" | "rejected";
     settledAtRunCount: number | null;
   }[];
@@ -108,10 +108,12 @@ const drainHost = host<DrainHarness, Act, Reply, Snap>({
   act: async (h, a) => {
     if (a.op === "request") {
       const ticketId = h.nextTicketId++;
-      const requestedAfterRunCount = h.completedRunCount;
+      // If a run is already active, this request coalesces into the *next* run.
+      const minExpectedRunCount =
+        h.completedRunCount + (h.activeRuns.length > 0 ? 2 : 1);
       const rec: TrackedTicket = {
         ticketId,
-        requestedAfterRunCount,
+        minExpectedRunCount,
         settled: "pending",
         settledAtRunCount: null,
       };
@@ -195,9 +197,9 @@ export default test<Act, Record<string, never>, { drain: typeof drainHost }>({
     for (const ticket of snap.tickets) {
       if (ticket.settledAtRunCount !== null) {
         assert(
-          ticket.settledAtRunCount > ticket.requestedAfterRunCount,
+          ticket.settledAtRunCount >= ticket.minExpectedRunCount,
           "ticket-waited-for-run",
-          `ticket ${ticket.ticketId} settled at run ${ticket.settledAtRunCount} without running after ${ticket.requestedAfterRunCount}`,
+          `ticket ${ticket.ticketId} settled at run ${ticket.settledAtRunCount} before expected run ${ticket.minExpectedRunCount}`,
         );
       }
     }

@@ -160,6 +160,11 @@ const governorHost = host<GovernorHarness, Act, Reply, Snap>({
         catch: (cause) => cause,
       });
       if (Result.isError(outcome)) {
+        assert(
+          h.controller.signal.aborted,
+          "admit-error-only-when-aborted",
+          `admit() failed without abort: ${String(outcome.error)}`,
+        );
         h.admitted = false;
         h.aborted = true;
         return { op: "admit", result: "aborted" };
