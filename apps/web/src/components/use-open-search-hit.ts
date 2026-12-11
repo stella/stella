@@ -32,14 +32,22 @@ import {
   useCurrentWorkspaceView,
 } from "@/lib/workspaces/use-workspace-view-params";
 
-type DocumentHit = Extract<GlobalSearchHit, { type: "document" }>;
+type RecentFileFieldInput = {
+  entityId: string;
+  fileFieldId: string | null;
+  filePropertyId: string | null;
+  mimeType: string | null;
+  workspaceId: string;
+};
 
 type OpenSearchHitOptions = {
   scope: SearchRecentsScope;
   /** Receives the recent-files list after an opened file joins it. */
   onRecentFiles: (files: RecentFileWithIdentity[]) => void;
   openEntityLocation: (location: EntityLocation) => Promise<void>;
-  resolveCurrentFileFieldId: (hit: DocumentHit) => Promise<string | null>;
+  resolveCurrentFileFieldId: (
+    hit: RecentFileFieldInput,
+  ) => Promise<string | null>;
 };
 
 type InspectorFile = {
@@ -83,7 +91,7 @@ export const useOpenEntityLocation = (scope: SearchRecentsScope) => {
 
 export const useResolveRecentFileField = (scope: SearchRecentsScope) => {
   const queryClient = useQueryClient();
-  return async (hit: DocumentHit): Promise<string | null> =>
+  return async (hit: RecentFileFieldInput): Promise<string | null> =>
     await queryClient.query(
       recentFilePreviewFieldOptions({
         entityId: hit.entityId,
