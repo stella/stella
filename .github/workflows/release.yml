@@ -1336,9 +1336,9 @@ jobs:
               --verify-tag \
               "${extra_args[@]}"
           fi
-          bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" release-manifest.json --clobber
+          GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" release-manifest.json --clobber
           if [[ "$EXTENSION_PACKAGED" == "true" ]]; then
-            bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" "apps/extension/.output/stella-extension-chrome-${VERSION}.zip" --clobber
+            GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" "apps/extension/.output/stella-extension-chrome-${VERSION}.zip" --clobber
           fi
 
   alias-manifest:
@@ -1416,7 +1416,7 @@ jobs:
             if [[ -z "$existing" ]]; then docker buildx imagetools create --tag "$image:$RELEASE_REF" "$image@$digest"; fi
           done
           if ! bash "$GH_RETRY_SCRIPT" release view "$RELEASE_REF" >/dev/null; then
-            bash "$GH_RETRY_SCRIPT" release view "$RC_REF" --json body --jq .body > NOTES.md
+            GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release view "$RC_REF" --json body --jq .body > NOTES.md
             manual_notes="docs/changelog/${RELEASE_REF}.md"
             if [[ -L "$manual_notes" ]]; then
               echo "Manual release description must be a regular file: ${manual_notes}" >&2
@@ -1436,11 +1436,11 @@ jobs:
             fi
             bash "$GH_RETRY_SCRIPT" release create "$RELEASE_REF" --draft --verify-tag --title "$RELEASE_REF" --notes-file NOTES.md
           fi
-          bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" release-manifest.json --clobber
-          bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" "$RUNNER_TEMP/released-surface/mcp-surface.json" --clobber
+          GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" release-manifest.json --clobber
+          GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" "$RUNNER_TEMP/released-surface/mcp-surface.json" --clobber
           for asset in rc/*.zip; do
             [[ -f "$asset" ]] || continue
-            bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" "$asset" --clobber
+            GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release upload "$RELEASE_REF" "$asset" --clobber
           done
           web_target="$(jq -er '.webImage.targetEnvironment' release-manifest.json)"
           {
@@ -1767,7 +1767,7 @@ jobs:
           # its final step, after the signed installers are attached, so
           # /releases/latest/download/Stella-* never 404s in between, and
           # publishing a draft would otherwise make it Latest by default.
-          is_draft="$(bash "$GH_RETRY_SCRIPT" release view "$RELEASE_REF" --json isDraft --jq '.isDraft')"
+          is_draft="$(GH_RETRY_RELEASE_EXISTS=1 bash "$GH_RETRY_SCRIPT" release view "$RELEASE_REF" --json isDraft --jq '.isDraft')"
           if [[ "$is_draft" != "true" ]]; then
             echo "Release $RELEASE_REF is already published; leaving it unchanged."
             exit 0

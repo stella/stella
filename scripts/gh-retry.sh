@@ -144,6 +144,24 @@ case "${args[0]}" in
     ;;
 esac
 
+# GH_RETRY_RELEASE_EXISTS=1 states that the release a view or an upload
+# names was created earlier in this run, so "not found" is a
+# lookup that has not caught up (gh resolves a draft through a fallback query
+# that can fail on its own), not an answer. Only then does not-found recover,
+# with longer bounded waits; every other caller keeps the 60-second policy.
+max_attempts=4
+budget=60
+release_exists=false
+if [[ "${GH_RETRY_RELEASE_EXISTS:-}" == 1 && "${args[0]}" == release ]]; then
+  case "${args[1]:-}" in
+    view|upload)
+      release_exists=true
+      max_attempts=5
+      budget=150
+      ;;
+  esac
+fi
+
 if [[ "$stdin_needed" == true ]]; then
   cat > "$scratch/input"
 else
@@ -177,19 +195,19 @@ if [[ "${args[0]}" == run || "${args[0]}" == release ]] && [[ "${args[1]:-}" == 
 fi
 
 started=$SECONDS
-for ((attempt=1; attempt<=4; attempt+=1)); do
+for ((attempt=1; attempt<=max_attempts; attempt+=1)); do
   if [[ -n "$destination" ]]; then
     rm -rf "$scratch/download"
     mkdir "$scratch/download"
   fi
-  # REST requests and recovery share a 60-second wall budget. High-level
+  # REST requests and recovery share a wall budget (60 seconds by default). High-level
   # first attempts keep their normal lifetime (watching/uploading artifacts).
   rm -f "$scratch/stop-watchdog"
   GH_DEBUG=api gh "${args[@]}" < "$scratch/input" > "$scratch/output" 2> "$scratch/trace" &
   command_pid=$!
   watchdog=''
   if ((attempt > 1)) || [[ "${args[0]}" == api ]]; then
-    remaining=$((60 - SECONDS + started))
+    remaining=$((budget - SECONDS + started))
     ((remaining > 0)) || remaining=1
     (
       # Own the timer before forking, including the window before $! is saved.
@@ -213,7 +231,7 @@ for ((attempt=1; attempt<=4; attempt+=1)); do
     watchdog=''
   fi
   if [[ -e "$scratch/deadline" ]]; then
-    echo "GitHub retry budget exhausted on attempt $attempt/4" >&2
+    echo "GitHub retry budget exhausted on attempt $attempt/$max_attempts" >&2
     report_status 0 -1
     exit 124
   fi
@@ -346,8 +364,13 @@ for ((attempt=1; attempt<=4; attempt+=1)); do
     failure="transport error"
     transient=true
   fi
-  echo "GitHub command failed: $failure, attempt $attempt/4 (exit $status)" >&2
-  if [[ "$retryable" != true || "$transient" != true ]] || ((attempt == 4)); then
+  if [[ "$release_exists" == true && "$transient" != true ]] &&
+    { ((permanent == 404 || http == 404)) || grep -q 'release not found' "$scratch/trace"; }; then
+    failure="release not found yet"
+    transient=true
+  fi
+  echo "GitHub command failed: $failure, attempt $attempt/$max_attempts (exit $status)" >&2
+  if [[ "$retryable" != true || "$transient" != true ]] || ((attempt == max_attempts)); then
     # Traces are never forwarded: URLs, request bodies and even native error
     # messages can contain credentials. Exit codes and status remain observable.
     [[ "$forward_output" != true ]] || cat "$scratch/output"
@@ -355,12 +378,13 @@ for ((attempt=1; attempt<=4; attempt+=1)); do
     exit "$status"
   fi
   delay=$((2 ** (attempt - 1) + RANDOM % 3))
+  [[ "$release_exists" != true ]] || delay=$((10 * attempt))
   ((retry_after <= delay)) || delay=$retry_after
-  if ((SECONDS - started + delay >= 60)); then
+  if ((SECONDS - started + delay >= budget)); then
     echo 'GitHub retry budget exhausted' >&2
     report_status "$http" "$retry_after"
     exit "$status"
   fi
-  echo "Retrying GitHub $failure after attempt $attempt/4 in ${delay}s" >&2
+  echo "Retrying GitHub $failure after attempt $attempt/$max_attempts in ${delay}s" >&2
   sleep "$delay"
 done
