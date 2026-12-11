@@ -734,7 +734,7 @@ const resolveOptionalConsultPlan = async ({
   consultLocal?:
     | {
         localAgentsEnabled: boolean;
-        readDesktopAIActionPolicy: () => Promise<Result<"on" | "off", unknown>>;
+        readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
         recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
       }
     | undefined;
