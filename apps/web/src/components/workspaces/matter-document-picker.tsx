@@ -158,6 +158,7 @@ export const MatterDocumentPicker = ({
             {documents.length === 0 && (
               <CollectionEmpty
                 filters={null}
+                elsewhere={null}
                 layout="inline"
                 noRecords={t("workspaces.noDocxOrPdfFiles")}
                 search={{

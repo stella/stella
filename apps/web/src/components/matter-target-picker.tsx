@@ -495,6 +495,7 @@ export const MatterTargetPicker = ({
                   <div className="p-2">
                     <CollectionEmpty
                       filters={null}
+                      elsewhere={null}
                       layout="inline"
                       noRecords={t("workspaces.copyToMatter.noOtherMatters")}
                       search={{

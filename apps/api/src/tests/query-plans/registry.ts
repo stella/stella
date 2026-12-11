@@ -32,10 +32,7 @@ import {
   unresolvedCandidateDecisionRowsStatement,
   unresolvedPageDecisionRowsStatement,
 } from "@/api/handlers/case-law/decisions/search";
-import {
-  getShardConditions,
-  sitemapShardDecisionsQuery,
-} from "@/api/handlers/case-law/decisions/sitemap";
+import { listedShardFileQuery } from "@/api/handlers/case-law/decisions/sitemap";
 import {
   citingDecisionConditions,
   citingDecisionsPageQuery,
@@ -69,13 +66,23 @@ import {
   SITEMAP_RANGE_ROWS,
   SITEMAP_RANGE_ROWS_CEILING,
 } from "@/api/lib/case-law/sitemap-shard-budget";
+import {
+  SITEMAP_SHARD_FILE_PLAN_LIMIT,
+  sitemapShardFileCandidatesSql,
+} from "@/api/lib/case-law/sitemap-shard-files";
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
+import {
+  getShardConditions,
+  SITEMAP_SHARD_DECISIONS_ORDER,
+  sitemapShardDecisionsQuery,
+} from "@/api/lib/case-law/sitemap-shard-render";
 import { SITEMAP_RANGES_PER_MONTH_MAX } from "@/api/lib/case-law/sitemap-shard-sql";
 import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
 import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
 } from "@/api/lib/db/aggregate-lock/corpus-projection";
+import { boundedReadLimit } from "@/api/lib/db/read-bounded";
 import { liveLegacyReferenceQuery } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { corpusChangeLogPruneWindowQuery } from "@/api/lib/legal-search/corpus-change-log";
 import {
@@ -388,19 +395,63 @@ export const QUERY_PLAN_REGISTRY = [
     id: "case-law.sitemap-shard-read",
     class: "page",
     role: "public-law-reader",
+    // The statement the render sends: the range in its index's order, limited
+    // at the ceiling and the overflow probe `readBounded` adds.
     build: (tx) =>
       sitemapShardDecisionsQuery(tx, shardConditions, {
         start: { date: "2010-02-11", id: QUERY_PLAN_SAMPLE.caseLaw.decisionId },
         end: null,
-      }),
+      })
+        .orderBy(...SITEMAP_SHARD_DECISIONS_ORDER)
+        .limit(boundedReadLimit(SITEMAP_RANGE_ROWS_CEILING)),
     seed: "case-law",
     heapFetchMitigation: {
       type: "heapFetchBudget",
-      rows: SITEMAP_RANGE_ROWS_CEILING + 1,
+      rows: boundedReadLimit(SITEMAP_RANGE_ROWS_CEILING),
       reason:
         "One range of one country-month, read as one range of the date index and stopped one decision past what a file may serve; each decision's language-group probes visit the heap only for pages not yet all-visible.",
     },
     contract: planContracts["case-law.sitemap-shard-read"],
+  },
+  {
+    // The served read: one shard row, its stored file and one probe of the
+    // change log's month key, never the decisions.
+    id: "case-law.sitemap-shard-file-read",
+    class: "point",
+    role: "public-law-reader",
+    build: (tx) =>
+      listedShardFileQuery(tx, {
+        country: QUERY_PLAN_SAMPLE.caseLaw.country,
+        year: "2010",
+        month: "02",
+        bucket: "all",
+      }),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "snapshot",
+      relation: "case_law_sitemap_shard_files",
+    },
+    contract: planContracts["case-law.sitemap-shard-file-read"],
+  },
+  {
+    // The renderer's plan: shard rows, their files and the change log's month
+    // key, never the decisions. One shard handed on by an earlier run.
+    id: "case-law.sitemap-shard-file-candidates",
+    class: "page",
+    role: "root",
+    build: () =>
+      sitemapShardFileCandidatesSql({
+        deferred: ["CZE|2010|01|all"],
+        limit: SITEMAP_SHARD_FILE_PLAN_LIMIT,
+        renderedBefore: new Date("2010-02-01T00:00:00.000Z"),
+        skipped: [],
+      }),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "snapshot",
+      relation: "case_law_sitemap_shard_files",
+    },
+    contract: planContracts["case-law.sitemap-shard-file-candidates"],
   },
   {
     id: "legislation.sitemap-shard-read",
@@ -682,7 +733,7 @@ export const QUERY_PLAN_REGISTRY = [
     role: "public-law-reader",
     build: (tx) =>
       decisionWorkQuery(tx, QUERY_PLAN_SAMPLE.caseLaw.decisionId).limit(
-        DECISION_WORK_MANIFESTATIONS_MAX + 1,
+        boundedReadLimit(DECISION_WORK_MANIFESTATIONS_MAX),
       ),
     seed: "case-law",
     contract: planContracts["case-law.decision-work"],

@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { CHAT_MESSAGE_EDIT_TYPE } from "@stll/api-contract/chat-message-revisions";
 import type { ChatMessageRevisionEdit } from "@stll/api-contract/chat-message-revisions";
+import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ReviewDiffText } from "@stll/ui/review-diff-text";
@@ -35,7 +36,7 @@ export const AnswerRevisionHistory = ({
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button size="xs" variant="ghost" />}>
+      <PopoverTrigger render={<ActionRowButton />}>
         {t("chat.answerEdit.editedLabel")}
       </PopoverTrigger>
       <PopoverPopup align="start" className="w-[min(28rem,calc(100vw-2rem))]">

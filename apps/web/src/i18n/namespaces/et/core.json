@@ -809,6 +809,17 @@
       "task": "Ülesanne"
     },
     "mimeType": "Failitüüp",
+    "miss": {
+      "failed": "Mujal rakenduses stella ei õnnestunud otsida.",
+      "groups": {
+        "chats": "Vestlused",
+        "folders": "Kaustad"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "Ka mujal rakenduses stella ei leidu vasteid.",
+      "searching": "Otsitakse mujal rakenduses stella…",
+      "showAll": "Kuva kõik tulemused otsingus"
+    },
     "noResults": "Päringule „{query}\" tulemusi ei leitud.",
     "noUpcomingDeadlines": "Eelseisvaid tähtaegu pole",
     "openMatter": "Ava toimik <bdi>{name}</bdi>",

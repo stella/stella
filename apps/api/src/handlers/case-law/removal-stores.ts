@@ -264,6 +264,10 @@ export const CASE_LAW_REMOVAL_STORES = {
     type: "removed-by-owner",
     owner: "invalidateCaseLawRemovalSnapshotsTx",
   },
+  case_law_sitemap_shard_files: {
+    type: "removed-by-owner",
+    owner: "invalidateCaseLawRemovalSnapshotsTx",
+  },
   case_law_sitemap_shard_counts: {
     type: "removed-by-owner",
     owner: "invalidateCaseLawRemovalSnapshotsTx",

@@ -583,24 +583,7 @@ const listSitemapShardDecisions = createSafeBoundedPublicHandler(
     );
 
     return Result.ok(
-      projectResponseText(
-        "items" in response
-          ? {
-              ...response,
-              items: response.items.map((item) => ({
-                ...item,
-                updatedAt: item.updatedAt.toISOString(),
-                languageAlternates: item.languageAlternates.map(
-                  (alternate) => ({
-                    ...alternate,
-                    updatedAt: alternate.updatedAt.toISOString(),
-                  }),
-                ),
-              })),
-            }
-          : response,
-        sitemapDecisionsResponseSchema,
-      ),
+      projectResponseText(response, sitemapDecisionsResponseSchema),
     );
   },
 );

@@ -63,6 +63,7 @@ import {
 } from "@/api/lib/scheduler/tasks/case-law-raw-storage";
 import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
+import { RENDER_CASE_LAW_SITEMAP_SHARD_FILES_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-files";
 import { REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-refresh";
 import { FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-touch-fold";
 import { REFRESH_CASE_LAW_SOURCE_ARRIVALS_TASK } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
@@ -464,6 +465,16 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Render the public case-law sitemap files ahead of their requests",
+    id: SCHEDULER_BACKFILL_IDS.sitemapFiles,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: RENDER_CASE_LAW_SITEMAP_SHARD_FILES_TASK,
     reads: "load-governed",
   },
   {

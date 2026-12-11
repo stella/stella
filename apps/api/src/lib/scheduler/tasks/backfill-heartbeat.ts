@@ -66,6 +66,7 @@ export const SCHEDULER_BACKFILL_CHECKPOINTS = {
   citationHostReopens: SHARED,
   calendarSeed: SHARED,
   sitemapTouches: SHARED,
+  sitemapFiles: SHARED,
   decisionIdentifiers: { kind: "own", read: readDecisionIdentifierCheckpoint },
   provisionState: SHARED,
   parsedInputState: SHARED,

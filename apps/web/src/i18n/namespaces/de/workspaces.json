@@ -1339,6 +1339,11 @@
     "referenceRetired": "Unter {reference} sind Dokumente in einer anderen Akte geführt, daher ist es nicht erneut verwendbar.",
     "referenceTaken": "Diese Referenznummer wird bereits verwendet",
     "reviewDecisionPermissionRequired": "Sie benötigen die Berechtigung, über diese Vorschläge zu entscheiden.",
+    "searchMiss": {
+      "activeMatters": "Aktive Akten",
+      "archivedMatters": "Archivierte Akten",
+      "mattersByContent": "Akten nach Beteiligten oder Inhalt"
+    },
     "sections": {
       "parties": "Parteien"
     },

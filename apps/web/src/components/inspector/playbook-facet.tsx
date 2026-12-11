@@ -2351,6 +2351,7 @@ const ReferenceFilePicker = ({
         </span>
       </Button>
       <SearchDialog
+        initialQuery=""
         mode={{
           type: "pick",
           mimeTypes: [DOCX_MIME],

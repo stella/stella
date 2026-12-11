@@ -77,6 +77,7 @@ const CONSUMERS = {
   "apps/api/src/handlers/case-law/decisions/sitemap.ts": "sitemap",
   "apps/api/src/handlers/legislation/sitemap.ts": "sitemap",
   "apps/api/src/lib/case-law/sitemap-shard-refresh.ts": "sitemap",
+  "apps/api/src/lib/case-law/sitemap-shard-files.ts": "sitemap",
   "apps/web/src/lib/public-law-sitemap.ts": "sitemap",
   "apps/web/src/features/statutes/statute-sitemap.ts": "sitemap",
   "apps/web/src/routes/sitemaps/law-cases/$country/$year/{$month}[.]xml.ts":

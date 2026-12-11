@@ -191,6 +191,7 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
               layout: mergeLayout(view.layout, { filters: [] }),
             }),
         }}
+        elsewhere={null}
         layout="page"
         noRecords={<UploadDocumentsFirstUseScreen workspaceId={workspaceId} />}
         search={{

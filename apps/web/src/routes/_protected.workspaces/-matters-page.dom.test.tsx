@@ -103,6 +103,9 @@ const serve = (workspaces: readonly Workspace[]) => {
           matterNumberingEnabled: false,
         } satisfies Pick<OrganizationSettings, "matterNumberingEnabled">);
       }
+      if (url.pathname.endsWith("/search") && request.method === "POST") {
+        return Response.json({ hits: [], nextCursor: null });
+      }
       unexpected.push(`${request.method} ${url.pathname}`);
       return Response.json(
         { message: `Unexpected matters test request: ${url.pathname}` },
@@ -249,8 +252,13 @@ describe("matters page empty states", () => {
     expect(emptyStateKind(ui)).toBe("no-matches");
     expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(false);
     expect(listed(ui)).toEqual([]);
-    // The page searches the list it holds: no read per keystroke.
-    expect(listRequests.length).toBe(1);
+    // The page searches the active list it holds (no read per keystroke),
+    // and only reads the other status once the active list misses.
+    expect(
+      listRequests.filter(
+        (url) => url.searchParams.get("status") !== "archived",
+      ).length,
+    ).toBe(1);
     expect(unexpected).toEqual([]);
   });
 

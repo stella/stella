@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -38,6 +38,34 @@ import { DOCX_MIME_TYPE, XLSX_MIME_TYPE } from "@/api/mime-types";
 // Postgres caps bound parameters per statement; chunk the justification
 // lookup so an export at the row ceiling cannot overflow a single `IN (...)`.
 const JUSTIFICATION_FIELD_ID_BATCH = 1000;
+
+const formatExportBody = async (
+  format: "csv" | "docx" | "xlsx",
+  table: ReturnType<typeof buildExportTable>,
+  exportName: string,
+): Promise<{ body: string | ArrayBuffer; contentType: string }> => {
+  switch (format) {
+    case "csv":
+      return {
+        body: buildCsvExport(table),
+        contentType: "text/csv; charset=utf-8",
+      };
+    case "docx":
+      return {
+        body: await buildDocxExport(table),
+        contentType: DOCX_MIME_TYPE,
+      };
+    case "xlsx":
+      return {
+        body: await buildXlsxExport({ ...table, worksheetName: exportName }),
+        contentType: XLSX_MIME_TYPE,
+      };
+    default: {
+      format satisfies never;
+      return panic("Unhandled table export format");
+    }
+  }
+};
 
 const config = {
   effect: "write",
@@ -90,9 +118,9 @@ const exportTableView = createSafeHandler(
       organizationId: session.activeOrganizationId,
       userId: user.id,
     });
-    const view = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaceViews.findFirst({
+    const loaded = yield* Result.await(
+      safeDb(async (tx) => {
+        const view = await tx.query.workspaceViews.findFirst({
           where: {
             id: { eq: viewId },
             workspaceId: { eq: workspaceId },
@@ -102,43 +130,22 @@ const exportTableView = createSafeHandler(
             name: true,
             layout: true,
           },
-        }),
-      ),
-    );
-
-    if (!view) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "View not found" }),
-      );
-    }
-
-    if (!isAvtLayoutVisible(view.layout, avtAccessStatus)) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Not found" }),
-      );
-    }
-
-    const layout = parseStoredViewLayout(view.layout);
-    if (layout.type !== "table") {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Only table views can be exported",
-        }),
-      );
-    }
-
-    const workspace = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaces.findFirst({
+        });
+        if (!view) {
+          return { status: "not-found" as const };
+        }
+        if (!isAvtLayoutVisible(view.layout, avtAccessStatus)) {
+          return { status: "hidden" as const };
+        }
+        const layout = parseStoredViewLayout(view.layout);
+        if (layout.type !== "table") {
+          return { status: "not-table" as const };
+        }
+        const workspace = await tx.query.workspaces.findFirst({
           where: { id: { eq: workspaceId } },
           columns: { name: true },
-        }),
-      ),
-    );
-    const properties = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.properties.findMany({
+        });
+        const properties = await tx.query.properties.findMany({
           where: { workspaceId: { eq: workspaceId } },
           columns: {
             id: true,
@@ -147,9 +154,41 @@ const exportTableView = createSafeHandler(
           },
           orderBy: { createdAt: "asc" },
           limit: LIMITS.propertiesCount,
-        }),
-      ),
+        });
+        return {
+          status: "ok" as const,
+          view,
+          layout,
+          workspace,
+          properties,
+        };
+      }),
     );
+
+    switch (loaded.status) {
+      case "not-found":
+        return Result.err(
+          new HandlerError({ status: 404, message: "View not found" }),
+        );
+      case "hidden":
+        return Result.err(
+          new HandlerError({ status: 404, message: "Not found" }),
+        );
+      case "not-table":
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            message: "Only table views can be exported",
+          }),
+        );
+      case "ok":
+        break;
+      default: {
+        loaded satisfies never;
+        panic("Unhandled table export load status");
+      }
+    }
+    const { view, layout, workspace, properties } = loaded;
 
     const columns = buildExportColumns(layout, properties);
     const propertyColumns = columns.filter(
@@ -246,18 +285,11 @@ const exportTableView = createSafeHandler(
       justificationByFieldId,
     });
     const exportName = workspace?.name ?? view.name;
-    let body: string | ArrayBuffer;
-    let contentType: string;
-    if (query.format === "csv") {
-      body = buildCsvExport(table);
-      contentType = "text/csv; charset=utf-8";
-    } else if (query.format === "docx") {
-      body = await buildDocxExport(table);
-      contentType = DOCX_MIME_TYPE;
-    } else {
-      body = await buildXlsxExport({ ...table, worksheetName: exportName });
-      contentType = XLSX_MIME_TYPE;
-    }
+    const { body, contentType } = await formatExportBody(
+      query.format,
+      table,
+      exportName,
+    );
     const filename = sanitizeFilename(`${exportName}.${query.format}`);
 
     yield* Result.await(

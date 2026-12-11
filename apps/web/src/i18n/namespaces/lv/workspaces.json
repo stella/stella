@@ -1339,6 +1339,11 @@
     "referenceRetired": "Ar numuru {reference} dokumenti ir reģistrēti citā lietā, tāpēc to nevar izmantot atkārtoti.",
     "referenceTaken": "Šis atsauces numurs jau tiek izmantots",
     "reviewDecisionPermissionRequired": "Lai lemtu par šiem ieteikumiem, jums ir vajadzīga atļauja.",
+    "searchMiss": {
+      "activeMatters": "Aktīvās lietas",
+      "archivedMatters": "Arhivētās lietas",
+      "mattersByContent": "Lietas pēc puses vai satura"
+    },
     "sections": {
       "parties": "Puses"
     },

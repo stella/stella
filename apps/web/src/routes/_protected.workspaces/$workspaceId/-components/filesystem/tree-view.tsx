@@ -714,6 +714,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
               layout: mergeLayout(view.layout, { filters: [] }),
             }),
         }}
+        elsewhere={null}
         layout="page"
         noRecords={<UploadDocumentsFirstUseScreen workspaceId={workspaceId} />}
         search={null}

@@ -28,6 +28,7 @@ import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import { probeOidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import { ORGANIZATION_ENDPOINT_SSO } from "@/api/lib/auth/sso-organization-guard";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { sealText } from "@/api/lib/db/sealed-text";
 import {
   createOrganizationOidcProvider,
@@ -149,6 +150,14 @@ const signInWithEmailCode = async (email: string, cookieHeader: string) => {
   });
 };
 
+let clientAddressSequence = 0;
+const nextClientAddress = (): string => {
+  clientAddressSequence += 1;
+  const third = Math.floor(clientAddressSequence / 250) % 256;
+  const fourth = (clientAddressSequence % 250) + 1;
+  return `198.51.${String(100 + third)}.${String(fourth)}`;
+};
+
 /** A browser posting an authenticator code, as the web client does. */
 const verifyTotp = async (cookieHeader: string, code: string) =>
   await sendAuthRequest(
@@ -159,6 +168,7 @@ const verifyTotp = async (cookieHeader: string, code: string) =>
         cookie: cookieHeader,
         "content-type": "application/json",
         origin: new URL(env.FRONTEND_URL).origin,
+        [AUTH_CLIENT_ADDRESS_HEADER]: nextClientAddress(),
       },
       body: JSON.stringify({ code }),
     }),
@@ -183,6 +193,7 @@ const organizationEndpoint = async (
               cookie: browser.cookieHeader(),
               "content-type": "application/json",
               origin: new URL(env.FRONTEND_URL).origin,
+              [AUTH_CLIENT_ADDRESS_HEADER]: nextClientAddress(),
             },
             body: JSON.stringify(init.body),
           },
@@ -671,6 +682,7 @@ describe("organization SSO", () => {
         headers: {
           "content-type": "application/json",
           origin: new URL(env.FRONTEND_URL).origin,
+          [AUTH_CLIENT_ADDRESS_HEADER]: nextClientAddress(),
         },
         body: JSON.stringify({
           providerId: provider.providerId,
@@ -879,6 +891,7 @@ describe("organization SSO", () => {
         headers: {
           "content-type": "application/json",
           origin: new URL(env.FRONTEND_URL).origin,
+          [AUTH_CLIENT_ADDRESS_HEADER]: nextClientAddress(),
         },
         body: JSON.stringify({
           providerId: provider.providerId,

@@ -81,9 +81,9 @@ const config = {
 const exportDocumentReviewRun = createSafeHandler(
   config,
   async function* ({ params, query, recordAuditEvent, safeDb, workspaceId }) {
-    const runs = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const loaded = yield* Result.await(
+      safeDb(async (tx) => {
+        const runs = await tx
           .select({
             id: documentReviewRuns.id,
             basis: documentReviewRuns.basis,
@@ -97,19 +97,12 @@ const exportDocumentReviewRun = createSafeHandler(
               eq(documentReviewRuns.workspaceId, workspaceId),
             ),
           )
-          .limit(1),
-      ),
-    );
-    const run = runs.at(0);
-    if (run === undefined) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Review run not found" }),
-      );
-    }
-
-    const findings = yield* Result.await(
-      safeDb((tx) =>
-        tx
+          .limit(1);
+        const run = runs.at(0);
+        if (run === undefined) {
+          return null;
+        }
+        const findings = await tx
           .select({
             positionTitle: documentReviewFindings.positionTitle,
             payload: documentReviewFindings.payload,
@@ -126,24 +119,26 @@ const exportDocumentReviewRun = createSafeHandler(
             asc(documentReviewFindings.createdAt),
             asc(documentReviewFindings.id),
           )
-          .limit(DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX),
-      ),
-    );
+          .limit(DOCUMENT_REVIEW_FINDINGS_PER_RUN_MAX);
 
-    // The precedent column quotes reference passages. Read through this
-    // caller's own transaction, so a passage from a matter they cannot open
-    // is absent from the export rather than copied into it.
-    const passageTextById = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await readReferencePassageTexts(
-            tx,
-            referencePassageIds(
-              run.basis.playbook.definitionSnapshot.positions.items,
-            ),
+        // The precedent column quotes reference passages. Read through this
+        // caller's own transaction, so a passage from a matter they cannot open
+        // is absent from the export rather than copied into it.
+        const passageTextById = await readReferencePassageTexts(
+          tx,
+          referencePassageIds(
+            run.basis.playbook.definitionSnapshot.positions.items,
           ),
-      ),
+        );
+        return { run, findings, passageTextById };
+      }),
     );
+    if (loaded === null) {
+      return Result.err(
+        new HandlerError({ status: 404, message: "Review run not found" }),
+      );
+    }
+    const { run, findings, passageTextById } = loaded;
     const readable = yield* readableReferenceWorkspaces({
       safeDb,
       basis: run.basis,

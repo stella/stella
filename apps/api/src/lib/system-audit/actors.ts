@@ -38,6 +38,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "failed",
   ],
   "system:case-law-sitemap-refresh": ["months", "shards"],
+  "system:case-law-sitemap-files": ["written", "deleted"],
   "system:statute-sitemap-refresh": ["shards"],
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
   "system:case-law-population-fold": ["deltas", "calendarDeltas"],

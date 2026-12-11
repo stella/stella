@@ -26,6 +26,7 @@ export const SCHEDULER_BACKFILL_IDS = {
   citationHostReopens: "caseLaw.drainCitationHostReopens.minutely",
   calendarSeed: "caseLaw.seedCalendarCounts.minutely",
   sitemapTouches: "caseLaw.foldSitemapTouches.minutely",
+  sitemapFiles: "caseLaw.renderSitemapShardFiles.minutely",
   decisionIdentifiers: "caseLaw.reconcileDecisionIdentifiers.minutely",
   provisionState: "caseLaw.backfillProvisionState.minutely",
   parsedInputState: "caseLaw.backfillParsedInputState.fiveMinute",

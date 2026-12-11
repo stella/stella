@@ -104,6 +104,9 @@ const serve = (contacts: readonly ContactItem[]) => {
           nativeTools: [],
         });
       }
+      if (url.pathname.endsWith("/search") && request.method === "POST") {
+        return Response.json({ hits: [], nextCursor: null });
+      }
       unexpected.push(`${request.method} ${url.pathname}`);
       return Response.json(
         { message: `Unexpected contacts test request: ${url.pathname}` },

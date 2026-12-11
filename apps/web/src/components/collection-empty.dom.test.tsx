@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 
@@ -39,9 +41,11 @@ const firstUseScreen = (
 const renderPage = ({
   query,
   filtersActive = false,
+  elsewhere = null,
 }: {
   query: string;
   filtersActive?: boolean;
+  elsewhere?: ReactNode;
 }) => {
   const clearSearch = mock(() => {});
   const clearFilters = mock(() => {});
@@ -50,6 +54,7 @@ const renderPage = ({
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <input aria-label="Search" dir="ltr" ref={field} type="search" />
       <CollectionEmpty
+        elsewhere={elsewhere}
         filters={{ active: filtersActive, onClear: clearFilters }}
         layout="page"
         noRecords={firstUseScreen}
@@ -79,6 +84,59 @@ test("a search miss under active filters still answers the search first", () => 
   expect(
     view.queryByRole("button", { name: messages.common.clearFilters }),
   ).toBeNull();
+});
+
+const ELSEWHERE_TEXT = "Hits from the rest of the workspace";
+
+test("a search miss lists what the search finds elsewhere below the miss line", () => {
+  const { view, clearSearch } = renderPage({
+    query: MISS_QUERY,
+    elsewhere: <p>{ELSEWHERE_TEXT}</p>,
+  });
+  expect(view.getByRole("status").textContent).toBe(noMatchesLine(MISS_QUERY));
+  // The miss line leads; the hits from elsewhere follow it.
+  const text = view.container.textContent;
+  expect(text.indexOf(noMatchesLine(MISS_QUERY))).toBeLessThan(
+    text.indexOf(ELSEWHERE_TEXT),
+  );
+  expect(view.queryByText(messages.contacts.emptyTitle)).toBeNull();
+  fireEvent.click(
+    view.getByRole("button", { name: messages.common.clearSearch }),
+  );
+  expect(clearSearch).toHaveBeenCalledTimes(1);
+});
+
+test("records hidden only by filters never show search hits from elsewhere", () => {
+  const { view } = renderPage({
+    query: "",
+    filtersActive: true,
+    elsewhere: <p>{ELSEWHERE_TEXT}</p>,
+  });
+  expect(view.queryByText(ELSEWHERE_TEXT)).toBeNull();
+});
+
+test("an inline search miss lists hits from elsewhere; inline filters alone do not", () => {
+  const renderInline = (query: string, filtersActive: boolean) =>
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <CollectionEmpty
+          elsewhere={<p>{ELSEWHERE_TEXT}</p>}
+          filters={{ active: filtersActive, onClear: () => {} }}
+          layout="inline"
+          noRecords="Nothing yet"
+          search={{
+            query: toSearchQuery(query),
+            onClear: () => {},
+            field: null,
+          }}
+        />
+      </IntlProvider>,
+    );
+  expect(
+    renderInline(MISS_QUERY, false).getByText(ELSEWHERE_TEXT),
+  ).toBeDefined();
+  cleanup();
+  expect(renderInline("", true).queryByText(ELSEWHERE_TEXT)).toBeNull();
 });
 
 test("filters that hide every record say so and offer to clear them", () => {

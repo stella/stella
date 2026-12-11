@@ -9,7 +9,8 @@ type BoundedReadQuery<TRow> = {
 export type BoundedReadResult<TRow> =
   { type: "complete"; rows: TRow[] } | { type: "overflow"; cap: number };
 
-const boundedReadLimit = (cap: number) => {
+/** The limit a bounded read sends: its cap and one overflow probe. */
+export const boundedReadLimit = (cap: number) => {
   if (!Number.isSafeInteger(cap) || cap < 0 || cap >= Number.MAX_SAFE_INTEGER) {
     panic(
       "Bounded read cap must be a nonnegative safe integer with room for an overflow probe",

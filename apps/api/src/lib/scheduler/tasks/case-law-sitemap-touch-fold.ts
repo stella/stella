@@ -40,6 +40,7 @@ type BatchOutcome = {
   folded: number;
   retained: number;
   raised: number;
+  dropped: number;
   /** Why this run stops after the batch, if it does. */
   stop: "empty" | "held" | "drained" | "blocked" | null;
 };
@@ -50,7 +51,13 @@ type BatchOutcome = {
  */
 const batchOutcome = (folded: SitemapTouchFold): BatchOutcome => {
   if (folded.status !== "folded") {
-    return { folded: 0, retained: 0, raised: 0, stop: folded.status };
+    return {
+      folded: 0,
+      retained: 0,
+      raised: 0,
+      dropped: 0,
+      stop: folded.status,
+    };
   }
   let stop: BatchOutcome["stop"] = null;
   if (!folded.full) {
@@ -62,6 +69,7 @@ const batchOutcome = (folded: SitemapTouchFold): BatchOutcome => {
     folded: folded.folded,
     retained: folded.retained,
     raised: folded.raised,
+    dropped: folded.dropped,
     stop,
   };
 };
@@ -106,7 +114,13 @@ export const createCaseLawSitemapTouchFoldTask =
       reporting: "changes",
       statementTimeoutPolicy: "fail",
     });
-    const totals = { batches: 0, folded: 0, retained: 0, raised: 0 };
+    const totals = {
+      batches: 0,
+      folded: 0,
+      retained: 0,
+      raised: 0,
+      dropped: 0,
+    };
     const outcome = await Result.tryPromise({
       try: async () => {
         try {
@@ -126,6 +140,7 @@ export const createCaseLawSitemapTouchFoldTask =
             totals.folded += result.value.folded;
             totals.retained += result.value.retained;
             totals.raised += result.value.raised;
+            totals.dropped += result.value.dropped;
             if (result.value.stop !== null) {
               return result.value.stop;
             }
@@ -163,6 +178,7 @@ export const createCaseLawSitemapTouchFoldTask =
       "caseLawSitemap.touchesFolded": totals.folded,
       "caseLawSitemap.touchesRetained": totals.retained,
       "caseLawSitemap.shardsRaised": totals.raised,
+      "caseLawSitemap.filesDropped": totals.dropped,
       "caseLawSitemap.touchesQueued": queued,
       "caseLawSitemap.touchFoldStop": outcome.value,
     });
