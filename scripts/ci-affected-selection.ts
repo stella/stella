@@ -37,8 +37,19 @@ export type SelectionGraph = {
 };
 export type CheckInputs = ReadonlyMap<string, readonly string[]>;
 
-const matches = (file: string, input: string) =>
-  file === input || new Bun.Glob(input).match(file);
+const compiledGlobs = new Map<string, Bun.Glob>();
+
+const matches = (file: string, input: string): boolean => {
+  if (file === input) {
+    return true;
+  }
+  let matcher = compiledGlobs.get(input);
+  if (matcher === undefined) {
+    matcher = new Bun.Glob(input);
+    compiledGlobs.set(input, matcher);
+  }
+  return matcher.match(file);
+};
 const ownerOf = (file: string, graph: SelectionGraph) =>
   [...graph.packages].find(([, { directory }]) =>
     file.startsWith(`${directory}/`),
