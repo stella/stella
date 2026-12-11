@@ -2971,17 +2971,24 @@ const CORPUS_PROJECTION_INTENT_RETENTION_MIGRATION_PATH = nodePath.join(
 
 /**
  * Apply what schema push omits from the intent retention migration: the
- * revision bump that skips cancelled intents, the history delete guard that
- * lets them go (its triggers stay uninstalled, as for the retire migration),
- * and the page function the retention walk deletes through.
+ * revision bump that skips cancelled intents (the build installs the bump
+ * already) and the page function the retention walk deletes through, with
+ * its grants. The history delete guard stays out, like its triggers: suites
+ * that need it replay the projection migrations, which create it.
  */
 export const installPgliteCorpusProjectionIntentRetention = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
     CORPUS_PROJECTION_INTENT_RETENTION_MIGRATION_PATH,
-  ).filter((statement) => !executableSql(statement).startsWith("SET LOCAL"));
-  if (statements.length !== 5) {
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      !source.startsWith("SET LOCAL") &&
+      !source.includes('"guard_corpus_index_projection_history_delete"')
+    );
+  });
+  if (statements.length !== 4) {
     panic(
       `Corpus projection intent retention migration statements changed: ${statements.length}`,
     );

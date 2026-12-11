@@ -253,28 +253,38 @@ test("a walk deletes exactly the revisions cancelled more than a day ago, record
   );
 });
 
-/**
- * The history delete guard's triggers, read from the migration that creates
- * them. The test schema leaves them out, as other suites delete freely.
- */
-const installDeleteGuards = async (tx: Transaction) => {
-  const triggers = readFileSync(
-    new URL(
-      "../../../drizzle/20260825142000_corpus_index_projection_intents/migration.sql",
-      import.meta.url,
-    ),
+const migrationStatements = (name: string): string[] =>
+  readFileSync(
+    new URL(`../../../drizzle/${name}/migration.sql`, import.meta.url),
     "utf-8",
   )
     .split("--> statement-breakpoint")
-    .map((statement) => statement.trim())
-    .filter(
-      (statement) =>
-        statement.startsWith("CREATE TRIGGER") &&
-        statement.includes("_delete_guard"),
-    );
+    .map((statement) => statement.trim());
+
+/**
+ * The history delete guard as this change defines it, and its triggers from
+ * the migration that creates them. The test schema leaves both out, as other
+ * suites delete freely and replay the projection migrations themselves.
+ */
+const installDeleteGuards = async (tx: Transaction) => {
+  const guard = migrationStatements(
+    "20261211184610_corpus_index_projection_intent_retention",
+  ).filter((statement) =>
+    statement.includes(
+      'CREATE OR REPLACE FUNCTION public."guard_corpus_index_projection_history_delete"',
+    ),
+  );
+  const triggers = migrationStatements(
+    "20260825142000_corpus_index_projection_intents",
+  ).filter(
+    (statement) =>
+      statement.startsWith("CREATE TRIGGER") &&
+      statement.includes("_delete_guard"),
+  );
+  expect(guard).toHaveLength(1);
   expect(triggers).toHaveLength(2);
-  for (const trigger of triggers) {
-    await tx.execute(sql.raw(trigger));
+  for (const statement of [...guard, ...triggers]) {
+    await tx.execute(sql.raw(statement));
   }
 };
 
@@ -357,7 +367,7 @@ test(
   "any mix of revisions and page sizes keeps exactly the rows that are not old cancellations",
   async () => {
     await assertProperty(
-      "the retention walk keeps exactly the revisions that are not cancelled more than a day ago",
+      "any mix of revisions and page sizes keeps exactly the rows that are not old cancellations",
       fc.asyncProperty(
         fc.array(
           fc.constantFrom<Kind>("cancelled_old", "cancelled_recent", "applied"),

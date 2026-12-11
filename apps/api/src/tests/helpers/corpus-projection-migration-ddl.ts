@@ -13,11 +13,14 @@ const INSTALLED_BY_TEST_DATABASE_BUILD = [
 
 /**
  * Functions and triggers of other projection migrations that the test
- * database build installs already (`installPgliteCorpusProjectionWorkGuard`).
+ * database build installs already (`installPgliteCorpusProjectionWorkGuard`,
+ * `installPgliteCorpusProjectionIntentRetention`).
  */
 const OBJECTS_INSTALLED_BY_TEST_DATABASE_BUILD = [
   '"guard_corpus_index_projection_work_state"',
   '"corpus_index_projection_states_work_guard"',
+  '"bump_corpus_projection_revision_from_old"',
+  '"prune_cancelled_corpus_index_projection_intents"',
 ] as const;
 
 type CorpusProjectionMigrationDdlOptions = {

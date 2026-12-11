@@ -80,9 +80,9 @@ export type CorpusProjectionIntentRetentionPage = {
   next: CorpusProjectionIntentRetentionCursor;
 };
 
+/** The function's counts, cast to integer in the query so they arrive as numbers. */
 const countOf = (row: Record<string, unknown>, column: string): number => {
-  const value = row[column];
-  const count = typeof value === "string" ? Number(value) : value;
+  const count = row[column];
   return typeof count === "number" && Number.isSafeInteger(count) && count >= 0
     ? count
     : panic(`Intent retention result ${column} is malformed`);
@@ -117,7 +117,8 @@ export const pruneCancelledCorpusProjectionIntentsTx = async (
   }
   const row = executedRows(
     await tx.execute(sql`
-      SELECT deleted_count, relation_pages
+      SELECT deleted_count::integer AS deleted_count,
+             relation_pages::integer AS relation_pages
       FROM public.prune_cancelled_corpus_index_projection_intents(
         ${from.page}::bigint, ${pageCount}::integer
       )
