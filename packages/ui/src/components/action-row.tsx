@@ -44,14 +44,6 @@ const CONTROL_CLASS = {
     "h-7 sm:h-7 gap-1.5 text-sm sm:text-sm [&_svg]:size-4 [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-4",
 } as const satisfies Record<ActionRowDensity, string>;
 
-/** A glyph-only control in the row: a square of the row's control height. */
-const ICON_CONTROL_CLASS = {
-  compact:
-    "size-6 sm:size-6 [&_svg]:size-3.5 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
-  default:
-    "size-7 sm:size-7 [&_svg]:size-4 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4",
-} as const satisfies Record<ActionRowDensity, string>;
-
 /**
  * Text in the row: the controls' height, and their inline inset (the `xs`
  * button's padding plus its 1px border), so every item's words sit one gap
@@ -62,10 +54,14 @@ const META_CLASS = {
   default: "h-7 px-2",
 } as const satisfies Record<ActionRowDensity, string>;
 
-/** A divider spans one line of the row's text, not its controls' boxes. */
+/**
+ * A divider spans one line of the row's text, not its controls' boxes, and
+ * keeps the items' inset on both sides, so the gap from a word to the rule
+ * is the gap between two items' words.
+ */
 const SEPARATOR_CLASS = {
-  compact: "h-4",
-  default: "h-5",
+  compact: "mx-2 h-4",
+  default: "mx-2 h-5",
 } as const satisfies Record<ActionRowDensity, string>;
 
 /** Marks each item, so a measurement can find every item of any row. */
@@ -79,9 +75,13 @@ const useRowDensity = (component: string): ActionRowDensity =>
 export const useActionRowDensity = (): ActionRowDensity | null =>
   use(ActionRowContext);
 
-/** The classes of a glyph-only control placed in a row of this density. */
-export const actionRowIconControlClass = (density: ActionRowDensity): string =>
-  cn(ICON_CONTROL_CLASS[density], TEXT_CLASS[density]);
+/**
+ * The classes of a control a row adopts (an `xs` button it does not render
+ * itself), glyph-only ones included: they keep the `xs` inset rather than a
+ * square, so their glyph sits as far from a neighbour as a label does.
+ */
+export const actionRowControlClass = (density: ActionRowDensity): string =>
+  CONTROL_CLASS[density];
 
 type ActionRowProps = Omit<ComponentProps<"div">, "className"> & {
   density: ActionRowDensity;

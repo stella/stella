@@ -9,7 +9,7 @@ import { panic } from "better-result";
 
 import { EllipsisIcon } from "../icons";
 import { nativeContextMenuReason } from "../lib/native-context-menu";
-import { actionRowIconControlClass, useActionRowDensity } from "./action-row";
+import { actionRowControlClass, useActionRowDensity } from "./action-row";
 import { Button } from "./button";
 import type { ContextMenuAction } from "./context-menu";
 import { ContextMenuActionItems } from "./context-menu";
@@ -347,14 +347,12 @@ export const EntityActionsButton = ({
             aria-label={context.label}
             // In an action row the row sizes it, like the row's other items.
             className={
-              rowDensity === null
-                ? "size-6"
-                : actionRowIconControlClass(rowDensity)
+              rowDensity === null ? "size-6" : actionRowControlClass(rowDensity)
             }
             {...(rowDensity === null ? {} : { "data-ui-row-item": "" })}
             disabled={disabledReason !== undefined}
             disabledReason={disabledReason}
-            size="icon-xs"
+            size={rowDensity === null ? "icon-xs" : "xs"}
             variant="muted"
           >
             <EllipsisIcon aria-hidden="true" className="size-3.5" />

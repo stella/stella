@@ -527,7 +527,7 @@
       "ActionRowGroup",
       "ActionRowMeta",
       "ActionRowSeparator",
-      "actionRowIconControlClass",
+      "actionRowControlClass",
       "useActionRowDensity"
     ],
     "./ai-label": ["AiLabel"],
@@ -2235,6 +2235,7 @@
     "ComposerFrame.stature": ["compact", "large"],
     "ComposerFrame.surface": ["document", "page"],
     "ContactMark.type": ["organization", "person"],
+    "CopyFeedback.labelWidth": ["shown", "widest"],
     "CourtBadge.size": ["default", "inline", "prose"],
     "CourtBadge.weight": ["dashed", "outline", "solid", "tinted"],
     "DatePickerPopover.layer": [

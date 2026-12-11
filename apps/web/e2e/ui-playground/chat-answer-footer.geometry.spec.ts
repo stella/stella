@@ -63,6 +63,11 @@ test("the answer footer keeps its actions and consulted sources on one row", asy
   expectGeometry(panelBox.width, footerBox.width, EPSILON_PX);
 });
 
+/** A fixed start for the page clock (2026-01-01 UTC). */
+const PAGE_CLOCK_START_MS = 1_767_225_600_000;
+/** Past any page load: the clock pauses here before Copy is pressed. */
+const PAGE_CLOCK_PAUSE_MS = PAGE_CLOCK_START_MS + 600_000;
+
 for (const viewport of ROW_VIEWPORTS) {
   test.describe(`at ${String(viewport.width)}px`, () => {
     test.use({ viewport });
@@ -79,6 +84,35 @@ for (const viewport of ROW_VIEWPORTS) {
           .last();
         await expect(footer.locator("[data-chat-turn-duration]")).toBeVisible();
         await expectUniformRow(page, footer);
+      }
+    });
+
+    test.describe("while Copy reads Copied", () => {
+      test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+      for (const density of ["default", "compact"] as const) {
+        test(`the ${density} answer footer stays one uniform row`, async ({
+          page,
+        }) => {
+          // A paused page clock holds "Copied" while the row is measured; it
+          // would otherwise revert after a moment.
+          await page.clock.install({ time: PAGE_CLOCK_START_MS });
+          await page.goto("/dev?visual=chat-follow-ups", {
+            waitUntil: "domcontentloaded",
+          });
+          const footer = page
+            .locator(
+              `[data-chat-density="${density}"] [data-chat-answer-footer]`,
+            )
+            .last();
+          await expect(
+            footer.locator("[data-chat-turn-duration]"),
+          ).toBeVisible();
+          await page.clock.pauseAt(PAGE_CLOCK_PAUSE_MS);
+          await footer.locator("[data-ui-row-item]").first().click();
+          await expect(footer.locator("[data-copied]")).toBeVisible();
+          await expectUniformRow(page, footer, { sampling: "driver-polls" });
+        });
       }
     });
   });

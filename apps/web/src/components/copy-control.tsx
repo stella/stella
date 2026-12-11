@@ -296,6 +296,7 @@ type CopyControlFeedbackProps = {
   iconClassName?: string | undefined;
   /** Classes for the visible label, e.g. to hide it on narrow screens. */
   labelClassName?: string | undefined;
+  labelWidth?: CopyFeedbackLabelWidth | undefined;
 };
 
 /**
@@ -309,6 +310,7 @@ export const CopyControlFeedback = ({
   iconOnly,
   label,
   labelClassName,
+  labelWidth,
 }: CopyControlFeedbackProps) => {
   const t = useTranslations();
   return (
@@ -320,6 +322,7 @@ export const CopyControlFeedback = ({
       iconOnly={iconOnly}
       label={label ?? t("common.copy")}
       labelClassName={labelClassName}
+      labelWidth={labelWidth}
     />
   );
 };
@@ -446,7 +449,9 @@ export const ActionRowCopyControl = ({ text }: { text: string }) => {
         detached(control.copy(text), "copy-control.copy");
       }}
     >
-      <CopyControlFeedback control={control} />
+      {/* An action row keeps its visible gaps equal, so the label takes only
+          its own width. */}
+      <CopyControlFeedback control={control} labelWidth="shown" />
     </ActionRowButton>
   );
 };

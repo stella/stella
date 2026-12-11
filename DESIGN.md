@@ -374,6 +374,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ColorPickerContent` `presentation`: `inline`, `popover`
 - `ComboboxTrigger` `variant`: `field`, `plain`
 - `CommandItem` `size`: `default`, `row`
+- `CopyFeedback` `labelWidth`: `shown`, `widest`
 - `ComposerFrame` `ring`: `anonymized`, `attention`, `focus`, `none`
 - `ComposerFrame` `surface`: `document`, `page`
 - `ComposerFrame` `stature`: `compact`, `large`

@@ -231,18 +231,33 @@ export const ROW_VIEWPORTS = [
   { width: 1280, height: 900 },
 ] as const;
 
+type UniformRowOptions = {
+  /** How the row is sampled until stable; `driver-polls` under a paused
+   *  page clock. */
+  sampling?: "animation-frames" | "driver-polls";
+};
+
+/** Metric drift allowed between items (font size, line height, height). */
+const ROW_METRIC_TOLERANCE_PX = 1;
+/** Drift allowed between visible gaps: text ink is measured, not boxes. */
+const ROW_GAP_TOLERANCE_PX = 2;
+
 /**
  * An `ActionRow` (`[data-ui-row]`, `@stll/ui/action-row`) sets every item it
  * holds alike: each item (`[data-ui-row-item]`) has the same font size, line
- * height, glyph box and height, and items and dividers on one line sit one gap
- * apart. Items of a nested row are that row's to check.
+ * height, glyph box and height, and the visible gaps on one line are equal.
+ * A visible gap runs between the ink of neighbours (an item's shown glyphs
+ * and text, a divider's rule), not their boxes, so reserved or uneven inner
+ * space reads as the uneven gap it looks like. Items of a nested row are that
+ * row's to check.
  */
 export const expectUniformRow = async (
   page: Page,
   row: Locator,
-  tolerancePx = 1,
+  { sampling = "animation-frames" }: UniformRowOptions = {},
 ): Promise<void> => {
-  await waitForStableGeometry(page, row);
+  const tolerancePx = ROW_METRIC_TOLERANCE_PX;
+  await waitForStableGeometry(page, row, sampling);
   const measured = await row.evaluate((root) => {
     const own = (selector: string) =>
       [...root.querySelectorAll(selector)].filter(
@@ -267,13 +282,62 @@ export const expectUniformRow = async (
         lineHeight: Number.parseFloat(style.lineHeight),
       };
     });
+    // Shown within the item: no faded swap glyph or label, no visually
+    // hidden announcement (clipped to a pixel).
+    const shown = (element: Element, item: Element) => {
+      for (
+        let current: Element | null = element;
+        current !== null && current !== item.parentElement;
+        current = current.parentElement
+      ) {
+        const style = getComputedStyle(current);
+        const box = current.getBoundingClientRect();
+        if (
+          style.display === "none" ||
+          style.visibility === "hidden" ||
+          Number.parseFloat(style.opacity) === 0 ||
+          box.width <= 1 ||
+          box.height <= 1
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const ink = (item: Element) => {
+      const rects: DOMRect[] = [];
+      const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (
+          (node.textContent ?? "").trim() === "" ||
+          parent === null ||
+          !shown(parent, item)
+        ) {
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        rects.push(...range.getClientRects());
+      }
+      for (const glyph of item.querySelectorAll("svg")) {
+        if (shown(glyph, item)) {
+          rects.push(glyph.getBoundingClientRect());
+        }
+      }
+      const painted = rects.filter((rect) => rect.width > 1 && rect.height > 1);
+      // A divider is a rule with no glyphs or text: its box is its ink.
+      return painted.length > 0 ? painted : [item.getBoundingClientRect()];
+    };
     const spaced = own("[data-ui-row-item], [data-ui-row-separator]").map(
       (element) => {
         const box = element.getBoundingClientRect();
+        const rects = ink(element);
         return {
           centre: box.top + box.height / 2,
-          end: box.right,
-          start: box.left,
+          end: Math.max(...rects.map((rect) => rect.right)),
+          label: (element.textContent ?? "").trim() || "|",
+          start: Math.min(...rects.map((rect) => rect.left)),
         };
       },
     );
@@ -305,7 +369,10 @@ export const expectUniformRow = async (
   }
   // Gaps are read per line, in visual order, so a wrapped row and a
   // right-to-left one are measured alike.
-  const lines = new Map<number, { start: number; end: number }[]>();
+  const lines = new Map<
+    number,
+    { start: number; end: number; label: string }[]
+  >();
   for (const box of measured.spaced) {
     const line = [...lines.keys()].find(
       (centre) => Math.abs(centre - box.centre) <= tolerancePx,
@@ -315,17 +382,21 @@ export const expectUniformRow = async (
   }
   const gaps = [...lines.values()].flatMap((boxes) => {
     const ordered = boxes.toSorted((a, b) => a.start - b.start);
-    return ordered
-      .slice(1)
-      .map((box, index) => box.start - (ordered.at(index)?.end ?? box.start));
+    return ordered.slice(1).map((box, index) => {
+      const before = ordered.at(index);
+      return {
+        between: `${before?.label ?? ""} | ${box.label}`,
+        px: Math.round((box.start - (before?.end ?? box.start)) * 10) / 10,
+      };
+    });
   });
   expect(gaps.length).toBeGreaterThan(0);
-  for (const gap of gaps) {
-    expect(gap).toBeGreaterThan(0);
-    expect(Math.abs(gap - (gaps.at(0) ?? gap))).toBeLessThanOrEqual(
-      tolerancePx,
-    );
-  }
+  const widths = gaps.map((gap) => gap.px);
+  expect(
+    Math.min(...widths) > 0 &&
+      Math.max(...widths) - Math.min(...widths) <= ROW_GAP_TOLERANCE_PX,
+    `visible gaps differ: ${JSON.stringify(gaps)}`,
+  ).toBe(true);
 };
 
 /**
