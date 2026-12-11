@@ -24,7 +24,7 @@ export type PlanDecisionDerivationsOptions = {
   citations: DecisionCitationExtraction["citations"];
   /** The row the citations are stored under. */
   citingDecisionId: SafeId<"caseLawDecision">;
-  polarityRules?: RuleCache;
+  polarityRules?: RuleCache | undefined;
   result: Pick<IngestionResult, "country" | "language" | "metadata">;
   scopedDb: ScopedDb;
   sections: ReturnType<typeof decisionSections>;
