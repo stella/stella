@@ -7,6 +7,7 @@ import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
 import type { DecisionJudgeInput } from "@stll/case-law-ingestion-core/ingestion-types";
 import { SHARED_TEXT_RULE_IDS } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { createEventLoopSlicer } from "@stll/concurrency/event-loop";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -195,7 +196,37 @@ export type BulkChunkInput = {
   fromRecord: number;
   toRecord: number;
   jurisdiction: string;
+  signal?: AbortSignal;
 };
+
+/** Count the stored byte ranges referenced by the records without decoding them. */
+export const bulkChunkSourceBytes = (
+  records: BulkChunkInput["records"],
+  { fromRecord, toRecord }: Pick<BulkChunkInput, "fromRecord" | "toRecord">,
+): number => {
+  let bytes = 0;
+  for (let index = fromRecord; index < toRecord; index += 1) {
+    const {
+      record: { raw, payload },
+    } = records[index] ?? panic(`Missing bulk record at index ${index}`);
+    bytes += raw.member.length;
+    switch (payload.type) {
+      case "corpus":
+        for (const member of payload.members) {
+          bytes += member.length;
+        }
+        break;
+      case "inline":
+        break;
+      default:
+        payload satisfies never;
+        return panic("Unhandled bulk payload", payload);
+    }
+  }
+  return bytes;
+};
+
+const PREPARE_SLICE_MS = 2;
 
 /**
  * Ready lines `fromRecord` to `toRecord` of one admitted shard for loading,
@@ -214,6 +245,7 @@ export const prepareBulkChunk = async ({
   fromRecord,
   toRecord,
   jurisdiction,
+  signal,
 }: BulkChunkInput): Promise<
   Result<PreparedBulkChunk, BulkLoadRefusedError>
 > => {
@@ -226,7 +258,11 @@ export const prepareBulkChunk = async ({
     );
   }
   const decisions: PreparedBulkDecision[] = [];
+  const giveWay = createEventLoopSlicer({ sliceMs: PREPARE_SLICE_MS });
   for (const { line, record } of records) {
+    // Let the chunk loading alongside preparation resume its I/O.
+    await giveWay();
+    signal?.throwIfAborted();
     const decisionId = createSafeId<"caseLawDecision">();
     const writes = v.safeParse(RECORD_WRITES, record);
     if (!writes.success) {
@@ -293,6 +329,28 @@ export const prepareBulkChunk = async ({
     toRecord,
     decisions,
   });
+};
+
+/** Take the prepared prefix that the governor admitted. Each line is prepared independently. */
+export const narrowPreparedBulkChunk = (
+  chunk: PreparedBulkChunk,
+  toRecord: number,
+): PreparedBulkChunk => {
+  if (
+    !Number.isSafeInteger(toRecord) ||
+    toRecord <= chunk.fromRecord ||
+    toRecord > chunk.toRecord
+  ) {
+    return panic(
+      `Lines ${chunk.fromRecord}..${toRecord} do not start the chunk of lines ${chunk.fromRecord}..${chunk.toRecord}`,
+    );
+  }
+  return {
+    [preparedBulkChunkBrand]: true,
+    fromRecord: chunk.fromRecord,
+    toRecord,
+    decisions: chunk.decisions.slice(0, toRecord - chunk.fromRecord),
+  };
 };
 
 /**

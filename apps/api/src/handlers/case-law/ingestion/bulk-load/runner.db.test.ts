@@ -22,7 +22,12 @@ import {
   relations,
 } from "@/api/db/schema";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
-import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import {
+  bulkChunkSourceBytes,
+  prepareBulkChunk,
+} from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import { bulkShardFileKey } from "@/api/handlers/case-law/ingestion/bulk-load/part";
+import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import {
   type BulkLoadRunOptions,
   type BulkLoadWriteDoor,
@@ -35,9 +40,11 @@ import {
   TEST_EXTRACT,
   TEST_OUTPUT_PREFIX,
   TEST_PART,
+  TEST_RUN,
   writeTestPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import type { PlannedBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
+import { readBulkShard } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
 import { toSafeId } from "@/api/lib/branded-types";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
@@ -556,6 +563,285 @@ test("a busy maintenance lane is waited out a bounded number of times, then stop
   });
 });
 
+/** `prepareBulkChunk`, noting each range it was asked for and the ids it gave. */
+const preparing =
+  (
+    noted: { range: string; ids: string[] }[],
+    refuse: (fromRecord: number, toRecord: number) => boolean = () => false,
+  ): BulkLoadRunOptions["prepare"] =>
+  async (input) => {
+    const note: { range: string; ids: string[] } = {
+      range: `${input.fromRecord}-${input.toRecord}`,
+      ids: [],
+    };
+    noted.push(note);
+    if (refuse(input.fromRecord, input.toRecord)) {
+      return Result.err(
+        new BulkLoadRefusedError({
+          message: `Lines ${input.fromRecord}..${input.toRecord} hold a line the online write cannot store`,
+          refusal: { type: "chunk-invalid" },
+        }),
+      );
+    }
+    const prepared = await prepareBulkChunk(input);
+    if (prepared.isOk()) {
+      note.ids.push(
+        ...prepared.value.decisions.map(({ decisionId }) => decisionId),
+      );
+    }
+    return prepared;
+  };
+
+/** A governor reading these verdicts in turn, then normal ones. */
+const verdicts = (
+  ...kinds: Verdict["kind"][]
+): BulkLoadRunOptions["governor"] => {
+  const queue = [...kinds];
+  return {
+    ...runOptions().governor,
+    readVerdict: async () =>
+      await Promise.resolve<Verdict>({
+        kind: queue.shift() ?? "normal",
+        signals: [],
+      }),
+  };
+};
+
+const committedRanges = (
+  logs: { event: string; fields: Record<string, unknown> }[],
+) =>
+  logs.flatMap(({ event, fields }) =>
+    event === "case_law.bulk_load.chunk_committed"
+      ? [`${String(fields["fromRecord"])}-${String(fields["toRecord"])}`]
+      : [],
+  );
+
+const FIRST_SHARD_ID = `${TEST_PART}-00000`;
+const readFirstShard = async () =>
+  await readBulkShard(
+    async (name) =>
+      await Promise.resolve(
+        part.objects.get(
+          bulkShardFileKey(TEST_OUTPUT_PREFIX, TEST_RUN, FIRST_SHARD_ID, name),
+        ) ?? expect.unreachable(),
+      ),
+  );
+
+test.each([0, 1])(
+  "read-ahead respects a source cap below the fixture range by %i bytes",
+  async (bytesBelowRange) => {
+    const shardId = FIRST_SHARD_ID;
+    const { decisions } = await readFirstShard();
+    const second = decisions.at(1) ?? expect.unreachable();
+    const { raw, payload } = second;
+    if (payload.type !== "corpus") {
+      expect.unreachable();
+    }
+    const rangeBytes =
+      raw.member.length +
+      payload.members.reduce((bytes, { length }) => bytes + length, 0);
+    const capBytes = rangeBytes - bytesBelowRange;
+    const speculated: string[] = [];
+    const { chunking } = runOptions();
+    const run = runOptions({
+      chunking: { ...chunking, initial: 1 },
+      readAheadMaxSourceBytes: capBytes,
+      prepare: async (input) => {
+        if (input.signal !== undefined) {
+          const first = input.records.at(0) ?? expect.unreachable();
+          speculated.push(first.record.sourceDocumentId);
+        }
+        return await prepareBulkChunk(input);
+      },
+    });
+    expect(await runBulkLoadPart(run)).toMatchObject({ type: "loaded" });
+    expect(speculated.includes(second.sourceDocumentId)).toBe(
+      bytesBelowRange === 0,
+    );
+    const skips = run.logs.filter(
+      ({ event, fields }) =>
+        event === "case_law.bulk_load.read_ahead_skipped" &&
+        fields["shardId"] === shardId,
+    );
+    expect(skips.length).toBeLessThanOrEqual(1);
+    const firstSkip = skips.at(0)?.fields;
+    if (bytesBelowRange === 0) {
+      expect(firstSkip?.["fromRecord"]).not.toBe(1);
+    } else {
+      expect(firstSkip).toEqual({
+        shardId,
+        fromRecord: 1,
+        toRecord: 2,
+        rangeBytes,
+        capBytes,
+      });
+    }
+  },
+);
+
+test("skipping all read-ahead prepares only admitted ranges and logs once per shard", async () => {
+  const prepared: { range: string; readAhead: boolean }[] = [];
+  const { chunking } = runOptions();
+  const run = runOptions({
+    chunking: { ...chunking, initial: 1 },
+    readAheadMaxSourceBytes: 0,
+    prepare: async (input) => {
+      prepared.push({
+        range: `${input.fromRecord}-${input.toRecord}`,
+        readAhead: input.signal !== undefined,
+      });
+      return await prepareBulkChunk(input);
+    },
+  });
+  expect(await runBulkLoadPart(run)).toMatchObject({ type: "loaded" });
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+  expect(prepared).toEqual(
+    committedRanges(run.logs).map((range) => ({ range, readAhead: false })),
+  );
+  const skippedShards = run.logs
+    .filter(({ event }) => event === "case_law.bulk_load.read_ahead_skipped")
+    .map(({ fields }) => fields["shardId"]);
+  expect(skippedShards).toEqual((await ledger()).map(({ shardId }) => shardId));
+});
+
+test("the next chunk is readied while the current one loads, and the governor still admits each chunk before it loads", async () => {
+  const events: string[] = [];
+  const noted: { range: string; ids: string[] }[] = [];
+  const prepare = preparing(noted);
+  const run = runOptions({
+    prepare: async (input) => {
+      events.push(`prepare ${input.fromRecord}-${input.toRecord}`);
+      return await prepare(input);
+    },
+    write: async (work) => {
+      events.push("door");
+      const ran = await opened(work);
+      events.push("door done");
+      return ran;
+    },
+    governor: {
+      ...runOptions().governor,
+      readVerdict: async () => {
+        events.push("admit");
+        return await Promise.resolve(NORMAL);
+      },
+    },
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+  // The first shard's four lines: its opening, then two chunks. Lines 3..4
+  // are readied before lines 0..3 load, and admitted before they load.
+  expect(events.slice(0, 12)).toEqual([
+    "door",
+    "door done",
+    "admit",
+    "prepare 0-3",
+    "prepare 3-4",
+    "door",
+    "admit",
+    "door done",
+    "admit",
+    "door",
+    "admit",
+    "door done",
+  ]);
+  // Every chunk loads from one preparation: none is prepared twice.
+  expect(noted.map(({ range }) => range)).toEqual([
+    "0-3",
+    "3-4",
+    ...committedRanges(run.logs).slice(2),
+  ]);
+});
+
+test("a chunk readied at the lease's size loads only the lines a smaller admission grants, and the rest load later", async () => {
+  const single = await writeTestPart({ shards: [planned] });
+  expect(DECISIONS()).toBeGreaterThanOrEqual(6);
+  const noted: { range: string; ids: string[] }[] = [];
+  // The second admission is degraded: the governor halves the chunk to 2.
+  const run = runOptions({
+    prepare: preparing(noted),
+    governor: verdicts("normal", "normal", "degraded", "degraded"),
+    objects: single.store,
+    readExtractManifest: single.readExtractManifest,
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+  expect(committedRanges(run.logs).slice(0, 2)).toEqual(["0-3", "3-5"]);
+  // Lines 3..5 came from lines 3..6 readied ahead, never prepared on their own.
+  expect(noted.map(({ range }) => range).slice(0, 3)).toEqual([
+    "0-3",
+    "3-6",
+    `5-${Math.min(DECISIONS(), 8)}`,
+  ]);
+  // The rows carry the ids their loaded preparation gave them.
+  const stored = new Set<string>(
+    (await db.select({ id: caseLawDecisions.id }).from(caseLawDecisions)).map(
+      ({ id }) => id,
+    ),
+  );
+  expect(noted[1]?.ids.slice(0, 2).every((id) => stored.has(id))).toBe(true);
+  expect(stored.has(noted[1]?.ids[2] ?? "")).toBe(false);
+});
+
+test("a readied chunk that failed beyond its admitted lines is prepared again at its admitted size", async () => {
+  const single = await writeTestPart({ shards: [planned] });
+  const noted: { range: string; ids: string[] }[] = [];
+  // Line 5 cannot be stored: any range holding it is refused.
+  const run = runOptions({
+    prepare: preparing(
+      noted,
+      (fromRecord, toRecord) => fromRecord <= 5 && toRecord > 5,
+    ),
+    governor: verdicts("normal", "normal", "degraded", "degraded"),
+    objects: single.store,
+    readExtractManifest: single.readExtractManifest,
+  });
+  const outcome = await runBulkLoadPart(run);
+  expect(committedRanges(run.logs)).toEqual(["0-3", "3-5"]);
+  expect((await storedDocuments()).length).toBe(5);
+  expect(noted.map(({ range }) => range).slice(0, 3)).toEqual([
+    "0-3",
+    "3-6",
+    "3-5",
+  ]);
+  expect(
+    outcome.type === "stopped" && outcome.stop.type === "refused"
+      ? outcome.stop.refusal
+      : outcome.type,
+  ).toEqual({ type: "chunk-invalid" });
+});
+
+test("a readied chunk whose try was refused is prepared anew for the next try", async () => {
+  const noted: { range: string; ids: string[] }[] = [];
+  let call = 0;
+  const lockTimeout = Object.assign(
+    new Error("canceling statement due to lock timeout"),
+    { code: "55P03" },
+  );
+  // Writes: the shard's opening, lines 0..3, then lines 3..4 readied ahead.
+  const run = runOptions({
+    prepare: preparing(noted),
+    write: async (work) => {
+      call += 1;
+      if (call === 3) {
+        throw lockTimeout;
+      }
+      return await opened(work);
+    },
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+  const tries = noted.filter(({ range }) => range === "3-4");
+  expect(tries).toHaveLength(2);
+  const stored = new Set<string>(
+    (await db.select({ id: caseLawDecisions.id }).from(caseLawDecisions)).map(
+      ({ id }) => id,
+    ),
+  );
+  expect(stored.has(tries[0]?.ids[0] ?? "")).toBe(false);
+  expect(stored.has(tries[1]?.ids[0] ?? "")).toBe(true);
+});
+
 test("a part of another adapter's decisions is refused before admission", async () => {
   const outcome = await runBulkLoadPart(runOptions({ adapterKey: "eu-curia" }));
   expect(
@@ -627,7 +913,9 @@ test("alternating normal and degraded pressure shrinks the preparation and finis
       },
     },
     prepare: async (input) => {
-      preparationSizes.push(input.toRecord - input.fromRecord);
+      if (input.fromRecord === 0) {
+        preparationSizes.push(input.toRecord - input.fromRecord);
+      }
       return await prepareBulkChunk(input);
     },
   });
@@ -635,6 +923,119 @@ test("alternating normal and degraded pressure shrinks the preparation and finis
   expect(preparationSizes.at(0)).toBe(chunking.initial);
   expect(preparationSizes.at(1)).toBeLessThan(chunking.initial);
   expect(await storedDocuments()).toEqual(plannedDocuments());
+});
+
+test.each([
+  [
+    "a resize aborts the replaced preparation before its successor starts",
+    "replacement",
+  ],
+  [
+    "a resize with a read-ahead cap skip waits for the discarded preparation before decoding inline",
+    "cap-skip",
+  ],
+] as const)("%s", async (_title, outcome) => {
+  const { decisions } = await readFirstShard();
+  const records = decisions.map((record, line) => ({ line, record }));
+  const capBytes = bulkChunkSourceBytes(records, {
+    fromRecord: 3,
+    toRecord: 4,
+  });
+  const release = Promise.withResolvers<undefined>();
+  const signals: AbortSignal[] = [];
+  let active = 0;
+  let peak = 0;
+  let verdictReads = 0;
+  let abortedBeforeRelease: boolean | undefined;
+  const governor = verdicts("normal", "degraded");
+  const run = runOptions({
+    ...(outcome === "cap-skip" ? { readAheadMaxSourceBytes: capBytes } : {}),
+    governor: {
+      ...governor,
+      readVerdict: async () => {
+        verdictReads += 1;
+        return await governor.readVerdict();
+      },
+    },
+    read: async (work) => {
+      const read = await scopedDb(work);
+      if (verdictReads === 3) {
+        // After the retry's counter read, keep the old decoder alive for one
+        // more turn so an inline decode that skips the wait overlaps it.
+        setImmediate(() => {
+          abortedBeforeRelease = signals.at(0)?.aborted;
+          release.resolve(undefined);
+        });
+      }
+      return read;
+    },
+    prepare: async (input) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      try {
+        if (input.signal !== undefined) {
+          signals.push(input.signal);
+          if (signals.length === 1) {
+            expect(input.fromRecord).toBe(3);
+            await release.promise;
+          }
+        }
+        return await prepareBulkChunk(input);
+      } finally {
+        active -= 1;
+      }
+    },
+  });
+  try {
+    expect(await runBulkLoadPart(run)).toMatchObject({ type: "loaded" });
+    expect(committedRanges(run.logs).at(0)).toBe("0-2");
+    if (outcome === "replacement") {
+      expect(signals.length).toBeGreaterThan(1);
+    } else {
+      expect(run.logs).toContainEqual({
+        event: "case_law.bulk_load.read_ahead_skipped",
+        fields: {
+          shardId: FIRST_SHARD_ID,
+          fromRecord: 2,
+          toRecord: 4,
+          rangeBytes: bulkChunkSourceBytes(records, {
+            fromRecord: 2,
+            toRecord: 4,
+          }),
+          capBytes,
+        },
+      });
+    }
+    expect(abortedBeforeRelease).toBe(true);
+    expect(peak).toBe(1);
+    expect(await storedDocuments()).toEqual(plannedDocuments());
+  } finally {
+    release.resolve(undefined);
+  }
+});
+
+test("inline preparation follows the run signal before its last record", async () => {
+  const stop = new AbortController();
+  const reason = new DOMException("The task was stopped", "AbortError");
+  let prepareSignal: AbortSignal | undefined;
+  const processed: number[] = [];
+  const run = runOptions({
+    signal: stop.signal,
+    prepare: async (input) => {
+      prepareSignal = input.signal;
+      expect(input.records.length).toBeGreaterThan(1);
+      for (const { line } of input.records) {
+        input.signal?.throwIfAborted();
+        processed.push(line);
+        stop.abort(reason);
+      }
+      return await prepareBulkChunk(input);
+    },
+  });
+  expect(await rejectionOf(runBulkLoadPart(run))).toBe(reason);
+  expect(prepareSignal).toBe(stop.signal);
+  expect(processed).toEqual([0]);
+  expect(await storedDocuments()).toEqual([]);
 });
 
 test.each(["before", "after"] as const)(
@@ -708,6 +1109,65 @@ test("a failed post-commit counter sample preserves progress and reports missing
     }),
   );
 });
+
+test.each(["operator cancel", "governor stop"] as const)(
+  "%s returns while the next chunk's preparation is pending",
+  async (stop) => {
+    const release = Promise.withResolvers<undefined>();
+    const readied: (AbortSignal | undefined)[] = [];
+    let writes = 0;
+    let verdictReads = 0;
+    const cancelled = Object.assign(
+      new Error("canceling statement due to user request"),
+      { code: "57014" },
+    );
+    const run = runOptions({
+      prepare: async (input) => {
+        if (input.fromRecord > 0) {
+          readied.push(input.signal);
+          await release.promise;
+          throw cancelled;
+        }
+        return await prepareBulkChunk(input);
+      },
+      write: async (work) => {
+        writes += 1;
+        if (writes === 2 && stop === "operator cancel") {
+          throw cancelled;
+        }
+        return await opened(work);
+      },
+      governor: {
+        ...runOptions().governor,
+        readVerdict: async () => {
+          verdictReads += 1;
+          return verdictReads <= 2 ? NORMAL : { kind: "stop", signals: [] };
+        },
+      },
+    });
+    try {
+      expect(await runBulkLoadPart(run)).toMatchObject({
+        type: "stopped",
+        stop:
+          stop === "operator cancel"
+            ? { type: "operator-cancelled", phase: "chunk", fromRecord: 0 }
+            : { type: "governor-stopped", verdict: "stop" },
+        summary: {
+          inserted: stop === "operator cancel" ? 0 : run.chunking.initial,
+        },
+      });
+      expect(readied).toHaveLength(1);
+      expect(readied.at(0)?.aborted).toBe(true);
+      expect(writes).toBe(2);
+      expect(await storedDocuments()).toHaveLength(
+        stop === "operator cancel" ? 0 : run.chunking.initial,
+      );
+      expect(run.tagged).toEqual([]);
+    } finally {
+      release.resolve(undefined);
+    }
+  },
+);
 
 test.each(["chunk", "staging"] as const)(
   "an operator cancellation in %s stops without retrying",
