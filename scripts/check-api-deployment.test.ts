@@ -1226,7 +1226,9 @@ describe("API deployment health receipt", () => {
     expect(manifestJob).toContain('"STELLA_COMMIT_SHA=" + $commit');
     // Production verification owns the promotion receipt. Independent
     // publication jobs advance only after that receipt succeeds.
-    expect(manifestJob).toContain('bash "$GH_RETRY_SCRIPT" release create');
+    expect(manifestJob).toContain(
+      "bash .workflow-source/scripts/release-create-once.sh",
+    );
     expect(manifestJob).toContain(
       "*-rc.*) extra_args+=(--draft --prerelease) ;;",
     );
