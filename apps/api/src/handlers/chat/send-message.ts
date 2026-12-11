@@ -4043,7 +4043,7 @@ export const createSendMessage = (
                               session.activeOrganizationId,
                             ),
                           recordAudit: async (record) => {
-                            await safeDb(async (tx) => {
+                            const auditResult = await safeDb(async (tx) => {
                               await recordAuditEvent(tx, {
                                 action: AUDIT_ACTION.UPDATE,
                                 resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
@@ -4054,6 +4054,15 @@ export const createSendMessage = (
                                 },
                               });
                             });
+                            if (auditResult.isErr()) {
+                              captureError(
+                                auditResult.error,
+                                handlerErrorContext(
+                                  "chat.localConsult.recordAudit_error",
+                                  { threadId: body.threadId },
+                                ),
+                              );
+                            }
                           },
                         },
                       }),

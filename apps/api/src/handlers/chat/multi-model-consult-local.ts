@@ -273,7 +273,14 @@ const awaitLocalCompletionRun = async ({
   const isAborted = () => abortSignal.aborted;
 
   const cancelQuietly = async () => {
-    await deps.control.cancelRun({ owner: deps.owner, runId });
+    const cancelResult = await deps.control.cancelRun({
+      owner: deps.owner,
+      runId,
+    });
+    if (cancelResult.isErr()) {
+      // Best-effort cancellation on timeout or abort; the run may have already settled.
+      return;
+    }
   };
 
   try {
