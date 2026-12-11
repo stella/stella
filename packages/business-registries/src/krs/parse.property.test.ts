@@ -188,13 +188,13 @@ test(
   "lookup response mutations retain the requested number or yield registry errors",
   async () => {
     const fixture: unknown = await Bun.file(
-      new URL("__fixtures__/lookup-cd-projekt.json", import.meta.url),
+      new URL("__fixtures__/lookup-joint-stock-company.json", import.meta.url),
     ).json();
     const supplemental = {
       odpis: {
         naglowekA: {
           rejestr: "RejS",
-          numerKRS: "0000006865",
+          numerKRS: "0001947279",
           dataRejestracjiWKRS: "01.01.2020",
           dataOstatniegoWpisu: "01.01.2026",
         },
@@ -251,15 +251,15 @@ test(
       { payload: supplemental, register: "RejS" },
     ] as const) {
       const baseline = await expectRegistryResponse(payload, async () =>
-        lookupByKrsNumber("0000006865", {
+        lookupByKrsNumber("0001947279", {
           observer: "unobserved",
           register,
         }),
       );
-      expect(baseline?.krsNumber).toBe("0000006865");
+      expect(baseline?.krsNumber).toBe("0001947279");
       await forEachRegistryMutation(payload, async (mutated) => {
         const parsed = await expectRegistryResponse(mutated, async () =>
-          lookupByKrsNumber("0000006865", {
+          lookupByKrsNumber("0001947279", {
             observer: "unobserved",
             register,
           }),
@@ -267,7 +267,7 @@ test(
         if (!parsed) {
           return;
         }
-        expect(parsed.krsNumber).toBe("0000006865");
+        expect(parsed.krsNumber).toBe("0001947279");
         expect(typeof parsed.name).toBe("string");
         expectNullableString(parsed.email);
         expectNullableString(parsed.website);

@@ -12,7 +12,7 @@ import type {
 } from "./types.js";
 
 const baseEtablissement: RechercheEntreprisesRawEtablissement = {
-  siret: "78012998704037",
+  siret: "40733399604030",
 };
 
 describe("parseAddress", () => {
@@ -22,19 +22,18 @@ describe("parseAddress", () => {
     // diverging from the upstream string) when `adresse` is set.
     const address = parseAddress({
       ...baseEtablissement,
-      adresse:
-        "122-122 122 B AVENUE DU GENERAL LECLERC 92100 BOULOGNE-BILLANCOURT",
+      adresse: "61-61 61 B AVENUE DES PEUPLIERS 92100 BOULOGNE-BILLANCOURT",
       code_postal: "92100",
       libelle_commune: "BOULOGNE-BILLANCOURT",
-      numero_voie: "122",
+      numero_voie: "61",
       type_voie: "AVENUE",
-      libelle_voie: "DU GENERAL LECLERC",
+      libelle_voie: "DES PEUPLIERS",
     });
     expect(address?.textAddress).toBe(
-      "122-122 122 B AVENUE DU GENERAL LECLERC 92100 BOULOGNE-BILLANCOURT",
+      "61-61 61 B AVENUE DES PEUPLIERS 92100 BOULOGNE-BILLANCOURT",
     );
     expect(address?.street).toBe(
-      "122-122 122 B AVENUE DU GENERAL LECLERC 92100 BOULOGNE-BILLANCOURT",
+      "61-61 61 B AVENUE DES PEUPLIERS 92100 BOULOGNE-BILLANCOURT",
     );
     expect(address?.postalCode).toBe("92100");
     expect(address?.city).toBe("BOULOGNE-BILLANCOURT");
@@ -118,8 +117,8 @@ describe("parseEstablishment status", () => {
 
 describe("parseCompany", () => {
   const minimal: RechercheEntreprisesRawUniteLegale = {
-    siren: "780129987",
-    nom_complet: "RENAULT SAS",
+    siren: "407333996",
+    nom_complet: "SAUVETERRE AUTOMOBILES SAS",
     etat_administratif: "A",
   };
 
@@ -145,7 +144,7 @@ describe("parseCompany", () => {
 
   test("emits the annuaire-entreprises URL as registryUrl", () => {
     expect(parseCompany(minimal).registryUrl).toBe(
-      "https://annuaire-entreprises.data.gouv.fr/entreprise/780129987",
+      "https://annuaire-entreprises.data.gouv.fr/entreprise/407333996",
     );
   });
 
@@ -156,23 +155,23 @@ describe("parseCompany", () => {
     const company = parseCompany(
       {
         ...minimal,
-        siege: { siret: "78012998704037", est_siege: true },
+        siege: { siret: "40733399604030", est_siege: true },
         matching_etablissements: [
-          { siret: "78012998700019", est_siege: false, adresse: "BRANCH" },
+          { siret: "40733399600012", est_siege: false, adresse: "BRANCH" },
         ],
       },
-      "78012998700019",
+      "40733399600012",
     );
-    expect(company.matchedEstablishment?.siret).toBe("78012998700019");
+    expect(company.matchedEstablishment?.siret).toBe("40733399600012");
     expect(company.matchedEstablishment?.isHeadOffice).toBe(false);
-    expect(company.headOffice?.siret).toBe("78012998704037");
+    expect(company.headOffice?.siret).toBe("40733399604030");
   });
 
   test("leaves matchedEstablishment null when no matchedSiret is supplied", () => {
     const company = parseCompany({
       ...minimal,
-      siege: { siret: "78012998704037", est_siege: true },
-      matching_etablissements: [{ siret: "78012998700019", est_siege: false }],
+      siege: { siret: "40733399604030", est_siege: true },
+      matching_etablissements: [{ siret: "40733399600012", est_siege: false }],
     });
     expect(company.matchedEstablishment).toBeNull();
   });
@@ -183,8 +182,8 @@ describe("parseCompany", () => {
       dirigeants: [
         {
           type_dirigeant: "personne physique",
-          nom: "DOE",
-          prenoms: "JANE",
+          nom: "FAUCHERY",
+          prenoms: "HELENE",
           qualite: "Président",
         },
         // Anonymous / minimal row — should be skipped, not surface as
@@ -197,8 +196,8 @@ describe("parseCompany", () => {
         // Organisation director.
         {
           type_dirigeant: "personne morale",
-          siren: "775726417",
-          denomination: "KPMG S.A",
+          siren: "460493273",
+          denomination: "AUDIT CONSEIL DUROC S.A",
           qualite: "Commissaire aux comptes titulaire",
         },
       ],
@@ -206,13 +205,13 @@ describe("parseCompany", () => {
     expect(company.directors).toHaveLength(2);
     expect(company.directors.at(0)).toMatchObject({
       type: "person",
-      fullName: "JANE DOE",
+      fullName: "HELENE FAUCHERY",
       role: "Président",
     });
     expect(company.directors.at(1)).toMatchObject({
       type: "organisation",
-      siren: "775726417",
-      name: "KPMG S.A",
+      siren: "460493273",
+      name: "AUDIT CONSEIL DUROC S.A",
     });
   });
 });
@@ -245,11 +244,11 @@ describe("tolerates non-string optional fields from upstream", () => {
 
   test("a numeric organisation `denomination` skips the director without throwing", () => {
     const raw: RechercheEntreprisesRawUniteLegale = JSON.parse(
-      `{"siren":"552100554","nom_complet":"EXEMPLE SA",` +
+      `{"siren":"445857311","nom_complet":"TONNELLERIE BERTHOLET SA",` +
         `"dirigeants":[{"type_dirigeant":"personne morale","denomination":552}]}`,
     );
     const company = parseCompany(raw);
-    expect(company.siren).toBe("552100554");
+    expect(company.siren).toBe("445857311");
     // The organisation director had a non-string name → skipped, not a throw.
     expect(company.directors).toEqual([]);
   });
@@ -258,25 +257,25 @@ describe("tolerates non-string optional fields from upstream", () => {
 describe("parseSearchEntry", () => {
   test("surfaces siege.adresse as the search-row address", () => {
     const entry = parseSearchEntry({
-      siren: "780129987",
-      nom_complet: "RENAULT SAS",
+      siren: "407333996",
+      nom_complet: "SAUVETERRE AUTOMOBILES SAS",
       etat_administratif: "A",
       siege: {
-        siret: "78012998704037",
-        adresse: "122 AVENUE DU GENERAL LECLERC 92100 BOULOGNE-BILLANCOURT",
+        siret: "40733399604030",
+        adresse: "61 AVENUE DES PEUPLIERS 92100 BOULOGNE-BILLANCOURT",
       },
     });
-    expect(entry.siren).toBe("780129987");
-    expect(entry.name).toBe("RENAULT SAS");
+    expect(entry.siren).toBe("407333996");
+    expect(entry.name).toBe("SAUVETERRE AUTOMOBILES SAS");
     expect(entry.address).toBe(
-      "122 AVENUE DU GENERAL LECLERC 92100 BOULOGNE-BILLANCOURT",
+      "61 AVENUE DES PEUPLIERS 92100 BOULOGNE-BILLANCOURT",
     );
   });
 
   test("returns null address when siege is missing", () => {
     const entry = parseSearchEntry({
-      siren: "780129987",
-      nom_complet: "RENAULT SAS",
+      siren: "407333996",
+      nom_complet: "SAUVETERRE AUTOMOBILES SAS",
     });
     expect(entry.address).toBeNull();
   });

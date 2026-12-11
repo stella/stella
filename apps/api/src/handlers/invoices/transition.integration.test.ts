@@ -235,7 +235,7 @@ describe("invoice transition integration", () => {
       .where(eq(sellerProfiles.id, sellerProfileId));
   });
 
-  test("refinalizing legacy totals reads VAT without rewriting the issued document", async () => {
+  test("refinalizing legacy totals reads VAT and records the seller's VAT status without rewriting the issued content", async () => {
     const sellerProfileId = createSafeId<"sellerProfile">();
     await testDb.insert(sellerProfiles).values({
       id: sellerProfileId,
@@ -313,9 +313,13 @@ describe("invoice transition integration", () => {
       expect(await runTransition(invoiceId, "finalize")).toEqual({
         id: invoiceId,
       });
+      // The issue records its seller's VAT status: a VAT payer now, and none
+      // recorded by the legacy issue, so the invoice counts as a VAT payer's.
+      expect(beforeFinalize.issuedSellerVatPayer).toBeNull();
       expect(await readDocument()).toEqual({
         ...beforeFinalize,
         status: INVOICE_STATUS.FINALIZED,
+        issuedSellerVatPayer: true,
         updatedAt: expect.any(Date),
       });
     } finally {
@@ -333,7 +337,7 @@ describe("invoice transition integration", () => {
       organizationId: ids.orgA,
       legalName: "PL seller",
       ...ISSUABLE_SELLER_PARTICULARS,
-      vatId: "PL5260001246",
+      vatId: "PL3607739190",
       vatPayer: true,
       country: "PL",
       defaultCurrency: "EUR",
@@ -501,7 +505,7 @@ describe("invoice transition integration", () => {
         // A Polish seller is identified by a valid NIP.
         vatId:
           sample.country === "PL"
-            ? "PL5260001246"
+            ? "PL3607739190"
             : `${sample.country}12345678`,
         vatPayer: true,
         country: sample.country,
@@ -688,7 +692,7 @@ describe("invoice transition integration", () => {
         organizationId: ids.orgA,
         legalName: "Kancelaria Wisła",
         ...ISSUABLE_SELLER_PARTICULARS,
-        vatId: "PL5260001246",
+        vatId: "PL3607739190",
         vatPayer: vatTreatment !== "not_vat_payer",
         country: "PL",
         defaultCurrency: "PLN",
@@ -828,7 +832,11 @@ describe("invoice transition integration", () => {
       await deleteInvoice.handler(
         asTestRaw<Parameters<typeof deleteInvoice.handler>[0]>(context),
       ),
-    ).toEqual({ deleted: true });
+    ).toEqual({
+      deleted: true,
+      removal: "deletable-draft",
+      numberRelease: null,
+    });
     expect(
       await testDb.query.invoices.findFirst({
         where: { id: { eq: invoiceId } },

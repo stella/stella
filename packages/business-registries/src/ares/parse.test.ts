@@ -31,8 +31,8 @@ describe("enrichWithVr", () => {
     ["UNKNOWN", "UNKNOWN"],
   ])("expands court %s without changing the file reference", (court, name) => {
     const company = parseResRecord({
-      ico: "27082440",
-      obchodniJmeno: "Alza.cz a.s.",
+      ico: "99000008",
+      obchodniJmeno: "Hřebenář a.s.",
       primarniZaznam: true,
     });
     const vr = {
@@ -40,7 +40,7 @@ describe("enrichWithVr", () => {
       zaznamy: [
         {
           primarniZaznam: true,
-          spisovaZnacka: [{ soud: court, oddil: "B", vlozka: 8573 }],
+          spisovaZnacka: [{ soud: court, oddil: "B", vlozka: 1001 }],
         },
       ],
     } satisfies AresVrResponse;
@@ -48,7 +48,7 @@ describe("enrichWithVr", () => {
     expect(result.courtFile).toEqual({
       court: name,
       section: "B",
-      insert: "8573",
+      insert: "1001",
     });
   });
 

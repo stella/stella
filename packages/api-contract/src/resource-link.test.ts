@@ -65,7 +65,7 @@ describe("chat resource links", () => {
 
   test("finds a person link in prose like any other canonical link", () => {
     const [match] = findCanonicalChatResourceHrefs(
-      "Assigned to [Jan](#stella-user=user-1).",
+      "Assigned to [Účet](#stella-user=user-1).",
     );
 
     expect(match?.href).toBe("#stella-user=user-1");

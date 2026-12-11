@@ -2,381 +2,395 @@
   "filteredCount": 18,
   "data": [
     {
-      "id": 609758,
+      "id": 714487,
       "section": 3,
-      "insertNumber": 56319,
+      "insertNumber": 134803,
       "court": 9,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 56319,
+        "insertNumber": 134803,
         "court": "N",
-        "formattedValueSpaced": "Sro 56319/N",
-        "formattedValueUrlSafe": "Sro 56319 N"
+        "formattedValueSpaced": "Sro 134803/N",
+        "formattedValueUrlSafe": "Sro 134803 N"
       },
-      "corporateBodyFullName": "Telekom s. r. o.",
+      "corporateBodyFullName": "Telvia s. r. o.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "54303346",
+      "registrationNumber": "98488678",
       "physicalAddress": null,
-      "physicalAddressLine1": "Dunajská 7893/58A",
+      "physicalAddressLine1": "Krížna 5124/47B",
       "physicalAddressLine2": "811 08 Bratislava - mestská časť Staré Mesto",
       "documentsCount": 6,
       "physicalPersonName": null
     },
     {
-      "id": 616272,
+      "id": 721001,
       "section": 3,
-      "insertNumber": 159501,
+      "insertNumber": 52537,
       "court": 2,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 159501,
+        "insertNumber": 52537,
         "court": "B",
-        "formattedValueSpaced": "Sro 159501/B",
-        "formattedValueUrlSafe": "Sro 159501 B"
+        "formattedValueSpaced": "Sro 52537/B",
+        "formattedValueUrlSafe": "Sro 52537 B"
       },
-      "corporateBodyFullName": "Telekom s. r. o.",
+      "corporateBodyFullName": "Telvia s. r. o.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "54303346",
+      "registrationNumber": "98488678",
       "physicalAddress": null,
-      "physicalAddressLine1": "Dunajská 7893/58A",
+      "physicalAddressLine1": "Krížna 5124/47B",
       "physicalAddressLine2": "811 08 Bratislava - mestská časť Staré Mesto",
       "documentsCount": 14,
       "physicalPersonName": null
     },
     {
-      "id": 84922,
+      "id": 189651,
       "section": 3,
-      "insertNumber": 42889,
+      "insertNumber": 87893,
       "court": 2,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 42889,
+        "insertNumber": 87893,
         "court": "B",
-        "formattedValueSpaced": "Sro 42889/B",
-        "formattedValueUrlSafe": "Sro 42889 B"
+        "formattedValueSpaced": "Sro 87893/B",
+        "formattedValueUrlSafe": "Sro 87893 B"
       },
-      "corporateBodyFullName": "Telekom Sec, s.r.o.",
+      "corporateBodyFullName": "Telvia Sec, s.r.o.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "36691143",
+      "registrationNumber": "36368661",
       "physicalAddress": null,
-      "physicalAddressLine1": "Bajkalská 28",
+      "physicalAddressLine1": "Rožňavská 61",
       "physicalAddressLine2": "817 62 Bratislava",
       "documentsCount": 57,
       "physicalPersonName": null
     },
     {
-      "id": 33948,
+      "id": 138677,
       "section": 2,
-      "insertNumber": 2886,
+      "insertNumber": 107782,
       "court": 2,
       "fileReference": {
         "section": "Sa",
-        "insertNumber": 2886,
+        "insertNumber": 107782,
         "court": "B",
-        "formattedValueSpaced": "Sa 2886/B",
-        "formattedValueUrlSafe": "Sa 2886 B"
+        "formattedValueSpaced": "Sa 107782/B",
+        "formattedValueUrlSafe": "Sa 107782 B"
       },
-      "corporateBodyFullName": "JIML, a.s. \"v likvidácii\"",
-      "corporateBodyFullNames": ["TELEKOM SERVIS SK, a.s."],
-      "registrationNumber": "35827718",
+      "corporateBodyFullName": "ROVIX, a.s. \"v likvidácii\"",
+      "corporateBodyFullNames": [
+        "TELVIA SERVIS SK, a.s."
+      ],
+      "registrationNumber": "31775322",
       "physicalAddress": null,
-      "physicalAddressLine1": "Vajnorská 137",
+      "physicalAddressLine1": "Galvaniho 92",
       "physicalAddressLine2": "831 04 Bratislava",
       "documentsCount": 11,
       "physicalPersonName": null
     },
     {
-      "id": 14744,
+      "id": 119473,
       "section": 3,
-      "insertNumber": 12784,
+      "insertNumber": 24008,
       "court": 2,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 12784,
+        "insertNumber": 24008,
         "court": "B",
-        "formattedValueSpaced": "Sro 12784/B",
-        "formattedValueUrlSafe": "Sro 12784 B"
+        "formattedValueSpaced": "Sro 24008/B",
+        "formattedValueUrlSafe": "Sro 24008 B"
       },
-      "corporateBodyFullName": "TELEKOM SERVIS, s.r.o.",
+      "corporateBodyFullName": "TELVIA SERVIS, s.r.o.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "35705477",
+      "registrationNumber": "39624251",
       "physicalAddress": null,
-      "physicalAddressLine1": "Pluhová 1A",
+      "physicalAddressLine1": "Poľná 7A",
       "physicalAddressLine2": "900 28 Ivanka pri Dunaji",
       "documentsCount": 51,
       "physicalPersonName": null
     },
     {
-      "id": 503636,
+      "id": 608365,
       "section": 3,
-      "insertNumber": 143005,
+      "insertNumber": 42185,
       "court": 2,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 143005,
+        "insertNumber": 42185,
         "court": "B",
-        "formattedValueSpaced": "Sro 143005/B",
-        "formattedValueUrlSafe": "Sro 143005 B"
+        "formattedValueSpaced": "Sro 42185/B",
+        "formattedValueUrlSafe": "Sro 42185 B"
       },
-      "corporateBodyFullName": "K.S.trans s.r.o.",
-      "corporateBodyFullNames": ["Telekom služby s.r.o."],
-      "registrationNumber": "52650073",
+      "corporateBodyFullName": "M.R.cargo s.r.o.",
+      "corporateBodyFullNames": [
+        "Telvia služby s.r.o."
+      ],
+      "registrationNumber": "59105551",
       "physicalAddress": null,
-      "physicalAddressLine1": "Priemyselná 2",
+      "physicalAddressLine1": "Južná trieda 48",
       "physicalAddressLine2": "040 01 Košice - mestská časť Staré Mesto",
       "documentsCount": 13,
       "physicalPersonName": null
     },
     {
-      "id": 682544,
+      "id": 787273,
       "section": 3,
-      "insertNumber": 58700,
+      "insertNumber": 72900,
       "court": 4,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 58700,
+        "insertNumber": 72900,
         "court": "V",
-        "formattedValueSpaced": "Sro 58700/V",
-        "formattedValueUrlSafe": "Sro 58700 V"
+        "formattedValueSpaced": "Sro 72900/V",
+        "formattedValueUrlSafe": "Sro 72900 V"
       },
-      "corporateBodyFullName": "K.S.trans s.r.o.",
-      "corporateBodyFullNames": ["Telekom služby s.r.o."],
-      "registrationNumber": "52650073",
+      "corporateBodyFullName": "M.R.cargo s.r.o.",
+      "corporateBodyFullNames": [
+        "Telvia služby s.r.o."
+      ],
+      "registrationNumber": "59105551",
       "physicalAddress": null,
-      "physicalAddressLine1": "Priemyselná 2",
+      "physicalAddressLine1": "Južná trieda 48",
       "physicalAddressLine2": "040 01 Košice - mestská časť Staré Mesto",
       "documentsCount": 17,
       "physicalPersonName": null
     },
     {
-      "id": 187071,
+      "id": 291800,
       "section": 3,
-      "insertNumber": 23403,
+      "insertNumber": 116911,
       "court": 8,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 23403,
+        "insertNumber": 116911,
         "court": "P",
-        "formattedValueSpaced": "Sro 23403/P",
-        "formattedValueUrlSafe": "Sro 23403 P"
+        "formattedValueSpaced": "Sro 116911/P",
+        "formattedValueUrlSafe": "Sro 116911 P"
       },
-      "corporateBodyFullName": "TELEKOM-MONT s.r.o.",
+      "corporateBodyFullName": "TELVIA-MONT s.r.o.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "45571562",
+      "registrationNumber": "49245589",
       "physicalAddress": null,
-      "physicalAddressLine1": "Rastislavova 3489/24",
+      "physicalAddressLine1": "Hviezdoslavova 2210/17",
       "physicalAddressLine2": "058 01 Poprad",
       "documentsCount": 32,
       "physicalPersonName": null
     },
     {
-      "id": 4416,
+      "id": 109145,
       "section": 3,
-      "insertNumber": 11036,
+      "insertNumber": 109332,
       "court": 5,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 11036,
+        "insertNumber": 109332,
         "court": "L",
-        "formattedValueSpaced": "Sro 11036/L",
-        "formattedValueUrlSafe": "Sro 11036 L"
+        "formattedValueSpaced": "Sro 109332/L",
+        "formattedValueUrlSafe": "Sro 109332 L"
       },
-      "corporateBodyFullName": "Komplex s.r.o.",
-      "corporateBodyFullNames": ["TELEKOMPLEX, s.r.o."],
-      "registrationNumber": "36379107",
+      "corporateBodyFullName": "Stavplex s.r.o.",
+      "corporateBodyFullNames": [
+        "TELVIAPLEX, s.r.o."
+      ],
+      "registrationNumber": "38983290",
       "physicalAddress": null,
-      "physicalAddressLine1": "ul.Pusté 861",
+      "physicalAddressLine1": "ul.Hlavná 412",
       "physicalAddressLine2": "013 22 Rosina",
       "documentsCount": 47,
       "physicalPersonName": null
     },
     {
-      "id": 31206,
+      "id": 135935,
       "section": 3,
-      "insertNumber": 23518,
+      "insertNumber": 121166,
       "court": 2,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 23518,
+        "insertNumber": 121166,
         "court": "B",
-        "formattedValueSpaced": "Sro 23518/B",
-        "formattedValueUrlSafe": "Sro 23518 B"
+        "formattedValueSpaced": "Sro 121166/B",
+        "formattedValueUrlSafe": "Sro 121166 B"
       },
-      "corporateBodyFullName": "MAYORS s. r. o. ",
-      "corporateBodyFullNames": ["TELEKOMPROJEKT - M, s.r.o."],
-      "registrationNumber": "35806354",
+      "corporateBodyFullName": "VERTONA s. r. o. ",
+      "corporateBodyFullNames": [
+        "TELVIAPROJEKT - M, s.r.o."
+      ],
+      "registrationNumber": "58192875",
       "physicalAddress": null,
-      "physicalAddressLine1": "Magurská 37",
+      "physicalAddressLine1": "Partizánska 19",
       "physicalAddressLine2": "974 11 Banská Bystrica",
       "documentsCount": 16,
       "physicalPersonName": null
     },
     {
-      "id": 321776,
+      "id": 426505,
       "section": 3,
-      "insertNumber": 27767,
+      "insertNumber": 128379,
       "court": 3,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 27767,
+        "insertNumber": 128379,
         "court": "S",
-        "formattedValueSpaced": "Sro 27767/S",
-        "formattedValueUrlSafe": "Sro 27767 S"
+        "formattedValueSpaced": "Sro 128379/S",
+        "formattedValueUrlSafe": "Sro 128379 S"
       },
-      "corporateBodyFullName": "MAYORS s. r. o.",
-      "corporateBodyFullNames": ["TELEKOMPROJEKT - M, s.r.o."],
-      "registrationNumber": "35806354",
+      "corporateBodyFullName": "VERTONA s. r. o.",
+      "corporateBodyFullNames": [
+        "TELVIAPROJEKT - M, s.r.o."
+      ],
+      "registrationNumber": "58192875",
       "physicalAddress": null,
-      "physicalAddressLine1": "Magurská 37",
+      "physicalAddressLine1": "Partizánska 19",
       "physicalAddressLine2": "974 11 Banská Bystrica",
       "documentsCount": 19,
       "physicalPersonName": null
     },
     {
-      "id": 7730,
+      "id": 112459,
       "section": 3,
-      "insertNumber": 9181,
+      "insertNumber": 40697,
       "court": 4,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 9181,
+        "insertNumber": 40697,
         "court": "V",
-        "formattedValueSpaced": "Sro 9181/V",
-        "formattedValueUrlSafe": "Sro 9181 V"
+        "formattedValueSpaced": "Sro 40697/V",
+        "formattedValueUrlSafe": "Sro 40697 V"
       },
-      "corporateBodyFullName": "Telekomunik, s.r.o.",
+      "corporateBodyFullName": "Telviakomunik, s.r.o.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "36171786",
+      "registrationNumber": "42528470",
       "physicalAddress": null,
-      "physicalAddressLine1": "Klimkovičova 12",
+      "physicalAddressLine1": "Moldavská 33",
       "physicalAddressLine2": "040 23 Košice",
       "documentsCount": 40,
       "physicalPersonName": null
     },
     {
-      "id": 2321,
+      "id": 107050,
       "section": 2,
-      "insertNumber": 304,
+      "insertNumber": 12248,
       "court": 4,
       "fileReference": {
         "section": "Sa",
-        "insertNumber": 304,
+        "insertNumber": 12248,
         "court": "V",
-        "formattedValueSpaced": "Sa 304/V",
-        "formattedValueUrlSafe": "Sa 304 V"
+        "formattedValueSpaced": "Sa 12248/V",
+        "formattedValueUrlSafe": "Sa 12248 V"
       },
-      "corporateBodyFullName": "VSŽ TELEKOMUNIKÁCIE a.s. Košice",
-      "corporateBodyFullNames": ["TELEKOMUNIKÁCIE a.s. Košice"],
-      "registrationNumber": "31654983",
+      "corporateBodyFullName": "HMK TELVIAKOMUNIKÁCIE a.s. Košice",
+      "corporateBodyFullNames": [
+        "TELVIAKOMUNIKÁCIE a.s. Košice"
+      ],
+      "registrationNumber": "59706287",
       "physicalAddress": null,
-      "physicalAddressLine1": "Vstupný areál VSŽ",
+      "physicalAddressLine1": "Vstupný areál HMK",
       "physicalAddressLine2": "044 54 Košice",
       "documentsCount": 2,
       "physicalPersonName": null
     },
     {
-      "id": 4115,
+      "id": 108844,
       "section": 3,
-      "insertNumber": 1553,
+      "insertNumber": 58461,
       "court": 2,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 1553,
+        "insertNumber": 58461,
         "court": "B",
-        "formattedValueSpaced": "Sro 1553/B",
-        "formattedValueUrlSafe": "Sro 1553 B"
+        "formattedValueSpaced": "Sro 58461/B",
+        "formattedValueUrlSafe": "Sro 58461 B"
       },
-      "corporateBodyFullName": "TAKT el. s.r.o.",
+      "corporateBodyFullName": "KORVEL el. s.r.o.",
       "corporateBodyFullNames": [
-        "Telekomunikačná a komputerová technika,      spol. s r.o.  skrátene : TAKT, spol. s.r.o."
+        "Telviakomunikačná a komputerová technika,      spol. s r.o.  skrátene : KORVEL, spol. s.r.o."
       ],
-      "registrationNumber": "17330220",
+      "registrationNumber": "56482043",
       "physicalAddress": null,
-      "physicalAddressLine1": "Nám. Hraničiarov 14",
+      "physicalAddressLine1": "Romanova 8",
       "physicalAddressLine2": "851 03 Bratislava",
       "documentsCount": 16,
       "physicalPersonName": null
     },
     {
-      "id": 564588,
+      "id": 669317,
       "section": 3,
-      "insertNumber": 41787,
+      "insertNumber": 47119,
       "court": 8,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 41787,
+        "insertNumber": 47119,
         "court": "P",
-        "formattedValueSpaced": "Sro 41787/P",
-        "formattedValueUrlSafe": "Sro 41787 P"
+        "formattedValueSpaced": "Sro 47119/P",
+        "formattedValueUrlSafe": "Sro 47119 P"
       },
-      "corporateBodyFullName": "Telekomunikačná správa bytov a domov spol. s r.o.",
+      "corporateBodyFullName": "Telviakomunikačná správa bytov a domov spol. s r.o.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "53611161",
+      "registrationNumber": "98619870",
       "physicalAddress": null,
-      "physicalAddressLine1": "Lipová 1",
+      "physicalAddressLine1": "Jarková 9",
       "physicalAddressLine2": "080 01 Prešov",
       "documentsCount": 14,
       "physicalPersonName": null
     },
     {
-      "id": 243434,
+      "id": 348163,
       "section": 2,
-      "insertNumber": 1575,
+      "insertNumber": 59275,
       "court": 4,
       "fileReference": {
         "section": "Sa",
-        "insertNumber": 1575,
+        "insertNumber": 59275,
         "court": "V",
-        "formattedValueSpaced": "Sa 1575/V",
-        "formattedValueUrlSafe": "Sa 1575 V"
+        "formattedValueSpaced": "Sa 59275/V",
+        "formattedValueUrlSafe": "Sa 59275 V"
       },
-      "corporateBodyFullName": "Telekomunikačné a elektrotechnické riešenia, a.s.",
+      "corporateBodyFullName": "Telviakomunikačné a elektrotechnické riešenia, a.s.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "46744983",
+      "registrationNumber": "98688944",
       "physicalAddress": null,
-      "physicalAddressLine1": "Družstevná 1723/9",
+      "physicalAddressLine1": "Hrnčiarska 1418/6",
       "physicalAddressLine2": "091 01 Stropkov",
       "documentsCount": 32,
       "physicalPersonName": null
     },
     {
-      "id": 545111,
+      "id": 649840,
       "section": 2,
-      "insertNumber": 10564,
+      "insertNumber": 91868,
       "court": 8,
       "fileReference": {
         "section": "Sa",
-        "insertNumber": 10564,
+        "insertNumber": 91868,
         "court": "P",
-        "formattedValueSpaced": "Sa 10564/P",
-        "formattedValueUrlSafe": "Sa 10564 P"
+        "formattedValueSpaced": "Sa 91868/P",
+        "formattedValueUrlSafe": "Sa 91868 P"
       },
-      "corporateBodyFullName": "Telekomunikačné a elektrotechnické riešenia, a.s.",
+      "corporateBodyFullName": "Telviakomunikačné a elektrotechnické riešenia, a.s.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "46744983",
+      "registrationNumber": "98688944",
       "physicalAddress": null,
-      "physicalAddressLine1": "Družstevná 1723/9",
+      "physicalAddressLine1": "Hrnčiarska 1418/6",
       "physicalAddressLine2": "091 01 Stropkov",
       "documentsCount": 62,
       "physicalPersonName": null
     },
     {
-      "id": 160480,
+      "id": 265209,
       "section": 3,
-      "insertNumber": 24218,
+      "insertNumber": 147066,
       "court": 7,
       "fileReference": {
         "section": "Sro",
-        "insertNumber": 24218,
+        "insertNumber": 147066,
         "court": "T",
-        "formattedValueSpaced": "Sro 24218/T",
-        "formattedValueUrlSafe": "Sro 24218 T"
+        "formattedValueSpaced": "Sro 147066/T",
+        "formattedValueUrlSafe": "Sro 147066 T"
       },
-      "corporateBodyFullName": "TELEKOMUNIKATION & MORE  s.r.o.",
+      "corporateBodyFullName": "TELVIAKOMUNIKATION & MORE  s.r.o.",
       "corporateBodyFullNames": [],
-      "registrationNumber": "44927631",
+      "registrationNumber": "98610732",
       "physicalAddress": null,
-      "physicalAddressLine1": "Fučíkova 120",
+      "physicalAddressLine1": "Školská 54",
       "physicalAddressLine2": "925 21 Sládkovičovo",
       "documentsCount": 21,
       "physicalPersonName": null

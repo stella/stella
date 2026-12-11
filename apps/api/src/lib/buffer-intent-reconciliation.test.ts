@@ -94,13 +94,11 @@ const createReconciliationSafeDb = (updates: UpdateValues[]): SafeDb => {
   );
 };
 
+const legacyFenceLocks: string[] = [];
+
 beforeEach(() => {
   s3DeleteMock.mockReset();
   s3DeleteMock.mockResolvedValue(undefined);
-});
-
-const legacyFenceLocks: string[] = [];
-beforeEach(() => {
   legacyFenceLocks.length = 0;
 });
 

@@ -82,15 +82,15 @@ const registryHit = (
   HandlerError.is(hit) ? panic(`Registry lookup failed: ${hit.message}`) : hit;
 
 const ARES_COMPANY_FIXTURE: AresCompany = {
-  ico: "27082440",
-  name: "Alza.cz a.s.",
+  ico: "99000008",
+  name: "Lhotická energetika a.s.",
   legalForm: "Akciová společnost",
   address: null,
   dateEstablished: null,
   dateDissolved: null,
   dateRegistered: null,
   czNace: [],
-  registryUrl: "https://example.invalid/27082440",
+  registryUrl: "https://example.invalid/99000008",
   source: "res",
   status: null,
   courtFile: null,
@@ -114,11 +114,11 @@ describe("executeRegistryLookup — details channel", () => {
       isCanonicalId: () => true,
       lookup: async () => ({
         registry: "ares",
-        id: "27082440",
-        name: "Alza.cz a.s.",
+        id: "99000008",
+        name: "Lhotická energetika a.s.",
         legalForm: "Akciová společnost",
         address: null,
-        registryUrl: "https://example.invalid/27082440",
+        registryUrl: "https://example.invalid/99000008",
         details: { registry: "ares", company: ARES_COMPANY_FIXTURE },
       }),
     });
@@ -129,7 +129,7 @@ describe("executeRegistryLookup — details channel", () => {
       observer: "unobserved",
       permit,
       handler,
-      query: "27082440",
+      query: "99000008",
     });
 
     if (result instanceof Error) {
@@ -150,11 +150,11 @@ describe("executeRegistryLookup — details channel", () => {
       search: async () => [
         {
           registry: "ares",
-          id: "27082440",
-          name: "Alza.cz a.s.",
+          id: "99000008",
+          name: "Lhotická energetika a.s.",
           legalForm: null,
           address: null,
-          registryUrl: "https://example.invalid/27082440",
+          registryUrl: "https://example.invalid/99000008",
         },
       ],
     });
@@ -165,7 +165,7 @@ describe("executeRegistryLookup — details channel", () => {
       observer: "unobserved",
       permit,
       handler,
-      query: "Alza",
+      query: "Lhotická",
     });
 
     if (result instanceof Error) {
@@ -192,7 +192,7 @@ describe("executeRegistryLookup — details channel", () => {
           throw cause;
         },
       }),
-      query: "27082440",
+      query: "99000008",
     });
 
     expect(result).toMatchObject({
@@ -280,17 +280,19 @@ describe("ORSR lookup detail", () => {
     data: [
       {
         id: 1,
-        registrationNumber: "31333532",
-        fileReference: { section: "Sro", insertNumber: 3586, court: "B" },
+        registrationNumber: "98004310",
+        fileReference: { section: "Sro", insertNumber: 48_217, court: "B" },
       },
     ],
   };
   const EXTRACT = {
-    fileReference: { section: "Sro", insertNumber: 3586, court: "B" },
+    fileReference: { section: "Sro", insertNumber: 48_217, court: "B" },
     legalPerson: {
-      id: [{ identifierType: { item: "IČO" }, identifierValue: "31333532" }],
+      id: [{ identifierType: { item: "IČO" }, identifierValue: "98004310" }],
       corporateBody: {
-        corporateBodyFullName: [{ current: true, value: "ESET, spol. s r.o." }],
+        corporateBodyFullName: [
+          { current: true, value: "Dunajská logistika, s.r.o." },
+        ],
       },
     },
   };
@@ -305,7 +307,7 @@ describe("ORSR lookup detail", () => {
   const lookupWith = async (
     detail: "standard" | "full" | undefined,
     refusedExtract?: Response,
-    query = "31333532",
+    query = "98004310",
   ): Promise<{ paths: string[]; result: unknown }> => {
     const paths: string[] = [];
     const original = globalThis.fetch;
@@ -352,7 +354,11 @@ describe("ORSR lookup detail", () => {
   });
 
   test("requires an IČO before sending an ORSR request", async () => {
-    const { paths, result } = await lookupWith("full", undefined, "ESET");
+    const { paths, result } = await lookupWith(
+      "full",
+      undefined,
+      "Dunajská logistika",
+    );
     expect(paths).toEqual([]);
     expect(result).toMatchObject({
       code: "name_search_unsupported",
@@ -392,7 +398,7 @@ describe("ORSR lookup detail", () => {
     ]);
     expect(result).toMatchObject({
       hit: {
-        name: "ESET, spol. s r.o.",
+        name: "Dunajská logistika, s.r.o.",
         details: {
           registry: "orsr",
           detail: "full",
@@ -442,19 +448,19 @@ describe("jurisdiction routing", () => {
 
   test("ORSR requires full detail or an explicit current-extract request", () => {
     expect(
-      validateRegistryLookupSelection("orsr", undefined, "31333532"),
+      validateRegistryLookupSelection("orsr", undefined, "98004310"),
     ).toMatchObject({ status: 400, code: "validation_error" });
     expect(
-      validateRegistryLookupSelection("orsr", "standard", "31333532"),
+      validateRegistryLookupSelection("orsr", "standard", "98004310"),
     ).toMatchObject({ status: 400, code: "validation_error" });
     expect(
-      validateRegistryLookupSelection("orsr", "full", "31333532"),
+      validateRegistryLookupSelection("orsr", "full", "98004310"),
     ).toBeUndefined();
     expect(
       validateRegistryLookupSelection(
         "orsr",
         "standard",
-        "31333532",
+        "98004310",
         "commercial-register-extract",
       ),
     ).toBeUndefined();
@@ -462,7 +468,7 @@ describe("jurisdiction routing", () => {
       validateRegistryLookupSelection(
         "orsr",
         "standard",
-        "ESET",
+        "Dunajská logistika",
         "commercial-register-extract",
       ),
     ).toMatchObject({ status: 400, code: "validation_error" });
@@ -471,8 +477,8 @@ describe("jurisdiction routing", () => {
   test("RPO treats any eight digits as an IČO, checksum or not", () => {
     const { isCanonicalId } = BUSINESS_REGISTRY_DISPATCH.rpo;
     expect(isCanonicalId("11111111")).toBe(true);
-    expect(isCanonicalId("31 333 532")).toBe(true);
-    expect(isCanonicalId("ESET")).toBe(false);
+    expect(isCanonicalId("98 004 310")).toBe(true);
+    expect(isCanonicalId("Dunajská logistika")).toBe(false);
   });
 });
 
@@ -960,7 +966,7 @@ describe("executeRegistryLookup — canonical-id guard", () => {
           throw new Error("native binding unavailable");
         },
       }),
-      query: "27082440",
+      query: "99000008",
     });
 
     if (!(result instanceof HandlerError)) {
@@ -1008,15 +1014,15 @@ describe("executeRegistryLookup — verified web candidates", () => {
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async (id) =>
-        id === "0000123456" ? krsHit(id, "Żółć sp. z o.o.") : null,
+        id === "0001952764" ? krsHit(id, "Żółć sp. z o.o.") : null,
       ),
       query: "Zolc spółka z ograniczoną odpowiedzialnością",
       loadWebSearch: () => {
         providerLoads += 1;
         return Result.ok({
           provider: webProviderWith([
-            { title: "Noise KRS 0000999999" },
-            { title: "Żółć", snippet: "Numer KRS: 0000123456" },
+            { title: "Noise KRS 0001999999" },
+            { title: "Żółć", snippet: "Numer KRS: 0001952764" },
           ]),
           observer: () => {
             metered += 1;
@@ -1030,7 +1036,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       registry: "krs",
       hits: [
         {
-          ...krsHit("0000123456", "Żółć sp. z o.o."),
+          ...krsHit("0001952764", "Żółć sp. z o.o."),
           provenance: {
             identifierSource: "web-search",
             recordSource: "official-registry",
@@ -1051,7 +1057,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       query: "Szukana Firma sp. z o.o.",
       loadWebSearch: () =>
         Result.ok({
-          provider: webProviderWith([{ title: "KRS 0000123456" }]),
+          provider: webProviderWith([{ title: "KRS 0001952764" }]),
           observer: () => undefined,
         }),
     });
@@ -1061,7 +1067,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       registry: "krs",
       candidates: [
         {
-          id: "0000123456",
+          id: "0001952764",
           reason: "name-mismatch",
           officialName: "Inna Firma S.A.",
         },
@@ -1083,14 +1089,14 @@ describe("executeRegistryLookup — verified web candidates", () => {
         query,
         loadWebSearch: () =>
           Result.ok({
-            provider: webProviderWith([{ title: "KRS 0000123456" }]),
+            provider: webProviderWith([{ title: "KRS 0001952764" }]),
             observer: () => undefined,
           }),
       });
 
       expect(result).toMatchObject({
         type: "name-search-not-found",
-        candidates: [{ id: "0000123456", reason: "name-mismatch" }],
+        candidates: [{ id: "0001952764", reason: "name-mismatch" }],
       });
     },
   );
@@ -1253,7 +1259,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async (id) => krsHit(id, "Direct Company")),
-      query: "0000123456",
+      query: "0001952764",
       loadWebSearch: () => {
         providerLoads += 1;
         return Result.ok({
@@ -1267,7 +1273,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
     expect(result).toEqual({
       type: "lookup",
       registry: "krs",
-      hit: krsHit("0000123456", "Direct Company"),
+      hit: krsHit("0001952764", "Direct Company"),
     });
     expect(webCalls).toBe(0);
     expect(providerLoads).toBe(0);

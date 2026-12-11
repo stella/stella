@@ -6,7 +6,7 @@ import type { OrsrRawExtractResponse } from "./types.js";
 
 const readFixture = async (): Promise<OrsrRawExtractResponse> => {
   const value: unknown = await Bun.file(
-    new URL("__fixtures__/extract-eset.json", import.meta.url),
+    new URL("__fixtures__/extract-sro.json", import.meta.url),
   ).json();
   // SAFETY: captured registry fixture is consumed by the defensive parser.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
@@ -26,17 +26,17 @@ describe("ORSR normalized projection", () => {
       value: {
         courtName: "Mestský súd Bratislava III",
         section: "Sro",
-        idNumber: "3586",
-        reference: "Sro 3586/B",
+        idNumber: "29841",
+        reference: "Sro 29841/B",
       },
     });
     expect(entity.shareCapital).toMatchObject({
       availability: "available",
-      value: { text: "140 000 EUR" },
+      value: { text: "116 000 EUR" },
     });
     expect(entity.shareCapitalPaid).toMatchObject({
       availability: "available",
-      value: { text: "140 000 EUR" },
+      value: { text: "116 000 EUR" },
     });
     expect(entity.actingClause).toMatchObject({
       availability: "available",
@@ -56,9 +56,9 @@ describe("ORSR normalized projection", () => {
 
   test("projects search rows without inventing unavailable status", () => {
     const result = toNormalizedSearchResult({
-      ico: "31333532",
-      name: "ESET, spol. s r.o.",
-      address: "Einsteinova 24, Bratislava",
+      ico: "98004310",
+      name: "Dunajská logistika, s.r.o.",
+      address: "Tematínska 9, Bratislava",
     });
     expect(result.status).toEqual({ availability: "not-supported" });
   });

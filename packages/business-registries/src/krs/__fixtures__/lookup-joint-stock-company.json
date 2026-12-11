@@ -1,0 +1,1192 @@
+{
+  "odpis": {
+    "rodzaj": "Aktualny",
+    "naglowekA": {
+      "rejestr": "RejP",
+      "numerKRS": "0001947279",
+      "dataCzasOdpisu": "11.06.2026 06:13:48",
+      "stanZDnia": "01.03.2026",
+      "dataRejestracjiWKRS": "17.04.2001",
+      "numerOstatniegoWpisu": 142,
+      "dataOstatniegoWpisu": "28.02.2026",
+      "sygnaturaAktSprawyDotyczacejOstatniegoWpisu": "WA.XIV NS-REJ.KRS/4127/26/318",
+      "oznaczenieSaduDokonujacegoOstatniegoWpisu": "SĄD REJONOWY DLA M.ST. WARSZAWY W WARSZAWIE, XIV WYDZIAŁ GOSPODARCZY KRAJOWEGO REJESTRU SĄDOWEGO",
+      "stanPozycji": 1
+    },
+    "dane": {
+      "dzial1": {
+        "danePodmiotu": {
+          "formaPrawna": "SPÓŁKA AKCYJNA",
+          "identyfikatory": {
+            "regon": "30986024900000",
+            "nip": "4000725283"
+          },
+          "nazwa": "WIŚLAŃSKIE STUDIO GIER SPÓŁKA AKCYJNA",
+          "daneOWczesniejszejRejestracji": {},
+          "czyProwadziDzialalnoscZInnymiPodmiotami": false,
+          "czyPosiadaStatusOPP": false
+        },
+        "siedzibaIAdres": {
+          "siedziba": {
+            "kraj": "POLSKA",
+            "wojewodztwo": "MAZOWIECKIE",
+            "powiat": "M.ST. WARSZAWA",
+            "gmina": "M.ST. WARSZAWA",
+            "miejscowosc": "WARSZAWA"
+          },
+          "adres": {
+            "ulica": "GROCHOWSKA",
+            "nrDomu": "207",
+            "miejscowosc": "WARSZAWA",
+            "kodPocztowy": "04-357",
+            "poczta": "WARSZAWA",
+            "kraj": "POLSKA"
+          },
+          "adresPocztyElektronicznej": "RELACJE.INWESTORSKIE@WISLANSKIESTUDIOGIER.PL",
+          "adresStronyInternetowej": "WWW.WISLANSKIESTUDIOGIER.PL",
+          "adresDoDoreczenElektronicznychWpisanyDoBAE": "AE:PL-31524-70918-QHKRM-15"
+        },
+        "umowaStatut": {
+          "informacjaOZawarciuZmianieUmowyStatutu": [
+            {
+              "zawarcieZmianaUmowyStatutu": "26.01.2001 R., REP. A NR 27108/2001, NOTARIUSZ TOMASZ WIDERA, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 16 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "03.06.2001 R., REP. A NR 17839/2001, NOTARIUSZ TOMASZ WIDERA, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 28 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "02.10.2001 R., REP. A NR 12428/2001, NOTARIUSZ JOLANTA BRZOZOWSKA-RYŚ, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 20 UST. 4 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "31.12.2001 R., REP. A NR 20817/2001, NOTARIUSZ KRZYSZTOF OLSZAK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 8 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "31.12.2002 R., REP. A NR 12535/2002, NOTARIUSZ MAŁGORZATA SKRZYPEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 29 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "11.07.2003 R., REP. A NR 26452/2003, NOTARIUSZ BEATA ZIELIŃSKA-MROCZEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 13 UST. 2 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "24.12.2005 R., REP. A NR 20023/2005, NOTARIUSZ KRZYSZTOF OLSZAK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 3 UST. 2 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "23.01.2006 R., REP. A NR 18175/2006, NOTARIUSZ KRZYSZTOF OLSZAK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 18 UST. 2 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "10.07.2007 R., REP. A NR 26182/2007, NOTARIUSZ JOLANTA BRZOZOWSKA-RYŚ, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 14 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "16.11.2007 R., REP. A NR 26373/2007, NOTARIUSZ BEATA ZIELIŃSKA-MROCZEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 30 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "16.11.2007 R., REP. A NR 9686/2007, NOTARIUSZ JOLANTA BRZOZOWSKA-RYŚ, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 6 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "30.03.2008 R., REP. A NR 1187/2008, NOTARIUSZ BEATA ZIELIŃSKA-MROCZEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 20 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "11.07.2009 R., REP. A NR 25003/2009, NOTARIUSZ JOLANTA BRZOZOWSKA-RYŚ, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 12 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "30.01.2010 R., REP. A NR 3995/2010, NOTARIUSZ TOMASZ WIDERA, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 4 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "11.07.2010 R., REP. A NR 8088/2010, NOTARIUSZ TOMASZ WIDERA, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 7 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "25.10.2010 R., REP. A NR 4799/2010, NOTARIUSZ MAŁGORZATA SKRZYPEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 16 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "14.12.2010 R., REP. A NR 15535/2010, NOTARIUSZ KRZYSZTOF OLSZAK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 28 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "08.07.2011 R., REP. A NR 12927/2011, NOTARIUSZ KRZYSZTOF OLSZAK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 16 UST. 2 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "27.12.2011 R., REP. A NR 16367/2011, NOTARIUSZ KRZYSZTOF OLSZAK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 6 UST. 2 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "04.12.2012 R., REP. A NR 21030/2012, NOTARIUSZ TOMASZ WIDERA, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 20 UST. 2 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "15.12.2015 R., REP. A NR 9734/2015, NOTARIUSZ TOMASZ WIDERA, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 2 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "04.06.2016 R., REP. A NR 8248/2016, NOTARIUSZ JOLANTA BRZOZOWSKA-RYŚ, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 5 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "16.12.2016 R., REP. A NR 12279/2016, NOTARIUSZ JOLANTA BRZOZOWSKA-RYŚ, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 23 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "22.10.2017 R., REP. A NR 12839/2017, NOTARIUSZ JOLANTA BRZOZOWSKA-RYŚ, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 2 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "03.10.2020 R., REP. A NR 22915/2020, NOTARIUSZ TOMASZ WIDERA, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 18 UST. 2 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "05.06.2021 R., REP. A NR 18076/2021, NOTARIUSZ BEATA ZIELIŃSKA-MROCZEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 12 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "09.07.2022 R., REP. A NR 20548/2022, NOTARIUSZ BEATA ZIELIŃSKA-MROCZEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 2 UST. 1 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "29.04.2023 R., REP. A NR 21838/2023, NOTARIUSZ BEATA ZIELIŃSKA-MROCZEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 18 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "17.06.2023 R., REP. A NR 2705/2023, NOTARIUSZ TOMASZ WIDERA, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 28 UST. 3 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "09.12.2024 R., REP. A NR 13019/2024, NOTARIUSZ BEATA ZIELIŃSKA-MROCZEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 20 UST. 2 STATUTU SPÓŁKI"
+            },
+            {
+              "zawarcieZmianaUmowyStatutu": "04.07.2025 R., REP. A NR 14651/2025, NOTARIUSZ BEATA ZIELIŃSKA-MROCZEK, KANCELARIA NOTARIALNA W WARSZAWIE, ZMIENIONO § 26 UST. 3 STATUTU SPÓŁKI"
+            }
+          ]
+        },
+        "pozostaleInformacje": {
+          "czasNaJakiUtworzonyZostalPodmiot": "NIEOZNACZONY",
+          "czyUmowaStatutPrzyznajeUprawnieniaOsobiste": false,
+          "czyObligatoriuszeMajaPrawoDoUdzialuWZysku": false
+        },
+        "kapital": {
+          "wysokoscKapitaluZakladowego": {
+            "wartosc": "48250000,00",
+            "waluta": "PLN"
+          },
+          "wysokoscKapitaluDocelowegoZapasowego": {
+            "wartosc": "3215400,00",
+            "waluta": "PLN"
+          },
+          "lacznaLiczbaAkcjiUdzialow": "48250000",
+          "wartoscJednejAkcji": {
+            "wartosc": "1,00",
+            "waluta": "PLN"
+          },
+          "czescKapitaluWplaconegoPokrytego": {
+            "wartosc": "48250000,00",
+            "waluta": "PLN"
+          },
+          "wartoscWarunkowegoPodwyzszeniaKapitaluZakladowego": {
+            "wartosc": "2400000,00",
+            "waluta": "PLN"
+          },
+          "wniesioneAporty": {
+            "okreslenieWartosciUdzialowObjetychZaAport": [
+              {
+                "wartosc": "12500000,00",
+                "waluta": "PLN"
+              }
+            ]
+          }
+        },
+        "emisjeAkcji": [
+          {
+            "nazwaSeriiAkcji": "SERIA A",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "SERIA B",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "SERIA C",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "C1",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "SERIA D",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "SERIA E",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "F",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "G",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "H",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "J",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "I",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "K",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "L",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "M",
+            "liczbaAkcjiWSerii": "0",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          },
+          {
+            "nazwaSeriiAkcji": "A – M",
+            "liczbaAkcjiWSerii": "48250000",
+            "czyAkcjeUprzywilejowaneLiczbaAkcjiRodzajUprzywilejowania": "AKCJE NIE SĄ UPRZYWILEJOWANE"
+          }
+        ],
+        "wzmiankaOUpowaznieniuDoEmisjiWarrantowSubskrypcyjnych": {
+          "czyZarzadJestUprawnionyDoEmisjiWarrantowSubskrypcyjnych": true
+        }
+      },
+      "dzial2": {
+        "reprezentacja": {
+          "nazwaOrganu": "ZARZĄD",
+          "sposobReprezentacji": "W PRZYPADKU ZARZĄDU JEDNOOSOBOWEGO DO REPREZENTOWANIA SPÓŁKI UPOWAŻNIONY JEST JEDNOOSOBOWO CZŁONEK ZARZĄDU.\nW PRZYPADKU POWOŁANIA ZARZĄDU WIELOOSOBOWEGO DO REPREZENTOWANIA SPÓŁKI UPOWAŻNIENI SĄ DWAJ CZŁONKOWIE ZARZĄDU DZIAŁAJĄCY ŁĄCZNIE ALBO JEDEN CZŁONEK ZARZĄDU DZIAŁAJĄCY ŁĄCZNIE Z PROKURENTEM.",
+          "sklad": [
+            {
+              "nazwisko": {
+                "nazwiskoICzlon": "H**********"
+              },
+              "imiona": {
+                "imie": "Z****",
+                "imieDrugie": "W******"
+              },
+              "identyfikator": {
+                "pesel": "7**********"
+              },
+              "funkcjaWOrganie": "CZŁONEK ZARZĄDU",
+              "czyZawieszona": false
+            },
+            {
+              "nazwisko": {
+                "nazwiskoICzlon": "L*******"
+              },
+              "imiona": {
+                "imie": "K**",
+                "imieDrugie": "S******"
+              },
+              "identyfikator": {
+                "pesel": "7**********"
+              },
+              "funkcjaWOrganie": "CZŁONEK ZARZĄDU",
+              "czyZawieszona": false
+            },
+            {
+              "nazwisko": {
+                "nazwiskoICzlon": "H********"
+              },
+              "imiona": {
+                "imie": "W******",
+                "imieDrugie": "K*****"
+              },
+              "identyfikator": {
+                "pesel": "7**********"
+              },
+              "funkcjaWOrganie": "CZŁONEK ZARZĄDU",
+              "czyZawieszona": false
+            },
+            {
+              "nazwisko": {
+                "nazwiskoICzlon": "S*********"
+              },
+              "imiona": {
+                "imie": "Z****",
+                "imieDrugie": "Z****"
+              },
+              "identyfikator": {
+                "pesel": "8**********"
+              },
+              "funkcjaWOrganie": "CZŁONEK ZARZĄDU",
+              "czyZawieszona": false
+            },
+            {
+              "nazwisko": {
+                "nazwiskoICzlon": "H*****"
+              },
+              "imiona": {
+                "imie": "Z****",
+                "imieDrugie": "S*********"
+              },
+              "identyfikator": {
+                "pesel": "7**********"
+              },
+              "funkcjaWOrganie": "CZŁONEK ZARZĄDU",
+              "czyZawieszona": false
+            },
+            {
+              "nazwisko": {
+                "nazwiskoICzlon": "H**"
+              },
+              "imiona": {
+                "imie": "H*******",
+                "imieDrugie": "B***********"
+              },
+              "identyfikator": {},
+              "funkcjaWOrganie": "CZŁONEK ZARZĄDU",
+              "czyZawieszona": false
+            },
+            {
+              "nazwisko": {
+                "nazwiskoICzlon": "A************"
+              },
+              "imiona": {
+                "imie": "S*******",
+                "imieDrugie": "S*********"
+              },
+              "identyfikator": {
+                "pesel": "7**********"
+              },
+              "funkcjaWOrganie": "CZŁONEK ZARZĄDU",
+              "czyZawieszona": false
+            }
+          ]
+        },
+        "organNadzoru": [
+          {
+            "nazwa": "RADA NADZORCZA",
+            "sklad": [
+              {
+                "nazwisko": {
+                  "nazwiskoICzlon": "H*****"
+                },
+                "imiona": {
+                  "imie": "W******",
+                  "imieDrugie": "Z****"
+                },
+                "identyfikator": {
+                  "pesel": "7**********"
+                }
+              },
+              {
+                "nazwisko": {
+                  "nazwiskoICzlon": "S*******"
+                },
+                "imiona": {
+                  "imie": "K**",
+                  "imieDrugie": "W******"
+                },
+                "identyfikator": {
+                  "pesel": "6**********"
+                }
+              },
+              {
+                "nazwisko": {
+                  "nazwiskoICzlon": "P*****"
+                },
+                "imiona": {
+                  "imie": "M****"
+                },
+                "identyfikator": {
+                  "dataUrodzenia": "03.11.1968"
+                }
+              },
+              {
+                "nazwisko": {
+                  "nazwiskoICzlon": "H*******",
+                  "nazwiskoIICzlon": "D******"
+                },
+                "imiona": {
+                  "imie": "L****"
+                },
+                "identyfikator": {
+                  "pesel": "7**********"
+                }
+              },
+              {
+                "nazwisko": {
+                  "nazwiskoICzlon": "B******",
+                  "nazwiskoIICzlon": "P**********"
+                },
+                "imiona": {
+                  "imie": "K*********",
+                  "imieDrugie": "S*********"
+                },
+                "identyfikator": {
+                  "pesel": "7**********"
+                }
+              }
+            ]
+          }
+        ],
+        "prokurenci": [
+          {
+            "nazwisko": {
+              "nazwiskoICzlon": "D**********"
+            },
+            "imiona": {
+              "imie": "K*********",
+              "imieDrugie": "W****"
+            },
+            "identyfikator": {
+              "pesel": "7**********"
+            },
+            "rodzajProkury": "ŁĄCZNA Z INNYM PROKURENTEM LUB CZŁONKIEM ZARZĄDU"
+          },
+          {
+            "nazwisko": {
+              "nazwiskoICzlon": "Z*********"
+            },
+            "imiona": {
+              "imie": "K*********",
+              "imieDrugie": "K**"
+            },
+            "identyfikator": {
+              "pesel": "7**********"
+            },
+            "rodzajProkury": "ŁĄCZNA Z INNYM PROKURENTEM LUB CZŁONKIEM ZARZĄDU"
+          }
+        ]
+      },
+      "dzial3": {
+        "przedmiotDzialalnosci": {
+          "przedmiotPrzewazajacejDzialalnosci": [
+            {
+              "opis": "DZIAŁALNOŚĆ W ZAKRESIE PROGRAMOWANIA GIER KOMPUTEROWYCH",
+              "kodDzial": "62",
+              "kodKlasa": "10",
+              "kodPodklasa": "A"
+            }
+          ],
+          "przedmiotPozostalejDzialalnosci": [
+            {
+              "opis": "PRODUKCJA GIER I ZABAWEK",
+              "kodDzial": "32",
+              "kodKlasa": "40",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "DZIAŁALNOŚĆ WYDAWNICZA W ZAKRESIE GIER KOMPUTEROWYCH",
+              "kodDzial": "58",
+              "kodKlasa": "21",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "DZIAŁALNOŚĆ WYDAWNICZA W ZAKRESIE POZOSTAŁEGO OPROGRAMOWANIA",
+              "kodDzial": "58",
+              "kodKlasa": "29",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "DZIERŻAWA WŁASNOŚCI INTELEKTUALNEJ I PODOBNYCH PRODUKTÓW, Z WYŁĄCZENIEM PRAC CHRONIONYCH PRAWEM AUTORSKIM",
+              "kodDzial": "77",
+              "kodKlasa": "40",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "SPRZEDAŻ HURTOWA URZĄDZEŃ TECHNOLOGII INFORMACYJNEJ I KOMUNIKACYJNEJ",
+              "kodDzial": "46",
+              "kodKlasa": "50",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "SPRZEDAŻ DETALICZNA NARZĘDZI TECHNOLOGII INFORMACYJNEJ I KOMUNIKACYJNEJ",
+              "kodDzial": "47",
+              "kodKlasa": "40",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "BADANIA NAUKOWE I PRACE ROZWOJOWE W DZIEDZINIE NAUK PRZYRODNICZYCH I TECHNICZNYCH",
+              "kodDzial": "72",
+              "kodKlasa": "10",
+              "kodPodklasa": "Z"
+            },
+            {
+              "opis": "POZOSTAŁA DZIAŁALNOŚĆ W ZAKRESIE PROGRAMOWANIA",
+              "kodDzial": "62",
+              "kodKlasa": "10",
+              "kodPodklasa": "B"
+            },
+            {
+              "opis": "POZOSTAŁA DZIAŁALNOŚĆ ZWIĄZANA Z DYSTRYBUCJĄ TREŚCI",
+              "kodDzial": "60",
+              "kodKlasa": "39",
+              "kodPodklasa": "Z"
+            }
+          ]
+        },
+        "wzmiankiOZlozonychDokumentach": {
+          "wzmiankaOZlozeniuRocznegoSprawozdaniaFinansowego": [
+            {
+              "dataZlozenia": "07.07.2002",
+              "zaOkresOdDo": "ROK 2001"
+            },
+            {
+              "dataZlozenia": "20.07.2003",
+              "zaOkresOdDo": "1.01.2002 R. - 31.12.2002 R."
+            },
+            {
+              "dataZlozenia": "09.10.2004",
+              "zaOkresOdDo": "01.01.2003 R. - 31.12.2003 R."
+            },
+            {
+              "dataZlozenia": "29.05.2005",
+              "zaOkresOdDo": "01.01.2004 R. - 31.12.2004 R."
+            },
+            {
+              "dataZlozenia": "27.05.2005",
+              "zaOkresOdDo": "01.01.2005 - 31.12.2005"
+            },
+            {
+              "dataZlozenia": "25.12.2007",
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006"
+            },
+            {
+              "dataZlozenia": "20.07.2008",
+              "zaOkresOdDo": "2007"
+            },
+            {
+              "dataZlozenia": "14.07.2009",
+              "zaOkresOdDo": "2008 ROK"
+            },
+            {
+              "dataZlozenia": "18.07.2010",
+              "zaOkresOdDo": "01.01.2009 - 31.12.2009"
+            },
+            {
+              "dataZlozenia": "24.07.2011",
+              "zaOkresOdDo": "01.01.2010 - 31.12.2010"
+            },
+            {
+              "dataZlozenia": "13.07.2012",
+              "zaOkresOdDo": "01.01.2011 - 31.12.2011"
+            },
+            {
+              "dataZlozenia": "25.05.2013",
+              "zaOkresOdDo": "01.01.2012 - 31.12.2012"
+            },
+            {
+              "dataZlozenia": "26.05.2014",
+              "zaOkresOdDo": "OD 01.01.2013 DO 31.12.2013"
+            },
+            {
+              "dataZlozenia": "23.06.2015",
+              "zaOkresOdDo": "OD 01.01.2014 DO 31.12.2014"
+            },
+            {
+              "dataZlozenia": "13.06.2016",
+              "zaOkresOdDo": "OD 01.01.2015 DO 31.12.2015"
+            },
+            {
+              "dataZlozenia": "17.06.2017",
+              "zaOkresOdDo": "OD 01.01.2016 DO 31.12.2016"
+            },
+            {
+              "dataZlozenia": "30.06.2018",
+              "zaOkresOdDo": "OD 01.01.2017 DO 31.12.2017"
+            },
+            {
+              "dataZlozenia": "15.06.2019",
+              "zaOkresOdDo": "OD 01.01.2018 DO 31.12.2018"
+            },
+            {
+              "dataZlozenia": "13.09.2020",
+              "zaOkresOdDo": "OD 01.01.2019 DO 31.12.2019"
+            },
+            {
+              "dataZlozenia": "11.07.2021",
+              "zaOkresOdDo": "OD 01.01.2020 DO 31.12.2020"
+            },
+            {
+              "dataZlozenia": "11.07.2022",
+              "zaOkresOdDo": "OD 01.01.2021 DO 31.12.2021"
+            },
+            {
+              "dataZlozenia": "01.07.2023",
+              "zaOkresOdDo": "OD 01.01.2022 DO 31.12.2022"
+            },
+            {
+              "dataZlozenia": "01.07.2024",
+              "zaOkresOdDo": "OD 01.01.2023 DO 31.12.2023"
+            },
+            {
+              "dataZlozenia": "07.07.2025",
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ],
+          "wzmiankaOZlozeniuOpiniiBieglegoRewidentaSprawozdaniaZBadania": [
+            {
+              "zaOkresOdDo": "ZA 2001 ROK"
+            },
+            {
+              "zaOkresOdDo": "1.01.2002 R. - 31.12.2002 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2003 R. - 31.12.2003 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2004 R. - 31.12.2004 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2005 - 31.12.2005"
+            },
+            {
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006"
+            },
+            {
+              "zaOkresOdDo": "2007"
+            },
+            {
+              "zaOkresOdDo": "2008 ROK"
+            },
+            {
+              "zaOkresOdDo": "01.01.2009 - 31.12.2009"
+            },
+            {
+              "zaOkresOdDo": "01.01.2010 - 31.12.2010"
+            },
+            {
+              "zaOkresOdDo": "01.01.2011 - 31.12.2011"
+            },
+            {
+              "zaOkresOdDo": "01.01.2012 - 31.12.2012"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2013 DO 31.12.2013"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2014 DO 31.12.2014"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2015 DO 31.12.2015"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2016 DO 31.12.2016"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2017 DO 31.12.2017"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2018 DO 31.12.2018"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2019 DO 31.12.2019"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2020 DO 31.12.2020"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2021 DO 31.12.2021"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2022 DO 31.12.2022"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2023 DO 31.12.2023"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ],
+          "wzmiankaOZlozeniuUchwalyPostanowieniaOZatwierdzeniuRocznegoSprawozdaniaFinansowego": [
+            {
+              "zaOkresOdDo": "ZA 2001 ROK"
+            },
+            {
+              "zaOkresOdDo": "1.01.2002 R. - 31.12.2002 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2003 R. - 31.12.2003 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2004 R. - 31.12.2004 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2005 - 31.12.2005"
+            },
+            {
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006"
+            },
+            {
+              "zaOkresOdDo": "2007"
+            },
+            {
+              "zaOkresOdDo": "2008 ROK"
+            },
+            {
+              "zaOkresOdDo": "01.01.2009 - 31.12.2009"
+            },
+            {
+              "zaOkresOdDo": "01.01.2010 - 31.12.2010"
+            },
+            {
+              "zaOkresOdDo": "01.01.2011 - 31.12.2011"
+            },
+            {
+              "zaOkresOdDo": "01.01.2012 - 31.12.2012"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2013 DO 31.12.2013"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2014 DO 31.12.2014"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2015 DO 31.12.2015"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2016 DO 31.12.2016"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2017 DO 31.12.2017"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2018 DO 31.12.2018"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2019 DO 31.12.2019"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2020 DO 31.12.2020"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2021 DO 31.12.2021"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2022 DO 31.12.2022"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2023 DO 31.12.2023"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ],
+          "wzmiankaOZlozeniuSprawozdaniaZDzialalnosci": [
+            {
+              "zaOkresOdDo": "ZA 2001 ROK"
+            },
+            {
+              "zaOkresOdDo": "1.01.2002 R. - 31.12.2002 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2003 R. - 31.12.2003 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2004 R. - 31.12.2004 R."
+            },
+            {
+              "zaOkresOdDo": "01.01.2005 - 31.12.2005"
+            },
+            {
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006"
+            },
+            {
+              "zaOkresOdDo": "2007"
+            },
+            {
+              "zaOkresOdDo": "2008 ROK"
+            },
+            {
+              "zaOkresOdDo": "01.01.2009 - 31.12.2009"
+            },
+            {
+              "zaOkresOdDo": "01.01.2010 - 31.12.2010"
+            },
+            {
+              "zaOkresOdDo": "01.01.2011 - 31.12.2011"
+            },
+            {
+              "zaOkresOdDo": "01.01.2012 - 31.12.2012"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2013 DO 31.12.2013"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2014 DO 31.12.2014"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2015 DO 31.12.2015"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2016 DO 31.12.2016"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2017 DO 31.12.2017"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2018 DO 31.12.2018"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2019 DO 31.12.2019"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2020 DO 31.12.2020"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2021 DO 31.12.2021"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2022 DO 31.12.2022"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2023 DO 31.12.2023"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ],
+          "wzmiankaOZlozeniuSprawozdaniaZAtestacjiSprawozdawczosciZrownowazonegoRozwoju": [
+            {
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ]
+        },
+        "sprawozdaniaGrupyKapitalowej": {
+          "wzmiankaOZlozeniuSkonsolidowanegoRocznegoSprawozdaniaFinansowego": [
+            {
+              "dataZlozenia": "25.12.2007",
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006"
+            },
+            {
+              "dataZlozenia": "20.07.2008",
+              "zaOkresOdDo": "2007"
+            },
+            {
+              "dataZlozenia": "14.07.2009",
+              "zaOkresOdDo": "2008 ROK"
+            },
+            {
+              "dataZlozenia": "24.07.2011",
+              "zaOkresOdDo": "01.01.2010 - 31.12.2010"
+            },
+            {
+              "dataZlozenia": "13.07.2012",
+              "zaOkresOdDo": "01.01.2011 - 31.12.2011"
+            },
+            {
+              "dataZlozenia": "25.05.2013",
+              "zaOkresOdDo": "01.01.2012 - 31.12.2012"
+            },
+            {
+              "dataZlozenia": "26.05.2014",
+              "zaOkresOdDo": "OD 01.01.2013 DO 31.12.2013"
+            },
+            {
+              "dataZlozenia": "23.06.2015",
+              "zaOkresOdDo": "OD 01.01.2014 DO 31.12.2014"
+            },
+            {
+              "dataZlozenia": "13.06.2016",
+              "zaOkresOdDo": "OD 01.01.2015 DO 31.12.2015"
+            },
+            {
+              "dataZlozenia": "17.06.2017",
+              "zaOkresOdDo": "OD 01.01.2016 DO 31.12.2016"
+            },
+            {
+              "dataZlozenia": "15.06.2019",
+              "zaOkresOdDo": "OD 01.01.2018 DO 31.12.2018"
+            },
+            {
+              "dataZlozenia": "19.09.2020",
+              "zaOkresOdDo": "OD 01.01.2019 DO 31.12.2019"
+            },
+            {
+              "dataZlozenia": "11.07.2021",
+              "zaOkresOdDo": "OD 01.01.2020 DO 31.12.2020"
+            },
+            {
+              "dataZlozenia": "11.07.2022",
+              "zaOkresOdDo": "OD 01.01.2021 DO 31.12.2021"
+            },
+            {
+              "dataZlozenia": "01.07.2023",
+              "zaOkresOdDo": "OD 01.01.2022 DO 31.12.2022"
+            },
+            {
+              "dataZlozenia": "01.07.2024",
+              "zaOkresOdDo": "OD 01.01.2023 DO 31.12.2023"
+            },
+            {
+              "dataZlozenia": "07.07.2025",
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ],
+          "wzmiankaOZlozeniuOpiniiBieglegoRewidentaSprawozdaniaZBadania": [
+            {
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006"
+            },
+            {
+              "zaOkresOdDo": "2007"
+            },
+            {
+              "zaOkresOdDo": "2008 ROK"
+            },
+            {
+              "zaOkresOdDo": "01.01.2010 - 31.12.2010"
+            },
+            {
+              "zaOkresOdDo": "01.01.2011 - 31.12.2011"
+            },
+            {
+              "zaOkresOdDo": "01.01.2012 - 31.12.2012"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2013 DO 31.12.2013"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2014 DO 31.12.2014"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2015 DO 31.12.2015"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2016 DO 31.12.2016"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2018 DO 31.12.2018"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2019 DO 31.12.2019"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2020 DO 31.12.2020"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2021 DO 31.12.2021"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2022 DO 31.12.2022"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2023 DO 31.12.2023"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ],
+          "wzmiankaOZlozeniuUchwalyPostanowieniaOZatwierdzeniuSkonsolidowanegoRocznegoSprawozdaniaFinansowego": [
+            {
+              "zaOkresOdDo": "01.01.2006 - 31.12.2006"
+            },
+            {
+              "zaOkresOdDo": "2007"
+            },
+            {
+              "zaOkresOdDo": "2008 ROK"
+            },
+            {
+              "zaOkresOdDo": "01.01.2010 - 31.12.2010"
+            },
+            {
+              "zaOkresOdDo": "01.01.2011 - 31.12.2011"
+            },
+            {
+              "zaOkresOdDo": "01.01.2012 - 31.12.2012"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2013 DO 31.12.2013"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2014 DO 31.12.2014"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2015 DO 31.12.2015"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2016 DO 31.12.2016"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2018 DO 31.12.2018"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2019 DO 31.12.2019"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2020 DO 31.12.2020"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2021 DO 31.12.2021"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2022 DO 31.12.2022"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2023 DO 31.12.2023"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ],
+          "wzmiankaOZlozeniuSprawozdaniaZDzialalnosciGrupyKapitalowejSpolkiDominujacejLacznie": [
+            {
+              "zaOkresOdDo": "2008 ROK"
+            },
+            {
+              "zaOkresOdDo": "01.01.2010 - 31.12.2010"
+            },
+            {
+              "zaOkresOdDo": "01.01.2011 - 31.12.2011"
+            },
+            {
+              "zaOkresOdDo": "01.01.2012 - 31.12.2012"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2013 DO 31.12.2013"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2014 DO 31.12.2014"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2015 DO 31.12.2015"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2016 DO 31.12.2016"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2018 DO 31.12.2018"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2019 DO 31.12.2019"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2020 DO 31.12.2020"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2021 DO 31.12.2021"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2022 DO 31.12.2022"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2023 DO 31.12.2023"
+            },
+            {
+              "zaOkresOdDo": "OD 01.01.2024 DO 31.12.2024"
+            }
+          ]
+        },
+        "informacjaODniuKonczacymRokObrotowy": {
+          "dzienKonczacyPierwszyRokObrotowy": "31.12.2001"
+        }
+      },
+      "dzial4": {},
+      "dzial5": {},
+      "dzial6": {
+        "polaczeniePodzialPrzeksztalcenie": [
+          {
+            "okreslenieOkolicznosci": "PRZEJĘCIE CZĘŚCI MAJĄTKU INNEJ SPÓŁKI W WYNIKU PODZIAŁU",
+            "opisPolaczeniaPodzialuPrzeksztalcenia": "PODZIAŁ SPÓŁKI PRZEDSIĘBIORSTWO INFORMATYCZNE ORZEŁ SPÓŁKA AKCYJNA PRZEZ WYDZIELENIE W TRYBIE ART. 529 § 1 PKT 4 KSH, PRZEZ PRZENIESIENIE CZĘŚCI MAJĄTKU SPÓŁKI DZIELONEJ NA WIŚLAŃSKIE STUDIO GIER S.A. (SPÓŁKA PRZEJMUJĄCA).\nUCHWAŁA NADZWYCZAJNEGO WALNEGO ZGROMADZENIA Z DNIA 02.10.2001 R., REP. A NR 27120/2001.",
+            "podmiotyPrzejmowane": [
+              {
+                "nazwa": "PRZEDSIĘBIORSTWO INFORMATYCZNE ORZEŁ SPÓŁKA AKCYJNA,------",
+                "krajNazwaRejestru": "------,",
+                "identyfikator": {
+                  "regon": "30083608300000"
+                }
+              }
+            ]
+          },
+          {
+            "okreslenieOkolicznosci": "PRZEJĘCIE INNEJ SPÓŁKI",
+            "opisPolaczeniaPodzialuPrzeksztalcenia": "POŁĄCZENIE W TRYBIE ART. 492 § 1 PKT 1 KSH (ŁĄCZENIE SIĘ PRZEZ PRZEJĘCIE) POPRZEZ PRZENIESIENIE CAŁEGO MAJĄTKU WSG INWESTYCJE SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ (SPÓŁKA PRZEJMOWANA) NA WIŚLAŃSKIE STUDIO GIER S.A. (SPÓŁKA PRZEJMUJĄCA), BEZ PODWYŻSZENIA KAPITAŁU ZAKŁADOWEGO SPÓŁKI PRZEJMUJĄCEJ.\nUCHWAŁA NADZWYCZAJNEGO WALNEGO ZGROMADZENIA Z DNIA 14.12.2010 R., REP. A NR 26699/2010.",
+            "podmiotyPrzejmowane": [
+              {
+                "nazwa": "WSG INWESTYCJE SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ,------",
+                "krajNazwaRejestru": "------,",
+                "identyfikator": {
+                  "regon": "30496289600000"
+                }
+              }
+            ]
+          },
+          {
+            "okreslenieOkolicznosci": "PRZEJĘCIE INNEJ SPÓŁKI",
+            "opisPolaczeniaPodzialuPrzeksztalcenia": "POŁĄCZENIE W TRYBIE ART. 492 § 1 PKT 1 KSH (ŁĄCZENIE SIĘ PRZEZ PRZEJĘCIE) POPRZEZ PRZENIESIENIE CAŁEGO MAJĄTKU WSG PRODUKCJA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ (SPÓŁKA PRZEJMOWANA) NA WIŚLAŃSKIE STUDIO GIER S.A. (SPÓŁKA PRZEJMUJĄCA), BEZ PODWYŻSZENIA KAPITAŁU ZAKŁADOWEGO SPÓŁKI PRZEJMUJĄCEJ.\nUCHWAŁA NADZWYCZAJNEGO WALNEGO ZGROMADZENIA Z DNIA 18.09.2011 R., REP. A NR 23841/2011.",
+            "podmiotyPrzejmowane": [
+              {
+                "nazwa": "WSG PRODUKCJA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ,------",
+                "krajNazwaRejestru": "------,",
+                "identyfikator": {
+                  "regon": "30262146400000"
+                }
+              }
+            ]
+          },
+          {
+            "okreslenieOkolicznosci": "PRZEJĘCIE INNEJ SPÓŁKI",
+            "opisPolaczeniaPodzialuPrzeksztalcenia": "POŁĄCZENIE W TRYBIE ART. 492 § 1 PKT 1 KSH (ŁĄCZENIE SIĘ PRZEZ PRZEJĘCIE) POPRZEZ PRZENIESIENIE CAŁEGO MAJĄTKU WSG MARKI SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ (SPÓŁKA PRZEJMOWANA) NA WIŚLAŃSKIE STUDIO GIER S.A. (SPÓŁKA PRZEJMUJĄCA), BEZ PODWYŻSZENIA KAPITAŁU ZAKŁADOWEGO SPÓŁKI PRZEJMUJĄCEJ.\nUCHWAŁA NADZWYCZAJNEGO WALNEGO ZGROMADZENIA Z DNIA 15.12.2015 R., REP. A NR 2135/2015.",
+            "podmiotyPrzejmowane": [
+              {
+                "nazwa": "WSG MARKI SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ,------",
+                "krajNazwaRejestru": "------,",
+                "identyfikator": {
+                  "regon": "30849754500000"
+                }
+              }
+            ]
+          },
+          {
+            "okreslenieOkolicznosci": "PRZEJĘCIE INNEJ SPÓŁKI",
+            "opisPolaczeniaPodzialuPrzeksztalcenia": "POŁĄCZENIE W TRYBIE ART. 492 § 1 PKT 1 KSH (ŁĄCZENIE SIĘ PRZEZ PRZEJĘCIE) POPRZEZ PRZENIESIENIE CAŁEGO MAJĄTKU WSG LICENCJE SPÓŁKA AKCYJNA (SPÓŁKA PRZEJMOWANA) NA WIŚLAŃSKIE STUDIO GIER S.A. (SPÓŁKA PRZEJMUJĄCA), BEZ PODWYŻSZENIA KAPITAŁU ZAKŁADOWEGO SPÓŁKI PRZEJMUJĄCEJ.\nUCHWAŁA NADZWYCZAJNEGO WALNEGO ZGROMADZENIA Z DNIA 10.12.2016 R., REP. A NR 1348/2016.",
+            "podmiotyPrzejmowane": [
+              {
+                "nazwa": "WSG LICENCJE SPÓŁKA AKCYJNA,------",
+                "krajNazwaRejestru": "------,",
+                "identyfikator": {
+                  "regon": "30810112200000"
+                }
+              }
+            ]
+          },
+          {
+            "okreslenieOkolicznosci": "PRZEJĘCIE INNEJ SPÓŁKI",
+            "opisPolaczeniaPodzialuPrzeksztalcenia": "POŁĄCZENIE W TRYBIE ART. 492 § 1 PKT 1 KSH (ŁĄCZENIE SIĘ PRZEZ PRZEJĘCIE) POPRZEZ PRZENIESIENIE CAŁEGO MAJĄTKU WSG SKLEP SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ (SPÓŁKA PRZEJMOWANA) NA WIŚLAŃSKIE STUDIO GIER S.A. (SPÓŁKA PRZEJMUJĄCA), BEZ PODWYŻSZENIA KAPITAŁU ZAKŁADOWEGO SPÓŁKI PRZEJMUJĄCEJ.\nUCHWAŁA NADZWYCZAJNEGO WALNEGO ZGROMADZENIA Z DNIA 31.12.2022 R., REP. A NR 1734/2022.",
+            "podmiotyPrzejmowane": [
+              {
+                "nazwa": "WSG SKLEP SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ, SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ",
+                "krajNazwaRejestru": "POLSKA, KRAJOWY REJESTR SĄDOWY",
+                "krs": {
+                  "krs": "0001947210"
+                },
+                "nazwaSadu": "*******",
+                "identyfikator": {
+                  "regon": "30028361000000"
+                }
+              }
+            ]
+          },
+          {
+            "okreslenieOkolicznosci": "PRZEJĘCIE INNEJ SPÓŁKI",
+            "opisPolaczeniaPodzialuPrzeksztalcenia": "POŁĄCZENIE W TRYBIE ART. 492 § 1 PKT 1 KSH (ŁĄCZENIE SIĘ PRZEZ PRZEJĘCIE) POPRZEZ PRZENIESIENIE CAŁEGO MAJĄTKU PIKSELOWA KUŹNIA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ (SPÓŁKA PRZEJMOWANA) NA WIŚLAŃSKIE STUDIO GIER S.A. (SPÓŁKA PRZEJMUJĄCA), BEZ PODWYŻSZENIA KAPITAŁU ZAKŁADOWEGO SPÓŁKI PRZEJMUJĄCEJ.\nUCHWAŁA NADZWYCZAJNEGO WALNEGO ZGROMADZENIA Z DNIA 17.06.2023 R., REP. A NR 10196/2023.",
+            "podmiotyPrzejmowane": [
+              {
+                "nazwa": "PIKSELOWA KUŹNIA SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ, SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ",
+                "krajNazwaRejestru": "POLSKA, KRAJOWY REJESTR SĄDOWY",
+                "krs": {
+                  "krs": "0001947228"
+                },
+                "nazwaSadu": "*******",
+                "identyfikator": {
+                  "regon": "304054325"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

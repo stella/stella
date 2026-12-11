@@ -558,12 +558,15 @@ type DecideFromGitOptions = {
   readonly root: string;
   readonly base: string;
   readonly head: string;
+  /** This script's own output path, which never counts as a changeset. */
+  readonly output: string;
 };
 
 const decideFromGit = ({
   root,
   base,
   head,
+  output,
 }: DecideFromGitOptions): DependabotChangesetDecision => {
   const checkedOutHead = gitOutput(["rev-parse", "HEAD"], root).trim();
   const exactHead = gitOutput(["rev-parse", `${head}^{commit}`], root).trim();
@@ -583,6 +586,10 @@ const decideFromGit = ({
     ["diff", "--name-only", "-z", "--diff-filter=ACMRD", mergeBase, exactHead],
     root,
   );
+  // A branch carries this script's earlier output once the autofix commit
+  // lands. Counting it would satisfy the gate with the file under review, so
+  // the decision is re-derived from the dependency change alone and the
+  // committed output is verified against it.
   const addedChangesetFiles = gitPaths(
     [
       "diff",
@@ -595,7 +602,7 @@ const decideFromGit = ({
       ".changeset/*.md",
     ],
     root,
-  );
+  ).filter((file) => file !== output);
   const policy = loadChangesetPolicy(root);
   const changedSet = new Set(changedFiles);
   const manifests = policy.packageFiles.flatMap((packagePath) => {
@@ -651,7 +658,9 @@ const checkOutput = (
   const stat = lstatSync(absoluteOutput, { throwIfNoEntry: false });
   if (decision.status !== "create") {
     if (stat !== undefined) {
-      panic(`${absoluteOutput} exists but no Dependabot changeset is due`);
+      panic(
+        `${absoluteOutput} exists but no Dependabot changeset is due (${decision.reason}); remove it from the branch`,
+      );
     }
     return;
   }
@@ -670,7 +679,7 @@ export const runDependabotChangeset = (
   root: string = REPO_ROOT,
 ): number => {
   const { base, head, output, mode } = parseArgs(args);
-  const decision = decideFromGit({ root, base, head });
+  const decision = decideFromGit({ root, base, head, output });
   const absoluteOutput = path.join(root, output);
 
   if (mode === "check") {
@@ -689,12 +698,21 @@ export const runDependabotChangeset = (
       );
       return 0;
     case "create": {
-      if (lstatSync(absoluteOutput, { throwIfNoEntry: false }) !== undefined) {
-        panic(`Refusing to overwrite ${output}`);
+      const rendered = renderChangeset(decision.entries);
+      const stat = lstatSync(absoluteOutput, { throwIfNoEntry: false });
+      // A branch that already carries the changeset keeps it only when the
+      // bytes match: any other file at the path is left for a human.
+      if (stat !== undefined) {
+        if (
+          !stat.isFile() ||
+          readFileSync(absoluteOutput, "utf-8") !== rendered
+        ) {
+          panic(`Refusing to overwrite ${output}`);
+        }
+        process.stdout.write(`dependabot changeset: ${output} is current\n`);
+        return 0;
       }
-      writeFileSync(absoluteOutput, renderChangeset(decision.entries), {
-        flag: "wx",
-      });
+      writeFileSync(absoluteOutput, rendered, { flag: "wx" });
       process.stdout.write(
         `dependabot changeset: created ${output} for ${describeEntries(decision.entries)}\n`,
       );

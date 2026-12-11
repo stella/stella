@@ -1,3 +1,6 @@
+import { Result } from "better-result";
+
+import { copyToClipboard } from "@stll/clipboard";
 import { Temporal } from "@stll/time";
 
 import { env } from "@/env";
@@ -366,11 +369,22 @@ const textToHtml = (value: string): string =>
 
 export type DraftPlacement = "clipboard" | "composeBody" | "replyForm";
 
+/**
+ * The draft on the clipboard. A rejected write throws the clipboard's own
+ * error, which the caller shows as the placement's failure.
+ */
+const copyDraft = async (draft: string): Promise<"clipboard"> => {
+  const copied = await copyToClipboard(draft);
+  if (Result.isError(copied)) {
+    throw copied.error.cause;
+  }
+  return "clipboard";
+};
+
 export const placeDraft = async (draft: string): Promise<DraftPlacement> => {
   const item = getCurrentOfficeItem();
   if (!item) {
-    await navigator.clipboard.writeText(draft);
-    return "clipboard";
+    return await copyDraft(draft);
   }
 
   const body = item.body;
@@ -390,8 +404,7 @@ export const placeDraft = async (draft: string): Promise<DraftPlacement> => {
     return "replyForm";
   }
 
-  await navigator.clipboard.writeText(draft);
-  return "clipboard";
+  return await copyDraft(draft);
 };
 
 const createBrowserSampleSnapshot = (

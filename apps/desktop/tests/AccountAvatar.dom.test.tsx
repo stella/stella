@@ -33,8 +33,8 @@ const PICTURE =
 const connected = (avatar: string | null) =>
   ({
     account: {
-      email: "eliska.novakova@example.test",
-      name: "Eliška Nováková",
+      email: "zkusebni.ucet@example.test",
+      name: "Zkušební Účet",
       verifiedAt: "2026-10-27T07:30:00.000Z",
     },
     avatar,
@@ -54,7 +54,7 @@ test("an account without a picture shows its initials and no image", async () =>
   await act(async () => {
     await drainReactScheduler();
   });
-  expect(view.getByText("EN")).toBeTruthy();
+  expect(view.getByText("ZÚ")).toBeTruthy();
   expect(view.container.querySelector("img")).toBeNull();
 });
 
@@ -66,7 +66,7 @@ test("a picture that loads replaces the initials", async () => {
       PICTURE,
     );
   });
-  expect(view.queryByText("EN")).toBeNull();
+  expect(view.queryByText("ZÚ")).toBeNull();
 });
 
 test("a picture that fails to load leaves the initials", async () => {
@@ -77,7 +77,7 @@ test("a picture that fails to load leaves the initials", async () => {
   await act(async () => {
     await drainReactScheduler();
   });
-  expect(view.getByText("EN")).toBeTruthy();
+  expect(view.getByText("ZÚ")).toBeTruthy();
   expect(view.container.querySelector("img")).toBeNull();
 });
 

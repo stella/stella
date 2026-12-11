@@ -33,13 +33,33 @@ export const corpusContentHash = ({
   text,
   sections,
   ast,
-}: CorpusPayload): string => {
+}: CorpusPayload): string =>
+  storedCorpusContentHash({
+    text: text ?? "",
+    sections: JSON.stringify(sections ?? null),
+    ast: JSON.stringify(ast ?? null),
+  });
+
+/**
+ * The same hash over the payload as stored: the decoded strings of its
+ * text, sections and ast frames. A reader that holds the stored bytes
+ * checks them against a recorded hash without parsing them first.
+ */
+export const storedCorpusContentHash = ({
+  text,
+  sections,
+  ast,
+}: {
+  text: string;
+  sections: string;
+  ast: string;
+}): string => {
   const hasher = createSha256();
-  hasher.update(text ?? "");
+  hasher.update(text);
   hasher.update(FIELD_SEPARATOR);
-  hasher.update(JSON.stringify(sections ?? null));
+  hasher.update(sections);
   hasher.update(FIELD_SEPARATOR);
-  hasher.update(JSON.stringify(ast ?? null));
+  hasher.update(ast);
   return hasher.digest("hex");
 };
 

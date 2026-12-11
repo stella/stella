@@ -513,7 +513,7 @@ mod tests {
   #[test]
   fn a_linked_folder_is_named_by_its_own_name_and_a_run_resolves_it() {
     let place = Place::new();
-    let folder = place.folder("Smith v Jones");
+    let folder = place.folder("Lease dispute");
     let folders = place.folders();
 
     let id = folders.add(&folder).unwrap();
@@ -523,7 +523,7 @@ mod tests {
       fresh.statuses(),
       vec![LinkedFolderStatus {
         id: id.to_string(),
-        name: "Smith v Jones".to_owned(),
+        name: "Lease dispute".to_owned(),
         path: Place::real(&folder),
         state: LinkedFolderState::Available,
       }]
@@ -535,7 +535,7 @@ mod tests {
   #[test]
   fn a_report_names_the_folder_and_never_its_path() {
     let place = Place::new();
-    let folder = place.folder("Smith v Jones");
+    let folder = place.folder("Lease dispute");
     let folders = place.folders();
     let id = folders.add(&folder).unwrap();
 
@@ -545,7 +545,7 @@ mod tests {
       serde_json::to_value(&reports).unwrap(),
       serde_json::json!([{
         "id": id.to_string(),
-        "name": "Smith v Jones",
+        "name": "Lease dispute",
         "state": "available",
       }])
     );

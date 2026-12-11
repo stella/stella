@@ -29,7 +29,14 @@ export {
   type InvoiceIssueParty,
   type InvoiceIssueSeller,
 } from "./issue-requirements";
-export { calculateLineNetAmount, VAT_TREATMENTS } from "./line-amount";
+export {
+  calculateLineNetAmount,
+  issuedVatStatusOf,
+  type IssuerVatStatus,
+  issuerVatStatusOf,
+  sellerVatPayerAfterIssue,
+  VAT_TREATMENTS,
+} from "./line-amount";
 export {
   buildPolishQrPaymentPayload,
   type PolishQrPaymentInput,

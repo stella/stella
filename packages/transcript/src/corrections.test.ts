@@ -82,7 +82,7 @@ describe("learning a fix", () => {
 
   test("words kept as dictated contradict the fix", () => {
     const learned = learnFrom([fix("stela", "stella", "learning", 1)], {
-      corrections: [{ from: "Novakovi", to: "Novákovi" }],
+      corrections: [{ from: "Prvakovi", to: "Prvákovi" }],
       kept: [["stela", "poslala"]],
     });
     expect(learned.find(({ from }) => from === "stela")?.status).toBe(
@@ -119,17 +119,17 @@ describe("the changes another device learns from", () => {
   test("a dictation teaches its corrections, then the fixes kept as dictated", () => {
     const edits = {
       corrections: [
-        { from: "Novakovi", to: "Novákovi" },
-        { from: "Novakovi", to: "Novákovi" },
+        { from: "Prvakovi", to: "Prvákovi" },
+        { from: "Prvakovi", to: "Prvákovi" },
       ],
-      kept: [["stela", "poslala", "Novakovi"]],
+      kept: [["stela", "poslala", "Prvakovi"]],
     };
     expect(
       learnedFixChangesOf([fix("stela", "stella", "learning", 1)], edits),
     ).toEqual([
-      { type: "corrected", from: "Novakovi", to: "Novákovi" },
+      { type: "corrected", from: "Prvakovi", to: "Prvákovi" },
       { type: "kept", from: "stela" },
-      { type: "kept", from: "Novakovi" },
+      { type: "kept", from: "Prvakovi" },
     ]);
   });
 
@@ -146,7 +146,7 @@ describe("the changes another device learns from", () => {
 describe("learning a fix of case or of a repeated word", () => {
   test("a fix of the case inside a word is learned, not taken for a reversal", () => {
     const corrected = {
-      corrections: [{ from: "Mckenzie", to: "McKenzie" }],
+      corrections: [{ from: "Devops", to: "DevOps" }],
       kept: [],
     };
     const twice = learnFrom(learnFrom([], corrected), corrected);
@@ -154,9 +154,9 @@ describe("learning a fix of case or of a repeated word", () => {
   });
 
   test("the right spelling kept elsewhere does not contradict a case fix", () => {
-    const learned = learnFrom([fix("Mckenzie", "McKenzie", "learning", 1)], {
-      corrections: [{ from: "Novakovi", to: "Novákovi" }],
-      kept: [["pan", "McKenzie", "volal"]],
+    const learned = learnFrom([fix("Devops", "DevOps", "learning", 1)], {
+      corrections: [{ from: "Prvakovi", to: "Prvákovi" }],
+      kept: [["pan", "DevOps", "volal"]],
     });
     expect(learned.at(0)?.status).toBe("learning");
   });
@@ -172,10 +172,10 @@ describe("learning a fix of case or of a repeated word", () => {
 
   test("words put in between dictated words part their kept run", () => {
     const edits = editsOf(
-      span("", "Mc Kenzie volal dnes ráno Novakovi."),
-      "Mc John Kenzie volal dnes ráno Novákovi.",
+      span("", "Dev Ops volal dnes ráno Prvakovi."),
+      "Dev Sec Ops volal dnes ráno Prvákovi.",
     );
-    expect(edits.kept).toEqual([["Mc"], ["Kenzie", "volal", "dnes", "ráno"]]);
+    expect(edits.kept).toEqual([["Dev"], ["Ops", "volal", "dnes", "ráno"]]);
   });
 });
 
@@ -190,11 +190,11 @@ describe("applying what was learned", () => {
 
   test("a phrase matches word for word, whole words only", () => {
     expect(
-      applyLearnedFixes("Volal Baker Mc Kenzie a Stelana.", [
-        fix("Baker Mc Kenzie", "Baker McKenzie"),
+      applyLearnedFixes("Volal Agile Dev Ops a Stelaže.", [
+        fix("Agile Dev Ops", "Agile DevOps"),
         fix("stela", "stella"),
       ]),
-    ).toBe("Volal Baker McKenzie a Stelana.");
+    ).toBe("Volal Agile DevOps a Stelaže.");
   });
 
   test("a fix whose dictated words hold punctuation never matches their words alone", () => {

@@ -39,8 +39,8 @@ const messages = defaultMessages.localLinkedFolders;
 
 const linked: LinkedFolderStatus = {
   id: "0192f3a0-6b1c-7d2e-8f30-0000000000d1",
-  name: "Smith v Jones",
-  path: "/cases/Smith v Jones",
+  name: "Lease dispute",
+  path: "/cases/Lease dispute",
   state: "available",
 };
 

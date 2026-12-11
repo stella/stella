@@ -3,7 +3,6 @@ import type { CSSProperties, ReactNode, Ref } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { displayLanguageName } from "@stll/locales";
 import { Button } from "@stll/ui/button";
 import { ContextMenu } from "@stll/ui/context-menu";
 import type { ContextMenuAction } from "@stll/ui/context-menu";
@@ -37,7 +36,8 @@ import type {
   TemplateDensity,
   TemplateRowActions,
 } from "@/features/knowledge/views/templates/templates-seam";
-import { selectLang, useI18nStore } from "@/i18n/i18n-store";
+import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
+import { useMessageLocale } from "@/i18n/message-locale";
 import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
 
@@ -142,7 +142,8 @@ export const TemplateRowView = ({
   children,
 }: TemplateRowViewProps) => {
   const t = useTranslations();
-  const lang = useI18nStore(selectLang);
+  // Labels follow the catalogue on screen, not a language still loading.
+  const lang = useMessageLocale();
   const nameId = useId();
   const usageId = useId();
   const usageLabel = useLibraryUsageLabel();
@@ -304,11 +305,6 @@ export const TemplateRowView = ({
 
 // ── Row metadata (muted, small) ──────────────────────
 
-/** Endonym from the shared language list, with an Intl fallback localized to
- *  the UI language for tags outside the canonical list. */
-export const languageDisplayName = (tag: string, uiLang: string): string =>
-  displayLanguageName(tag, { displayLocale: uiLang });
-
 type RowStatsProps = {
   template: KnowledgeTemplate;
   lang: string;
@@ -341,7 +337,7 @@ const RowStats = ({ template, lang, usage, usageRef }: RowStatsProps) => {
         <span className="flex items-center gap-1">
           {template.languages.map((tag) => (
             <span
-              aria-label={languageDisplayName(tag, lang)}
+              aria-label={languagePickerLabel(tag, lang)}
               className="bg-muted text-3xs rounded-sm px-1.5 py-0.5 font-medium uppercase"
               key={tag}
               role="group"

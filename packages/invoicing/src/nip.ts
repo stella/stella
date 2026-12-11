@@ -6,7 +6,7 @@
 const NIP_WEIGHTS = [6, 5, 7, 2, 3, 4, 5, 6, 7] as const;
 
 /**
- * The ten NIP digits of a tax ID as people write it ("PL 526-000-12-46"),
+ * The ten NIP digits of a tax ID as people write it ("PL 360-773-91-90"),
  * or null when it is not a valid NIP.
  */
 export const parseNip = (value: string): string | null => {

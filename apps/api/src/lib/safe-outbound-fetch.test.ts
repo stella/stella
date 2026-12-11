@@ -739,7 +739,8 @@ describe("fetchWithResolvedAddress", () => {
         const result = await fetchStreamWithResolvedAddress({
           permit: grantThirdPartyOutboundPermit(),
           addresses: [
-            { address: "::1", family: 6 },
+            // TCP cannot connect to multicast, regardless of local listeners.
+            { address: "ff02::1", family: 6 },
             { address: "127.0.0.1", family: 4 },
           ],
           maxBytes: 1024,
@@ -747,7 +748,6 @@ describe("fetchWithResolvedAddress", () => {
           url: new URL(`http://example.test:${port}/events`),
         });
 
-        expect(Result.isOk(result)).toBe(true);
         if (Result.isError(result)) {
           throw result.error;
         }

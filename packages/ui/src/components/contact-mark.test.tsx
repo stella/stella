@@ -15,21 +15,21 @@ const segment = (text: string) => graphemes.segment(text);
 
 describe("contactMarkInitials", () => {
   test.each([
-    { name: "Adolf Born", initials: "AB" },
-    { name: "Maria da Silva Souza", initials: "MS" },
-    { name: "Jan van Houten", initials: "JH" },
-    { name: "JUDr. Tomáš Havelka, Ph.D.", initials: "TH" },
-    { name: "Tomáš Havelka MBA", initials: "TH" },
-    { name: "T. Havelka", initials: "TH" },
-    { name: "A.J. Cook", initials: "AC" },
-    { name: "ilse brandt", initials: "IB" },
-    { name: "Madonna", initials: "M" },
-    { name: "Émile Zola", initials: "ÉZ" },
-    { name: "Čeněk Dvořák", initials: "ČD" },
-    { name: "王小明", initials: "王" },
-    { name: "김 민수", initials: "김민" },
+    { name: "Alfa Beta", initials: "AB" },
+    { name: "Modrá da Skála Stráň", initials: "MS" },
+    { name: "Jaro van Hora", initials: "JH" },
+    { name: "JUDr. Tereza Hlaváčková, Ph.D.", initials: "TH" },
+    { name: "Tereza Hlaváčková MBA", initials: "TH" },
+    { name: "T. Hlaváčková", initials: "TH" },
+    { name: "A.J. Cedr", initials: "AC" },
+    { name: "inkoust barva", initials: "IB" },
+    { name: "Mozaika", initials: "M" },
+    { name: "Éter Zóna", initials: "ÉZ" },
+    { name: "Čtvrtek Dvůr", initials: "ČD" },
+    { name: "欧阳思远", initials: "欧" },
+    { name: "한 서연", initials: "한서" },
     { name: "Dr.", initials: "D" },
-    { name: "Dr Alex Reed", initials: "AR" },
+    { name: "Dr Alfa Rosa", initials: "AR" },
   ])("marks the person $name as $initials", ({ name, initials }) => {
     expect(contactMarkInitials({ type: "person", name, segment })).toBe(
       initials,
@@ -37,20 +37,20 @@ describe("contactMarkInitials", () => {
   });
 
   test.each([
-    { name: "Apple Inc.", initials: "A" },
+    { name: "Maple Inc.", initials: "M" },
     { name: "Padaria Pão Quente Ltda", initials: "PP" },
-    { name: "Havelka a syn, s.r.o.", initials: "H" },
-    { name: "Stavby Morava spol. s r. o.", initials: "SM" },
-    { name: "Kowalski Sp. z o.o.", initials: "K" },
-    { name: "Müller Bau GmbH & Co. KG", initials: "MB" },
-    { name: "Smith, Jones & Partners LLP", initials: "SJ" },
+    { name: "Hvězda a syn, s.r.o.", initials: "H" },
+    { name: "Stavby Modrá spol. s r. o.", initials: "SM" },
+    { name: "Kamień Sp. z o.o.", initials: "K" },
+    { name: "Mühle Bau GmbH & Co. KG", initials: "MB" },
+    { name: "Stone, Jetty & Partners LLP", initials: "SJ" },
     { name: "„Dobrá firma“ a.s.", initials: "DF" },
-    { name: "eBay Inc", initials: "E" },
-    { name: "Law of the Sea Institute", initials: "LS" },
+    { name: "eShop Inc", initials: "E" },
+    { name: "Law of the Sky Institute", initials: "LS" },
     { name: "abc def", initials: "A" },
     { name: "red Maple", initials: "RM" },
     { name: "Aster S. R.O.", initials: "A" },
-    { name: "3M Company", initials: "3" },
+    { name: "3D Company", initials: "3" },
     { name: "Inc", initials: "I" },
     { name: "Ltd Co", initials: "L" },
   ])("marks the organization $name as $initials", ({ name, initials }) => {
@@ -70,7 +70,7 @@ describe("contactMarkInitials", () => {
     expect(
       contactMarkInitials({
         type: "person",
-        name: "ilker işık",
+        name: "ilk iş",
         locale: "tr",
         segment,
       }),
@@ -93,7 +93,7 @@ describe("contactMarkInitials", () => {
 describe("ContactMark", () => {
   test("draws a person as a circle with initials", () => {
     const markup = renderToStaticMarkup(
-      <ContactMark className="size-5" name="Adolf Born" type="person" />,
+      <ContactMark className="size-5" name="Alfa Beta" type="person" />,
     );
     expect(markup).toContain('aria-hidden="true"');
     expect(markup).toContain('data-slot="contact-mark"');
@@ -106,10 +106,10 @@ describe("ContactMark", () => {
 
   test("draws an organization as a rounded square", () => {
     const markup = renderToStaticMarkup(
-      <ContactMark name="Apple Inc." type="organization" />,
+      <ContactMark name="Maple Inc." type="organization" />,
     );
     expect(markup).toContain('rx="5"');
-    expect(markup).toContain(">A</text>");
+    expect(markup).toContain(">M</text>");
   });
 
   test("falls back to the type's glyph without a name", () => {

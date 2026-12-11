@@ -15,8 +15,8 @@ import { env } from "@/api/env";
 import { BACKGROUND_REPLAY_ARMS } from "@/api/handlers/case-law/ingestion/replay";
 import { QUEUE_REQUEUE_OUTCOME } from "@/api/lib/bullmq-requeue";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
 import { READ_BUDGETS, readBudgetPages } from "@/api/lib/db/read-budgets";
-import { READ_COMMITTED_BEGIN } from "@/api/lib/db/read-committed-unit";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   corpusProjectionOutstandingIntentProbe,

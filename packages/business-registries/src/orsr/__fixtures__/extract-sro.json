@@ -1,0 +1,1964 @@
+{
+  "createDateTime": "2026-05-31T06:32:59.8373472+02:00",
+  "dataSyncDate": "2026-05-28T19:22:28.647",
+  "fileReference": {
+    "section": "Sro",
+    "insertNumber": 29841,
+    "court": "B",
+    "formattedValueSpaced": "Sro 29841/B",
+    "formattedValueUrlSafe": "Sro 29841 B"
+  },
+  "legalForm": "SpolocnostsRucenimObmedzenym",
+  "courtName": "Mestský súd Bratislava III",
+  "legalPerson": {
+    "corporateBody": {
+      "corporateBodyFullName": [
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Tavira Systems, spol. s r.o."
+        }
+      ],
+      "legalForm": [
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "item": {
+            "codelistCode": "Corwin-CL000056",
+            "codelistItem": {
+              "itemCode": "3",
+              "itemName": "Spoločnosť s ručením obmedzeným"
+            }
+          }
+        }
+      ],
+      "organizationUnit": [],
+      "establishment": "1991-09-17T00:00:00",
+      "termination": null,
+      "activities": [
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "nákup a predaj výpočtovej techniky, elektroniky, kancelárskej techniky a kancelárskych potrieb",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "poskytovanie softwaru /predaj hotových programov na základe zmluvy s autormi alebo vyhotovovanie programov na zákazku/",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "poradenstvo v oblasti výpočtovej techniky a automatizovaných systémov riadenia",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "kúpa rozličného tovaru za účelom jeho ďalšieho predaja a predaj v rozsahu voľnej živnosti",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "reklamná a inzertná činnosť",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "grafická úprava textov pomocou výpočtovej techniky",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2012-03-14T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "vykonávanie mimoškolskej vzdelávacej činnosti",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2017-02-08T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Prenájom nehnuteľností spojený s poskytovaním iných než základných služieb spojených s prenájmom",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2017-02-08T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Prenájom hnuteľných vecí",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2017-02-08T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Sprostredkovateľská činnosť v oblasti obchodu, služieb, výroby",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2017-02-08T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "(l)\tprenájom nehnuteľností spojený s poskytovaním základných služieb spojených s prenájmom",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "počítačové služby a služby súvisiace s počítačovým spracovaním údajov",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2021-09-28T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Konzultačné, poradenské, tréningové a koučovacie služby v oblasti rozvoja ľudských zdrojov",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2021-09-28T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Organizovanie športových, kultúrnych a iných spoločenských podujatí",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2021-09-28T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Vydavateľská činnosť",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2021-09-28T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Vedenie účtovníctva",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2024-02-19T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Certifikovaný audítor kybernetickej bezpečnosti",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2024-02-19T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Činnosť podnikateľských, organizačných a ekonomických poradcov",
+          "economicActivityClassification": null
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2024-02-19T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "economicActivityDescription": "Služby v oblasti administratívnej správy a služby organizačno-hospodárskej povahy",
+          "economicActivityClassification": null
+        }
+      ],
+      "otherLegalFacts": [
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Spoločnosť s ručením obmedzeným bola založená spoločenskou zmluvou zo dňa 26. 6. 1991 v zmysle Zákona č. 513/91 Zb. \r\nStary spis: S.r.o.   6418 "
+        },
+        {
+          "current": true,
+          "effectiveFrom": "1999-02-07T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Zvýšenie základného imania schválené na valnom zhromaždení dňa 3.4.1997.\r\nSpoločenská zmluva - úplné znenie zo dňa 28.6.1998."
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2004-03-22T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Zápisnica z valného zhromaždenia zo dňa 21.2.2004. Dodatok č. 1 k spoločenskej zmluve zo dňa 2.3.2004."
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2007-04-26T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 16.4.2007."
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2008-07-23T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Zápisnica z valného zhromaždenia zo dňa 06.04.2008."
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2009-02-19T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Zápisnica z valného zhromaždenia zo dňa 21.10.2008."
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2009-06-01T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Rozhodnutie jediného spoločníka zo dňa 24.05.2009 o zlúčení so spoločnosťou Kalmar Software, s.r.o., so sídlom Hlavná 58/C, 040 01 Košice,  IČO: 98860208, zapísanej v obchodnom registri Okresného súdu Košice I, Oddiel Sro, Vložka č. 31876/V, ktorá bola zrušená bez likvidácie a jej zlučení so spoločnosťou Tavira Systems, spol.  s r.o., so sídlom Kopčianska 92, 851 01 Bratislava,  IČO: 98327381, zapísanou v obchodnom registri Okresného súdu Bratislava I, Oddiel Sro, Vložka č. 29841/B, ktorá sa na základe zmluvy o zlúčení zo dňa 24.05.2009, spísanej vo forme notárskej zápisnice N 57/2009, Nz 14402/2009 notárkou JUDr. Zuzanou Halásovou, stáva právnym nástupcom Kalmar Software, s.r.o. a preberá všetky jej práva a záväzky. "
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2012-03-14T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Zápisnica z valného zhromaždenia zo dňa 30.01.2012."
+        },
+        {
+          "current": true,
+          "effectiveFrom": "2014-11-15T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 29.10.2014. Zmluva o zlúčení zo dňa 09.11.2014 vo forme notárskej zápisnice č. N 1127/2014, Nz 38804/2014, NCRls 39615/2014."
+        }
+      ],
+      "equity": [
+        {
+          "current": true,
+          "effectiveFrom": "2008-07-23T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "currency": {
+            "item": "EUR"
+          },
+          "equityValue": 116000,
+          "equityValueSpecified": true,
+          "equityValuePaid": 116000,
+          "equityValuePaidSpecified": true,
+          "equityValueApproved": 0,
+          "equityValueApprovedSpecified": false
+        }
+      ],
+      "shares": [],
+      "deposits": [
+        {
+          "stakeholder": [
+            {
+              "current": true,
+              "effectiveFrom": "2021-02-16T00:00:00",
+              "effectiveTo": "0001-01-01T00:00:00",
+              "effectiveToSpecified": false,
+              "value": "Ing. Pavol Vrabec"
+            }
+          ],
+          "shareholder": [],
+          "depositPayedValue": 25520,
+          "depositType2": null,
+          "depositValue2": null,
+          "depositPayedValue2": null,
+          "lien": null,
+          "lienDatas": [],
+          "depositType": null,
+          "depositValue": 25520,
+          "currency": {
+            "item": {
+              "codelistCode": "Corwin-CL010076",
+              "codelistItem": {
+                "itemCode": "6",
+                "itemName": "EUR"
+              }
+            }
+          },
+          "depositDueDate": "0001-01-01T00:00:00",
+          "depositDueDateSpecified": false,
+          "current": true,
+          "effectiveFrom": "2008-07-23T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholder": [
+            {
+              "current": true,
+              "effectiveFrom": "2021-02-16T00:00:00",
+              "effectiveTo": "0001-01-01T00:00:00",
+              "effectiveToSpecified": false,
+              "value": "Ing. Michal Turček"
+            }
+          ],
+          "shareholder": [],
+          "depositPayedValue": 26390,
+          "depositType2": null,
+          "depositValue2": null,
+          "depositPayedValue2": null,
+          "lien": null,
+          "lienDatas": [],
+          "depositType": null,
+          "depositValue": 26390,
+          "currency": {
+            "item": {
+              "codelistCode": "Corwin-CL010076",
+              "codelistItem": {
+                "itemCode": "6",
+                "itemName": "EUR"
+              }
+            }
+          },
+          "depositDueDate": "0001-01-01T00:00:00",
+          "depositDueDateSpecified": false,
+          "current": true,
+          "effectiveFrom": "2008-07-23T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholder": [
+            {
+              "current": true,
+              "effectiveFrom": "2021-02-16T00:00:00",
+              "effectiveTo": "0001-01-01T00:00:00",
+              "effectiveToSpecified": false,
+              "value": "Ing. Radovan Kollár"
+            }
+          ],
+          "shareholder": [],
+          "depositPayedValue": 14065,
+          "depositType2": null,
+          "depositValue2": null,
+          "depositPayedValue2": null,
+          "lien": null,
+          "lienDatas": [],
+          "depositType": null,
+          "depositValue": 14065,
+          "currency": {
+            "item": {
+              "codelistCode": "Corwin-CL010076",
+              "codelistItem": {
+                "itemCode": "6",
+                "itemName": "EUR"
+              }
+            }
+          },
+          "depositDueDate": "0001-01-01T00:00:00",
+          "depositDueDateSpecified": false,
+          "current": true,
+          "effectiveFrom": "2008-07-23T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholder": [
+            {
+              "current": true,
+              "effectiveFrom": "2020-01-30T00:00:00",
+              "effectiveTo": "0001-01-01T00:00:00",
+              "effectiveToSpecified": false,
+              "value": "Ing. Marek Gábor"
+            }
+          ],
+          "shareholder": [],
+          "depositPayedValue": 14065,
+          "depositType2": null,
+          "depositValue2": null,
+          "depositPayedValue2": null,
+          "lien": null,
+          "lienDatas": [],
+          "depositType": null,
+          "depositValue": 14065,
+          "currency": {
+            "item": {
+              "codelistCode": "Corwin-CL010076",
+              "codelistItem": {
+                "itemCode": "6",
+                "itemName": "EUR"
+              }
+            }
+          },
+          "depositDueDate": "0001-01-01T00:00:00",
+          "depositDueDateSpecified": false,
+          "current": true,
+          "effectiveFrom": "2008-07-23T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholder": [
+            {
+              "current": true,
+              "effectiveFrom": "2021-02-16T00:00:00",
+              "effectiveTo": "0001-01-01T00:00:00",
+              "effectiveToSpecified": false,
+              "value": "RNDr. Andrej Zelenák"
+            }
+          ],
+          "shareholder": [],
+          "depositPayedValue": 10440,
+          "depositType2": null,
+          "depositValue2": null,
+          "depositPayedValue2": null,
+          "lien": null,
+          "lienDatas": [],
+          "depositType": null,
+          "depositValue": 10440,
+          "currency": {
+            "item": {
+              "codelistCode": "Corwin-CL010076",
+              "codelistItem": {
+                "itemCode": "6",
+                "itemName": "EUR"
+              }
+            }
+          },
+          "depositDueDate": "0001-01-01T00:00:00",
+          "depositDueDateSpecified": false,
+          "current": true,
+          "effectiveFrom": "2008-07-23T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholder": [
+            {
+              "current": true,
+              "effectiveFrom": "2024-02-15T00:00:00",
+              "effectiveTo": "0001-01-01T00:00:00",
+              "effectiveToSpecified": false,
+              "value": "Jozef Hudák"
+            }
+          ],
+          "shareholder": [],
+          "depositPayedValue": 25520,
+          "depositType2": null,
+          "depositValue2": null,
+          "depositPayedValue2": null,
+          "lien": null,
+          "lienDatas": [],
+          "depositType": null,
+          "depositValue": 25520,
+          "currency": {
+            "item": {
+              "codelistCode": "Corwin-CL010076",
+              "codelistItem": {
+                "itemCode": "6",
+                "itemName": "EUR"
+              }
+            }
+          },
+          "depositDueDate": "0001-01-01T00:00:00",
+          "depositDueDateSpecified": false,
+          "current": true,
+          "effectiveFrom": "2024-02-15T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        }
+      ],
+      "legalStatus": null,
+      "legalStatusEvents": [],
+      "statutoryBodyType": [
+        {
+          "current": true,
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "konatelia"
+        }
+      ],
+      "statutoryBody": [
+        {
+          "statutoryBodyType": null,
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Pavol Vrabec",
+                "legalName": null,
+                "givenName": [
+                  "Pavol"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Vrabec"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Nové Mesto"
+                },
+                "district": null,
+                "streetName": "Trnavská cesta",
+                "additionalStreetData": null,
+                "buildingNumber": "72/B",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "83104",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": "1991-09-17T00:00:00",
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-04-21T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "statutoryBodyType": null,
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Michal Turček",
+                "legalName": null,
+                "givenName": [
+                  "Michal"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Turček"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Ružinov"
+                },
+                "district": null,
+                "streetName": "Radlinského",
+                "additionalStreetData": null,
+                "buildingNumber": "14",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "82108",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": "1991-09-17T00:00:00",
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-04-21T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "statutoryBodyType": null,
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Radovan Kollár",
+                "legalName": null,
+                "givenName": [
+                  "Radovan"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Kollár"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Nové Mesto"
+                },
+                "district": null,
+                "streetName": "Jelenia",
+                "additionalStreetData": null,
+                "buildingNumber": "5621/9A",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "831 01",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": "2022-12-16T00:00:00",
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2023-01-04T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        }
+      ],
+      "authorizationToExecute": [
+        {
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false,
+          "value": "V mene spoločnosti voči tretím osobám konajú a podpisujú vždy dvaja konatelia spoločne. V mene spoločnosti konatelia podpisujú tak, že k napísanému alebo vytlačenému obchodnému menu spoločnosti pripoja dvaja konatelia svoj podpis, pričom pri podpise musí byť vždy uvedené slovo „konateľ“."
+        }
+      ],
+      "stakeholder": [
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "Predchodca",
+                "itemName": "Predchodca"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": null,
+            "corporateBody": {
+              "corporateBodyFullName": "Kalmar Software s.r.o.",
+              "legalForm": null,
+              "activities": null,
+              "otherLegalFacts": null,
+              "equity": null,
+              "legalStatus": null,
+              "legalStatusEvents": null,
+              "statutoryBodyType": null,
+              "statutoryBody": [],
+              "authorizationToExecute": null,
+              "stakeholder": null,
+              "proxyHolderAuthorizationToExecute": null,
+              "liquidatorAuthorizationToExecute": null,
+              "source": null,
+              "stateLaw": null
+            },
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Košice"
+                },
+                "district": null,
+                "streetName": "Hlavná",
+                "additionalStreetData": null,
+                "buildingNumber": "58/C",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "04001",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100101",
+                        "itemName": "Sídlo právnickej osoby"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": [
+              {
+                "identifierType": {
+                  "item": {
+                    "codelistCode": "CL004001",
+                    "codelistItem": {
+                      "itemCode": "7",
+                      "itemName": "IČO (Identifikačné číslo organizácie)"
+                    }
+                  }
+                },
+                "identifierValue": "98860208"
+              }
+            ]
+          },
+          "function": null,
+          "functionCreationDate": null,
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": null,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2009-06-01T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "Predchodca",
+                "itemName": "Predchodca"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": null,
+            "corporateBody": {
+              "corporateBodyFullName": "Tavira Authentication s. r. o.",
+              "legalForm": null,
+              "activities": null,
+              "otherLegalFacts": null,
+              "equity": null,
+              "legalStatus": null,
+              "legalStatusEvents": null,
+              "statutoryBodyType": null,
+              "statutoryBody": [],
+              "authorizationToExecute": null,
+              "stakeholder": null,
+              "proxyHolderAuthorizationToExecute": null,
+              "liquidatorAuthorizationToExecute": null,
+              "source": null,
+              "stateLaw": null
+            },
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Petržalka"
+                },
+                "district": null,
+                "streetName": "Kopčianska",
+                "additionalStreetData": null,
+                "buildingNumber": "92",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "85101",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100101",
+                        "itemName": "Sídlo právnickej osoby"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": [
+              {
+                "identifierType": {
+                  "item": {
+                    "codelistCode": "CL004001",
+                    "codelistItem": {
+                      "itemCode": "7",
+                      "itemName": "IČO (Identifikačné číslo organizácie)"
+                    }
+                  }
+                },
+                "identifierValue": "98 331 523"
+              }
+            ]
+          },
+          "function": null,
+          "functionCreationDate": null,
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": null,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2014-11-15T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "Spolocnik",
+                "itemName": "spoločník"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Marek Gábor",
+                "legalName": null,
+                "givenName": [
+                  "Marek"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Gábor"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Staré mesto"
+                },
+                "district": null,
+                "streetName": "Palisády",
+                "additionalStreetData": null,
+                "buildingNumber": "3307/16",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "81104",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": null,
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2020-01-30T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "Spolocnik",
+                "itemName": "spoločník"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Pavol Vrabec",
+                "legalName": null,
+                "givenName": [
+                  "Pavol"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Vrabec"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Nové Mesto"
+                },
+                "district": null,
+                "streetName": "Trnavská cesta",
+                "additionalStreetData": null,
+                "buildingNumber": "72/B",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "831 04",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": null,
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "Spolocnik",
+                "itemName": "spoločník"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Michal Turček",
+                "legalName": null,
+                "givenName": [
+                  "Michal"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Turček"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Ružinov"
+                },
+                "district": null,
+                "streetName": "Radlinského",
+                "additionalStreetData": null,
+                "buildingNumber": "14",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "821 08",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": null,
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "Spolocnik",
+                "itemName": "spoločník"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Radovan Kollár",
+                "legalName": null,
+                "givenName": [
+                  "Radovan"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Kollár"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Nové Mesto"
+                },
+                "district": null,
+                "streetName": "Jelenia",
+                "additionalStreetData": null,
+                "buildingNumber": "5621/9A",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "831 01",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": null,
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "Spolocnik",
+                "itemName": "spoločník"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "RNDr. Andrej Zelenák",
+                "legalName": null,
+                "givenName": [
+                  "Andrej"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Zelenák"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Nové Mesto"
+                },
+                "district": null,
+                "streetName": "Trnavská cesta",
+                "additionalStreetData": null,
+                "buildingNumber": "72/B",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "831 04",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": null,
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "ClenDozornehoOrganu",
+                "itemName": "člen dozorného orgánu"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Martin Benko - predseda",
+                "legalName": null,
+                "givenName": [
+                  "Martin"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Benko"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Ivanka pri Dunaji"
+                },
+                "district": null,
+                "streetName": "Grösslingová",
+                "additionalStreetData": null,
+                "buildingNumber": "27",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "900 28",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": "2021-01-01T00:00:00",
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "ClenDozornehoOrganu",
+                "itemName": "člen dozorného orgánu"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Ing. Marek Gábor",
+                "legalName": null,
+                "givenName": [
+                  "Marek"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Gábor"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Staré Mesto"
+                },
+                "district": null,
+                "streetName": "Palisády",
+                "additionalStreetData": null,
+                "buildingNumber": "3307/16",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "811 04",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": "2021-01-01T00:00:00",
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "ClenDozornehoOrganu",
+                "itemName": "člen dozorného orgánu"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "RNDr. Andrej Zelenák",
+                "legalName": null,
+                "givenName": [
+                  "Andrej"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Zelenák"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Nové Mesto"
+                },
+                "district": null,
+                "streetName": "Trnavská cesta",
+                "additionalStreetData": null,
+                "buildingNumber": "72/B",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "831 04",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": "2021-01-01T00:00:00",
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2021-02-16T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        },
+        {
+          "stakeholderType": {
+            "item": {
+              "codelistCode": "CORWIN-CL010109",
+              "codelistItem": {
+                "itemCode": "Spolocnik",
+                "itemName": "spoločník"
+              }
+            }
+          },
+          "personData": {
+            "physicalPerson": {
+              "id": null,
+              "personName": {
+                "formattedName": "Jozef Hudák",
+                "legalName": null,
+                "givenName": [
+                  "Jozef"
+                ],
+                "preferredGivenName": null,
+                "otherName": null,
+                "familyName": [
+                  {
+                    "primary": null,
+                    "prefix": null,
+                    "value": "Hudák"
+                  }
+                ],
+                "givenFamilyName": null,
+                "affix": null
+              },
+              "alternativeName": null,
+              "maritalStatus": null,
+              "sex": null,
+              "birth": null,
+              "death": null,
+              "citizenship": null,
+              "confession": null,
+              "occupation": null,
+              "relatedPerson": null,
+              "bankConnection": null,
+              "nationality": null,
+              "civilDisability": null,
+              "residenceBan": null,
+              "occupationBan": null
+            },
+            "corporateBody": null,
+            "physicalAddress": [
+              {
+                "addressLine": null,
+                "country": {
+                  "item": "Slovenská republika"
+                },
+                "region": null,
+                "county": null,
+                "municipality": {
+                  "item": "Bratislava - mestská časť Ružinov"
+                },
+                "district": null,
+                "streetName": "Dulovo námestie",
+                "additionalStreetData": null,
+                "buildingNumber": "6120/12",
+                "propertyRegistrationNumber": null,
+                "addressPoint": null,
+                "buildingIndex": null,
+                "deliveryAddress": {
+                  "postalCode": "811 09",
+                  "postOfficeBox": null,
+                  "recipient": null
+                },
+                "building": null,
+                "addressType": {
+                  "addressClass": {
+                    "item": {
+                      "codelistCode": "CL010139",
+                      "codelistItem": {
+                        "itemCode": "100001",
+                        "itemName": "Trvalý pobyt"
+                      }
+                    }
+                  },
+                  "addressRecordDate": "0001-01-01T00:00:00",
+                  "addressRecordDateSpecified": false,
+                  "addressRecordDateTermination": "0001-01-01T00:00:00",
+                  "addressRecordDateTerminationSpecified": false
+                },
+                "buildingUnit": null
+              }
+            ],
+            "id": []
+          },
+          "function": null,
+          "functionCreationDate": null,
+          "functionTerminationDate": null,
+          "isIdentifiedWithRFO": true,
+          "hasRegisteredIdentifiers": true,
+          "current": true,
+          "effectiveFrom": "2024-02-15T00:00:00",
+          "effectiveTo": "0001-01-01T00:00:00",
+          "effectiveToSpecified": false
+        }
+      ],
+      "founder": [],
+      "proxyHolderAuthorizationToExecute": [],
+      "liquidatorAuthorizationToExecute": [],
+      "sales": []
+    },
+    "physicalAddress": [
+      {
+        "current": true,
+        "effectiveFrom": "2008-07-23T00:00:00",
+        "effectiveTo": "0001-01-01T00:00:00",
+        "effectiveToSpecified": false,
+        "addressLine": null,
+        "country": null,
+        "region": null,
+        "county": null,
+        "municipality": {
+          "item": "Bratislava"
+        },
+        "district": null,
+        "streetName": "Kopčianska",
+        "additionalStreetData": null,
+        "buildingNumber": "92",
+        "propertyRegistrationNumber": null,
+        "addressPoint": null,
+        "buildingIndex": null,
+        "deliveryAddress": {
+          "postalCode": "85101",
+          "postOfficeBox": null,
+          "recipient": null
+        },
+        "building": null,
+        "addressType": {
+          "addressClass": {
+            "item": {
+              "codelistCode": "CL010139",
+              "codelistItem": {
+                "itemCode": "100101",
+                "itemName": "Sídlo právnickej osoby"
+              }
+            }
+          },
+          "addressRecordDate": "0001-01-01T00:00:00",
+          "addressRecordDateSpecified": false,
+          "addressRecordDateTermination": "0001-01-01T00:00:00",
+          "addressRecordDateTerminationSpecified": false
+        },
+        "buildingUnit": null
+      }
+    ],
+    "id": [
+      {
+        "current": true,
+        "effectiveFrom": "1991-09-17T00:00:00",
+        "effectiveTo": "0001-01-01T00:00:00",
+        "effectiveToSpecified": false,
+        "identifierType": {
+          "item": {
+            "codelistCode": "CL004001",
+            "codelistItem": {
+              "itemCode": "7",
+              "itemName": "IČO (Identifikačné číslo organizácie)"
+            }
+          }
+        },
+        "identifierValue": "98327381"
+      }
+    ]
+  },
+  "fileChange": null
+}

@@ -7,6 +7,7 @@ import {
   INVOICE_COUNTRY_PROFILES,
   invoiceCountryOf,
   type InvoiceDocumentType,
+  sellerVatPayerAfterIssue,
   type VatRateCountry,
   vatRateReferenceDate,
   vatTaxPointDate,
@@ -16,8 +17,6 @@ import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDbError } from "@/api/db/safe-db";
 import {
-  BILLING_STATUS,
-  expenses,
   INVOICE_STATUS,
   invoiceLines,
   invoices,
@@ -65,6 +64,10 @@ import {
 } from "@/api/lib/billing/number-series";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import {
+  creditNoteIssuable,
+  vatConversionOf,
+} from "@/api/lib/billing/vat-conversion";
+import {
   fetchVatExchangeRate,
   officialRateTransport,
   type VatExchangeRate,
@@ -80,6 +83,7 @@ import type {
 } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS as DATABASE_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import {
+  releaseInvoiceExpenses,
   releaseInvoiceTimeEntries,
   transition as transitionStatus,
 } from "@/api/lib/db/transitions";
@@ -120,65 +124,6 @@ const transitionInvoiceBodySchema = v.object({
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
-
-/** Every expense an invoice bills, or those a credit note credits in full. */
-type ReleasedExpenses =
-  | { type: "invoice" }
-  | { type: "credited"; expenseIds: readonly SafeId<"expense">[] };
-
-const releaseInvoiceExpenses = async (
-  tx: Transaction,
-  {
-    invoiceId,
-    selection,
-    now,
-    recordAuditEvent,
-  }: {
-    invoiceId: SafeId<"invoice">;
-    selection: ReleasedExpenses;
-    now: Date;
-    recordAuditEvent: AuditRecorder;
-  },
-) => {
-  const selected = (() => {
-    switch (selection.type) {
-      case "invoice":
-        return undefined;
-      case "credited":
-        return inArray(expenses.id, [...selection.expenseIds]);
-      default:
-        selection satisfies never;
-        return panic("Unknown expense release");
-    }
-  })();
-  const released = await tx
-    .update(expenses)
-    .set({
-      status: BILLING_STATUS.APPROVED,
-      invoiceId: null,
-      updatedAt: now,
-    })
-    .where(and(eq(expenses.invoiceId, invoiceId), selected))
-    .returning({ id: expenses.id });
-  if (released.length > 0) {
-    await recordAuditEvent(
-      tx,
-      released.map((row) => ({
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
-        resourceId: row.id,
-        changes: {
-          status: {
-            old: BILLING_STATUS.BILLED,
-            new: BILLING_STATUS.APPROVED,
-          },
-          invoiceId: { old: invoiceId, new: null },
-        },
-      })),
-    );
-  }
-  return released;
-};
 
 type ReleaseCreditedWorkOptions = {
   creditNote: {
@@ -356,12 +301,13 @@ const refreshDraftInvoiceAmounts = async (
 
 type AllocateDefaultInvoiceNumberOptions = Pick<
   typeof invoices.$inferSelect,
-  "documentType" | "sellerProfileId" | "invoiceDate"
+  "id" | "documentType" | "sellerProfileId" | "invoiceDate"
 >;
 
 const allocateDefaultInvoiceNumber = async (
   tx: Transaction,
   {
+    id,
     documentType,
     sellerProfileId,
     invoiceDate,
@@ -387,6 +333,7 @@ const allocateDefaultInvoiceNumber = async (
     tx,
     series.id,
     new Date(`${invoiceDate}T00:00:00Z`),
+    id,
   );
 };
 
@@ -471,26 +418,21 @@ const resolveVatRate = async (
   rateSource: VatRateSource,
 ): Promise<Result<ResolvedVatRate | null, HandlerError>> => {
   // An issued invoice keeps the rate it was first issued with.
-  if (!invoice?.country || !invoice.statesVat || invoice.finalizedAt !== null) {
+  if (invoice === undefined || invoice.finalizedAt !== null) {
     return Result.ok(null);
   }
-  const country = invoiceCountryOf(invoice);
-  const vatCurrency = INVOICE_COUNTRY_PROFILES[country].vatCurrency;
-  if (
-    country === "EU" ||
-    vatCurrency === null ||
-    vatCurrency === invoice.currency
-  ) {
+  const conversion = vatConversionOf(invoice);
+  if (conversion === null) {
     return Result.ok(null);
   }
-  // CZ § 42 and PL art. 31b prescribe correction-specific rates; foreign-currency credit notes are deliberately refused in this PR.
-  if (invoice.documentType === "credit_note") {
+  const { country, sellerCountry } = conversion;
+  if (invoice.documentType === "credit_note" && !creditNoteIssuable(invoice)) {
     return Result.err(
       new HandlerError({
         status: 409,
         message:
           "Foreign-currency credit notes cannot be finalized because correction exchange-rate rules differ",
-        hint: "Issue the credit note in the seller's home VAT currency.",
+        hint: "A credit note matches its original's currency, so correct this invoice outside stella.",
       }),
     );
   }
@@ -514,7 +456,7 @@ const resolveVatRate = async (
       currency: invoice.currency,
       documentType: invoice.documentType,
       invoiceDate: invoice.invoiceDate,
-      sellerCountry: invoice.country,
+      sellerCountry,
       taxableSupplyDate: invoice.taxableSupplyDate,
       taxPointDate,
       hasVat: true,
@@ -874,17 +816,22 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
-    const [blocker, ...blockers] = await readInvoiceIssueBlockers(
-      tx,
-      existing,
-      {
-        organizationId: options.organizationId,
-        workspaceId: options.workspaceId,
-      },
-    );
+    const issue = await readInvoiceIssueBlockers(tx, existing, {
+      organizationId: options.organizationId,
+      workspaceId: options.workspaceId,
+    });
+    const [blocker, ...blockers] = issue.blockers;
     if (blocker !== undefined) {
       return Result.err(invoiceIssueRefusal([blocker, ...blockers]));
     }
+    // Every issue records the seller's VAT status it was checked under. A
+    // revert can withdraw an issue that already reached the client (a send
+    // in transport), so a later issue adds to the record, never clears it.
+    set.issuedSellerVatPayer = sellerVatPayerAfterIssue({
+      firstIssue: existing.finalizedAt === null,
+      recorded: existing.issuedSellerVatPayer,
+      current: issue.sellerVatPayer,
+    });
     // Re-finalizing changes status, never the previously issued content.
     if (existing.finalizedAt === null) {
       const prepared = await prepareFirstIssue(tx, {

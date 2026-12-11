@@ -213,6 +213,15 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
+    owner: "releaseInvoiceExpenses",
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/handlers/invoices/lines/lines.integration.test.ts",
+      test: "releasing an invoice's expenses changes only the expenses still on it",
+    },
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
     owner: "releaseInvoiceTimeEntries",
     kind: "pending",
   },

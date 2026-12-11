@@ -1,0 +1,464 @@
+{
+  "id": 1418226,
+  "dbModificationDate": "2025-07-07",
+  "identifiers": [
+    {
+      "value": "98327381",
+      "validFrom": "1991-09-17"
+    }
+  ],
+  "fullNames": [
+    {
+      "value": "Tavira Systems, spol. s r.o.",
+      "validFrom": "1991-09-17"
+    }
+  ],
+  "addresses": [
+    {
+      "validFrom": "1999-02-07",
+      "validTo": "2008-07-22",
+      "street": "Račianska",
+      "regNumber": 0,
+      "buildingNumber": "33/A",
+      "postalCodes": [
+        "83102"
+      ],
+      "municipality": {
+        "value": "Bratislava"
+      },
+      "country": {
+        "value": "Slovenská republika",
+        "code": "703",
+        "codelistCode": "CL000086"
+      }
+    },
+    {
+      "validFrom": "2008-07-23",
+      "street": "Kopčianska",
+      "regNumber": 0,
+      "buildingNumber": "92",
+      "postalCodes": [
+        "85101"
+      ],
+      "municipality": {
+        "value": "Bratislava"
+      },
+      "country": {
+        "value": "Slovenská republika",
+        "code": "703",
+        "codelistCode": "CL000086"
+      }
+    },
+    {
+      "validFrom": "1991-09-17",
+      "validTo": "1999-02-06",
+      "street": "Svätoplukova",
+      "regNumber": 0,
+      "buildingNumber": "11",
+      "postalCodes": [
+        "82108"
+      ],
+      "municipality": {
+        "value": "Bratislava"
+      },
+      "country": {
+        "value": "Slovenská republika",
+        "code": "703",
+        "codelistCode": "CL000086"
+      }
+    }
+  ],
+  "legalForms": [
+    {
+      "value": {
+        "value": "Spoločnosť s ručením obmedzeným",
+        "code": "112",
+        "codelistCode": "CL000056"
+      },
+      "validFrom": "1991-09-17"
+    }
+  ],
+  "establishment": "1991-09-17",
+  "activities": [
+    {
+      "economicActivityDescription": "nákup a predaj výpočtovej techniky, elektroniky, kancelárskej techniky a kancelárskych potrieb,",
+      "validFrom": "1991-09-17"
+    }
+  ],
+  "statutoryBodies": [
+    {
+      "stakeholderType": {
+        "value": "Konateľ",
+        "code": "3",
+        "codelistCode": "CL010113"
+      },
+      "validFrom": "1991-09-17",
+      "address": {
+        "street": "Radlinského",
+        "regNumber": 0,
+        "buildingNumber": "14",
+        "postalCodes": [
+          "82108"
+        ],
+        "municipality": {
+          "value": "Bratislava - mestská časť Ružinov",
+          "code": "SK0102529320",
+          "codelistCode": "CL000025"
+        },
+        "country": {
+          "value": "Slovenská republika",
+          "code": "703",
+          "codelistCode": "CL000086"
+        }
+      },
+      "personName": {
+        "formatedName": "Ing. Michal Turček",
+        "familyNames": [
+          "Turček"
+        ],
+        "givenNames": [
+          "Michal"
+        ]
+      }
+    },
+    {
+      "stakeholderType": {
+        "value": "Konateľ",
+        "code": "3",
+        "codelistCode": "CL010113"
+      },
+      "validFrom": "1991-09-17",
+      "address": {
+        "street": "Trnavská cesta",
+        "regNumber": 0,
+        "buildingNumber": "72/B",
+        "postalCodes": [
+          "83104"
+        ],
+        "municipality": {
+          "value": "Bratislava - mestská časť Nové Mesto",
+          "code": "SK0103529346",
+          "codelistCode": "CL000025"
+        },
+        "country": {
+          "value": "Slovenská republika",
+          "code": "703",
+          "codelistCode": "CL000086"
+        }
+      },
+      "personName": {
+        "formatedName": "Ing. Pavol Vrabec",
+        "familyNames": [
+          "Vrabec"
+        ],
+        "givenNames": [
+          "Pavol"
+        ]
+      }
+    },
+    {
+      "stakeholderType": {
+        "value": "Konateľ",
+        "code": "3",
+        "codelistCode": "CL010113"
+      },
+      "validFrom": "2022-12-16",
+      "address": {
+        "street": "Jelenia",
+        "regNumber": 0,
+        "buildingNumber": "5621/9A",
+        "postalCodes": [
+          "831 01"
+        ],
+        "municipality": {
+          "value": "Bratislava - mestská časť Nové Mesto",
+          "code": "SK0103529346",
+          "codelistCode": "CL000025"
+        },
+        "country": {
+          "value": "Slovenská republika",
+          "code": "703",
+          "codelistCode": "CL000086"
+        }
+      },
+      "personName": {
+        "formatedName": "Ing. Radovan Kollár",
+        "familyNames": [
+          "Kollár"
+        ],
+        "givenNames": [
+          "Radovan"
+        ]
+      }
+    },
+    {
+      "stakeholderType": {
+        "value": "Konateľ",
+        "code": "3",
+        "codelistCode": "CL010113"
+      },
+      "validFrom": "1991-09-17",
+      "validTo": "2016-04-26",
+      "address": {
+        "regNumber": 0,
+        "municipality": {
+          "value": "Neuvedené"
+        },
+        "country": {
+          "value": "Nešpecifikované",
+          "code": "898",
+          "codelistCode": "CL000086"
+        }
+      },
+      "personName": {
+        "formatedName": "Rastislav Hudák",
+        "familyNames": [
+          "Hudák"
+        ],
+        "givenNames": [
+          "Rastislav"
+        ]
+      }
+    }
+  ],
+  "stakeholders": [
+    {
+      "stakeholderType": {
+        "value": "Prokurista",
+        "code": "24",
+        "codelistCode": "CL010109"
+      },
+      "validFrom": "2014-12-17",
+      "address": {
+        "street": "Jelenia",
+        "regNumber": 0,
+        "buildingNumber": "5621/9A",
+        "postalCodes": [
+          "83101"
+        ],
+        "municipality": {
+          "value": "Bratislava - mestská časť Nové Mesto",
+          "code": "SK0103529346",
+          "codelistCode": "CL000025"
+        },
+        "country": {
+          "value": "Slovenská republika",
+          "code": "703",
+          "codelistCode": "CL000086"
+        }
+      },
+      "personName": {
+        "formatedName": "Ing. Radovan Kollár",
+        "familyNames": [
+          "Kollár"
+        ],
+        "givenNames": [
+          "Radovan"
+        ]
+      },
+      "validTo": "2016-06-27"
+    },
+    {
+      "stakeholderType": {
+        "value": "Spoločník v.o.s. / s.r.o.",
+        "code": "99",
+        "codelistCode": "CL010109"
+      },
+      "validFrom": "2021-02-16",
+      "address": {
+        "street": "Jelenia",
+        "regNumber": 0,
+        "buildingNumber": "5621/9A",
+        "postalCodes": [
+          "831 01"
+        ],
+        "municipality": {
+          "value": "Bratislava - mestská časť Nové Mesto",
+          "code": "SK0103529346",
+          "codelistCode": "CL000025"
+        },
+        "country": {
+          "value": "Slovenská republika",
+          "code": "703",
+          "codelistCode": "CL000086"
+        }
+      },
+      "personName": {
+        "formatedName": "Ing. Radovan Kollár",
+        "familyNames": [
+          "Kollár"
+        ],
+        "givenNames": [
+          "Radovan"
+        ]
+      }
+    },
+    {
+      "stakeholderType": {
+        "value": "Člen dozorného orgánu",
+        "code": "98",
+        "codelistCode": "CL010109"
+      },
+      "validFrom": "2021-01-01",
+      "address": {
+        "street": "Palisády",
+        "regNumber": 0,
+        "buildingNumber": "3307/16",
+        "postalCodes": [
+          "811 04"
+        ],
+        "municipality": {
+          "value": "Bratislava - mestská časť Staré Mesto",
+          "code": "SK0101528595",
+          "codelistCode": "CL000025"
+        },
+        "country": {
+          "value": "Slovenská republika",
+          "code": "703",
+          "codelistCode": "CL000086"
+        }
+      },
+      "personName": {
+        "formatedName": "Ing. Marek Gábor",
+        "familyNames": [
+          "Gábor"
+        ],
+        "givenNames": [
+          "Marek"
+        ]
+      }
+    }
+  ],
+  "otherLegalFacts": [
+    {
+      "value": "Zápisnica z mimoriadneho valného zhromaždenia konaného dňa 29.10.2014. Zmluva o zlúčení zo dňa 09.11.2014 vo forme notárskej zápisnice č. N 1127/2014, Nz 38804/2014, NCRls 39615/2014.",
+      "validFrom": "2014-11-15"
+    }
+  ],
+  "authorizations": [
+    {
+      "value": "V mene spoločnosti voči tretím osobám konajú a podpisujú vždy dvaja konatelia spoločne. V mene spoločnosti konatelia podpisujú tak, že k napísanému alebo vytlačenému obchodnému menu spoločnosti pripoja dvaja konatelia svoj podpis, pričom pri podpise musí byť vždy uvedené slovo „konateľ“.",
+      "validFrom": "2021-02-16"
+    },
+    {
+      "value": "Rozsah udelenej prokúry: všetky právne úkony spoločnosti podľa § 14 ods. 1 Obchodného zákonníka. Prokurista podpisuje za spoločnosť tak, že k vytlačenému alebo napísanému obchodnému menu spoločnosti pripojí dodatok označujúci prokúru a svoj podpis.",
+      "validFrom": "2015-03-03",
+      "validTo": "2023-01-03"
+    }
+  ],
+  "equities": [
+    {
+      "validFrom": "2008-07-23",
+      "valuePaid": 116000,
+      "currency": {
+        "value": "euro",
+        "code": "EUR",
+        "codelistCode": "CL000083"
+      }
+    },
+    {
+      "validFrom": "2008-07-23",
+      "value": 116000,
+      "currency": {
+        "value": "euro",
+        "code": "EUR",
+        "codelistCode": "CL000083"
+      }
+    },
+    {
+      "validFrom": "1991-09-17",
+      "validTo": "1999-02-06",
+      "value": 125000,
+      "currency": {
+        "value": "slovenská koruna",
+        "code": "SKK",
+        "codelistCode": "CL000083"
+      }
+    }
+  ],
+  "deposits": [
+    {
+      "validFrom": "2023-03-28",
+      "validTo": "2024-02-14",
+      "amount": 25520,
+      "currency": {
+        "value": "euro",
+        "code": "EUR",
+        "codelistCode": "CL000083"
+      }
+    }
+  ],
+  "sourceRegister": {
+    "value": {
+      "value": "Obchodný register",
+      "code": "1",
+      "codelistCode": "CL010112"
+    },
+    "registrationOffices": [
+      {
+        "value": "Mestský súd Bratislava III",
+        "validFrom": "1991-09-17"
+      }
+    ],
+    "registrationNumbers": [
+      {
+        "value": "Sro/29841/B",
+        "validFrom": "1991-09-17"
+      }
+    ]
+  },
+  "predecessors": [
+    {
+      "identifier": "98860208",
+      "fullName": "Kalmar Software s.r.o.",
+      "address": {
+        "street": "Hlavná",
+        "regNumber": 0,
+        "buildingNumber": "58/C",
+        "municipality": {
+          "value": "Košice"
+        },
+        "country": {
+          "value": "Slovenská republika",
+          "code": "703",
+          "codelistCode": "CL000086"
+        }
+      },
+      "validFrom": "2009-06-01"
+    },
+    {
+      "identifier": "98331523",
+      "fullName": "Tavira Authentication s. r. o.",
+      "address": {
+        "street": "Kopčianska",
+        "regNumber": 0,
+        "buildingNumber": "92",
+        "municipality": {
+          "value": "Bratislava - mestská časť Petržalka",
+          "code": "SK0105529460",
+          "codelistCode": "CL000025"
+        },
+        "country": {
+          "value": "Slovenská republika",
+          "code": "703",
+          "codelistCode": "CL000086"
+        }
+      },
+      "validFrom": "2014-11-15"
+    }
+  ],
+  "statisticalCodes": {
+    "statCodesActualization": "2026-01-01",
+    "mainActivity": {
+      "value": "Ostatné služby týkajúce sa informačných technológií a počítačov",
+      "code": "6290",
+      "codelistCode": "CL010579"
+    },
+    "esa2010": {
+      "value": "Národné súkromné nefinančné korporácie",
+      "code": "11002",
+      "codelistCode": "CL010010"
+    }
+  },
+  "license": "1. ŠÚ SR ako správca informačného systému RPO uplatňuje na použitie sprístupnených údajov z RPO uvedených v § 7 ods. 2 a § 7a ods. 4 zákona č. 272/2015 Z. z. o registri právnických osôb, podnikateľov a orgánov verejnej moci a o zmene a doplnení niektorých zákonov (ďalej len „zákon o registri právnických osôb“) medzinárodnú verejnú licenciu Creative Commons Attribution License (cc-by) 4.0 (ďalej len „verejná licencia“).\n2. Predmetom verejnej licencie sú sprístupnené údaje z RPO prostredníctvom webového sídla ŠÚ SR v zmysle § 7 ods. 2 a § 7a ods. 4 zákona o registri právnických osôb.\n3. ŠÚ SR udeľuje súhlas na použitie predmetu verejnej licencie a výkon licencovaných práv („licencia“) podľa vyššie citovanej verejnej licencie."
+}

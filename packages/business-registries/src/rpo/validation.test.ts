@@ -5,8 +5,8 @@ import { isIcoShape, normalizeIco } from "./validation.js";
 
 describe("isIcoShape", () => {
   test("accepts eight digits after stripping separators", () => {
-    expect(normalizeIco("31 333-532")).toBe("31333532");
-    expect(isIcoShape("31 333 532")).toBe(true);
+    expect(normalizeIco("98 004-310")).toBe("98004310");
+    expect(isIcoShape("98 004 310")).toBe(true);
     expect(isIcoShape("00397865")).toBe(true);
   });
 
@@ -16,7 +16,7 @@ describe("isIcoShape", () => {
   });
 
   test("rejects other lengths and non-digits", () => {
-    for (const input of ["3133353", "313335322", "abcdefgh", ""]) {
+    for (const input of ["9800431", "980043100", "abcdefgh", ""]) {
       expect(isIcoShape(input)).toBe(false);
     }
   });

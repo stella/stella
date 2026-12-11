@@ -15,7 +15,7 @@ test("browser initialization gates and readies validators", async () => {
 
         let rejected = false;
         try {
-          validateIco("27082440");
+          validateIco("99000008");
         } catch (error) {
           rejected = error instanceof StdnumNotInitializedError;
         }
@@ -29,7 +29,7 @@ test("browser initialization gates and readies validators", async () => {
           throw new Error("Expected concurrent initialization to share one promise");
         }
         await first;
-        if (!validateIco("27082440")) {
+        if (!validateIco("99000008")) {
           throw new Error("Expected validation to work after browser initialization");
         }
       `,

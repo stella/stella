@@ -5,6 +5,10 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  afterCommit,
+  withDeferredCommitEffects,
+} from "@/api/lib/idempotency/commit-effects";
 
 const journal = () => {
   const events: string[] = [];
@@ -211,4 +215,34 @@ describe("execute-only savepoints", () => {
       expect(events.at(-1)).toStartWith("RELEASE SAVEPOINT ");
     });
   }
+
+  test("effects wait for the enclosing commit and drop with a rolled-back savepoint", async () => {
+    const { tx } = journal();
+    const ran: string[] = [];
+    await withDeferredCommitEffects(
+      async () => {
+        await withExecutorSavepoint(tx, async () => {
+          afterCommit(() => {
+            ran.push("released");
+          });
+          return { type: "commit", value: undefined };
+        });
+        await withExecutorSavepoint(tx, async () => {
+          afterCommit(() => {
+            ran.push("rolled back");
+          });
+          return { type: "rollback", value: undefined };
+        });
+        await withExecutorSavepoint(tx, async () => {
+          afterCommit(() => {
+            ran.push("failed");
+          });
+          throw new Error("callback failed");
+        });
+        expect(ran).toEqual([]);
+      },
+      () => true,
+    );
+    expect(ran).toEqual(["released"]);
+  });
 });

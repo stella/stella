@@ -209,3 +209,158 @@ test("archive budgets require nonnegative safe integers", async () => {
     }
   }
 });
+
+test(
+  "arbitrary bytes reject cleanly with DocxArchiveError",
+  async () => {
+    const hostileBytes = fc.oneof(
+      fc.uint8Array({ maxLength: 1024 }),
+      fc
+        .tuple(
+          fc.constantFrom(
+            new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+            new Uint8Array([0x50, 0x4b, 0x05, 0x06]),
+            new Uint8Array([0x50, 0x4b, 0x01, 0x02]),
+          ),
+          fc.uint8Array({ maxLength: 512 }),
+        )
+        .map(([prefix, body]) => {
+          const out = new Uint8Array(prefix.length + body.length);
+          out.set(prefix, 0);
+          out.set(body, prefix.length);
+          return out;
+        }),
+    );
+
+    await assertProperty(
+      "arbitrary bytes reject cleanly with DocxArchiveError",
+      fc.asyncProperty(hostileBytes, async (bytes) => {
+        await expectArchiveError(loadDocx(bytes));
+      }),
+      { numRuns: 100 },
+    );
+  },
+  propertyTestTimeout(10_000),
+);
+
+test(
+  "every truncation of a valid archive rejects cleanly with DocxArchiveError",
+  async () => {
+    const valid = new Uint8Array(
+      await buildZip([
+        {
+          path: "word/document.xml",
+          bytes: new TextEncoder().encode("<w:document/>"),
+        },
+        {
+          path: "_rels/.rels",
+          bytes: new TextEncoder().encode("<Relationships/>"),
+        },
+      ]),
+    );
+
+    await assertProperty(
+      "every truncation of a valid archive rejects cleanly with DocxArchiveError",
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: valid.length - 1 }),
+        async (cut) => {
+          await expectArchiveError(loadDocx(valid.subarray(0, cut)));
+        },
+      ),
+      { numRuns: 100 },
+    );
+  },
+  propertyTestTimeout(10_000),
+);
+
+test(
+  "mutated archive headers and declared sizes stay bounded or reject with DocxArchiveError",
+  async () => {
+    const valid = new Uint8Array(
+      await buildZip([
+        {
+          path: "word/document.xml",
+          bytes: new TextEncoder().encode("<w:document><w:body/></w:document>"),
+        },
+        {
+          path: "word/styles.xml",
+          bytes: new TextEncoder().encode("<w:styles/>"),
+        },
+      ]),
+    );
+
+    const mutationArb = fc.array(
+      fc.record({
+        offset: fc.integer({ min: 0, max: valid.length - 1 }),
+        patch: fc.constantFrom(
+          new Uint8Array([0x00]),
+          new Uint8Array([0xff]),
+          new Uint8Array([0xff, 0xff, 0xff, 0xff]),
+          new Uint8Array([0x00, 0x00, 0x00, 0x00]),
+        ),
+      }),
+      { minLength: 1, maxLength: 6 },
+    );
+
+    const limits = {
+      maxEntries: 16,
+      maxEntryBytes: 4096,
+      maxTotalBytes: 8192,
+    };
+
+    await assertProperty(
+      "mutated archive headers and declared sizes stay bounded or reject with DocxArchiveError",
+      fc.asyncProperty(mutationArb, async (mutations) => {
+        const mutated = new Uint8Array(valid);
+        for (const { offset, patch } of mutations) {
+          for (
+            let i = 0;
+            i < patch.length && offset + i < mutated.length;
+            i++
+          ) {
+            const byte = patch.at(i);
+            if (byte !== undefined) {
+              mutated[offset + i] = byte;
+            }
+          }
+        }
+
+        const loaded = await Promise.allSettled([
+          loadDocxArchive(mutated, limits),
+        ]);
+        const outcome = loaded.at(0);
+        if (outcome?.status === "rejected") {
+          expect(outcome.reason).toBeInstanceOf(DocxArchiveError);
+          return;
+        }
+        if (outcome?.status === "fulfilled") {
+          const archive = outcome.value;
+          expect(archive.zip.paths().length).toBeLessThanOrEqual(
+            limits.maxEntries,
+          );
+          let totalRead = 0;
+          for (const path of archive.zip.paths()) {
+            const read = await Promise.allSettled([
+              archive.readEntryUint8(path),
+            ]);
+            const entryOutcome = read.at(0);
+            if (entryOutcome?.status === "rejected") {
+              expect(entryOutcome.reason).toBeInstanceOf(DocxArchiveError);
+            } else if (entryOutcome?.status === "fulfilled") {
+              const bytes = entryOutcome.value;
+              if (bytes !== null) {
+                expect(bytes.byteLength).toBeLessThanOrEqual(
+                  limits.maxEntryBytes,
+                );
+                totalRead += bytes.byteLength;
+              }
+            }
+          }
+          expect(totalRead).toBeLessThanOrEqual(limits.maxTotalBytes);
+        }
+      }),
+      { numRuns: 100 },
+    );
+  },
+  propertyTestTimeout(10_000),
+);

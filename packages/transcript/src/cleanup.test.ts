@@ -12,7 +12,7 @@ import {
   PART_CHARACTERS,
 } from "./cleanup";
 
-const LETTER = `Ahoj Petře,
+const LETTER = `Ahoj týme,
 
 díky za rychlou, první reakci.
 
@@ -102,8 +102,8 @@ describe("copying", () => {
   });
 
   test("instructions lead the saved Markdown", () => {
-    expect(cleanedMarkdown(["Reply to Petr."], "Hi,", "Instructions:")).toBe(
-      "> **Instructions:** Reply to Petr.\n\nHi,",
+    expect(cleanedMarkdown(["Reply to all."], "Hi,", "Instructions:")).toBe(
+      "> **Instructions:** Reply to all.\n\nHi,",
     );
     expect(cleanedMarkdown([], "Hi,", "Instructions:")).toBe("Hi,");
   });

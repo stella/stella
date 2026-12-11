@@ -24,31 +24,31 @@ describe("respell", () => {
  *  one word close to another word, a form that is a phrase, a word that
  *  ends in a full stop, one with digits. */
 const WORDS = [
-  { word: "Dvořák", misheard: ["vorzak", "dvorschak"] },
-  { word: "Dvořáček", misheard: ["vorzacek"] },
-  { word: "Hájek Brož", misheard: ["hajik bros"] },
-  { word: "Whitcombe", misheard: ["witcom"] },
+  { word: "Plzňák", misheard: ["lznrak", "plznschak"] },
+  { word: "Plzňáček", misheard: ["lznracek"] },
+  { word: "Zámek Groš", misheard: ["zamik groz"] },
+  { word: "Wholesale", misheard: ["holsal"] },
   { word: "s. r. o.", misheard: ["esero"] },
   { word: "ISO 27001", misheard: ["iso 27 001"] },
   { word: "e-mailem", misheard: ["imejlem"] },
   { word: "Kubernetes", misheard: ["cooper nettis"] },
-  "Hrdlička",
-  { word: "Novák", misheard: ["novacek"] },
-  "Nováček",
+  "Trubička",
+  { word: "Prvák", misheard: ["prvacek"] },
+  "Prváček",
 ] as const satisfies Parameters<typeof respell>[1];
 
 /** Forms, their endings and near misses, the words themselves and
  *  ordinary words. */
 const HEARD = [
-  "vorzak",
-  "Vorzakem",
-  "vorzakovi",
-  "dvorschak",
-  "vorzacka",
-  "hajik",
-  "bros",
-  "hajik bros",
-  "witcom's",
+  "lznrak",
+  "Lznrakem",
+  "lznrakovi",
+  "plznschak",
+  "lznracka",
+  "zamik",
+  "groz",
+  "zamik groz",
+  "holsal's",
   "esero",
   "iso",
   "27",
@@ -57,13 +57,13 @@ const HEARD = [
   "imejlem",
   "cooper",
   "nettis",
-  "novacek",
-  "novacka",
-  "novak",
-  "Dvořák",
-  "dvorak",
-  "hrdlicka",
-  "Whitcombe",
+  "prvacek",
+  "prvacka",
+  "prvak",
+  "Plzňák",
+  "plznak",
+  "trubicka",
+  "Wholesale",
 ] as const;
 
 const ORDINARY = ["pan", "a", "smlouva", "volal", "zítra", "Praha"] as const;

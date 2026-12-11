@@ -1152,54 +1152,6 @@
     "reason": "builder-for in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "2d9c39235b429e363555b6de084c5e4ac571c153e693d51e4ba29f92774efadf",
-    "count": 1,
-    "reason": "savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "50677caef12d3f45a4fedcd8be18b72a4fe995532d58a8f8387e26dc76c46c8b",
-    "count": 1,
-    "reason": "release savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "5808fd64a8d24f3db65c5e7095bd02b497407fda4983431eb951f70cf896962f",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "5aaaa347fc639a59ceaaad409c540736b78c74a827d3160f7f28e85c0d18d3ea",
-    "count": 1,
-    "reason": "release savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "9d35849ec78c8340596ce604f59e75e2610907488ae028313aeded3e22695e14",
-    "count": 1,
-    "reason": "savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "c828828606d68979324005b5e9099d9282a9901b45be6e317e26b67de15607ad",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "d016c22b353065ac45fb8b033032ce035befc0806624509542a4b0f371c341eb",
-    "count": 1,
-    "reason": "rollback to savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
-    "file": "apps/api/src/handlers/hosted-usage-webhook/replay.ts",
-    "fingerprint": "e5e375483d4c9d49926376f105f5a953bead82b605744d2160325ac0cb15981a",
-    "count": 1,
-    "reason": "rollback to savepoint in apps/api/src/handlers/hosted-usage-webhook/replay.ts: Existing SQL savepoint coordination; migrate through the aggregate owner to retain parent lock history."
-  },
-  {
     "file": "apps/api/src/handlers/invoices/lines/create.ts",
     "fingerprint": "0f2e8449ee672932545b6ae451a31fe87d20c2d7a96156856238a37a7efaf197",
     "count": 1,

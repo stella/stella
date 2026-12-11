@@ -31,7 +31,7 @@ const word = fc.constantFrom(
   "smlouva",
   "Smlouva",
   "dílo",
-  "Novák",
+  "Prvák",
   "NDA",
   "iPhone",
   "I'll",
@@ -45,7 +45,7 @@ const passage = fc
   .array(piece, { maxLength: 6 })
   .map((pieces) => pieces.join(""));
 const locale = fc.constantFrom("cs", "en", "de", "sk");
-const names = fc.constantFrom([], ["Novák"], ["Smlouva"]);
+const names = fc.constantFrom([], ["Prvák"], ["Smlouva"]);
 
 const letters = (text: string): string =>
   Array.from(text.toLowerCase())

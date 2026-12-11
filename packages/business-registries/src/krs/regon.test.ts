@@ -6,12 +6,12 @@ import { normalizeRegon } from "./regon.js";
 
 describe("normalizeRegon", () => {
   test.each([
-    ["49270733300000", "492707333"],
-    ["01206414300000", "012064143"],
-    ["14133403900000", "141334039"],
+    ["30251847600000", "302518476"],
+    ["30972671700000", "309726717"],
+    ["30075351700000", "300753517"],
     // Padding whose fourteen-digit form satisfies the check digit anyway: the
     // checksum cannot decide this, the all-zero unit segment does.
-    ["35052737700000", "350527377"],
+    ["30785496000000", "307854960"],
   ])("unpads the KRS-padded REGON %s", (padded, base) => {
     expect(normalizeRegon(padded)).toBe(base);
     expect(validateRegon(base).valid).toBe(true);
@@ -20,25 +20,25 @@ describe("normalizeRegon", () => {
 
   test.each([
     // Already nine digits.
-    "381131103",
+    "307032560",
     // Fourteen digits carrying a real local-unit segment.
-    "49270733312345",
-    "49270733300017",
+    "30251847612345",
+    "30251847600017",
     // Malformed or foreign.
     "",
     "12345",
-    "4927073330000",
-    "492707333000000",
-    "REGON492707333",
-    "4927073330000a",
-    " 49270733300000",
+    "3025184760000",
+    "302518476000000",
+    "REGON302518476",
+    "3025184760000a",
+    " 30251847600000",
   ])("leaves %s untouched", (regon) => {
     expect(normalizeRegon(regon)).toBe(regon);
   });
 
   test("leaves a padded value alone when the base fails its check digit", () => {
-    expect(validateRegon("492707334").valid).toBe(false);
-    expect(normalizeRegon("49270733400000")).toBe("49270733400000");
+    expect(validateRegon("302518477").valid).toBe(false);
+    expect(normalizeRegon("30251847700000")).toBe("30251847700000");
   });
 
   test("is idempotent, and only ever drops the five-zero suffix", () => {

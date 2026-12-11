@@ -26,6 +26,7 @@ const productionDependencyRoots = new Set([
   "@stll/clipboard",
   "@stll/legal-ast",
   "@stll/legal-atlas",
+  "@stll/locales",
   "@stll/text-normalize",
   "@stll/ui",
 ]);

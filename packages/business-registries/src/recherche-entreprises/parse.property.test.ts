@@ -213,16 +213,16 @@ test("legal entity response mutations retain typed nested data or registry failu
       registryMutation,
       async (raw, selected, mutation) => {
         const original = {
-          results: [{ ...raw, siren: "780129987" }],
+          results: [{ ...raw, siren: "407333996" }],
           total_results: 1,
           page: 1,
           per_page: 1,
           total_pages: 1,
         };
         const operation = async () =>
-          lookupBySiren("780129987", { observer: "unobserved" });
+          lookupBySiren("407333996", { observer: "unobserved" });
         expect(await expectRegistryResponse(original, operation)).toMatchObject(
-          { siren: "780129987", name: raw.nom_complet },
+          { siren: "407333996", name: raw.nom_complet },
         );
         const payload = mutatedRegistryPayload({
           payload: original,
@@ -242,7 +242,7 @@ test("legal entity response mutations retain typed nested data or registry failu
 
 test("every consumed response field supports missing, null and wrong-type mutations", async () => {
   const office = {
-    siret: "78012998704037",
+    siret: "40733399604030",
     etat_administratif: "F",
     est_siege: true,
     adresse: "1 rue Principale",
@@ -261,7 +261,7 @@ test("every consumed response field supports missing, null and wrong-type mutati
   const original = {
     results: [
       {
-        siren: "780129987",
+        siren: "407333996",
         nom_complet: "Société",
         nature_juridique: "5710",
         sigle: "S",
@@ -280,7 +280,7 @@ test("every consumed response field supports missing, null and wrong-type mutati
           },
           {
             type_dirigeant: "personne morale",
-            siren: "780129987",
+            siren: "407333996",
             denomination: "Société",
             qualite: "Associé",
           },
@@ -293,9 +293,9 @@ test("every consumed response field supports missing, null and wrong-type mutati
     total_pages: 1,
   };
   const operation = async () =>
-    lookupBySiret("78012998704037", { observer: "unobserved" });
+    lookupBySiret("40733399604030", { observer: "unobserved" });
   expect(await expectRegistryResponse(original, operation)).toMatchObject({
-    siren: "780129987",
+    siren: "407333996",
     name: "Société",
   });
   await forEachRegistryMutation(original, async (payload) => {

@@ -49,11 +49,11 @@ const transcriptOfRequest = ({
 });
 
 const transcript = (edited: string | null): HistoryTranscript => ({
-  fileName: "Porada Dvořák 2026-11-14.m4a",
+  fileName: "Porada o smlouvě 2026-11-14.m4a",
   format: "M4A",
   durationMs: 42 * 60_000,
   model: "Scribe v3",
-  matter: { id: "m_7", name: "Dvořák v Stavby Brno" },
+  matter: { id: "m_7", name: "Smlouva o dílo" },
   paragraphs: [{ startMs: 0, text: "Dobrý den, k té smlouvě o dílo." }],
   cleaned: {
     markdown: "## Porada\n\nDobrý den, k té smlouvě o dílo.",
@@ -445,7 +445,7 @@ test("the window reads back the entry and list native code sends", () => {
     id: ID,
     createdAt: 1_800_000_000_000,
     revision: 2,
-    fileName: "Porada Dvořák 2026-11-14.m4a",
+    fileName: "Porada o smlouvě 2026-11-14.m4a",
     format: "M4A",
     durationMs: null,
     model: "thisComputer",
@@ -473,10 +473,10 @@ test("the window reads back the entry and list native code sends", () => {
       {
         id: ID,
         createdAt: 1_800_000_000_000,
-        fileName: "Porada Dvořák 2026-11-14.m4a",
+        fileName: "Porada o smlouvě 2026-11-14.m4a",
         durationMs: 61_000,
         cleaned: true,
-        savedToMatter: { matterName: "Dvořák v Stavby Brno" },
+        savedToMatter: { matterName: "Smlouva o dílo" },
         expiresAt: 1_802_592_000_000,
       },
     ]),

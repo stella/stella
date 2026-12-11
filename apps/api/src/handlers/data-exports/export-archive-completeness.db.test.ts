@@ -153,6 +153,8 @@ const TABLE_CLASSIFICATIONS = {
   businessRegistryCredentials: FORMAT_SCOPE_EXCLUSION,
   caseLawAnalysisFailures: RESEARCH_CORPUS_EXCLUSION,
   caseLawBrowseFacetCounts: RESEARCH_CORPUS_EXCLUSION,
+  caseLawBulkLoadExceptions: RESEARCH_CORPUS_EXCLUSION,
+  caseLawBulkLoadShards: RESEARCH_CORPUS_EXCLUSION,
   caseLawCalendarCounts: RESEARCH_CORPUS_EXCLUSION,
   caseLawCalendarDeltas: RESEARCH_CORPUS_EXCLUSION,
   caseLawCalendarProjections: RESEARCH_CORPUS_EXCLUSION,

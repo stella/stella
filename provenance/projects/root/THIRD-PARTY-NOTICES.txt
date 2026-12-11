@@ -8,7 +8,7 @@ Some licenses may require additional attribution text or redistribution steps.
 
 Project: root
 - @ag-ui/core 1.0.5 — MIT
-- @anthropic-ai/sdk 1.16.0 — Apache-2.0
+- @anthropic-ai/sdk 1.17.0 — Apache-2.0
 - @astrojs/react 7.1.9 — MIT
 - @astrojs/sitemap 3.7.7 — MIT
 - @astrojs/starlight 0.43.2 — MIT
@@ -43,7 +43,7 @@ Project: root
 - @floating-ui/react-dom 2.1.9 — MIT
 - @formatjs/icu-messageformat-parser 3.5.23 — MIT
 - @gdp-ts/core 0.1.0 — MIT
-- @google/genai 3.6.1 — Apache-2.0
+- @google/genai 3.7.0 — Apache-2.0
 - @happy-dom/global-registrator 21.0.4 — MIT
 - @hocuspocus/extension-redis 4.9.0 — MIT
 - @hocuspocus/provider 4.9.0 — MIT
@@ -52,18 +52,18 @@ Project: root
 - @libpdf/core 0.5.3 — MIT
 - @litko/yara-x 0.14.0 — (MIT AND BSD-3-Clause)
 - @mcp-ui/client 7.1.1 — Apache-2.0
-- @mdn/browser-compat-data 8.1.11 — CC0-1.0
+- @mdn/browser-compat-data 8.1.12 — CC0-1.0
 - @modelcontextprotocol/client 2.4.0 — Apache-2.0
 - @modelcontextprotocol/ext-apps 2.0.4 — MIT
 - @modelcontextprotocol/server 2.4.0 — Apache-2.0
 - @myriaddreamin/typst-ts-web-compiler 0.7.0 — Apache-2.0
 - @neftaly/editcontext-polyfill 0.1.1 — MIT
 - @nodable/entities 3.1.0 — MIT
-- @openrouter/sdk 1.5.162 — Apache-2.0
+- @openrouter/sdk 1.5.173 — Apache-2.0
 - @playwright/test 1.65.2 — Apache-2.0
 - @resvg/resvg-js 2.6.2 — MPL-2.0
 - @resvg/resvg-wasm 2.6.2 — MPL-2.0
-- @silurus/ooxml 0.91.0 — MIT
+- @silurus/ooxml 0.91.1 — MIT
 - @smithy/fetch-http-handler 5.8.1 — Apache-2.0
 - @sparticuz/chromium-min 158.0.0 — MIT
 - @standard-schema/spec 1.1.0 — MIT
@@ -88,7 +88,7 @@ Project: root
 - @tanstack/charts 1.5.0 — MIT
 - @tanstack/react-devtools 0.10.15 — MIT
 - @tanstack/react-form 1.33.6 — MIT
-- @tanstack/react-hotkeys 0.29.6 — MIT
+- @tanstack/react-hotkeys 0.30.1 — MIT
 - @tanstack/react-query 5.108.4 — MIT
 - @tanstack/react-query-devtools 5.108.4 — MIT
 - @tanstack/react-router 1.170.46 — MIT
@@ -97,7 +97,7 @@ Project: root
 - @tanstack/react-start 1.170.0 — MIT
 - @tanstack/react-table 9.3.1 — MIT
 - @tanstack/react-table-devtools 9.3.2 — MIT
-- @tanstack/react-virtual 3.14.31 — MIT
+- @tanstack/react-virtual 3.14.32 — MIT
 - @tanstack/router-generator 1.169.0 — MIT
 - @tauri-apps/api 2.13.0 — Apache-2.0 OR MIT
 - @testing-library/react 16.3.3 — MIT
@@ -123,10 +123,10 @@ Project: root
 - ajv-formats 3.0.1 — MIT
 - asn1js 4.1.0 — BSD-3-Clause
 - astro 7.4.14 — MIT
-- baseline-browser-mapping 2.11.34 — Apache-2.0
+- baseline-browser-mapping 2.11.42 — Apache-2.0
 - better-auth 1.7.29 — MIT
 - better-result 3.0.1 — MIT
-- bullmq 6.7.10 — MIT
+- bullmq 6.7.12 — MIT
 - cheerio 1.2.0 — MIT
 - class-variance-authority 0.7.1 — Apache-2.0
 - clsx 2.1.1 — MIT
@@ -134,7 +134,7 @@ Project: root
 - crossws 0.4.17 — MIT
 - d3-scale 4.0.3 — ISC
 - diff 9.0.0 — BSD-3-Clause
-- disposable-email-domains-js 2.5.0 — CC0-1.0
+- disposable-email-domains-js 2.6.0 — CC0-1.0
 - domhandler 6.0.1 — BSD-2-Clause
 - driver.js 1.14.0 — MIT
 - drizzle-kit 1.0.0-rc.6 — MIT
@@ -157,7 +157,7 @@ Project: root
 - fast-check 4.11.0 — MIT
 - franc 6.2.0 — MIT
 - happy-dom 21.0.4 — MIT
-- hyparquet 1.34.0 — MIT
+- hyparquet 1.34.1 — MIT
 - icu-minify 4.15.3 — MIT
 - immer 11.2.14 — MIT
 - input-otp 1.5.0 — MIT
@@ -168,8 +168,8 @@ Project: root
 - libxml2-wasm 0.7.2 — MIT
 - lightningcss 1.33.0 — MPL-2.0
 - linkify-it 6.1.0 — MIT
-- lucide-react 1.86.0 — ISC
-- lucide-react-native 1.86.0 — ISC
+- lucide-react 1.87.0 — ISC
+- lucide-react-native 1.87.0 — ISC
 - lucide-static 1.70.0 — ISC
 - lzma1 0.8.0 — MIT OR Apache-2.0
 - mailauth 8.2.0 — MIT
@@ -179,7 +179,7 @@ Project: root
 - mimetext 3.0.28 — MIT
 - nodemailer 10.6.3 — MIT-0
 - onnxruntime-node 1.31.1 — MIT
-- openai 7.68.0 — Apache-2.0
+- openai 7.69.0 — Apache-2.0
 - oxc-parser 0.161.0 — MIT
 - oxc-transform-react 0.158.0 — MIT
 - oxlint 1.90.0 — MIT
@@ -192,7 +192,7 @@ Project: root
 - playwright-core 1.65.2 — Apache-2.0
 - postal-mime 4.2.1 — MIT-0
 - postcss 8.5.34 — MIT
-- posthog-js 1.456.7 — (Apache-2.0 AND MIT)
+- posthog-js 1.457.11 — (Apache-2.0 AND MIT)
 - prism-react-renderer 2.4.1 — MIT
 - quickjs-emscripten-core 0.32.0 — MIT
 - re2-wasm 1.0.2 — Apache-2.0
@@ -214,7 +214,7 @@ Project: root
 - tailwindcss 4.3.5 — MIT
 - temporal-polyfill 1.0.9 — MIT
 - tldts 7.6.4 — MIT
-- tsrs 7.1.0-beta.tsrs7 — Apache-2.0
+- tsrs 7.1.0-beta.tsrs9 — Apache-2.0
 - unicode-segmenter 0.17.3 — MIT
 - unified 11.0.5 — MIT
 - uniwind 1.14.0 — MIT

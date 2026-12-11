@@ -4,9 +4,9 @@ import { formatOrsrIdentifierSpaced } from "./identifier-format.js";
 
 describe("formatOrsrIdentifierSpaced", () => {
   test.each([
-    ["31322832", "31 322 832"],
-    ["00151653", "00 151 653"],
-    ["36500011", "36 500 011"],
+    ["98173529", "98 173 529"],
+    ["00474107", "00 474 107"],
+    ["98068741", "98 068 741"],
     ["99999999", "99 999 999"],
   ])("groups the eight-digit IČO %s as dd ddd ddd", (ico, expected) => {
     expect(formatOrsrIdentifierSpaced(ico)).toBe(expected);
@@ -17,11 +17,11 @@ describe("formatOrsrIdentifierSpaced", () => {
     "",
     "1234567",
     "123456789",
-    "31 322 832",
-    "SK31322832",
-    "3132283a",
-    " 31322832",
-    "31322832 ",
+    "98 173 529",
+    "SK98173529",
+    "9817352a",
+    " 98173529",
+    "98173529 ",
   ])("leaves %s untouched", (identifier) => {
     expect(formatOrsrIdentifierSpaced(identifier)).toBe(identifier);
   });

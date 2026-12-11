@@ -1222,9 +1222,8 @@ const ORIGINALS_WITH_FILES = [
         metadata: { filename: KEPT_IMAGE },
       },
     ],
-    shows: async (ui: Awaited<ReturnType<typeof openThreadPage>>) => {
-      expect(await ui.findByAltText(KEPT_IMAGE)).toBeDefined();
-    },
+    expectedAltTexts: [KEPT_IMAGE],
+    expectedTexts: [],
   },
   {
     name: "a document beside its text",
@@ -1240,10 +1239,8 @@ const ORIGINALS_WITH_FILES = [
       },
       { type: "text", content: ORIGINAL_QUESTION },
     ],
-    shows: async (ui: Awaited<ReturnType<typeof openThreadPage>>) => {
-      expect(await ui.findByText(ORIGINAL_QUESTION)).toBeDefined();
-      expect(await ui.findByText(KEPT_DOCUMENT)).toBeDefined();
-    },
+    expectedAltTexts: [],
+    expectedTexts: [ORIGINAL_QUESTION, KEPT_DOCUMENT],
   },
 ] as const;
 
@@ -1259,7 +1256,12 @@ for (const original of ORIGINALS_WITH_FILES) {
     testing.fireEvent.click(
       ui.getByRole("button", { name: messages.chat.share.seeOriginalMessage }),
     );
-    await original.shows(ui);
+    for (const altText of original.expectedAltTexts) {
+      expect(await ui.findByAltText(altText)).toBeDefined();
+    }
+    for (const text of original.expectedTexts) {
+      expect(await ui.findByText(text)).toBeDefined();
+    }
     testing.cleanup();
   });
 }

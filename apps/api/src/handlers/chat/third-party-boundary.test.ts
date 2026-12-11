@@ -1634,7 +1634,10 @@ describe("chat third-party anonymization boundary", () => {
           name: "official_lookup",
           description: "Official lookup fixture.",
           inputSchema: v.strictObject({ ico: v.string() }),
-        }).server(async ({ ico }) => ({ ico, name: "Alza.cz a.s." })),
+        }).server(async ({ ico }) => ({
+          ico,
+          name: "Lhotická energetika a.s.",
+        })),
         CHAT_TOOL_POLICY_KIND.publicOfficial,
       ),
     };
@@ -1646,9 +1649,9 @@ describe("chat third-party anonymization boundary", () => {
       prepared["official_lookup"],
     );
 
-    expect(await executable?.execute?.({ ico: "27082440" })).toEqual({
-      ico: "27082440",
-      name: "Alza.cz a.s.",
+    expect(await executable?.execute?.({ ico: "99000008" })).toEqual({
+      ico: "99000008",
+      name: "Lhotická energetika a.s.",
     });
   });
 

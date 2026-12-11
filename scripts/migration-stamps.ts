@@ -2,6 +2,14 @@ import { panic } from "better-result";
 
 import { createSha256 } from "@stll/sha256/bun";
 
+import { MIGRATION_TIMESTAMP } from "./migration-stamp-order";
+
+export {
+  findMigrationTimestampViolations,
+  MIGRATION_TIMESTAMP,
+  type StaleMigrationStamp,
+} from "./migration-stamp-order";
+
 export type MigrationIdentityChanges = {
   addedDirectories: readonly string[];
   removedDirectories: readonly string[];
@@ -9,12 +17,6 @@ export type MigrationIdentityChanges = {
 
 export type MigrationChanges = MigrationIdentityChanges & {
   modifiedFiles: readonly string[];
-};
-
-export type StaleMigrationStamp = {
-  type: "stale-timestamp";
-  directory: string;
-  newestBaseDirectory: string;
 };
 
 export type FutureMigrationStamp = {
@@ -28,8 +30,6 @@ export type FutureMigrationStamp = {
  * before it, so each of them must re-stamp once it lands.
  */
 export const MIGRATION_STAMP_FUTURE_TOLERANCE_MS = 15 * 60_000;
-
-export const MIGRATION_TIMESTAMP = /(?:^|\/)([0-9]{14})_[^/]+$/u;
 
 /** A 14-digit migration stamp read as UTC. */
 export const migrationStampToDate = (stamp: string) =>
@@ -99,7 +99,7 @@ export const MIGRATION_FOLDER_FILE = /^apps\/api\/drizzle\/[^/]+\/.+$/u;
  * allowances, generated files, source and tests. Failure messages print it.
  */
 export const MIGRATION_RESTAMP_COMMAND =
-  "git fetch origin main && bun scripts/migration-restamp.ts --write --base origin/main --update-references";
+  "git fetch origin main && bun scripts/migration-restamp.ts --write --base origin/main";
 export const ALIAS_INVENTORY_PATH =
   "apps/api/src/lib/db/migration-alias-inventory.json";
 
@@ -193,40 +193,6 @@ export const readMigrationChanges = ({
     removedDirectories,
     modifiedFiles,
   };
-};
-
-export const findMigrationTimestampViolations = ({
-  addedDirectories,
-  baseDirectories,
-}: {
-  addedDirectories: readonly string[];
-  baseDirectories: readonly string[];
-}): StaleMigrationStamp[] => {
-  let newestBase: { directory: string; stamp: string } | undefined;
-  for (const directory of baseDirectories) {
-    const stamp = MIGRATION_TIMESTAMP.exec(directory)?.at(1);
-    if (
-      stamp !== undefined &&
-      (newestBase === undefined || stamp > newestBase.stamp)
-    ) {
-      newestBase = { directory, stamp };
-    }
-  }
-  if (newestBase === undefined) {
-    return [];
-  }
-  return addedDirectories.flatMap((directory) => {
-    const stamp = MIGRATION_TIMESTAMP.exec(directory)?.at(1);
-    return stamp !== undefined && stamp <= newestBase.stamp
-      ? [
-          {
-            type: "stale-timestamp" as const,
-            directory,
-            newestBaseDirectory: newestBase.directory,
-          },
-        ]
-      : [];
-  });
 };
 
 const readGitFile = ({

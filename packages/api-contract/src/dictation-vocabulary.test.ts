@@ -11,19 +11,19 @@ import {
 
 describe("a dictation word as the list stores it", () => {
   test("is NFC, single-spaced and trimmed, and keyed without case", () => {
-    expect(readDictationTerm("  Hogan \t  Lovells ")).toEqual({
+    expect(readDictationTerm("  Harbor \t  Lights ")).toEqual({
       type: "term",
-      term: "Hogan Lovells",
-      key: "hogan lovells",
+      term: "Harbor Lights",
+      key: "harbor lights",
     });
-    // "Novák" with a combining acute composes to the same word.
-    expect(readDictationTerm("Novák")).toEqual({
+    // "Prvák" with a combining acute composes to the same word.
+    expect(readDictationTerm("Prvák")).toEqual({
       type: "term",
-      term: "Novák",
-      key: "novák",
+      term: "Prvák",
+      key: "prvák",
     });
     // Diacritics stay: these are two words.
-    expect(dictationTermKey("Novák")).not.toBe(dictationTermKey("Novak"));
+    expect(dictationTermKey("Prvák")).not.toBe(dictationTermKey("Prvak"));
   });
 
   test("a blank, a too long word and a control character are told apart", () => {
@@ -41,10 +41,10 @@ describe("a dictation word as the list stores it", () => {
   });
 
   test("a stored word is one that reads back unchanged", () => {
-    expect(isStoredDictationTerm("Hogan Lovells")).toBe(true);
-    expect(isStoredDictationTerm(" Hogan Lovells")).toBe(false);
-    expect(isStoredDictationTerm("Hogan  Lovells")).toBe(false);
-    expect(isStoredDictationTerm("Novák")).toBe(false);
+    expect(isStoredDictationTerm("Harbor Lights")).toBe(true);
+    expect(isStoredDictationTerm(" Harbor Lights")).toBe(false);
+    expect(isStoredDictationTerm("Harbor  Lights")).toBe(false);
+    expect(isStoredDictationTerm("Prvák")).toBe(false);
     expect(isStoredDictationTerm("")).toBe(false);
   });
 });
@@ -53,18 +53,18 @@ describe("an import", () => {
   test("names each word once and counts what it leaves out", () => {
     expect(
       readDictationTermImport([
-        "Novák",
+        "Prvák",
         "",
-        "novák",
-        "NOVÁK ",
+        "prvák",
+        "PRVÁK ",
         "x".repeat(MAX_DICTATION_TERM_LENGTH + 1),
         "a\u0000b",
-        "Deloitte",
+        "Escrow",
       ]),
     ).toEqual({
       terms: [
-        { term: "Novák", key: "novák" },
-        { term: "Deloitte", key: "deloitte" },
+        { term: "Prvák", key: "prvák" },
+        { term: "Escrow", key: "escrow" },
       ],
       repeated: 2,
       tooLong: 1,
@@ -73,29 +73,32 @@ describe("an import", () => {
   });
 
   test("reads one word per line, or the first cell of each CSV row", () => {
-    expect(dictationImportLines("﻿Novák\r\nDeloitte\rKPMG\n", "lines")).toEqual(
-      ["Novák", "Deloitte", "KPMG", ""],
-    );
+    expect(dictationImportLines("﻿Prvák\r\nEscrow\rIBAN\n", "lines")).toEqual([
+      "Prvák",
+      "Escrow",
+      "IBAN",
+      "",
+    ]);
     expect(
       dictationImportLines(
-        'Novák,client\n"Smith, Jones & Co";firm\n"Say ""hi""",x\nKPMG',
+        'Prvák,client\n"Rent, deposit & fees";firm\n"Say ""hi""",x\nIBAN',
         "csv",
       ),
-    ).toEqual(["Novák", "Smith, Jones & Co", 'Say "hi"', "KPMG"]);
+    ).toEqual(["Prvák", "Rent, deposit & fees", 'Say "hi"', "IBAN"]);
   });
 
   test("a quoted line break in a later CSV column stays inside its record", () => {
     expect(
       dictationImportLines(
-        'Novák,"client\r\ninternal note"\r\nKPMG,firm\n"Lee\nLtd",x',
+        'Prvák,"client\r\ninternal note"\r\nIBAN,firm\n"Lot\nLtd",x',
         "csv",
       ),
-    ).toEqual(["Novák", "KPMG", "Lee\nLtd"]);
+    ).toEqual(["Prvák", "IBAN", "Lot\nLtd"]);
   });
 
   test("a CSV cell with spaces before its quote reads as quoted", () => {
     expect(
-      dictationImportLines('  "Smith, Jones",x\n  Novák ,y', "csv"),
-    ).toEqual(["Smith, Jones", "  Novák "]);
+      dictationImportLines('  "Rent, deposit",x\n  Prvák ,y', "csv"),
+    ).toEqual(["Rent, deposit", "  Prvák "]);
   });
 });

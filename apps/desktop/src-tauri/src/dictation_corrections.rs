@@ -223,7 +223,7 @@ pub fn changes_of(fixes: &[LearnedFix], edits: &DictationEdits) -> Vec<Change> {
 }
 
 /// Whether dictated `from` written as `to` is plausibly a slip of speech
-/// recognition, the same words misheard or misspelled ("Novak" as "Nowak"),
+/// recognition, the same words misheard or misspelled ("Prvak" as "Prwak"),
 /// rather than other words the speaker chose ("Sunday" for "Saturday").
 /// Case, diacritics, apostrophes, hyphens and spaces never count; spellings
 /// of one sound and doubled letters do not either. Beyond those, a slip
@@ -664,10 +664,10 @@ mod tests {
 
   #[test]
   fn offsets_off_a_character_boundary_or_reversed_teach_nothing() {
-    let text = "Volal Novák dnes.";
+    let text = "Volal Prvák dnes.";
     for (start, end) in [(8, 12), (12, 6), (0, 99)] {
       assert!(
-        edits_of(&DictatedSpan { text, start, end }, "Volal Novak dnes.").is_empty()
+        edits_of(&DictatedSpan { text, start, end }, "Volal Prvak dnes.").is_empty()
       );
     }
   }
@@ -699,18 +699,18 @@ mod tests {
   }
 
   const DICTATED_WORDS: &[&str] = &[
-    "Novak",
-    "Nowak",
+    "Prvak",
+    "Prwak",
     "smlouva",
     "klient",
     "Stela",
     "stella",
     "Kubernetis",
     "hearing",
-    "Dvořák",
-    "O’Neill",
-    "Mc",
-    "Kenzie",
+    "Plzňák",
+    "O’Clock",
+    "Dev",
+    "Ops",
   ];
   /// Words with digits: never a slip of any other word.
   const OUTSIDE_WORDS: &[&str] = &["a1", "b22", "Ref7", "c3d", "x9"];

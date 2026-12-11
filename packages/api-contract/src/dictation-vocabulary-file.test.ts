@@ -32,8 +32,8 @@ const listable = (raw: readonly string[]) =>
   readDictationTermImport(raw).terms.map(({ term }) => term);
 
 const AWKWARD = [
-  "Novák",
-  "Hogan, Lovells",
+  "Prvák",
+  "Harbor, Lights",
   'Say "hi"',
   "=SUM(A1)",
   "'=already guarded",
@@ -43,7 +43,7 @@ const AWKWARD = [
   "@firm",
   "x;y",
   "tab\there",
-  "Ďurišová & spol.",
+  "Ďatel & spol.",
   "term",
   "Term",
   "'quoted start",
@@ -131,50 +131,50 @@ describe("a list of words in a file", () => {
 
   test("a CSV export starts with a byte order mark and a term header, and keeps formulas inert", () => {
     const text = dictationTermFileText(
-      withoutForms(["=SUM(A1)", "Hogan, Lovells"]),
+      withoutForms(["=SUM(A1)", "Harbor, Lights"]),
       "csv",
     );
-    expect(text).toBe('﻿term\r\n"\'=SUM(A1)"\r\n"Hogan, Lovells"\r\n');
-    expect(terms(text, "words.csv")).toEqual(["=SUM(A1)", "Hogan, Lovells"]);
+    expect(text).toBe('﻿term\r\n"\'=SUM(A1)"\r\n"Harbor, Lights"\r\n');
+    expect(terms(text, "words.csv")).toEqual(["=SUM(A1)", "Harbor, Lights"]);
   });
 
   test("misheard forms follow a word on its line, or fill a misheard column of a CSV", () => {
     const words = [
-      { word: "Dvořák", misheard: ["vorzak", "=dvorschak"] },
-      { word: "KPMG", misheard: [] },
+      { word: "Plzňák", misheard: ["lznrak", "=plznschak"] },
+      { word: "IBAN", misheard: [] },
     ];
     expect(dictationTermFileText(words, "text")).toBe(
-      "Dvořák\tvorzak\t=dvorschak\nKPMG\n",
+      "Plzňák\tlznrak\t=plznschak\nIBAN\n",
     );
     const csv = dictationTermFileText(words, "csv");
-    expect(csv).toBe("﻿term,misheard\r\nDvořák,vorzak|=dvorschak\r\nKPMG,\r\n");
+    expect(csv).toBe("﻿term,misheard\r\nPlzňák,lznrak|=plznschak\r\nIBAN,\r\n");
     // Without an extension, the header still says it is a CSV.
     expect(rowsOf(csv, "words")).toEqual(words);
   });
 
   test("the format follows the extension, else the content", () => {
-    expect(dictationTermFileFormat("Words.CSV", "Novák")).toBe("csv");
-    expect(dictationTermFileFormat("words.tsv", "Novák")).toBe("csv");
-    expect(dictationTermFileFormat("words.txt", "term\nNovák")).toBe("text");
-    expect(dictationTermFileFormat("words", "﻿\r\n Term \r\nNovák")).toBe(
+    expect(dictationTermFileFormat("Words.CSV", "Prvák")).toBe("csv");
+    expect(dictationTermFileFormat("words.tsv", "Prvák")).toBe("csv");
+    expect(dictationTermFileFormat("words.txt", "term\nPrvák")).toBe("text");
+    expect(dictationTermFileFormat("words", "﻿\r\n Term \r\nPrvák")).toBe(
       "csv",
     );
-    expect(dictationTermFileFormat("words", "Term;misheard\nNovák")).toBe(
+    expect(dictationTermFileFormat("words", "Term;misheard\nPrvák")).toBe(
       "csv",
     );
-    expect(dictationTermFileFormat("words", '"Smith, Jones",x')).toBe("csv");
-    expect(dictationTermFileFormat("words", "Novák\nKPMG")).toBe("text");
-    expect(dictationTermFileFormat("words", "Novák\tnovak\nKPMG")).toBe("text");
+    expect(dictationTermFileFormat("words", '"Rent, deposit",x')).toBe("csv");
+    expect(dictationTermFileFormat("words", "Prvák\nIBAN")).toBe("text");
+    expect(dictationTermFileFormat("words", "Prvák\tprvak\nIBAN")).toBe("text");
   });
 
   test("a hand-made file: BOM, CRLF, blanks, quotes, duplicates and refusals", () => {
     const csv = [
       "﻿Term,misheard as",
-      '"Smith, Jones & Co",smith jones',
+      '"Rent, deposit & fees",rent deposit',
       "",
-      "Novák;client",
-      "NOVÁK",
-      "Novak",
+      "Prvák;client",
+      "PRVÁK",
+      "Prvak",
       '"Say ""hi""",x',
       `${"x".repeat(MAX_DICTATION_TERM_LENGTH + 1)},too long`,
       "bell\u0007,refused",
@@ -182,10 +182,10 @@ describe("a list of words in a file", () => {
     ].join("\r\n");
     expect(imported(csv, "export.csv")).toEqual({
       terms: [
-        { term: "Smith, Jones & Co", key: "smith, jones & co" },
-        { term: "Novák", key: "novák" },
+        { term: "Rent, deposit & fees", key: "rent, deposit & fees" },
+        { term: "Prvák", key: "prvák" },
         // Diacritics make another word.
-        { term: "Novak", key: "novak" },
+        { term: "Prvak", key: "prvak" },
         { term: 'Say "hi"', key: 'say "hi"' },
       ],
       repeated: 1,
@@ -196,15 +196,15 @@ describe("a list of words in a file", () => {
     expect(
       rowsOf(csv, "export.csv").every(({ misheard }) => misheard.length === 0),
     ).toBe(true);
-    const text = "﻿Novák\r\n\r\n  KPMG  \r\nkpmg\rDeloitte";
-    expect(terms(text, "words.txt")).toEqual(["Novák", "KPMG", "Deloitte"]);
+    const text = "﻿Prvák\r\n\r\n  IBAN  \r\niban\rEscrow";
+    expect(terms(text, "words.txt")).toEqual(["Prvák", "IBAN", "Escrow"]);
   });
 
   test("a misheard form cannot hold the separator of its CSV cell", () => {
-    expect(readDictationMisheardForm(" vorzak ")).toEqual({
+    expect(readDictationMisheardForm(" lznrak ")).toEqual({
       type: "term",
-      term: "vorzak",
-      key: "vorzak",
+      term: "lznrak",
+      key: "lznrak",
     });
     expect(readDictationMisheardForm("vor|zak")).toEqual({ type: "invalid" });
     // A tab is refused, not made a space.
@@ -222,13 +222,13 @@ describe("planning an import", () => {
   test("merging adds new words after the list, up to its limit", () => {
     expect(
       planDictationTermImport({
-        current: withoutForms(["Novák", "KPMG"]),
-        rows: rows(["kpmg", "Deloitte", "Deloitte", "EY", "PwC"]),
+        current: withoutForms(["Prvák", "IBAN"]),
+        rows: rows(["iban", "Escrow", "Escrow", "OZ", "MaR"]),
         mode: "merge",
         limit: 4,
       }),
     ).toEqual({
-      words: withoutForms(["Novák", "KPMG", "Deloitte", "EY"]),
+      words: withoutForms(["Prvák", "IBAN", "Escrow", "OZ"]),
       added: 2,
       listed: 1,
       repeated: 1,
@@ -243,13 +243,13 @@ describe("planning an import", () => {
   test("replacing keeps only the file's words and counts what goes", () => {
     expect(
       planDictationTermImport({
-        current: withoutForms(["Novák", "KPMG", "EY"]),
-        rows: rows(["kpmg", "Deloitte"]),
+        current: withoutForms(["Prvák", "IBAN", "OZ"]),
+        rows: rows(["iban", "Escrow"]),
         mode: "replace",
         limit: 100,
       }),
     ).toEqual({
-      words: withoutForms(["kpmg", "Deloitte"]),
+      words: withoutForms(["iban", "Escrow"]),
       added: 1,
       listed: 1,
       repeated: 0,
@@ -264,22 +264,22 @@ describe("planning an import", () => {
   test("a merged word gains the file's misheard forms after its own, up to its limit", () => {
     const plan = planDictationTermImport({
       current: [
-        { word: "Dvořák", misheard: ["vorzak", "a", "b"] },
-        { word: "KPMG", misheard: [] },
+        { word: "Plzňák", misheard: ["lznrak", "a", "b"] },
+        { word: "IBAN", misheard: [] },
       ],
       rows: [
-        { word: "dvořák", misheard: ["VORZAK", "c", "kpmg", "d|e", "f", "g"] },
-        { word: "Novák", misheard: ["nowak", "", "Novák", "C"] },
+        { word: "plzňák", misheard: ["LZNRAK", "c", "iban", "d|e", "f", "g"] },
+        { word: "Prvák", misheard: ["prwak", "", "Prvák", "C"] },
       ],
       mode: "merge",
       limit: 10,
     });
     expect(plan.words).toEqual([
-      { word: "Dvořák", misheard: ["vorzak", "a", "b", "c", "f"] },
-      { word: "KPMG", misheard: [] },
-      { word: "Novák", misheard: ["nowak"] },
+      { word: "Plzňák", misheard: ["lznrak", "a", "b", "c", "f"] },
+      { word: "IBAN", misheard: [] },
+      { word: "Prvák", misheard: ["prwak"] },
     ]);
-    // "kpmg" is a listed word, "d|e" is refused, "g" is past the limit,
+    // "iban" is a listed word, "d|e" is refused, "g" is past the limit,
     // "C" is a form of another word.
     expect(plan.misheardLeftOut).toBe(4);
   });

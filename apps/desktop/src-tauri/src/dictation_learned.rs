@@ -290,7 +290,7 @@ pub fn accepted(text: &str) -> Result<String, Refusal> {
 
 /// `from` → `to` as a fix of dictated words: punctuation at the edges of
 /// `from` comes off both sides when `to` has the same there, so selecting
-/// `Novak,` teaches `Novak` → `Novák`. Other punctuation in `from` could
+/// `Prvak,` teaches `Prvak` → `Prvák`. Other punctuation in `from` could
 /// never match dictated words and is refused.
 fn learnable(from: &str, to: &str) -> Result<(String, String), Refusal> {
   let (before, words, after) = phrase_words(from).ok_or(Refusal::Punctuation)?;
@@ -1038,17 +1038,17 @@ mod tests {
   #[test]
   fn edge_punctuation_comes_off_both_sides_and_other_punctuation_is_refused() {
     assert_eq!(
-      learnable("Novak,", "Novák,"),
-      Ok(("Novak".to_string(), "Novák".to_string()))
+      learnable("Prvak,", "Prvák,"),
+      Ok(("Prvak".to_string(), "Prvák".to_string()))
     );
     assert_eq!(
-      learnable("jon smith", "Jon Smyth"),
-      Ok(("jon smith".to_string(), "Jon Smyth".to_string()))
+      learnable("ad hok", "Ad Hoc"),
+      Ok(("ad hok".to_string(), "Ad Hoc".to_string()))
     );
     assert_eq!(learnable("C++", "Rust"), Err(Refusal::Punctuation));
-    assert_eq!(learnable("Novak,", "Novák"), Err(Refusal::Punctuation));
+    assert_eq!(learnable("Prvak,", "Prvák"), Err(Refusal::Punctuation));
     assert_eq!(
-      learnable("St. John", "Saint John"),
+      learnable("No. Five", "Number Five"),
       Err(Refusal::Punctuation)
     );
   }
@@ -1181,8 +1181,8 @@ mod tests {
       "generation": 0,
       "fixes": [],
       "pending": [
-        {"type": "taught", "id": "id-1", "from": "novak", "to": "Novák"},
-        {"type": "switched", "id": "id-2", "from": "novak", "status": "off"},
+        {"type": "taught", "id": "id-1", "from": "prvak", "to": "Prvák"},
+        {"type": "switched", "id": "id-2", "from": "prvak", "status": "off"},
       ],
       "clearPending": false,
     }))
@@ -1215,7 +1215,7 @@ mod tests {
 
   #[test]
   fn words_are_kept_trimmed_with_single_spaces_within_the_limits() {
-    assert_eq!(accepted("  Jon   Smyth "), Ok("Jon Smyth".to_string()));
+    assert_eq!(accepted("  Ad   Hoc "), Ok("Ad Hoc".to_string()));
     assert_eq!(accepted("   "), Err(Refusal::Empty));
     assert_eq!(accepted("one\ntwo"), Err(Refusal::LineBreak));
     assert_eq!(accepted("a\tb"), Err(Refusal::LineBreak));
@@ -1229,17 +1229,17 @@ mod tests {
   #[test]
   fn a_taught_fix_is_on_at_once_and_replaces_the_one_for_the_same_words() {
     let fixes = vec![
-      fix("novak", "Nowak", FixStatus::Contradicted),
+      fix("prvak", "Prwak", FixStatus::Contradicted),
       fix("other", "Others", FixStatus::On),
     ];
-    let next = taught(&fixes, "Novak", "Novák");
+    let next = taught(&fixes, "Prvak", "Prvák");
     assert_eq!(
       next,
       vec![
         fix("other", "Others", FixStatus::On),
         LearnedFix {
           seen: 2,
-          ..fix("Novak", "Novák", FixStatus::On)
+          ..fix("Prvak", "Prvák", FixStatus::On)
         },
       ]
     );
@@ -1250,22 +1250,22 @@ mod tests {
     let mut stored = Stored::default();
     let edits = DictationEdits {
       corrections: vec![dictation_corrections::Correction {
-        from: "Novakovi".to_string(),
-        to: "Novákovi".to_string(),
+        from: "Prvakovi".to_string(),
+        to: "Prvákovi".to_string(),
       }],
       kept: vec![vec!["poslala".to_string()]],
     };
     assert!(learned(&mut stored, &edits));
     assert_eq!(
       stored.fixes,
-      vec![fix("Novakovi", "Novákovi", FixStatus::Learning)]
+      vec![fix("Prvakovi", "Prvákovi", FixStatus::Learning)]
     );
     assert!(learned(&mut stored, &edits));
     assert_eq!(
       stored.fixes,
       vec![LearnedFix {
         seen: 2,
-        ..fix("Novakovi", "Novákovi", FixStatus::On)
+        ..fix("Prvakovi", "Prvákovi", FixStatus::On)
       }]
     );
     let numbers = stored.pending.iter().map(Change::seq).collect::<Vec<_>>();
@@ -1303,10 +1303,10 @@ mod tests {
 
   #[test]
   fn a_switch_finds_its_fix_whatever_the_case_and_apostrophe() {
-    let fixes = vec![fix("o’brien", "O'Brien", FixStatus::On)];
+    let fixes = vec![fix("o’clock", "O'Clock", FixStatus::On)];
     assert_eq!(
-      switched(&fixes, "O'BRIEN", Switch::Off),
-      vec![fix("o’brien", "O'Brien", FixStatus::Off)]
+      switched(&fixes, "O'CLOCK", Switch::Off),
+      vec![fix("o’clock", "O'Clock", FixStatus::Off)]
     );
     assert_eq!(switched(&fixes, "nobody", Switch::Off), fixes);
   }
@@ -1315,38 +1315,38 @@ mod tests {
   fn changes_go_out_in_the_contract_shape() {
     let taught = Change::Taught {
       seq: 1,
-      from: "novak".to_string(),
-      to: "Novák".to_string(),
+      from: "prvak".to_string(),
+      to: "Prvák".to_string(),
     };
     assert_eq!(
       serde_json::to_value(&taught).unwrap(),
-      serde_json::json!({"type": "taught", "seq": 1, "from": "novak", "to": "Novák"})
+      serde_json::json!({"type": "taught", "seq": 1, "from": "prvak", "to": "Prvák"})
     );
     let corrected = Change::Corrected {
       seq: 3,
-      from: "novak".to_string(),
-      to: "Novák".to_string(),
+      from: "prvak".to_string(),
+      to: "Prvák".to_string(),
     };
     assert_eq!(
       serde_json::to_value(&corrected).unwrap(),
-      serde_json::json!({"type": "corrected", "seq": 3, "from": "novak", "to": "Novák"})
+      serde_json::json!({"type": "corrected", "seq": 3, "from": "prvak", "to": "Prvák"})
     );
     let kept = Change::Kept {
       seq: 4,
-      from: "novak".to_string(),
+      from: "prvak".to_string(),
     };
     assert_eq!(
       serde_json::to_value(&kept).unwrap(),
-      serde_json::json!({"type": "kept", "seq": 4, "from": "novak"})
+      serde_json::json!({"type": "kept", "seq": 4, "from": "prvak"})
     );
     let switched = Change::Switched {
       seq: 2,
-      from: "novak".to_string(),
+      from: "prvak".to_string(),
       status: Switch::Off,
     };
     assert_eq!(
       serde_json::to_value(&switched).unwrap(),
-      serde_json::json!({"type": "switched", "seq": 2, "from": "novak", "status": "off"})
+      serde_json::json!({"type": "switched", "seq": 2, "from": "prvak", "status": "off"})
     );
   }
 

@@ -7,16 +7,17 @@ import type {
 } from "./result.js";
 import { runEntityCheck } from "./run.js";
 
-// Fixtures are live ISIR_CUZK_WS responses captured on 2026-09-26:
-//   isir-company-found*.xml   IČO 26863154, a company in reorganisation
-//   isir-company-clear.xml    IČO 45274649, no proceedings (WS2)
+// Fixtures are ISIR_CUZK_WS responses captured on 2026-09-26, with the
+// party particulars replaced by invented ones:
+//   isir-company-found*.xml   IČO 99300516, a company in reorganisation
+//   isir-company-clear.xml    IČO 89644255, no proceedings (WS2)
 //   isir-person-clear.xml     a fictitious name and birth date (WS2)
 //   isir-invalid-combination  a first name without a surname (WS1)
 //   isir-soap-fault.xml       an out-of-range relevance cap (HTTP 500)
 //   isir-outage-page.html     the register's "system unavailable" page
-// and live ADIS rozhraniCRPDPH responses captured the same day:
-//   adis-vat-payer-clear.xml   DIČ CZ45274649, a reliable VAT payer
-//   adis-unreliable-payer.xml  DIČ CZ00121100, a published unreliable payer
+// and ADIS rozhraniCRPDPH responses captured the same day, rewritten alike:
+//   adis-vat-payer-clear.xml   DIČ CZ89644255, a reliable VAT payer
+//   adis-unreliable-payer.xml  DIČ CZ00001236, a published unreliable payer
 //   adis-not-found.xml         a DIČ the VAT register does not hold
 
 const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
@@ -85,11 +86,11 @@ const stubFetch = (replies: readonly (Reply | Error)[]): RecordedRequest[] => {
 
 const INSOLVENT_COMPANY: EntityCheckSubject = {
   type: "company-id",
-  value: "26863154",
+  value: "99300516",
 };
 const HEALTHY_COMPANY: EntityCheckSubject = {
   type: "company-id",
-  value: "45274649",
+  value: "89644255",
 };
 
 const soapBody = (inner: string): string =>
@@ -128,21 +129,21 @@ describe("Czech insolvency check", () => {
     expect(result.totalMatches).toBe(1);
     expect(result.findings).toEqual([
       {
-        fileNumber: "25 INS 10525/2016",
+        fileNumber: "25 INS 61432/2016",
         court: "Krajský soud v Ostravě",
         phase: "ongoing",
         stateCode: "REORGANIZ",
         matchedBy: "company-id",
         debtor: {
-          name: "Správa pohledávek OKD, a.s.",
+          name: "Doubravská správa pohledávek, a.s.",
           firstName: null,
-          companyId: "26863154",
+          companyId: "99300516",
           birthDate: null,
-          address: "Stonavská 2179, 735 06 Karviná",
+          address: "Hornosušská 412, 735 06 Karviná",
         },
         insolvencyDeclaredOn: "2016-05-09",
         insolvencyEndedOn: null,
-        url: "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=3BD92F3EAA724B37ACCEDD86B31BE055",
+        url: "https://isir.justice.cz/isir/ueu/evidence_upadcu_detail.do?id=7C1A05E9D3B84F62A91E40B7C25D6F18",
       },
     ]);
     // The first query covers every proceeding and caps matching at the IČO;
@@ -150,10 +151,10 @@ describe("Czech insolvency check", () => {
     expect(requests).toHaveLength(2);
     expect(requests.map(({ body }) => body)).toEqual([
       isirEnvelope(
-        "<ic>26863154</ic><maxPocetVysledku>50</maxPocetVysledku><maxRelevanceVysledku>2</maxRelevanceVysledku>",
+        "<ic>99300516</ic><maxPocetVysledku>50</maxPocetVysledku><maxRelevanceVysledku>2</maxRelevanceVysledku>",
       ),
       isirEnvelope(
-        "<ic>26863154</ic><maxPocetVysledku>50</maxPocetVysledku><filtrAktualniRizeni>T</filtrAktualniRizeni><maxRelevanceVysledku>2</maxRelevanceVysledku>",
+        "<ic>99300516</ic><maxPocetVysledku>50</maxPocetVysledku><filtrAktualniRizeni>T</filtrAktualniRizeni><maxRelevanceVysledku>2</maxRelevanceVysledku>",
       ),
     ]);
     for (const request of requests) {
@@ -198,7 +199,7 @@ describe("Czech insolvency check", () => {
       { body: await fixture("isir-company-found.xml") },
       {
         body: pending
-          .replace("<bcVec>10525</bcVec>", "<bcVec>99999</bcVec>")
+          .replace("<bcVec>61432</bcVec>", "<bcVec>99999</bcVec>")
           .replace(
             "<pocetVysledku>1</pocetVysledku>",
             "<pocetVysledku>60</pocetVysledku>",
@@ -427,7 +428,7 @@ describe("Czech insolvency proceeding lookup", () => {
   // Captured from ISIR_CUZK_WS on 2026-12-02, with debtor details and link ID
   // substituted. The pending response had the same shape and values.
   const recorded = async () => await fixture("isir-file-found.xml");
-  const fileNumber = "KSOS 25 INS 10525/2016";
+  const fileNumber = "KSOS 25 INS 61432/2016";
   const lookup = async (input = fileNumber) =>
     await lookupCzInsolvencyProceeding({
       fileNumber: input,
@@ -436,7 +437,7 @@ describe("Czech insolvency proceeding lookup", () => {
 
   test("rejects a docket missing its court before sending SOAP", async () => {
     const requests = stubFetch([]);
-    const result = await lookup("25 INS 10525/2016");
+    const result = await lookup("25 INS 61432/2016");
 
     expect(result.isErr() && result.error._tag).toBe("EntityCheckInputError");
     expect(requests).toHaveLength(0);
@@ -455,13 +456,13 @@ describe("Czech insolvency proceeding lookup", () => {
         type: "file-number",
         courtCode: "KSOS",
         senate: 25,
-        serial: 10_525,
+        serial: 61_432,
         year: 2016,
       },
       totalMatches: 1,
       findings: [
         {
-          fileNumber: "25 INS 10525/2016",
+          fileNumber: "25 INS 61432/2016",
           court: "Krajský soud v Ostravě",
           phase: "ongoing",
           matchedBy: "file-number",
@@ -477,7 +478,7 @@ describe("Czech insolvency proceeding lookup", () => {
       ],
     });
     const criteria =
-      "<druhVec>INS</druhVec><bcVec>10525</bcVec><rocnik>2016</rocnik><maxPocetVysledku>50</maxPocetVysledku>";
+      "<druhVec>INS</druhVec><bcVec>61432</bcVec><rocnik>2016</rocnik><maxPocetVysledku>50</maxPocetVysledku>";
     const relevance = "<maxRelevanceVysledku>3</maxRelevanceVysledku>";
     expect(requests.map(({ body: request }) => request)).toEqual([
       isirEnvelope(criteria + relevance),
@@ -488,8 +489,8 @@ describe("Czech insolvency proceeding lookup", () => {
   });
 
   test.each([
-    { fileNumber: "KSPH 25 INS 10525/2016" },
-    { fileNumber: "KSOS 26 INS 10525/2016" },
+    { fileNumber: "KSPH 25 INS 61432/2016" },
+    { fileNumber: "KSOS 26 INS 61432/2016" },
   ])(
     "excludes a record with another court or senate: $fileNumber",
     async (input) => {
@@ -517,14 +518,14 @@ describe("Czech insolvency proceeding lookup", () => {
     const body = await recorded();
     const equivalent = body
       .replace("<cisloSenatu>25", "<cisloSenatu>025")
-      .replace("<bcVec>10525", "<bcVec>+0010525")
+      .replace("<bcVec>61432", "<bcVec>+0061432")
       .replace("<rocnik>2016", "<rocnik>02016")
       .replace("<relevanceVysledku>3", "<relevanceVysledku>+03");
     expect(equivalent).not.toBe(body);
     stubFetch([{ body: equivalent }, { body }]);
     expect((await lookup()).unwrap()).toMatchObject({
       type: "found",
-      findings: [{ fileNumber: "25 INS 10525/2016", phase: "ongoing" }],
+      findings: [{ fileNumber: "25 INS 61432/2016", phase: "ongoing" }],
     });
   });
 
@@ -538,7 +539,7 @@ describe("Czech insolvency proceeding lookup", () => {
       () => `${headCourt}   -pobočka v Olomouci`,
     );
     stubFetch([{ body: branch }, { body: pending }]);
-    expect((await lookup("KSOL 25 INS 10525/2016")).unwrap()).toMatchObject({
+    expect((await lookup("KSOL 25 INS 61432/2016")).unwrap()).toMatchObject({
       type: "found",
       docket: { courtCode: "KSOL" },
       findings: [{ court: branchCourt, phase: "ongoing" }],
@@ -615,7 +616,7 @@ describe("Czech insolvency check input", () => {
     const requests = stubFetch([]);
     const result = await check({
       kind: "cz-insolvency",
-      subject: { type: "tax-id", value: "CZ45274649" },
+      subject: { type: "tax-id", value: "CZ89644255" },
     });
     expect(result).toMatchObject({
       status: "not-covered",
@@ -627,29 +628,29 @@ describe("Czech insolvency check input", () => {
   test("rejects a malformed subject before any request", async () => {
     const requests = stubFetch([]);
     const invalid: readonly EntityCheckSubject[] = [
-      { type: "company-id", value: "26863155" },
+      { type: "company-id", value: "99300517" },
       {
         type: "person",
         firstName: "J",
-        lastName: "Novák",
+        lastName: "Ševčík",
         birthDate: "1980-01-01",
       },
       {
         type: "person",
-        firstName: "Jan",
-        lastName: "Novák",
+        firstName: "Libor",
+        lastName: "Ševčík",
         birthDate: "1980-02-30",
       },
       {
         type: "person",
-        firstName: "Jan",
-        lastName: "Novák",
+        firstName: "Libor",
+        lastName: "Ševčík",
         birthDate: "01.02.1980",
       },
       {
         type: "person",
-        firstName: "Jan",
-        lastName: "Novák",
+        firstName: "Libor",
+        lastName: "Ševčík",
         birthDate: "2999-01-01",
       },
     ];
@@ -693,7 +694,7 @@ describe("Czech VAT reliability check", () => {
     ]);
     const result = await check({
       kind: "cz-vat-reliability",
-      subject: { type: "tax-id", value: "CZ 452 74 649" },
+      subject: { type: "tax-id", value: "CZ 896 44 255" },
     });
 
     expect(result.status).toBe("clear");
@@ -702,28 +703,28 @@ describe("Czech VAT reliability check", () => {
     }
     expect(result.subject).toEqual({
       type: "tax-id",
-      value: "CZ45274649",
+      value: "CZ89644255",
       derivedFrom: null,
     });
     expect(result.record).toMatchObject({
       subjectType: "vat-payer",
-      name: "ČEZ, A. S.",
+      name: "VLTAVSKÁ ENERGETIKA, A. S.",
       address:
-        "Duhová 1444/2, MICHLE (PRAHA 4), 14000 PRAHA 4, Česká republika",
+        "Táborská 918/31, NUSLE (PRAHA 4), 14000 PRAHA 4, Česká republika",
       taxOfficeCode: "13",
     });
     expect(result.record.publishedAccounts).toHaveLength(17);
     expect(result.record.publishedAccounts).toContainEqual({
-      account: "27-5868650297/0100",
+      account: "27-8270683047/0100",
       publishedOn: "2013-04-01",
       withdrawnOn: null,
     });
     expect(result.record.publishedAccounts).toContainEqual({
-      account: "CZ6426000000002001268200",
+      account: "CZ0526000000005795643191",
       publishedOn: "2013-04-01",
       withdrawnOn: null,
     });
-    expect(requests[0]?.body).toContain("<roz:dic>45274649</roz:dic>");
+    expect(requests[0]?.body).toContain("<roz:dic>89644255</roz:dic>");
     expect(requests[0]?.soapAction).toBe(
       '"http://adis.mfcr.cz/rozhraniCRPDPH/getStatusNespolehlivySubjektRozsirenyV2"',
     );
@@ -733,17 +734,20 @@ describe("Czech VAT reliability check", () => {
     stubFetch([{ body: await fixture("adis-unreliable-payer.xml") }]);
     const result = await check({
       kind: "cz-vat-reliability",
-      subject: { type: "company-id", value: "00121100" },
+      subject: { type: "company-id", value: "00001236" },
     });
     expect(result).toMatchObject({
       status: "found",
       subject: {
         type: "tax-id",
-        value: "CZ00121100",
-        derivedFrom: { type: "company-id", value: "00121100" },
+        value: "CZ00001236",
+        derivedFrom: { type: "company-id", value: "00001236" },
       },
       findings: [{ type: "unreliable-vat-payer", publishedOn: "2017-03-16" }],
-      record: { subjectType: "vat-payer", name: "LIDRU, A.S." },
+      record: {
+        subjectType: "vat-payer",
+        name: "LIBOCHOVICKÁ ZEMĚDĚLSKÁ, A.S.",
+      },
     });
   });
 
@@ -788,13 +792,13 @@ describe("Czech VAT reliability check", () => {
     stubFetch([
       {
         body: adisBody(
-          `${ADIS_OK}<statusSubjektu typSubjektu="NESPOLEHLIVA_OSOBA" dic="45274649" nespolehlivyPlatce="NENALEZEN" datumZverejneniNespolehlivosti="2024-01-02"><nazevSubjektu>X</nazevSubjektu></statusSubjektu>`,
+          `${ADIS_OK}<statusSubjektu typSubjektu="NESPOLEHLIVA_OSOBA" dic="89644255" nespolehlivyPlatce="NENALEZEN" datumZverejneniNespolehlivosti="2024-01-02"><nazevSubjektu>X</nazevSubjektu></statusSubjektu>`,
         ),
       },
     ]);
     const result = await check({
       kind: "cz-vat-reliability",
-      subject: { type: "tax-id", value: "CZ45274649" },
+      subject: { type: "tax-id", value: "CZ89644255" },
     });
     expect(result).toMatchObject({
       status: "found",
@@ -808,8 +812,8 @@ describe("Czech VAT reliability check", () => {
       kind: "cz-vat-reliability",
       subject: {
         type: "person",
-        firstName: "Jan",
-        lastName: "Novák",
+        firstName: "Libor",
+        lastName: "Ševčík",
         birthDate: "1980-01-01",
       },
     });
@@ -819,9 +823,9 @@ describe("Czech VAT reliability check", () => {
 });
 
 describe("Czech VAT reliability check never reports clear without an explicit answer", () => {
-  const PAYER = { type: "tax-id", value: "CZ45274649" } as const;
+  const PAYER = { type: "tax-id", value: "CZ89644255" } as const;
   const entry = (attributes: string) =>
-    adisBody(`${ADIS_OK}<statusSubjektu dic="45274649" ${attributes}/>`);
+    adisBody(`${ADIS_OK}<statusSubjektu dic="89644255" ${attributes}/>`);
   const failures: readonly FailureCase[] = [
     ...["2", "3", "9"].map((code): FailureCase => ({
       name: `status code ${code}`,
@@ -852,8 +856,8 @@ describe("Czech VAT reliability check never reports clear without an explicit an
       name: "an answer for another DIČ",
       reply: async () => ({
         body: (await fixture("adis-vat-payer-clear.xml")).replace(
-          'dic="45274649"',
-          'dic="45274650"',
+          'dic="89644255"',
+          'dic="89644256"',
         ),
       }),
       reason: "malformed-response",
@@ -867,7 +871,7 @@ describe("Czech VAT reliability check never reports clear without an explicit an
       name: "no status element",
       reply: async () => ({
         body: adisBody(
-          '<statusSubjektu dic="45274649" typSubjektu="PLATCE_DPH" nespolehlivyPlatce="NE"/>',
+          '<statusSubjektu dic="89644255" typSubjektu="PLATCE_DPH" nespolehlivyPlatce="NE"/>',
         ),
       }),
       reason: "malformed-response",
@@ -939,18 +943,18 @@ describe("Czech VAT reliability check never reports clear without an explicit an
 });
 
 describe("Polish VAT status check", () => {
-  const subject = { type: "tax-id", value: "PL 774-000-14-54" } as const;
+  const subject = { type: "tax-id", value: "PL 662-163-56-37" } as const;
   const asOf = "2026-12-02";
   const requestId = "wl2-example";
 
-  test("reads a recorded WL2 reply for ORLEN and preserves the request evidence", async () => {
-    const body = await fixture("pl-vat-orlen.json");
+  test("reads a recorded WL2 reply for an active payer and preserves the request evidence", async () => {
+    const body = await fixture("pl-vat-active-payer.json");
     const requests = stubFetch([{ body, contentType: "application/json" }]);
     const result = await check({ kind: "pl-vat-status", subject, asOf });
     expect(result).toMatchObject({
       kind: "pl-vat-status",
       status: "clear",
-      subject: { type: "tax-id", value: "7740001454", derivedFrom: null },
+      subject: { type: "tax-id", value: "6621635637", derivedFrom: null },
       vatRegistration: {
         vatStatus: "active",
         publisherRequestId: expect.any(String),
@@ -958,7 +962,7 @@ describe("Polish VAT status check", () => {
       },
     });
     expect(requests.map(({ url }) => url)).toEqual([
-      "https://wykazpodatnikowvat.mf.gov.pl/api2/status/nip/7740001454?date=2026-12-02",
+      "https://wykazpodatnikowvat.mf.gov.pl/api2/status/nip/6621635637?date=2026-12-02",
     ]);
   });
 
@@ -978,7 +982,7 @@ describe("Polish VAT status check", () => {
           body: JSON.stringify({
             result: {
               subject: {
-                nip: "7740001454",
+                nip: "6621635637",
                 requestedDate: "02-12-2026",
                 requestId,
                 statusCode: code,
@@ -1018,7 +1022,7 @@ describe("Polish VAT status check", () => {
           body: JSON.stringify({
             result: {
               subject: {
-                nip: "7740001454",
+                nip: "6621635637",
                 requestedDate: "02-12-2026",
                 requestId,
                 statusCode: "C",
@@ -1050,9 +1054,9 @@ describe("Polish VAT status check", () => {
   test("rejects a future or impossible date and an invalid NIP before fetching", async () => {
     const requests = stubFetch([]);
     for (const [taxId, date] of [
-      ["7740001454", "2099-12-02"],
-      ["7740001454", "2026-02-31"],
-      ["7740001455", asOf],
+      ["6621635637", "2099-12-02"],
+      ["6621635637", "2026-02-31"],
+      ["6621635638", asOf],
     ] as const) {
       const result = await runEntityCheck({
         kind: "pl-vat-status",

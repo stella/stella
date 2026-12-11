@@ -260,11 +260,11 @@ describe("a jurisdiction with more than one register", () => {
     ]);
     const context = { emitCustomEvent: () => undefined };
 
-    await execute({ jurisdiction: "SK", query: "31333532" }, context);
+    await execute({ jurisdiction: "SK", query: "98004310" }, context);
     await execute(
       {
         jurisdiction: "SK",
-        query: "31333532",
+        query: "98004310",
         registry: "orsr",
         detail: "full",
       },
@@ -281,7 +281,7 @@ describe("a jurisdiction with more than one register", () => {
     ]);
 
     await execute(
-      { jurisdiction: "SK", query: "31333532" },
+      { jurisdiction: "SK", query: "98004310" },
       { emitCustomEvent: () => undefined },
     );
 
@@ -298,7 +298,7 @@ describe("a jurisdiction with more than one register", () => {
     const error = await rejectionOf(
       Promise.resolve(
         execute(
-          { jurisdiction: "SK", registry: "orsr", query: "31333532" },
+          { jurisdiction: "SK", registry: "orsr", query: "98004310" },
           { emitCustomEvent: () => undefined },
         ),
       ),
@@ -317,7 +317,7 @@ describe("a jurisdiction with more than one register", () => {
     ]);
 
     const result = await execute(
-      { jurisdiction: "CZ", query: "27082440", registry: "rpo" },
+      { jurisdiction: "CZ", query: "99000008", registry: "rpo" },
       { emitCustomEvent: () => undefined },
     );
 
@@ -344,14 +344,14 @@ describe("a jurisdiction with more than one register", () => {
       input: Parameters<typeof execute>[0],
     ): Promise<unknown> => await execute(input, context);
 
-    await call({ jurisdiction: "SK", query: "31333532" });
+    await call({ jurisdiction: "SK", query: "98004310" });
     expect(calls).toEqual(["rpo"]);
 
     const otherRegister = await rejectionOf(
-      call({ jurisdiction: "SK", query: "31333532", registry: "orsr" }),
+      call({ jurisdiction: "SK", query: "98004310", registry: "orsr" }),
     );
     const otherJurisdiction = await rejectionOf(
-      call({ jurisdiction: "CZ", query: "27082440" }),
+      call({ jurisdiction: "CZ", query: "99000008" }),
     );
 
     expect(otherRegister).toBeInstanceOf(ChatToolError);
