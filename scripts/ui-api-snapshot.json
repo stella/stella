@@ -2150,7 +2150,14 @@
     "AnimatedPreview.playback": ["loop", "once"],
     "AnimatedPreviewMotion.pace": ["beat", "glance", "read"],
     "Badge.size": ["sm", "xs"],
-    "Badge.tone": ["destructive", "info", "neutral", "success", "warning"],
+    "Badge.tone": [
+      "destructive",
+      "info",
+      "media",
+      "neutral",
+      "success",
+      "warning"
+    ],
     "BidiText.as": ["bdi", "div", "p", "span"],
     "BidiText.direction": ["auto", "ltr", "rtl"],
     "Button.focusRing": ["inside", "outside"],
