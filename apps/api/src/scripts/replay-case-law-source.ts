@@ -2,7 +2,6 @@ import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import { open } from "node:fs/promises";
 
-import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
@@ -70,11 +69,8 @@ import {
 import { parseReplayArguments } from "@/api/handlers/case-law/ingestion/replay-arguments";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import {
-  readS3ObjectIfPresent,
-  refreshCorpusS3,
-  refreshS3,
-} from "@/api/lib/s3";
+import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
+import { readStoredRawCliBytes } from "@/api/scripts/stored-raw-cli";
 
 type PrintReplayReportOptions = {
   report: ReplayRunReport;
@@ -204,8 +200,6 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   const { ingestionDb } = await enterCaseLawMaintenanceLane();
 
   const MINUTE_MS = 60_000;
-  /** A stored payload is one document; nothing here should take longer. */
-  const STORED_RAW_READ_TIMEOUT_MS = 30_000;
 
   const parsed = parseReplayArguments(process.argv.slice(2));
   if (Result.isError(parsed)) {
@@ -346,19 +340,6 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     console.log(`targeting decisions: ${scope.decisionIds.length}`);
   }
 
-  // `null` only where the store confirmed it holds no such object, which is a
-  // durable fact about that decision. A timeout, a refused credential or a
-  // dropped connection is raised instead: it says nothing about the row, and
-  // recording it as an absent payload would let a resume step over rows whose
-  // payloads are there.
-  const readStoredRaw: StoredRawReader = async (key) => {
-    const bytes = await readS3ObjectIfPresent(
-      key,
-      AbortSignal.timeout(STORED_RAW_READ_TIMEOUT_MS),
-    );
-    return bytes === null ? null : new Uint8Array(bytes);
-  };
-
   // A writing run takes the source's ingestion lease: it allocates observation
   // orders from the same counter a crawl does, and the two must not interleave.
   // A dry run writes nothing and takes nothing.
@@ -371,7 +352,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
           adapter,
           scopedDb: ingestionDb,
           sourceId: source.id,
-          readStoredRaw,
+          readStoredRaw: readStoredRawCliBytes,
           sourceLease,
           // An operator's dry run says what each write would change, in
           // the results file; with none, there is nowhere to say it.

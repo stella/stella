@@ -1,7 +1,12 @@
 {
-  "id": 297265,
+  "id": 612904,
   "dbModificationDate": "2025-07-07",
-  "identifiers": [{ "value": "35681039", "validFrom": "1995-12-19" }],
+  "identifiers": [
+    {
+      "value": "98155466",
+      "validFrom": "1994-12-19"
+    }
+  ],
   "fullNames": [],
   "addresses": [],
   "legalForms": [
@@ -11,11 +16,11 @@
         "code": "112",
         "codelistCode": "CL000056"
       },
-      "validFrom": "1995-12-19"
+      "validFrom": "1994-12-19"
     }
   ],
-  "establishment": "1995-12-19",
-  "termination": "2023-07-05",
+  "establishment": "1994-12-19",
+  "termination": "2022-07-05",
   "activities": [],
   "statutoryBodies": [],
   "stakeholders": [],
@@ -26,7 +31,7 @@
         "code": "10",
         "codelistCode": "CL010108"
       },
-      "validFrom": "2023-07-05"
+      "validFrom": "2022-07-05"
     },
     {
       "value": {
@@ -34,21 +39,21 @@
         "code": "17",
         "codelistCode": "CL010108"
       },
-      "validFrom": "2023-07-05"
+      "validFrom": "2022-07-05"
     }
   ],
   "otherLegalFacts": [
     {
-      "value": "Zrušenie spoločnosti: Spoločnosť zrušená od: 30.5.2023 Právny dôvod zrušenia: Rozhodnutím spoločníkov o zrušení obchodnej spoločnosti podľa § 68 ods.3 písm. b) Obchodného zákonníka.",
-      "validFrom": "2023-07-05"
+      "value": "Zrušenie spoločnosti: Spoločnosť zrušená od: 30.5.2022 Právny dôvod zrušenia: Rozhodnutím spoločníkov o zrušení obchodnej spoločnosti podľa § 68 ods.3 písm. b) Obchodného zákonníka.",
+      "validFrom": "2022-07-05"
     },
     {
       "value": "Zlúčenie, splynutie, rozdelenie spoločnosti: Spoločnosť zanikla v dôsledku zlúčenia",
-      "validFrom": "2023-07-05"
+      "validFrom": "2022-07-05"
     },
     {
-      "value": "Právny dôvod výmazu zapísanej osoby z obchodného registra: Zapísaná osoba vymazaná z obchodného registra od: 5.7.2023 Právny dôvod výmazu: dobrovoľný výmaz",
-      "validFrom": "2023-07-05"
+      "value": "Právny dôvod výmazu zapísanej osoby z obchodného registra: Zapísaná osoba vymazaná z obchodného registra od: 5.7.2022 Právny dôvod výmazu: dobrovoľný výmaz",
+      "validFrom": "2022-07-05"
     }
   ],
   "authorizations": [],
@@ -61,18 +66,24 @@
       "codelistCode": "CL010112"
     },
     "registrationOffices": [
-      { "value": "Mestský súd Bratislava III", "validFrom": "1995-12-19" }
+      {
+        "value": "Mestský súd Bratislava III",
+        "validFrom": "1994-12-19"
+      }
     ],
     "registrationNumbers": [
-      { "value": "Sro/10146/B", "validFrom": "1995-12-19" }
+      {
+        "value": "Sro/27315/B",
+        "validFrom": "1994-12-19"
+      }
     ]
   },
   "successors": [
     {
-      "identifier": "31322832",
-      "fullName": "SLOVNAFT, a.s.",
+      "identifier": "98171003",
+      "fullName": "VAHONAFT, a.s.",
       "address": {
-        "street": "Vlčie hrdlo",
+        "street": "Prístavná cesta",
         "regNumber": 0,
         "buildingNumber": "1",
         "municipality": {
@@ -86,7 +97,7 @@
           "codelistCode": "CL000086"
         }
       },
-      "validFrom": "2023-07-05"
+      "validFrom": "2022-07-05"
     }
   ],
   "statisticalCodes": {

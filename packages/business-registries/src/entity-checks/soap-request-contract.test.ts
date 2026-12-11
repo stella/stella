@@ -78,7 +78,7 @@ describe("SOAP request schema contracts", () => {
     ]);
     const company: CheckedEntityCheckSubject = {
       type: "company-id",
-      value: "26863154",
+      value: "99300516",
     };
     await checkCzInsolvency(company, undefined, "unobserved");
     expect(companyBodies).toHaveLength(2);
@@ -106,7 +106,7 @@ describe("SOAP request schema contracts", () => {
     const fileFound = await fixture("isir-file-found.xml");
     const fileBodies = captureRequests([fileFound, fileFound]);
     await lookupCzInsolvencyProceeding({
-      fileNumber: "KSOS 25 INS 10525/2016",
+      fileNumber: "KSOS 25 INS 61432/2016",
       observer: "unobserved",
     });
     expect(fileBodies).toHaveLength(2);
@@ -120,7 +120,7 @@ describe("SOAP request schema contracts", () => {
     const bodies = captureRequests([await fixture("adis-vat-payer-clear.xml")]);
     const subject: CheckedEntityCheckSubject = {
       type: "tax-id",
-      value: "CZ45274649",
+      value: "CZ89644255",
       derivedFrom: null,
     };
     await checkCzVatReliability(subject, undefined, "unobserved");
@@ -143,7 +143,7 @@ describe("SOAP request schema contracts", () => {
     ]);
     const subject: CheckedEntityCheckSubject = {
       type: "tax-id",
-      value: "CZ45274649",
+      value: "CZ89644255",
       derivedFrom: null,
     };
     await checkCzVatReliability(subject, undefined, "unobserved");
@@ -161,7 +161,7 @@ describe("SOAP request schema contracts", () => {
     const requests = captureRequests([await fixture("isir-person-clear.xml")]);
     const company: CheckedEntityCheckSubject = {
       type: "company-id",
-      value: "26863154",
+      value: "99300516",
     };
     await checkCzInsolvency(company, undefined, "unobserved");
     const request = requests.at(0) ?? "";

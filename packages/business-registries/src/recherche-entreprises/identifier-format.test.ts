@@ -4,7 +4,7 @@ import { formatSirenSpaced, formatSiretSpaced } from "./identifier-format.js";
 
 describe("formatSirenSpaced", () => {
   test.each([
-    ["552081317", "552 081 317"],
+    ["416248243", "416 248 243"],
     ["000000000", "000 000 000"],
     ["999999999", "999 999 999"],
   ])("groups the SIREN %s as ddd ddd ddd", (siren, expected) => {
@@ -15,11 +15,11 @@ describe("formatSirenSpaced", () => {
   test.each([
     "",
     "12345678",
-    "55208131700018",
-    "552 081 317",
-    "FR552081317",
-    "55208131a",
-    " 552081317",
+    "41624824300014",
+    "416 248 243",
+    "FR416248243",
+    "41624824a",
+    " 416248243",
   ])("leaves %s untouched", (siren) => {
     expect(formatSirenSpaced(siren)).toBe(siren);
   });
@@ -36,7 +36,7 @@ describe("formatSirenSpaced", () => {
 
 describe("formatSiretSpaced", () => {
   test.each([
-    ["55208131700018", "552 081 317 00018"],
+    ["41624824300014", "416 248 243 00014"],
     ["00000000000000", "000 000 000 00000"],
     ["99999999999999", "999 999 999 99999"],
   ])("groups the SIRET %s as ddd ddd ddd ddddd", (siret, expected) => {
@@ -46,12 +46,12 @@ describe("formatSiretSpaced", () => {
 
   test.each([
     "",
-    "552081317",
-    "552081317000181",
-    "552 081 317 00018",
-    "FR55208131700018",
-    "5520813170001a",
-    " 55208131700018",
+    "416248243",
+    "416248243000141",
+    "416 248 243 00014",
+    "FR41624824300014",
+    "4162482430001a",
+    " 41624824300014",
   ])("leaves %s untouched", (siret) => {
     expect(formatSiretSpaced(siret)).toBe(siret);
   });

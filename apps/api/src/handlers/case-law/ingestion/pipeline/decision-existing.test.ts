@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -115,7 +115,7 @@ describe("an observation that completes a listing-only row", () => {
         observationOrder: 2n,
         refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
         sourceFingerprintVersion: 0,
-        sourceFingerprintFromStoredRaw: async () => complete.rawHash,
+        sourceFingerprintFromStoredRaw: async () => Result.ok(complete.rawHash),
       }),
     ).toBeNull();
   });

@@ -126,15 +126,20 @@ type PreparedBulkDecision = {
   /** Its payload decoded, as the settled writer takes it beside the pack. */
   payload: CorpusPayloadColumns;
   writes: v.InferOutput<typeof RECORD_WRITES>;
-  /** Its pack members, raw among them, or null for a decision with no document. */
-  framed: FramedCorpusStageEntry | null;
+  /** Its pack's members: text, sections, ast and its raw envelope. */
+  framed: FramedCorpusStageEntry;
 };
 
+/** Only `prepareBulkChunk` makes a chunk loadable. */
+const preparedBulkChunkBrand = Symbol("stella.preparedBulkChunk");
+
 /**
- * Lines `fromRecord` to `toRecord` (exclusive) of one shard, ready to load.
- * `prepareBulkChunk` builds it, raw envelopes included.
+ * Lines `fromRecord` to `toRecord` (exclusive) of one shard, ready to load:
+ * every decision with its raw envelope among its pack's members. Only
+ * `prepareBulkChunk` builds one, so no chunk loads without its raw envelopes.
  */
 export type PreparedBulkChunk = {
+  readonly [preparedBulkChunkBrand]: true;
   fromRecord: number;
   toRecord: number;
   decisions: readonly PreparedBulkDecision[];
@@ -191,51 +196,17 @@ export type BulkChunkInput = {
 };
 
 /**
- * Ready lines `fromRecord` to `toRecord` of one admitted shard for loading:
- * `decodeBulkChunk`, then each decision's raw envelope joins its pack
- * members (`bulkRawPackMember`). Refused whole while packs take no raw
- * member, or for a decision whose raw envelope has no pack to ride in: a raw
- * envelope is never stored one object per decision. The only way a load
- * prepares a chunk.
+ * Ready lines `fromRecord` to `toRecord` of one admitted shard for loading,
+ * the only way a chunk becomes loadable: each decision takes a new id, its
+ * payload is decoded from the members the transform framed (each range
+ * checked against its digest first) and must hash to the content hash its
+ * record states, the fields the contract carries loosely must read as what
+ * the online write stores, and its raw envelope joins its pack's members
+ * (`bulkRawPackMember`). Refused whole for a decision with no document,
+ * whose raw envelope has no pack to ride in: a raw envelope is never stored
+ * one object per decision.
  */
-export const prepareBulkChunk = async (
-  input: BulkChunkInput,
-): Promise<Result<PreparedBulkChunk, BulkLoadRefusedError>> => {
-  const decoded = await decodeBulkChunk(input);
-  if (decoded.isErr()) {
-    return decoded;
-  }
-  const decisions: PreparedBulkDecision[] = [];
-  for (const decision of decoded.value.decisions) {
-    // One raw envelope decodes at a time, bounding memory.
-    const raw = await bulkRawPackMember(input.members, decision.record);
-    if (raw.isErr()) {
-      return Result.err(raw.error);
-    }
-    decisions.push(
-      decision.framed === null
-        ? decision
-        : {
-            ...decision,
-            framed: {
-              ...decision.framed,
-              members: [...decision.framed.members, raw.value],
-            },
-          },
-    );
-  }
-  return Result.ok({ ...decoded.value, decisions });
-};
-
-/**
- * Lines `fromRecord` to `toRecord` of one admitted shard, decoded but for
- * their raw envelopes: each decision takes a new id, its payload is decoded
- * from the members the transform framed (each range checked against its
- * digest first) and must hash to the content hash its record states, and
- * the fields the contract carries loosely must read as what the online
- * write stores. `prepareBulkChunk` adds the raw envelopes.
- */
-export const decodeBulkChunk = async ({
+export const prepareBulkChunk = async ({
   members,
   records,
   fromRecord,
@@ -266,21 +237,14 @@ export const decodeBulkChunk = async ({
     }
     const { payload } = record;
     if (payload.type === "inline") {
-      decisions.push({
-        line,
-        record,
-        decisionId,
-        payload: {
-          fulltext: payload.text,
-          sections: payload.sections,
-          documentAst: payload.ast,
-        },
-        writes: writes.output,
-        framed: null,
-      });
-      continue;
+      return Result.err(
+        refused(
+          { type: "raw-unpackable", reason: "no-document" },
+          `Line ${line} has no document, so its raw envelope has no pack to ride in`,
+        ),
+      );
     }
-    // One record's members decode at a time, bounding memory.
+    // One record's members and raw envelope decode at a time, bounding memory.
     const decoded = await decodedPayload(members, payload, decisionId);
     if (decoded.contentHash !== payload.contentHash) {
       return Result.err(
@@ -301,16 +265,24 @@ export const decodeBulkChunk = async ({
         jurisdiction,
         contentHash: payload.contentHash,
         fulltextBytes: payload.fulltextBytes,
-        members: payload.members.map((member, index) => ({
-          kind: member.kind,
-          contentHash: payload.contentHash,
-          bytes: decoded.frames[index] ?? panic("A member has its frame"),
-          sha256: member.sha256,
-        })),
+        members: [
+          ...payload.members.map((member, index) => ({
+            kind: member.kind,
+            contentHash: payload.contentHash,
+            bytes: decoded.frames[index] ?? panic("A member has its frame"),
+            sha256: member.sha256,
+          })),
+          await bulkRawPackMember(members, record.raw),
+        ],
       },
     });
   }
-  return Result.ok({ fromRecord, toRecord, decisions });
+  return Result.ok({
+    [preparedBulkChunkBrand]: true,
+    fromRecord,
+    toRecord,
+    decisions,
+  });
 };
 
 /**
@@ -426,8 +398,7 @@ export type LoadedBulkChunk = {
 
 const rowOf = (
   decision: PreparedBulkDecision,
-  corpus: SettledDecisionRow["corpus"],
-  landed: LandedStage | undefined,
+  landed: LandedStage,
   observation: {
     sourceId: SafeId<"caseLawSource">;
     order: bigint;
@@ -437,20 +408,11 @@ const rowOf = (
   const { record, decisionId, payload, writes } = decision;
   // Derived by the writer from the reference, never taken from the record.
   const { citationKey: _key, docketFamilyKey: _family, ...row } = record.row;
-  const rawLocation =
-    RAW_PACK_MEMBER_KIND === undefined
-      ? undefined
-      : landed?.locations[RAW_PACK_MEMBER_KIND];
-  if (
-    RAW_PACK_MEMBER_KIND !== undefined &&
-    landed !== undefined &&
-    rawLocation === undefined
-  ) {
-    // Once packs take raw members, a chunk only loads as `prepareBulkChunk` readied it.
-    return panic(`Decision ${decisionId} was staged without its raw envelope`);
-  }
-  const sourceRawS3Key =
-    rawLocation === undefined ? null : formatCorpusLocation(rawLocation);
+  const sourceRawS3Key = formatCorpusLocation(
+    landed.locations[RAW_PACK_MEMBER_KIND] ??
+      // A prepared chunk stages every decision's raw envelope with its pack.
+      panic(`Decision ${decisionId} was staged without its raw envelope`),
+  );
   return {
     row: {
       ...row,
@@ -466,17 +428,13 @@ const rowOf = (
         : { extractionWarnings: writes.extractionWarnings }),
     },
     payload,
-    corpus,
-    // A raw object that did not land proves no parse, as online.
-    proof:
-      sourceRawS3Key === null
-        ? null
-        : parseProofOf({
-            sourceHash: record.row.sourceHash,
-            sourceHashVersion: record.row.sourceHashVersion,
-            sourceRawS3Key,
-            sharedTextRuleEvidence: writes.parseProof.sharedTextRuleEvidence,
-          }),
+    corpus: { type: "staged", staged: landed.write },
+    proof: parseProofOf({
+      sourceHash: record.row.sourceHash,
+      sourceHashVersion: record.row.sourceHashVersion,
+      sourceRawS3Key,
+      sharedTextRuleEvidence: writes.parseProof.sharedTextRuleEvidence,
+    }),
   };
 };
 
@@ -577,7 +535,7 @@ export const loadBulkChunk = async ({
   }
   const loadable = new Set(outside.value.loadable.map(({ line }) => line));
   const entries = chunk.decisions.flatMap(({ line, framed }) =>
-    framed !== null && loadable.has(line) ? [framed] : [],
+    loadable.has(line) ? [framed] : [],
   );
   const stageStarted = performance.now();
   const staged = await stageFramedCorpusPayloads({
@@ -636,14 +594,6 @@ export const loadBulkChunk = async ({
           const writing = inside.value.loadable.map(({ line }) => {
             const decision =
               byLine.get(line) ?? panic("A loadable line is the chunk's");
-            if (decision.framed === null) {
-              return rowOf(
-                decision,
-                { type: "inline" },
-                undefined,
-                observation,
-              );
-            }
             const landed = staged.get(decision.decisionId);
             if (landed === undefined) {
               // Held off outside the gate, free inside it: staged next attempt.
@@ -654,12 +604,7 @@ export const loadBulkChunk = async ({
                 ),
               );
             }
-            return rowOf(
-              decision,
-              { type: "staged", staged: landed.write },
-              landed,
-              observation,
-            );
+            return rowOf(decision, landed, observation);
           });
           const byId = new Map(
             chunk.decisions.map((decision) => [decision.decisionId, decision]),

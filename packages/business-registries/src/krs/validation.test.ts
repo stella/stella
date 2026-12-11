@@ -30,12 +30,10 @@ describe("Polish alternate registry identifiers", () => {
 
 describe("validateKrsNumber", () => {
   test("accepts well-formed 10-digit KRS numbers", () => {
-    // Synthetic, registered to no one
+    // Synthetic, registered to no one (entrepreneurs and associations alike)
     expect(validateKrsNumber("0001946283")).toBe(true);
-    // Orlen SA
-    expect(validateKrsNumber("0000028860")).toBe(true);
-    // Caritas Polska (association register)
-    expect(validateKrsNumber("0000198645")).toBe(true);
+    expect(validateKrsNumber("0001946305")).toBe(true);
+    expect(validateKrsNumber("0001946313")).toBe(true);
   });
 
   test("rejects non-10-digit lengths", () => {

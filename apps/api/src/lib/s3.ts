@@ -1664,24 +1664,6 @@ export const readBucketObjectBoundedIfPresent = async (
   await presentOrNull(async () => await readS3ObjectBounded(options));
 
 /**
- * {@link readS3ObjectBounded} from the documents bucket, or `null` when the
- * store confirms it holds no such key.
- */
-export const readS3ObjectBoundedIfPresent = async ({
-  key,
-  maxBytes,
-  signal,
-  s3Policy,
-}: Omit<BoundedS3ReadOptions, "bucket">): Promise<Uint8Array | null> =>
-  await readBucketObjectBoundedIfPresent({
-    bucket: envBase.S3_BUCKET,
-    key,
-    maxBytes,
-    signal,
-    ...(s3Policy === undefined ? {} : { s3Policy }),
-  });
-
-/**
  * Give an object one tag, keeping the tags it has: tagging replaces an
  * object's whole tag set, so the set is read first and the tag merged in.
  */

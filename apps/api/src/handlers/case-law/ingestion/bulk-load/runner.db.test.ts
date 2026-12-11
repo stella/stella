@@ -21,7 +21,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
-import { decodeBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
+import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
 import {
   type BulkLoadRunOptions,
   type BulkLoadWriteDoor,
@@ -141,8 +141,7 @@ const runOptions = (
     read: scopedDb,
     write: opened,
     putPacks: landing,
-    // Packs take no raw member yet, so the test loads decoded chunks.
-    prepare: decodeBulkChunk,
+    prepare: prepareBulkChunk,
     readFreeStorage: async () =>
       await Promise.resolve({ type: "available", freeBytes: 10 ** 15 }),
     governor: {

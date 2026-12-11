@@ -30,6 +30,7 @@ import {
   lockActiveCorpusProjectionSourceTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { CORPUS_PAYLOAD_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
 import { reclaimCorpusUpload } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -706,6 +707,7 @@ export const recordCorpusPackRefsTx = async (
   );
   await tx.delete(caseLawCorpusPackRefs).where(
     and(
+      inArray(caseLawCorpusPackRefs.kind, CORPUS_PAYLOAD_MEMBER_KINDS),
       inArray(
         caseLawCorpusPackRefs.decisionId,
         records.map(({ decisionId }) => decisionId),

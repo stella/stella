@@ -9,10 +9,11 @@ import type { KrsLookupResponse } from "./types.js";
 const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
 const readFixture = async (name: string): Promise<KrsLookupResponse> => {
   const value: unknown = await Bun.file(new URL(name, FIXTURE_DIR)).json();
-  // SAFETY: fixtures are captured directly from the live KRS API
-  // and committed alongside the tests; runtime validation here would
-  // only catch drift between an upstream payload and the committed
-  // JSON, which is precisely what the assertions below check anyway.
+  // SAFETY: fixtures are recorded KRS API responses, with each entity
+  // rewritten to invented particulars, committed alongside the tests;
+  // runtime validation here would only catch drift between an upstream
+  // payload and the committed JSON, which is precisely what the
+  // assertions below check anyway.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return value as KrsLookupResponse;
 };
@@ -58,8 +59,8 @@ describe("lookupByKrsNumber (fixture)", () => {
     };
   });
 
-  test("parses the live CD Projekt payload via the RejP probe", async () => {
-    const body = await readFixture("lookup-cd-projekt.json");
+  test("parses a recorded joint-stock company payload via the RejP probe", async () => {
+    const body = await readFixture("lookup-joint-stock-company.json");
     const seen: string[] = [];
     let signal: AbortSignal | null | undefined;
     restore = installFetchStub(async (input, init) => {
@@ -73,7 +74,7 @@ describe("lookupByKrsNumber (fixture)", () => {
     });
 
     const controller = new AbortController();
-    const lookup = lookupByKrsNumber("0000006865", {
+    const lookup = lookupByKrsNumber("0001947279", {
       observer: "unobserved",
       signal: controller.signal,
     });
@@ -82,26 +83,26 @@ describe("lookupByKrsNumber (fixture)", () => {
     expect(signal?.aborted).toBe(true);
     const entity = await lookup;
     expect(entity).not.toBeNull();
-    expect(entity?.name).toBe("CD PROJEKT SPÓŁKA AKCYJNA");
+    expect(entity?.name).toBe("WIŚLAŃSKIE STUDIO GIER SPÓŁKA AKCYJNA");
     // Pin the URL shape so a refactor cannot silently drift the
     // path or query format.
     expect(seen).toHaveLength(1);
     expect(seen.at(0)).toBe(
-      "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0000006865?rejestr=P&format=json",
+      "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0001947279?rejestr=P&format=json",
     );
   });
 
   test("refuses a current extract with another company's KRS number", async () => {
-    const body = await readFixture("lookup-cd-projekt.json");
+    const body = await readFixture("lookup-joint-stock-company.json");
     restore = installFetchStub(async () => Response.json(body));
     const error = await rejectionOf(
-      lookupByKrsNumber("0000028860", { observer: "unobserved" }),
+      lookupByKrsNumber("0001946305", { observer: "unobserved" }),
     );
     expect(error).toBeInstanceOf(KrsAPIError);
   });
 
   test("falls back to the RejS probe on a RejP 404", async () => {
-    const associationBody = await readFixture("lookup-caritas.json");
+    const associationBody = await readFixture("lookup-church-charity.json");
     const seen: string[] = [];
     let observedRequests = 0;
     const observationErrors: unknown[] = [];
@@ -120,7 +121,7 @@ describe("lookupByKrsNumber (fixture)", () => {
       });
     });
 
-    const entity = await lookupByKrsNumber("0000198645", {
+    const entity = await lookupByKrsNumber("0001946313", {
       observer: {
         onRequest: () => {
           observedRequests += 1;
@@ -154,7 +155,7 @@ describe("lookupByKrsNumber (fixture)", () => {
   });
 
   test("skips the fallback probe when register is pinned", async () => {
-    const body = await readFixture("lookup-caritas.json");
+    const body = await readFixture("lookup-church-charity.json");
     const seen: string[] = [];
     restore = installFetchStub(async (input) => {
       const url = urlString(input);
@@ -165,7 +166,7 @@ describe("lookupByKrsNumber (fixture)", () => {
       });
     });
 
-    await lookupByKrsNumber("0000198645", {
+    await lookupByKrsNumber("0001946313", {
       observer: "unobserved",
       register: "RejS",
     });
@@ -234,7 +235,7 @@ describe("lookupByKrsNumber validation", () => {
   });
 });
 
-describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redacted)", () => {
+describe("KRS full detail (recorded excerpts with invented particulars)", () => {
   let restore = () => {
     // Assigned by each fetch stub.
   };
@@ -242,10 +243,10 @@ describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redact
 
   test("projects the board, proxy powers, filing mentions and full-extract history", async () => {
     const current = await Bun.file(
-      new URL("orlen-current-excerpt.json", FIXTURE_DIR),
+      new URL("full-current-excerpt.json", FIXTURE_DIR),
     ).text();
     const history = await Bun.file(
-      new URL("orlen-history-excerpt.json", FIXTURE_DIR),
+      new URL("full-history-excerpt.json", FIXTURE_DIR),
     ).text();
     const requests: string[] = [];
     restore = installFetchStub(async (input) => {
@@ -253,18 +254,18 @@ describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redact
       requests.push(url);
       return new Response(url.includes("/OdpisAktualny/") ? current : history);
     });
-    const result = await lookupFullByKrsNumber("0000028860", {
+    const result = await lookupFullByKrsNumber("0001946305", {
       observer: "unobserved",
       reserveHistoryRequest: async () => true,
     });
-    expect(result?.entity.name).toBe("ORLEN SPÓŁKA AKCYJNA");
+    expect(result?.entity.name).toBe("BIELAWSKA PETROCHEMIA SPÓŁKA AKCYJNA");
     expect(result?.full.representation).toMatchObject({
       status: "ok",
       value: {
-        members: [{ name: "JAN TESTOWY", role: "PREZES ZARZĄDU" }],
+        members: [{ name: "TOMASZ WIERZBICKI", role: "PREZES ZARZĄDU" }],
         proxies: [
           {
-            name: "ANNA TESTOWA",
+            name: "EWA MAJCHRZAK",
             role: expect.stringContaining("[identifier omitted]"),
           },
         ],
@@ -276,10 +277,10 @@ describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redact
       value: [
         {
           scope: "company",
-          filedOn: "2026-06-16",
+          filedOn: "2026-06-27",
           period: "OD 01.01.2025 DO 31.12.2025",
         },
-        { scope: "group", filedOn: "2026-06-16" },
+        { scope: "group", filedOn: "2026-06-27" },
       ],
     });
     expect(result?.full.history).toMatchObject({
@@ -289,12 +290,12 @@ describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redact
         recentEntries: [{ entryNumber: 151 }, { entryNumber: 1 }],
         registeredNames: [
           {
-            name: "POLSKI KONCERN NAFTOWY ORLEN SPÓŁKA AKCYJNA",
+            name: "DOLNOŚLĄSKIE ZAKŁADY PETROCHEMICZNE SPÓŁKA AKCYJNA",
             introducedByEntry: 1,
             removedByEntry: 151,
           },
           {
-            name: "ORLEN SPÓŁKA AKCYJNA",
+            name: "BIELAWSKA PETROCHEMIA SPÓŁKA AKCYJNA",
             introducedByEntry: 151,
             removedByEntry: null,
           },
@@ -302,8 +303,8 @@ describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redact
       },
     });
     expect(requests).toEqual([
-      "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0000028860?rejestr=P&format=json",
-      "https://api-krs.ms.gov.pl/api/krs/OdpisPelny/0000028860?rejestr=P&format=json",
+      "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0001946305?rejestr=P&format=json",
+      "https://api-krs.ms.gov.pl/api/krs/OdpisPelny/0001946305?rejestr=P&format=json",
     ]);
   });
 
@@ -320,7 +321,7 @@ describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redact
     "keeps the current extract when history is unavailable: $reason",
     async ({ budget, status, history, reason }) => {
       const current = await Bun.file(
-        new URL("orlen-current-excerpt.json", FIXTURE_DIR),
+        new URL("full-current-excerpt.json", FIXTURE_DIR),
       ).text();
       let requests = 0;
       restore = installFetchStub(async () =>
@@ -328,11 +329,11 @@ describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redact
           ? new Response(current)
           : new Response(history, { status }),
       );
-      const result = await lookupFullByKrsNumber("0000028860", {
+      const result = await lookupFullByKrsNumber("0001946305", {
         observer: "unobserved",
         reserveHistoryRequest: async () => budget,
       });
-      expect(result?.entity.krsNumber).toBe("0000028860");
+      expect(result?.entity.krsNumber).toBe("0001946305");
       expect(result?.full.representation.status).toBe("ok");
       expect(result?.full.filingMentions.status).toBe("ok");
       expect(result?.full.history).toMatchObject({

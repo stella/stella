@@ -2374,13 +2374,6 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/case-law-raw-sweeps.ts",
-    "fingerprint": "0a7248ea95bdfd1d82a26a3f0c134f2866185a326ba35b20c380e944e806bb6f",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/case-law-raw-sweeps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/case-law-raw-sweeps.ts",
     "fingerprint": "9760f392cd7643027b4d78410bd7f6c89aada2201e964f4bf61058f44cf265a3",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/case-law-raw-sweeps.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",

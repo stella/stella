@@ -7,10 +7,11 @@ const readFixture = async (name: string): Promise<KrsLookupResponse> => {
   const value: unknown = await Bun.file(
     new URL(`__fixtures__/${name}`, import.meta.url),
   ).json();
-  // SAFETY: fixtures are captured directly from the live KRS API and
-  // committed alongside the tests; runtime validation here would only
-  // catch drift between an upstream payload and the committed JSON,
-  // which is precisely what the assertions below check anyway.
+  // SAFETY: fixtures are recorded KRS API responses, with each entity
+  // rewritten to invented particulars, committed alongside the tests;
+  // runtime validation here would only catch drift between an upstream
+  // payload and the committed JSON, which is precisely what the
+  // assertions below check anyway.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return value as KrsLookupResponse;
 };
@@ -18,20 +19,18 @@ const readFixture = async (name: string): Promise<KrsLookupResponse> => {
 describe("parseAddress", () => {
   test("composes a Polish street address from atoms", () => {
     const address = parseAddress({
-      ulica: "JAGIELLOŃSKA",
-      nrDomu: "74",
+      ulica: "GROCHOWSKA",
+      nrDomu: "207",
       miejscowosc: "WARSZAWA",
-      kodPocztowy: "03-301",
+      kodPocztowy: "04-357",
       poczta: "WARSZAWA",
       kraj: "POLSKA",
     });
-    expect(address.street).toBe("JAGIELLOŃSKA 74");
-    expect(address.postalCode).toBe("03-301");
+    expect(address.street).toBe("GROCHOWSKA 207");
+    expect(address.postalCode).toBe("04-357");
     expect(address.city).toBe("WARSZAWA");
     expect(address.country).toBe("POLSKA");
-    expect(address.textAddress).toBe(
-      "JAGIELLOŃSKA 74, 03-301 WARSZAWA, POLSKA",
-    );
+    expect(address.textAddress).toBe("GROCHOWSKA 207, 04-357 WARSZAWA, POLSKA");
   });
 
   test("renders nrDomu / nrLokalu with a slash separator", () => {
@@ -92,7 +91,7 @@ describe("parseStatus", () => {
     expect(
       parseStatus(
         { postepowanieUpadlosciowe: [{ data: "01.01.2026" }] },
-        "ACME SPÓŁKA AKCYJNA W UPADŁOŚCI",
+        "POMORSKA ŻEGLUGA SPÓŁKA AKCYJNA W UPADŁOŚCI",
       ),
     ).toEqual({ type: "bankruptcy" });
   });
@@ -109,7 +108,7 @@ describe("parseStatus", () => {
               },
             ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "liquidating" });
   });
@@ -126,7 +125,7 @@ describe("parseStatus", () => {
               },
             ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "liquidating" });
   });
@@ -135,7 +134,7 @@ describe("parseStatus", () => {
     // The combined dzial6 array conflates restructuring with
     // liquidation. Collapsing every entry to `liquidating` would
     // misstate live restructurings as dissolutions — the bot caught
-    // this against the committed Getin Noble fixture, which carries
+    // this against the committed bank-in-bankruptcy fixture, which carries
     // `rodzajPostepowania: "PRZYMUSOWA RESTRUKTURYZACJA"`.
     expect(
       parseStatus(
@@ -148,7 +147,7 @@ describe("parseStatus", () => {
               },
             ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "restructuring" });
   });
@@ -165,7 +164,7 @@ describe("parseStatus", () => {
               },
             ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "restructuring" });
   });
@@ -186,7 +185,7 @@ describe("parseStatus", () => {
               },
             ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "liquidating" });
   });
@@ -203,7 +202,7 @@ describe("parseStatus", () => {
               },
             ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "active" });
   });
@@ -222,7 +221,7 @@ describe("parseStatus", () => {
               },
             ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "restructuring" });
   });
@@ -235,7 +234,7 @@ describe("parseStatus", () => {
             { opisZakonczeniaProcesuUpadlosci: { data: "01.02.2024" } },
           ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "active" });
   });
@@ -246,7 +245,7 @@ describe("parseStatus", () => {
         {
           postepowanieUpadlosciowe: [{ opisZakonczeniaProcesuUpadlosci: {} }],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "bankruptcy" });
   });
@@ -260,7 +259,7 @@ describe("parseStatus", () => {
           postepowanieRestrukturyzacyjneNaprawczePrzymusowaRestrukturyzacjaUporzadkowanaLikwidacja:
             [{}],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "restructuring" });
   });
@@ -272,7 +271,7 @@ describe("parseStatus", () => {
           postepowanieRestrukturyzacyjneNaprawczePrzymusowaRestrukturyzacjaUporzadkowanaLikwidacja:
             [{}],
         },
-        "ACME SPÓŁKA AKCYJNA W LIKWIDACJI",
+        "POMORSKA ŻEGLUGA SPÓŁKA AKCYJNA W LIKWIDACJI",
       ),
     ).toEqual({ type: "liquidating" });
     expect(
@@ -281,7 +280,7 @@ describe("parseStatus", () => {
           postepowanieRestrukturyzacyjneNaprawczePrzymusowaRestrukturyzacjaUporzadkowanaLikwidacja:
             [{}],
         },
-        "ACME SPÓŁKA AKCYJNA W UPADŁOŚCI",
+        "POMORSKA ŻEGLUGA SPÓŁKA AKCYJNA W UPADŁOŚCI",
       ),
     ).toEqual({ type: "bankruptcy" });
   });
@@ -292,7 +291,7 @@ describe("parseStatus", () => {
     expect(
       parseStatus(
         { postepowanieUpadlosciowe: [null, "not-a-record", 42] },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "active" });
   });
@@ -303,7 +302,7 @@ describe("parseStatus", () => {
     expect(
       parseStatus(
         { postepowanieUpadlosciowe: [null, { data: "01.01.2026" }] },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "bankruptcy" });
   });
@@ -319,7 +318,7 @@ describe("parseStatus", () => {
             { opisZakonczeniaProcesuUpadlosci: { data: "01.02.2024" } },
           ],
         },
-        "ACME SP. Z O.O.",
+        "POMORSKA ŻEGLUGA SP. Z O.O.",
       ),
     ).toEqual({ type: "active" });
   });
@@ -331,7 +330,7 @@ describe("parseStatus", () => {
           wykreslenia: [{ data: "01.01.2026" }],
           postepowanieUpadlosciowe: [{ data: "01.01.2025" }],
         },
-        "ACME",
+        "POMORSKA ŻEGLUGA",
       ),
     ).toEqual({ type: "dissolved" });
   });
@@ -342,64 +341,71 @@ describe("parseStatus", () => {
     // name, not a derived field, so it remains a valid secondary
     // signal when dzial6 has not caught up.
     expect(
-      parseStatus(undefined, "GETIN NOBLE BANK SPÓŁKA AKCYJNA W UPADŁOŚCI"),
+      parseStatus(
+        undefined,
+        "NADWIŚLAŃSKI BANK KREDYTOWY SPÓŁKA AKCYJNA W UPADŁOŚCI",
+      ),
     ).toEqual({ type: "bankruptcy" });
-    expect(parseStatus(undefined, "ACME SPÓŁKA AKCYJNA W LIKWIDACJI")).toEqual({
+    expect(
+      parseStatus(undefined, "POMORSKA ŻEGLUGA SPÓŁKA AKCYJNA W LIKWIDACJI"),
+    ).toEqual({
       type: "liquidating",
     });
   });
 
   test("name suffix matches case-insensitively", () => {
-    expect(parseStatus(undefined, "Acme Spółka Akcyjna w upadłości")).toEqual({
+    expect(
+      parseStatus(undefined, "Pomorska Żegluga Spółka Akcyjna w upadłości"),
+    ).toEqual({
       type: "bankruptcy",
     });
   });
 });
 
 describe("parseEntity (fixture-driven)", () => {
-  test("parses the CD Projekt fixture", async () => {
-    const body = await readFixture("lookup-cd-projekt.json");
-    const entity = parseEntity(body, "0000006865");
+  test("parses the joint-stock company fixture", async () => {
+    const body = await readFixture("lookup-joint-stock-company.json");
+    const entity = parseEntity(body, "0001947279");
 
-    expect(entity.krsNumber).toBe("0000006865");
+    expect(entity.krsNumber).toBe("0001947279");
     expect(entity.register).toBe("RejP");
-    expect(entity.name).toBe("CD PROJEKT SPÓŁKA AKCYJNA");
+    expect(entity.name).toBe("WIŚLAŃSKIE STUDIO GIER SPÓŁKA AKCYJNA");
     expect(entity.legalForm).toBe("SPÓŁKA AKCYJNA");
-    expect(entity.identifiers.nip).toBe("7342867148");
-    expect(entity.identifiers.regon).toBe("492707333");
+    expect(entity.identifiers.nip).toBe("4000725283");
+    expect(entity.identifiers.regon).toBe("309860249");
     // Share capital surfaced verbatim from
     // dzial1.kapital.wysokoscKapitaluZakladowego (Polish comma decimal).
     expect(entity.shareCapital).toEqual({
-      amount: "99910510,00",
+      amount: "48250000,00",
       currency: "PLN",
     });
-    expect(entity.address?.street).toBe("JAGIELLOŃSKA 74");
-    expect(entity.address?.postalCode).toBe("03-301");
+    expect(entity.address?.street).toBe("GROCHOWSKA 207");
+    expect(entity.address?.postalCode).toBe("04-357");
     expect(entity.address?.city).toBe("WARSZAWA");
     expect(entity.address?.country).toBe("POLSKA");
     expect(entity.registeredSeat?.voivodeship).toBe("MAZOWIECKIE");
     expect(entity.registeredSeat?.locality).toBe("WARSZAWA");
-    expect(entity.email).toBe("GIELDA@CDPROJEKT.COM");
-    expect(entity.website).toBe("WWW.CDPROJEKT.COM");
+    expect(entity.email).toBe("RELACJE.INWESTORSKIE@WISLANSKIESTUDIOGIER.PL");
+    expect(entity.website).toBe("WWW.WISLANSKIESTUDIOGIER.PL");
     expect(entity.status).toEqual({ type: "active" });
-    expect(entity.registeredAt).toBe("06.04.2001");
+    expect(entity.registeredAt).toBe("17.04.2001");
     expect(entity.registryUrl).toContain("rejestr=P");
-    expect(entity.registryUrl).toContain("/OdpisAktualny/0000006865");
+    expect(entity.registryUrl).toContain("/OdpisAktualny/0001947279");
   });
 
-  test("parses the Caritas association (RejS) fixture", async () => {
-    const body = await readFixture("lookup-caritas.json");
-    const entity = parseEntity(body, "0000198645");
+  test("parses the church charity (RejS) fixture", async () => {
+    const body = await readFixture("lookup-church-charity.json");
+    const entity = parseEntity(body, "0001946313");
 
     expect(entity.register).toBe("RejS");
-    expect(entity.name).toContain("CARITAS");
+    expect(entity.name).toContain("DZIEŁO POMOCY");
     expect(entity.registryUrl).toContain("rejestr=S");
     expect(entity.status).toEqual({ type: "active" });
   });
 
-  test("parses the Getin Noble bankruptcy fixture", async () => {
-    const body = await readFixture("lookup-getin-noble.json");
-    const entity = parseEntity(body, "0000304735");
+  test("parses the bank-in-bankruptcy fixture", async () => {
+    const body = await readFixture("lookup-bank-in-bankruptcy.json");
+    const entity = parseEntity(body, "0001946291");
     expect(entity.name).toContain("W UPADŁOŚCI");
     expect(entity.status).toEqual({ type: "bankruptcy" });
   });
@@ -424,9 +430,9 @@ describe("parseEntity (fixture-driven)", () => {
     const minimal: KrsLookupResponse = {
       odpis: { naglowekA: { rejestr: "RejS" } },
     };
-    const entity = parseEntity(minimal, "0000198645");
+    const entity = parseEntity(minimal, "0001946313");
     expect(entity.registryUrl).toBe(
-      "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0000198645?rejestr=S&format=json",
+      "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0001946313?rejestr=S&format=json",
     );
   });
 });

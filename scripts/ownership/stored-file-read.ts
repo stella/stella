@@ -15,28 +15,17 @@ export default {
       "getS3ObjectWithSignal",
       "readS3ObjectIfPresent",
       "readS3ObjectBounded",
-      "readS3ObjectBoundedIfPresent",
       "readS3ArrayBuffer",
     ],
     allowed: [
       {
-        path: "apps/api/src/lib/legal-search/sk-document-raw.ts",
-        reason:
-          "Loads the claimed source envelope under a byte cap and deadline before retaining its deferred document.",
+        path: "apps/api/src/lib/legal-search/stored-raw.ts",
+        reason: "Reads stored case-law source payloads.",
       },
       {
-        path: "apps/api/src/handlers/case-law/ingestion/pipeline/stored-raw.ts",
-        reason: "Loads persisted source bytes for ingestion.",
-      },
-      {
-        path: "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
+        path: "apps/api/src/scripts/stored-raw-cli.ts",
         reason:
-          "Loads persisted source bytes under the completion job's byte cap and tick deadline.",
-      },
-      {
-        path: "apps/api/src/handlers/case-law/ingestion/background-replay-runner.ts",
-        reason:
-          "Loads persisted source bytes under the replay tick's byte cap and deadline.",
+          "Supplies the existing plain-object transport to the case-law raw reader for operator replay and backfill.",
       },
       {
         path: "apps/api/src/handlers/chat/chat-prompt.ts",
@@ -77,14 +66,6 @@ export default {
         reason: "Loads comparison inputs for document processing.",
       },
       {
-        path: "apps/api/src/scripts/replay-case-law-source.ts",
-        reason: "Loads persisted source bytes for replay.",
-      },
-      {
-        path: "apps/api/src/scripts/case-law-source-backfill.ts",
-        reason: "Loads persisted source bytes for backfill.",
-      },
-      {
         path: "apps/api/scripts/backfill-image-thumbnails.ts",
         reason: "Loads stored image bytes to build missing thumbnails.",
       },
@@ -100,14 +81,6 @@ export default {
         path: "apps/api/src/lib/health/readiness.ts",
         reason:
           "Reads the dedicated readiness object to check storage connectivity.",
-      },
-      {
-        path: "apps/api/src/lib/legal-search/raw-source-storage.ts",
-        reason: "Loads persisted legal source bytes for processing.",
-      },
-      {
-        path: "apps/api/src/lib/legal-search/case-law-raw-layout.ts",
-        reason: "Loads source layout bytes for case-law processing.",
       },
       {
         path: "apps/api/src/lib/workflow/generate-batch.ts",

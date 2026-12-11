@@ -25,17 +25,17 @@ import {
 } from "@/api/lib/business-registries/sk-tax-snapshot";
 import { CHECK_COUNTERPARTY_PROJECTION } from "@/api/lib/chat/projections";
 
-const ICO = "00686930";
+const ICO = "00374954";
 const asOf = Temporal.Now.plainDateISO("Europe/Bratislava").toString();
 const VAT_NUMBER = "SK0000000000";
 const vatId = skTaxVatKey(VAT_NUMBER) ?? "";
 const company = parseEntity({
   id: 1,
   identifiers: [{ value: ICO }],
-  fullNames: [{ value: "Tatra banka, a.s." }],
+  fullNames: [{ value: "Hronská úverová banka, a.s." }],
   legalForms: [{ value: { code: "121", value: "Akciová spoločnosť" } }],
   addresses: [
-    { street: "Hodžovo námestie", buildingNumber: "3", postalCodes: ["81106"] },
+    { street: "Hlavná", buildingNumber: "41", postalCodes: ["04001"] },
   ],
 });
 const args = {

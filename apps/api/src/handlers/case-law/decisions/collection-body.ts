@@ -18,7 +18,6 @@ import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { caseLawCollectionBodies, caseLawSources } from "@/api/db/schema";
-import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
@@ -26,6 +25,7 @@ import { decodeCollectionDocumentBody } from "@/api/lib/legal-search/collection-
 import { collectionDocumentPartReadSchema } from "@/api/lib/legal-search/collection-document-part-read";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 
 import {

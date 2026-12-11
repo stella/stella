@@ -18,7 +18,7 @@ import type {
 
 const readFixture = async <T>(name: string): Promise<T> => {
   const url = new URL(`__fixtures__/${name}`, import.meta.url);
-  // SAFETY: fixtures are captured directly from the live API.
+  // SAFETY: fixtures are recorded API responses with invented particulars.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return (await Bun.file(url).json()) as T;
 };
@@ -67,81 +67,81 @@ describe("parseAddress", () => {
     // Slovak addresses sometimes carry both súpisné and orientačné
     // numbers; render them in the canonical `súpisné/orientačné` order.
     const parsed = parseAddress({
-      streetName: "Bajkalská",
-      buildingNumber: "5/C",
+      streetName: "Trnavská cesta",
+      buildingNumber: "72/B",
       propertyRegistrationNumber: "9999",
       deliveryAddress: { postalCode: "83104" },
       country: { item: { codelistItem: { itemName: "Slovenská republika" } } },
     });
-    expect(parsed.street).toBe("Bajkalská 9999/5/C");
+    expect(parsed.street).toBe("Trnavská cesta 9999/72/B");
   });
 });
 
-describe("parseExtract (ESET)", () => {
-  test("maps the canonical ESET payload to the domain shape", async () => {
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+describe("parseExtract (recorded s.r.o.)", () => {
+  test("maps the recorded s.r.o. payload to the domain shape", async () => {
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     const company = parseExtract(raw);
     expect(company).not.toBeNull();
     if (!company) {
       return;
     }
-    expect(company.ico).toBe("31333532");
-    expect(company.name).toBe("ESET, spol. s r.o.");
+    expect(company.ico).toBe("98327381");
+    expect(company.name).toBe("Tavira Systems, spol. s r.o.");
     expect(company.legalForm).toBe("Spoločnosť s ručením obmedzeným");
-    expect(company.address?.street).toBe("Einsteinova 24");
+    expect(company.address?.street).toBe("Kopčianska 92");
     expect(company.address?.postalCode).toBe("851 01");
     expect(company.address?.city).toBe("Bratislava");
     expect(company.courtFile).toEqual({
       court: "B",
       courtName: "Mestský súd Bratislava III",
       section: "Sro",
-      insertNumber: "3586",
+      insertNumber: "29841",
     });
     expect(company.status).toEqual({ type: "active" });
     expect(company.terminatedAt).toBeNull();
-    expect(company.establishedAt).toBe("1992-09-17T00:00:00");
+    expect(company.establishedAt).toBe("1991-09-17T00:00:00");
     // Slovak number formatting uses U+00A0 (non-breaking space) as
     // the thousands separator — match it exactly so the test catches
     // regressions to a regular space.
-    expect(company.shareCapital).toBe("140 000 EUR");
-    expect(company.shareCapitalPaid).toBe("140 000 EUR");
+    expect(company.shareCapital).toBe("116 000 EUR");
+    expect(company.shareCapitalPaid).toBe("116 000 EUR");
     expect(company.actingClause).toContain("V mene spoločnosti");
     expect(company.registryUrl).toBe(
-      "https://sluzby.orsr.sk/Subjekt?oddiel=Sro&vlozka=3586&sud=B",
+      "https://sluzby.orsr.sk/Subjekt?oddiel=Sro&vlozka=29841&sud=B",
     );
   });
 
   test("preserves an omitted court name as null", async () => {
     const { courtName: _courtName, ...raw } =
-      await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+      await readFixture<OrsrRawExtractResponse>("extract-sro.json");
 
     expect(parseExtract(raw)?.courtFile?.courtName).toBeNull();
   });
 
   test("collects statutory body members with mapped position", async () => {
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     const company = parseExtract(raw);
     expect(company?.statutoryBodies.length).toBe(1);
     const board = company?.statutoryBodies.at(0);
     expect(board?.organName).toBe("Štatutárny orgán");
     const names = board?.members.map((member) => member.name) ?? [];
-    expect(names).toContain("Ing. Peter Paško");
-    expect(names).toContain("Ing. Miroslav Trnka");
-    expect(names).toContain("Ing. Richard Marko");
+    expect(names).toContain("Ing. Pavol Vrabec");
+    expect(names).toContain("Ing. Michal Turček");
+    expect(names).toContain("Ing. Radovan Kollár");
     const richard = board?.members.find(
-      (member) => member.name === "Ing. Richard Marko",
+      (member) => member.name === "Ing. Radovan Kollár",
     );
     expect(richard?.position).toBe("Konatelia");
   });
 
   test("maps Spoločník and Predchodca stakeholders with shares", async () => {
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     const company = parseExtract(raw);
     const partners = company?.stakeholders.filter(
       (item) => item.organName === "Spoločníci",
     );
     expect(partners?.length).toBeGreaterThan(0);
-    const peter = partners?.find((item) => item.name === "Ing. Peter Paško");
+    const peter = partners?.find((item) => item.name === "Ing. Pavol Vrabec");
     expect(peter?.position).toBe("Spoločník");
     expect(peter?.share).toContain("Výška vkladu");
     expect(peter?.share).toContain("EUR");
@@ -154,29 +154,29 @@ describe("parseExtract (ESET)", () => {
   });
 
   test("matches shareholder deposits against normalized stakeholder names", async () => {
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     const peterDeposit = raw.legalPerson?.corporateBody?.deposits?.find(
       (deposit) =>
         deposit.stakeholder?.some(
-          (stakeholder) => stakeholder.value === "Ing. Peter Paško",
+          (stakeholder) => stakeholder.value === "Ing. Pavol Vrabec",
         ) ?? false,
     );
     const stakeholder = peterDeposit?.stakeholder?.at(0);
     if (!stakeholder) {
-      throw new Error("Expected Peter Paško deposit in ORSR fixture");
+      throw new Error("Expected Pavol Vrabec deposit in ORSR fixture");
     }
-    stakeholder.value = ' "Ing. Peter   Paško" ';
+    stakeholder.value = ' "Ing. Pavol   Vrabec" ';
 
     const company = parseExtract(raw);
     const peter = company?.stakeholders.find(
-      (item) => item.name === "Ing. Peter Paško",
+      (item) => item.name === "Ing. Pavol Vrabec",
     );
     expect(peter?.share).toContain("Výška vkladu");
-    expect(peter?.share).toContain("30 800 EUR");
+    expect(peter?.share).toContain("25 520 EUR");
   });
 
   test("filters out non-current stakeholders", async () => {
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     // Flip every stakeholder's `current` flag off and confirm none surface.
     for (const member of raw.legalPerson?.corporateBody?.stakeholder ?? []) {
       member.current = false;
@@ -194,7 +194,7 @@ describe("parseExtract live-entity temporal fallback", () => {
   // row at the end and clearing every `current` flag proves all pickers
   // read the newest (index-0) record rather than the trailing one.
   test("all pickers fall back to the newest (index 0) record", async () => {
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     const body = raw.legalPerson?.corporateBody;
     if (!body) {
       throw new Error("Expected corporate body in ORSR fixture");
@@ -245,7 +245,7 @@ describe("parseExtract live-entity temporal fallback", () => {
 
 describe("parseExtract status branches", () => {
   test("surfaces termination as terminated status", async () => {
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     if (raw.legalPerson?.corporateBody) {
       raw.legalPerson.corporateBody.termination = "2020-01-15T00:00:00";
     }
@@ -258,7 +258,7 @@ describe("parseExtract status branches", () => {
   });
 
   test("ignores the 0001 sentinel termination date", async () => {
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     if (raw.legalPerson?.corporateBody) {
       raw.legalPerson.corporateBody.termination = "0001-01-01T00:00:00";
     }
@@ -272,7 +272,7 @@ describe("parseExtract status branches", () => {
     // were in office at the point of dissolution (no
     // `functionTerminationDate` or a 0001 sentinel) — and NOT every
     // historical row ever recorded.
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     if (raw.legalPerson?.corporateBody) {
       raw.legalPerson.corporateBody.termination = "2020-01-15T00:00:00";
       for (const member of raw.legalPerson.corporateBody.statutoryBody ?? []) {
@@ -294,7 +294,7 @@ describe("parseExtract status branches", () => {
     // the type via `pickCurrent` alone produces null, and downstream
     // emits `position: null` on every preserved officer instead of
     // the last filed body type (e.g. "konatelia").
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     if (raw.legalPerson?.corporateBody) {
       raw.legalPerson.corporateBody.termination = "2020-01-15T00:00:00";
       for (const member of raw.legalPerson.corporateBody.statutoryBody ?? []) {
@@ -320,7 +320,7 @@ describe("parseExtract status branches", () => {
     // `functionTerminationDate` empty but populates `effectiveTo`.
     // Without checking it, the terminated fallback surfaces every
     // historical row as part of the final roster.
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     if (raw.legalPerson?.corporateBody) {
       raw.legalPerson.corporateBody.termination = "2020-01-15T00:00:00";
       for (const member of raw.legalPerson.corporateBody.stakeholder ?? []) {
@@ -338,7 +338,7 @@ describe("parseExtract status branches", () => {
     // A row with an explicit `functionTerminationDate` represents
     // someone who resigned / divested while the company was still
     // live. They must NOT appear in the final roster.
-    const raw = await readFixture<OrsrRawExtractResponse>("extract-eset.json");
+    const raw = await readFixture<OrsrRawExtractResponse>("extract-sro.json");
     if (raw.legalPerson?.corporateBody) {
       raw.legalPerson.corporateBody.termination = "2020-01-15T00:00:00";
       const body = raw.legalPerson.corporateBody;
@@ -397,7 +397,7 @@ describe("parseSearchHit", () => {
 describe("parseHistory", () => {
   test("keeps only records the register closed, newest first", async () => {
     const full = await readFixture<OrsrRawExtractResponse>(
-      "extract-full-eset.json",
+      "extract-full-sro.json",
     );
     const history = parseHistory(full);
 
@@ -412,21 +412,21 @@ describe("parseHistory", () => {
 
   test("reads former seats, capital, officers, and legal-status events", async () => {
     const history = parseHistory(
-      await readFixture<OrsrRawExtractResponse>("extract-full-eset.json"),
+      await readFixture<OrsrRawExtractResponse>("extract-full-sro.json"),
     );
 
     expect(history).toContainEqual({
       kind: "address",
-      value: "Ondavská 3, 821 08 Bratislava",
-      validFrom: "1992-09-17T00:00:00",
-      validTo: "2000-02-06T00:00:00",
+      value: "Svätoplukova 11, 821 08 Bratislava",
+      validFrom: "1991-09-17T00:00:00",
+      validTo: "1999-02-06T00:00:00",
     });
     // Pre-euro capital keeps the register's currency; the Slovak thousands
     // separator is a no-break space.
     expect(history).toContainEqual(
       expect.objectContaining({
         kind: "share-capital",
-        value: "150 000 Sk",
+        value: "125 000 Sk",
       }),
     );
     expect(history).toContainEqual(
@@ -438,7 +438,7 @@ describe("parseHistory", () => {
     expect(history).toContainEqual(
       expect.objectContaining({
         kind: "statutory-body-member",
-        name: "Rudolf Hrubý",
+        name: "Rastislav Hudák",
         role: "konatelia",
       }),
     );
@@ -446,30 +446,30 @@ describe("parseHistory", () => {
 
   test("history and the current extract never report the same record", async () => {
     const full = await readFixture<OrsrRawExtractResponse>(
-      "extract-full-eset.json",
+      "extract-full-sro.json",
     );
     const current = parseExtract(full);
     const formerNames = parseHistory(full)
       .filter((entry) => entry.kind === "name")
       .map((entry) => ("value" in entry ? entry.value : ""));
 
-    expect(current?.name).toBe("ESET, spol. s r.o.");
+    expect(current?.name).toBe("Tavira Systems, spol. s r.o.");
     expect(formerNames).not.toContain(current?.name);
   });
 });
 
 describe("parseDocument", () => {
   test("parses every filed document of the collection of deeds", async () => {
-    const raw = await readFixture<OrsrRawDocument[]>("documents-eset.json");
+    const raw = await readFixture<OrsrRawDocument[]>("documents-sro.json");
     const documents = raw.map(parseDocument);
 
     expect(documents.length).toBe(raw.length);
     expect(documents).not.toContain(null);
     expect(documents.at(0)).toEqual({
       serialNumber: 185,
-      name: "Konsolidovaná výročná správa za rok 2025",
+      name: "Konsolidovaná výročná správa za rok 2024",
       typeCode: 5,
-      deliveredOn: "2026-06-20T00:00:00",
+      deliveredOn: "2025-06-20T00:00:00",
       pageCount: 0,
       medium: "electronic",
     });
@@ -486,21 +486,21 @@ describe("parseDocument", () => {
 describe("parseRelatedHit", () => {
   test("reads a row shaped like the register's search rows", async () => {
     const { data } = await readFixture<OrsrRawSearchResponse>(
-      "search-by-ico-volkswagen.json",
+      "search-by-ico-joint-stock.json",
     );
     const row = data?.at(0);
     if (!row) {
-      throw new Error("Volkswagen search fixture must hold a row");
+      throw new Error("joint-stock search fixture must hold a row");
     }
 
     expect(
       parseRelatedHit({ ...row, relatedPersonName: " Libor  Ševčík " }),
     ).toEqual({
-      name: "VOLKSWAGEN SLOVAKIA, a.s.",
-      ico: "35757442",
+      name: "ZÁHORSKÉ MONTÁŽNE ZÁVODY, a.s.",
+      ico: "98548247",
       address: expect.any(String),
       connectedThrough: "Libor Ševčík",
-      fileReference: { court: "B", section: "Sa", insertNumber: "1973" },
+      fileReference: { court: "B", section: "Sa", insertNumber: "4127" },
     });
   });
 });

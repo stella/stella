@@ -243,7 +243,7 @@ const VAT_CASES: VatCase[] = [
   {
     name: "a bare registration number names no country",
     seller: { country: null, vatId: "CZ12345678", vatPayer: true },
-    buyerVatId: "27145689",
+    buyerVatId: "99602164",
     buyerVatPayer: null,
     buyerCountry: "CZ",
     expected: ["domestic_vat", 2100, "domestic_rate"],

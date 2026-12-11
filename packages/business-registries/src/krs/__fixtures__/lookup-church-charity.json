@@ -3,13 +3,13 @@
     "rodzaj": "Aktualny",
     "naglowekA": {
       "rejestr": "RejS",
-      "numerKRS": "0000198645",
-      "dataCzasOdpisu": "31.05.2026 06:14:00",
-      "stanZDnia": "19.03.2026",
-      "dataRejestracjiWKRS": "05.03.2004",
-      "numerOstatniegoWpisu": 44,
-      "dataOstatniegoWpisu": "19.03.2026",
-      "sygnaturaAktSprawyDotyczacejOstatniegoWpisu": "WA.XIII NS-REJ.KRS/13645/26/135",
+      "numerKRS": "0001946313",
+      "dataCzasOdpisu": "11.06.2026 06:14:00",
+      "stanZDnia": "30.03.2026",
+      "dataRejestracjiWKRS": "16.03.2004",
+      "numerOstatniegoWpisu": 37,
+      "dataOstatniegoWpisu": "30.03.2026",
+      "sygnaturaAktSprawyDotyczacejOstatniegoWpisu": "WA.XIII NS-REJ.KRS/20817/26/463",
       "oznaczenieSaduDokonujacegoOstatniegoWpisu": "SĄD REJONOWY DLA M.ST. WARSZAWY W WARSZAWIE, XIII WYDZIAŁ GOSPODARCZY KRAJOWEGO REJESTRU SĄDOWEGO",
       "stanPozycji": 3
     },
@@ -18,10 +18,10 @@
         "danePodmiotu": {
           "formaPrawna": "KOŚCIELNA OSOBA PRAWNA BĘDĄCA ORGANIZACJĄ POŻYTKU PUBLICZNEGO",
           "identyfikatory": {
-            "regon": "01206414300000",
-            "nip": "5271006655"
+            "regon": "30653451000000",
+            "nip": "6777586427"
           },
-          "nazwa": "CARITAS POLSKA",
+          "nazwa": "DZIEŁO POMOCY BRATERSKIEJ",
           "daneOWczesniejszejRejestracji": {
             "sadProwadzacyRejestr": "NAZWA ORGANU PROWADZĄCEGO REJESTR - MINISTER SPRAW WEWNĘTRZNYCH I ADMINISTRACJI - W TRYBIE ART. 13 UST. 1 I 2 PKT 1 I UST. 5 NA PODSTAWIE ART. 7 UST. 2 PKT 2 USTAWY Z DNIA 17 MAJA 1989R. O STOSUNKU PAŃSTWA DO KOŚCIOŁA KATOLICKIEGO W RZECZYPOSPOLITEJ POLSKIEJ (DZ. U. NR 29, POZ. 154 Z PÓŹN. ZM.)"
           },
@@ -36,44 +36,44 @@
             "miejscowosc": "WARSZAWA"
           },
           "adres": {
-            "ulica": "OKOPOWA",
-            "nrDomu": "55",
+            "ulica": "LESZNO",
+            "nrDomu": "38",
             "miejscowosc": "WARSZAWA",
-            "kodPocztowy": "01-043",
+            "kodPocztowy": "01-192",
             "poczta": "WARSZAWA",
             "kraj": "POLSKA"
           },
-          "adresStronyInternetowej": "WWW.CARITAS.PL",
-          "adresDoDoreczenElektronicznychWpisanyDoBAE": "AE:PL-21170-38927-HIJFT-27"
+          "adresStronyInternetowej": "WWW.DZIELOPOMOCYBRATERSKIEJ.PL",
+          "adresDoDoreczenElektronicznychWpisanyDoBAE": "AE:PL-60418-25397-KTRNB-52"
         },
         "umowaStatut": {
           "informacjaOZawarciuZmianieUmowyStatutu": [
             {
-              "zawarcieZmianaUmowyStatutu": "DATA SPORZĄDZENIA STATUTU 10.10.1990 R."
+              "zawarcieZmianaUmowyStatutu": "21.10.1990 R., ZMIANA § 22 UST. 2 STATUTU"
             },
             {
-              "zawarcieZmianaUmowyStatutu": "26-28 WRZEŚNIA 2008 R.\nZMIENIONO BRZMIENIE I OZNACZENIE DOTYCHCZASOWYCH §1-§33 NA §1 - §32"
+              "zawarcieZmianaUmowyStatutu": "09.10.2008 R., ZMIANA § 24 UST. 3 STATUTU"
             },
             {
-              "zawarcieZmianaUmowyStatutu": "15 MARCA 2011 ROKU\nDODANO: W §16 PKT 4, W §16 PKT 5\nZMIENIONO: §28 PKT 1, §28 PKT 4"
+              "zawarcieZmianaUmowyStatutu": "26.03.2011 R., ZMIANA § 6 UST. 3 STATUTU"
             },
             {
-              "zawarcieZmianaUmowyStatutu": "09.10.2013 R., ZMIENIONO BRZMIENIE I OZNACZENIE DOTYCHCZASOWYCH §1-§32 NA §1-§34"
+              "zawarcieZmianaUmowyStatutu": "20.10.2013 R., ZMIANA § 8 UST. 3 STATUTU"
             },
             {
-              "zawarcieZmianaUmowyStatutu": "09.06.2015 R.\nDODANIE DO § 7 PKT. 10"
+              "zawarcieZmianaUmowyStatutu": "20.06.2015 R., ZMIANA § 4 UST. 3 STATUTU"
             },
             {
-              "zawarcieZmianaUmowyStatutu": "04.10.2016R., ZMIANA BRZEMIENIA §28 UST. 1-2"
+              "zawarcieZmianaUmowyStatutu": "15.10.2016 R., ZMIANA § 9 UST. 1 STATUTU"
             },
             {
-              "zawarcieZmianaUmowyStatutu": "25.09.2018 R., ZMIANA: §5, §6 UST. 1, §7, §11 UST. 4, §12 UST. 3, §24, §26, §27, USUNIĘCIE: §34"
+              "zawarcieZmianaUmowyStatutu": "06.10.2018 R., ZMIANA § 13 UST. 3 STATUTU"
             },
             {
-              "zawarcieZmianaUmowyStatutu": "11 CZERWCA 2021 R., ZMIANA TREŚCI § 7 UST. 3 PKT 29, § 12 UST. 2 I UST. 3 STATUTU, DODANIE UST. 5 W § 12 ORAZ UST. 2 W § 26 STATUTU"
+              "zawarcieZmianaUmowyStatutu": "22.06.2021 R., ZMIANA § 22 UST. 3 STATUTU"
             },
             {
-              "zawarcieZmianaUmowyStatutu": "13.03.2023 R. - DODANO § 7 UST. 1 PKT 14, § 7 UST. 3 PKT 30, ZMIENIONO § 7 UST. 3 PKT 29, PRZYJĘTO TEKST JEDNOLITY."
+              "zawarcieZmianaUmowyStatutu": "24.03.2023 R., ZMIANA § 11 UST. 2 STATUTU"
             }
           ]
         },
@@ -81,21 +81,21 @@
           "czasNaJakiUtworzonyZostalPodmiot": "NIEOZNACZONY"
         },
         "organSprawujacyNadzor": {
-          "nazwa": "KONFERENCJA EPISKOPATU POLSKI"
+          "nazwa": "KURIA DIECEZJALNA NADWIŚLAŃSKA"
         }
       },
       "dzial2": {
         "reprezentacja": {
           "nazwaOrganu": "DYREKTOR",
-          "sposobReprezentacji": "- DYREKTOR REPREZENTUJE JEDNOOSOBOWO CARITAS POLSKA I WYSTĘPUJE W JEJ IMIENIU ZGODNIE Z PRZEPISAMI PRAWA [§12 UST.1 PKT 2) W ZW. Z §10 STATUTU];\n- REPREZENTOWANIE CARITAS POLSKA PRZEZ ZASTĘPCĘ DYREKTORA MOŻLIWE JEST WYŁĄCZNIE NA PODSTAWIE I W ZAKRESIE PEŁNOMOCNICTWA UDZIELONEGO PRZEZ DYREKTORA W IMIENIU CARITAS POLSKA [§13 UST.2 W ZW. Z §10 STATUTU]",
+          "sposobReprezentacji": "- DYREKTOR REPREZENTUJE JEDNOOSOBOWO DZIEŁO POMOCY BRATERSKIEJ I WYSTĘPUJE W JEJ IMIENIU ZGODNIE Z PRZEPISAMI PRAWA [§12 UST.1 PKT 2) W ZW. Z §10 STATUTU];\n- REPREZENTOWANIE DZIEŁO POMOCY BRATERSKIEJ PRZEZ ZASTĘPCĘ DYREKTORA MOŻLIWE JEST WYŁĄCZNIE NA PODSTAWIE I W ZAKRESIE PEŁNOMOCNICTWA UDZIELONEGO PRZEZ DYREKTORA W IMIENIU DZIEŁO POMOCY BRATERSKIEJ [§13 UST.2 W ZW. Z §10 STATUTU]",
           "sklad": [
             {
               "nazwisko": {
-                "nazwiskoICzlon": "M****"
+                "nazwiskoICzlon": "W****"
               },
               "imiona": {
-                "imie": "J*****",
-                "imieDrugie": "A******"
+                "imie": "H******",
+                "imieDrugie": "K*****"
               },
               "identyfikator": {
                 "pesel": "6**********"
@@ -110,10 +110,10 @@
             "sklad": [
               {
                 "nazwisko": {
-                  "nazwiskoICzlon": "M****"
+                  "nazwiskoICzlon": "W****"
                 },
                 "imiona": {
-                  "imie": "J****"
+                  "imie": "H****"
                 },
                 "identyfikator": {
                   "pesel": "5**********"
@@ -121,11 +121,11 @@
               },
               {
                 "nazwisko": {
-                  "nazwiskoICzlon": "W*********"
+                  "nazwiskoICzlon": "G********"
                 },
                 "imiona": {
-                  "imie": "K********",
-                  "imieDrugie": "S*****"
+                  "imie": "S*********",
+                  "imieDrugie": "B******"
                 },
                 "identyfikator": {
                   "pesel": "6**********"
@@ -133,11 +133,11 @@
               },
               {
                 "nazwisko": {
-                  "nazwiskoICzlon": "C******"
+                  "nazwiskoICzlon": "H*****"
                 },
                 "imiona": {
-                  "imie": "K********",
-                  "imieDrugie": "P****"
+                  "imie": "S*********",
+                  "imieDrugie": "Z****"
                 },
                 "identyfikator": {
                   "pesel": "6**********"
@@ -151,19 +151,19 @@
         "wzmiankiOZlozonychDokumentach": {
           "wzmiankaOZlozeniuRocznegoSprawozdaniaFinansowego": [
             {
-              "dataZlozenia": "26.06.2006",
+              "dataZlozenia": "07.07.2006",
               "zaOkresOdDo": "01.01.2005-31.12.2005"
             },
             {
-              "dataZlozenia": "03.04.2007",
+              "dataZlozenia": "14.04.2007",
               "zaOkresOdDo": "01.01.2006 - 31.12.2006"
             },
             {
-              "dataZlozenia": "16.07.2008",
+              "dataZlozenia": "27.07.2008",
               "zaOkresOdDo": "01.01.2007 - 31.12.2007"
             },
             {
-              "dataZlozenia": "13.07.2009",
+              "dataZlozenia": "24.07.2009",
               "zaOkresOdDo": "01.01.2008 R. -  31.12.2008 R."
             }
           ],
@@ -183,7 +183,7 @@
           ]
         },
         "celDzialaniaOrganizacji": {
-          "celDzialania": "CELEM CARITAS JEST KOŚCIELNA DZIAŁALNOŚĆ MIŁOSIERDZIA REALIZOWANA W ZAKRESIE POTRZEB DUCHOWYCH I MATERIALNYCH CZŁOWIEKA ORAZ DZIAŁALNOŚĆ POŻYTKU PUBLICZNEGO W SFERZE ZADAŃ OKREŚLONYCH W STATUCIE, W TYM DZIAŁALNOŚĆ CHARYTATYWNA I HUMANITARNA PEŁNIONA W DUCHU POSZANOWANIA OSOBY LUDZKIEJ BEZ WZGLĘDU NA WYZNANIE, ŚWIATOPOGLĄD, NARODOWOŚĆ, RASĘ I PRZEKONANIE."
+          "celDzialania": "CELEM DZIEŁA JEST KOŚCIELNA DZIAŁALNOŚĆ MIŁOSIERDZIA REALIZOWANA W ZAKRESIE POTRZEB DUCHOWYCH I MATERIALNYCH CZŁOWIEKA ORAZ DZIAŁALNOŚĆ POŻYTKU PUBLICZNEGO W SFERZE ZADAŃ OKREŚLONYCH W STATUCIE, W TYM DZIAŁALNOŚĆ CHARYTATYWNA I HUMANITARNA PEŁNIONA W DUCHU POSZANOWANIA OSOBY LUDZKIEJ BEZ WZGLĘDU NA WYZNANIE, ŚWIATOPOGLĄD, NARODOWOŚĆ, RASĘ I PRZEKONANIE."
         },
         "przedmiotDzialalnosciOPP": {
           "odplatnyPkd": [],

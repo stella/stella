@@ -49,4 +49,10 @@ describe("roleAllows", () => {
     expect(roleAllows("", { workspace: ["read"] })).toBe(false);
     expect(roleAllows("constructor", { workspace: ["read"] })).toBe(false);
   });
+
+  test("rejects prototype property names as resources or actions", () => {
+    expect(roleGrantsAction("owner", "constructor", "toString")).toBe(false);
+    expect(roleGrantsAction("owner", "__proto__", "toString")).toBe(false);
+    expect(roleGrantsAction("owner", "workspace", "toString")).toBe(false);
+  });
 });
