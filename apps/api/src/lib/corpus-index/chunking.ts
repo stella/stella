@@ -429,7 +429,7 @@ export const caseLawNoteCallProjectionChanges = (ast: DocumentAst): boolean => {
   if (
     !blocks.some(
       (block) =>
-        (block?.type === "paragraph" || block?.type === "table") &&
+        (block.type === "paragraph" || block.type === "table") &&
         block.note !== undefined,
     ) ||
     !blocks.every(isChunkableBlock)
