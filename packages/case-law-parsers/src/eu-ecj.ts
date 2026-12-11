@@ -49,6 +49,7 @@
 import { Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { collapseHtmlWhitespace } from "@stll/case-law-parsers/html-whitespace";
 import {
   noteCallHref,
   resolveNoteCallLinks,
@@ -61,7 +62,6 @@ import {
   ownTableRows,
   visibleHtmlText,
   walkInlines,
-  type WalkInlinesOptions,
 } from "@stll/case-law-parsers/shared-inlines";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
 import { load } from "@stll/html";
@@ -264,6 +264,30 @@ const classSelector = (prefix: string): string =>
 /** The oldest layout's wrapper, the only structure it annotates. */
 const LEGACY_DOCUMENT_CONTAINER = "div.texte";
 
+/** The Court's own HTML export predates the Publications Office converter. */
+const COURT_HTML = {
+  center: "C19Centre",
+  keywords: "C71Indicateur",
+  point: "C01PointnumeroteAltN",
+  rulingHeading: "C48DispositifIntroduction",
+  rulingItem: "C08Dispositif",
+  signature: "C77Signatures",
+  note: "C49FootnoteLangue",
+} as const;
+const COURT_HTML_SECTION = /^C2[1-5]Niveau5titre(?<depth>[1-5])$/u;
+
+/** The Court explicitly marks both the operative introduction and its items. */
+const courtHtmlDocument = ($body: cheerio.Cheerio<AnyNode>): boolean =>
+  $body.find(`.${COURT_HTML.rulingHeading}`).length === 1 &&
+  $body.find(`.${COURT_HTML.rulingItem}`).length > 0;
+
+/** The old XHTML item is explicitly labelled by its own converter. */
+export const ecjIsSimplifiedHtml = (html: string): boolean =>
+  html.includes("html-simplified;") &&
+  (
+    load(html)('head > meta[http-equiv="content-type" i]').attr("content") ?? ""
+  ).startsWith("html-simplified;");
+
 /**
  * Selectors that mark converter output, most specific first.
  *
@@ -404,6 +428,15 @@ export const ecjDocumentRoot = ($: cheerio.CheerioAPI): EcjDocumentRoot => {
     }
     return { boundary: "converter", root: $(ancestor) };
   }
+  if (courtHtmlDocument($body)) {
+    const selector = Object.values(COURT_HTML)
+      .map((name) => `.${name}`)
+      .join(", ");
+    const root = commonAncestor($body.find(selector).toArray());
+    if (root !== undefined) {
+      return { boundary: "converter", root: $(root) };
+    }
+  }
   return ecjPageCarriesChrome($)
     ? { boundary: "page-chrome", root: $body }
     : { boundary: "document", root: $body };
@@ -507,7 +540,9 @@ const classDepth = (
  * `sanitizeUrl` keeps external ECLI/OJ references (http/https).
  */
 const ecjHref = (href: string): string | undefined =>
-  href.startsWith("#t-") ? noteCallHref(href.slice(1)) : sanitizeUrl(href);
+  href.startsWith("#t-") || /^#Footnote\d+$/u.test(href)
+    ? noteCallHref(href.slice(1))
+    : sanitizeUrl(href);
 
 /**
  * Cellar XHTML carries emphasis on classed `<span>`s and uses `<a>` both
@@ -523,11 +558,13 @@ const ECJ_INLINE_OPTIONS = {
   },
 };
 
-const walkEcjInlines = (
-  $: cheerio.CheerioAPI,
-  el: cheerio.Cheerio<AnyNode>,
-  options: WalkInlinesOptions = ECJ_INLINE_OPTIONS,
-): Inline[] => collapseWhitespace(walkInlines($, el, options));
+const normalizeEcjWhitespace = (
+  layout: Layout,
+  inlines: readonly Inline[],
+): Inline[] =>
+  layout === "court-html"
+    ? collapseHtmlWhitespace(inlines)
+    : collapseWhitespace(inlines);
 
 /**
  * The converter pretty-prints its output, so inline text arrives with
@@ -683,7 +720,7 @@ type Zone = "header" | "body" | "operative" | "footnotes" | "contents";
  * with the number printed as text, and its sections are named only by the
  * publisher's anchors (`<a name="MO"/>`).
  */
-type Layout = "classed" | "legacy";
+type Layout = "classed" | "legacy" | "court-html";
 
 type BlockBuilder = {
   blocks: Block[];
@@ -702,6 +739,8 @@ type BlockBuilder = {
    * names none of them.
    */
   pointsAreNumbering: boolean;
+  /** Centered title lines immediately preceding the Court HTML index. */
+  courtTitleLines: ReadonlySet<AnyNode>;
   /** How this walk treats numbers the oldest layout prints. */
   printedNumbers: PrintedNumbering;
   /** A printed report page marker waiting for the block it precedes. */
@@ -845,6 +884,34 @@ const flattenChildren = (
   return flat;
 };
 
+const documentLayout = ($document: cheerio.Cheerio<AnyNode>): Layout => {
+  if ($document.find(LEGACY_DOCUMENT_CONTAINER).length > 0) {
+    return "legacy";
+  }
+  return courtHtmlDocument($document) ? "court-html" : "classed";
+};
+
+const courtHtmlTitleLines = (
+  $: cheerio.CheerioAPI,
+  children: readonly AnyNode[],
+): ReadonlySet<AnyNode> => {
+  const leading = new Set<AnyNode>();
+  for (const child of children) {
+    if (!isTag(child)) {
+      continue;
+    }
+    const element = $(child);
+    if (element.hasClass(COURT_HTML.keywords)) {
+      return leading;
+    }
+    if (!element.hasClass(COURT_HTML.center)) {
+      break;
+    }
+    leading.add(child);
+  }
+  return new Set();
+};
+
 const buildBlocks = (
   $: cheerio.CheerioAPI,
   $document: cheerio.Cheerio<AnyNode>,
@@ -857,9 +924,22 @@ const buildBlocks = (
       const id = $(marker).attr("id") ?? "";
       return POINT_ID.test(id) ? [id] : [];
     });
-  const layout =
-    $document.find(LEGACY_DOCUMENT_CONTAINER).length > 0 ? "legacy" : "classed";
-  const pointsAreNumbering = new Set(pointIds).size === pointIds.length;
+  const layout = documentLayout($document);
+  const courtTitleLines =
+    layout === "court-html"
+      ? courtHtmlTitleLines($, children)
+      : new Set<AnyNode>();
+  const ids =
+    layout === "court-html"
+      ? $document
+          .find(`.${COURT_HTML.point} > a[name]`)
+          .toArray()
+          .flatMap((marker) => {
+            const name = $(marker).attr("name");
+            return name !== undefined && POINT_ID.test(name) ? [name] : [];
+          })
+      : pointIds;
+  const pointsAreNumbering = new Set(ids).size === ids.length;
 
   // The operative part is everything between the last numbered
   // paragraph and the signature/footnote tail. Locating its start needs
@@ -882,6 +962,7 @@ const buildBlocks = (
       inTitleRun: true,
       layout,
       pointsAreNumbering,
+      courtTitleLines,
       printedNumbers,
       pendingPage: undefined,
     };
@@ -891,7 +972,7 @@ const buildBlocks = (
     return builder.blocks;
   };
 
-  if (layout === "classed") {
+  if (layout !== "legacy") {
     return unmarkOperativeFormula(
       walk({ type: "settled", numbers: new Map() }),
     );
@@ -972,13 +1053,46 @@ type VisitChildOptions = {
   lastPointIndex: number;
 };
 
-const visitChild = ({
+const visitChildTable = ({
   $,
   builder,
   $el,
   index,
   lastPointIndex,
 }: VisitChildOptions): void => {
+  if (isContentsTable($, $el)) {
+    // The table of contents the converter appends after the signatures
+    // lists the headings above; it neither opens nor continues the
+    // operative part, so the zone it interrupts resumes after it.
+    const resumed = builder.zone;
+    builder.zone = "contents";
+    visitTable($, builder, $el);
+    builder.zone = resumed;
+    builder.inTitleRun = false;
+    return;
+  }
+
+  // A document with no numbered paragraphs has no operative part to
+  // find; without this guard `index > -1` would mark its very first
+  // table as the ruling.
+  const opensOperativePart =
+    builder.zone !== "footnotes" &&
+    builder.zone !== "operative" &&
+    lastPointIndex >= 0 &&
+    index > lastPointIndex;
+  if (opensOperativePart) {
+    builder.zone = "operative";
+  }
+  const before = builder.blocks.length;
+  visitTable($, builder, $el);
+  if (opensOperativePart && opensWithUnmarkedRow($, $el)) {
+    promoteToHeading(builder, before);
+  }
+  builder.inTitleRun = false;
+};
+
+const visitChild = (options: VisitChildOptions): void => {
+  const { $, builder, $el, index } = options;
   const node = $el.get(0);
   const tag = tagNameOf(node);
   const classes = classListOf($el);
@@ -998,43 +1112,15 @@ const visitChild = ({
     return;
   }
 
-  if (tag === "table" && isContentsTable($, $el)) {
-    // The table of contents the converter appends after the signatures
-    // lists the headings above; it neither opens nor continues the
-    // operative part, so the zone it interrupts resumes after it.
-    const resumed = builder.zone;
-    builder.zone = "contents";
-    visitTable($, builder, $el);
-    builder.zone = resumed;
-    builder.inTitleRun = false;
-    return;
-  }
-
   if (tag === "table") {
-    // A document with no numbered paragraphs has no operative part to
-    // find; without this guard `index > -1` would mark its very first
-    // table as the ruling.
-    const opensOperativePart =
-      builder.zone !== "footnotes" &&
-      builder.zone !== "operative" &&
-      lastPointIndex >= 0 &&
-      index > lastPointIndex;
-    if (opensOperativePart) {
-      builder.zone = "operative";
-    }
-    const before = builder.blocks.length;
-    visitTable($, builder, $el);
-    if (opensOperativePart && opensWithUnmarkedRow($, $el)) {
-      promoteToHeading(builder, before);
-    }
-    builder.inTitleRun = false;
+    visitChildTable(options);
     return;
   }
 
   if (node !== undefined && isText(node)) {
     const inlines: Inline[] = [];
     appendTextInline(inlines, node.data);
-    const normalizedInlines = collapseWhitespace(inlines);
+    const normalizedInlines = normalizeEcjWhitespace(builder.layout, inlines);
     const plainText = inlinesToPlainText(normalizedInlines).trim();
     if (!plainText) {
       return;
@@ -1055,7 +1141,10 @@ const visitChild = ({
   // Every other element falls through to the paragraph path rather
   // than being skipped. Losing text is the one failure this parser
   // must not have; rendering it with the wrong shape is recoverable.
-  const inlines = walkEcjInlines($, $el);
+  const inlines = normalizeEcjWhitespace(
+    builder.layout,
+    walkInlines($, $el, ECJ_INLINE_OPTIONS),
+  );
   const plainText = inlinesToPlainText(inlines).trim();
   if (!plainText) {
     return;
@@ -1076,7 +1165,10 @@ const visitChild = ({
     return;
   }
 
-  if (classes.includes(CLASS.title)) {
+  if (
+    classes.includes(CLASS.title) ||
+    (node !== undefined && builder.courtTitleLines.has(node))
+  ) {
     if (foldTitleLine(builder, inlines, plainText)) {
       return;
     }
@@ -1090,6 +1182,13 @@ const visitChild = ({
   }
 
   builder.inTitleRun = false;
+
+  if (
+    builder.layout === "court-html" &&
+    visitCourtHtmlParagraph({ builder, $el, classes, inlines, plainText })
+  ) {
+    return;
+  }
 
   const grseqDepth = classDepth(classes, GRSEQ_CLASS);
   if (grseqDepth !== undefined) {
@@ -1118,7 +1217,11 @@ const visitChild = ({
     return;
   }
 
-  if (builder.zone === "footnotes" && classes.includes(CLASS.note)) {
+  if (
+    builder.zone === "footnotes" &&
+    (classes.includes(CLASS.note) ||
+      (builder.layout === "court-html" && classes.includes(COURT_HTML.note)))
+  ) {
     pushFootnote(builder, $el, { inlines, plainText });
     return;
   }
@@ -1128,6 +1231,63 @@ const visitChild = ({
     inlines,
     plainText,
   });
+};
+
+type VisitCourtHtmlParagraphOptions = {
+  builder: BlockBuilder;
+  $el: cheerio.Cheerio<AnyNode>;
+  classes: readonly string[];
+  inlines: Inline[];
+  plainText: string;
+};
+
+const visitCourtHtmlParagraph = ({
+  builder,
+  $el,
+  classes,
+  inlines,
+  plainText,
+}: VisitCourtHtmlParagraphOptions): boolean => {
+  const level = classes.includes(COURT_HTML.rulingHeading)
+    ? 1
+    : classDepth(classes, COURT_HTML_SECTION);
+  if (level !== undefined) {
+    pushHeading(builder, {
+      level: toHeadingLevel(level),
+      role: "section-heading",
+      inlines,
+      plainText,
+    });
+    return true;
+  }
+  if (classes.includes(COURT_HTML.rulingItem)) {
+    pushParagraph(builder, { role: "holding", inlines, plainText });
+    return true;
+  }
+  if (!classes.includes(COURT_HTML.point)) {
+    return false;
+  }
+  builder.zone = "body";
+  const marker = $el.children("a[name]").first();
+  const anchor = marker.attr("name") ?? "";
+  const number = POINT_ID.exec(anchor)?.groups?.["number"];
+  if (!builder.pointsAreNumbering || number !== marker.text().trim()) {
+    return false;
+  }
+  const { match, line: body } = stripInlineLinePrefix(
+    normalizeInlineLine(inlines),
+    /^\d+\s+/u,
+  );
+  if (match === null) {
+    return false;
+  }
+  pushParagraph(builder, {
+    anchorId: anchor,
+    number: Number(number),
+    inlines: body.inlines,
+    plainText: body.plainText,
+  });
+  return true;
 };
 
 /**
@@ -1142,8 +1302,10 @@ const pushFootnote = (
   $el: cheerio.Cheerio<AnyNode>,
   { inlines, plainText }: { inlines: Inline[]; plainText: string },
 ): void => {
-  const anchor = $el.find("a[id]").first();
-  const noteId = anchor.attr("id");
+  const anchor = $el
+    .find(builder.layout === "court-html" ? "a[name]" : "a[id]")
+    .first();
+  const noteId = anchor.attr(builder.layout === "court-html" ? "name" : "id");
   const label = visibleHtmlText(anchor).trim();
   const previous = builder.blocks.at(-1);
   const continued =
@@ -1729,7 +1891,10 @@ const visitTable = (
   $table: cheerio.Cheerio<AnyNode>,
 ): void => {
   $table.children("caption").each((_, caption) => {
-    const inlines = walkEcjInlines($, $(caption));
+    const inlines = normalizeEcjWhitespace(
+      builder.layout,
+      walkInlines($, $(caption), ECJ_INLINE_OPTIONS),
+    );
     const plainText = inlinesToPlainText(inlines).trim();
     if (plainText) {
       pushParagraph(builder, { ...roleOf(builder.zone), inlines, plainText });
@@ -1843,7 +2008,10 @@ const visitCell = (
   context: CellContext,
 ): void => {
   const before = builder.blocks.length;
-  const signature = isSignature($, $cell);
+  const signature =
+    isSignature($, $cell) ||
+    (builder.layout === "court-html" &&
+      $cell.find(`.${COURT_HTML.signature}`).length > 0);
 
   // A cell mixes its own text with elements: Cellar writes a quoted
   // entry as loose text around the spans that emphasize part of it.
@@ -1863,7 +2031,7 @@ const visitCell = (
 
   let run: Inline[] = [];
   const flushRun = (): void => {
-    const inlines = collapseWhitespace(trimEdgeTrivia(run));
+    const inlines = normalizeEcjWhitespace(builder.layout, trimEdgeTrivia(run));
     run = [];
     const plainText = inlinesToPlainText(inlines).trim();
     if (!plainText) {
@@ -1921,7 +2089,10 @@ const visitCell = (
     flushRun();
 
     // As in `visitChild`: anything else still contributes its text.
-    const inlines = walkEcjInlines($, $child, inlineOptions);
+    const inlines = normalizeEcjWhitespace(
+      builder.layout,
+      walkInlines($, $child, inlineOptions),
+    );
     const plainText = inlinesToPlainText(inlines).trim();
     if (!plainText) {
       return;
