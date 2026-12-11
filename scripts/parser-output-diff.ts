@@ -357,6 +357,8 @@ require("node:dgram").Socket.prototype.send = forbiddenNetwork;
 Bun.connect = forbiddenNetwork;
 Bun.listen = forbiddenNetwork;
 Bun.SQL = class { constructor() { throw new Error("Database forbidden in parser-output-diff"); } };
+Bun.S3Client = class { constructor() { throw new Error("Object storage forbidden in parser-output-diff"); } };
+Bun.RedisClient = class { constructor() { throw new Error("Redis forbidden in parser-output-diff"); } };
 // Fetch paths and fixture builders may read the clock (a query bound, a typeset
 // PDF's metadata); each run sees one fixed instant, and head runs at two of
 // them, so output that depends on the clock is reported rather than hidden.

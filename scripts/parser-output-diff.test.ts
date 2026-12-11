@@ -25,6 +25,46 @@ const git = async (cwd: string, args: string[]) => {
   expect(await child.exited, stderr).toBe(0);
 };
 
+test.each([
+  ["SQL", "Database"],
+  ["S3Client", "Object storage"],
+  ["RedisClient", "Redis"],
+])(
+  "the isolated runtime refuses %s construction during module load",
+  async (client, resource) => {
+    const tree = path.resolve(import.meta.dir, "..");
+    const directory = await mkdtemp(
+      path.join(tmpdir(), "parser-output-client-"),
+    );
+    try {
+      const worker = path.join(directory, "worker.ts");
+      const imported = path.join(directory, "imported.ts");
+      await Bun.write(
+        worker,
+        `${ISOLATED_RUNTIME}\nawait import("./imported.ts");\n`,
+      );
+      const run = {
+        tree,
+        worker,
+        args: [tree, "-", String(Date.UTC(2100, 0, 1))],
+      };
+      for (const source of [
+        `import { ${client} } from "bun"; export const client = new ${client}();`,
+        `export const client = new Bun.${client}();`,
+      ]) {
+        await Bun.write(imported, source);
+        expect(await rejectionOf(runIsolated(run))).toMatchObject({
+          message: expect.stringContaining(
+            `${resource} forbidden in parser-output-diff`,
+          ),
+        });
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 test("parser workers respect their concurrency bound and preserve result order", async () => {
   let active = 0;
   let peak = 0;
