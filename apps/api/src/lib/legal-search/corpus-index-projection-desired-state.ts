@@ -111,6 +111,7 @@ import {
   corpusIndexProjectionNamedCopyTrailsTwoChanges,
   corpusIndexProjectionRevisionCopyIsIntact,
   corpusIndexProjectionRevisionIsRestorable,
+  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { quarantineCanonicalInvalidCorpusProjectionStatesTx } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
@@ -899,7 +900,10 @@ const projectionsFor = async (
                   eq(corpusIndexProjectionStates.family, subject.family),
                   eq(corpusIndexProjectionStates.entityId, subject.entityId),
                   inArray(corpusIndexProjectionStates.generation, probed),
-                  eq(corpusIndexProjectionStates.desiredAction, "upsert"),
+                  lifecycleIs(
+                    corpusIndexProjectionStates.desiredAction,
+                    "upsert",
+                  ),
                 ),
               )
               .limit(probed.length)
@@ -1455,8 +1459,8 @@ const readUndoneErasuresTx = async (
     .where(
       and(
         keys,
-        eq(corpusIndexProjectionStates.desiredAction, "erase"),
-        eq(corpusIndexProjectionStates.appliedAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.desiredAction, "erase"),
+        lifecycleIs(corpusIndexProjectionStates.appliedAction, "upsert"),
       ),
     );
 };
@@ -1518,8 +1522,8 @@ const retireServedCopiesTx = async (
     .where(
       and(
         keys,
-        eq(corpusIndexProjectionStates.desiredAction, "upsert"),
-        eq(corpusIndexProjectionStates.appliedAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.appliedAction, "upsert"),
       ),
     );
   const revisions = named.flatMap(({ revision, ...key }) =>
@@ -1600,8 +1604,8 @@ const retireServedCopiesTx = async (
       .where(
         and(
           desiredStateKeys(group),
-          eq(corpusIndexProjectionStates.desiredAction, "upsert"),
-          eq(corpusIndexProjectionStates.appliedAction, "upsert"),
+          lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
+          lifecycleIs(corpusIndexProjectionStates.appliedAction, "upsert"),
           unname.setWhere,
         ),
       );
@@ -2178,7 +2182,7 @@ const readNamedCopiesTx = async (
         AND proposal.generation = ${states.generation}
         AND proposal.entity_id = ${states.entityId}`,
     )
-    .where(eq(states.appliedAction, "upsert"))
+    .where(lifecycleIs(states.appliedAction, "upsert"))
     .orderBy(asc(states.entityId), asc(states.generation))
     .limit(values.length);
   return rows.map((row) => ({

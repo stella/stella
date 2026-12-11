@@ -2586,6 +2586,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-raw-browser-storage.ts",
     "./.oxlint-plugins/no-raw-history-state.ts",
     "./.oxlint-plugins/no-literal-view-id.ts",
+    "./.oxlint-plugins/partial-index-literal.ts",
     "./.oxlint-plugins/no-route-identity-from-path.ts",
     "./.oxlint-plugins/no-detached-void.ts",
     "./.oxlint-plugins/no-broad-translation-callable.ts",
@@ -4621,6 +4622,37 @@ const config = defineConfig({
       ],
       rules: {
         "no-literal-view-id/no-literal-view-id": "error",
+      },
+    },
+    {
+      // The projection tables' lifecycle columns key partial indexes, which a
+      // generic plan matches only from literals: compare them through the
+      // owner's literal helpers, never a binding Drizzle comparison.
+      files: [
+        "apps/api/src/**/*.ts",
+        ".oxlint-plugins/__fixtures__/partial-index-literal.fixture.ts",
+      ],
+      excludeFiles: ["apps/api/src/**/*.test.ts"],
+      rules: {
+        "partial-index-literal/partial-index-literal": [
+          "error",
+          {
+            owner:
+              "the literal comparisons in apps/api/src/lib/legal-search/corpus-index-projection-sql.ts",
+            columns: {
+              corpusIndexProjectionIntents: [
+                "status",
+                "appendDelivery",
+                "cleanupAttempts",
+              ],
+              corpusIndexProjectionStates: [
+                "workStatus",
+                "desiredAction",
+                "appliedAction",
+              ],
+            },
+          },
+        ],
       },
     },
     {

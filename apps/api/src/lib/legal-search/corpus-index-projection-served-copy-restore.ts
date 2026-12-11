@@ -11,7 +11,10 @@ import { lockCorpusProjectionRevisionsAfterStates } from "@/api/lib/db/aggregate
 import { transitionBatch } from "@/api/lib/db/transitions";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import { CORPUS_INDEX_PROJECTION_INTENT_LIFECYCLE } from "@/api/lib/legal-search/corpus-index-projection-intent-transition-spec";
-import { corpusIndexProjectionRevisionIsRestorable } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import {
+  corpusIndexProjectionRevisionIsRestorable,
+  lifecycleIs,
+} from "@/api/lib/legal-search/corpus-index-projection-sql";
 
 /**
  * The one transition that returns a served `cleanup_pending` revision to
@@ -135,7 +138,7 @@ export const restoreQueuedNamedCopiesTx = async (
             ),
           ),
         ),
-        eq(intents.status, "cleanup_pending"),
+        lifecycleIs(intents.status, "cleanup_pending"),
         corpusIndexProjectionRevisionIsRestorable({
           ...served,
           revisionEpoch: intents.epoch,

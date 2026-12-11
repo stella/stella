@@ -2471,9 +2471,16 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-census-store.ts",
-    "fingerprint": "790849d977dce42115e942969e4dbf33bd591e59448cf05c496d0644c2389f53",
+    "fingerprint": "4860926585eb870d1fd321044a8a0c1a3f47ab3e1a9bc1e9396ea3126e3e9f0c",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-census-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value.",
+    "holder": "stella_ingestion"
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts",
+    "fingerprint": "5cda588765d8e14770d23dd4ba4eb258358cb0205e0da9db9b1595826765b2dd",
+    "count": 1,
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value.",
     "holder": "stella_ingestion"
   },
   {
@@ -2493,13 +2500,6 @@
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts",
     "fingerprint": "e04d4123b6006eae8e689a633f9d47ff292195baa739bbd1878eca210464a856",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts",
-    "fingerprint": "efef00567e4c093cb6e5d3895368e9d87c42e321cd91f20413c9bda0f7f5243e",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
@@ -2541,9 +2541,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-erasure-store.ts",
-    "fingerprint": "fc7a78e79582dd193e555240a3cbf722a620ae81d4f1e9e3303b3642bb16a41b",
+    "fingerprint": "cb8e6c697a6261486881e5c8730f6dde2bd35dc01f8593721d5743863dc1de40",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-erasure-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The row lock is unchanged; the erasure revisions read moved into its own builder and compares the intent status through the append-producing literal owner.",
     "holder": "stella_ingestion"
   },
   {
@@ -2555,9 +2555,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
-    "fingerprint": "193cc3b04f2363197bff28d3208fc0154f52150ee7cc81449c4358e8e65a8856",
+    "fingerprint": "4a9743fc72ceb929b9dcae232415bbb0702af7b5106153f209b3bdbaec893309",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value.",
     "holder": "stella_ingestion"
   },
   {
@@ -2590,9 +2590,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
-    "fingerprint": "a5f1da4e0e5be9323536dc7100dcb456dd2752cbb86dd76af106a1d6a411ddd2",
+    "fingerprint": "a0bf7097b65a57a76efcae3ff313eb475ce94c78b685e80b00777ad322f44753",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value.",
     "holder": "stella_ingestion"
   },
   {
