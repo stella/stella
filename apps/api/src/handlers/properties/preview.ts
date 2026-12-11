@@ -93,10 +93,61 @@ type PreviewResponse =
   | { status: "skipped" }
   | { status: "empty" };
 
+const buildPreviewBatchProperty = (
+  propertyId: BatchProperty["id"],
+  body: v.InferOutput<typeof previewBodySchema>,
+): BatchProperty => {
+  const dependencies = arrayOrEmpty(body.dependencies).map((d) => ({
+    dependsOnPropertyId: d.dependsOnPropertyId,
+    condition: null,
+  }));
+  // Mirror the create/update path which converts mention HTML
+  // to markdown before persistence so preview output reflects
+  // what the saved property will run with.
+  const serialized = serializeAITool({
+    version: 1,
+    type: "ai-model",
+    prompt: body.prompt,
+    dependencies,
+  });
+  const tool = {
+    version: 1 as const,
+    type: "ai-model" as const,
+    prompt: serialized.prompt,
+  };
+  const base = {
+    id: propertyId,
+    status: "stale" as const,
+    answerShape: "value" as const,
+    tool,
+  };
+
+  if (
+    body.contentType === "single-select" ||
+    body.contentType === "multi-select"
+  ) {
+    return {
+      ...base,
+      content: {
+        version: 1,
+        type: body.contentType,
+        options: arrayOrEmpty(body.options),
+        fallback: null,
+      },
+      dependencies,
+    };
+  }
+
+  return {
+    ...base,
+    content: { version: 1, type: body.contentType },
+    dependencies,
+  };
+};
+
 const previewProperty = createSafeHandler(
   config,
   async function* ({
-    getOrgAISettings,
     modelAdmission,
     safeDb,
     scopedDb,
@@ -106,23 +157,16 @@ const previewProperty = createSafeHandler(
     request,
     body,
   }) {
-    const entity = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.entities.findFirst({
-          where: {
-            id: { eq: body.entityId },
-            workspaceId: { eq: workspaceId },
-          },
-          columns: { currentVersionId: true },
-        }),
-      ),
-    );
-
-    if (!entity || entity.currentVersionId === null) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Entity not found" }),
-      );
-    }
+    const selectOptionsValid =
+      body.contentType === "single-select" ||
+      body.contentType === "multi-select"
+        ? v.is(propertyContentSchema, {
+            version: 1,
+            type: body.contentType,
+            options: arrayOrEmpty(body.options),
+            fallback: null,
+          })
+        : true;
 
     // Mirror the create handler: defence-in-depth validation that
     // every dependency property belongs to the current workspace.
@@ -133,99 +177,90 @@ const previewProperty = createSafeHandler(
         arrayOrEmpty(body.dependencies).map((d) => d.dependsOnPropertyId),
       ),
     ];
-    if (dependencyIds.length > 0) {
-      const dependencyRows = yield* Result.await(
-        safeDb((tx) =>
-          tx.query.properties.findMany({
+
+    const preload = yield* Result.await(
+      safeDb(async (tx) => {
+        const entity = await tx.query.entities.findFirst({
+          where: {
+            id: { eq: body.entityId },
+            workspaceId: { eq: workspaceId },
+          },
+          columns: { currentVersionId: true },
+        });
+        if (!entity || entity.currentVersionId === null) {
+          return { status: "entity-not-found" as const };
+        }
+
+        if (dependencyIds.length > 0) {
+          const dependencyRows = await tx.query.properties.findMany({
             where: {
               id: { in: dependencyIds },
               workspaceId: { eq: workspaceId },
             },
             columns: { id: true },
             limit: dependencyIds.length,
-          }),
-        ),
+          });
+          if (dependencyRows.length !== dependencyIds.length) {
+            return { status: "dependency-not-found" as const };
+          }
+        }
+
+        if (!selectOptionsValid) {
+          return { status: "invalid-select-options" as const };
+        }
+
+        const aiSettings = await loadOrgAISettings(tx, {
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+        });
+
+        return {
+          status: "ok" as const,
+          currentVersionId: entity.currentVersionId,
+          aiSettings,
+        };
+      }),
+    );
+
+    if (preload.status === "entity-not-found") {
+      return Result.err(
+        new HandlerError({ status: 404, message: "Entity not found" }),
       );
-      if (dependencyRows.length !== dependencyIds.length) {
-        return Result.err(
-          new HandlerError({
-            status: 422,
-            message: "Dependency property not found",
-          }),
-        );
-      }
+    }
+    if (preload.status === "dependency-not-found") {
+      return Result.err(
+        new HandlerError({
+          status: 422,
+          message: "Dependency property not found",
+        }),
+      );
+    }
+    if (preload.status === "invalid-select-options") {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          message: "Invalid select options",
+        }),
+      );
     }
 
-    if (
-      body.contentType === "single-select" ||
-      body.contentType === "multi-select"
-    ) {
-      const optionsValid = v.is(propertyContentSchema, {
-        version: 1,
-        type: body.contentType,
-        options: arrayOrEmpty(body.options),
-        fallback: null,
-      });
-      if (!optionsValid) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "Invalid select options",
-          }),
-        );
-      }
+    const { currentVersionId, aiSettings } = preload;
+    if (Result.isError(aiSettings)) {
+      return aiSettings;
+    }
+    const {
+      orgAIConfig,
+      managedAIResidency,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = aiSettings.value;
+    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+      return Result.err(storedAIConfigUnreadableError());
     }
 
     const propertyId = createSafeId<"property">();
 
-    const batchProperty = ((): BatchProperty => {
-      const dependencies = arrayOrEmpty(body.dependencies).map((d) => ({
-        dependsOnPropertyId: d.dependsOnPropertyId,
-        condition: null,
-      }));
-      // Mirror the create/update path which converts mention HTML
-      // to markdown before persistence so preview output reflects
-      // what the saved property will run with.
-      const serialized = serializeAITool({
-        version: 1,
-        type: "ai-model",
-        prompt: body.prompt,
-        dependencies,
-      });
-      const tool = {
-        version: 1 as const,
-        type: "ai-model" as const,
-        prompt: serialized.prompt,
-      };
-      const base = {
-        id: propertyId,
-        status: "stale" as const,
-        answerShape: "value" as const,
-        tool,
-      };
-
-      if (
-        body.contentType === "single-select" ||
-        body.contentType === "multi-select"
-      ) {
-        return {
-          ...base,
-          content: {
-            version: 1,
-            type: body.contentType,
-            options: arrayOrEmpty(body.options),
-            fallback: null,
-          },
-          dependencies,
-        };
-      }
-
-      return {
-        ...base,
-        content: { version: 1, type: body.contentType },
-        dependencies,
-      };
-    })();
+    const batchProperty = buildPreviewBatchProperty(propertyId, body);
 
     const inputPropertyIds = dependencyIds;
 
@@ -235,15 +270,6 @@ const previewProperty = createSafeHandler(
       properties: [batchProperty],
     };
 
-    const {
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
-    } = await getOrgAISettings();
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
     const generateFn = getBatchGenerator();
 
     const generateResult = await generateFn({
@@ -253,7 +279,7 @@ const previewProperty = createSafeHandler(
         AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
       ]),
       batch,
-      entityVersionId: entity.currentVersionId,
+      entityVersionId: currentVersionId,
       organizationId: session.activeOrganizationId,
       workspaceId,
       scopedDb,
