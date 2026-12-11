@@ -10,6 +10,7 @@ import {
   hasDecisionIdentifierContent,
   persistedDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
+import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { assertProperty } from "@stll/property-testing";
 
 import { absentDecisionTextFields, TEXT_ABSENCE_REASON } from "./decision-text";
@@ -31,6 +32,10 @@ const decision = (
     documentAst: EMPTY_AST,
     identifiers,
   });
+
+/** What a decision read gives: a refusal's reason, or the identifiers it keeps. */
+type Outcome =
+  { refused: string } | { identifiers: { type: string; value: string }[] };
 
 const caseNumber = (value: string): DecisionIdentifier => ({
   type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -108,8 +113,8 @@ describe("every identifier that crosses the plain-text boundary is one the store
     "&amp;",
     "&#32;",
     " ",
-    " ",
-    "​",
+    "\u00A0",
+    "\u200B",
     ".",
     "-",
     "(",
@@ -143,12 +148,11 @@ describe("every identifier that crosses the plain-text boundary is one the store
             (other) =>
               !keeps(other) && hasDecisionIdentifierContent(other.value),
           );
-          let expected:
-            { refused: string } | { identifiers: DecisionIdentifier[] };
+          let expected: Outcome;
           if (!keeps(primary)) {
             expected = {
               refused:
-                primary.value.replaceAll(/[\s​]/gu, "") === ""
+                stripDangerousChars(primary.value).trim() === ""
                   ? "empty-present-text"
                   : "unpersistable-identifier",
             };
@@ -158,7 +162,7 @@ describe("every identifier that crosses the plain-text boundary is one the store
             expected = { refused: "unpersistable-identifier" };
           }
           const read = decision([first, ...rest], country);
-          const actual = read.isErr()
+          const actual: Outcome = read.isErr()
             ? { refused: read.error.reason }
             : {
                 identifiers: (read.value.identifiers ?? []).map(
