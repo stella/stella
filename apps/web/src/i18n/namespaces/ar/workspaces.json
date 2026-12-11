@@ -1339,6 +1339,11 @@
     "referenceRetired": "توجد مستندات مسجَّلة تحت {reference} في ملف قانوني آخر، لذا لا يمكن إعادة استخدامه.",
     "referenceTaken": "هذا الرقم المرجعي مستخدَم بالفعل",
     "reviewDecisionPermissionRequired": "تحتاج إلى إذن لاتخاذ قرار بشأن هذه الاقتراحات.",
+    "searchMiss": {
+      "activeMatters": "الملفات القانونية النشطة",
+      "archivedMatters": "الملفات القانونية المؤرشفة",
+      "mattersByContent": "الملفات القانونية حسب الطرف أو المحتوى"
+    },
     "sections": {
       "parties": "الأطراف"
     },

@@ -72,6 +72,7 @@ export function ConnectionsPage() {
         <div className="flex flex-col items-start gap-1 px-1">
           <CollectionEmpty
             filters={null}
+            elsewhere={null}
             layout="inline"
             // Unreachable: with no search, the integrations group always shows.
             noRecords={t("common.noResults")}

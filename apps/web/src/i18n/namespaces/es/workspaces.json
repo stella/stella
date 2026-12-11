@@ -1339,6 +1339,11 @@
     "referenceRetired": "Ya hay documentos registrados con {reference} en otro asunto, por lo que no se puede reutilizar.",
     "referenceTaken": "Este número de referencia ya está en uso",
     "reviewDecisionPermissionRequired": "Necesita permiso para tomar una decisión sobre estas sugerencias.",
+    "searchMiss": {
+      "activeMatters": "Asuntos activos",
+      "archivedMatters": "Asuntos archivados",
+      "mattersByContent": "Asuntos por parte o contenido"
+    },
     "sections": {
       "parties": "Partes"
     },

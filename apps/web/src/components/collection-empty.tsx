@@ -42,13 +42,22 @@ type CollectionEmptyNarrowing = {
 export type CollectionEmptyProps = CollectionEmptyNarrowing &
   (
     | {
-        /**
-         * `page` fills the page body in place of the collection; `inline`
-         * takes the collection's place in a panel or popover, start-aligned.
-         */
-        layout: "page" | "inline";
+        /** `page` fills the page body in place of the collection. */
+        layout: "page";
         /** The empty collection: its first-use screen, or one line. */
         noRecords: ReactElement | string;
+        /**
+         * What else the search finds outside this collection, shown under a
+         * search miss; null where a miss has nowhere else to look.
+         */
+        elsewhere: ReactNode;
+      }
+    | {
+        /** `inline` takes the collection's place in a panel or popover, start-aligned. */
+        layout: "inline";
+        noRecords: ReactElement | string;
+        /** As on `page`: what else the search finds outside this collection. */
+        elsewhere: ReactNode;
       }
     | {
         /** `list`: the empty row inside a `List`. */
@@ -74,12 +83,8 @@ export type CollectionEmptyProps = CollectionEmptyNarrowing &
  * back. `collection-empty-owner` keeps first-use screens and the empty rows of
  * searchable lists inside this component.
  */
-export const CollectionEmpty = ({
-  layout,
-  search,
-  filters,
-  noRecords,
-}: CollectionEmptyProps): ReactNode => {
+export const CollectionEmpty = (props: CollectionEmptyProps): ReactNode => {
+  const { layout, search, filters, noRecords } = props;
   const t = useTranslations();
   const reason = collectionEmptyReason(search, filters);
 
@@ -174,7 +179,8 @@ export const CollectionEmpty = ({
     );
   }
 
-  if (layout === "inline") {
+  if (props.layout === "inline") {
+    const elsewhere = reason.kind === "no-matches" ? props.elsewhere : null;
     return (
       <div
         className="flex flex-col items-start gap-1.5"
@@ -193,6 +199,33 @@ export const CollectionEmpty = ({
         <Button onClick={miss.clear.onClear} size="xs" variant="outline">
           {miss.clear.label}
         </Button>
+        {elsewhere !== null && <div className="mt-4 w-full">{elsewhere}</div>}
+      </div>
+    );
+  }
+
+  if (reason.kind === "no-matches" && props.elsewhere !== null) {
+    return (
+      <div
+        className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8"
+        data-collection-empty={reason.kind}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-foreground text-sm font-medium" role="status">
+              {miss.line}
+            </p>
+            {miss.hint && (
+              <p className="text-foreground-strong-muted mt-1 text-xs">
+                {miss.hint}
+              </p>
+            )}
+          </div>
+          <Button onClick={miss.clear.onClear} size="sm" variant="secondary">
+            {miss.clear.label}
+          </Button>
+        </div>
+        {props.elsewhere}
       </div>
     );
   }

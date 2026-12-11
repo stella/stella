@@ -1339,6 +1339,11 @@
     "referenceRetired": "Pod číslem {reference} jsou dokumenty vedeny v jiném spisu, proto ho nelze použít znovu.",
     "referenceTaken": "Toto referenční číslo je již použito",
     "reviewDecisionPermissionRequired": "K rozhodnutí o těchto návrzích potřebujete oprávnění.",
+    "searchMiss": {
+      "activeMatters": "Aktivní spisy",
+      "archivedMatters": "Archivované spisy",
+      "mattersByContent": "Spisy podle účastníka nebo obsahu"
+    },
     "sections": {
       "parties": "Strany"
     },

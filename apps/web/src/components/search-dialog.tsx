@@ -14,7 +14,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
 import type { VirtualItem } from "@tanstack/react-virtual";
 import { panic } from "better-result";
@@ -56,12 +56,10 @@ import { Loader } from "@stll/ui/loader";
 import { MenuSection } from "@stll/ui/menu-section";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
-import { stellaToast } from "@stll/ui/toast";
 import { contentDir } from "@stll/ui/use-content-dir";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
-import { openEntityInInspector } from "@/components/chat/entity-open";
 import { CompanyRegistryPreview } from "@/components/company-registry-preview";
 import {
   isLegalCitationSearch,
@@ -109,10 +107,7 @@ import {
 import {
   canUseAskAIShortcut,
   createDialogCloseActionQueue,
-  getCaseLawHitRoute,
-  getChatHitRoute,
   getCompanySearchQuery,
-  getEntityHitLocation,
   getEntityLocation,
   getRecentFileLocation,
   getRecentFileRoute,
@@ -124,7 +119,6 @@ import {
   resolveSearchScope,
   toAskAIMessageHtml,
 } from "@/components/search-dialog.logic";
-import type { EntityLocation } from "@/components/search-dialog.logic";
 import {
   EMPTY_FACET_BUCKETS,
   EMPTY_SEARCH_HITS,
@@ -152,6 +146,11 @@ import {
 import type { SearchFilters } from "@/components/search-filters.logic";
 import { SearchScopeFilter, SearchScopeInput } from "@/components/search-scope";
 import type { SearchScope } from "@/components/search-scope";
+import {
+  useOpenEntityLocation,
+  useOpenSearchHit,
+  useResolveRecentFileField,
+} from "@/components/use-open-search-hit";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
@@ -208,11 +207,7 @@ import {
   shouldShowSearchPreview,
 } from "@/lib/search.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { navigateToWorkspaceReveal } from "@/lib/workspaces/reveal-navigation";
-import {
-  getCurrentWorkspaceDocument,
-  useCurrentWorkspaceView,
-} from "@/lib/workspaces/use-workspace-view-params";
+import { useCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
 
 type SearchSummaryCitation = {
   id: string;
@@ -624,6 +619,11 @@ type SearchDialogProps = {
   onOpenChange: (open: boolean) => void;
   initialWorkspaceId?: string | undefined;
   mode?: SearchDialogMode;
+  /**
+   * The query the dialog opens with: empty, or one another surface handed
+   * over (a page's search miss). The caller keys the dialog per hand-off.
+   */
+  initialQuery: string;
 };
 
 const emptyRecentSearches = (): RecentSearch[] => [];
@@ -732,6 +732,7 @@ export const SearchDialog = ({
   onOpenChange,
   initialWorkspaceId,
   mode = BROWSE_MODE,
+  initialQuery,
 }: SearchDialogProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
@@ -740,7 +741,6 @@ export const SearchDialog = ({
   const apiLocale = useI18nStore(selectLoadedLang);
   const readingLanguages = useCaseLawReadingLanguages();
   const navigate = useNavigate();
-  const router = useRouter();
   const currentView = useCurrentWorkspaceView();
   const queryClient = useQueryClient();
   const user = useAuthenticatedUser();
@@ -796,7 +796,7 @@ export const SearchDialog = ({
       window.removeEventListener("blur", resetModifier);
     };
   }, [open, setLocationModifierHeld]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [selectedSearchScope, setSearchScope] = useState<SearchScope>("all");
   const searchScope = resolveSearchScope(selectedSearchScope, publicLawEnabled);
   const [scopeFilterOpen, setScopeFilterOpen] = useState(false);
@@ -805,7 +805,7 @@ export const SearchDialog = ({
     useState<CaseLawExpansion | null>(null);
   const [supplementalPreview, setSupplementalPreview] =
     useState<SupplementalPreview>({ type: "internal" });
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const [highlightedHitId, setHighlightedHitId] = useState<string | null>(null);
   const [previewEnabled, setPreviewEnabled] = useState(true);
   const readSearches = useCallback(
@@ -1090,8 +1090,9 @@ export const SearchDialog = ({
   // the result/search handlers below, so this is guarded against the last-seen
   // key rather than read unconditionally: an unguarded render-time read would
   // re-run on every render and clobber those in-session mutations. SearchDialog
-  // itself never unmounts (both call sites render it unconditionally and
-  // control visibility via `open`), so there is no mount to hang this off of.
+  // stays mounted between opens (visibility follows `open`; only a page's
+  // query hand-off remounts it, and a fresh mount starts from a null key and
+  // reads afresh), so there is no mount to hang this off of.
   const recentsSnapshotKey = getRecentsSnapshotKey(open, searchRecentsScope);
   const [lastRecentsSnapshotKey, setLastRecentsSnapshotKey] = useState<
     string | null
@@ -1460,59 +1461,15 @@ export const SearchDialog = ({
 
   // Opens the matter's file tree with the entity's row revealed, or the
   // matter itself for entities the tree does not list.
-  const openEntityLocation = async (location: EntityLocation) => {
-    if (!isSearchRecentsScopeCurrent(searchRecentsScope)) {
-      return;
-    }
-    if (location.type === "matter") {
-      await navigate({
-        to: "/workspaces/$workspaceId",
-        params: { workspaceId: location.workspaceId },
-      });
-      return;
-    }
-    await navigateToWorkspaceReveal({
-      entityId: location.entityId,
-      fallbackFolderId: location.fallbackFolderId,
-      navigate: async (options) => {
-        if (!isSearchRecentsScopeCurrent(searchRecentsScope)) {
-          return;
-        }
-        await navigate(options);
-      },
-      queryClient,
-      router,
-      targetWorkspaceId: location.workspaceId,
-    });
-  };
-
-  // Formats without a mime-only full-screen viewer (emails, markdown,
-  // anything unknown) open inside their matter: reveal the entity in the
-  // file tree, then hand it to the inspector, which resolves the right file
-  // facet (email HTML viewer, markdown, metadata plus download as the
-  // floor).
-  const openFileInWorkspaceInspector = async ({
-    entityId,
-    label,
-    location,
-    workspaceId,
-  }: {
-    entityId: string;
-    label: string;
-    location: EntityLocation;
-    workspaceId: string;
-  }) => {
-    await openEntityLocation(location);
-    if (!isSearchRecentsScopeCurrent(searchRecentsScope)) {
-      return;
-    }
-    await openEntityInInspector({
-      documentOnScreen: getCurrentWorkspaceDocument(router.state.matches),
-      entityId,
-      label,
-      workspaceId,
-    });
-  };
+  const openEntityLocation = useOpenEntityLocation(searchRecentsScope);
+  const resolveCurrentFileFieldId =
+    useResolveRecentFileField(searchRecentsScope);
+  const { openHit, openFileInWorkspaceInspector } = useOpenSearchHit({
+    scope: searchRecentsScope,
+    onRecentFiles: setRecentFiles,
+    openEntityLocation,
+    resolveCurrentFileFieldId,
+  });
 
   const openRecentFile = (file: RecentFileWithIdentity) => {
     const location = getRecentFileLocation(file);
@@ -1628,129 +1585,9 @@ export const SearchDialog = ({
       return;
     }
 
-    if (hit.type === "contact") {
-      navigateAfterClose(async () => {
-        await navigate({
-          to: "/contacts/$contactId",
-          params: { contactId: hit.contactId },
-        });
-      });
-      return;
-    }
-
-    if (hit.type === "case-law") {
-      if (!isPublicLawEnabled()) {
-        onOpenChange(false);
-        stellaToast.add({
-          title: t("common.comingSoon"),
-          type: "neutral",
-        });
-        return;
-      }
-
-      navigateAfterClose(async () => {
-        await navigate(getCaseLawHitRoute(hit));
-      });
-      return;
-    }
-
-    if (hit.type === "matter") {
-      navigateAfterClose(async () => {
-        await navigate({
-          to: "/workspaces/$workspaceId",
-          params: { workspaceId: hit.workspaceId },
-        });
-      });
-      return;
-    }
-
-    if (hit.type === "chat") {
-      navigateAfterClose(async () => {
-        await navigate(getChatHitRoute(hit));
-      });
-      return;
-    }
-
-    if (hit.type === "document") {
-      if (
-        resolveFileOpenTarget(hit.mimeType) ===
-        FILE_OPEN_TARGET.workspaceInspector
-      ) {
-        navigateAfterClose(async () => {
-          setRecentFiles(
-            recordRecentFile(
-              {
-                entityId: hit.entityId,
-                fileFieldId: hit.fileFieldId,
-                filePropertyId: hit.filePropertyId,
-                mimeType: hit.mimeType,
-                title: hit.title || hit.id,
-                workspaceId: hit.workspaceId,
-                workspaceName: hit.workspaceName,
-                updatedAt: hit.updatedAt,
-              },
-              searchRecentsScope,
-            ),
-          );
-          await openFileInWorkspaceInspector({
-            entityId: hit.entityId,
-            label: hit.title || hit.id,
-            location: getEntityHitLocation(hit),
-            workspaceId: hit.workspaceId,
-          });
-        });
-        return;
-      }
-      navigateAfterClose(async () => {
-        const { fileFieldId, route } = await resolveEntityDocumentRoute({
-          currentView,
-          hit,
-          resolveCurrentFileFieldId: async () =>
-            await queryClient.query(
-              recentFilePreviewFieldOptions({
-                entityId: hit.entityId,
-                fileFieldId: hit.fileFieldId,
-                filePropertyId: hit.filePropertyId,
-                mimeType: hit.mimeType,
-                organizationId: searchRecentsScope.organizationId,
-                userId: searchRecentsScope.userId,
-                workspaceId: hit.workspaceId,
-              }),
-            ),
-        });
-        if (!isSearchRecentsScopeCurrent(searchRecentsScope)) {
-          return;
-        }
-        setRecentFiles(
-          recordRecentFile(
-            {
-              entityId: hit.entityId,
-              fileFieldId,
-              filePropertyId: hit.filePropertyId,
-              mimeType: hit.mimeType,
-              title: hit.title || hit.id,
-              workspaceId: hit.workspaceId,
-              workspaceName: hit.workspaceName,
-              updatedAt: hit.updatedAt,
-            },
-            searchRecentsScope,
-          ),
-        );
-        if (fileFieldId === null) {
-          await openEntityLocation(getEntityHitLocation(hit));
-          return;
-        }
-        await navigate(route);
-      });
-      return;
-    }
-
-    // Folders, tasks, messages and links open where they sit in the tree.
-    if (location) {
-      navigateAfterClose(async () => {
-        await openEntityLocation(location);
-      });
-    }
+    navigateAfterClose(async () => {
+      await openHit(hit);
+    });
   };
 
   const openSearchResult = (

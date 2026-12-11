@@ -1339,6 +1339,11 @@
     "referenceRetired": "Numeriu {reference} dokumentai registruoti kitoje byloje, todėl jo pakartotinai naudoti negalima.",
     "referenceTaken": "Šis nuorodos numeris jau naudojamas",
     "reviewDecisionPermissionRequired": "Norint priimti sprendimą dėl šių pasiūlymų, reikia leidimo.",
+    "searchMiss": {
+      "activeMatters": "Aktyvios bylos",
+      "archivedMatters": "Archyvuotos bylos",
+      "mattersByContent": "Bylos pagal šalį ar turinį"
+    },
     "sections": {
       "parties": "Šalys"
     },
