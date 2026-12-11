@@ -332,4 +332,39 @@ describe("formula operand", () => {
     };
     expect(pruneIncomplete(node)).toEqual(node);
   });
+
+  test("pruneIncomplete drops scalar text predicates whose payload coerces to blank", () => {
+    for (const op of [
+      "contains",
+      "not_contains",
+      "starts_with",
+      "ends_with",
+    ] as const) {
+      const blankArray: ConditionNode = {
+        type: "predicate",
+        operand: { type: "property", propertyId: "title" },
+        op,
+        value: [""],
+      };
+      expect(pruneIncomplete(blankArray)).toBeNull();
+    }
+  });
+
+  test("ordered comparisons reject non-finite numeric operands", () => {
+    const gte: ConditionNode = {
+      type: "compare",
+      left: { type: "property", propertyId: "score" },
+      op: "gte",
+      right: { type: "literal", value: 10 },
+    };
+    expect(evaluateCondition(gte, resolverFor({ score: Number.NaN }))).toBe(
+      false,
+    );
+    expect(
+      evaluateCondition(gte, resolverFor({ score: Number.POSITIVE_INFINITY })),
+    ).toBe(false);
+    expect(
+      evaluateCondition(gte, resolverFor({ score: Number.NEGATIVE_INFINITY })),
+    ).toBe(false);
+  });
 });

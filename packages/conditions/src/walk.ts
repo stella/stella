@@ -36,6 +36,9 @@ export const conditionIncludesKind = (
 ): boolean =>
   nodes.some((node) => {
     if (node.type === "group") {
+      if (node.negated) {
+        return false;
+      }
       return conditionIncludesKind(node.children, kind);
     }
     if (
