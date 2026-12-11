@@ -1,6 +1,6 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
-import type { InferErr, InferOk } from "better-result";
+import type { InferOk } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
@@ -16,17 +16,11 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import { decisionProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import type { DecisionCitationExtraction } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   publisherCitationGap,
   publisherListRecall,
 } from "@/api/handlers/case-law/ingestion/citation-recall";
-import {
-  annotationOnlyCitationPlan,
-  planDecisionCitations,
-} from "@/api/handlers/case-law/ingestion/pipeline/citations";
-import type { CitationPlan } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   caseLawCanonicalPayload,
   hasStoredDocument,
@@ -36,8 +30,8 @@ import {
 import type {
   CorpusWritePayload,
   CorpusWritePlan,
-  decisionSections,
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
+import { planDecisionDerivations } from "@/api/handlers/case-law/ingestion/pipeline/decision-derivations";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
   hasPreparedUsableAst,
@@ -45,15 +39,10 @@ import {
   planDecisionProjection,
   storedDocumentQuality,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
-import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { RECONCILE_CONTENTION } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  CITATION_MODE,
-  citationModeOf,
-} from "@/api/lib/case-law/citation-mode";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   caseLawPayloadOwnerFromSelection,
@@ -529,63 +518,7 @@ export const readPreservedPayload = async ({
   return Result.ok({ preserveStoredDocument, pendingMirrorPayload });
 };
 
-/**
- * What a write derives from its projection besides the decision's own row:
- * the references it stores as citation rows, and the appeal reviews it
- * records. The one owner of both derivations: the writer plans with it, and
- * the parser-output proof derives its fixtures with it.
- */
-export const planDecisionDerivations = async ({
-  citations,
-  citingDecisionId,
-  polarityRules,
-  result,
-  scopedDb,
-  sections,
-}: Pick<PlanDecisionWriteOptions, "polarityRules" | "scopedDb"> & {
-  citations: DecisionCitationExtraction["citations"];
-  /** The row the citations are stored under. */
-  citingDecisionId: SafeId<"caseLawDecision">;
-  result: Pick<IngestionResult, "country" | "language" | "metadata">;
-  sections: ReturnType<typeof decisionSections>;
-}) => {
-  let plannedCitations: Result<
-    CitationPlan,
-    InferErr<Awaited<ReturnType<typeof planDecisionCitations>>>
-  >;
-  const citationMode = citationModeOf(result.country);
-  switch (citationMode) {
-    case CITATION_MODE.ANNOTATION_ONLY:
-      plannedCitations = Result.ok(annotationOnlyCitationPlan());
-      break;
-    case CITATION_MODE.GRAPH:
-      plannedCitations = await planDecisionCitations({
-        citations,
-        citingDecisionId,
-        citingJurisdiction: result.country,
-        language: result.language,
-        polarityRules,
-        proceduralKeys: decisionProceduralKeys(result.metadata),
-        scopedDb,
-        sections,
-      });
-      break;
-    default:
-      citationMode satisfies never;
-      return panic("Unhandled citation mode");
-  }
-  if (plannedCitations.isErr()) {
-    return Result.err(plannedCitations.error);
-  }
-  return Result.ok({
-    citations: plannedCitations.value,
-    reviews: planDecisionReviews({
-      country: result.country,
-      sections,
-      metadata: result.metadata,
-    }),
-  });
-};
+export { planDecisionDerivations } from "@/api/handlers/case-law/ingestion/pipeline/decision-derivations";
 
 /**
  * Everything the row write needs, computed before its transaction opens:
