@@ -160,6 +160,14 @@ const SHAPE_VALUES = {
   "digits-or-words": String.raw`\d{1,2}|\p{L}+`,
 } as const satisfies Record<LevelValueShape, string>;
 
+const SHAPE_VALUE_EXACT_RES = {
+  digits: /^\d{1,4}$/iu,
+  "digits-suffix": /^\d{1,4}[a-z]?$/iu,
+  letters: new RegExp(String.raw`^(?:${LETTER})$`, "iu"),
+  "letters-or-digits": new RegExp(String.raw`^(?:${LETTER}|\d{1,3})$`, "iu"),
+  "digits-or-words": /^(?:\d{1,2}|\p{L}+)$/iu,
+} as const satisfies Record<LevelValueShape, RegExp>;
+
 /** The closers a lettered item may carry: `)` unless the profile says otherwise. */
 const letterClosers = (profile: JurisdictionProfile): readonly string[] =>
   levelValueOf(profile, "letter").closers ?? [];
@@ -1394,11 +1402,7 @@ const valueReading = (
   if (value === value.toUpperCase() || (closer ?? "") !== "") {
     return String(roman);
   }
-  return new RegExp(String.raw`^(?:${SHAPE_VALUES[spec.shape]})$`, "iu").test(
-    value,
-  )
-    ? plain
-    : null;
+  return SHAPE_VALUE_EXACT_RES[spec.shape].test(value) ? plain : null;
 };
 
 /**
