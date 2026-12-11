@@ -83,7 +83,7 @@ export const flowRunsOptions = ({
         return hasActive ? FLOW_RUNS_POLL_MS : false;
       },
       refetchOnWindowFocus: false,
-      staleTime: 0,
+      staleTime: FLOW_RUNS_POLL_MS,
     }),
     {
       resources: [RESOURCE_TYPE.FLOW_RUN],
@@ -111,7 +111,7 @@ export const flowRunDetailOptions = (workspaceId: string, runId: string) =>
         return isTerminalFlowRunStatus(data.status) ? false : FLOW_RUNS_POLL_MS;
       },
       refetchOnWindowFocus: false,
-      staleTime: 0,
+      staleTime: FLOW_RUNS_POLL_MS,
     }),
     {
       resources: [RESOURCE_TYPE.FLOW_RUN],
