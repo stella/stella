@@ -38,7 +38,10 @@ import {
 } from "@/components/chat/entity-open";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
 import { LegalCitationLink } from "@/components/chat/legal-citation-link";
-import type { CITATION_LEAD_IN_ATTRIBUTE } from "@/components/chat/rehype-citation-lead-in";
+import type {
+  CITATION_ABSORBED_COURT_ATTRIBUTE,
+  CITATION_LEAD_IN_ATTRIBUTE,
+} from "@/components/chat/rehype-citation-lead-in";
 import { activateSourceCitation } from "@/components/chat/source-citation-navigation";
 import { InlinePill } from "@/components/inline-pill";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
@@ -137,6 +140,8 @@ type StreamdownMentionLinkProps =
     /** The prose just before the link (`rehypeCitationLeadIn`): an inline
      *  decision citation drops its court badge when this names the court. */
     [CITATION_LEAD_IN_ATTRIBUTE]?: string | undefined;
+    /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
+    [CITATION_ABSORBED_COURT_ATTRIBUTE]?: string | undefined;
   };
 
 const ReferenceCitationLink = ({
@@ -144,10 +149,15 @@ const ReferenceCitationLink = ({
   children,
   interactive,
   leadIn,
+  absorbedCourt,
   workspaceId,
-}: Omit<StreamdownMentionLinkProps, typeof CITATION_LEAD_IN_ATTRIBUTE> & {
+}: Omit<
+  StreamdownMentionLinkProps,
+  typeof CITATION_LEAD_IN_ATTRIBUTE | typeof CITATION_ABSORBED_COURT_ATTRIBUTE
+> & {
   href: string;
   leadIn: string | undefined;
+  absorbedCourt: string | undefined;
 }) => {
   const parsed = referenceFromHref(href, getPlainText(children) ?? "", {
     renderWorkspaceId: workspaceId,
@@ -175,6 +185,7 @@ const ReferenceCitationLink = ({
   ) {
     return (
       <ChatDecisionCitation
+        absorbedCourt={absorbedCourt}
         decisionId={decision.locator.ref}
         leadIn={leadIn}
         passage={children}
@@ -186,6 +197,7 @@ const ReferenceCitationLink = ({
   if (decision?.locator.type === "route") {
     return (
       <ChatRouteDecisionCitation
+        absorbedCourt={absorbedCourt}
         leadIn={leadIn}
         params={decision.locator.params}
         passage={children}
@@ -195,10 +207,17 @@ const ReferenceCitationLink = ({
     );
   }
   if (source === undefined) {
-    return fallback;
+    return absorbedCourt !== undefined ? (
+      <>
+        {absorbedCourt} {fallback}
+      </>
+    ) : (
+      fallback
+    );
   }
   return (
     <LegalCitationLink
+      absorbedCourt={absorbedCourt}
       appearance="inline"
       anchorId={decision?.paragraph?.anchorId}
       fallback={fallback}
@@ -219,31 +238,40 @@ export const StreamdownMentionLink = ({
   interactive,
   workspaceId,
   externalLinks = "citation",
-  // A literal key: the React Compiler cannot lower a computed key in a
-  // destructuring pattern. The props type keys it by the shared constant.
+  // Literal keys: the React Compiler cannot lower computed keys in a
+  // destructuring pattern. The props type keys them by the shared constants.
   "data-lead-in": leadIn,
+  "data-absorbed-court": absorbedCourt,
   ...props
 }: StreamdownMentionLinkProps) => {
   const emailCitation = useVerifiedEmailCitationTarget(href ?? "", workspaceId);
+  const withAbsorbedCourt = (node: React.JSX.Element): React.JSX.Element =>
+    absorbedCourt !== undefined ? (
+      <>
+        {absorbedCourt} {node}
+      </>
+    ) : (
+      node
+    );
   if (!href) {
-    return <span {...props}>{children}</span>;
+    return withAbsorbedCourt(<span {...props}>{children}</span>);
   }
 
   const sourceCitation = parseCanonicalChatSourceCitationHref(href);
   if (sourceCitation) {
-    return (
+    return withAbsorbedCourt(
       <SourceCitationChip interactive={interactive} target={sourceCitation}>
         {children}
-      </SourceCitationChip>
+      </SourceCitationChip>,
     );
   }
 
   const cellCitation = parseChatCellCitationHref(href);
   if (cellCitation) {
-    return (
+    return withAbsorbedCourt(
       <CellCitationChip interactive={interactive} target={cellCitation}>
         {children}
-      </CellCitationChip>
+      </CellCitationChip>,
     );
   }
 
@@ -254,39 +282,39 @@ export const StreamdownMentionLink = ({
     // typo / hallucinated legacy `b-NNNN` doesn't get plumbed
     // through `requestBlockScroll`.
     if (!isFolioBlockId(rawBlockId)) {
-      return <span {...props}>{children}</span>;
+      return withAbsorbedCourt(<span {...props}>{children}</span>);
     }
-    return (
+    return withAbsorbedCourt(
       <FolioBlockChip blockId={rawBlockId} interactive={interactive}>
         {children}
-      </FolioBlockChip>
+      </FolioBlockChip>,
     );
   }
 
   if (href.startsWith(EMAIL_CITATION_HREF_PREFIX)) {
     if (!emailCitation) {
-      return <span {...props}>{children}</span>;
+      return withAbsorbedCourt(<span {...props}>{children}</span>);
     }
-    return (
+    return withAbsorbedCourt(
       <EmailCitationChip
         citation={emailCitation}
         interactive={interactive}
         workspaceId={workspaceId}
       >
         {children}
-      </EmailCitationChip>
+      </EmailCitationChip>,
     );
   }
 
   if (href.startsWith(OFFICE_CITATION_HREF_PREFIX)) {
-    return (
+    return withAbsorbedCourt(
       <OfficeCitationLink
         href={href}
         interactive={interactive}
         workspaceId={workspaceId}
       >
         {children}
-      </OfficeCitationLink>
+      </OfficeCitationLink>,
     );
   }
 
@@ -294,6 +322,7 @@ export const StreamdownMentionLink = ({
   if (isReferenceHref(href)) {
     return (
       <ReferenceCitationLink
+        absorbedCourt={absorbedCourt}
         href={href}
         interactive={interactive}
         leadIn={leadIn}
@@ -310,19 +339,20 @@ export const StreamdownMentionLink = ({
       ? getHttpUrl(new URL(href, env.VITE_PUBLIC_APP_URL).toString())
       : null);
   if (httpUrl && externalLinks === "written") {
-    return (
+    return withAbsorbedCourt(
       <ProxyChatLink
         href={href}
         iconSource={{ kind: "model-text" }}
         urlLabel="written"
       >
         {children}
-      </ProxyChatLink>
+      </ProxyChatLink>,
     );
   }
   if (httpUrl) {
     return (
       <ExternalCitationLink
+        absorbedCourt={absorbedCourt}
         href={href}
         interactive={interactive}
         leadIn={leadIn}
@@ -335,14 +365,14 @@ export const StreamdownMentionLink = ({
   }
 
   // Keep the id: footnote back-links point at the reference anchor.
-  return (
+  return withAbsorbedCourt(
     <ProxyChatLink
       href={href}
       iconSource={{ kind: "model-text" }}
       id={props.id}
     >
       {children}
-    </ProxyChatLink>
+    </ProxyChatLink>,
   );
 };
 
@@ -762,6 +792,7 @@ const isFootnoteLabel = (label: string, hostname: string): boolean =>
   FOOTNOTE_LABEL_RE.test(label) || label.toLowerCase() === hostname;
 
 const ExternalCitationLink = ({
+  absorbedCourt,
   children,
   href,
   url,
@@ -769,6 +800,7 @@ const ExternalCitationLink = ({
   interactive,
   leadIn,
 }: {
+  absorbedCourt: string | undefined;
   children: React.ReactNode;
   href: string;
   url: URL;
@@ -787,6 +819,7 @@ const ExternalCitationLink = ({
       : (source?.title ?? hostname);
   return (
     <LegalCitationLink
+      absorbedCourt={absorbedCourt}
       appearance="inline"
       interactive={interactive}
       leadIn={leadIn}

@@ -419,6 +419,7 @@
     "showDetails": "Zobraziť detaily",
     "showLess": "Zobraziť menej",
     "showMore": "Zobraziť viac",
+    "showMoreCount": "Zobraziť ďalších {count}",
     "showOptions": "Zobraziť možnosti",
     "showSecretValue": "Zobraziť tajnú hodnotu",
     "signOut": "Odhlásiť sa",

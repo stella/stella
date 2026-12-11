@@ -191,8 +191,10 @@ export const leadInNamesCourt = (
   }
   const shortCode = courtShortCode.trim();
   const nameWords = wordsOf(court);
-  // The full name may run longer than the window of loose words before the
-  // citation; it gets its own words on top.
+  // A bare trailing abbreviation immediately before a link is absorbed by
+  // `rehypeCitationLeadIn` before `leadIn` is computed. Any abbreviation still
+  // present in `leadIn` (for example "(NS) in" or before a non-link marker)
+  // remains in prose, so the badge yields to avoid repeating it.
   const allWords = wordsOf(prose);
   const window = allWords.slice(-LEAD_IN_WORDS).join(" ");
   if (

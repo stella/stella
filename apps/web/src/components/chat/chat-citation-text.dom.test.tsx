@@ -180,49 +180,57 @@ describe("a decision citation after prose that names its court", () => {
       name: "cs abbreviation",
       markdown: `Příklad z NS ${link(DECISIONS.example)}`,
       text: "Příklad z NS 33 Cdo 957/2026",
+      badges: 1,
     },
     {
       name: "cs abbreviation after an adverb",
       markdown: `Shodně NS ${link(DECISIONS.likewise)}`,
       text: "Shodně NS 30 Cdo 3047/2012",
+      badges: 1,
     },
     {
       name: "cs declined full name and decision kind",
       markdown: `Podle Nejvyššího soudu v rozsudku ${link(DECISIONS.likewise)}`,
       text: "Podle Nejvyššího soudu v rozsudku 30 Cdo 3047/2012",
+      badges: 0,
     },
     {
       name: "cs full name of the constitutional court",
       markdown: `Ústavní soud v nálezu ${link(DECISIONS.constitutional)}`,
       text: "Ústavní soud v nálezu III. ÚS 2429/24",
+      badges: 0,
     },
     {
       name: "en abbreviation",
       markdown: `Example from the NS ${link(DECISIONS.example)}`,
       text: "Example from the NS 33 Cdo 957/2026",
+      badges: 1,
     },
     {
       name: "en abbreviation in parentheses",
       markdown: `Likewise the Supreme Court (NS) in ${link(DECISIONS.likewise)}`,
       text: "Likewise the Supreme Court (NS) in 30 Cdo 3047/2012",
+      badges: 0,
     },
     {
       name: "sk abbreviation",
       markdown: `Príklad z NS ${link(DECISIONS.slovak)}`,
       text: "Príklad z NS 5 Cdo 12/2020",
+      badges: 1,
     },
     {
       name: "sk declined full name",
       markdown: `Rovnako rozhodol Najvyšší súd v uznesení ${link(DECISIONS.slovak)}`,
       text: "Rovnako rozhodol Najvyšší súd v uznesení 5 Cdo 12/2020",
+      badges: 0,
     },
   ] as const;
 
-  for (const { name, markdown, text } of cases) {
+  for (const { name, markdown, text, badges } of cases) {
     test(`${name}: the court is said once`, async () => {
       const container = await renderAnswer(markdown);
       expect(paragraphText(container)).toBe(text);
-      expect(badgeCount(container)).toBe(0);
+      expect(badgeCount(container)).toBe(badges);
     });
   }
 });
@@ -327,9 +335,11 @@ describe("a provision citation in parentheses", () => {
 
 // Lead-ins a model writes before a citation, in the languages Stella answers
 // in; each names the court or not, which is what the badge must follow.
+// Bare trailing court abbreviations (e.g. "Příklad z NS") are absorbed into
+// the badge when directly preceding an unparenthesized link, while full names,
+// mid-sentence abbreviations, and parenthesized citations drop the badge.
+const ABSORBED_ABBREVIATION_LEAD_INS = ["Příklad z NS", "Shodně NS"];
 const NAMING_LEAD_INS = [
-  "Příklad z NS",
-  "Shodně NS",
   "shodně ns",
   "Viz Nejvyšší soud v rozsudku",
   "Podle Nejvyššího soudu",
@@ -345,19 +355,20 @@ describe("citation text", () => {
       "never repeats the court word and never leaves a loose bracket",
       fc.asyncProperty(
         fc.oneof(
-          fc.constantFrom(...NAMING_LEAD_INS).map((leadIn) => ({
-            leadIn,
-            names: true,
-          })),
-          fc.constantFrom(...NEUTRAL_LEAD_INS).map((leadIn) => ({
-            leadIn,
-            names: false,
-          })),
+          fc
+            .constantFrom(...ABSORBED_ABBREVIATION_LEAD_INS)
+            .map((leadIn) => ({ leadIn, kind: "absorbed" as const })),
+          fc
+            .constantFrom(...NAMING_LEAD_INS)
+            .map((leadIn) => ({ leadIn, kind: "naming" as const })),
+          fc
+            .constantFrom(...NEUTRAL_LEAD_INS)
+            .map((leadIn) => ({ leadIn, kind: "neutral" as const })),
         ),
         fc.boolean(),
         fc.constantFrom(...PAREN_SPACING),
         fc.constantFrom(...PAREN_SPACING),
-        async ({ leadIn, names }, parenthesized, open, close) => {
+        async ({ leadIn, kind }, parenthesized, open, close) => {
           const citation = link(DECISIONS.example);
           const markdown = parenthesized
             ? `${leadIn} (${open}${citation}${close}) platí.`
@@ -367,7 +378,9 @@ describe("citation text", () => {
           expect(text.toLocaleLowerCase("und")).not.toMatch(
             /(?:^|[^\p{L}])ns\s*\(?\s*ns(?:[^\p{L}]|$)/u,
           );
-          expect(badgeCount(container)).toBe(names ? 0 : 1);
+          const expectedBadges =
+            kind === "naming" || (kind === "absorbed" && parenthesized) ? 0 : 1;
+          expect(badgeCount(container)).toBe(expectedBadges);
           expect(text).not.toMatch(/\(\s|\s\)/u);
           cleanup();
         },

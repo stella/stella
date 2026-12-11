@@ -493,7 +493,7 @@ test("held decision tray and answer share a compact annotation without moving th
     // stays as text and the chip after it shows the verified number too.
     for (const [surface, label] of [
       [sources, "NS"],
-      [answer, `NS${fullDecision.caseNumber}`],
+      [answer, `NS ${fullDecision.caseNumber}`],
     ] as const) {
       const chip = surface.querySelector("[data-decision-citation]");
       expect(chip?.textContent).toBe(label);
@@ -502,7 +502,7 @@ test("held decision tray and answer share a compact annotation without moving th
     }
   });
   expect(answer.textContent).toBe(
-    `${quotedPassage} NS${fullDecision.caseNumber}`,
+    `${quotedPassage} NS ${fullDecision.caseNumber}`,
   );
   expect(sources.textContent).not.toContain(quotedPassage);
   expect(view.container.querySelector("a a, a button")).toBeNull();
@@ -679,7 +679,7 @@ for (const anchorId of [null, "p-12"]) {
     expect(primary.getAttribute("href")).toBe(
       `${reader.pathname}${reader.search}${reader.hash}`,
     );
-    expect(primary.textContent).toBe(`NS${target.caseNumber}`);
+    expect(primary.textContent).toBe(`NS ${target.caseNumber}`);
     fireEvent.focus(primary);
     const source = await screen.findByRole("link", {
       name: messages.inspector.external.openOriginal,
@@ -729,9 +729,9 @@ for (const interactive of [false, true]) {
       return;
     }
     const primary = view.getByRole("link", { name: decisionReference });
-    expect(primary.textContent).toBe(`NS${fullDecision.caseNumber}`);
+    expect(primary.textContent).toBe(`NS ${fullDecision.caseNumber}`);
     expect(view.container.textContent).toBe(
-      `${quotedPassage} NS${fullDecision.caseNumber}`,
+      `${quotedPassage} NS ${fullDecision.caseNumber}`,
     );
     fireEvent.focus(primary);
     const source = await screen.findByRole("link", {
@@ -852,9 +852,9 @@ test("a publisher alias with a canonical decision keeps the passage before the s
     fullDecision,
   );
   const primary = view.getByRole("link", { name: decisionReference });
-  expect(primary.textContent).toBe(`NS${fullDecision.caseNumber}`);
+  expect(primary.textContent).toBe(`NS ${fullDecision.caseNumber}`);
   expect(view.container.textContent).toBe(
-    `${quotedPassage} NS${fullDecision.caseNumber}`,
+    `${quotedPassage} NS ${fullDecision.caseNumber}`,
   );
   fireEvent.focus(primary);
   const original = await screen.findByRole("link", {

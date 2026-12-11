@@ -79,8 +79,6 @@
     "apps/web/src/features/case-law/components/case-viewer/analysis/annotation-visibility-toggle.tsx": 1,
     "apps/web/src/features/case-law/components/case-viewer/analysis/current-section.tsx": 1,
     "apps/web/src/features/case-law/components/case-viewer/citation-header.tsx": 1,
-    "apps/web/src/features/case-law/components/case-viewer/decision-citation-box.tsx": 1,
-    "apps/web/src/features/case-law/components/case-viewer/decision-citations.tsx": 1,
     "apps/web/src/features/case-law/components/case-viewer/provisions-cited.tsx": 1,
     "apps/web/src/features/case-law/components/case-viewer/reader-answer-card.tsx": 1,
     "apps/web/src/features/case-law/components/decision-cells.tsx": 1,

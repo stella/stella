@@ -2959,6 +2959,7 @@
   "common.showDetails": "Show details",
   "common.showLess": "Show less",
   "common.showMore": "Show more",
+  "common.showMoreCount": "Show {count} more",
   "common.showOptions": "Show options",
   "common.showSecretValue": "Show secret value",
   "common.signOut": "Sign out",

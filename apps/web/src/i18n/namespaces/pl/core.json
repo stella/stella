@@ -419,6 +419,7 @@
     "showDetails": "Pokaż szczegóły",
     "showLess": "Pokaż mniej",
     "showMore": "Pokaż więcej",
+    "showMoreCount": "Pokaż jeszcze {count}",
     "showOptions": "Pokaż opcje",
     "showSecretValue": "Pokaż tajną wartość",
     "signOut": "Wyloguj się",

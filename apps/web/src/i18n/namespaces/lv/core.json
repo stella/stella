@@ -419,6 +419,7 @@
     "showDetails": "Rādīt detaļas",
     "showLess": "Rādīt mazāk",
     "showMore": "Rādīt vairāk",
+    "showMoreCount": "Rādīt vēl {count}",
     "showOptions": "Rādīt opcijas",
     "showSecretValue": "Rādīt slepeno vērtību",
     "signOut": "Atslēgties",

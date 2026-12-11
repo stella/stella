@@ -913,10 +913,10 @@ export const HEADING_CLASS = {
 } as const satisfies Record<ReaderVariant, Record<HeadingLevel, string>>;
 
 const PARAGRAPH_LIST_INDENT_CLASS = {
-  1: "ms-4 sm:ms-8",
-  2: "ms-8 sm:ms-16",
-  3: "ms-12 sm:ms-24",
-  4: "ms-16 sm:ms-32",
+  1: "ms-4 @[32rem]/reader-canvas:ms-8",
+  2: "ms-8 @[32rem]/reader-canvas:ms-16",
+  3: "ms-12 @[32rem]/reader-canvas:ms-24",
+  4: "ms-16 @[32rem]/reader-canvas:ms-32",
 } as const satisfies Record<ParagraphListDepth, string>;
 
 /**
@@ -994,6 +994,54 @@ const BlockPermalink = ({
           <CheckIcon aria-hidden="true" className="inline size-[0.8em]" />
         ) : (
           "¶"
+        )}
+      </a>
+    ),
+  });
+};
+
+const ParagraphNumberCopy = ({
+  anchorId,
+  children,
+  isAddressable,
+}: {
+  anchorId: string;
+  children: ReactNode;
+  isAddressable: boolean;
+}): ReactNode => {
+  const messages = useReaderMessages();
+  const { renderPermalinkCopy } = useReaderPresentation();
+  if (!isAddressable || renderPermalinkCopy === undefined) {
+    return children;
+  }
+
+  return renderPermalinkCopy({
+    anchorId,
+    render: ({ copied, copy }) => (
+      <a
+        aria-label={messages[copied ? "common.copied" : "common.copyLink"]}
+        className="reader-paragraph-number-link focus-visible:ring-ring rounded-xs no-underline focus-visible:ring-2 focus-visible:outline-none"
+        href={`#${anchorId}`}
+        onClick={(event) => {
+          if (
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          ) {
+            return;
+          }
+          event.preventDefault();
+          copy();
+        }}
+      >
+        {copied ? (
+          <CheckIcon
+            aria-hidden="true"
+            className="text-muted-foreground inline size-[0.8em]"
+          />
+        ) : (
+          children
         )}
       </a>
     ),
@@ -1495,9 +1543,9 @@ const paragraphClassValues = (block: ParagraphBlock) => {
     block.listDepth !== undefined &&
       PARAGRAPH_LIST_INDENT_CLASS[block.listDepth],
     // Courts that number their paragraphs are cited by that
-    // number, so it hangs in the margin rather than running into
-    // the sentence, the way the published decision prints it.
-    block.number !== undefined && "ps-8",
+    // number, so it hangs in a scaled gutter at wide widths and
+    // folds inline below 32rem (`reader-numbered-paragraph` in reader.css).
+    block.number !== undefined && "reader-numbered-paragraph",
   ];
 };
 
@@ -1556,20 +1604,25 @@ const renderParagraphBlock = ({
         // baseline. `data-paragraph-number` names the box for tests and
         // recordings, so they never depend on how it is styled.
         <span
-          className="absolute start-0 select-none"
+          className="reader-paragraph-number select-none"
           data-paragraph-number=""
           data-reader-chrome=""
         >
-          <HighlightedText
-            activeMatchIndex={activeMatchIndex}
-            className="reader-chrome text-muted-foreground text-[0.8em]"
-            pieceId={getParagraphNumberPieceId(block.id)}
-            ranges={rangesForPiece(
-              rangesByPieceId,
-              getParagraphNumberPieceId(block.id),
-            )}
-            text={String(block.number)}
-          />
+          <ParagraphNumberCopy
+            anchorId={block.anchorId}
+            isAddressable={isAddressable}
+          >
+            <HighlightedText
+              activeMatchIndex={activeMatchIndex}
+              className="reader-chrome text-muted-foreground text-[0.8em] tabular-nums"
+              pieceId={getParagraphNumberPieceId(block.id)}
+              ranges={rangesForPiece(
+                rangesByPieceId,
+                getParagraphNumberPieceId(block.id),
+              )}
+              text={String(block.number)}
+            />
+          </ParagraphNumberCopy>
         </span>
       )}
       {listMarker !== null && (

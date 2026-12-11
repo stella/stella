@@ -45,6 +45,8 @@ type LegalCitationLinkProps = {
   fullTrayLabel?: boolean | undefined;
   /** The answer's prose just before an inline citation (`rehypeCitationLeadIn`). */
   leadIn?: string | undefined;
+  /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
+  absorbedCourt?: string | undefined;
 };
 
 // One link per citation and no glyph: the citation's own text names the
@@ -269,6 +271,7 @@ export const LegalCitationLink = (props: LegalCitationLinkProps) => {
   ) {
     return (
       <ChatDecisionCitation
+        absorbedCourt={props.absorbedCourt}
         decisionId={props.source.caseLawDecision.decisionId}
         leadIn={props.leadIn}
         passage={passage}
@@ -281,12 +284,21 @@ export const LegalCitationLink = (props: LegalCitationLinkProps) => {
       />
     );
   }
+  const absorbedPrefix =
+    props.appearance === "inline" && props.absorbedCourt !== undefined
+      ? `${props.absorbedCourt} `
+      : null;
   if (
     citation.type === "external" &&
     citation.url === null &&
     props.fallback !== undefined
   ) {
-    return props.fallback;
+    return (
+      <>
+        {absorbedPrefix}
+        {props.fallback}
+      </>
+    );
   }
   if (citation.type === "decision" && props.anchorId !== undefined) {
     const url = new URL(citation.url);
@@ -299,6 +311,7 @@ export const LegalCitationLink = (props: LegalCitationLinkProps) => {
       extractCaseLawDecisionIdFromIdRouteParam(citation.params.slug);
     const anchorId = props.anchorId ?? readUrlAnchor(citation.url);
     const decisionProps = {
+      absorbedCourt: props.absorbedCourt,
       leadIn: props.leadIn,
       passage,
       ...(anchorId === undefined
@@ -320,26 +333,34 @@ export const LegalCitationLink = (props: LegalCitationLinkProps) => {
   switch (citation.type) {
     case "external":
       return (
-        <ProxyChatLink
-          appearance={props.appearance}
-          href={
-            citation.url === null ? "" : (props.externalHref ?? citation.url)
-          }
-          iconSource={props.linkIconSource}
-          newTabLabel={t("common.openInNewTab")}
-        >
-          {props.children}
-        </ProxyChatLink>
+        <>
+          {absorbedPrefix}
+          <ProxyChatLink
+            appearance={props.appearance}
+            href={
+              citation.url === null ? "" : (props.externalHref ?? citation.url)
+            }
+            iconSource={props.linkIconSource}
+            newTabLabel={t("common.openInNewTab")}
+          >
+            {props.children}
+          </ProxyChatLink>
+        </>
       );
     case "statute":
-      return props.interactive ? (
-        <InteractiveLegalCitation
-          {...props}
-          citation={citation}
-          appOrigins={appOrigins}
-        />
-      ) : (
-        <LegalCitationView {...props} citation={citation} />
+      return (
+        <>
+          {absorbedPrefix}
+          {props.interactive ? (
+            <InteractiveLegalCitation
+              {...props}
+              citation={citation}
+              appOrigins={appOrigins}
+            />
+          ) : (
+            <LegalCitationView {...props} citation={citation} />
+          )}
+        </>
       );
     default:
       citation satisfies never;

@@ -419,6 +419,7 @@
     "showDetails": "Rodyti detales",
     "showLess": "Rodyti mažiau",
     "showMore": "Rodyti daugiau",
+    "showMoreCount": "Rodyti dar {count}",
     "showOptions": "Rodyti parinktis",
     "showSecretValue": "Rodyti slaptą reikšmę",
     "signOut": "Atsijungti",

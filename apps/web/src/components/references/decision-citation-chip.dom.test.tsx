@@ -75,7 +75,7 @@ for (const presentation of Object.values(DECISION_CITATION_PRESENTATION)) {
     expect(trigger.textContent).toBe(
       presentation === DECISION_CITATION_PRESENTATION.compact
         ? "SYN"
-        : "SYNSYN 12/2026",
+        : "SYN SYN 12/2026",
     );
     expect(trigger.textContent).not.toContain(passage);
     expect(trigger.getAttribute("aria-label")).toBe(reference);
@@ -92,8 +92,8 @@ for (const presentation of Object.values(DECISION_CITATION_PRESENTATION)) {
     expect(trigger.dataset["citationPresentation"]).toBe(presentation);
     expect(trigger.textContent).toBe(
       presentation === DECISION_CITATION_PRESENTATION.compact
-        ? "SYN\u00b6\u00a08"
-        : "SYNSYN 12/2026\u00b6\u00a08",
+        ? "SYN \u00b6\u00a08"
+        : "SYN SYN 12/2026 \u00b6\u00a08",
     );
     expect(view.queryByRole("link", { name: reference })).toBeNull();
   });
@@ -125,7 +125,7 @@ test("the paragraph number follows the reader's locale", () => {
     </IntlProvider>,
   );
   const trigger = view.getByRole("link", { name: /SYN/u });
-  expect(trigger.textContent).toBe("SYN\u00b6\u00a01.234");
+  expect(trigger.textContent).toBe("SYN \u00b6\u00a01.234");
   expect(trigger.getAttribute("aria-label")).toEndWith(", Randnummer 1.234");
 });
 
@@ -300,4 +300,43 @@ test("a pointer press keeps the citation preview open after focus has opened it"
   expect(
     screen.getByRole("link", { name: messages.common.openInStella }),
   ).toBeTruthy();
+});
+
+test("citingText renders only the caller content with no appended badge or landmark icon", () => {
+  const customLabel = "I. ÚS 1439/26";
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <WebReaderPresentationProvider>
+          <DecisionCitationChip
+            citingText={<span>{customLabel}</span>}
+            decision={decision}
+            triggerClassName="grid w-full"
+          />
+        </WebReaderPresentationProvider>
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  const trigger = view.getByRole("link", { name: reference });
+  expect(trigger.textContent).toBe(customLabel);
+  expect(trigger.querySelector('[data-slot="court-badge"]')).toBeNull();
+  expect(trigger.querySelector("svg")).toBeNull();
+  expect(trigger.className).toContain("grid");
+});
+
+test("inline presentation aligns on baseline and underlines only the docket, not the badge", () => {
+  const view = mount(DECISION_CITATION_PRESENTATION.inline);
+  const trigger = view.getByRole("link", { name: reference });
+  const container = trigger.querySelector("span");
+  expect(container?.className).toContain("items-baseline");
+  const badge = trigger.querySelector('[data-slot="court-badge"]');
+  expect(badge).not.toBeNull();
+  expect(badge?.className).not.toContain("underline");
+  const docketWrapper = Array.from(trigger.querySelectorAll("span")).find(
+    (node) =>
+      node.textContent === decision.caseNumber &&
+      node.className.includes("decoration-dotted"),
+  );
+  expect(docketWrapper).not.toBeUndefined();
+  expect(docketWrapper?.className).toContain("underline");
 });
