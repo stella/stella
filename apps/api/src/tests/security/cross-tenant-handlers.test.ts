@@ -2766,6 +2766,7 @@ const isolationCases: IsolationCase[] = [
         },
         recordAuditEvent: createAuditRecorder({
           organizationId: workspaceA.session.activeOrganizationId,
+          workspaceId: null,
           userId: workspaceA.user.id,
           request: new Request("https://example.test/security/files-zip"),
           server: null,
@@ -2779,6 +2780,7 @@ const isolationCases: IsolationCase[] = [
         },
         recordAuditEvent: createAuditRecorder({
           organizationId: sameUserWorkspaceB.session.activeOrganizationId,
+          workspaceId: null,
           userId: sameUserWorkspaceB.user.id,
           request: new Request("https://example.test/security/files-zip"),
           server: null,
@@ -5315,7 +5317,6 @@ testState.beforeAll(async () => {
     sha256Hex: "a".repeat(64),
     s3Key: createUserFileKey({
       organizationId: ids.orgB,
-      userId: ids.userA1,
       fileId: chatUserFileB,
       mimeType: "application/pdf",
     }),
