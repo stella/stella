@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/legal-search/case-law-serving-flip.ts",
-  "delta": 1,
-  "reason": "The restore walk re-derives each decision in its own transaction: holding the projection writer fence across decisions deadlocks with canonical writers and fence waiters, and the page is bounded at 500."
-}
