@@ -121,12 +121,13 @@ const transportHost = host<TransportHarness, Act, Reply, Snap>({
       now: () => now,
       wait: async (delay, signal) => {
         if (signal?.aborted) {
-          return await Promise.reject(
+          await Promise.reject(
             new ChatReconnectError({
               message: "Chat reconnect aborted.",
               cause: signal.reason,
             }),
           );
+          return;
         }
         now += delay;
         await Promise.resolve();
