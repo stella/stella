@@ -993,7 +993,10 @@ const inferHeaderFields = (
     ) {
       continue;
     }
-    const byId = new Map(nested.map((block) => [block.id, block]));
+    const byId = new Map<string, (typeof nested)[number]>();
+    for (const block of nested) {
+      byId.set(block.id, block);
+    }
     for (const cell of cells) {
       const beside = cells.find(
         ({ row, col }) => row === cell.row && col === cell.col + 1,

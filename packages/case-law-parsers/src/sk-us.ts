@@ -420,7 +420,12 @@ const pageRuns = (
   pageChars: number | null,
 ) => {
   const best = candidates.map(() => ({ length: 0, cost: 0, previous: -1 }));
-  for (const [at, candidate] of candidates.entries()) {
+  // parser-output-unchanged: indexed loop preserves identical footer candidate scoring
+  for (let at = 0; at < candidates.length; at += 1) {
+    const candidate = candidates[at];
+    if (candidate === undefined) {
+      continue;
+    }
     const first = candidate.number - 1;
     if (
       candidate.number <= 2 &&
@@ -504,7 +509,12 @@ const pageSequence = (
 ): FooterCandidate[] => {
   const anchorOf = (best: ReturnType<typeof pageRuns>): number => {
     let anchor = -1;
-    for (const [at, candidate] of candidates.entries()) {
+    // parser-output-unchanged: indexed loop preserves identical footer candidate scoring
+    for (let at = 0; at < candidates.length; at += 1) {
+      const candidate = candidates[at];
+      if (candidate === undefined) {
+        continue;
+      }
       if (
         candidate.form === "alone" &&
         runEndingAt(candidates, best, at).length > 0 &&
