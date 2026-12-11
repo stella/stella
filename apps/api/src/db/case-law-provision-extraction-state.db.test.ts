@@ -1414,3 +1414,95 @@ test("inactive or unversioned scopes never state a zero count", async () => {
     pending_count: null,
   });
 });
+
+describe("revision advance", () => {
+  const sessionConnection: ProvisionBackfillSession = {
+    execute: async (query, params = []) => {
+      await client.query(query, [...params]);
+    },
+    query: async (query, params = []) =>
+      (await client.query(query, [...params])).rows,
+    setTransactionBudget: async () => undefined,
+  };
+  const register = async (jurisdiction: string, revision: number) =>
+    await run(sql`INSERT INTO case_law_provision_extraction_revisions_registry
+      (revision, jurisdiction, engine_input_digest, profile_digest, projection_revision)
+      VALUES (${revision}, ${jurisdiction}, ${"1".repeat(64)}, ${"2".repeat(64)}, 1)`);
+  const advance = async (
+    jurisdiction: string,
+    desired: number,
+    minCurrent: number,
+  ) =>
+    await run(
+      sql`SELECT set_case_law_provision_extraction_revision(${jurisdiction}, ${desired}, ${minCurrent})`,
+    );
+  const clock = async (jurisdiction: string) =>
+    await one(sql`SELECT availability, pending_count
+      FROM read_case_law_provision_pending(${jurisdiction}, 'zz', ARRAY[]::text[])`);
+
+  test("an advance after the seed walk keeps the clock available", async () => {
+    await setScope("ZZY", "zz", "active");
+    await register("ZZY", 1);
+    await register("ZZY", 2);
+    await advance("ZZY", 1, 1);
+    await run(sql`INSERT INTO case_law_provision_repair_cursors (name, completed_at)
+      VALUES ('state-seed', now()), ('scope-bootstrap', now())
+      ON CONFLICT (name) DO UPDATE SET completed_at = now()`);
+    expect(await clock("ZZY")).toEqual({
+      availability: "available",
+      pending_count: "0",
+    });
+
+    await advance("ZZY", 2, 1);
+
+    // The seed walk never reruns once complete, so nothing could release a
+    // clock that waited for it.
+    const stateSeed =
+      PROVISION_STATE_BACKFILL_STEPS.find(
+        (step) => step.name === "state-seed",
+      ) ?? panic("Missing state-seed scheduler step");
+    expect(await stateSeed.readCompletion(sessionConnection)).toEqual({
+      type: "complete",
+    });
+    expect(await clock("ZZY")).toEqual({
+      availability: "available",
+      pending_count: "0",
+    });
+  });
+
+  test("a floor raise refuses to strand an unqueued extraction below it", async () => {
+    await setScope("ZZX", "zz", "active");
+    await register("ZZX", 1);
+    await register("ZZX", 2);
+    await advance("ZZX", 1, 1);
+    const published = await insertDecision({ country: "ZZX", language: "zz" });
+    await run(sql`UPDATE case_law_provision_extractions
+      SET due_at = NULL, generation = 1, outcome = 'extracted_zero', published_at = now(),
+        published_input_digest = desired_input_digest, published_jurisdiction = 'ZZX',
+        published_revision = 1, published_projection_digest = sha256('projection'::bytea),
+        row_count = 0, rows_digest = ${"3".repeat(64)}
+      WHERE decision_id = ${published}`);
+    expect(await clock("ZZX")).toEqual({
+      availability: "available",
+      pending_count: "0",
+    });
+
+    expect(await refusal(advance("ZZX", 2, 2))).toMatch(
+      /published below revision 2 are not queued/u,
+    );
+    // Raising only the desired revision leaves the extraction current.
+    await advance("ZZX", 2, 1);
+    expect(
+      await one(sql`SELECT desired_revision AS desired, min_current_revision AS "minCurrent"
+        FROM case_law_provision_extraction_revisions WHERE jurisdiction = 'ZZX'`),
+    ).toEqual({ desired: 2, minCurrent: 1 });
+
+    await run(sql`UPDATE case_law_provision_extractions SET due_at = now()
+      WHERE decision_id = ${published}`);
+    await advance("ZZX", 2, 2);
+    expect(await clock("ZZX")).toEqual({
+      availability: "available",
+      pending_count: "1",
+    });
+  });
+});
