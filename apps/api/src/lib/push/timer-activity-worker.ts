@@ -1,11 +1,11 @@
-import { TaggedError } from "better-result";
+import { panic, TaggedError } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { TimerActivityTimer } from "@stll/api-contract/timer-activity";
 import { Temporal } from "@stll/time";
 
-import { timeTimers, workspaces } from "@/api/db/schema";
+import { TIME_TIMER_STATES, timeTimers, workspaces } from "@/api/db/schema";
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
@@ -32,12 +32,14 @@ import { TIMER_ACTIVITY_QUEUE_NAME } from "@/api/lib/push/timer-activity-queue";
 import type {
   TimerActivityJobData,
   TimerOwnerChange,
+  TimerWorkspaceChange,
 } from "@/api/lib/push/timer-activity-queue";
 import { createBullMqConnection } from "@/api/lib/redis-client";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
+  brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 
 const WORKER_CONCURRENCY = 10;
@@ -52,6 +54,10 @@ export type TimerActivityDeps = {
     timers: TimerActivityTimer[];
     matterNames: ReadonlyMap<string, string>;
   }>;
+  /** Distinct owners who hold an active timer on this matter. */
+  listWorkspaceTimerOwners: (
+    workspace: TimerWorkspaceChange,
+  ) => Promise<readonly TimerOwnerChange[]>;
   claimStart: (
     owner: TimerOwnerChange,
     device: TimerActivityDevice,
@@ -72,7 +78,7 @@ export type TimerActivityDeps = {
 export type TimerActivityResult =
   | {
       status: "skipped";
-      reason: "invalid_job" | "no_devices" | "too_many_devices";
+      reason: "invalid_job" | "no_devices" | "no_timers" | "too_many_devices";
     }
   | {
       status: "sent";
@@ -81,10 +87,45 @@ export type TimerActivityResult =
       rejected: { reason: string; status: number }[];
     };
 
-const jobSchema = v.object({
-  organizationId: v.pipe(v.string(), v.minLength(1)),
-  userId: v.pipe(v.string(), v.minLength(1)),
+const nonEmptyId = v.pipe(v.string(), v.minLength(1));
+
+const ownerJobSchema = v.strictObject({
+  organizationId: nonEmptyId,
+  userId: nonEmptyId,
 });
+
+const workspaceJobSchema = v.strictObject({
+  organizationId: nonEmptyId,
+  workspaceId: nonEmptyId,
+});
+
+const parseTimerActivityJob = (data: TimerActivityJobData) => {
+  const owner = v.safeParse(ownerJobSchema, data);
+  if (owner.success) {
+    return {
+      type: "owner" as const,
+      owner: {
+        organizationId: brandPersistedOrganizationId(
+          owner.output.organizationId,
+        ),
+        userId: brandPersistedUserId(owner.output.userId),
+      },
+    };
+  }
+  const workspace = v.safeParse(workspaceJobSchema, data);
+  if (workspace.success) {
+    return {
+      type: "workspace" as const,
+      workspace: {
+        organizationId: brandPersistedOrganizationId(
+          workspace.output.organizationId,
+        ),
+        workspaceId: brandPersistedWorkspaceId(workspace.output.workspaceId),
+      },
+    };
+  }
+  return null;
+};
 
 /** One phone: send what it needs and keep the row in step with the outcome. */
 const updateDevice = async (
@@ -127,25 +168,10 @@ const updateDevice = async (
   return outcome;
 };
 
-/**
- * Bring each of a person's registered phones in step with their timers.
- *
- * Replay-safe: every run reads the timers afresh and sends each phone the
- * whole state, a start is claimed before it is sent, and iOS drops an update
- * older than the one it shows.
- */
-export const updateTimerActivities = async (
-  data: TimerActivityJobData,
+const updateOwnerTimerActivities = async (
+  owner: TimerOwnerChange,
   deps: TimerActivityDeps,
 ): Promise<TimerActivityResult> => {
-  const parsed = v.safeParse(jobSchema, data);
-  if (!parsed.success) {
-    return { status: "skipped", reason: "invalid_job" };
-  }
-  const owner = {
-    organizationId: brandPersistedOrganizationId(parsed.output.organizationId),
-    userId: brandPersistedUserId(parsed.output.userId),
-  };
   const listed = await deps.listDevices(owner);
   if (listed.type === "overflow") {
     return { status: "skipped", reason: "too_many_devices" };
@@ -171,6 +197,63 @@ export const updateTimerActivities = async (
         : [],
     ),
   };
+};
+
+/**
+ * Bring each of a person's registered phones in step with their timers, or
+ * refresh only the owners holding an active timer on a renamed matter.
+ *
+ * Replay-safe: every run reads the timers afresh and sends each phone the
+ * whole state, a start is claimed before it is sent, and iOS drops an update
+ * older than the one it shows.
+ */
+export const updateTimerActivities = async (
+  data: TimerActivityJobData,
+  deps: TimerActivityDeps,
+): Promise<TimerActivityResult> => {
+  const parsed = parseTimerActivityJob(data);
+  if (parsed === null) {
+    return { status: "skipped", reason: "invalid_job" };
+  }
+  switch (parsed.type) {
+    case "owner":
+      return await updateOwnerTimerActivities(parsed.owner, deps);
+    case "workspace": {
+      const owners = await deps.listWorkspaceTimerOwners(parsed.workspace);
+      if (owners.length === 0) {
+        return { status: "skipped", reason: "no_timers" };
+      }
+      const results = await Promise.all(
+        owners.map(
+          async (owner) => await updateOwnerTimerActivities(owner, deps),
+        ),
+      );
+      const sentResults = results.filter((result) => result.status === "sent");
+      if (sentResults.length === 0) {
+        const overflow = results.some(
+          (result) =>
+            result.status === "skipped" && result.reason === "too_many_devices",
+        );
+        return {
+          status: "skipped",
+          reason: overflow ? "too_many_devices" : "no_devices",
+        };
+      }
+      return {
+        status: "sent",
+        sent: sentResults.reduce((total, result) => total + result.sent, 0),
+        retryable: sentResults.reduce(
+          (total, result) => total + result.retryable,
+          0,
+        ),
+        rejected: sentResults.flatMap((result) => result.rejected),
+      };
+    }
+    default: {
+      parsed satisfies never;
+      return panic("Unexpected timer activity job");
+    }
+  }
 };
 
 const createDeps = (
@@ -219,6 +302,22 @@ const createDeps = (
       })),
       matterNames: new Map(matters.map(({ id, name }) => [id, name])),
     };
+  },
+  listWorkspaceTimerOwners: async (workspace) => {
+    const rows = await db
+      .selectDistinct({ userId: timeTimers.userId })
+      .from(timeTimers)
+      .where(
+        and(
+          eq(timeTimers.organizationId, workspace.organizationId),
+          eq(timeTimers.workspaceId, workspace.workspaceId),
+          inArray(timeTimers.state, TIME_TIMER_STATES),
+        ),
+      );
+    return rows.map((row) => ({
+      organizationId: workspace.organizationId,
+      userId: brandPersistedUserId(row.userId),
+    }));
   },
   claimStart: async (owner, device) =>
     await claimTimerActivityStart(db, { userId: owner.userId, device }),
@@ -279,9 +378,12 @@ export const initTimerActivityWorker = ({ db }: BullMqWorkerContext) => {
       const result = await updateTimerActivities(job.data, deps);
       if (result.status !== "sent") {
         if (result.reason === "too_many_devices") {
-          logger.warn("timer_activity.too_many_devices", {
-            userId: job.data.userId,
-          });
+          logger.warn(
+            "timer_activity.too_many_devices",
+            "userId" in job.data
+              ? { userId: job.data.userId }
+              : { workspaceId: job.data.workspaceId },
+          );
         }
         return;
       }
