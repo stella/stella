@@ -2552,7 +2552,14 @@
       "success",
       "warning"
     ],
-    "TextMark.variant": ["dotted", "fill", "strike", "underline", "wavy"],
+    "TextMark.variant": [
+      "dotted",
+      "fill",
+      "strike",
+      "tint",
+      "underline",
+      "wavy"
+    ],
     "TextMark.weight": ["inherit", "medium"],
     "Textarea.appearance": ["composer", "default"],
     "Textarea.fieldSizing": ["content", "fixed"],

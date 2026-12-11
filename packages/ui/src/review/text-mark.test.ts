@@ -21,6 +21,11 @@ const LINE_VARIANTS = [
   "wavy",
   "strike",
 ] as const satisfies readonly TextMarkVariant[];
+const WASH_VARIANTS = [
+  "fill",
+  "tint",
+] as const satisfies readonly TextMarkVariant[];
+const VARIANTS = [...WASH_VARIANTS, ...LINE_VARIANTS] as const;
 
 const washPercent = (classes: string, prefix: string): string =>
   new RegExp(`(?:^| )${prefix}bg-\\(--text-mark\\)/(\\d+)(?: |$)`, "u").exec(
@@ -40,7 +45,7 @@ describe("textMarkClass", () => {
 
   test("the active mark keeps its hue: a stronger wash and a ring of it", () => {
     for (const tone of TONES) {
-      for (const variant of ["fill", ...LINE_VARIANTS] as const) {
+      for (const variant of VARIANTS) {
         const rest = textMarkClass({ variant, tone });
         const active = textMarkClass({ variant, tone, state: "active" });
 
@@ -69,6 +74,16 @@ describe("textMarkClass", () => {
       textMarkClass({ variant: "fill", tone: "warning", state: "matched" }),
     ).toBe(textMarkClass({ variant: "fill", tone: "warning" }));
   });
+
+  test("a tint is a lighter wash than a fill, and deepens when picked out", () => {
+    const wash = (variant: "fill" | "tint", state: "rest" | "matched") =>
+      Number(
+        washPercent(textMarkClass({ variant, tone: "option-sky", state }), ""),
+      );
+    expect(wash("tint", "rest")).toBeGreaterThan(0);
+    expect(wash("tint", "rest")).toBeLessThan(wash("fill", "rest"));
+    expect(wash("tint", "matched")).toBeGreaterThan(wash("tint", "rest"));
+  });
 });
 
 describe("TextMark", () => {
@@ -77,7 +92,7 @@ describe("TextMark", () => {
   // mark has to survive that merge whole.
   test("merging keeps every class of every mark", () => {
     for (const tone of TONES) {
-      for (const variant of ["fill", ...LINE_VARIANTS] as const) {
+      for (const variant of VARIANTS) {
         for (const state of ["rest", "matched", "active"] as const) {
           const classes = textMarkClass({
             variant,
@@ -123,8 +138,8 @@ describe("the search-hit mark", () => {
     }
   });
 
-  test("a line mark's highlight rule draws its line and washes as its classes do", () => {
-    for (const variant of LINE_VARIANTS) {
+  test("a mark's highlight rule draws its line and washes as its classes do", () => {
+    for (const variant of [...LINE_VARIANTS, "tint"] as const) {
       for (const state of ["rest", "matched", "active"] as const) {
         const classes = textMarkClass({ variant, tone: "success", state });
         const [light, dark] = textMarkHighlightRule({
@@ -134,10 +149,14 @@ describe("the search-hit mark", () => {
           state,
         }).split("\n");
 
-        expect(light).toContain("text-decoration-color: var(--success)");
-        expect(light).toContain(
-          `text-decoration-line: ${variant === "strike" ? "line-through" : "underline"}`,
-        );
+        if (variant === "tint") {
+          expect(light).not.toContain("text-decoration");
+        } else {
+          expect(light).toContain("text-decoration-color: var(--success)");
+          expect(light).toContain(
+            `text-decoration-line: ${variant === "strike" ? "line-through" : "underline"}`,
+          );
+        }
         if (variant === "dotted" || variant === "wavy") {
           expect(light).toContain(`text-decoration-style: ${variant}`);
         }
@@ -159,7 +178,7 @@ describe("the search-hit mark", () => {
 
 describe("textMarkBoxClass", () => {
   test("a box mark keeps the text mark's hue, wash and ring, and draws its line as an edge", () => {
-    for (const variant of ["fill", ...LINE_VARIANTS] as const) {
+    for (const variant of VARIANTS) {
       for (const state of ["rest", "matched", "active"] as const) {
         const text = textMarkClass({ variant, tone: "warning", state });
         const box = textMarkBoxClass({ variant, tone: "warning", state });
@@ -173,6 +192,7 @@ describe("textMarkBoxClass", () => {
         expect(box).not.toContain("line-through");
         expect(
           variant === "fill" ||
+            variant === "tint" ||
             box.includes("border-b-2") ||
             box.includes("linear-gradient"),
         ).toBe(true);
