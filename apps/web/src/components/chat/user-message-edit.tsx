@@ -35,7 +35,7 @@ import {
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { containsCredentialCandidate } from "@/components/chat-secret-candidate.logic";
 import { AttachmentChip } from "@/components/chat/attachment-chip";
-import { ChatImageThumbnailCard } from "@/components/chat/chat-image-attachment";
+import { ChatThumbnailCard } from "@/components/chat/chat-image-attachment";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools-types";
 import {
   createUserMessageEditDraft,
@@ -413,30 +413,47 @@ const UserMessageEditAttachments = ({
           name: title,
         });
         const removeAttachment = () => onRemove(attachment.id);
-        if (
-          !isChatPastedTextPart(attachment.part) &&
-          mimeType.startsWith("image/")
-        ) {
+        const remove = sending
+          ? undefined
+          : { label: removeLabel, onRemove: removeAttachment };
+        if (!isChatPastedTextPart(attachment.part)) {
           const url = attachment.part.source.value;
           const contentUrl = getUserFileContentUrl(url) ?? undefined;
+          const placeholder = attachment.part.metadata?.placeholder;
           const thumbnailUrl =
-            (attachment.part.metadata?.placeholder !== undefined
-              ? getUserFileThumbnailUrl(url)
-              : null) ?? contentUrl;
-          return (
-            <ChatImageThumbnailCard
-              filename={title}
-              fullSrc={contentUrl}
-              key={attachment.id}
-              mimeType={mimeType}
-              remove={
-                sending
-                  ? undefined
-                  : { label: removeLabel, onRemove: removeAttachment }
-              }
-              thumbnailSrc={thumbnailUrl}
-            />
-          );
+            placeholder === undefined ? null : getUserFileThumbnailUrl(url);
+          if (mimeType.startsWith("image/")) {
+            return (
+              <ChatThumbnailCard
+                filename={title}
+                key={attachment.id}
+                mimeType={mimeType}
+                open={{ type: "image_preview", fullSrc: contentUrl }}
+                placeholder={placeholder}
+                remove={remove}
+                thumbnailSrc={thumbnailUrl ?? contentUrl}
+              />
+            );
+          }
+          // A document shows its first page only when one was generated.
+          if (thumbnailUrl !== null) {
+            return (
+              <ChatThumbnailCard
+                filename={title}
+                key={attachment.id}
+                mimeType={mimeType}
+                notice={<AttachmentUnscannedContent part={attachment.part} />}
+                open={
+                  contentUrl === undefined
+                    ? { type: "none" }
+                    : { type: "link", href: contentUrl }
+                }
+                placeholder={placeholder}
+                remove={remove}
+                thumbnailSrc={thumbnailUrl}
+              />
+            );
+          }
         }
         return (
           <AttachmentChip

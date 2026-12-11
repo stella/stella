@@ -123,7 +123,10 @@ import { useChatApproval } from "@/components/chat/chat-approval-context";
 import { ChatConsultCard } from "@/components/chat/chat-consult-card";
 import { ChatAnswerDecisionProvider } from "@/components/chat/chat-decision-citation";
 import { ChatAttachmentChip } from "@/components/chat/chat-draft-attachment-chips";
-import { ChatImageAttachment } from "@/components/chat/chat-image-attachment";
+import {
+  ChatImageAttachment,
+  ChatThumbnailCard,
+} from "@/components/chat/chat-image-attachment";
 import { ChatLocalRunQuestionContext } from "@/components/chat/chat-local-run-question-context";
 import {
   ChatMessageActionsButton,
@@ -1446,6 +1449,26 @@ const MessageAttachments = ({
         } else if (contentUrl !== null) {
           open = { type: "link", href: contentUrl };
         }
+        const notice = (
+          <UnscannedContentMark reasons={getAttachmentUnscannedContent(part)} />
+        );
+        // As for images, `placeholder` marks a generated thumbnail (a
+        // document's first page); a file without one keeps its chip.
+        const placeholder = getAttachmentPlaceholder(part);
+        const thumbnailUrl = getUserFileThumbnailUrl(url);
+        if (placeholder !== undefined && thumbnailUrl !== null) {
+          return (
+            <ChatThumbnailCard
+              filename={title}
+              key={key}
+              mimeType={mimeType}
+              notice={notice}
+              open={open}
+              placeholder={placeholder}
+              thumbnailSrc={thumbnailUrl}
+            />
+          );
+        }
         return (
           <AttachmentChip
             icon={({ className }) => (
@@ -1453,11 +1476,7 @@ const MessageAttachments = ({
             )}
             key={key}
             kind="file"
-            notice={
-              <UnscannedContentMark
-                reasons={getAttachmentUnscannedContent(part)}
-              />
-            }
+            notice={notice}
             open={open}
             title={title}
           />

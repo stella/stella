@@ -1,8 +1,11 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { documentFormat } from "@stll/api-contract/document-format";
+import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -13,8 +16,11 @@ import {
 } from "@stll/ui/dialog";
 import { useObjectUrl } from "@stll/ui/effects-dom";
 import { XIcon } from "@stll/ui/icons";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
+import { StoredFileLink } from "@/components/chat/attachment-chip";
+import type { AttachmentChipOpen } from "@/components/chat/attachment-chip";
 import { DocumentIcon } from "@/components/document-icon";
 
 type ImagePreviewTriggerProps = {
@@ -101,10 +107,99 @@ export const ChatImageAttachment = ({
   </ImagePreviewTrigger>
 );
 
-type ChatImageThumbnailCardProps = {
+/** The card's edge; a preview drawn for it is this wide in CSS pixels. */
+export const THUMBNAIL_CARD_SIZE_PX = 80;
+
+/**
+ * What activating a thumbnail card does: show the picture in place, or open
+ * the file as its chip would.
+ */
+export type ThumbnailCardOpen =
+  { type: "image_preview"; fullSrc: string | undefined } | AttachmentChipOpen;
+
+const CARD_TRIGGER_CLASS = "block size-full overflow-hidden";
+
+type ThumbnailCardTriggerProps = {
+  children: ReactNode;
   filename: string;
-  fullSrc: string | undefined;
+  open: ThumbnailCardOpen;
+};
+
+const ThumbnailCardTrigger = ({
+  children,
+  filename,
+  open,
+}: ThumbnailCardTriggerProps) => {
+  const tooltip = <bdi>{filename}</bdi>;
+  switch (open.type) {
+    case "image_preview":
+      return (
+        <ImagePreviewTrigger
+          alt={filename}
+          className={CARD_TRIGGER_CLASS}
+          fullSrc={open.fullSrc}
+          tooltip={tooltip}
+        >
+          {children}
+        </ImagePreviewTrigger>
+      );
+    case "link":
+      return (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <StoredFileLink
+                aria-label={filename}
+                className={cn(
+                  CARD_TRIGGER_CLASS,
+                  "focus-visible:outline-ring rounded-xl focus-visible:outline-2",
+                )}
+                open={open}
+              />
+            }
+          >
+            {children}
+          </TooltipTrigger>
+          <TooltipPopup>{tooltip}</TooltipPopup>
+        </Tooltip>
+      );
+    case "action":
+      return (
+        <Button
+          aria-label={filename}
+          className={CARD_TRIGGER_CLASS}
+          onClick={open.onClick}
+          tooltip={tooltip}
+          variant="plain"
+        >
+          {children}
+        </Button>
+      );
+    case "none":
+      return (
+        <Button
+          aria-label={filename}
+          className={cn(CARD_TRIGGER_CLASS, "cursor-default")}
+          tooltip={tooltip}
+          variant="plain"
+        >
+          {children}
+        </Button>
+      );
+    default:
+      open satisfies never;
+      return panic(`Unhandled thumbnail card open: ${String(open)}`);
+  }
+};
+
+type ChatThumbnailCardProps = {
+  filename: string;
   mimeType: string;
+  open: ThumbnailCardOpen;
+  /** A blur of the thumbnail, drawn behind it while it loads. */
+  placeholder?: string | undefined;
+  /** What the card says of its file, such as that part was not scanned. */
+  notice?: ReactNode;
   remove?:
     | {
         label: string;
@@ -114,48 +209,79 @@ type ChatImageThumbnailCardProps = {
   thumbnailSrc: string | undefined;
 };
 
-export const ChatImageThumbnailCard = ({
+/**
+ * The card an attachment with a picture of itself is drawn as: an image, or
+ * a document's first page cut from its top with the format's tag in the
+ * corner. Without a picture it shows the file's icon.
+ */
+export const ChatThumbnailCard = ({
   filename,
-  fullSrc,
   mimeType,
+  open,
+  placeholder,
+  notice,
   remove,
   thumbnailSrc,
-}: ChatImageThumbnailCardProps) => {
+}: ChatThumbnailCardProps) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const { kind, label } = documentFormat(mimeType, filename);
+  const isImage = kind === "image";
 
   const visibleThumbnailSrc =
     thumbnailSrc !== undefined && failedSrc !== thumbnailSrc
       ? thumbnailSrc
       : undefined;
-  const dialogSrc = visibleThumbnailSrc !== undefined ? fullSrc : undefined;
+  // An image previews in place only once its picture shows.
+  const triggerOpen: ThumbnailCardOpen =
+    open.type === "image_preview" && visibleThumbnailSrc === undefined
+      ? { type: "image_preview", fullSrc: undefined }
+      : open;
 
   return (
     <div
       className="bg-muted/50 border-border/80 group relative size-20 shrink-0 overflow-hidden rounded-xl border"
-      data-draft-image-attachment=""
+      data-attachment-thumbnail-card={kind}
     >
-      <ImagePreviewTrigger
-        alt={filename}
-        className="block size-full overflow-hidden"
-        fullSrc={dialogSrc}
-        tooltip={<bdi>{filename}</bdi>}
-      >
+      <ThumbnailCardTrigger filename={filename} open={triggerOpen}>
         {visibleThumbnailSrc !== undefined ? (
           <img
             alt={filename}
-            className="size-full object-cover"
+            className={cn(
+              "size-full object-cover",
+              isImage ? "object-center" : "object-top",
+            )}
             decoding="async"
-            height={80}
+            height={THUMBNAIL_CARD_SIZE_PX}
             onError={() => setFailedSrc(visibleThumbnailSrc)}
             src={visibleThumbnailSrc}
-            width={80}
+            style={
+              placeholder === undefined
+                ? undefined
+                : {
+                    backgroundImage: `url("${placeholder}")`,
+                    backgroundPosition: isImage ? "center" : "top",
+                    backgroundSize: "cover",
+                  }
+            }
+            width={THUMBNAIL_CARD_SIZE_PX}
           />
         ) : (
           <span className="flex size-full items-center justify-center">
             <DocumentIcon className="size-5" mimeType={mimeType} />
           </span>
         )}
-      </ImagePreviewTrigger>
+      </ThumbnailCardTrigger>
+      {!isImage && label !== undefined && visibleThumbnailSrc !== undefined && (
+        <Badge
+          className="pointer-events-none absolute start-1 bottom-1 shadow-xs"
+          size="xs"
+        >
+          {label}
+        </Badge>
+      )}
+      <span className="bg-background/90 absolute start-1 top-1 rounded-sm empty:hidden">
+        {notice}
+      </span>
       {remove !== undefined && (
         <Button
           aria-label={remove.label}
@@ -189,10 +315,10 @@ export const ChatDraftImageAttachment = ({
   const previewSrc = useObjectUrl(file);
 
   return (
-    <ChatImageThumbnailCard
+    <ChatThumbnailCard
       filename={filename}
-      fullSrc={previewSrc}
       mimeType={mimeType}
+      open={{ type: "image_preview", fullSrc: previewSrc }}
       remove={{ label: t("common.remove"), onRemove }}
       thumbnailSrc={previewSrc}
     />

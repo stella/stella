@@ -16,6 +16,7 @@ import type {
   ChatLocalFilesUndoRead,
 } from "@stll/api-contract/chat-local-files-undo";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
+import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -147,6 +148,8 @@ type UserMessageEditActions = NonNullable<EditableUserMessageProps["actions"]>;
 
 /** The message body the transcript renders when no edit is open. */
 const SENT_BODY = "Sent message body";
+
+const NDA_FILE_ID = "018f0000-0000-7000-8000-0000000000f1";
 
 const ndaDocument = {
   metadata: { filename: "nda.pdf" },
@@ -292,6 +295,49 @@ describe("editing a sent message", () => {
         name: en.workspaces.files.unscannedContent.encrypted,
       }),
     ).toBeDefined();
+  });
+
+  test("a PDF with a generated first page opens on its card and can be removed", () => {
+    const { actions, submitted } = createActions();
+    const view = renderMessage({
+      actions,
+      target: {
+        ...message,
+        parts: [
+          { type: "text", content: "Review the draft NDA" },
+          {
+            ...ndaDocument,
+            source: {
+              ...ndaDocument.source,
+              value: `${USER_FILE_URL_PREFIX}${NDA_FILE_ID}`,
+            },
+            metadata: {
+              filename: "nda.pdf",
+              placeholder: "data:image/png;base64,AAAA",
+            },
+          },
+        ],
+      },
+    });
+
+    openEditor(view);
+
+    const page = view.getByAltText("nda.pdf");
+    expect(page.getAttribute("src")).toEndWith(
+      `/user-files/${NDA_FILE_ID}/thumbnail`,
+    );
+    expect(
+      view
+        .getByRole("link", { name: "nda.pdf" })
+        .getAttribute("href")
+        ?.endsWith(`/user-files/${NDA_FILE_ID}/content`),
+    ).toBe(true);
+    expect(view.getByText("PDF")).toBeDefined();
+
+    fireEvent.click(view.getByRole("button", { name: REMOVE_NDA }));
+    expect(view.queryByAltText("nda.pdf")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+    expect(submitted.at(0)?.[1].attachments).toEqual([]);
   });
 
   test("cancel puts the message back as it was", () => {

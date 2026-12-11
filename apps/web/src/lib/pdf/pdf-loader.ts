@@ -9,9 +9,10 @@ import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
 import type { PageInfo } from "@/lib/pdf/pdf-context";
 import {
   browserUnsupportedViewerError,
+  parsePasswordException,
   PDFViewerError,
 } from "@/lib/pdf/pdf-errors";
-import type { PDFViewerCode } from "@/lib/pdf/pdf-errors";
+import type { PasswordResponses } from "@/lib/pdf/pdf-errors";
 import { resolvePDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
 import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
@@ -21,8 +22,6 @@ import type {
   PDFPageProxy,
 } from "@/lib/pdf/pdfjs-loader";
 import { getPageId } from "@/lib/pdf/utils";
-
-type PasswordResponses = typeof PDFJS.PasswordResponses;
 
 export type PDFDocument = {
   loadingTask: PDFDocumentLoadingTask;
@@ -39,36 +38,6 @@ export type PDFDocument = {
     baseScale: number;
     isXfa: boolean;
     pageCount: number;
-  };
-};
-
-/**
- * PDF.js throws `PasswordException` internally, but `pdfjs-dist` does not
- * export that class from `build/pdf.mjs`
- */
-const isPasswordException = (
-  error: unknown,
-): error is Error & { code: number } => {
-  if (!(error instanceof Error) || error.name !== "PasswordException") {
-    return false;
-  }
-  return "code" in error && typeof error.code === "number";
-};
-
-const parsePasswordException = (
-  error: unknown,
-  passwordResponses: PasswordResponses | null,
-): { code: PDFViewerCode; message: string } | null => {
-  if (!isPasswordException(error) || passwordResponses === null) {
-    return null;
-  }
-
-  return {
-    code:
-      error.code === passwordResponses.INCORRECT_PASSWORD
-        ? "INCORRECT_PASSWORD"
-        : "PASSWORD_REQUIRED",
-    message: error.message,
   };
 };
 
