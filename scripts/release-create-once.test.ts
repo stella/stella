@@ -76,7 +76,7 @@ const workflowJobs = async (): Promise<Record<string, { steps?: Step[] }>> => {
     const steps = Array.isArray(rawSteps)
       ? rawSteps.filter(isRecord)
       : undefined;
-    jobs[name] = { steps };
+    jobs[name] = steps === undefined ? {} : { steps };
   }
   return jobs;
 };
