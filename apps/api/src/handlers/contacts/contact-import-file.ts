@@ -1074,82 +1074,101 @@ const phoneSet = (contact: ContactImportCandidate): ReadonlySet<string> =>
     }),
   );
 
-const shares = (left: ReadonlySet<string>, right: ReadonlySet<string>) =>
-  [...left].some((value) => right.has(value));
+const shares = (left: ReadonlySet<string>, right: ReadonlySet<string>) => {
+  for (const value of left) {
+    if (right.has(value)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+type PreparedRowEvidence<Row extends ContactImportPreviewRow> = {
+  row: Row;
+  emails: ReadonlySet<string>;
+  registration: string | undefined;
+  taxId: string | undefined;
+  birthDate: string | undefined;
+  name: string | undefined;
+  phones: ReadonlySet<string>;
+  hasIdentifier: boolean;
+};
+
+const prepareRowEvidence = <Row extends ContactImportPreviewRow>(
+  row: Row,
+): PreparedRowEvidence<Row> => {
+  const contact = row.contact;
+  const emails = emailSet(contact);
+  const registration = normalizedValue(contact.registrationNumber);
+  const taxId = normalizedValue(contact.taxId);
+  const birthDate = contact.dateOfBirth
+    ? JSON.stringify(contact.dateOfBirth)
+    : undefined;
+  const name = normalizedName(contact);
+  const phones = phoneSet(contact);
+  const hasIdentifier = Boolean(
+    emails.size > 0 || registration || taxId || birthDate || phones.size > 0,
+  );
+  return {
+    row,
+    emails,
+    registration,
+    taxId,
+    birthDate,
+    name,
+    phones,
+    hasIdentifier,
+  };
+};
+
+const decidePreparedInFileDuplicate = <Row extends ContactImportPreviewRow>(
+  earlier: PreparedRowEvidence<Row>,
+  later: PreparedRowEvidence<ContactImportPreviewRow>,
+): InFileDuplicateDecision<Row> => {
+  const sharedEmail = shares(earlier.emails, later.emails);
+  const conflictingEmails =
+    earlier.emails.size > 0 && later.emails.size > 0 && !sharedEmail;
+
+  if (
+    conflictingEmails ||
+    conflicting(earlier.registration, later.registration) ||
+    conflicting(earlier.taxId, later.taxId) ||
+    conflicting(earlier.birthDate, later.birthDate)
+  ) {
+    return { kind: "distinct" };
+  }
+  if (sharedEmail) {
+    return { kind: "duplicate", of: earlier.row, by: "email" };
+  }
+  if (earlier.registration && earlier.registration === later.registration) {
+    return { kind: "duplicate", of: earlier.row, by: "registrationId" };
+  }
+  if (earlier.taxId && earlier.taxId === later.taxId) {
+    return { kind: "duplicate", of: earlier.row, by: "taxId" };
+  }
+  if (!earlier.name || earlier.name !== later.name) {
+    return { kind: "distinct" };
+  }
+  if (earlier.birthDate && earlier.birthDate === later.birthDate) {
+    return { kind: "duplicate", of: earlier.row, by: "nameAndBirthDate" };
+  }
+  if (shares(earlier.phones, later.phones)) {
+    return { kind: "duplicate", of: earlier.row, by: "nameAndPhone" };
+  }
+  return earlier.hasIdentifier || later.hasIdentifier
+    ? { kind: "distinct" }
+    : { kind: "possibleDuplicate", of: earlier.row, by: "nameOnly" };
+};
 
 /** The sole owner of the evidence grade used for in-file duplicate review. */
 export const decideInFileDuplicate = <Row extends ContactImportPreviewRow>(
   earlier: Row,
   later: ContactImportPreviewRow,
-): InFileDuplicateDecision<Row> => {
-  const left = earlier.contact;
-  const right = later.contact;
-  const leftEmails = emailSet(left);
-  const rightEmails = emailSet(right);
-  const sharedEmail = shares(leftEmails, rightEmails);
-  const conflictingEmails =
-    leftEmails.size > 0 && rightEmails.size > 0 && !sharedEmail;
-  const leftRegistration = normalizedValue(left.registrationNumber);
-  const rightRegistration = normalizedValue(right.registrationNumber);
-  const leftTaxId = normalizedValue(left.taxId);
-  const rightTaxId = normalizedValue(right.taxId);
-  const leftBirthDate = left.dateOfBirth
-    ? JSON.stringify(left.dateOfBirth)
-    : undefined;
-  const rightBirthDate = right.dateOfBirth
-    ? JSON.stringify(right.dateOfBirth)
-    : undefined;
-
-  if (
-    conflictingEmails ||
-    conflicting(leftRegistration, rightRegistration) ||
-    conflicting(leftTaxId, rightTaxId) ||
-    conflicting(leftBirthDate, rightBirthDate)
-  ) {
-    return { kind: "distinct" };
-  }
-  if (sharedEmail) {
-    return { kind: "duplicate", of: earlier, by: "email" };
-  }
-  if (leftRegistration && leftRegistration === rightRegistration) {
-    return { kind: "duplicate", of: earlier, by: "registrationId" };
-  }
-  if (leftTaxId && leftTaxId === rightTaxId) {
-    return { kind: "duplicate", of: earlier, by: "taxId" };
-  }
-
-  const leftName = normalizedName(left);
-  const rightName = normalizedName(right);
-  if (!leftName || leftName !== rightName) {
-    return { kind: "distinct" };
-  }
-  if (leftBirthDate && leftBirthDate === rightBirthDate) {
-    return { kind: "duplicate", of: earlier, by: "nameAndBirthDate" };
-  }
-  const leftPhones = phoneSet(left);
-  const rightPhones = phoneSet(right);
-  if (shares(leftPhones, rightPhones)) {
-    return { kind: "duplicate", of: earlier, by: "nameAndPhone" };
-  }
-
-  const leftHasIdentifier = Boolean(
-    leftEmails.size > 0 ||
-    leftRegistration ||
-    leftTaxId ||
-    leftBirthDate ||
-    leftPhones.size > 0,
+): InFileDuplicateDecision<Row> =>
+  decidePreparedInFileDuplicate(
+    prepareRowEvidence(earlier),
+    prepareRowEvidence(later),
   );
-  const rightHasIdentifier = Boolean(
-    rightEmails.size > 0 ||
-    rightRegistration ||
-    rightTaxId ||
-    rightBirthDate ||
-    rightPhones.size > 0,
-  );
-  return leftHasIdentifier || rightHasIdentifier
-    ? { kind: "distinct" }
-    : { kind: "possibleDuplicate", of: earlier, by: "nameOnly" };
-};
 
 export const validateContactImportCandidates = ({
   candidates,
@@ -1210,14 +1229,84 @@ export const contactImportSkipReason = (
     : "in_file_duplicate";
 };
 
+const pushIndexEntry = (
+  index: Map<string, number[]>,
+  key: string | undefined,
+  rowIndex: number,
+) => {
+  if (key === undefined) {
+    return;
+  }
+  const bucket = index.get(key);
+  if (bucket === undefined) {
+    index.set(key, [rowIndex]);
+  } else {
+    bucket.push(rowIndex);
+  }
+};
+
+const addCandidateIndices = (
+  target: Set<number>,
+  index: ReadonlyMap<string, number[]>,
+  key: string | undefined,
+) => {
+  if (key === undefined) {
+    return;
+  }
+  const bucket = index.get(key);
+  if (bucket === undefined) {
+    return;
+  }
+  for (const rowIndex of bucket) {
+    target.add(rowIndex);
+  }
+};
+
 const markInFileDuplicates = (
   rows: ContactImportPreviewRow[],
 ): ContactImportPreviewRow[] => {
-  const earlierRows: ContactImportPreviewRow[] = [];
+  const earlierEvidence: PreparedRowEvidence<ContactImportPreviewRow>[] = [];
+  const byEmail = new Map<string, number[]>();
+  const byRegistration = new Map<string, number[]>();
+  const byTaxId = new Map<string, number[]>();
+  const byName = new Map<string, number[]>();
+
   return rows.map((row) => {
-    const decision = earlierRows
-      .map((earlier) => decideInFileDuplicate(earlier, row))
-      .find(({ kind }) => kind !== "distinct");
+    const evidence = prepareRowEvidence(row);
+    const candidateIndices = new Set<number>();
+    for (const email of evidence.emails) {
+      addCandidateIndices(candidateIndices, byEmail, email);
+    }
+    addCandidateIndices(
+      candidateIndices,
+      byRegistration,
+      evidence.registration,
+    );
+    addCandidateIndices(candidateIndices, byTaxId, evidence.taxId);
+    addCandidateIndices(candidateIndices, byName, evidence.name);
+
+    let decision: InFileDuplicateDecision<ContactImportPreviewRow> | undefined;
+    if (candidateIndices.size > 0) {
+      const ordered =
+        candidateIndices.size === 1
+          ? [...candidateIndices]
+          : [...candidateIndices].toSorted((left, right) => left - right);
+      for (const candidateIndex of ordered) {
+        const earlier = earlierEvidence.at(candidateIndex);
+        if (earlier === undefined) {
+          continue;
+        }
+        const candidateDecision = decidePreparedInFileDuplicate(
+          earlier,
+          evidence,
+        );
+        if (candidateDecision.kind !== "distinct") {
+          decision = candidateDecision;
+          break;
+        }
+      }
+    }
+
     const validatedRow: ContactImportPreviewRow = {
       contact: row.contact,
       issues:
@@ -1246,7 +1335,14 @@ const markInFileDuplicates = (
           : row.warnings,
     };
     if (validatedRow.issues.length === 0) {
-      earlierRows.push(validatedRow);
+      const idx = earlierEvidence.length;
+      earlierEvidence.push({ ...evidence, row: validatedRow });
+      for (const email of evidence.emails) {
+        pushIndexEntry(byEmail, email, idx);
+      }
+      pushIndexEntry(byRegistration, evidence.registration, idx);
+      pushIndexEntry(byTaxId, evidence.taxId, idx);
+      pushIndexEntry(byName, evidence.name, idx);
     }
     return validatedRow;
   });
