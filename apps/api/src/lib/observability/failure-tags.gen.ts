@@ -449,6 +449,7 @@ export const FAILURE_TAGS = [
   "PropertyTestConfigError",
   "ProviderEventReplayError",
   "ProvisionBackfillUnitError",
+  "ProvisionRevisionAdvanceError",
   "ProvisionWalkIndexNotReadyError",
   "PruneDeleteCanceledError",
   "PstReadError",

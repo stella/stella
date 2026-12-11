@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "The operator revision advance registers an immutable, global extraction revision tuple; the registry row's registered_at and the revision row's changed_at record the change, and no tenant data is touched."
+}
