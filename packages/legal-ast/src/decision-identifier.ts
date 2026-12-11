@@ -348,6 +348,8 @@ export const isDecisionIdentifier = (
   v.safeParse(decisionIdentifierSchema, value).success;
 
 // parser-output-unchanged: the write's identifier check moves here as it was; it accepts and refuses the same values.
+// parser-output-unchanged: [case-law-citations] citation extraction calls neither new function.
+// parser-output-unchanged: [case-law-reviews] review extraction calls neither new function.
 /**
  * The identifier as the store keeps it (dangerous characters removed,
  * trimmed), or undefined when that spelling is no identifier the store can
