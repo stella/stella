@@ -107,21 +107,15 @@ export const requireProfessionalUseForSignedInRoute = async ({
     }
   }
 
-  let professionalUse: ProfessionalUseResponse;
-  if (resolvedProfessionalUse !== undefined) {
-    if (resolvedProfessionalUse.status === PROFESSIONAL_USE_STATUS.accepted) {
-      queryClient.setQueryData(
-        professionalUseOptions(userId).queryKey,
-        resolvedProfessionalUse,
-      );
-    }
-    professionalUse = resolvedProfessionalUse;
-  } else {
-    professionalUse = await ensureRouteQueryData(
-      queryClient,
-      professionalUseOptions(userId),
+  if (resolvedProfessionalUse?.status === PROFESSIONAL_USE_STATUS.accepted) {
+    queryClient.setQueryData(
+      professionalUseOptions(userId).queryKey,
+      resolvedProfessionalUse,
     );
   }
+  const professionalUse =
+    resolvedProfessionalUse ??
+    (await ensureRouteQueryData(queryClient, professionalUseOptions(userId)));
   switch (professionalUse.status) {
     case PROFESSIONAL_USE_STATUS.accepted:
       return authContext;
