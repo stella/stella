@@ -5,6 +5,7 @@ import disconnectSharepoint from "@/api/handlers/sharepoint/disconnect";
 import listSharepointDriveItems from "@/api/handlers/sharepoint/drives/items/list";
 import listSharepointDrives from "@/api/handlers/sharepoint/drives/list";
 import importSharepointFiles from "@/api/handlers/sharepoint/imports/create";
+import createSharepointLink from "@/api/handlers/sharepoint/links/create";
 import deleteSharepointLink from "@/api/handlers/sharepoint/links/delete";
 import getSharepointLink from "@/api/handlers/sharepoint/links/get";
 import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
@@ -41,11 +42,13 @@ export const sharepointRoute = mount(
           GET: listSharepointDriveItems,
         },
         "/imports/:workspaceId": { POST: importSharepointFiles },
-        // Making a link synced, pulling its file and pushing to it also need
-        // FEATURE_SHAREPOINT_SYNC, which those handlers check themselves so
-        // the capability path refuses the same way.
+        // Making a link synced, saving a document as a new file, pulling a
+        // file and pushing to it also need FEATURE_SHAREPOINT_SYNC, which
+        // those handlers check themselves so the capability path refuses the
+        // same way.
         "/links/:workspaceId/:entityId": {
           GET: getSharepointLink,
+          POST: createSharepointLink,
           PATCH: updateSharepointLink,
           DELETE: deleteSharepointLink,
         },

@@ -603,6 +603,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `sharepoint.drives.items.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint drives-items-list` |
 | `sharepoint.drives.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint drives-list` |
 | `sharepoint.imports.create` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint imports-create` |
+| `sharepoint.links.create` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-create` |
 | `sharepoint.links.delete` | write, destructive | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-delete` |
 | `sharepoint.links.get` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-get` |
 | `sharepoint.links.push` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-push` |

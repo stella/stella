@@ -84,7 +84,7 @@ const STORED_READ_WINDOW_MS = 2 * 60_000;
 const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + 60_000;
 
 /** Whether an attempt started at `startedAt` may still be uploading. */
-const withinPushLease = (startedAt: Date, now: Date) =>
+export const withinPushLease = (startedAt: Date, now: Date) =>
   startedAt.getTime() > now.getTime() - PUSH_LEASE_MS;
 
 type PushInFlightOptions = {
@@ -189,7 +189,7 @@ export const syncedPushableLink = (
 };
 
 /** Who writes, on whose Microsoft grant, with the audit trail. */
-type PushWriter = {
+export type PushWriter = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
