@@ -7,7 +7,7 @@ import type { Transaction } from "@/api/db/types";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
-  createBackgroundAuditRecorder,
+  recordAuditGroups,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
@@ -212,31 +212,33 @@ const recordMemoryLifecycleAuditEvents = async (
     }
   }
 
-  for (const [organizationId, organizationRows] of rowsByOrganization) {
-    const recordAuditEvent = createBackgroundAuditRecorder({
-      execution: {
-        performer: {
-          id: "memory-curator",
-          name: "Memory curator",
-          type: "service",
+  const execution = {
+    performer: {
+      id: "memory-curator",
+      name: "Memory curator",
+      type: "service" as const,
+    },
+    trigger: { source: MEMORY_CURATOR_TASK, type: "system" as const },
+  };
+  await recordAuditGroups({
+    tx,
+    groups: [...rowsByOrganization].map(
+      ([organizationId, organizationRows]) => ({
+        bindings: {
+          execution,
+          organizationId,
+          workspaceId: null,
+          userId: MEMORY_CURATOR_AUDIT_ACTOR,
         },
-        trigger: { source: MEMORY_CURATOR_TASK, type: "system" },
-      },
-      organizationId,
-      workspaceId: null,
-      userId: MEMORY_CURATOR_AUDIT_ACTOR,
-    });
-    // db-await-in-loop: one batched audit insert per organization; the recorder binds it at construction
-    await recordAuditEvent(
-      tx,
-      organizationRows.map((row) => ({
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
-        resourceId: row.id,
-        workspaceId: row.workspaceId,
-        changes: { status: { old: oldStatus, new: newStatus } },
-        metadata: { source: MEMORY_CURATOR_TASK },
-      })),
-    );
-  }
+        events: organizationRows.map((row) => ({
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
+          resourceId: row.id,
+          workspaceId: row.workspaceId,
+          changes: { status: { old: oldStatus, new: newStatus } },
+          metadata: { source: MEMORY_CURATOR_TASK },
+        })),
+      }),
+    ),
+  });
 };

@@ -110,17 +110,29 @@ type MemberPermissionsOptions = {
   permissions: PermissionInput;
 };
 
+const billingRoles = new Map<
+  OrganizationRoleName,
+  ReturnType<typeof ac.newRole>
+>();
+
+const billingRoleFor = (role: OrganizationRoleName) => {
+  const cached = billingRoles.get(role);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const built = ac.newRole({
+    ...roles[role].statements,
+    ...BILLING_READ_PERMISSION,
+  });
+  billingRoles.set(role, built);
+  return built;
+};
+
 /** Role grants plus the one assignable member grant; credential attenuation follows this decision. */
 export const memberHasPermissions = ({
   role,
   billingAccess,
   permissions,
-}: MemberPermissionsOptions): boolean => {
-  const granted = roles[role];
-  if (!billingAccess) {
-    return granted.authorize(permissions).success;
-  }
-  return ac
-    .newRole({ ...granted.statements, ...BILLING_READ_PERMISSION })
-    .authorize(permissions).success;
-};
+}: MemberPermissionsOptions): boolean =>
+  (billingAccess ? billingRoleFor(role) : roles[role]).authorize(permissions)
+    .success;
