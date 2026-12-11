@@ -400,7 +400,10 @@ export const checkMemberLinks = async ({
     return { tally, results, end: DONE };
   }
   const readIds = read.links.map(({ id }) => id);
-  const byId = new Map(read.links.map((link) => [link.id, link]));
+  const byId = new Map<string, (typeof read.links)[number]>();
+  for (const link of read.links) {
+    byId.set(link.id, link);
+  }
   const batch = await withSharepointGraph({
     organizationId: actor.organizationId,
     userId: actor.userId,

@@ -239,9 +239,10 @@ export const composeCollectionDocument = ({
   ComposedCollectionDocument,
   CollectionDocumentCompositionError
 > => {
-  const byKey = new Map(
-    publications.map((loaded) => [publicationKey(loaded.publication), loaded]),
-  );
+  const byKey = new Map<string, (typeof publications)[number]>();
+  for (const loaded of publications) {
+    byKey.set(publicationKey(loaded.publication), loaded);
+  }
   if (byKey.size !== publications.length) {
     return Result.err(
       new CollectionDocumentCompositionError({

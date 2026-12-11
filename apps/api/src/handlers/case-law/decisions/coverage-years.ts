@@ -291,7 +291,10 @@ export const summarizePublicationCoverage = (
     CZ_US_FIRST_PUBLICATION_SLICE,
     publicationMonthKey(latestClosedPublicationMonth(now)),
   );
-  const ledger = new Map(rows.map((row) => [row.slice, row]));
+  const ledger = new Map<string, PublicationCoverageRow>();
+  for (const row of rows) {
+    ledger.set(row.slice, row);
+  }
   for (const {
     slice,
     row,

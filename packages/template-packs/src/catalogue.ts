@@ -101,7 +101,10 @@ export const createTemplatePackCatalogue = ({
         }).unwrapOr(false);
       }),
   );
-  const packsById = new Map(available.map((pack) => [pack.id, pack] as const));
+  const packsById = new Map<string, (typeof available)[number]>();
+  for (const pack of available) {
+    packsById.set(pack.id, pack);
+  }
 
   const get = (packId: string) => packsById.get(packId) ?? null;
 
