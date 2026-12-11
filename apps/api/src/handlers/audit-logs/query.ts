@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
+  auditMetadataOperationSql,
   auditReadChangesSql,
   auditStoredChangesPresentSql,
   projectAuditReadChanges,
@@ -344,8 +345,11 @@ type AuditLogPageRow = Pick<
   | "resourceType"
   | "resourceId"
   | "changes"
-  | "metadata"
-> & { createdAtCursor: string; hasStoredChanges: boolean };
+> & {
+  metadataOperation: string | null;
+  createdAtCursor: string;
+  hasStoredChanges: boolean;
+};
 
 type AuditResourceNames = Awaited<ReturnType<typeof resolveAuditResourceNames>>;
 
@@ -407,7 +411,7 @@ const toAuditLogPageItem = ({
       ? projectAuditReadChanges({
           resourceType: resourceKind.kind,
           changes: row.changes,
-          metadata: row.metadata,
+          operation: row.metadataOperation,
           featureAccessSnapshot,
           principal,
         })
@@ -526,7 +530,7 @@ export const queryAuditLogPage = async function* ({
             featureAccessSnapshot,
             principal: { organizationId, userId },
           }),
-          metadata: auditLogs.metadata,
+          metadataOperation: auditMetadataOperationSql(),
           // The read projection hides changes it has no policy for, so an
           // unknown kind needs the raw presence to say whether any were withheld.
           hasStoredChanges: auditStoredChangesPresentSql(),

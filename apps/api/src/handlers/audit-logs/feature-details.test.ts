@@ -88,7 +88,7 @@ const contextFor = ({
                     resourceType,
                     resourceId: "resource_test",
                     changes: CHANGES,
-                    metadata: operation ? { operation } : null,
+                    metadataOperation: operation ?? null,
                   },
                 ],
               }),

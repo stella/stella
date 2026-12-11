@@ -49,13 +49,23 @@ export const mcpToolSchemaVersion = (tool: Tool): string =>
     MCP_TOOL_SCHEMA_VERSION_LENGTH,
   );
 
-export const withMcpToolSchemaVersion = (tool: Tool): Tool => ({
-  ...tool,
-  _meta: {
-    ...tool._meta,
-    [MCP_TOOL_SCHEMA_VERSION_META_KEY]: mcpToolSchemaVersion(tool),
-  },
-});
+// Trusted cache populated only by `withMcpToolSchemaVersion` so
+// `mcpRegistryVersion` avoids re-canonicalizing and re-hashing already-versioned
+// tool projections without trusting arbitrary incoming `_meta` values.
+const computedSchemaVersions = new WeakMap<Tool, string>();
+
+export const withMcpToolSchemaVersion = (tool: Tool): Tool => {
+  const version = mcpToolSchemaVersion(tool);
+  const versioned: Tool = {
+    ...tool,
+    _meta: {
+      ...tool._meta,
+      [MCP_TOOL_SCHEMA_VERSION_META_KEY]: version,
+    },
+  };
+  computedSchemaVersions.set(versioned, version);
+  return versioned;
+};
 
 /** ETag-like identity of exactly the ordered projection returned by tools/list. */
 export const mcpRegistryVersion = (tools: readonly Tool[]): string =>
@@ -64,7 +74,8 @@ export const mcpRegistryVersion = (tools: readonly Tool[]): string =>
       canonicalInput(
         tools.map((tool) => ({
           name: tool.name,
-          version: mcpToolSchemaVersion(tool),
+          version:
+            computedSchemaVersions.get(tool) ?? mcpToolSchemaVersion(tool),
         })),
       ),
     ),

@@ -422,7 +422,8 @@ type AuditReadChanges =
 type ProjectAuditReadChangesOptions = {
   resourceType: string;
   changes: Record<string, unknown> | null | undefined;
-  metadata: Record<string, unknown> | null | undefined;
+  metadata?: Record<string, unknown> | null | undefined;
+  operation?: string | null | undefined;
   featureAccessSnapshot: FeatureAccessSnapshot | undefined;
   principal: FeatureAccessPrincipal;
 };
@@ -477,6 +478,17 @@ type AuditReadColumns = {
  */
 export const auditStoredChangesPresentSql = () =>
   sql<boolean>`${auditLogs.changes} is not null`;
+
+/**
+ * Projects only the string `metadata.operation` value used by detail policies,
+ * avoiding transfer and JSON decoding of the full `metadata` JSONB column.
+ */
+export const auditMetadataOperationSql = (
+  column: SQLWrapper = auditLogs.metadata,
+) =>
+  sql<
+    string | null
+  >`case when jsonb_typeof(${column} -> 'operation') = 'string' then ${column} ->> 'operation' else null end`;
 
 export const auditReadChangesSql = (
   context: AuditReadContext,
@@ -535,6 +547,7 @@ export const projectAuditReadChanges = ({
   resourceType,
   changes,
   metadata,
+  operation: explicitOperation,
   featureAccessSnapshot,
   principal,
 }: ProjectAuditReadChangesOptions): AuditReadChanges => {
@@ -542,8 +555,12 @@ export const projectAuditReadChanges = ({
     return panic("Audit resource requires a detail policy");
   }
   const resourcePolicy = AUDIT_DETAIL_POLICY[resourceType];
+  const rowOperation =
+    explicitOperation !== undefined
+      ? explicitOperation
+      : metadata?.["operation"];
   const operationPolicy = Object.entries(resourcePolicy.operations).find(
-    ([operation]) => operation === metadata?.["operation"],
+    ([operation]) => operation === rowOperation,
   )?.[1];
   const enabled = isAuditPolicyEnabled({
     policy: operationPolicy ?? resourcePolicy.default,
