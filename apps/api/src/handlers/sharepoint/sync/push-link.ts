@@ -118,7 +118,7 @@ export const syncedPushableLink = (
 };
 
 /** Who writes, on whose Microsoft grant, with the audit trail. */
-export type PushWriter = {
+type PushWriter = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   workspaceId: SafeId<"workspace">;
@@ -127,7 +127,7 @@ export type PushWriter = {
 };
 
 export const PUSH_ORIGIN = { ours: "ours", theirs: "theirs" } as const;
-export type PushOrigin = (typeof PUSH_ORIGIN)[keyof typeof PUSH_ORIGIN];
+type PushOrigin = (typeof PUSH_ORIGIN)[keyof typeof PUSH_ORIGIN];
 
 type PushEvidence = {
   attempt: { entityVersionId: SafeId<"entityVersion">; baseEtag: string };
