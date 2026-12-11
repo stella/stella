@@ -5,8 +5,9 @@ import type { RpoRawEntity, RpoRawSearchResponse } from "./types.js";
 
 const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
 
-// SAFETY: fixtures are captured from the live RPO API and committed beside
-// the tests; the assertions below check the parsed shape.
+// SAFETY: fixtures are recorded RPO API responses, with each private entity
+// rewritten to invented particulars, committed beside the tests; the
+// assertions below check the parsed shape.
 const readFixture = async <T>(name: string): Promise<T> =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- committed test fixture JSON; shape asserted by the tests below
   (await Bun.file(new URL(name, FIXTURE_DIR)).json()) as T;
@@ -14,41 +15,41 @@ const readFixture = async <T>(name: string): Promise<T> =>
 describe("parseEntity", () => {
   test("reads the current record of a limited liability company", async () => {
     const entity = parseEntity(
-      await readFixture<RpoRawEntity>("entity-eset.json"),
+      await readFixture<RpoRawEntity>("entity-sro.json"),
     );
 
     expect(entity).toMatchObject({
-      ico: "31333532",
-      name: "ESET, spol. s r.o.",
+      ico: "98327381",
+      name: "Tavira Systems, spol. s r.o.",
       legalForm: { code: "112", label: "Spoločnosť s ručením obmedzeným" },
       address: {
-        street: "Einsteinova 24",
+        street: "Kopčianska 92",
         postalCode: "851 01",
         city: "Bratislava",
       },
-      establishedAt: "1992-09-17",
+      establishedAt: "1991-09-17",
       terminatedAt: null,
       status: { type: "active" },
       sourceRegister: {
         name: "Obchodný register",
         registrationOffice: "Mestský súd Bratislava III",
-        registrationNumber: "Sro/3586/B",
+        registrationNumber: "Sro/29841/B",
       },
-      shareCapital: { amount: 140_000, currency: "EUR" },
-      shareCapitalPaid: { amount: 140_000, currency: "EUR" },
-      registryUrl: "https://api.statistics.sk/rpo/v1/entity/937053",
+      shareCapital: { amount: 116_000, currency: "EUR" },
+      shareCapitalPaid: { amount: 116_000, currency: "EUR" },
+      registryUrl: "https://api.statistics.sk/rpo/v1/entity/1418226",
     });
     expect(entity?.statutoryBodies.map(({ name }) => name)).toEqual([
-      "Ing. Richard Marko",
-      "Ing. Miroslav Trnka",
-      "Ing. Peter Paško",
+      "Ing. Radovan Kollár",
+      "Ing. Michal Turček",
+      "Ing. Pavol Vrabec",
     ]);
     expect(
       entity?.statutoryBodies.every(({ organName }) => organName === "Konateľ"),
     ).toBe(true);
     expect(entity?.predecessors.map(({ ico }) => ico)).toEqual([
-      "46498940",
-      "35889691",
+      "98331523",
+      "98860208",
     ]);
     expect(entity?.authorizations.at(0)?.value).toStartWith(
       "V mene spoločnosti",
@@ -57,13 +58,13 @@ describe("parseEntity", () => {
 
   test("the historical view adds closed records to the ones in force", async () => {
     const current = parseEntity(
-      await readFixture<RpoRawEntity>("entity-eset.json"),
+      await readFixture<RpoRawEntity>("entity-sro.json"),
     );
     const historical = parseEntity(
-      await readFixture<RpoRawEntity>("entity-eset-historical.json"),
+      await readFixture<RpoRawEntity>("entity-sro-historical.json"),
     );
     if (current === null || historical === null) {
-      throw new Error("ESET fixtures must parse");
+      throw new Error("recorded fixtures must parse");
     }
 
     const key = (person: { name: string; organName: string | null }) =>
@@ -121,7 +122,7 @@ describe("parseEntity", () => {
 
   test("a terminated entity's current view has no name of its own", async () => {
     const raw = await readFixture<RpoRawEntity>("entity-terminated.json");
-    expect(raw.termination).toBe("2023-07-05");
+    expect(raw.termination).toBe("2022-07-05");
     expect(raw.fullNames).toEqual([]);
     expect(parseEntity(raw)).toBeNull();
   });
@@ -168,7 +169,7 @@ describe("parseAddress", () => {
 describe("parseSearchHit", () => {
   test("parses every row of a name search and reads termination", async () => {
     const { results } = await readFixture<RpoRawSearchResponse>(
-      "search-by-name-slovnaft.json",
+      "search-by-name.json",
     );
     const parsed = results.map(parseSearchHit);
 
@@ -182,10 +183,10 @@ describe("parseSearchHit", () => {
     }
     expect(parsed).toContainEqual(
       expect.objectContaining({
-        rpoId: 297_265,
-        ico: "35681039",
-        name: "Slovnaft Retail, s.r.o.",
-        status: { type: "terminated", terminatedAt: "2023-07-05" },
+        rpoId: 612_904,
+        ico: "98155466",
+        name: "Vahonaft Retail, s.r.o.",
+        status: { type: "terminated", terminatedAt: "2022-07-05" },
       }),
     );
   });

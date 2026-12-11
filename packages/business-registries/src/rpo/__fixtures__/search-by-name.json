@@ -1,59 +1,61 @@
 {
   "results": [
     {
-      "id": 297265,
+      "id": 612904,
       "dbModificationDate": "2025-07-07",
       "identifiers": [
         {
-          "value": "35681039",
-          "validFrom": "1995-12-19"
+          "value": "98155466",
+          "validFrom": "1994-12-19"
         }
       ],
       "fullNames": [
         {
-          "value": "CONOCO-JET s.r.o.",
-          "validFrom": "1995-12-19",
-          "validTo": "1999-08-22"
+          "value": "KARPAT-JET s.r.o.",
+          "validFrom": "1994-12-19",
+          "validTo": "1998-08-22"
         },
         {
-          "value": "CONOCO Slovakia, s.r.o.",
-          "validFrom": "1999-08-23",
-          "validTo": "2003-06-10"
+          "value": "KARPAT Slovakia, s.r.o.",
+          "validFrom": "1998-08-23",
+          "validTo": "2002-06-10"
         },
         {
-          "value": "ConocoPhillips Slovakia, s.r.o.",
-          "validFrom": "2003-06-11",
-          "validTo": "2007-06-18"
+          "value": "KarpatPetrol Slovakia, s.r.o.",
+          "validFrom": "2002-06-11",
+          "validTo": "2006-06-18"
         },
         {
-          "value": "LUKOIL Bratislava s.r.o.",
-          "validFrom": "2007-06-19",
-          "validTo": "2007-07-31"
+          "value": "DUNOIL Bratislava s.r.o.",
+          "validFrom": "2006-06-19",
+          "validTo": "2006-07-31"
         },
         {
-          "value": "LUKOIL Slovakia s.r.o.",
-          "validFrom": "2007-08-01",
-          "validTo": "2014-12-01"
+          "value": "DUNOIL Slovakia s.r.o.",
+          "validFrom": "2006-08-01",
+          "validTo": "2013-12-01"
         },
         {
-          "value": "Normbenz Slovakia s. r. o.",
-          "validFrom": "2014-12-02",
-          "validTo": "2022-06-21"
+          "value": "Riverbenz Slovakia s. r. o.",
+          "validFrom": "2013-12-02",
+          "validTo": "2021-06-21"
         },
         {
-          "value": "Slovnaft Retail, s.r.o.",
-          "validFrom": "2022-06-22",
-          "validTo": "2023-07-04"
+          "value": "Vahonaft Retail, s.r.o.",
+          "validFrom": "2021-06-22",
+          "validTo": "2022-07-04"
         }
       ],
       "addresses": [
         {
-          "validFrom": "2022-01-22",
-          "validTo": "2023-07-04",
-          "street": "Vlčie hrdlo",
+          "validFrom": "2021-01-22",
+          "validTo": "2022-07-04",
+          "street": "Prístavná cesta",
           "regNumber": 0,
           "buildingNumber": "1",
-          "postalCodes": ["821 07"],
+          "postalCodes": [
+            "821 07"
+          ],
           "municipality": {
             "value": "Bratislava - mestská časť Ružinov",
             "code": "SK0102529320",
@@ -66,12 +68,14 @@
           }
         },
         {
-          "validFrom": "2015-02-24",
-          "validTo": "2022-01-21",
-          "street": "Einsteinova",
+          "validFrom": "2014-02-24",
+          "validTo": "2021-01-21",
+          "street": "Kopčianska",
           "regNumber": 0,
-          "buildingNumber": "24",
-          "postalCodes": ["85101"],
+          "buildingNumber": "92",
+          "postalCodes": [
+            "85101"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -82,12 +86,14 @@
           }
         },
         {
-          "validFrom": "2014-12-16",
-          "validTo": "2015-02-23",
-          "street": "Eisteinova",
+          "validFrom": "2013-12-16",
+          "validTo": "2014-02-23",
+          "street": "Kopčinska",
           "regNumber": 0,
-          "buildingNumber": "24",
-          "postalCodes": ["85101"],
+          "buildingNumber": "92",
+          "postalCodes": [
+            "85101"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -98,12 +104,14 @@
           }
         },
         {
-          "validFrom": "2004-07-28",
-          "validTo": "2014-12-15",
-          "street": "Slovnaftská",
+          "validFrom": "2003-07-28",
+          "validTo": "2013-12-15",
+          "street": "Vahonaftská",
           "regNumber": 0,
           "buildingNumber": "10",
-          "postalCodes": ["82107"],
+          "postalCodes": [
+            "82107"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -114,12 +122,14 @@
           }
         },
         {
-          "validFrom": "2001-01-19",
-          "validTo": "2004-07-27",
-          "street": "Lamačská cesta",
+          "validFrom": "2000-01-19",
+          "validTo": "2003-07-27",
+          "street": "Polianky",
           "regNumber": 0,
-          "buildingNumber": "3",
-          "postalCodes": ["84104"],
+          "buildingNumber": "11",
+          "postalCodes": [
+            "84104"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -130,12 +140,14 @@
           }
         },
         {
-          "validFrom": "1996-10-23",
-          "validTo": "2001-01-18",
-          "street": "Karpatská",
+          "validFrom": "1995-10-23",
+          "validTo": "2000-01-18",
+          "street": "Tatranská",
           "regNumber": 0,
           "buildingNumber": "8",
-          "postalCodes": ["82108"],
+          "postalCodes": [
+            "82108"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -146,12 +158,14 @@
           }
         },
         {
-          "validFrom": "1995-12-19",
-          "validTo": "1996-10-22",
-          "street": "Miletičova",
+          "validFrom": "1994-12-19",
+          "validTo": "1995-10-22",
+          "street": "Budovateľská",
           "regNumber": 0,
           "buildingNumber": "1",
-          "postalCodes": ["82108"],
+          "postalCodes": [
+            "82108"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -162,8 +176,8 @@
           }
         }
       ],
-      "establishment": "1995-12-19",
-      "termination": "2023-07-05",
+      "establishment": "1994-12-19",
+      "termination": "2022-07-05",
       "sourceRegister": {
         "value": {
           "value": "Obchodný register",
@@ -173,43 +187,45 @@
         "registrationOffices": [
           {
             "value": "Mestský súd Bratislava III",
-            "validFrom": "1995-12-19"
+            "validFrom": "1994-12-19"
           }
         ],
         "registrationNumbers": [
           {
-            "value": "Sro/10146/B",
-            "validFrom": "1995-12-19"
+            "value": "Sro/27315/B",
+            "validFrom": "1994-12-19"
           }
         ]
       }
     },
     {
-      "id": 346670,
+      "id": 731158,
       "dbModificationDate": "2025-07-07",
       "identifiers": [
         {
-          "value": "31385940",
-          "validFrom": "1994-12-29"
+          "value": "98666215",
+          "validFrom": "1993-12-29"
         }
       ],
       "fullNames": [
         {
-          "value": "SLOVNAFT SERVIS NEVÝROBNÝCH SLUŽIEB spol. s r.o",
-          "validFrom": "1994-12-29",
-          "validTo": "2002-12-15"
+          "value": "VAHONAFT SERVIS NEVÝROBNÝCH SLUŽIEB spol. s r.o",
+          "validFrom": "1993-12-29",
+          "validTo": "2001-12-15"
         },
         {
-          "value": "SENES, spol. s r.o.",
-          "validFrom": "2002-12-16"
+          "value": "VASES, spol. s r.o.",
+          "validFrom": "2001-12-16"
         }
       ],
       "addresses": [
         {
-          "validFrom": "2005-06-03",
-          "street": "Vlčie hrdlo",
+          "validFrom": "2004-06-03",
+          "street": "Prístavná cesta",
           "regNumber": 0,
-          "postalCodes": ["82410"],
+          "postalCodes": [
+            "82410"
+          ],
           "municipality": {
             "value": "Bratislava 23"
           },
@@ -220,11 +236,13 @@
           }
         },
         {
-          "validFrom": "1994-12-29",
-          "validTo": "2005-06-02",
-          "street": "Vlčie hrdlo",
+          "validFrom": "1993-12-29",
+          "validTo": "2004-06-02",
+          "street": "Prístavná cesta",
           "regNumber": 0,
-          "postalCodes": ["82412"],
+          "postalCodes": [
+            "82412"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -235,7 +253,7 @@
           }
         }
       ],
-      "establishment": "1995-01-01",
+      "establishment": "1994-01-01",
       "sourceRegister": {
         "value": {
           "value": "Obchodný register",
@@ -245,39 +263,41 @@
         "registrationOffices": [
           {
             "value": "Mestský súd Bratislava III",
-            "validFrom": "1994-12-29"
+            "validFrom": "1993-12-29"
           }
         ],
         "registrationNumbers": [
           {
-            "value": "Sro/8115/B",
-            "validFrom": "1994-12-29"
+            "value": "Sro/9402/B",
+            "validFrom": "1993-12-29"
           }
         ]
       }
     },
     {
-      "id": 999837,
+      "id": 1287403,
       "dbModificationDate": "2025-12-06",
       "identifiers": [
         {
-          "value": "31385915",
-          "validFrom": "1994-12-22"
+          "value": "98854518",
+          "validFrom": "1993-12-22"
         }
       ],
       "fullNames": [
         {
-          "value": "SLOVNAFT TRANS a.s.",
-          "validFrom": "1994-12-22"
+          "value": "VAHONAFT TRANS a.s.",
+          "validFrom": "1993-12-22"
         }
       ],
       "addresses": [
         {
-          "validFrom": "2024-09-01",
-          "street": "Vlčie hrdlo",
+          "validFrom": "2023-09-01",
+          "street": "Prístavná cesta",
           "regNumber": 0,
           "buildingNumber": "1",
-          "postalCodes": ["82420"],
+          "postalCodes": [
+            "82420"
+          ],
           "municipality": {
             "value": "Bratislava - mestská časť Ružinov",
             "code": "SK0102529320",
@@ -290,11 +310,13 @@
           }
         },
         {
-          "validFrom": "2005-06-08",
-          "validTo": "2024-08-31",
-          "street": "Vlčie hrdlo",
+          "validFrom": "2004-06-08",
+          "validTo": "2023-08-31",
+          "street": "Prístavná cesta",
           "regNumber": 0,
-          "postalCodes": ["82420"],
+          "postalCodes": [
+            "82420"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -305,11 +327,13 @@
           }
         },
         {
-          "validFrom": "1994-12-22",
-          "validTo": "2005-06-07",
-          "street": "Vlčie hrdlo",
+          "validFrom": "1993-12-22",
+          "validTo": "2004-06-07",
+          "street": "Prístavná cesta",
           "regNumber": 0,
-          "postalCodes": ["82412"],
+          "postalCodes": [
+            "82412"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -320,7 +344,7 @@
           }
         }
       ],
-      "establishment": "1995-01-01",
+      "establishment": "1994-01-01",
       "sourceRegister": {
         "value": {
           "value": "Obchodný register",
@@ -330,49 +354,51 @@
         "registrationOffices": [
           {
             "value": "Mestský súd Bratislava III",
-            "validFrom": "1994-12-22"
+            "validFrom": "1993-12-22"
           }
         ],
         "registrationNumbers": [
           {
-            "value": "Sa/774/B",
-            "validFrom": "1994-12-22"
+            "value": "Sa/2218/B",
+            "validFrom": "1993-12-22"
           }
         ]
       }
     },
     {
-      "id": 1003617,
+      "id": 1294471,
       "dbModificationDate": "2026-07-09",
       "identifiers": [
         {
-          "value": "31322832",
-          "validFrom": "1992-04-29"
+          "value": "98171003",
+          "validFrom": "1991-04-29"
         }
       ],
       "fullNames": [
         {
-          "value": "SLOVNAFT a.s.",
-          "validFrom": "1992-04-29",
-          "validTo": "1998-11-29"
+          "value": "VAHONAFT a.s.",
+          "validFrom": "1991-04-29",
+          "validTo": "1997-11-29"
         },
         {
-          "value": "SLOVNAFT , a.s.",
-          "validFrom": "1998-11-30",
-          "validTo": "2008-05-29"
+          "value": "VAHONAFT , a.s.",
+          "validFrom": "1997-11-30",
+          "validTo": "2007-05-29"
         },
         {
-          "value": "SLOVNAFT, a.s.",
-          "validFrom": "2008-05-30"
+          "value": "VAHONAFT, a.s.",
+          "validFrom": "2007-05-30"
         }
       ],
       "addresses": [
         {
-          "validFrom": "2006-06-16",
-          "street": "Vlčie hrdlo",
+          "validFrom": "2005-06-16",
+          "street": "Prístavná cesta",
           "regNumber": 0,
           "buildingNumber": "1",
-          "postalCodes": ["82412"],
+          "postalCodes": [
+            "82412"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -383,11 +409,13 @@
           }
         },
         {
-          "validFrom": "1992-04-29",
-          "validTo": "2006-06-15",
-          "street": "Vlčie hrdlo",
+          "validFrom": "1991-04-29",
+          "validTo": "2005-06-15",
+          "street": "Prístavná cesta",
           "regNumber": 0,
-          "postalCodes": ["82412"],
+          "postalCodes": [
+            "82412"
+          ],
           "municipality": {
             "value": "Bratislava"
           },
@@ -398,7 +426,7 @@
           }
         }
       ],
-      "establishment": "1992-05-01",
+      "establishment": "1991-05-01",
       "sourceRegister": {
         "value": {
           "value": "Obchodný register",
@@ -408,43 +436,43 @@
         "registrationOffices": [
           {
             "value": "Mestský súd Bratislava III",
-            "validFrom": "1992-04-29"
+            "validFrom": "1991-04-29"
           }
         ],
         "registrationNumbers": [
           {
-            "value": "Sa/426/B",
-            "validFrom": "1992-04-29"
+            "value": "Sa/3307/B",
+            "validFrom": "1991-04-29"
           }
         ]
       }
     },
     {
-      "id": 1013902,
+      "id": 1309826,
       "dbModificationDate": "2025-07-07",
       "identifiers": [
         {
-          "value": "00684449",
-          "validFrom": "1990-10-04"
+          "value": "98003128",
+          "validFrom": "1989-10-04"
         }
       ],
       "fullNames": [
         {
-          "value": "Garážové družstvo Slovnafť, v likvidácii",
-          "validFrom": "2012-10-25",
-          "validTo": "2022-04-08"
+          "value": "Garážové družstvo Vahonafť, v likvidácii",
+          "validFrom": "2011-10-25",
+          "validTo": "2021-04-08"
         },
         {
-          "value": "Garážové družstvo Slovnafť",
-          "validFrom": "1990-10-04",
-          "validTo": "2012-10-24"
+          "value": "Garážové družstvo Vahonafť",
+          "validFrom": "1989-10-04",
+          "validTo": "2011-10-24"
         }
       ],
       "addresses": [
         {
-          "validFrom": "1990-10-04",
-          "validTo": "2022-04-08",
-          "street": "Vlčie hrdlo",
+          "validFrom": "1989-10-04",
+          "validTo": "2021-04-08",
+          "street": "Prístavná cesta",
           "regNumber": 0,
           "municipality": {
             "value": "Bratislava"
@@ -456,8 +484,8 @@
           }
         }
       ],
-      "establishment": "1990-10-04",
-      "termination": "2022-04-08",
+      "establishment": "1989-10-04",
+      "termination": "2021-04-08",
       "sourceRegister": {
         "value": {
           "value": "Obchodný register",
@@ -467,38 +495,40 @@
         "registrationOffices": [
           {
             "value": "Okresný súd Bratislava I",
-            "validFrom": "1990-10-04"
+            "validFrom": "1989-10-04"
           }
         ],
         "registrationNumbers": [
           {
-            "value": "Dr/464/B",
-            "validFrom": "1990-10-04"
+            "value": "Dr/791/B",
+            "validFrom": "1989-10-04"
           }
         ]
       }
     },
     {
-      "id": 4603330,
+      "id": 4871152,
       "dbModificationDate": "2025-07-07",
       "identifiers": [
         {
-          "value": "31745334",
-          "validFrom": "1992-01-23"
+          "value": "28906420",
+          "validFrom": "1991-01-23"
         }
       ],
       "fullNames": [
         {
-          "value": "Klub turistov Slovnaft Bratislava",
-          "validFrom": "1992-01-23"
+          "value": "Klub turistov Vahonaft Bratislava",
+          "validFrom": "1991-01-23"
         }
       ],
       "addresses": [
         {
-          "validFrom": "1992-01-23",
-          "street": "Mamateyova",
+          "validFrom": "1991-01-23",
+          "street": "Gessayova",
           "regNumber": 6,
-          "postalCodes": ["85104"],
+          "postalCodes": [
+            "85104"
+          ],
           "municipality": {
             "value": "Bratislava - mestská časť Petržalka",
             "code": "SK0105529460",
@@ -511,7 +541,7 @@
           }
         }
       ],
-      "establishment": "1992-01-23",
+      "establishment": "1991-01-23",
       "sourceRegister": {
         "value": {
           "value": "Register občianskych združení",
@@ -521,13 +551,13 @@
         "registrationOffices": [
           {
             "value": "MV SR",
-            "validFrom": "1992-01-23"
+            "validFrom": "1991-01-23"
           }
         ],
         "registrationNumbers": [
           {
-            "value": "VVS/1-900/90-4861",
-            "validFrom": "1992-01-23"
+            "value": "VVS/1-900/90-7352",
+            "validFrom": "1991-01-23"
           }
         ]
       }
