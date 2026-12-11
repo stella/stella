@@ -171,7 +171,10 @@ import {
   decisionDateNotBeforeFilingYearSql,
   decisionDateWithinBoundsSql,
 } from "@/api/lib/decision-date-bounds-sql";
-import { liveCaseLawLegacyReferenceSql } from "@/api/lib/legal-search/case-law-legacy-reference-sql";
+import {
+  CASE_LAW_LIVE_LEGACY_RAW_INDEX,
+  liveCaseLawLegacyReferenceSql,
+} from "@/api/lib/legal-search/case-law-legacy-reference-sql";
 import type { CollectionDocumentPart } from "@/api/lib/legal-search/collection-document-part";
 import type { CollectionDocumentPartRead } from "@/api/lib/legal-search/collection-document-part-read";
 import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
@@ -1594,7 +1597,7 @@ export const caseLawDecisions = p.pgTable(
           AND ${t.redactedAt} IS NULL`,
       ),
     p
-      .index("case_law_decisions_live_legacy_raw_source_idx")
+      .index(CASE_LAW_LIVE_LEGACY_RAW_INDEX)
       .on(t.sourceId, t.id)
       .where(
         liveCaseLawLegacyReferenceSql({

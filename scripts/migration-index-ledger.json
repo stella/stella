@@ -76,7 +76,6 @@
     "case_law_decisions_document_parked_idx",
     "case_law_decisions_ecli_idx",
     "case_law_decisions_lang_group_idx",
-    "case_law_decisions_live_legacy_raw_source_idx",
     "case_law_decisions_source_generation_cursor_idx",
     "case_law_decisions_source_id_page_idx",
     "case_law_decisions_textless_detail_recheck_idx",
