@@ -30,8 +30,10 @@ const WROTE_ANSWER = "Wrote notes.md.";
 const UNDONE_NOTE = "the member undid the file changes of an earlier reply";
 const UNDO_REQUEST =
   /\/chat\/threads\/[^/]+\/messages\/[^/]+\/local-files\/undo$/u;
-/** The edit form's choice to undo the files too. */
-const UNDO_FILES = "Also undo file changes made since this message";
+/** The edit form's submit-time choice to keep the changed files. */
+const SEND_KEEP_FILES = "Send, keep files";
+/** The edit form's submit-time choice to revert the changed files first. */
+const SEND_AND_REVERT = "Send and revert files";
 
 /** The chat's read of its thread. */
 const THREAD_MESSAGES = /\/v1\/chat\/threads\/[^/]+\/messages(?:\?|$)/u;
@@ -77,9 +79,17 @@ const editNotesMessage = async (page: Page) => {
     .locator("[data-chat-message-id]")
     .filter({ hasText: "Write the notes" });
   await message.hover();
+  const undoRead = page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      UNDO_REQUEST.test(response.url()) &&
+      response.ok(),
+    { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
+  );
   await message.getByRole("button", { name: "Edit message" }).click();
   const form = page.locator("[data-chat-message-edit]");
   await expect(form).toBeVisible();
+  await undoRead;
   return form;
 };
 
@@ -92,16 +102,26 @@ const sendEdit = async (form: Locator, text: string) => {
   await form.getByRole("button", { name: "Send message" }).click();
 };
 
-test("editing the message that wrote files offers to undo them, unchecked", async ({
+test("submitting an edit of the message that wrote files prompts to revert them, focusing Send, keep files", async ({
   page,
 }) => {
   await writeNotes(page);
   const form = await editNotesMessage(page);
-  const choice = form.getByRole("checkbox", { name: UNDO_FILES });
-  await expect(choice).toBeEnabled({
+  await expect(form.getByRole("checkbox")).toHaveCount(0);
+
+  await sendEdit(form, "What is in the folder now?");
+
+  const keepFiles = form.getByRole("button", { name: SEND_KEEP_FILES });
+  await expect(keepFiles).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await expect(choice).not.toBeChecked();
+  await expect(keepFiles).toBeFocused();
+  await expect(
+    form.getByRole("button", { name: SEND_AND_REVERT }),
+  ).toBeEnabled();
+  await expect(form).toContainText(
+    "1 file in the folder changed since this message. Revert it?",
+  );
   await expect(form).toContainText(
     "This also undoes changes you made in the folder yourself.",
   );
@@ -118,16 +138,17 @@ test("an edit that undoes the files removes what the turns since wrote, and the 
 
   const log = agentLog("codex");
   const form = await editNotesMessage(page);
-  const choice = form.getByRole("checkbox", { name: UNDO_FILES });
-  await expect(choice).toBeEnabled({
+  await sendEdit(form, "What is in the folder now?");
+  const revertAndSend = form.getByRole("button", { name: SEND_AND_REVERT });
+  await expect(revertAndSend).toBeEnabled({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await choice.check();
+
   const undoRequest = page.waitForRequest(
     (sent) => sent.method() === "POST" && UNDO_REQUEST.test(sent.url()),
     { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
   );
-  await sendEdit(form, "What is in the folder now?");
+  await revertAndSend.click();
   await undoRequest;
 
   await expect(transcript(page)).toContainText(TEXT_ANSWER, {
@@ -153,24 +174,26 @@ test("an undo refused while the computer is offline sends nothing and keeps the 
   await page.reload({ waitUntil: "commit" });
   await expectTurnsFinished(page, 1);
   const form = await editNotesMessage(page);
-  const choice = form.getByRole("checkbox", { name: UNDO_FILES });
-  await expect(choice).toBeEnabled({
+  await sendEdit(form, "What is in the folder now?");
+  const revertAndSend = form.getByRole("button", { name: SEND_AND_REVERT });
+  await expect(revertAndSend).toBeEnabled({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await choice.check();
   await setComputerOnline(request, false);
 
-  await sendEdit(form, "What is in the folder now?");
+  await revertAndSend.click();
 
   await expect(form).toContainText(
     "Your computer is offline. Open the stella desktop app and try again.",
     { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
   );
-  // The draft stays, the box unchecked, and the turn is not replaced.
+  // The draft stays, the confirmation stays open, and the turn is not replaced.
   await expect(
     form.getByRole("textbox", { name: "Edited message" }),
   ).toHaveText("What is in the folder now?");
-  await expect(choice).not.toBeChecked();
+  await expect(
+    form.getByRole("button", { name: SEND_KEEP_FILES }),
+  ).toBeEnabled();
   await expect(transcript(page)).toContainText(WROTE_ANSWER);
   expect(existsSync(file)).toBe(true);
 });
