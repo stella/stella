@@ -593,11 +593,13 @@ const readStoryPart = ({
       closeElement(reader, frame);
     }
   });
-  parser.on("text", (text) => {
+  const recordText = (text: string) => {
     if (reader.frames.at(-1)?.role === "text" && text.length > 0) {
       recordContent(reader, () => countUnits(text));
     }
-  });
+  };
+  parser.on("text", recordText);
+  parser.on("cdata", recordText);
   const written = Result.try(() => {
     parser.write(xml).close();
   });

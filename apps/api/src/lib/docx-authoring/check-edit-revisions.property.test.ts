@@ -381,10 +381,14 @@ describe("checkDocxEditRevisions on engine output", () => {
       })
       .map(({ entry, wordIndex, replace }) => {
         const words = entry.text.split(/\s+/u).filter((word) => word !== "");
+        const uniqueWords = words.filter(
+          (word) => entry.text.indexOf(word) === entry.text.lastIndexOf(word),
+        );
+        const candidates = uniqueWords.length > 0 ? uniqueWords : [entry.text];
         return {
           type: "replaceInBlock",
           blockId: entry.blockId,
-          find: words[wordIndex % words.length] ?? entry.text,
+          find: candidates[wordIndex % candidates.length] ?? entry.text,
           replace,
         };
       });
