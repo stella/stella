@@ -77,16 +77,25 @@ export const projectCorpusFulltext = (
     if (block.plainText === "") {
       continue;
     }
-    const start = fulltext.indexOf(block.plainText, scanned);
+    const projected = project(block);
+    if (projected === block.plainText) {
+      continue;
+    }
+    let needle = block.plainText;
+    let start = fulltext.indexOf(needle, scanned);
+    if (start === -1 && block.inlines !== undefined) {
+      const raw = plainTextOf(block.inlines).trim();
+      if (raw !== "" && raw !== needle) {
+        needle = raw;
+        start = fulltext.indexOf(needle, scanned);
+      }
+    }
     if (start === -1) {
       continue;
     }
-    scanned = start + block.plainText.length;
-    const projected = project(block);
-    if (projected !== block.plainText) {
-      pieces.push(fulltext.slice(written, start), projected);
-      written = scanned;
-    }
+    scanned = start + needle.length;
+    pieces.push(fulltext.slice(written, start), projected);
+    written = scanned;
   }
   return pieces.length === 0
     ? fulltext
@@ -117,13 +126,18 @@ export const corpusBlockTextProjection = (
       return inlineText(block);
     }
     let changed = false;
-    const rows = block.rows.map((row) =>
-      row.map((cell) => {
+    const rows: string[][] = [];
+    for (const row of block.rows) {
+      const cells: string[] = [];
+      for (const cell of row) {
         const text = inlineText(cell);
-        changed ||= text !== cell.plainText;
-        return text;
-      }),
-    );
+        if (text !== cell.plainText) {
+          changed = true;
+        }
+        cells.push(text);
+      }
+      rows.push(cells);
+    }
     return changed
       ? rows.map((row) => row.join("\t")).join("\n")
       : block.plainText;

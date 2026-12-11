@@ -114,3 +114,23 @@ test("a date's note call and a prose reference can target the same note", () => 
     "18. 2. 2031[5]; see note 5.",
   );
 });
+
+test("stored full text matches publisher printed runs when block plainText uses caret superscripts", () => {
+  const body = {
+    plainText: "v roce 2016^5 rozhodl",
+    inlines: [
+      { type: "text", text: "v roce 2016" },
+      noteCall("5"),
+      { type: "text", text: " rozhodl" },
+    ] satisfies Inline[],
+  };
+  const note = {
+    anchorId: "note",
+    note: { label: "5" },
+    plainText: "See file.",
+  };
+  const fulltext = "Title\nv roce 20165 rozhodl\nSee file.\nFooter";
+  expect(projectCorpusFulltext([body, note], fulltext)).toBe(
+    "Title\nv roce 2016[5] rozhodl\nSee file.\nFooter",
+  );
+});

@@ -1,9 +1,11 @@
 /**
  * Capture bounded pages before the projection cutover, using --after to
- * resume at nextAfter. Apply each page with --apply <file> after cutover.
- * Retry a held or unreadable candidate with the same plan.
+ * resume at nextAfter. Replan any page whose capture reported unavailable
+ * decisions before applying with --apply <file>. Retry a held or apply-time
+ * unreadable candidate with the same plan.
  */
 import { panic } from "better-result";
+import { readFile, stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import * as v from "valibot";
 
@@ -126,6 +128,16 @@ const applyPlan = async (plan: Plan, candidates: readonly Candidate[]) => {
   return result.value;
 };
 
+const readPlanFile = async (path: string): Promise<Plan> => {
+  const { size } = await stat(path);
+  if (size > MAX_PLAN_BYTES) {
+    return panic("Expected one bounded note-call projection plan page");
+  }
+  const raw = await readFile(path, "utf-8");
+  const parsed: unknown = JSON.parse(raw);
+  return v.parse(planSchema, parsed);
+};
+
 await runScriptWithErrorOutput(async () => {
   const { values } = parseArgs({
     options: {
@@ -156,17 +168,18 @@ await runScriptWithErrorOutput(async () => {
         source: values.source,
       },
     });
-    await Bun.write(Bun.stdout, `${JSON.stringify(plan)}\n`);
-    process.exit(0);
+    process.stdout.write(`${JSON.stringify(plan)}\n`);
+    return;
   }
   if (values.after !== undefined || values.source !== undefined) {
-    return panic("Apply takes a plan file without scan options");
+    panic("Apply takes a plan file without scan options");
   }
-  const file = Bun.file(values.apply);
-  if (file.size > MAX_PLAN_BYTES) {
-    return panic("Expected one bounded note-call projection plan page");
+  const plan = await readPlanFile(values.apply);
+  if (plan.unavailable.length > 0) {
+    panic(
+      "Plan has capture-time unavailable decisions; replan this page before applying",
+    );
   }
-  const plan = v.parse(planSchema, await file.json());
   const { candidates, unavailable } = await readCorpusNoteCallRefreshCandidates(
     ingestionDb,
     {
@@ -176,9 +189,10 @@ await runScriptWithErrorOutput(async () => {
   );
   const outcome = await applyPlan(plan, candidates);
   const skipped = outcome.skipped - unavailable.length;
-  await Bun.write(
-    Bun.stdout,
+  process.stdout.write(
     `${JSON.stringify({ ...outcome, skipped, unavailable })}\n`,
   );
-  process.exit(outcome.held.length === 0 && unavailable.length === 0 ? 0 : 1);
+  if (outcome.held.length > 0 || unavailable.length > 0) {
+    process.exitCode = 1;
+  }
 });

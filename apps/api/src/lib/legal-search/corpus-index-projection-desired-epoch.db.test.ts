@@ -255,13 +255,14 @@ const synchronizeBatch = async (): Promise<void> => {
 };
 
 test("a text refresh advances an existing upsert once and keeps its served copy", async () => {
-  const refresh = (expectedContentHash: string) =>
-    runInTransaction((tx) =>
-      refreshCaseLawProjectionTextTx(tx, {
-        decisionId: DECISION_ID,
-        expectedEpoch: 1n,
-        expectedContentHash,
-      }),
+  const refresh = async (expectedContentHash: string) =>
+    await runInTransaction(
+      async (tx) =>
+        await refreshCaseLawProjectionTextTx(tx, {
+          decisionId: DECISION_ID,
+          expectedEpoch: 1n,
+          expectedContentHash,
+        }),
     );
   await synchronizeBatch();
   const pending = await statesOf();
