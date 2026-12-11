@@ -1414,11 +1414,12 @@ export const withRetainedEvidenceTransitions = async <T>(
   };
   const context = { tx, recordRetainedEvidenceAuditEvent };
   const result = await work({
-    observe: (options) =>
-      transitionRetainedEvidenceObservation({ ...options, ...context }),
-    retry: (options) =>
-      transitionRetainedEvidenceRetry({ ...options, ...context }),
-    classify: (options) => classifyRetainedEvidence({ ...options, ...context }),
+    observe: async (options) =>
+      await transitionRetainedEvidenceObservation({ ...options, ...context }),
+    retry: async (options) =>
+      await transitionRetainedEvidenceRetry({ ...options, ...context }),
+    classify: async (options) =>
+      await classifyRetainedEvidence({ ...options, ...context }),
   });
   await recordSystemAudit(tx, "system:case-law-retained-evidence-transition", {
     subject: createSafeId<"systemScriptRun">(),

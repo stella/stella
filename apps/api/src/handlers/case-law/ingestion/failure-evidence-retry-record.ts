@@ -47,13 +47,15 @@ export const withFailureEvidenceRetryAudit = async <T>(
   work: (writes: FailureEvidenceAuditedWrites) => Promise<T>,
 ): Promise<T> => {
   const counts = emptyFailureEvidenceAccounting();
-  const result = await withRetainedEvidenceTransitions(tx, (transitions) =>
-    work({
-      recordFailureEvidenceAuditEvent: (operation, count) => {
-        counts[operation] += count;
-      },
-      transitions,
-    }),
+  const result = await withRetainedEvidenceTransitions(
+    tx,
+    async (transitions) =>
+      await work({
+        recordFailureEvidenceAuditEvent: (operation, count) => {
+          counts[operation] += count;
+        },
+        transitions,
+      }),
   );
   await recordSystemAudit(tx, "system:case-law-evidence-retry-accounting", {
     subject: createSafeId<"systemScriptRun">(),
