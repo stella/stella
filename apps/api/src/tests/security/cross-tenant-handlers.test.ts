@@ -97,6 +97,7 @@ import {
   timeEntries,
   timeTimers,
   usageSeatAssignments,
+  userFiles,
   vatRates,
   WORK_OBLIGATION_STATUS,
   workObligations,
@@ -129,6 +130,7 @@ import getChatLimitReminder from "@/api/handlers/chat/limit-reminder/get";
 import setChatLimitReminder from "@/api/handlers/chat/limit-reminder/set";
 import { createLocalRunStepContent } from "@/api/handlers/chat/local-run-step-content";
 import { encodeMessagePageCursor } from "@/api/handlers/chat/message-page";
+import downloadMessageFilesZip from "@/api/handlers/chat/messages/files-zip";
 import getChatMessage from "@/api/handlers/chat/messages/get";
 import listChatMessages from "@/api/handlers/chat/messages/list";
 import {
@@ -325,6 +327,7 @@ import {
   FEATURE_REGISTRY,
   LEGAL_LISTS_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { readFileHandler } from "@/api/lib/files/read-file";
 import { cents } from "@/api/lib/money";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -336,6 +339,7 @@ import type {
   generateTanStackObjectForTask,
   generateTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
+import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { grantedConflictCheckSnapshot } from "@/api/tests/helpers/conflict-check-access";
 import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-billing-draft";
@@ -709,6 +713,12 @@ const chatUserMessageB = toSafeId<"chatMessage">(
 );
 const chatAssistantMessageB = toSafeId<"chatMessage">(
   "22222222-2222-4222-8222-222222222262",
+);
+const chatFilesZipMessageB = toSafeId<"chatMessage">(
+  "22222222-2222-4222-8222-2222222222f8",
+);
+const chatUserFileB = toSafeId<"userFile">(
+  "22222222-2222-4222-8222-2222222222f9",
 );
 const chatMessageRewriteB = toSafeId<"chatMessageRewrite">(
   "22222222-2222-4222-8222-2222222222e1",
@@ -2745,6 +2755,43 @@ const isolationCases: IsolationCase[] = [
         revision: 0,
         edited: false,
       }),
+  },
+  {
+    name: "chat message generated files zip download",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(downloadMessageFilesZip, workspaceA, {
+        params: {
+          threadId: chatTurnThreadB,
+          messageId: chatFilesZipMessageB,
+        },
+        recordAuditEvent: createAuditRecorder({
+          organizationId: workspaceA.session.activeOrganizationId,
+          userId: workspaceA.user.id,
+          request: new Request("https://example.test/security/files-zip"),
+          server: null,
+        }),
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(downloadMessageFilesZip, sameUserWorkspaceB, {
+        params: {
+          threadId: chatTurnThreadB,
+          messageId: chatFilesZipMessageB,
+        },
+        recordAuditEvent: createAuditRecorder({
+          organizationId: sameUserWorkspaceB.session.activeOrganizationId,
+          userId: sameUserWorkspaceB.user.id,
+          request: new Request("https://example.test/security/files-zip"),
+          server: null,
+        }),
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: (result) => {
+      expect(result).toBeInstanceOf(Response);
+      if (result instanceof Response) {
+        expect(result.status).toBe(200);
+        expect(result.headers.get("content-type")).toBe("application/zip");
+      }
+    },
   },
   {
     name: "chat message span edit",
@@ -5235,7 +5282,44 @@ testState.beforeAll(async () => {
       content: chatText("Draft the reply."),
       createdAt: chatAskedAt,
     },
+    {
+      id: chatFilesZipMessageB,
+      threadId: chatTurnThreadB,
+      userId: ids.userA1,
+      workspaceId: null,
+      role: "assistant",
+      content: toPersistedChatMessageContentV3({
+        data: [
+          { type: "text" as const, content: "Generated summary file." },
+          {
+            type: "document" as const,
+            source: {
+              type: "url" as const,
+              value: toUserFileUrl(chatUserFileB),
+              mimeType: "application/pdf",
+            },
+            metadata: { filename: "summary.pdf" },
+          },
+        ],
+      }),
+      createdAt: new Date(chatAskedAt.getTime() + 1000),
+    },
   ]);
+  await testDb.insert(userFiles).values({
+    id: chatUserFileB,
+    userId: ids.userA1,
+    threadId: chatTurnThreadB,
+    fileName: "summary.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 12,
+    sha256Hex: "a".repeat(64),
+    s3Key: createUserFileKey({
+      organizationId: ids.orgB,
+      userId: ids.userA1,
+      fileId: chatUserFileB,
+      mimeType: "application/pdf",
+    }),
+  });
   // What a rewrite of B's question kept: its earlier text.
   await testDb.insert(chatMessageRewrites).values({
     rewriteId: chatMessageRewriteB,

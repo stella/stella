@@ -22,6 +22,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { storedUserFileKey } from "@/api/lib/file-key";
+import { buildErrorManifest } from "@/api/lib/files/zip-error-manifest";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -33,7 +34,6 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { buildErrorManifest } from "@/api/lib/zip-error-manifest";
 
 const messageFilesZipParamsSchema = v.object({
   threadId: resourceIdSchema("chatThread"),
