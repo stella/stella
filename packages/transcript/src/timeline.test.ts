@@ -179,24 +179,24 @@ test("remapping preserves point cues at every kept endpoint and cut seam", () =>
         {
           startMs: span.startMs,
           endMs: span.startMs,
-          text: `Žofia ${index} začátek`,
+          text: `Žába ${index} začátek`,
         },
         {
           startMs: span.endMs,
           endMs: span.endMs,
-          text: `Žofia ${index} konec`,
+          text: `Žába ${index} konec`,
         },
       ]);
       const expected = map.spans.flatMap((span, index) => [
         {
           startMs: span.trimmedStartMs,
           endMs: span.trimmedStartMs,
-          text: `Žofia ${index} začátek`,
+          text: `Žába ${index} začátek`,
         },
         {
           startMs: span.trimmedEndMs,
           endMs: span.trimmedEndMs,
-          text: `Žofia ${index} konec`,
+          text: `Žába ${index} konec`,
         },
       ]);
       const trimmed = remapTranscript({
@@ -284,7 +284,7 @@ test("merge sorts arbitrary offsets stably and preserves partial word coverage",
               model: "recorded",
               segments: [{ startMs: 0, endMs: 100, text: String(index) }],
               ...(hasWords
-                ? { words: [{ startMs: 0, endMs: 50, text: "Žofii" }] }
+                ? { words: [{ startMs: 0, endMs: 50, text: "Žábě" }] }
                 : {}),
             },
           })),
@@ -361,7 +361,7 @@ test("mapping distinguishes cut sides and drops removed text", () => {
     transcript: {
       durationMs: 600,
       segments: [
-        { startMs: 110, endMs: 490, text: "Žofii Červeňové" },
+        { startMs: 110, endMs: 490, text: "Žábě Červené" },
         { startMs: 250, endMs: 300, text: "ticho" },
       ],
     },
@@ -369,7 +369,7 @@ test("mapping distinguishes cut sides and drops removed text", () => {
     direction: "to-trimmed",
   }).unwrap();
   expect(trimmed.segments).toEqual([
-    { startMs: 10, endMs: 190, text: "Žofii Červeňové" },
+    { startMs: 10, endMs: 190, text: "Žábě Červené" },
   ]);
   expect(
     remapTranscript({
@@ -377,7 +377,7 @@ test("mapping distinguishes cut sides and drops removed text", () => {
       map,
       direction: "to-original",
     }).unwrap().segments,
-  ).toEqual([{ startMs: 110, endMs: 490, text: "Žofii Červeňové" }]);
+  ).toEqual([{ startMs: 110, endMs: 490, text: "Žábě Červené" }]);
 });
 
 test("planner prefers silence and handles zero duration", () => {

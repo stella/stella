@@ -4,7 +4,7 @@ import { formatAresIdentifierSpaced } from "./default-format.js";
 
 describe("formatAresIdentifierSpaced", () => {
   test.each([
-    ["27082440", "270 82 440"],
+    ["99000008", "990 00 008"],
     ["00000001", "000 00 001"],
     ["99999999", "999 99 999"],
   ])("groups the eight-digit IČO %s as ddd dd ddd", (ico, expected) => {
@@ -16,11 +16,11 @@ describe("formatAresIdentifierSpaced", () => {
     "",
     "1234567",
     "123456789",
-    "270 82 440",
-    "CZ27082440",
-    "2708244a",
-    " 27082440",
-    "27082440 ",
+    "990 00 008",
+    "CZ99000008",
+    "9900000a",
+    " 99000008",
+    "99000008 ",
   ])("leaves %s untouched", (identifier) => {
     expect(formatAresIdentifierSpaced(identifier)).toBe(identifier);
   });

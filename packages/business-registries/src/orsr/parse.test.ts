@@ -494,12 +494,12 @@ describe("parseRelatedHit", () => {
     }
 
     expect(
-      parseRelatedHit({ ...row, relatedPersonName: " Ján  Novák " }),
+      parseRelatedHit({ ...row, relatedPersonName: " Libor  Ševčík " }),
     ).toEqual({
       name: "VOLKSWAGEN SLOVAKIA, a.s.",
       ico: "35757442",
       address: expect.any(String),
-      connectedThrough: "Ján Novák",
+      connectedThrough: "Libor Ševčík",
       fileReference: { court: "B", section: "Sa", insertNumber: "1973" },
     });
   });

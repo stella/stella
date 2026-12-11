@@ -28,35 +28,35 @@ const fix = (
 
 describe("applyLearnedFixChanges", () => {
   test("a correction seen twice the same way turns on", () => {
-    const once = applyLearnedFixChanges([], [corrected("Hrubeš", "Hrubesch")]);
-    expect(once).toEqual([fix("Hrubeš", "Hrubesch", "learning", 1)]);
+    const once = applyLearnedFixChanges([], [corrected("Guláš", "Gulasch")]);
+    expect(once).toEqual([fix("Guláš", "Gulasch", "learning", 1)]);
     expect(
-      applyLearnedFixChanges(once, [corrected("hrubeš", "Hrubesch")]),
-    ).toEqual([fix("Hrubeš", "Hrubesch", "on", 2)]);
+      applyLearnedFixChanges(once, [corrected("guláš", "Gulasch")]),
+    ).toEqual([fix("Guláš", "Gulasch", "on", 2)]);
   });
 
   test("a correction made another way contradicts the fix for good", () => {
     const fixes = applyLearnedFixChanges(
-      [fix("Hrubeš", "Hrubesch", "learning", 1)],
-      [corrected("Hrubeš", "Hrubesh")],
+      [fix("Guláš", "Gulasch", "learning", 1)],
+      [corrected("Guláš", "Gulash")],
     );
-    expect(fixes).toEqual([fix("Hrubeš", "Hrubesch", "contradicted", 1)]);
+    expect(fixes).toEqual([fix("Guláš", "Gulasch", "contradicted", 1)]);
     expect(
-      applyLearnedFixChanges(fixes, [corrected("Hrubeš", "Hrubesch")]),
-    ).toEqual([fix("Hrubeš", "Hrubesch", "contradicted", 2)]);
+      applyLearnedFixChanges(fixes, [corrected("Guláš", "Gulasch")]),
+    ).toEqual([fix("Guláš", "Gulasch", "contradicted", 2)]);
   });
 
   test("turning a fix's words back contradicts it, unless it is off", () => {
     expect(
       applyLearnedFixChanges(
-        [fix("Hrubeš", "Hrubesch"), fix("Lorenc", "Lorentz", "off")],
-        [corrected("Hrubesch", "Hrubeš"), corrected("Lorentz", "Lorenc")],
+        [fix("Guláš", "Gulasch"), fix("Glanc", "Glantz", "off")],
+        [corrected("Gulasch", "Guláš"), corrected("Glantz", "Glanc")],
       ).map(({ from, status }) => [from, status]),
     ).toEqual([
-      ["Lorenc", "off"],
-      ["Hrubeš", "contradicted"],
-      ["Hrubesch", "learning"],
-      ["Lorentz", "learning"],
+      ["Glanc", "off"],
+      ["Guláš", "contradicted"],
+      ["Gulasch", "learning"],
+      ["Glantz", "learning"],
     ]);
   });
 
@@ -66,29 +66,26 @@ describe("applyLearnedFixChanges", () => {
     );
     const next = applyLearnedFixChanges(
       [
-        fix("Hrubeš", "Hrubesch"),
+        fix("Guláš", "Gulasch"),
         fix("rozpracovano", "rozpracováno", "learning", 1),
         ...others,
       ],
-      [corrected("Hrubesch", "Hrubeš")],
+      [corrected("Gulasch", "Guláš")],
     );
     expect(next).toHaveLength(LEARNED_FIX_LIMIT);
     expect(next.map(({ from }) => from)).not.toContain("rozpracovano");
-    expect(next.at(-2)).toEqual(fix("Hrubeš", "Hrubesch", "contradicted"));
+    expect(next.at(-2)).toEqual(fix("Guláš", "Gulasch", "contradicted"));
   });
 
   test("a fix of case alone is learned, not taken for its own reversal", () => {
-    const once = applyLearnedFixChanges(
-      [],
-      [corrected("Mckenzie", "McKenzie")],
-    );
+    const once = applyLearnedFixChanges([], [corrected("Devops", "DevOps")]);
     expect(
-      applyLearnedFixChanges(once, [corrected("Mckenzie", "McKenzie")]),
-    ).toEqual([fix("Mckenzie", "McKenzie", "on", 2)]);
+      applyLearnedFixChanges(once, [corrected("Devops", "DevOps")]),
+    ).toEqual([fix("Devops", "DevOps", "on", 2)]);
     expect(
       applyLearnedFixChanges(
-        [fix("Mckenzie", "McKenzie")],
-        [corrected("McKenzie", "Mckenzie")],
+        [fix("Devops", "DevOps")],
+        [corrected("DevOps", "Devops")],
       ).at(0)?.status,
     ).toBe("contradicted");
   });
@@ -96,35 +93,35 @@ describe("applyLearnedFixChanges", () => {
   test("words kept as dictated contradict their fix", () => {
     expect(
       applyLearnedFixChanges(
-        [fix("Hrubeš", "Hrubesch"), fix("Lorenc", "Lorentz", "off")],
+        [fix("Guláš", "Gulasch"), fix("Glanc", "Glantz", "off")],
         [
-          { type: "kept", from: "HRUBEŠ" },
-          { type: "kept", from: "lorenc" },
+          { type: "kept", from: "GULÁŠ" },
+          { type: "kept", from: "glanc" },
         ],
       ),
     ).toEqual([
-      fix("Lorenc", "Lorentz", "off"),
-      fix("Hrubeš", "Hrubesch", "contradicted"),
+      fix("Glanc", "Glantz", "off"),
+      fix("Guláš", "Gulasch", "contradicted"),
     ]);
   });
 
   test("a taught fix is on at once and replaces what was learned", () => {
     expect(
       applyLearnedFixChanges(
-        [fix("Hrubeš", "Hrubesh", "contradicted", 3), fix("Lorenc", "Lorentz")],
-        [{ type: "taught", from: "hrubeš", to: "Hrubesch" }],
+        [fix("Guláš", "Gulash", "contradicted", 3), fix("Glanc", "Glantz")],
+        [{ type: "taught", from: "guláš", to: "Gulasch" }],
       ),
-    ).toEqual([fix("Lorenc", "Lorentz"), fix("hrubeš", "Hrubesch", "on", 4)]);
+    ).toEqual([fix("Glanc", "Glantz"), fix("guláš", "Gulasch", "on", 4)]);
   });
 
   test("a switch sets the status of a known fix, moves it last and leaves others alone", () => {
-    const fixes = [fix("Hrubeš", "Hrubesch"), fix("Lorenc", "Lorentz")];
+    const fixes = [fix("Guláš", "Gulasch"), fix("Glanc", "Glantz")];
     expect(
       applyLearnedFixChanges(fixes, [
-        { type: "switched", from: "hrubeš", status: "off" },
-        { type: "switched", from: "Novák", status: "on" },
+        { type: "switched", from: "guláš", status: "off" },
+        { type: "switched", from: "Prvák", status: "on" },
       ]),
-    ).toEqual([fix("Lorenc", "Lorentz"), fix("Hrubeš", "Hrubesch", "off")]);
+    ).toEqual([fix("Glanc", "Glantz"), fix("Guláš", "Gulasch", "off")]);
   });
 
   test("a fix switched off and on again is not the first to go past the limit", () => {
@@ -142,11 +139,11 @@ describe("applyLearnedFixChanges", () => {
 
   test("a fix of an apostrophe alone turns on when seen twice", () => {
     const changes = [
-      corrected("O’Neill", "O'Neill"),
-      corrected("O’Neill", "O'Neill"),
+      corrected("O’Clock", "O'Clock"),
+      corrected("O’Clock", "O'Clock"),
     ];
     expect(applyLearnedFixChanges([], changes)).toEqual([
-      fix("O’Neill", "O'Neill", "on", 2),
+      fix("O’Clock", "O'Clock", "on", 2),
     ]);
   });
 
@@ -194,27 +191,27 @@ describe("applyLearnedFixChanges", () => {
     );
     const next = applyLearnedFixChanges(
       [
-        fix("Lorenc", "Lorentz", "off"),
+        fix("Glanc", "Glantz", "off"),
         fix("rozpracovano", "rozpracováno", "learning", 1),
         ...others,
       ],
       [{ type: "taught", from: "posledni", to: "poslední" }],
     );
     expect(next).toHaveLength(LEARNED_FIX_LIMIT);
-    expect(next.map(({ from }) => from)).not.toContain("Lorenc");
+    expect(next.map(({ from }) => from)).not.toContain("Glanc");
     expect(next.map(({ from }) => from)).toContain("rozpracovano");
   });
 
   test("the same changes always give the same fixes", () => {
     const changes: LearnedFixChange[] = [
-      corrected("Hrubeš", "Hrubesch"),
-      { type: "kept", from: "Lorenc" },
-      corrected("Hrubeš", "Hrubesch"),
-      { type: "switched", from: "Hrubeš", status: "off" },
+      corrected("Guláš", "Gulasch"),
+      { type: "kept", from: "Glanc" },
+      corrected("Guláš", "Gulasch"),
+      { type: "switched", from: "Guláš", status: "off" },
     ];
     const first = applyLearnedFixChanges([], changes);
     expect(applyLearnedFixChanges([], changes)).toEqual(first);
-    expect(first).toEqual([fix("Hrubeš", "Hrubesch", "off", 2)]);
+    expect(first).toEqual([fix("Guláš", "Gulasch", "off", 2)]);
   });
 });
 
@@ -232,7 +229,7 @@ describe("the learning cases shared with the desktop", () => {
 
 describe("learnedFixKey", () => {
   test("compares case, apostrophes and spacing away", () => {
-    expect(learnedFixKey(" O’Neill  Hall ")).toBe("o'neill hall");
+    expect(learnedFixKey(" O’Clock  Hall ")).toBe("o'clock hall");
   });
 });
 
@@ -257,10 +254,10 @@ describe("isPlausibleSlip", () => {
     expect(applyLearnedFixChanges([], twice)).toEqual([]);
     expect(
       applyLearnedFixChanges(
-        [fix("Novak", "Nowak", "learning", 1)],
-        [corrected("Novak", "Svoboda")],
+        [fix("Prvak", "Prwak", "learning", 1)],
+        [corrected("Prvak", "Doprava")],
       ),
-    ).toEqual([fix("Novak", "Nowak", "learning", 1)]);
+    ).toEqual([fix("Prvak", "Prwak", "learning", 1)]);
     expect(
       applyLearnedFixChanges(
         [],

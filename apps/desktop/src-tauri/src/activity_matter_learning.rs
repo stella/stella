@@ -126,7 +126,7 @@ impl StoredMatterLearning {
           matter_id: "00000000-0000-4000-8000-000000000001".into(),
         }],
         learned: vec![LearnedAssociation {
-          token: "novák".into(),
+          token: "přístavba".into(),
           matter_id: "00000000-0000-4000-8000-000000000001".into(),
           weight: 1.5,
           at_ms: 1_790_000_000_000.0,

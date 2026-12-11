@@ -6,7 +6,7 @@ import { isEntityNotFound, RegistryError } from "./errors.js";
 
 describe("EntityNotFound contract", () => {
   test("AresNotFoundError still passes `instanceof AresError`", () => {
-    const error = new AresNotFoundError("27082440");
+    const error = new AresNotFoundError("99000008");
     expect(error).toBeInstanceOf(AresError);
     expect(error).toBeInstanceOf(RegistryError);
   });
@@ -18,7 +18,7 @@ describe("EntityNotFound contract", () => {
   });
 
   test("isEntityNotFound recognises both adapter NotFound classes", () => {
-    expect(isEntityNotFound(new AresNotFoundError("27082440"))).toBe(true);
+    expect(isEntityNotFound(new AresNotFoundError("99000008"))).toBe(true);
     expect(isEntityNotFound(new BrregNotFoundError("974760673"))).toBe(true);
   });
 
@@ -31,10 +31,10 @@ describe("EntityNotFound contract", () => {
   });
 
   test("isEntityNotFound surfaces canonicalId + registrySlug for downstream use", () => {
-    const ares = new AresNotFoundError("27082440");
+    const ares = new AresNotFoundError("99000008");
     expect(isEntityNotFound(ares)).toBe(true);
     if (isEntityNotFound(ares)) {
-      expect(ares.canonicalId).toBe("27082440");
+      expect(ares.canonicalId).toBe("99000008");
       expect(ares.registrySlug).toBe("cz-ares");
     }
 

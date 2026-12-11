@@ -4,7 +4,7 @@
  * (`apps/desktop/src-tauri/src/dictation_spelling.rs`): both pass the cases
  * in `spelling.fixtures.json`, so the same words change the same way. A
  * Czech or Slovak case ending, or an English possessive, on a name keeps
- * the ending, so "dvoraka" of "Dvořák" reads "Dvořáka".
+ * the ending, so "plznaka" of "Plzňák" reads "Plzňáka".
  *
  * A word or phrase is replaced only when it is close to one custom word and
  * to no other: the same letters with other case, diacritics, apostrophes or
@@ -26,9 +26,9 @@ const TWO_OFF_LETTERS = 10;
 
 /**
  * Czech and Slovak case endings a name takes: after a word ending in a
- * consonant (Novák, Nováka, Novákovi), in place of a final -a, -o or -e
- * (Hrdlička, Hrdličky), and in place of a final -ý or -í (Novotný,
- * Novotného). Any word takes the "s" of an English possessive. Written
+ * consonant (Prvák, Prváka, Prvákovi), in place of a final -a, -o or -e
+ * (Trubička, Trubičky), and in place of a final -ý or -í (Ponocný,
+ * Ponocného). Any word takes the "s" of an English possessive. Written
  * with their accents where only one spelling exists, so an ending spoken
  * without them gets them back; an ending that could be either is kept as
  * spoken.
@@ -86,7 +86,7 @@ type Declension = keyof typeof ENDINGS;
 
 /** A stem of a custom word that takes case endings: folded, as written,
  *  the declension its endings follow, and whether it drops the "e" of a
- *  final -ek or -ec (Dvořáček, Dvořáčka). */
+ *  final -ek or -ec (Plzňáček, Plzňáčka). */
 type Stem = {
   readonly stem: string;
   readonly written: string;
@@ -857,7 +857,7 @@ const withoutEnding = (folded: string, ending: string): string | undefined => {
 /**
  * The stems a custom word takes endings on: the whole word after a
  * consonant or before a possessive, the word without its final vowel, and
- * the word without the "e" of a final -ek or -ec (Dvořáček, Dvořáčka).
+ * the word without the "e" of a final -ek or -ec (Plzňáček, Plzňáčka).
  * Only stems of at least `MIN_LETTERS` letters, so a short word does not
  * become an ending away from ordinary words.
  */

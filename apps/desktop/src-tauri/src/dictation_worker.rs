@@ -384,7 +384,7 @@ mod tests {
 
   #[test]
   fn the_vocabulary_reaches_the_model_side_in_order() {
-    let terms = ["Kovářová & Partneři".to_string(), "Libeňská".to_string()];
+    let terms = ["Pekárna & Partneři".to_string(), "Libeňská".to_string()];
     let mut input = Vec::new();
     write_request(
       &mut input,
