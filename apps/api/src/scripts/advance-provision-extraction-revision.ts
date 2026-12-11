@@ -34,11 +34,14 @@ await runScriptWithErrorOutput(async () => {
   const { rootDb } = command.apply
     ? await enterCaseLawMaintenanceLane()
     : await openCaseLawReadOnlySession();
-  await runProvisionRevisionAdvance(command, {
+  const advanced = await runProvisionRevisionAdvance(command, {
     db: rootDb,
     write: (line) => {
       console.log(line);
     },
   });
+  if (advanced.isErr()) {
+    throw advanced.error;
+  }
   process.exit(0);
 });

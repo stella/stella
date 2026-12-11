@@ -16,10 +16,13 @@
 import { panic, Result, TaggedError } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { parseArgs } from "node:util";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 
+import { setSharedLockTimeout } from "@/api/db/shared-pool-timeouts";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
@@ -42,7 +45,7 @@ const INTEGER_MAX = 2_147_483_647;
 const SMALLINT_MAX = 32_767;
 const DIGEST = /^[0-9a-f]{64}$/u;
 const POSITIVE = /^[1-9]\d*$/u;
-const LOCK_TIMEOUT = "5s";
+const LOCK_TIMEOUT_MS = 5000;
 
 class ProvisionRevisionAdvanceError extends TaggedError(
   "ProvisionRevisionAdvanceError",
@@ -84,34 +87,65 @@ const invalid = (message: string) =>
 const isValueFlag = (flag: string): flag is ValueFlag =>
   VALUE_FLAGS.some((name) => name === flag);
 
+/** The members of a `parseArgs` token this reader uses. */
+type Token =
+  | { kind: "option"; rawName: string; value: string | undefined }
+  | { kind: "positional"; value: string }
+  | { kind: "option-terminator" };
+
+/** Why one token is refused, or null when it is a known, well-formed flag. */
+const tokenRefusal = (token: Token): string | null => {
+  if (token.kind !== "option") {
+    return `Unknown argument ${JSON.stringify(token.kind === "positional" ? token.value : "--")}`;
+  }
+  if (token.rawName === "--apply") {
+    return token.value === undefined ? null : "--apply takes no value";
+  }
+  if (!isValueFlag(token.rawName)) {
+    return `Unknown argument ${JSON.stringify(token.rawName)}`;
+  }
+  return token.value === undefined || token.value.startsWith("--")
+    ? `${token.rawName} requires a value`
+    : null;
+};
+
+/** Every flag's value, and whether `--apply` was given; each flag at most once. */
 const readFlags = (
   argv: readonly string[],
 ): ParseResult<{ values: ReadonlyMap<ValueFlag, string>; apply: boolean }> => {
-  const values = new Map<ValueFlag, string>();
-  let apply = false;
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv[index] ?? "";
-    if (flag === "--apply") {
-      if (apply) {
-        return invalid("--apply was given more than once");
-      }
-      apply = true;
-      continue;
-    }
-    if (!isValueFlag(flag)) {
-      return invalid(`Unknown argument ${JSON.stringify(flag)}`);
-    }
-    const value = argv[index + 1];
-    if (value === undefined || value.startsWith("--")) {
-      return invalid(`${flag} requires a value`);
-    }
-    if (values.has(flag)) {
-      return invalid(`${flag} was given more than once`);
-    }
-    values.set(flag, value);
-    index += 1;
+  const { tokens } = parseArgs({
+    args: [...argv],
+    options: Object.fromEntries(
+      VALUE_FLAGS.map((flag) => [flag.slice(2), { type: "string" }] as const),
+    ),
+    strict: false,
+    allowPositionals: true,
+    tokens: true,
+  });
+  const refusal = tokens.map(tokenRefusal).find((reason) => reason !== null);
+  if (refusal !== undefined) {
+    return invalid(refusal);
   }
-  return Result.ok({ values, apply });
+  const options = tokens.flatMap((token) =>
+    token.kind === "option" ? [token] : [],
+  );
+  const repeated = options.find(
+    (token, index) =>
+      options.findIndex((other) => other.rawName === token.rawName) !== index,
+  );
+  if (repeated !== undefined) {
+    return invalid(`${repeated.rawName} was given more than once`);
+  }
+  return Result.ok({
+    values: new Map(
+      options.flatMap((token) =>
+        isValueFlag(token.rawName) && token.value !== undefined
+          ? [[token.rawName, token.value] as const]
+          : [],
+      ),
+    ),
+    apply: options.some((token) => token.rawName === "--apply"),
+  });
 };
 
 const readPositive = (
@@ -123,9 +157,9 @@ const readPositive = (
   if (raw === undefined) {
     return invalid(`${flag} is required`);
   }
-  const value = Number(raw);
-  return POSITIVE.test(raw) && value <= max
-    ? Result.ok(value)
+  const value = parseIntegerToken(raw, { sign: "unsigned", min: 1, max });
+  return POSITIVE.test(raw) && value.isOk()
+    ? Result.ok(value.value)
     : invalid(
         `${flag} must be an integer from 1 to ${String(max)}, got: ${raw}`,
       );
@@ -182,7 +216,7 @@ export const parseProvisionRevisionAdvanceArguments = (
     });
   });
 
-type Executor = { execute: (query: SQL) => PromiseLike<unknown> };
+type Executor = { execute: (query: SQL) => Promise<unknown> };
 
 /** Root (owner) transactions: the setter and the registry are owner-only writes. */
 export type ProvisionRevisionAdvanceDb = {
@@ -413,7 +447,7 @@ const describePlan = (
 
 /**
  * Prints the plan, then in an apply run registers the tuple and advances the
- * revision in the same transaction. A refused plan throws before any write;
+ * revision in the same transaction. A refused plan returns before any write;
  * a dry run reads only.
  */
 export const runProvisionRevisionAdvance = async (
@@ -422,24 +456,26 @@ export const runProvisionRevisionAdvance = async (
     db,
     write,
   }: { db: ProvisionRevisionAdvanceDb; write: (line: string) => void },
-): Promise<ProvisionRevisionAdvancePlan> =>
+): Promise<
+  Result<ProvisionRevisionAdvancePlan, ProvisionRevisionAdvanceError>
+> =>
   await withAggregateTransaction(db, async (tx) => {
-    await tx.execute(
-      sql`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`,
-    );
+    await setSharedLockTimeout(tx, LOCK_TIMEOUT_MS);
     const plan = await readPlan(tx, command);
     for (const planned of describePlan(command, plan)) {
       write(planned);
     }
     if (plan.refusal !== null) {
-      throw new ProvisionRevisionAdvanceError({
-        code: "refused",
-        message: `Refused: ${plan.refusal}`,
-      });
+      return Result.err(
+        new ProvisionRevisionAdvanceError({
+          code: "refused",
+          message: `Refused: ${plan.refusal}`,
+        }),
+      );
     }
     if (!command.apply) {
       write("DRY_RUN apply=false");
-      return plan;
+      return Result.ok(plan);
     }
     if (plan.registry.type === "absent") {
       // audit: skip - operator registration of global corpus extraction state
@@ -448,12 +484,15 @@ export const runProvisionRevisionAdvance = async (
         VALUES (${command.revision}, ${command.jurisdiction}, ${command.engineInputDigest},
           ${command.profileDigest}, ${command.projectionRevision})
         ON CONFLICT ON CONSTRAINT case_law_provision_extraction_revisions_registry_pkey DO NOTHING`);
+      // A conflicting insert wrote nothing, so returning here commits nothing.
       const registered = await readRegistered(tx, command);
       if (registered === null || !sameTuple(registered, command)) {
-        throw new ProvisionRevisionAdvanceError({
-          code: "refused",
-          message: `Refused: revision ${String(command.revision)} was registered concurrently with a different tuple`,
-        });
+        return Result.err(
+          new ProvisionRevisionAdvanceError({
+            code: "refused",
+            message: `Refused: revision ${String(command.revision)} was registered concurrently with a different tuple`,
+          }),
+        );
       }
     }
     await tx.execute(
@@ -469,5 +508,5 @@ export const runProvisionRevisionAdvance = async (
         ["changed_at", applied.changedAt],
       ]),
     );
-    return plan;
+    return Result.ok(plan);
   });

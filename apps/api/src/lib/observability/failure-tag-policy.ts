@@ -466,6 +466,7 @@ export const TAGGED_FAILURE_REASON = {
   PropertyTestConfigError: "tagged_failure",
   ProviderEventReplayError: "tagged_failure",
   ProvisionBackfillUnitError: "tagged_failure",
+  ProvisionRevisionAdvanceError: "tagged_failure",
   ProvisionWalkIndexNotReadyError: "tagged_failure",
   // The change-log prune handles statement timeouts before they can escape
   // as failures.

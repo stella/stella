@@ -86,18 +86,15 @@ const writeDb: ProvisionRevisionAdvanceDb = {
 const run = async (args: readonly string[]) => {
   const lines: string[] = [];
   const command = parsed(args);
-  const outcome = await Result.tryPromise(
-    async () =>
-      await runProvisionRevisionAdvance(command, {
-        db: command.apply ? writeDb : readOnlyDb,
-        write: (line) => {
-          lines.push(line);
-        },
-      }),
-  );
+  const outcome = await runProvisionRevisionAdvance(command, {
+    db: command.apply ? writeDb : readOnlyDb,
+    write: (line) => {
+      lines.push(line);
+    },
+  });
   return {
     lines,
-    error: Result.isError(outcome) ? String(outcome.error.cause) : null,
+    error: Result.isError(outcome) ? outcome.error.message : null,
   };
 };
 
@@ -146,6 +143,25 @@ describe("arguments", () => {
     );
     expect(refusedArguments(argv(1, 1).slice(2))).toBe(
       "--jurisdiction is required",
+    );
+    expect(refusedArguments([...argv(1, 1), "--revision", "2"])).toBe(
+      "--revision was given more than once",
+    );
+    expect(refusedArguments([...argv(1, 1).slice(0, 2), "--revision"])).toBe(
+      "--revision requires a value",
+    );
+    expect(refusedArguments([...argv(1, 1), "extra"])).toBe(
+      'Unknown argument "extra"',
+    );
+    expect(
+      refusedArguments([
+        ...argv(1, 1).slice(0, 2),
+        "--revision",
+        "2147483648",
+        ...argv(1, 1).slice(4),
+      ]),
+    ).toBe(
+      "--revision must be an integer from 1 to 2147483647, got: 2147483648",
     );
   });
 });
