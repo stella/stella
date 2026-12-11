@@ -311,6 +311,8 @@ type ParserState = {
   listMarkers: WeakMap<Element, WeakMap<Element, string | null>>;
   listItemBoundaries: WeakMap<Element, boolean>;
   footnoteHrefs: ReadonlySet<string>;
+  /** Whether the most recently pushed heading heads appeal instructions. */
+  inInstructionHeading: boolean;
 };
 
 const hasHtmlTags = (content: string): boolean =>
@@ -421,6 +423,7 @@ const createState = ({
   pendingMarker: undefined,
   listMarkers: new WeakMap(),
   listItemBoundaries: new WeakMap(),
+  inInstructionHeading: false,
 });
 
 const nextBlockId = (state: ParserState): string => {
@@ -444,6 +447,7 @@ const pushHeading = ({
   inlines,
 }: PushHeadingOptions): void => {
   state.blockIndex += 1;
+  state.inInstructionHeading = isPlInstructionHeading(plainText);
   state.blocks.push({
     id: nextBlockId(state),
     anchorId: `${BLOCK_ANCHOR_PREFIX.heading}-${state.blockIndex}`,
@@ -856,11 +860,10 @@ const signsBlank = (state: ParserState, plainText: string): boolean => {
   );
 };
 
+// parser-output-unchanged: cache latest heading instruction state in ParserState instead of scanning state.blocks backward; parsed output unchanged.
 /** Whether the last heading so far heads the instructions on appeal. */
-const underInstructionHeading = (state: ParserState): boolean => {
-  const heading = state.blocks.findLast((block) => block.type === "heading");
-  return heading !== undefined && isPlInstructionHeading(heading.plainText);
-};
+const underInstructionHeading = (state: ParserState): boolean =>
+  state.inInstructionHeading;
 
 /** Whether a line closes or signs the decision. */
 const closesOrSigns = (state: ParserState, plainText: string): boolean =>
