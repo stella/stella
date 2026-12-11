@@ -220,4 +220,55 @@ describe.skipIf(!enabled)("real database health readings", () => {
       }
     });
   });
+
+  test("table scope leaves an autovacuum worker on the target to its own signal", async () => {
+    if (databaseUrl === undefined) {
+      throw new TypeError("DATABASE_URL required");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const observer = await openClient().sql.reserve();
+      try {
+        await observer`CREATE TEMP TABLE vacuumed_target_probe (id integer)`;
+        await observer`CREATE TEMP TABLE seeded_activity AS SELECT pid, datname, xact_start, backend_type, state FROM pg_stat_activity WITH NO DATA`;
+        await observer`CREATE TEMP TABLE seeded_locks AS SELECT pid, relation, granted FROM pg_locks WITH NO DATA`;
+        // A vacuum of a large table runs for hours: ten minutes is past the stop threshold.
+        await observer`INSERT INTO seeded_activity SELECT 2147483600, current_database(), clock_timestamp() - interval '10 minutes', 'autovacuum worker', 'active'`;
+        await observer`INSERT INTO seeded_locks SELECT 2147483600, to_regclass('vacuumed_target_probe'), true`;
+        const catalogQuery = `WITH pg_stat_activity AS (SELECT * FROM seeded_activity), pg_locks AS (SELECT * FROM seeded_locks) ${LONG_TRANSACTION_SQL}`;
+        const read = async (scope: "database" | "table") => {
+          const reading = (
+            await observer.unsafe<{ ageMs: number; observedAt: string }[]>(
+              catalogQuery,
+              [scope, "vacuumed_target_probe"],
+            )
+          ).at(0);
+          if (reading === undefined) {
+            throw new TypeError("Missing seeded transaction reading");
+          }
+          return reading;
+        };
+        const vacuuming = await read("table");
+        expect(vacuuming.ageMs).toBe(0);
+        expect(
+          (
+            await longTransaction({
+              read: async () => vacuuming,
+              now: () => Date.parse(vacuuming.observedAt),
+              config: defaultConfig,
+            })
+          ).kind,
+        ).toBe("normal");
+        expect((await read("database")).ageMs).toBeGreaterThan(
+          defaultConfig.longTxMaxAgeMs,
+        );
+        // The same lock held as long by a client session still stops the work.
+        await observer`UPDATE seeded_activity SET backend_type = 'client backend'`;
+        expect((await read("table")).ageMs).toBeGreaterThan(
+          defaultConfig.longTxMaxAgeMs,
+        );
+      } finally {
+        await observer.release();
+      }
+    });
+  });
 });

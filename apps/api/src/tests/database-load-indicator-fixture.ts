@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import type { SQL } from "bun";
 import { expect } from "bun:test";
 
@@ -5,10 +6,42 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withScratchDatabase } from "@/api/tests/scratch-database";
 
+/** Every migration that defines the indicator function, oldest first. */
+const INDICATOR_MIGRATIONS = [
+  "20261003123600_database_load_indicators",
+  "20261211175730_database_load_indicators_vacuum_age",
+] as const;
+
+/**
+ * The statements that install the indicator function as the migrations
+ * leave it, in order, and the body the newest one gives it.
+ */
+export const readDatabaseLoadIndicatorMigrations = async () => {
+  const texts = await Promise.all(
+    INDICATOR_MIGRATIONS.map(
+      async (name) =>
+        await Bun.file(
+          new URL(`../../drizzle/${name}/migration.sql`, import.meta.url),
+        ).text(),
+    ),
+  );
+  return {
+    statements: texts.flatMap((text) =>
+      text
+        .split("--> statement-breakpoint")
+        .filter((statement) => statement.trim().length > 0),
+    ),
+    definition:
+      texts.at(-1)?.split("AS $$").at(1)?.split("$$;").at(0) ??
+      panic("The newest indicator migration holds no function body"),
+  };
+};
+
 type IndicatorFixture = {
   client: SQL;
   db: GatedTestDb;
-  migration: string;
+  /** The function body the migrations install. */
+  definition: string;
   unrelatedRole: string;
 };
 
@@ -38,22 +71,14 @@ export const withFreshIndicatorDatabase = async (
             )
           ).at(0);
           expect(absent?.absent).toBe(true);
-          const migration = await Bun.file(
-            new URL(
-              "../../drizzle/20261003123600_database_load_indicators/migration.sql",
-              import.meta.url,
-            ),
-          ).text();
+          const { statements, definition } =
+            await readDatabaseLoadIndicatorMigrations();
           await client.begin(async (tx) => {
-            for (const statement of migration.split(
-              "--> statement-breakpoint",
-            )) {
-              if (statement.trim().length > 0) {
-                await tx.unsafe(statement);
-              }
+            for (const statement of statements) {
+              await tx.unsafe(statement);
             }
           });
-          await work({ client, db, migration, unrelatedRole });
+          await work({ client, db, definition, unrelatedRole });
         });
       });
     } finally {

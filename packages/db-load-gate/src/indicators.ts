@@ -162,11 +162,17 @@ export const autovacuumOnTarget = async (
   };
 };
 
-/** Table scope uses relation locks; database scope also catches unrelated snapshots. */
+/**
+ * Table scope uses relation locks; database scope also catches unrelated
+ * snapshots. Table scope leaves autovacuum to `autovacuumOnTarget`: its lock
+ * never queues a writer's row changes, and work that deletes many rows
+ * starts it on its own table.
+ */
 export const LONG_TRANSACTION_SQL = `SELECT COALESCE(MAX(EXTRACT(EPOCH FROM (clock_timestamp() - a.xact_start)) * 1000), 0)::double precision AS "ageMs", clock_timestamp()::text AS "observedAt"
 FROM pg_stat_activity a WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
 AND a.xact_start IS NOT NULL AND (a.backend_type <> 'autovacuum worker' OR a.state IS DISTINCT FROM 'idle')
-AND ($1::text = 'database' OR EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND l.relation = to_regclass($2::text) AND l.granted))`;
+AND ($1::text = 'database' OR (a.backend_type IS DISTINCT FROM 'autovacuum worker'
+  AND EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = a.pid AND l.relation = to_regclass($2::text) AND l.granted)))`;
 
 // Progress supplies the relation identity, avoiding fragile query-text matching.
 export const AUTOVACUUM_SQL = `SELECT EXISTS (SELECT 1 FROM (SELECT pid, datid, relid FROM pg_stat_progress_vacuum UNION ALL SELECT pid, datid, relid FROM pg_stat_progress_analyze) v JOIN pg_stat_activity a USING (pid)
