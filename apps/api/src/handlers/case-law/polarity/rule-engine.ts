@@ -10,6 +10,8 @@
  * stateless (rules reload from DB on every call).
  */
 
+// parser-output-unchanged: [case-law-citations] precompile global regex without changing matching behavior
+
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
