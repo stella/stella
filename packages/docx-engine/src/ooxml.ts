@@ -215,17 +215,45 @@ export const removeBlockUnit = (unit: slimdom.Node): void => {
   // the row's parent, and a table-shell check on `parent` alone would miss it.
   const cell = ancestorByLocalName(parent, "tc");
   const table = ancestorByLocalName(parent, "tbl");
+  const couldDropRow = !(
+    isElement(unit) &&
+    unit.namespaceURI === W_NS &&
+    unit.localName === "p"
+  );
   parent.removeChild(unit);
 
   // The last row left the table: drop the shell, then repair whatever cell the
-  // table itself lived in.
-  if (table?.getElementsByTagNameNS(W_NS, "tr").length === 0) {
+  // table itself lived in. Removing a `w:p` cannot remove any `w:tr`.
+  if (couldDropRow && table && !hasWordDescendant(table, "tr")) {
     removeBlockUnit(table);
     return;
   }
 
   const doc = cell?.ownerDocument;
-  if (cell && doc && cell.getElementsByTagNameNS(W_NS, "p").length === 0) {
+  if (cell && doc && !hasWordDescendant(cell, "p")) {
     cell.append(doc.createElementNS(W_NS, "w:p"));
   }
+};
+
+const hasWordDescendant = (
+  root: slimdom.Element,
+  localName: string,
+): boolean => {
+  const stack: slimdom.Node[] = [...root.childNodes];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (node === undefined || !isElement(node)) {
+      continue;
+    }
+    if (node.namespaceURI === W_NS && node.localName === localName) {
+      return true;
+    }
+    for (let i = node.childNodes.length - 1; i >= 0; i -= 1) {
+      const child = node.childNodes[i];
+      if (child !== undefined) {
+        stack.push(child);
+      }
+    }
+  }
+  return false;
 };

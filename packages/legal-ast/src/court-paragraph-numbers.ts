@@ -1,3 +1,4 @@
+// parser-output-unchanged: iterate candidate slice by index without changing classification output
 /**
  * The court's own paragraph numbers, read off the start of its paragraphs.
  *
@@ -309,7 +310,11 @@ const readContinuation = (
   value: number,
 ): "list" | "court" | "ambiguous" => {
   let listNext = value + 1;
-  for (const later of candidates.slice(from + 1)) {
+  for (let index = from + 1; index < candidates.length; index += 1) {
+    const later = candidates[index];
+    if (later === undefined) {
+      continue;
+    }
     if (later.number > 1 && later.number <= value) {
       return "list";
     }
@@ -332,7 +337,11 @@ const repeatOpensList = (
   value: number,
 ): boolean => {
   let next = value + 1;
-  for (const later of candidates.slice(from + 1)) {
+  for (let index = from + 1; index < candidates.length; index += 1) {
+    const later = candidates[index];
+    if (later === undefined) {
+      continue;
+    }
     if (later.number !== next) {
       return later.number > value && later.number < next;
     }
