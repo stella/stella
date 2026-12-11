@@ -85,7 +85,18 @@ export type ChatLocalFilesUndo = v.InferOutput<typeof chatLocalFilesUndoSchema>;
  */
 export const chatLocalFilesUndoFilesSchema = v.variant("type", [
   v.object({ type: v.literal("none") }),
-  v.object({ type: v.literal("available") }),
+  v.object({
+    type: v.literal("available"),
+    /**
+     * Count of files in the folder that differ from the checkpoint, when
+     * requested (`?diff=true`) and answered by the computer. Count only: no
+     * file names, paths, or sizes. Absent when not requested; `null` when
+     * the computer could not answer in time or does not support diffing.
+     */
+    changedFileCount: v.optional(
+      v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    ),
+  }),
   v.object({
     type: v.literal("unavailable"),
     reason: v.picklist(CHAT_LOCAL_FILES_UNDO_REFUSALS),

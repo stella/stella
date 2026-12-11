@@ -139,4 +139,23 @@ describe("rejectUnknownFlags", () => {
     withArgs("--apply", "--limit", "10", "--page=500");
     expect(exitedWith(reject)).toBe("returned");
   });
+
+  test("strict value flags reject positional values after a bare apply flag", () => {
+    const rejectPositionals = () =>
+      rejectUnknownFlags({
+        known: ["bucket"],
+        usage: "usage",
+        positionals: "reject",
+      });
+    for (const bad of [["--apply", "false"], ["--apply=false"]]) {
+      withArgs("--bucket", "fixture", ...bad);
+      expect(exitedWith(rejectPositionals)).toBe(1);
+    }
+    withArgs("--bucket=fixture");
+    expect(exitedWith(rejectPositionals)).toBe("returned");
+    expect(readApplyFlag("usage")).toBe(false);
+    withArgs("--apply", "--bucket", "fixture");
+    expect(exitedWith(rejectPositionals)).toBe("returned");
+    expect(readApplyFlag("usage")).toBe(true);
+  });
 });

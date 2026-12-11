@@ -51,6 +51,8 @@ import {
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { pickDefined } from "@/api/lib/pick-defined";
+import { scheduleWorkspaceTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
+import type { TimerWorkspaceChange } from "@/api/lib/push/timer-activity-queue";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
@@ -352,6 +354,7 @@ export type UpdateWorkspaceHandlerProps = {
   workspaceId: SafeId<"workspace">;
   recordAuditEvent: AuditRecorder;
   body: v.InferOutput<typeof updateWorkspaceBodySchema>;
+  scheduleTimerActivityRefresh?: (workspace: TimerWorkspaceChange) => void;
 };
 
 /** Repairs the matter's search projection after the response, off the request. */
@@ -368,6 +371,16 @@ const flushUpdatedWorkspaceSearch = (workspaceId: SafeId<"workspace">) => {
         ),
       "workspaces-update.flush-workspace-search-repairs",
     );
+  });
+};
+
+/** Refreshes Lock Screen timer activities for a renamed matter after commit. */
+const refreshRenamedWorkspaceTimerActivities = (
+  workspace: TimerWorkspaceChange,
+  schedule: (workspace: TimerWorkspaceChange) => void,
+) => {
+  afterCommit(() => {
+    schedule(workspace);
   });
 };
 
@@ -481,6 +494,7 @@ export const updateWorkspaceHandler = async function* ({
   workspaceId,
   recordAuditEvent,
   body,
+  scheduleTimerActivityRefresh = scheduleWorkspaceTimerActivityUpdates,
 }: UpdateWorkspaceHandlerProps) {
   const txResult = await safeDb(async (tx) => {
     await withAggregateLock({
@@ -598,7 +612,7 @@ export const updateWorkspaceHandler = async function* ({
     };
     // A body that names no writable field leaves the matter as it is.
     if (Object.keys(values).length === 0) {
-      return { ok: true as const };
+      return { ok: true as const, nameChanged: false };
     }
     const updated = await tx
       .update(workspaces)
@@ -618,6 +632,7 @@ export const updateWorkspaceHandler = async function* ({
     }
 
     const changes = workspaceAuditChanges(body, workspace);
+    const nameChanged = body.name !== undefined && body.name !== workspace.name;
     const visibilityChange =
       body.visibility === undefined || body.visibility === workspace.visibility
         ? null
@@ -649,7 +664,7 @@ export const updateWorkspaceHandler = async function* ({
 
     await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
-    return { ok: true as const };
+    return { ok: true as const, nameChanged };
   });
 
   if (Result.isError(txResult)) {
@@ -681,6 +696,12 @@ export const updateWorkspaceHandler = async function* ({
   }
 
   flushUpdatedWorkspaceSearch(workspaceId);
+  if (failure.nameChanged) {
+    refreshRenamedWorkspaceTimerActivities(
+      { organizationId, workspaceId },
+      scheduleTimerActivityRefresh,
+    );
+  }
 
   return Result.ok({});
 };

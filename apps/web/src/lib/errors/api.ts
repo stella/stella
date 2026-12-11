@@ -397,6 +397,13 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.notAFile]: "errors.apiCodes.sharepointNotAFile",
   [SHAREPOINT_REFUSAL_CODE.fileTooLarge]:
     "errors.apiCodes.sharepointFileTooLarge",
+  [SHAREPOINT_REFUSAL_CODE.syncUnavailable]:
+    "errors.apiCodes.sharepointSyncUnavailable",
+  [SHAREPOINT_REFUSAL_CODE.notLinked]: "errors.apiCodes.sharepointNotLinked",
+  [SHAREPOINT_REFUSAL_CODE.remoteDeleted]:
+    "errors.apiCodes.sharepointRemoteDeleted",
+  [SHAREPOINT_REFUSAL_CODE.linkChanged]:
+    "errors.apiCodes.sharepointLinkChanged",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**

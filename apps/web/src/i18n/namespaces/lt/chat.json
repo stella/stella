@@ -434,15 +434,17 @@
     "loadEarlierMessagesError": "Nepavyko įkelti ankstesnių žinučių",
     "loadingEarlierMessages": "Kraunamos ankstesnės žinutės…",
     "localFilesUndo": {
+      "checking": "Tikrinami aplanko pakeitimai",
       "computer": {
         "failed": "Atšaukimas jūsų kompiuteryje nebuvo baigtas. Kai kurie failai jau galėjo pasikeisti, todėl patikrinkite pokalbio aplanką.",
         "folderBusy": "Šį aplanką jūsų kompiuteryje naudoja kitas vykdymas. Bandykite dar kartą, kai jis baigsis.",
         "noCheckpoint": "Jūsų kompiuteryje nėra išsaugotos failų kopijos iš laiko prieš šį žingsnį, todėl niekas neatšaukta.",
         "updateForEarlier": "Atnaujinkite stella desktop, kad galėtumėte atšaukti ankstesnių žinučių pakeitimus."
       },
+      "confirmCount": "{count, plural, one {Nuo šios žinutės aplanke pasikeitė # failas. Atkurti jį?} few {Nuo šios žinutės aplanke pasikeitė # failai. Atkurti juos?} many {Nuo šios žinutės aplanke pasikeitė # failo. Atkurti juos?} other {Nuo šios žinutės aplanke pasikeitė # failų. Atkurti juos?}}",
+      "confirmUnknown": "Failai aplanke nuo šios žinutės galėjo pasikeisti. Atkurti juos?",
       "conversationRestarts": "Agentas pradės iš naujo nuo šio pokalbio teksto, nes atsakymas prieš šią žinutę nebuvo baigtas.",
       "expired": "Jūsų kompiuteris laiku neatsakė. Bandykite dar kartą.",
-      "option": "Taip pat atšaukti failų pakeitimus nuo šios žinutės",
       "optionHint": "Bus atšaukti ir pakeitimai, kuriuos aplanke atlikote patys.",
       "pending": "Atšaukiami failų pakeitimai jūsų kompiuteryje",
       "refused": {
@@ -454,7 +456,9 @@
         "severalFolders": "Vėlesnės žinutės buvo vykdomos kitame kompiuteryje arba kitame aplanke.",
         "threadBusy": "Šis pokalbis dar vyksta. Bandykite dar kartą, kai jis baigsis."
       },
-      "restored": "Failų pakeitimai atšaukti"
+      "restored": "Failų pakeitimai atšaukti",
+      "sendAndRevert": "Siųsti ir atkurti failus",
+      "sendKeepFiles": "Siųsti, palikti failus"
     },
     "localRun": {
       "backgroundTasks": "{count, plural, one {Fone vykdoma # užduotis} few {Fone vykdomos # užduotys} many {Fone vykdoma # užduoties} other {Fone vykdoma # užduočių}}",

@@ -51,6 +51,7 @@ import {
 } from "./harness/codex/protocol";
 import { HARNESS_CONTINUATION_EVENT } from "./harness/stream-chunks";
 import {
+  SIDECAR_DIFF_OUTCOMES,
   SIDECAR_HOLDER_MODES,
   SIDECAR_HOST_MESSAGE,
   SIDECAR_PROBE_FAILURES,
@@ -1236,6 +1237,11 @@ const SIDECAR_HOST_FIELDS: Readonly<
     runId: IDENTIFIER,
     workspaceDir: SIZE,
   },
+  "folder.diff": {
+    requestId: IDENTIFIER,
+    runId: IDENTIFIER,
+    workspaceDir: SIZE,
+  },
   drain: {},
   shutdown: {},
 };
@@ -1331,6 +1337,11 @@ const SIDECAR_FIELDS: Readonly<Record<SidecarMessage["type"], Fields>> = {
   "folder.restored": {
     requestId: IDENTIFIER,
     outcome: vocabulary(SIDECAR_RESTORE_OUTCOMES),
+  },
+  "folder.diffed": {
+    requestId: IDENTIFIER,
+    outcome: vocabulary(SIDECAR_DIFF_OUTCOMES),
+    changedFileCount: NUMBER,
   },
   "background.tasks": { runId: IDENTIFIER, count: NUMBER },
   "run.session_lost": {

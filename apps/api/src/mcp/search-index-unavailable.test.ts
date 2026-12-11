@@ -825,14 +825,23 @@ describe("public corpus statement budgets", () => {
     expect(classes.has("search_boe_legislation")).toBe(false);
     const exercised: string[] = [];
     const admitted: string[] = [];
-    for (const toolName of classes.keys()) {
-      await handleMcpToolCall({
+    // Compatibility search leases its corpus and matter reads within the tool.
+    const leasesAtDispatch = (name: string) =>
+      name !== "search" && !CONTINUABLE_PUBLIC_READ_TOOLS.has(name);
+    const success = {
+      content: [{ type: "text", text: "read complete" }],
+    } satisfies CallToolResult;
+    for (const [toolName, corpusClass] of classes) {
+      const result = await handleMcpToolCall({
         toolName: uncheckedMcpToolName(
           toolName,
           "sends {} to each corpus tool, so dispatch admits it under its class budget whatever its input",
         ),
         args: {},
-        context: createContext(),
+        context: {
+          ...createContext(),
+          request: new Request("https://example.test/mcp"),
+        },
         dependencies: {
           admitPublicRead: async ({ run }) => {
             admitted.push(toolName);
@@ -843,14 +852,10 @@ describe("public corpus statement budgets", () => {
           },
           dispatchGatewayToolCall: async () => {
             exercised.push(toolName);
-            if (!CONTINUABLE_PUBLIC_READ_TOOLS.has(toolName)) {
+            if (leasesAtDispatch(toolName)) {
               expect(admitted.at(-1)).toBe(toolName);
             }
             expect(getPublicReadSignal()).toBeDefined();
-            const corpusClass = classes.get(toolName);
-            if (corpusClass === undefined) {
-              throw new Error("Missing corpus class");
-            }
             expect(getPublicReadStatementTimeoutMs()).toBe(
               PUBLIC_READ_STATEMENT_TIMEOUT_MS[corpusClass],
             );
@@ -858,17 +863,16 @@ describe("public corpus statement budgets", () => {
             expect(getPublicReadStatementTimeoutMs()).toBe(
               PUBLIC_READ_STATEMENT_TIMEOUT_MS[corpusClass],
             );
-            return null;
+            return { type: "external_mcp", result: success };
           },
         },
       });
+      expect(result, toolName).toEqual(success);
       expect(getPublicReadStatementTimeoutMs()).toBeUndefined();
     }
     expect(exercised.toSorted()).toEqual([...classes.keys()].toSorted());
     expect(admitted.toSorted()).toEqual(
-      exercised
-        .filter((name) => !CONTINUABLE_PUBLIC_READ_TOOLS.has(name))
-        .toSorted(),
+      exercised.filter(leasesAtDispatch).toSorted(),
     );
   });
 

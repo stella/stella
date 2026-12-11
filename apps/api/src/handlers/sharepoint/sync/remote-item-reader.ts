@@ -6,8 +6,8 @@
 import { panic, Result } from "better-result";
 
 import {
-  SHAREPOINT_REFUSAL_CODE,
-  type SharepointRefusalCode,
+  SHAREPOINT_GRAPH_REFUSAL_CODE,
+  type SharepointGraphRefusalCode,
 } from "@stll/api-contract/sharepoint";
 
 import {
@@ -99,14 +99,14 @@ export type RemoteItemReader = (
   options: ReadRemoteItemsOptions,
 ) => Promise<Result<RemoteReadBatch, SharepointGraphError>>;
 
-const SHAREPOINT_REFUSAL_CODES: ReadonlySet<string> = new Set(
-  Object.values(SHAREPOINT_REFUSAL_CODE),
+const SHAREPOINT_GRAPH_REFUSAL_CODES: ReadonlySet<string> = new Set(
+  Object.values(SHAREPOINT_GRAPH_REFUSAL_CODE),
 );
 
-const isSharepointRefusal = (
+const isSharepointGraphRefusal = (
   code: string | undefined,
-): code is SharepointRefusalCode =>
-  code !== undefined && SHAREPOINT_REFUSAL_CODES.has(code);
+): code is SharepointGraphRefusalCode =>
+  code !== undefined && SHAREPOINT_GRAPH_REFUSAL_CODES.has(code);
 
 /** One conditional read per item; stops at the first throttling answer. */
 export const readRemoteItemsOneByOne: RemoteItemReader = async ({
@@ -138,14 +138,14 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
       continue;
     }
     const { code } = read.error;
-    if (!isSharepointRefusal(code)) {
+    if (!isSharepointGraphRefusal(code)) {
       reads.push({ type: REMOTE_ITEM_READ.failed, linkId, error: read.error });
       continue;
     }
     switch (code) {
-      case SHAREPOINT_REFUSAL_CODE.reconnectRequired:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.reconnectRequired:
         return Result.err(read.error);
-      case SHAREPOINT_REFUSAL_CODE.throttled:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.throttled:
         return Result.ok({
           reads,
           end: {
@@ -155,24 +155,24 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
               panic("A throttling refusal carries its Retry-After"),
           },
         });
-      case SHAREPOINT_REFUSAL_CODE.notFound:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.notFound:
         reads.push({
           type: REMOTE_ITEM_READ.observed,
           linkId,
           observation: { type: REMOTE_OBSERVATION.unavailable },
         });
         break;
-      case SHAREPOINT_REFUSAL_CODE.accessDenied:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.accessDenied:
         reads.push({
           type: REMOTE_ITEM_READ.observed,
           linkId,
           observation: { type: REMOTE_OBSERVATION.accessLost },
         });
         break;
-      case SHAREPOINT_REFUSAL_CODE.notConnected:
-      case SHAREPOINT_REFUSAL_CODE.invalidCursor:
-      case SHAREPOINT_REFUSAL_CODE.notAFile:
-      case SHAREPOINT_REFUSAL_CODE.fileTooLarge:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.notConnected:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.invalidCursor:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.notAFile:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.fileTooLarge:
         reads.push({
           type: REMOTE_ITEM_READ.failed,
           linkId,

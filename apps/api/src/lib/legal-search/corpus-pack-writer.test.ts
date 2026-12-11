@@ -17,6 +17,7 @@ import type {
   CorpusPackDocument,
   CorpusPackMemberInput,
 } from "@/api/lib/legal-search/corpus-pack-writer";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 const JURISDICTION = "CZE";
 const FIRST_DOCUMENT = "0d2f4a5e-9c1b-4c62-8b1a-3f6f2f8f9e10";
@@ -284,6 +285,36 @@ describe("transferring a batch's packs", () => {
     expect(canceled).toBe(true);
     expect(puts).toBe(0);
   });
+
+  test.each(["HEAD", "PUT"] as const)(
+    "strict corpus pack writes cancel an in-flight production %s",
+    async (method) => {
+      const planned = (
+        await planCorpusPacks({ jurisdiction: JURISDICTION, documents })
+      ).unwrap("pack plans");
+      const pack = planned.packs.at(0) ?? expect.unreachable();
+      const store = startFakeS3();
+      const controller = new AbortController();
+      const held = store.holdNext({ method, keyIncludes: pack.packKey });
+      try {
+        const pending = putCorpusPacks({
+          packs: [pack],
+          signal: controller.signal,
+          s3Policy: { mode: "maintenance-strict", signal: controller.signal },
+        });
+        await held.reached;
+        controller.abort(new DOMException("fixture stop", "AbortError"));
+        expect((await pending).isErr()).toBe(true);
+        await held.aborted;
+        expect(
+          store.requests.map(({ method: requestMethod }) => requestMethod),
+        ).toEqual(method === "HEAD" ? ["HEAD"] : ["HEAD", "PUT"]);
+      } finally {
+        held.release();
+        store.stop();
+      }
+    },
+  );
 
   test("a canceled pack PUT ends the batch without starting a second pack", async () => {
     const planned = await planCorpusPacks({

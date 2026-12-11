@@ -45,6 +45,8 @@ export const AcpJsonRpcMessageSchema = v.union([
 export const ACP_ERROR = {
   authRequired: -32_000,
   resourceNotFound: -32_002,
+  quotaExceeded: -32_003,
+  overloaded: -32_004,
   invalidRequest: -32_600,
   methodNotFound: -32_601,
   invalidParams: -32_602,
@@ -55,6 +57,7 @@ export const ACP_ERROR = {
 const ACP_CLIENT_REQUESTS = [
   "initialize",
   "authenticate",
+  "auth/status",
   "session/new",
   "session/load",
   "session/resume",
@@ -76,9 +79,28 @@ export const ACP_AGENT_REQUESTS = {
 
 export const ACP_AGENT_NOTIFICATIONS = {
   update: "session/update",
+  /** The agent's authentication status changed on the connection. */
+  authStatusUpdate: "auth/status_update",
   /** The agent withdraws a request it sent, such as a permission request. */
   cancelRequest: "$/cancel_request",
 } as const;
+
+/** Known states reported by `auth/status` and `auth/status_update`. */
+const ACP_AUTH_STATES = [
+  "authenticated",
+  "unauthenticated",
+  "not_required",
+  "unknown",
+] as const;
+type AcpAuthState = (typeof ACP_AUTH_STATES)[number];
+
+export const isAcpAuthState = (state: string): state is AcpAuthState =>
+  ACP_AUTH_STATES.some((known) => known === state);
+
+/** `auth/status` response and `auth/status_update` notification payload. */
+export const AcpAuthStatusSchema = v.object({
+  state: v.string(),
+});
 
 /** `$/cancel_request`: the request the agent stopped waiting for. */
 export const AcpCancelRequestSchema = v.object({ requestId: RequestId });
@@ -105,6 +127,11 @@ export const AcpInitializeResponseSchema = v.object({
       ),
       mcpCapabilities: v.nullish(
         v.object({ http: v.nullish(v.boolean()), sse: v.nullish(v.boolean()) }),
+      ),
+      auth: v.nullish(
+        v.object({
+          status: v.nullish(looseRecord),
+        }),
       ),
       sessionCapabilities: v.nullish(
         v.object({

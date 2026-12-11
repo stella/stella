@@ -11,9 +11,15 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
+import fc from "fast-check";
 import * as v from "valibot";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import {
+  assertProperty,
+  failAfterTimeLimit,
+  propertyTestTimeout,
+} from "@stll/property-testing";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -1079,5 +1085,282 @@ describe("global timer lifecycle", () => {
       state: "running",
       workspaceId: null,
     });
+  });
+
+  test("random timer lifecycle sequences preserve single-running, elapsed-time, and idempotent-confirm invariants", async () => {
+    type TimerId = typeof timeTimers.$inferSelect.id;
+    type EntryId = typeof timeEntries.$inferSelect.id;
+    type ModelTimer = {
+      status: "running" | "paused" | "confirmed" | "discarded";
+      accumulatedSeconds: number;
+      lastResumedAtMs: number | null;
+      entryId: EntryId | null;
+    };
+    type Step =
+      | { type: "advance"; seconds: number }
+      | { type: "start" }
+      | { type: "pause"; slot: number }
+      | { type: "resume"; slot: number }
+      | { type: "confirm"; slot: number }
+      | { type: "discard"; slot: number };
+
+    const stepArb: fc.Arbitrary<Step> = fc.oneof(
+      fc.record({
+        type: fc.constant("advance" as const),
+        seconds: fc.integer({ min: 1, max: 180 }),
+      }),
+      fc.constant({ type: "start" as const }),
+      fc.record({
+        type: fc.constant("pause" as const),
+        slot: fc.integer({ min: 0, max: 5 }),
+      }),
+      fc.record({
+        type: fc.constant("resume" as const),
+        slot: fc.integer({ min: 0, max: 5 }),
+      }),
+      fc.record({
+        type: fc.constant("confirm" as const),
+        slot: fc.integer({ min: 0, max: 5 }),
+      }),
+      fc.record({
+        type: fc.constant("discard" as const),
+        slot: fc.integer({ min: 0, max: 5 }),
+      }),
+    );
+
+    const elapsedSeconds = (timer: ModelTimer, nowMs: number): number =>
+      timer.status === "running" && timer.lastResumedAtMs !== null
+        ? timer.accumulatedSeconds +
+          Math.floor((nowMs - timer.lastResumedAtMs) / 1000)
+        : timer.accumulatedSeconds;
+
+    const pauseRunningInModel = (
+      model: Map<TimerId, ModelTimer>,
+      nowMs: number,
+    ): void => {
+      for (const timer of model.values()) {
+        if (timer.status === "running") {
+          timer.accumulatedSeconds = elapsedSeconds(timer, nowMs);
+          timer.status = "paused";
+          timer.lastResumedAtMs = null;
+        }
+      }
+    };
+
+    await assertProperty(
+      "random timer lifecycle sequences preserve single-running, elapsed-time, and idempotent-confirm invariants",
+      fc.asyncProperty(
+        fc.array(stepArb, { minLength: 4, maxLength: 14 }),
+        async (steps) => {
+          await db
+            .delete(timeTimers)
+            .where(eq(timeTimers.organizationId, ids.orgA));
+          await db
+            .delete(timeEntries)
+            .where(
+              and(
+                eq(timeEntries.organizationId, ids.orgA),
+                eq(timeEntries.userId, ids.userA1),
+              ),
+            );
+
+          let nowMs = Date.parse(START);
+          setSystemTime(new Date(nowMs));
+
+          const model = new Map<TimerId, ModelTimer>();
+          const knownIds: TimerId[] = [];
+          const pickId = (slot: number): TimerId | null =>
+            knownIds.length === 0
+              ? null
+              : (knownIds.at(slot % knownIds.length) ?? null);
+
+          for (const step of steps) {
+            switch (step.type) {
+              case "advance": {
+                nowMs += step.seconds * 1000;
+                setSystemTime(new Date(nowMs));
+                break;
+              }
+              case "start": {
+                const created = await start();
+                pauseRunningInModel(model, nowMs);
+                model.set(created.id, {
+                  status: "running",
+                  accumulatedSeconds: 0,
+                  lastResumedAtMs: nowMs,
+                  entryId: null,
+                });
+                knownIds.push(created.id);
+                break;
+              }
+              case "pause": {
+                const targetId = pickId(step.slot);
+                if (targetId === null) {
+                  break;
+                }
+                const entry = model.get(targetId);
+                const result = await pauseTimer.handler(
+                  createTestHandlerContext<
+                    Parameters<typeof pauseTimer.handler>[0]
+                  >({
+                    ...context(),
+                    params: { id: targetId },
+                  }),
+                );
+                if (
+                  entry !== undefined &&
+                  (entry.status === "running" || entry.status === "paused")
+                ) {
+                  expect("code" in result).toBe(false);
+                  if (entry.status === "running") {
+                    entry.accumulatedSeconds = elapsedSeconds(entry, nowMs);
+                    entry.status = "paused";
+                    entry.lastResumedAtMs = null;
+                  }
+                } else {
+                  expect("code" in result).toBe(true);
+                }
+                break;
+              }
+              case "resume": {
+                const targetId = pickId(step.slot);
+                if (targetId === null) {
+                  break;
+                }
+                const entry = model.get(targetId);
+                const result = await resumeTimer.handler(
+                  createTestHandlerContext<
+                    Parameters<typeof resumeTimer.handler>[0]
+                  >({
+                    ...context(),
+                    params: { id: targetId },
+                  }),
+                );
+                if (
+                  entry !== undefined &&
+                  (entry.status === "running" || entry.status === "paused")
+                ) {
+                  expect("code" in result).toBe(false);
+                  if (entry.status === "paused") {
+                    pauseRunningInModel(model, nowMs);
+                    entry.status = "running";
+                    entry.lastResumedAtMs = nowMs;
+                  }
+                } else {
+                  expect("code" in result).toBe(true);
+                }
+                break;
+              }
+              case "confirm": {
+                const targetId = pickId(step.slot);
+                if (targetId === null) {
+                  break;
+                }
+                const entry = model.get(targetId);
+                const result = await confirm(targetId);
+                if (entry === undefined || entry.status === "discarded") {
+                  expect("code" in result).toBe(true);
+                } else if (entry.status === "confirmed") {
+                  // Confirming an already-confirmed timer is idempotent and returns the same entry ID.
+                  expect("code" in result).toBe(false);
+                  if (!("code" in result) && entry.entryId !== null) {
+                    expect(result.id).toBe(entry.entryId);
+                  }
+                } else {
+                  expect("code" in result).toBe(false);
+                  if (!("code" in result)) {
+                    entry.accumulatedSeconds = elapsedSeconds(entry, nowMs);
+                    entry.status = "confirmed";
+                    entry.lastResumedAtMs = null;
+                    entry.entryId = result.id;
+                  }
+                }
+                break;
+              }
+              case "discard": {
+                const targetId = pickId(step.slot);
+                if (targetId === null) {
+                  break;
+                }
+                const entry = model.get(targetId);
+                const result = await discardTimer.handler(
+                  createTestHandlerContext<
+                    Parameters<typeof discardTimer.handler>[0]
+                  >({
+                    ...context(),
+                    params: { id: targetId },
+                  }),
+                );
+                if (
+                  entry !== undefined &&
+                  (entry.status === "running" || entry.status === "paused")
+                ) {
+                  expect("code" in result).toBe(false);
+                  entry.status = "discarded";
+                  entry.lastResumedAtMs = null;
+                } else {
+                  expect("code" in result).toBe(true);
+                }
+                break;
+              }
+            }
+
+            // Assert persisted DB invariants after every step.
+            const liveRows = await db
+              .select()
+              .from(timeTimers)
+              .where(
+                and(
+                  eq(timeTimers.organizationId, ids.orgA),
+                  eq(timeTimers.userId, ids.userA1),
+                ),
+              );
+            const runningRows = liveRows.filter(
+              (row) => row.state === "running",
+            );
+            expect(runningRows.length).toBeLessThanOrEqual(1);
+
+            const expectedLive: [
+              TimerId,
+              ModelTimer & { status: "running" | "paused" },
+            ][] = [];
+            for (const [id, value] of model.entries()) {
+              if (value.status === "running" || value.status === "paused") {
+                expectedLive.push([id, { ...value, status: value.status }]);
+              }
+            }
+            expect(liveRows).toHaveLength(expectedLive.length);
+            const rowById = new Map(liveRows.map((row) => [row.id, row]));
+            for (const [id, expected] of expectedLive) {
+              const row = rowById.get(id);
+              expect(row).toBeDefined();
+              expect(row?.state).toBe(expected.status);
+              expect(row?.accumulatedSeconds).toBe(expected.accumulatedSeconds);
+            }
+
+            const expectedConfirmedIds = [...model.values()]
+              .map((value) => value.entryId)
+              .filter((id): id is EntryId => id !== null)
+              .toSorted();
+            const entryRows = await db
+              .select({ id: timeEntries.id })
+              .from(timeEntries)
+              .where(
+                and(
+                  eq(timeEntries.organizationId, ids.orgA),
+                  eq(timeEntries.userId, ids.userA1),
+                ),
+              );
+            expect(entryRows.map((row) => row.id).toSorted()).toEqual(
+              expectedConfirmedIds,
+            );
+          }
+        },
+      ),
+      {
+        numRuns: 15,
+        plugins: [failAfterTimeLimit(propertyTestTimeout(60_000))],
+      },
+    );
   });
 });

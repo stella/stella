@@ -154,6 +154,7 @@ const decodedPayload = async (
   decisionId: SafeId<"caseLawDecision">,
 ): Promise<{
   frames: Uint8Array[];
+  textBytes: number;
   contentHash: string;
   payload: CorpusPayloadColumns;
 }> => {
@@ -175,6 +176,7 @@ const decodedPayload = async (
   }
   return {
     frames,
+    textBytes: Buffer.byteLength(text, "utf-8"),
     // Over the stored strings, before any parse could reshape them.
     contentHash: storedCorpusContentHash({ text, sections, ast }),
     payload: {
@@ -185,7 +187,7 @@ const decodedPayload = async (
   };
 };
 
-type BulkChunkInput = {
+export type BulkChunkInput = {
   /** The shard's member file, as `readAdmittedBulkShard` read it. */
   members: Uint8Array;
   /** Exactly the lines `fromRecord` to `toRecord`, in line order. */
@@ -251,6 +253,14 @@ export const prepareBulkChunk = async ({
         refused(
           { type: "chunk-invalid" },
           `Line ${line}'s members do not hash to the content hash its record states`,
+        ),
+      );
+    }
+    if (decoded.textBytes !== (payload.fulltextBytes ?? 0)) {
+      return Result.err(
+        refused(
+          { type: "chunk-invalid" },
+          `Line ${line}'s text frame does not match its declared byte count`,
         ),
       );
     }
@@ -384,7 +394,7 @@ const writeDependentsTx = async (
 };
 
 /** What a committed chunk wrote, and how long it held the graph. */
-type LoadedBulkChunk = {
+export type LoadedBulkChunk = {
   progress: BulkLoadShardProgress;
   inserted: number;
   /** In line order: the pre-check's and the writer's. */
@@ -504,6 +514,7 @@ export const loadBulkChunk = async ({
   chunk,
   mode,
   signal,
+  clock = () => performance.now(),
 }: {
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
@@ -513,6 +524,7 @@ export const loadBulkChunk = async ({
   chunk: PreparedBulkChunk;
   mode: CorpusStorageMode;
   signal?: AbortSignal;
+  clock?: () => number;
 }): Promise<Result<LoadedBulkChunk, BulkLoadRefusedError>> => {
   if (citationModeOf(jurisdiction) !== CITATION_MODE.ANNOTATION_ONLY) {
     return panic(
@@ -537,20 +549,24 @@ export const loadBulkChunk = async ({
   const entries = chunk.decisions.flatMap(({ line, framed }) =>
     loadable.has(line) ? [framed] : [],
   );
-  const stageStarted = performance.now();
-  const staged = await stageFramedCorpusPayloads({
+  const stageStarted = clock();
+  const { staged, packFailures } = await stageFramedCorpusPayloads({
     scopedDb,
     putPacks,
     entries,
     ...(signal === undefined ? {} : { signal }),
   });
-  const stageMs = performance.now() - stageStarted;
+  const stageMs = clock() - stageStarted;
   if (staged.size !== entries.length) {
     return Result.err(
-      refused(
-        { type: "payloads-unstaged", decisions: entries.length - staged.size },
-        `${entries.length - staged.size} of the chunk's ${entries.length} payloads did not land in a pack`,
-      ),
+      new BulkLoadRefusedError({
+        refusal: {
+          type: "payloads-unstaged",
+          decisions: entries.length - staged.size,
+        },
+        message: `${entries.length - staged.size} of the chunk's ${entries.length} payloads did not land in a pack`,
+        packFailures,
+      }),
     );
   }
   const observation = {
@@ -565,13 +581,13 @@ export const loadBulkChunk = async ({
   const byLine = new Map(
     chunk.decisions.map((decision) => [decision.line, decision]),
   );
-  const gateAsked = performance.now();
+  const gateAsked = clock();
   const committed = await Result.tryPromise({
     try: async () =>
       await runExclusiveCitationGraphTransaction(
         scopedDb,
         async (tx: ExclusiveCitationGraphTransaction<Transaction>) => {
-          const gateHeld = performance.now();
+          const gateHeld = clock();
           await claimBulkLoadChunkTx(tx, { key, fromRecord: chunk.fromRecord });
           const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(
             tx,
@@ -645,8 +661,7 @@ export const loadBulkChunk = async ({
             progress,
             inserted: written.inserted.length,
             exceptions,
-            gateWaitMs: gateHeld - gateAsked,
-            gateHoldMs: performance.now() - gateHeld,
+            gateHeld,
           };
         },
       ),
@@ -664,6 +679,13 @@ export const loadBulkChunk = async ({
     // No refusal: the database or a store failed the chunk. Stop the load loudly.
     return panic("A bulk load chunk failed to run", cause);
   }
-  const { gateWaitMs, gateHoldMs, ...loaded } = committed.value;
-  return Result.ok({ ...loaded, timings: { stageMs, gateWaitMs, gateHoldMs } });
+  const { gateHeld, ...loaded } = committed.value;
+  return Result.ok({
+    ...loaded,
+    timings: {
+      stageMs,
+      gateWaitMs: gateHeld - gateAsked,
+      gateHoldMs: clock() - gateHeld,
+    },
+  });
 };

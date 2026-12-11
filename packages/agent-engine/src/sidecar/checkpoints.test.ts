@@ -30,6 +30,7 @@ import {
   type CheckpointLimits,
   checkpointStoreOf,
   type CheckpointUnavailableReason,
+  diffCheckpoint,
   lockAt,
   restoreCheckpoint,
 } from "./checkpoints";
@@ -1332,6 +1333,93 @@ describe("a run folder's checkpoint", () => {
       write(workspaceDir, "a.txt", "changed");
       const { runId: next } = await capture(workspaceDir);
       expect(manifestIds(workspaceDir)).toEqual([runId, next].toSorted());
+    });
+  });
+
+  describe("count-only diff", () => {
+    test("reports 0 changed files when the folder matches the checkpoint", async () => {
+      const { workspaceDir } = place();
+      write(workspaceDir, "brief.txt", "initial draft");
+      write(workspaceDir, "sub/exhibit.txt", "exhibit A");
+      const { runId } = await capture(workspaceDir);
+
+      const diff = await diffCheckpoint({
+        workspaceDir,
+        runId,
+        log: (line) => {
+          logged.push(line);
+        },
+      });
+      expect(diff).toEqual({
+        outcome: "ok",
+        changedFileCount: 0,
+        detail: null,
+      });
+      expect(Object.keys(diff).toSorted()).toEqual([
+        "changedFileCount",
+        "detail",
+        "outcome",
+      ]);
+      expect(logged).toEqual([]);
+    });
+
+    test("counts modified, added, and deleted files without leaking filenames, paths, or sizes", async () => {
+      const { workspaceDir } = place();
+      const secretName = "privileged-settlement-draft.docx";
+      write(workspaceDir, secretName, "v1");
+      write(workspaceDir, "keep.txt", "unchanged");
+      write(workspaceDir, "remove-me.txt", "to delete");
+      const { runId } = await capture(workspaceDir);
+
+      // Modify one file (change content/size), delete one, add two.
+      write(workspaceDir, secretName, "v2 with more text");
+      unlinkSync(path.join(workspaceDir, "remove-me.txt"));
+      write(workspaceDir, "added-1.txt", "new");
+      write(workspaceDir, "nested/added-2.txt", "also new");
+
+      const diff = await diffCheckpoint({
+        workspaceDir,
+        runId,
+        log: (line) => {
+          logged.push(line);
+        },
+      });
+      expect(diff).toEqual({
+        outcome: "ok",
+        changedFileCount: 4,
+        detail: null,
+      });
+      const serialized = JSON.stringify({ diff, logged });
+      expect(serialized).not.toContain(secretName);
+      expect(serialized).not.toContain("remove-me.txt");
+      expect(serialized).not.toContain("added-1.txt");
+      expect(serialized).not.toContain(workspaceDir);
+    });
+
+    test("reports no_checkpoint when none exists or the checkpoint was already undone", async () => {
+      const { workspaceDir } = place();
+      const missing = await diffCheckpoint({
+        workspaceDir,
+        runId: crypto.randomUUID(),
+        log: (line) => {
+          logged.push(line);
+        },
+      });
+      expect(missing).toEqual({ outcome: "no_checkpoint", detail: null });
+
+      write(workspaceDir, "memo.txt", "before");
+      const { runId } = await capture(workspaceDir);
+      write(workspaceDir, "memo.txt", "after");
+      expect((await restore(workspaceDir, runId)).outcome).toBe("restored");
+
+      const afterUndo = await diffCheckpoint({
+        workspaceDir,
+        runId,
+        log: (line) => {
+          logged.push(line);
+        },
+      });
+      expect(afterUndo).toEqual({ outcome: "no_checkpoint", detail: null });
     });
   });
 });

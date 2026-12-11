@@ -51,9 +51,11 @@ const UNDO_PATH = `/v1/chat/threads/${THREAD_ID}/messages/${MESSAGE_ID}/local-fi
 /** The undo endpoint as a test sets it, and what reached it, in order. */
 const server: {
   read: ChatLocalFilesUndoRead;
+  /** Optional response for `GET ...?diff=true`; falls back to `read`. */
+  diffRead: ChatLocalFilesUndoRead | null;
   answer: { status: number; body: ChatLocalFilesUndoAnswer };
-  /** Every call the page made: `undo` for a request, `send` for an edit. */
-  calls: ("undo" | "send")[];
+  /** Every call the page made: `diff` for a diff check, `undo` for a request, `send` for an edit. */
+  calls: ("diff" | "undo" | "send")[];
   reads: number;
   /** When set, the undo request answers only once it settles. */
   undoHeld: Promise<undefined> | null;
@@ -63,6 +65,7 @@ const server: {
     conversation: { type: "continues" },
     undo: null,
   },
+  diffRead: null,
   answer: {
     status: 202,
     body: {
@@ -90,6 +93,7 @@ beforeEach(() => {
     conversation: { type: "continues" },
     undo: null,
   };
+  server.diffRead = null;
   server.answer = RESTORED_ANSWER;
   server.calls = [];
   server.reads = 0;
@@ -112,6 +116,10 @@ beforeEach(() => {
           return Response.json(server.answer.body, {
             status: server.answer.status,
           });
+        }
+        if (url.searchParams.get("diff") === "true") {
+          server.calls.push("diff");
+          return Response.json(server.diffRead ?? server.read);
         }
         server.reads += 1;
         return Response.json(server.read);
@@ -669,8 +677,6 @@ describe("pasting into the edit form", () => {
   });
 });
 
-const UNDO_FILES = en.chat.localFilesUndo.option;
-
 /** The read of a chat whose turns since the message worked in a folder. */
 const localRead = (
   files: ChatLocalFilesUndoRead["files"],
@@ -680,21 +686,9 @@ const localRead = (
   undo: null,
 });
 
-/** Click the box's label, as a member does; it answers once React flushed. */
-const toggle = async (box: HTMLElement) => {
-  await act(async () => {
-    fireEvent.click(box.closest("label") ?? box);
-    await Promise.resolve();
-  });
-};
-
-const isDisabled = (control: HTMLElement) =>
-  control.hasAttribute("disabled") ||
-  Object.hasOwn(control.dataset, "disabled") ||
-  control.getAttribute("aria-disabled") === "true";
-
 describe("undoing the file changes made since the message", () => {
-  test("a chat whose turns touched no folder offers no file choice", async () => {
+  test("never shows a checkbox in the edit state, even when local files are available or unavailable", async () => {
+    server.read = localRead({ type: "available" });
     const { actions } = createActions();
     const view = renderMessage({ actions });
 
@@ -712,72 +706,131 @@ describe("undoing the file changes made since the message", () => {
     ).toBeNull();
   });
 
-  test("a local chat offers the box unchecked with its hint, and a send without it sends the edit alone", async () => {
-    server.read = localRead({ type: "available" });
-    const { actions } = createActions();
-    const view = renderMessage({ actions });
-
-    openEditor(view);
-    const box = await view.findByRole("checkbox", { name: UNDO_FILES });
-
-    expect(box.getAttribute("aria-checked")).toBe("false");
-    expect(isDisabled(box)).toBe(false);
-    expect(view.getByText(en.chat.localFilesUndo.optionHint)).toBeDefined();
-    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
-    await waitFor(() => {
-      expect(server.calls).toEqual(["send"]);
-    });
-  });
-
-  test("changes that cannot be undone show the box disabled with why, and the edit alone is sent", async () => {
+  test("submits immediately without prompting when files are unavailable", async () => {
     server.read = localRead({ type: "unavailable", reason: "several_folders" });
     const { actions } = createActions();
     const view = renderMessage({ actions });
 
     openEditor(view);
-    const box = await view.findByRole("checkbox", { name: UNDO_FILES });
+    await waitFor(() => {
+      expect(server.reads).toBe(1);
+    });
+    expect(view.queryByRole("checkbox")).toBeNull();
 
-    expect(isDisabled(box)).toBe(true);
-    expect(
-      view.getByText(en.chat.localFilesUndo.refused.severalFolders),
-    ).toBeDefined();
-    await toggle(box);
-    expect(box.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
     await waitFor(() => {
       expect(server.calls).toEqual(["send"]);
     });
   });
 
-  test("with the box checked the folder is restored first, then the edit is sent", async () => {
+  test("submits immediately without prompting when the count-only diff reports 0 changed files", async () => {
     server.read = localRead({ type: "available" });
+    server.diffRead = localRead({ type: "available", changedFileCount: 0 });
+    const { actions } = createActions();
+    const view = renderMessage({ actions });
+
+    openEditor(view);
+    await waitFor(() => {
+      expect(server.reads).toBe(1);
+    });
+
+    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+    await waitFor(() => {
+      expect(server.calls).toEqual(["diff", "send"]);
+    });
+  });
+
+  test("prompts inline with changed file count, focuses Send keep files, and supports Back and Keep", async () => {
+    server.read = localRead({ type: "available" });
+    server.diffRead = localRead({ type: "available", changedFileCount: 3 });
+    const { actions } = createActions();
+    const view = renderMessage({ actions });
+
+    openEditor(view);
+    await waitFor(() => {
+      expect(server.reads).toBe(1);
+    });
+
+    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+    await view.findByRole("button", {
+      name: en.chat.localFilesUndo.sendKeepFiles,
+    });
+    expect(
+      view.getByText(
+        "3 files in the folder changed since this message. Revert them?",
+      ),
+    ).toBeDefined();
+    expect(view.getByText(en.chat.localFilesUndo.optionHint)).toBeDefined();
+    expect(document.activeElement?.textContent).toBe(
+      en.chat.localFilesUndo.sendKeepFiles,
+    );
+
+    // Clicking Back returns to editing without sending.
+    fireEvent.click(view.getByRole("button", { name: en.common.back }));
+    expect(
+      view.getByRole("button", { name: en.chat.sendPrompt }),
+    ).toBeDefined();
+    expect(server.calls).toEqual(["diff"]);
+
+    // Submitting again and choosing "Send, keep files" submits without reverting.
+    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: en.chat.localFilesUndo.sendKeepFiles,
+      }),
+    );
+    await waitFor(() => {
+      expect(server.calls).toEqual(["diff", "diff", "send"]);
+    });
+  });
+
+  test("clicking Send and revert files restores the folder first, then sends the edit", async () => {
+    server.read = localRead({ type: "available" });
+    server.diffRead = localRead({ type: "available", changedFileCount: 1 });
     const { actions, submitted } = createActions();
     const view = renderMessage({ actions });
 
     openEditor(view);
-    const box = await view.findByRole("checkbox", { name: UNDO_FILES });
-    await toggle(box);
-    expect(box.getAttribute("aria-checked")).toBe("true");
+    await waitFor(() => {
+      expect(server.reads).toBe(1);
+    });
+
     fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+    expect(
+      await view.findByText(
+        "1 file in the folder changed since this message. Revert it?",
+      ),
+    ).toBeDefined();
+    fireEvent.click(
+      view.getByRole("button", { name: en.chat.localFilesUndo.sendAndRevert }),
+    );
 
     await waitFor(() => {
-      expect(server.calls).toEqual(["undo", "send"]);
+      expect(server.calls).toEqual(["diff", "undo", "send"]);
     });
     expect(submitted.map(([messageId]) => messageId)).toEqual([MESSAGE_ID]);
   });
 
   test("an edit cancelled while its undo is answered sends nothing once the folder is restored", async () => {
     server.read = localRead({ type: "available" });
+    server.diffRead = localRead({ type: "available", changedFileCount: 2 });
     const held = Promise.withResolvers<undefined>();
     server.undoHeld = held.promise;
     const { actions, submitted } = createActions();
     const view = renderMessage({ actions });
 
     openEditor(view);
-    await toggle(await view.findByRole("checkbox", { name: UNDO_FILES }));
-    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
     await waitFor(() => {
-      expect(server.calls).toEqual(["undo"]);
+      expect(server.reads).toBe(1);
+    });
+    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: en.chat.localFilesUndo.sendAndRevert,
+      }),
+    );
+    await waitFor(() => {
+      expect(server.calls).toEqual(["diff", "undo"]);
     });
     fireEvent.click(view.getByRole("button", { name: en.common.cancel }));
     expect(view.getByText(SENT_BODY)).toBeDefined();
@@ -791,12 +844,13 @@ describe("undoing the file changes made since the message", () => {
       await Promise.resolve();
     });
 
-    expect(server.calls).toEqual(["undo"]);
+    expect(server.calls).toEqual(["diff", "undo"]);
     expect(submitted).toEqual([]);
   });
 
-  test("a refused undo sends nothing, keeps the draft and says why, the box unchecked", async () => {
+  test("a refused undo sends nothing, keeps the draft and shows why, allowing Send keep files", async () => {
     server.read = localRead({ type: "available" });
+    server.diffRead = localRead({ type: "available", changedFileCount: 2 });
     server.answer = {
       status: 409,
       body: { status: "refused", undo: null, reason: "desktop_offline" },
@@ -806,51 +860,51 @@ describe("undoing the file changes made since the message", () => {
 
     const field = openEditor(view);
     fireEvent.paste(field, { clipboardData: plainTextClipboard(" today") });
-    await toggle(await view.findByRole("checkbox", { name: UNDO_FILES }));
+    await waitFor(() => {
+      expect(server.reads).toBe(1);
+    });
     fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: en.chat.localFilesUndo.sendAndRevert,
+      }),
+    );
 
     expect((await view.findByRole("alert")).textContent).toBe(
       en.chat.localFilesUndo.refused.desktopOffline,
     );
-    expect(server.calls).toEqual(["undo"]);
+    expect(server.calls).toEqual(["diff", "undo"]);
     expect(submitted).toEqual([]);
-    await waitFor(() => {
-      expect(field.getAttribute("contenteditable")).toBe("true");
-    });
     expect(field.textContent).toBe("Review the draft NDA today");
-    expect(
-      view
-        .getByRole("checkbox", { name: UNDO_FILES })
-        .getAttribute("aria-checked"),
-    ).toBe("false");
-    // Sending again sends the edit alone.
-    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+
+    // Member can still send while keeping files.
+    fireEvent.click(
+      view.getByRole("button", { name: en.chat.localFilesUndo.sendKeepFiles }),
+    );
     await waitFor(() => {
-      expect(server.calls).toEqual(["undo", "send"]);
+      expect(server.calls).toEqual(["diff", "undo", "send"]);
     });
   });
 
-  test("changes an earlier undo restored are shown as undone, and a send sends only the edit", async () => {
-    server.read = {
-      ...localRead({ type: "available" }),
-      undo: {
-        restoreId: "018f0000-0000-7000-8000-0000000000c1",
-        state: "restored",
-        reason: null,
-      },
-    };
+  test("falls back to asking without a count when the diff count is unavailable", async () => {
+    server.read = localRead({ type: "available" });
+    server.diffRead = localRead({ type: "available", changedFileCount: null });
     const { actions } = createActions();
     const view = renderMessage({ actions });
 
     openEditor(view);
-    expect(
-      await view.findByText(en.chat.localFilesUndo.restored),
-    ).toBeDefined();
-    expect(view.queryByRole("checkbox")).toBeNull();
-    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
     await waitFor(() => {
-      expect(server.calls).toEqual(["send"]);
+      expect(server.reads).toBe(1);
     });
+
+    fireEvent.click(view.getByRole("button", { name: en.chat.sendPrompt }));
+    await view.findByRole("button", {
+      name: en.chat.localFilesUndo.sendKeepFiles,
+    });
+    expect(view.getByText(en.chat.localFilesUndo.confirmUnknown)).toBeDefined();
+    expect(document.activeElement?.textContent).toBe(
+      en.chat.localFilesUndo.sendKeepFiles,
+    );
   });
 
   test("says the agent starts over when the reply before the message did not finish", async () => {

@@ -225,13 +225,14 @@ export const stageNewCorpusPayloads = async ({
       operation: planStagedEntry,
     })
   ).flatMap((outcome) => (outcome.type === "planned" ? [outcome.plan] : []));
-  for (const [decisionId, { write }] of await stagePlans({
+  const { staged: landed } = await stagePlans({
     scopedDb,
     putPacks,
     planned,
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
-  })) {
+  });
+  for (const [decisionId, { write }] of landed) {
     staged.set(decisionId, write);
   }
   return staged;
@@ -257,6 +258,11 @@ export type FramedCorpusStageEntry = {
   fulltextBytes: number | null;
   /** Its text, sections and ast frames, and any other member that rides with them. */
   members: readonly FramedCorpusMember[];
+};
+
+type FramedCorpusStage = {
+  staged: Map<SafeId<"caseLawDecision">, LandedStage>;
+  packFailures: readonly unknown[];
 };
 
 /**
@@ -285,9 +291,9 @@ export const stageFramedCorpusPayloads = async ({
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   entries: readonly FramedCorpusStageEntry[];
-}): Promise<Map<SafeId<"caseLawDecision">, LandedStage>> => {
+}): Promise<FramedCorpusStage> => {
   if (signal?.aborted === true) {
-    return new Map();
+    return { staged: new Map(), packFailures: [signal.reason] };
   }
   if (
     new Set(entries.map(({ decisionId }) => decisionId)).size !== entries.length
@@ -352,8 +358,9 @@ const stagePlans = async ({
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   planned: readonly StagedPlan[];
-}): Promise<Map<SafeId<"caseLawDecision">, LandedStage>> => {
+}): Promise<FramedCorpusStage> => {
   const staged = new Map<SafeId<"caseLawDecision">, LandedStage>();
+  const packFailures: unknown[] = [];
   const byJurisdiction = new Map<string, StagedPlan[]>();
   for (const plan of planned) {
     const group = byJurisdiction.get(plan.jurisdiction);
@@ -388,6 +395,7 @@ const stagePlans = async ({
   });
   for (const pack of landed) {
     if (Result.isError(pack)) {
+      packFailures.push(pack.error);
       // Its decisions take the unstaged path; the cause is still reported.
       observeFailure(pack.error, {
         sink: stagedPackNotLanded,
@@ -399,7 +407,7 @@ const stagePlans = async ({
       staged.set(decisionId, landedStage);
     }
   }
-  return staged;
+  return { staged, packFailures };
 };
 
 /**

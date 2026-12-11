@@ -25,10 +25,12 @@ import {
   type ReplayTrailEvent,
   serializeReplayArtifact,
 } from "./replay-artifact";
+import { attachSoakTelemetry, type SoakTelemetrySummary } from "./telemetry";
 import {
   hasWorkspaceAction,
   SeededRandom,
   selectWeightedAction,
+  WORKSPACE_ACTION_TYPE,
 } from "./workspace-actions";
 import {
   assertWorkspaceInvariants,
@@ -41,6 +43,7 @@ import {
 
 const DEFAULT_SEED = 20_260_919;
 const DEFAULT_STEPS = 25;
+const HEAP_SAMPLE_INTERVAL_STEPS = 25;
 const FIXED_TIME = "2026-09-19T12:00:00.000Z";
 const FIXTURE_FILE_NAME = "workspace-replay.docx";
 const COLD_START_TIMEOUT_MS = 120_000;
@@ -190,6 +193,7 @@ test("deterministically explores the synthetic matter workspace", async ({
     run.replay?.viewport ?? { width: 1440, height: 900 },
   );
   await setFixedBrowserTime(page, FIXED_TIME);
+  const telemetry = await attachSoakTelemetry(page);
 
   await expect
     .poll(
@@ -242,10 +246,35 @@ test("deterministically explores the synthetic matter workspace", async ({
     events,
   });
 
+  const attachTelemetryArtifact = async (
+    summary: SoakTelemetrySummary,
+  ): Promise<void> => {
+    const telemetryPath = testInfo.outputPath(
+      "workspace-replay-telemetry.json",
+    );
+    await writeFile(telemetryPath, `${JSON.stringify(summary, null, 2)}\n`, {
+      encoding: "utf-8",
+    });
+    await testInfo.attach("workspace-replay-telemetry.json", {
+      contentType: "application/json",
+      path: telemetryPath,
+    });
+    testInfo.annotations.push({
+      type: "soak-telemetry",
+      description: JSON.stringify({
+        longTasks: summary.longTasks,
+        frames: summary.frames,
+        heapPeakBytes: summary.heap.peakBytes,
+        heapMaxIntervalDeltaBytes: summary.heap.maxIntervalDeltaBytes,
+      }),
+    });
+  };
+
   let currentEvent: ReplayEvent | null = null;
   let failure: ReplayTrailEvent["failure"];
   try {
     await assertWorkspaceInvariants(context);
+    await telemetry.sampleHeap({ step: 0, resetInterval: true });
     for (let step = 0; step < run.steps; step += 1) {
       const before = await readWorkspaceState(context);
       const candidates = await availableWorkspaceActions(context);
@@ -272,10 +301,19 @@ test("deterministically explores the synthetic matter workspace", async ({
 
       currentEvent = { step, action, applicableActions, before };
       events.push(currentEvent);
+      if (action.type === WORKSPACE_ACTION_TYPE.reload) {
+        await telemetry.drainWindowMetrics();
+      }
       failure = "action-failed";
       await executeWorkspaceAction(context, action);
       failure = "invariant-failed";
       await assertWorkspaceInvariants(context);
+      if (action.type === WORKSPACE_ACTION_TYPE.reload) {
+        await telemetry.sampleHeap({ step: step + 1, resetInterval: true });
+      } else if ((step + 1) % HEAP_SAMPLE_INTERVAL_STEPS === 0) {
+        await telemetry.drainWindowMetrics();
+        await telemetry.sampleHeap({ step: step + 1, resetInterval: false });
+      }
       const after = await readWorkspaceState(context);
       currentEvent.after = after;
       trail.add(currentEvent);
@@ -290,6 +328,10 @@ test("deterministically explores the synthetic matter workspace", async ({
       failure = undefined;
     }
 
+    await telemetry.drainWindowMetrics();
+    await telemetry.sampleHeap({ step: run.steps, resetInterval: false });
+    await attachTelemetryArtifact(telemetry.summarize());
+
     const artifactPath = await attachReplayArtifact({
       artifact: artifact(),
       name: "workspace-replay.json",
@@ -299,6 +341,8 @@ test("deterministically explores the synthetic matter workspace", async ({
       `[workspace-replay] replay with ${replayCommand(artifactPath)}`,
     );
   } catch (error: unknown) {
+    await telemetry.drainWindowMetrics();
+    await attachTelemetryArtifact(telemetry.summarize());
     if (currentEvent !== null) {
       trail.add({
         ...currentEvent,
@@ -327,6 +371,7 @@ test("deterministically explores the synthetic matter workspace", async ({
     );
     throw error;
   } finally {
+    await telemetry.dispose();
     httpFailures.dispose();
   }
 });

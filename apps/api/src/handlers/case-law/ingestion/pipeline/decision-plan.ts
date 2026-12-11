@@ -54,12 +54,9 @@ import {
   CITATION_MODE,
   citationModeOf,
 } from "@/api/lib/case-law/citation-mode";
+import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
-  decisionTextAvailabilitySelection,
-  decisionTextShownSql,
-} from "@/api/lib/case-law/decision-text-availability";
-import {
-  caseLawPayloadOwnerFromRow,
+  caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
@@ -89,7 +86,6 @@ const storedScopeRow = async (
         astS3Key: caseLawDecisions.astS3Key,
         metadata: caseLawDecisions.metadata,
         updateToken: timestampCasToken(caseLawDecisions.updatedAt),
-        ...decisionTextAvailabilitySelection(caseLawDecisions),
       })
       .from(caseLawDecisions)
       .where(
@@ -124,11 +120,9 @@ const storedScopeState = async ({
   }
   const { astS3Key } = row;
   const ast = await readAdmittedCaseLawPayload(
-    caseLawPayloadOwnerFromRow({
+    caseLawPayloadOwnerFromSelection({
       decisionId,
       generation: row.updateToken,
-      redactedAt: row.redactedAt,
-      textWithdrawnAt: row.textWithdrawnAt,
     }),
     async ({ readCorpusAst }) =>
       astS3Key

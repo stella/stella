@@ -123,7 +123,7 @@ export const CitationHeader = ({
     <div
       className={cn(
         "reader-chrome flex text-xs print:hidden",
-        compact ? "justify-center" : "mb-3",
+        !compact && "mb-3",
       )}
     >
       <Popover>

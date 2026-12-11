@@ -3245,9 +3245,37 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "imports-create"],
-    "description": "Copy SharePoint or OneDrive files (driveId and itemId from sharepoint.drives.items.list) into a matter as documents, read with the caller's own Microsoft account. Each file is a one-way snapshot: importing it again adds a version only when its content changed in SharePoint, otherwise it is a no-op. Returns one result per file; a failed file does not stop the others, and files the request had no time left for come back deferred: send those again.",
+    "description": "Copy SharePoint or OneDrive files (driveId and itemId from sharepoint.drives.items.list) into a matter as documents, read with the caller's own Microsoft account. Each file is a one-way copy: importing it again adds a version only when its content changed in SharePoint, otherwise it is a no-op. With mode synced, new SharePoint versions also arrive on their own. Returns one result per file; a failed file does not stop the others, and files the request had no time left for come back deferred: send those again.",
     "name": "capability:sharepoint.imports.create",
     "title": "sharepoint.imports.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "sharepoint", "links-delete"],
+    "description": "Unlink a document from its SharePoint file. The document and its versions stay; it is no longer kept up to date. Importing the file again links it to the same document.",
+    "name": "capability:sharepoint.links.delete",
+    "title": "sharepoint.links.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "sharepoint", "links-get"],
+    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode).",
+    "name": "capability:sharepoint.links.get",
+    "title": "sharepoint.links.get"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "sharepoint", "links-sync"],
+    "description": "Bring a document imported from SharePoint up to date now, reading the file with the caller's own Microsoft account: a new document version when the file's content changed (result pulled), nothing when it did not (in_sync). While the document is open for editing nothing is written (deferred); superseded means another update landed first. Works for snapshot and synced documents.",
+    "name": "capability:sharepoint.links.sync",
+    "title": "sharepoint.links.sync"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "sharepoint", "links-update"],
+    "description": "Choose whether a document imported from SharePoint is kept up to date. synced checks the file in the background with the Microsoft account of the member who keeps it and adds each new SharePoint version as a document version; snapshot stops that. Returns the link as sharepoint.links.get does.",
+    "name": "capability:sharepoint.links.update",
+    "title": "sharepoint.links.update"
   },
   {
     "access": "read",

@@ -315,6 +315,7 @@ pub(crate) fn seq_of(message: &DesktopMessage) -> Option<u32> {
     | DesktopMessage::RunAccepted(_)
     | DesktopMessage::RunRejected(_)
     | DesktopMessage::FolderRestored(_)
+    | DesktopMessage::FolderDiffed(_)
     | DesktopMessage::LinkedFoldersStatus(_)
     | DesktopMessage::RunBackground(_)
     | DesktopMessage::RunSessionLost(_) => None,
@@ -332,6 +333,7 @@ pub(crate) fn run_of(message: &DesktopMessage) -> Option<&str> {
     | DesktopMessage::RunAccepted(_)
     | DesktopMessage::RunRejected(_)
     | DesktopMessage::FolderRestored(_)
+    | DesktopMessage::FolderDiffed(_)
     | DesktopMessage::LinkedFoldersStatus(_)
     | DesktopMessage::RunBackground(_)
     | DesktopMessage::RunSessionLost(_) => None,

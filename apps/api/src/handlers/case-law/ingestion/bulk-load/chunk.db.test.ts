@@ -84,7 +84,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   scopedDb = transactionScopedDb(db);
-  const { store, extractManifest } = await writeTestPart({
+  const { store, readExtractManifest } = await writeTestPart({
     shards: [await planRecordedClusters(SOURCE_ID)],
   });
   const part = (
@@ -93,7 +93,7 @@ beforeAll(async () => {
       outputPrefix: TEST_OUTPUT_PREFIX,
       extract: TEST_EXTRACT,
       part: TEST_PART,
-      extractManifest,
+      readExtractManifest,
     })
   ).unwrap("the recorded part is loadable");
   shard = part.shards.at(0) ?? expect.unreachable();
@@ -318,6 +318,22 @@ test("a record whose members hash otherwise than it states, or whose loose field
           }
         : expect.unreachable(),
     ),
+    wrongTextBytes: await refusalOfRecord((record) =>
+      record.payload.type === "corpus" && record.payload.fulltextBytes !== null
+        ? {
+            ...record,
+            payload: {
+              ...record.payload,
+              fulltextBytes: record.payload.fulltextBytes + 1,
+            },
+          }
+        : expect.unreachable(),
+    ),
+    absentTextBytes: await refusalOfRecord((record) =>
+      record.payload.type === "corpus"
+        ? { ...record, payload: { ...record.payload, fulltextBytes: null } }
+        : expect.unreachable(),
+    ),
     unknownIdentifier: await refusalOfRecord((record) => ({
       ...record,
       identifierRows: [{ type: "docket", value: "1", normalizedValue: "1" }],
@@ -329,6 +345,8 @@ test("a record whose members hash otherwise than it states, or whose loose field
   }).toEqual({
     asIs: "prepared",
     otherHash: "chunk-invalid",
+    wrongTextBytes: "chunk-invalid",
+    absentTextBytes: "chunk-invalid",
     unknownIdentifier: "chunk-invalid",
     unknownJudgeRole: "chunk-invalid",
   });
@@ -352,6 +370,27 @@ test("a jurisdiction whose citations the loader would have to write as a graph i
     ),
   ).toContain("writes no citation graph rows");
   expect(await db.select().from(caseLawCorpusUploadIntents)).toHaveLength(0);
+});
+
+test("the reported graph hold includes transaction commit", async () => {
+  let time = 0;
+  const commitMs = 100;
+  const timeCommits: ScopedDb = async (work) => {
+    const result = await scopedDb(work);
+    time += commitMs;
+    return result;
+  };
+  const outcome = await loadBulkChunk({
+    scopedDb: timeCommits,
+    putPacks: landing,
+    key,
+    adapterKey: ADAPTER,
+    jurisdiction: JURISDICTION,
+    chunk: await prepared(0, 1),
+    mode: "canonical",
+    clock: () => time,
+  });
+  expect(outcome.unwrap("the chunk commits").timings.gateHoldMs).toBe(commitMs);
 });
 
 test("a chunk writes its decisions settled, reserves their publisher documents, stores their identifiers and moves the ledger", async () => {

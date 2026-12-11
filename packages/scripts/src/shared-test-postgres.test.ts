@@ -15,10 +15,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { sha256Hex } from "@stll/sha256/bun";
+import { createTestState } from "@stll/test-state";
 
 import {
   DOCKER_FAILURE_KIND,
   ensureContainer,
+  migrateWorkerOnline,
   readDockerResult,
   SharedPostgresDockerError,
   sharedTestCredential,
@@ -26,6 +28,48 @@ import {
   sharedTestMigrationHistory,
   snapshotSharedTestMigrations,
 } from "./shared-test-postgres";
+
+const testState = createTestState({ file: import.meta.path, config: {} });
+
+const DEPLOYED_GATE = {
+  DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "stella-db",
+  DB_LOAD_GATE_EBS_SIGNAL: "enabled",
+  DB_LOAD_GATE_BUSY_WINDOWS:
+    '[{"start":"06:30","end":"08:00","timeZone":"Europe/Prague"}]',
+} as const;
+
+test("a worker's online migrations run as a local database's, whatever gate the caller's environment names", () => {
+  // An operator's shell or an older apps/api/.env may carry a deployment's
+  // gate: its busy window would hold every index build for that window.
+  const root = mkdtempSync(path.join(tmpdir(), "stella-pg-online-"));
+  try {
+    const api = path.join(root, "apps/api");
+    mkdirSync(path.join(api, "node_modules/better-result"), {
+      recursive: true,
+    });
+    mkdirSync(path.join(api, "src/db"), { recursive: true });
+    // The stub migrate records the database gate it was started with.
+    writeFileSync(
+      path.join(api, "src/db/migrate.ts"),
+      `await Bun.write(${JSON.stringify(path.join(root, "gate.json"))}, JSON.stringify({
+  url: process.env["DATABASE_URL"],
+  rds: process.env["DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER"],
+  ebs: process.env["DB_LOAD_GATE_EBS_SIGNAL"],
+  windows: process.env["DB_LOAD_GATE_BUSY_WINDOWS"],
+}));\n`,
+    );
+    for (const [key, value] of Object.entries(DEPLOYED_GATE)) {
+      testState.setEnv(key, value);
+    }
+    const url = "postgres://127.0.0.1:15432/stella_test_worker";
+    expect(migrateWorkerOnline(root, url).isOk()).toBe(true);
+    expect(
+      JSON.parse(readFileSync(path.join(root, "gate.json"), "utf-8")),
+    ).toEqual({ url, rds: "", ebs: "disabled", windows: "[]" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("container startup removes its private credential file on success and failure", async () => {
   for (const outcome of ["success", "failure"] as const) {

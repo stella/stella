@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/bulk-load/runner.ts",
+  "delta": 6,
+  "reason": "The bulk loader writes one chunk at a time under the exclusive citation-graph gate, as the shared load governor admits each one, so its chunk loop, the write counters it reads around each try and the ledger reread after another load moved a shard are sequential by design. Shards load in ordinal order. Finalization checkpoints each shard's successful expiry tags before tagging the next shard so an interrupted run can resume from the ledger."
+}

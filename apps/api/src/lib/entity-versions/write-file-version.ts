@@ -61,6 +61,16 @@ export type FileVersionWritePolicy =
       replacedFileFieldId: SafeId<"field">;
     }
   | {
+      /**
+       * A linked document taking its remote file's newer bytes in the
+       * background. Replaces the file property of the version the caller
+       * read, and never lands while the document is open for editing.
+       */
+      type: "linked-file-pull";
+      expectedCurrentVersionId: SafeId<"entityVersion">;
+      filePropertyId: SafeId<"property">;
+    }
+  | {
       type: "collaboration-room-publish";
       expectedCurrentVersionId: SafeId<"entityVersion">;
       filePropertyId: SafeId<"property">;
@@ -166,7 +176,7 @@ const hasOpenDesktopEditSession = async ({
   return liveDesktopSessions.at(0) !== undefined;
 };
 
-const hasOpenDocxEditSession = async ({
+export const hasOpenDocxEditSession = async ({
   tx,
   workspaceId,
   entityId,
@@ -324,6 +334,7 @@ export const writeFileVersion = async ({
   await authorizeBufferWrite(authority, tx);
   const locksFileProperty =
     writePolicy.type === "automatic-docx-edit" ||
+    writePolicy.type === "linked-file-pull" ||
     writePolicy.type === "collaboration-room-publish" ||
     writePolicy.type === "pdf-signature";
   const lockedWorkspace = await lockFileVersionParents({
@@ -343,7 +354,10 @@ export const writeFileVersion = async ({
     case "append-derived-file-from-version": {
       break;
     }
-    case "automatic-docx-edit": {
+    // Both replace a file an editor may hold open: the edit-target lock
+    // orders them with a desktop session or collaboration room opening it.
+    case "automatic-docx-edit":
+    case "linked-file-pull": {
       await lockDocxEditTarget({
         entityId,
         propertyId: writePolicy.filePropertyId,

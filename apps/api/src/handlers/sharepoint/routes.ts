@@ -3,6 +3,10 @@ import disconnectSharepoint from "@/api/handlers/sharepoint/disconnect";
 import listSharepointDriveItems from "@/api/handlers/sharepoint/drives/items/list";
 import listSharepointDrives from "@/api/handlers/sharepoint/drives/list";
 import importSharepointFiles from "@/api/handlers/sharepoint/imports/create";
+import deleteSharepointLink from "@/api/handlers/sharepoint/links/delete";
+import getSharepointLink from "@/api/handlers/sharepoint/links/get";
+import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
+import updateSharepointLink from "@/api/handlers/sharepoint/links/update";
 import sharepointOAuthCallback from "@/api/handlers/sharepoint/oauth-callback";
 import setSharepointCapabilities from "@/api/handlers/sharepoint/set-capabilities";
 import setSharepointEnablement from "@/api/handlers/sharepoint/set-enablement";
@@ -21,9 +25,10 @@ export const sharepointRoute = mount(
         DELETE: disconnectSharepoint,
       },
     }),
-    // Capability policy, browsing and import answer as an absent route while
-    // the deployment flag is off; each handler still checks the organization's
-    // opt-in. `/enablement` stays the always-available whole-org kill.
+    // Capability policy, browsing, import and links answer as an absent
+    // route while the deployment flag is off; each handler still checks the
+    // organization's opt-in. `/enablement` stays the always-available
+    // whole-org kill.
     routes(
       {
         "/capabilities": { PUT: setSharepointCapabilities },
@@ -33,6 +38,15 @@ export const sharepointRoute = mount(
           GET: listSharepointDriveItems,
         },
         "/imports/:workspaceId": { POST: importSharepointFiles },
+        // Making a link synced and pulling its file also need
+        // FEATURE_SHAREPOINT_SYNC, which those handlers check themselves so
+        // the capability path refuses the same way.
+        "/links/:workspaceId/:entityId": {
+          GET: getSharepointLink,
+          PATCH: updateSharepointLink,
+          DELETE: deleteSharepointLink,
+        },
+        "/links/:workspaceId/:entityId/sync": { POST: syncSharepointLink },
       },
       { deployment: { type: "flag", flag: "FEATURE_SHAREPOINT" } },
     ),

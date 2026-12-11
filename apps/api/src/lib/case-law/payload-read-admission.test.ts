@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -9,10 +10,37 @@ import {
 } from "@/api/lib/legal-search/corpus-storage";
 
 import {
+  bindAdmittedCaseLawEnvelopeObjects,
   caseLawPayloadCacheKey,
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawPayload,
 } from "./payload-read-admission";
+
+test("malformed UTF-8 cannot authorize an envelope object read", async () => {
+  const owner = caseLawPayloadOwnerFromRow({
+    decisionId: "4 As 52/2022",
+    generation: "1",
+    redactedAt: null,
+    textWithdrawnAt: null,
+  });
+  let reads = 0;
+  const read = bindAdmittedCaseLawEnvelopeObjects({
+    owner,
+    envelope: Uint8Array.of(0xff),
+    read: async () => {
+      reads += 1;
+      return await Promise.resolve(Result.ok(null));
+    },
+  });
+
+  expect(await read("case-law/raw/object")).toMatchObject({
+    error: {
+      message: "Stored raw envelope is not valid UTF-8",
+      permanent: true,
+    },
+  });
+  expect(reads).toBe(0);
+});
 
 test("a denied owner cannot fall back to a retained Postgres copy", async () => {
   const owner = caseLawPayloadOwnerFromRow({

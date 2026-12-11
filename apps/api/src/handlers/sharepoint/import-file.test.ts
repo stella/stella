@@ -5,12 +5,21 @@ import { planSharepointImport } from "@/api/handlers/sharepoint/import-file";
 import { toSafeId } from "@/api/lib/branded-types";
 
 const entityId = toSafeId<"entity">("019e7000-0000-7000-8000-000000000001");
+const linkId = toSafeId<"sharepointFileLink">(
+  "019e7000-0000-7000-8000-000000000002",
+);
 
 /** One value per link state; a new state fails to compile until it is here. */
 const LINKED_STATES = {
   none: { type: "none" },
-  copy: { type: "copy", entityId, contentHash: "a".repeat(64) },
-  "copy-deleted": { type: "copy-deleted", entityId },
+  copy: {
+    type: "copy",
+    linkId,
+    entityId,
+    contentHash: "a".repeat(64),
+    generation: 1,
+  },
+  "copy-deleted": { type: "copy-deleted", linkId, entityId, generation: 1 },
 } as const satisfies {
   [State in SharepointLinkedCopy["type"]]: Extract<
     SharepointLinkedCopy,
@@ -43,7 +52,7 @@ describe("planning a SharePoint import", () => {
         linked: LINKED_STATES.copy,
         contentHash: "b".repeat(64),
       }),
-    ).toEqual({ type: "version", entityId });
+    ).toEqual({ type: "version", linkId, entityId, generation: 1 });
   });
 
   test("once the copied version is deleted, the copy returns as a version of the same document", () => {
@@ -53,7 +62,7 @@ describe("planning a SharePoint import", () => {
           linked: LINKED_STATES["copy-deleted"],
           contentHash,
         }),
-      ).toEqual({ type: "version", entityId });
+      ).toEqual({ type: "version", linkId, entityId, generation: 1 });
     }
   });
 
@@ -63,8 +72,10 @@ describe("planning a SharePoint import", () => {
       const plan = planSharepointImport({ linked, contentHash });
       const after = {
         type: "copy",
+        linkId,
         entityId: plan.type === "create" ? entityId : plan.entityId,
         contentHash,
+        generation: 2,
       } as const;
       expect(planSharepointImport({ linked: after, contentHash })).toEqual({
         type: "unchanged",

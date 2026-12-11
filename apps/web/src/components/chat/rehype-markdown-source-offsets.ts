@@ -95,22 +95,14 @@ export const rehypeMarkdownSourceOffsets =
 
 const SOURCE_OFFSETS_PROPERTY = "data-src-offsets";
 
-/**
- * Drops whitespace from one end of a text node that a later pass tidies (the
- * space inside "( [§ 240](…) )"), keeping the anchors of the span this pass
- * stamped around it true: the span's offsets lose the dropped characters, so
- * every rendered character still maps to its own place in the source.
- */
-export const trimAnchoredTextWhitespace = (
+const trimAnchoredTextSlice = (
   text: Text,
   parent: Root | Element,
   side: "start" | "end",
-) => {
-  const trimmed =
-    side === "start" ? text.value.trimStart() : text.value.trimEnd();
-  const removed = text.value.length - trimmed.length;
-  if (removed === 0) {
-    return;
+  removed: number,
+): boolean => {
+  if (removed <= 0 || removed > text.value.length) {
+    return false;
   }
   const raw =
     parent.type === "element"
@@ -124,7 +116,7 @@ export const trimAnchoredTextWhitespace = (
       parent.children.length !== 1 ||
       offsets.length !== text.value.length + 1
     ) {
-      return;
+      return false;
     }
     const kept =
       side === "start"
@@ -137,5 +129,35 @@ export const trimAnchoredTextWhitespace = (
       [SOURCE_OFFSETS_PROPERTY]: kept.join(","),
     };
   }
-  text.value = trimmed;
+  text.value =
+    side === "start"
+      ? text.value.slice(removed)
+      : text.value.slice(0, text.value.length - removed);
+  return true;
 };
+
+/**
+ * Drops whitespace from one end of a text node that a later pass tidies (the
+ * space inside "( [§ 240](…) )"), keeping the anchors of the span this pass
+ * stamped around it true: the span's offsets lose the dropped characters, so
+ * every rendered character still maps to its own place in the source.
+ */
+export const trimAnchoredTextWhitespace = (
+  text: Text,
+  parent: Root | Element,
+  side: "start" | "end",
+) => {
+  const trimmed =
+    side === "start" ? text.value.trimStart() : text.value.trimEnd();
+  trimAnchoredTextSlice(text, parent, side, text.value.length - trimmed.length);
+};
+
+/**
+ * Drops `count` characters from the end of a text node while keeping its
+ * source-offset anchors aligned with the remaining characters.
+ */
+export const trimAnchoredTextEnd = (
+  text: Text,
+  parent: Root | Element,
+  count: number,
+): boolean => trimAnchoredTextSlice(text, parent, "end", count);

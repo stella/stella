@@ -421,8 +421,8 @@ describe.skipIf(!runEngineTests)(
     test(
       "the common word finds every served decision, a queued upsert and a copy awaiting cleanup included, each excerpted from its applied copy",
       async () => {
-        const measurePage = (limit: number) =>
-          runWithQueryCounter(async (counter) => {
+        const measurePage = async (limit: number) =>
+          await runWithQueryCounter(async (counter) => {
             const page = await search(COMMON, limit);
             return { page, statements: counter.count };
           });

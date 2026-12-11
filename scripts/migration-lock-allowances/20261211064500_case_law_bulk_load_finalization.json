@@ -1,0 +1,3 @@
+{
+  "add-column": "Adds a nullable column with no default to case_law_bulk_load_shards. The ACCESS EXCLUSIVE lock covers a catalog-only update with no scan or rewrite, briefly queuing loader ledger activity. The 1s lock_timeout bounds the wait."
+}

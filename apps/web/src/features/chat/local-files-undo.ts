@@ -73,6 +73,21 @@ export const localFilesUndoOptions = (
 const REFUSED_STATUS = 409;
 
 /**
+ * Re-read whether files since the message can be undone, asking the computer
+ * for a count-only diff (no file names, paths, or sizes).
+ */
+export const readLocalFilesUndoWithDiff = async (
+  message: Pick<LocalFilesUndoMessage, "threadId" | "messageId">,
+  signal?: AbortSignal,
+): Promise<ChatLocalFilesUndoRead> =>
+  unwrapApiResponse(
+    await undoRoute(message).get({
+      query: { diff: "true" },
+      ...(signal === undefined ? {} : { fetch: { signal } }),
+    }),
+  );
+
+/**
  * Ask the computer to undo the file changes made since the message. A
  * refusal (409) is an answer, not a failure: the edit form shows its reason.
  */

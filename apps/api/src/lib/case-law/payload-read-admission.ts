@@ -8,6 +8,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
+import { decodeBytes } from "@stll/mojibake/charsets";
 
 import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
 import {
@@ -21,7 +22,10 @@ import {
   readCorpusText,
   readSizedCorpusAst,
 } from "@/api/lib/legal-search/corpus-reads";
-import { readCorpusBytesAt } from "@/api/lib/legal-search/corpus-storage";
+import {
+  readCorpusBytesAt,
+  unwrapCorpusRead,
+} from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { LIMITS } from "@/api/lib/limits";
@@ -76,10 +80,11 @@ export const readAdmittedCaseLawPayload = async <T>(
   read: (readers: AdmittedPayloadReaders) => Promise<T>,
 ): Promise<T> => {
   const denial = caseLawPayloadDenial(owner);
-  if (denial !== null) {
-    throw denial;
-  }
-  return await read(admittedReaders());
+  return unwrapCorpusRead(
+    denial === null
+      ? Result.ok(await read(admittedReaders()))
+      : Result.err(denial),
+  );
 };
 
 export const readAdmittedCaseLawText = async (
@@ -159,6 +164,17 @@ type BindEnvelopeObjectsOptions = {
   read: StoredRawResultReader;
 };
 
+const decodeStoredEnvelopeText = (bytes: Uint8Array) =>
+  decodeBytes(bytes, "utf-8")?.replace(/^\uFEFF/u, "") ?? null;
+
+const invalidStoredEnvelope = (key: string) =>
+  new StoredRawReadError({
+    message: "Stored raw envelope is not valid UTF-8",
+    key,
+    cause: null,
+    permanent: true,
+  });
+
 /** The admitted archive grants access only to the standalone objects it names. */
 export const bindAdmittedCaseLawEnvelopeObjects = ({
   owner,
@@ -169,11 +185,17 @@ export const bindAdmittedCaseLawEnvelopeObjects = ({
   return async (key) => {
     const outcome = await Result.tryPromise({
       try: async () => {
-        locations ??= new Set(
-          Object.values(
-            decodeSourceRawEnvelopeObjects(new TextDecoder().decode(envelope)),
-          ).map(({ location }) => location),
-        );
+        if (locations === undefined) {
+          const text = decodeStoredEnvelopeText(envelope);
+          if (text === null) {
+            return Result.err(invalidStoredEnvelope(key));
+          }
+          locations = new Set(
+            Object.values(decodeSourceRawEnvelopeObjects(text)).map(
+              ({ location }) => location,
+            ),
+          );
+        }
         const denial = caseLawPayloadDenial(owner);
         if (
           denial !== null ||
@@ -213,8 +235,12 @@ const STORED_RAW_FINGERPRINT_TIMEOUT_MS = 30_000;
 const fingerprintStoredEnvelope = async (
   envelope: Uint8Array,
   owner: CaseLawPayloadOwner,
+  envelopeKey: string,
 ) => {
-  const storedEnvelope = new TextDecoder().decode(envelope);
+  const storedEnvelope = decodeStoredEnvelopeText(envelope);
+  if (storedEnvelope === null) {
+    return Result.err(invalidStoredEnvelope(envelopeKey));
+  }
   const parts = decodeSourceRawEnvelope(storedEnvelope);
   const references = decodeSourceRawEnvelopeObjects(storedEnvelope);
   const sourceRaw =
@@ -282,5 +308,5 @@ export const sourceFingerprintFromStoredRaw = async (
       }),
     );
   }
-  return await fingerprintStoredEnvelope(payload.value, owner);
+  return await fingerprintStoredEnvelope(payload.value, owner, key);
 };

@@ -80,6 +80,8 @@ export const caseLawBulkLoadShards = p.pgTable(
     excepted: p.integer().default(0).notNull(),
     /** When the last decision's outcome committed. */
     loadedAt: timestamptz("loaded_at"),
+    /** Verified inventory and location recorded before tagging the output for expiry. */
+    finalization: p.jsonb().$type<{ location: string; manifest: unknown }>(),
     /** When the shard's objects were marked loaded for expiry. */
     objectsMarkedAt: timestamptz("objects_marked_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),

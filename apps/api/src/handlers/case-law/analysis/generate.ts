@@ -1058,6 +1058,10 @@ const config = {
     "is already running does not start a second.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  contentDelivery: {
+    type: "public",
+    reason: "Returns structural analysis of a published court decision.",
+  },
   mcp: {
     type: "capability",
     reason: "legal_corpus_admin",

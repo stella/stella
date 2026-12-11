@@ -45,7 +45,7 @@ const COLUMN_FACE_CLASS = "font-mono tracking-wide";
 const SIZE_CLASS = {
   default: cn(COLUMN_FACE_CLASS, "px-1 py-0.5 text-xs leading-4"),
   inline: cn(COLUMN_FACE_CLASS, "text-3xs px-0.5 leading-3.5"),
-  prose: "px-1 text-xs leading-4 tabular-nums",
+  prose: "px-[0.3em] py-[0.1em] text-[0.75em] leading-none tabular-nums",
 } as const satisfies Record<CourtBadgeSize, string>;
 
 /**

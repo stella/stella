@@ -82,6 +82,7 @@ import type { LocalBrowserMcp } from "./browser/mcp-server";
 import {
   captureCheckpoint,
   checkpointChunk,
+  diffCheckpoint,
   restoreCheckpoint,
 } from "./checkpoints";
 import { readInputFiles } from "./input-files";
@@ -97,6 +98,7 @@ import {
   SIDECAR_MAX_BACKGROUND_TASKS,
   SIDECAR_RUN_SESSION,
   type SidecarCompletionStart,
+  type SidecarFolderDiff,
   type SidecarFolderRestore,
   type SidecarHarnessLaunchSettings,
   type SidecarHostMessage,
@@ -1015,6 +1017,9 @@ export class SidecarHost {
       case "folder.restore":
         this.track(this.restoreFolder(message));
         return;
+      case "folder.diff":
+        this.track(this.diffFolder(message));
+        return;
       case "run.token":
         this.withRun(message, () => {
           if (
@@ -1596,6 +1601,48 @@ export class SidecarHost {
     } finally {
       this.restoring.delete(workspaceDir);
     }
+  }
+
+  /**
+   * Count how many files in the run's folder differ from its checkpoint.
+   * Count only: no file names, paths, or sizes are returned or logged.
+   */
+  private async diffFolder(message: SidecarFolderDiff) {
+    const workspaceDir = path.resolve(message.workspaceDir);
+    const busy =
+      this.stopping ||
+      this.restoring.has(workspaceDir) ||
+      [...this.runs.values()].some((run) => run.workspaceDir === workspaceDir);
+    if (busy) {
+      this.options.send({
+        type: "folder.diffed",
+        requestId: message.requestId,
+        outcome: "folder_busy",
+      });
+      return;
+    }
+    const diffed = await diffCheckpoint({
+      workspaceDir,
+      runId: message.runId,
+      log: this.options.log,
+    });
+    if (diffed.outcome === "ok") {
+      this.options.send({
+        type: "folder.diffed",
+        requestId: message.requestId,
+        outcome: "ok",
+        changedFileCount: diffed.changedFileCount,
+      });
+      return;
+    }
+    if (diffed.detail !== null) {
+      this.options.log(`a folder diff: ${diffed.detail}`);
+    }
+    this.options.send({
+      type: "folder.diffed",
+      requestId: message.requestId,
+      outcome: diffed.outcome,
+    });
   }
 
   /**

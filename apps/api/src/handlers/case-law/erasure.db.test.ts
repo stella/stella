@@ -180,18 +180,30 @@ test("clearing an unmarked decision's payload advances visibility only at commit
 
 test("fifty visibility transitions in a transaction advance the revision once", async () => {
   const count = 50;
-  await db.insert(caseLawDecisions).values(
-    Array.from({ length: count - 1 }, (_, index) => ({
-      id: createSafeId<"caseLawDecision">(),
-      sourceId: SOURCE_ID,
-      sourceDocumentId: `batch-${index}`,
-      caseNumber: `4 As ${index + 10}/2008`,
-      court: "Nejvyšší správní soud",
-      country: "CZE",
-      language: "cs",
-      fulltext: "Rozhodnutí.",
-    })),
-  );
+  await scopedDb(async (tx) => {
+    const decisions = await tx
+      .insert(caseLawDecisions)
+      .values(
+        Array.from({ length: count - 1 }, (_, index) => ({
+          id: createSafeId<"caseLawDecision">(),
+          sourceId: SOURCE_ID,
+          sourceDocumentId: `batch-${index}`,
+          caseNumber: `4 As ${index + 10}/2008`,
+          court: "Nejvyšší správní soud",
+          country: "CZE",
+          language: "cs",
+          fulltext: "Rozhodnutí.",
+        })),
+      )
+      .returning({ id: caseLawDecisions.id });
+    for (const { id } of decisions) {
+      await ensureCorpusProjectionDesiredStateTx(
+        tx,
+        { family: "case_law", entityId: id },
+        SERVING_GENERATION,
+      );
+    }
+  });
   const revision = BigInt(await scopedDb(readCaseLawVisibilityRevisionTx));
 
   await scopedDb(async (tx) => {

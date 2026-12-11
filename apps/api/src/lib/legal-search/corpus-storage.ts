@@ -865,12 +865,11 @@ const readPackedMember = async ({
 };
 
 /**
- * The packed read path's one failure site, shared by storage reads and cache
- * hits: a refused member rejects with its typed error unchanged, which is what
- * every corpus reader handles.
+ * The corpus transport boundary preserves typed read refusals for its
+ * Promise-based consumers, including parsed cache hits.
  */
-export const unwrapPackedMemberRead = <T>(
-  read: Result<T, PackedMemberRefusal>,
+export const unwrapCorpusRead = <T>(
+  read: Result<T, CaseLawPayloadDeniedError | PackedMemberRefusal>,
 ): T => {
   if (Result.isError(read)) {
     throw read.error;
@@ -904,7 +903,7 @@ export const readCorpusBytesAt = async ({
         readRange,
         readTombstones,
       });
-      return unwrapPackedMemberRead(member);
+      return unwrapCorpusRead(member);
     }
     default: {
       location satisfies never;

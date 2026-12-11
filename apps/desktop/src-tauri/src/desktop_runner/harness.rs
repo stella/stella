@@ -9,10 +9,11 @@ use tokio::sync::watch;
 
 use super::journal::{Recorded, SharedJournal};
 use crate::runner_protocol::{
-  ApprovalKind, CompletionRunStart, DesktopMessage, FolderRestore,
-  FolderRestoreOutcome, FolderRestored, Harness, HarnessReport, JsonObject,
-  LinkedFolderReport, MissingHarness, RejectReason, RunAnswer, RunApproval, RunInput,
-  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh, SessionLossReason,
+  ApprovalKind, CompletionRunStart, DesktopMessage, FolderDiff, FolderDiffOutcome,
+  FolderDiffed, FolderRestore, FolderRestoreOutcome, FolderRestored, Harness,
+  HarnessReport, JsonObject, LinkedFolderReport, MissingHarness, RejectReason,
+  RunAnswer, RunApproval, RunInput, RunOutcome, RunSiteGrants, RunStart,
+  RunTokenRefresh, SessionLossReason,
 };
 
 /// A run command the host could not take (its harness holder is busy or
@@ -47,6 +48,35 @@ impl FolderAnswer {
       .send_unsequenced(DesktopMessage::FolderRestored(FolderRestored {
         restore_id: self.restore_id,
         outcome,
+      }));
+  }
+}
+
+/// Sends the one `folder.diffed` answer to a `folder.diff` command.
+pub(crate) struct FolderDiffAnswer {
+  request_id: String,
+  journal: Arc<SharedJournal>,
+}
+
+impl FolderDiffAnswer {
+  pub(crate) fn new(request_id: String, journal: Arc<SharedJournal>) -> Self {
+    Self {
+      request_id,
+      journal,
+    }
+  }
+
+  pub(crate) fn send(
+    self,
+    outcome: FolderDiffOutcome,
+    changed_file_count: Option<u32>,
+  ) {
+    self
+      .journal
+      .send_unsequenced(DesktopMessage::FolderDiffed(FolderDiffed {
+        request_id: self.request_id,
+        outcome,
+        changed_file_count,
       }));
   }
 }
@@ -89,6 +119,11 @@ pub(crate) trait HarnessHost: Send + Sync + 'static {
   /// through `answer` once done. A host that cannot restore answers `failed`.
   fn restore_folder(&self, _restore: FolderRestore, answer: FolderAnswer) {
     answer.send(FolderRestoreOutcome::Failed);
+  }
+  /// Count how many files in a chat's folder differ from the run's checkpoint.
+  /// Count only: no file names, paths, or sizes.
+  fn diff_folder(&self, _diff: FolderDiff, answer: FolderDiffAnswer) {
+    answer.send(FolderDiffOutcome::Failed, None);
   }
   /// The runner is about to connect for the account whose API is at
   /// `api_base_url`; called before every connection attempt.

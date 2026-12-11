@@ -434,15 +434,17 @@
     "loadEarlierMessagesError": "Couldn't load earlier messages",
     "loadingEarlierMessages": "Loading earlier messages…",
     "localFilesUndo": {
+      "checking": "Checking folder changes",
       "computer": {
         "failed": "The undo did not finish on your computer. Some files may already have changed, so check the chat's folder.",
         "folderBusy": "A run on your computer is using this folder. Try again when it finishes.",
         "noCheckpoint": "Your computer has no saved copy of the files from before this turn, so nothing was undone.",
         "updateForEarlier": "Update stella desktop to undo changes from earlier messages."
       },
+      "confirmCount": "{count, plural, one {# file in the folder changed since this message. Revert it?} other {# files in the folder changed since this message. Revert them?}}",
+      "confirmUnknown": "Files in the folder may have changed since this message. Revert them?",
       "conversationRestarts": "The agent starts over from this chat's text, because the reply before this message did not finish.",
       "expired": "Your computer did not answer in time. Try again.",
-      "option": "Also undo file changes made since this message",
       "optionHint": "This also undoes changes you made in the folder yourself.",
       "pending": "Undoing file changes on your computer",
       "refused": {
@@ -454,7 +456,9 @@
         "severalFolders": "Later messages ran on another computer or in another folder.",
         "threadBusy": "This chat is still working. Try again when it finishes."
       },
-      "restored": "File changes undone"
+      "restored": "File changes undone",
+      "sendAndRevert": "Send and revert files",
+      "sendKeepFiles": "Send, keep files"
     },
     "localRun": {
       "backgroundTasks": "{count, plural, one {# background task running} other {# background tasks running}}",

@@ -1,13 +1,15 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import type { TimerWorkspaceChange } from "@/api/lib/push/timer-activity-queue";
 import { aggregateRecorder } from "@/api/tests/fixtures/aggregate-lock-order";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
-import updateWorkspace from "./update";
+import updateWorkspace, { updateWorkspaceHandler } from "./update";
 
 type UpdateWorkspaceCtx = Parameters<typeof updateWorkspace.handler>[0];
 
@@ -150,5 +152,148 @@ describe("updateWorkspace", () => {
       code: 404,
       response: { message: "Client not found" },
     });
+  });
+
+  test("schedules a Live Activity refresh when a matter is renamed", async () => {
+    const workspaceRow = {
+      id: "ws_test123",
+      name: "Old Matter Name",
+      clientId: null,
+      reference: null,
+      billingReference: null,
+      billingNarrativeLanguage: null,
+      color: null,
+      documentNamingEnabled: false,
+      leadUserId: null,
+      storedVisibility: "organization" as const,
+    };
+    const { safeDb } = createScopedDbMock({
+      execute: aggregateRecorder().tx.execute,
+      select: (fields?: Record<string, unknown>) =>
+        readsAuthority(fields)
+          ? authoritySelect
+          : {
+              from: () => ({
+                where: async () => [workspaceRow],
+              }),
+            },
+      update: () => ({
+        set: () => ({
+          where: () => ({
+            returning: async () => [{ id: workspaceRow.id }],
+          }),
+        }),
+      }),
+      insert: () => ({
+        select: () => ({
+          onConflictDoUpdate: async () => [],
+        }),
+      }),
+    });
+
+    const scheduled: TimerWorkspaceChange[] = [];
+    const organizationId = toSafeId<"organization">("org_test123");
+    const workspaceId = toSafeId<"workspace">("ws_test123");
+
+    const result = await Result.gen(async function* () {
+      return yield* updateWorkspaceHandler({
+        actor: {
+          userId: toSafeId<"user">("user_test123"),
+          authority: sessionMemberRole("owner"),
+        },
+        safeDb,
+        organizationId,
+        workspaceId,
+        recordAuditEvent: async () => {},
+        body: { name: "Renamed Matter" },
+        scheduleTimerActivityRefresh: (workspace) => {
+          scheduled.push(workspace);
+        },
+      });
+    });
+
+    expect(result.isOk()).toBe(true);
+    expect(scheduled).toEqual([{ organizationId, workspaceId }]);
+  });
+
+  test("does not schedule a Live Activity refresh when the matter name is unchanged", async () => {
+    const workspaceRow = {
+      id: "ws_test123",
+      name: "Existing Matter",
+      clientId: null,
+      reference: null,
+      billingReference: null,
+      billingNarrativeLanguage: null,
+      color: null,
+      documentNamingEnabled: false,
+      leadUserId: null,
+      storedVisibility: "organization" as const,
+    };
+    const createDb = () =>
+      createScopedDbMock({
+        execute: aggregateRecorder().tx.execute,
+        select: (fields?: Record<string, unknown>) =>
+          readsAuthority(fields)
+            ? authoritySelect
+            : {
+                from: () => ({
+                  where: async () => [workspaceRow],
+                }),
+              },
+        update: () => ({
+          set: () => ({
+            where: () => ({
+              returning: async () => [{ id: workspaceRow.id }],
+            }),
+          }),
+        }),
+        insert: () => ({
+          select: () => ({
+            onConflictDoUpdate: async () => [],
+          }),
+        }),
+      });
+
+    const scheduled: TimerWorkspaceChange[] = [];
+    const organizationId = toSafeId<"organization">("org_test123");
+    const workspaceId = toSafeId<"workspace">("ws_test123");
+
+    const colorOnly = await Result.gen(async function* () {
+      return yield* updateWorkspaceHandler({
+        actor: {
+          userId: toSafeId<"user">("user_test123"),
+          authority: sessionMemberRole("owner"),
+        },
+        safeDb: createDb().safeDb,
+        organizationId,
+        workspaceId,
+        recordAuditEvent: async () => {},
+        body: { color: "#123456" },
+        scheduleTimerActivityRefresh: (workspace) => {
+          scheduled.push(workspace);
+        },
+      });
+    });
+
+    const sameName = await Result.gen(async function* () {
+      return yield* updateWorkspaceHandler({
+        actor: {
+          userId: toSafeId<"user">("user_test123"),
+          authority: sessionMemberRole("owner"),
+        },
+        safeDb: createDb().safeDb,
+        organizationId,
+        workspaceId,
+        recordAuditEvent: async () => {},
+        body: { name: "Existing Matter" },
+        scheduleTimerActivityRefresh: (workspace) => {
+          scheduled.push(workspace);
+        },
+      });
+    });
+
+    expect(colorOnly.isOk()).toBe(true);
+    expect(sameName.isOk()).toBe(true);
+    expect(scheduled).toEqual([]);
   });
 });

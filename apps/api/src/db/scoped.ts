@@ -56,7 +56,7 @@ export type AnyDrizzle<
 export type TransactionOf<TDatabase extends AnyDrizzle> =
   TDatabase extends AnyDrizzle<infer TTransaction> ? TTransaction : never;
 
-const RLS_DATABASE_MARKER: unique symbol = Symbol("stella.rlsDatabase");
+declare const RLS_DATABASE_MARKER: unique symbol;
 
 export type RlsDatabaseMarker = {
   readonly [RLS_DATABASE_MARKER]: true;
@@ -66,10 +66,21 @@ export type RlsDatabase<
   TTransaction extends ScopedTransactionBase = ScopedTransactionBase,
 > = AnyDrizzle<TTransaction> & RlsDatabaseMarker;
 
+const rlsDatabases = new WeakSet<AnyDrizzle>();
+
+const isMarkedRlsDatabase = <TDatabase extends AnyDrizzle>(
+  database: TDatabase,
+): database is TDatabase & RlsDatabaseMarker => rlsDatabases.has(database);
+
 export const markRlsDatabase = <TDatabase extends AnyDrizzle>(
   database: TDatabase,
-): TDatabase & RlsDatabaseMarker =>
-  Object.assign(database, { [RLS_DATABASE_MARKER]: true as const });
+): TDatabase & RlsDatabaseMarker => {
+  rlsDatabases.add(database);
+  if (!isMarkedRlsDatabase(database)) {
+    return panic("markRlsDatabase: WeakSet membership check failed");
+  }
+  return database;
+};
 
 export type SafeDbRetryConfig<E = unknown> = {
   retry?: {

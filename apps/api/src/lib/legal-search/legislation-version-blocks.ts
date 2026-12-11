@@ -192,13 +192,13 @@ export const readVersionText = async ({
 };
 
 /** Corpus index projection reads the selected legislation version. */
-export const readLegislationProjectionText = (key: string) =>
-  readCorpusText(key);
+export const readLegislationProjectionText = async (key: string) =>
+  await readCorpusText(key);
 
-export const readLegislationProjectionAst = (
+export const readLegislationProjectionAst = async (
   key: string,
   report: NonNullable<Parameters<typeof readSizedCorpusAst>[1]>["report"],
-) => readSizedCorpusAst(key, report === undefined ? {} : { report });
+) => await readSizedCorpusAst(key, report === undefined ? {} : { report });
 
 /**
  * Consolidations a read has parsed, shared across requests. See

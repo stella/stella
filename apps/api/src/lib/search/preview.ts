@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, type UnhandledException } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -13,7 +13,6 @@ import {
   decisionTextShownSql,
   whileDecisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
-import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
 import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
 import { publicCaseLawDecisionJoin } from "@/api/lib/case-law/search-sql";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
@@ -597,39 +596,36 @@ export const readCaseLawDecisionText = async (
     /** The stored text object's read; the corpus reader when omitted. */
     readStoredText?: (textS3Key: string) => Promise<string>;
   } = {},
-): Promise<string | null> => {
+): Promise<Result<string | null, UnhandledException>> => {
+  const { caseLawPayloadDenial } =
+    await import("@/api/lib/case-law/payload-read-authority");
+  if (caseLawPayloadDenial(owner) !== null) {
+    return Result.ok(null);
+  }
+  if (storageMode === "off" || textS3Key === null || contentHash === null) {
+    return Result.ok(fulltext);
+  }
   const { readAdmittedCaseLawPayload } =
     await import("@/api/lib/case-law/payload-read-admission");
-  if (storageMode === "off" || textS3Key === null || contentHash === null) {
-    const inline = await Result.tryPromise({
-      try: async () =>
-        await readAdmittedCaseLawPayload(owner, async () => fulltext),
-      catch: (cause) => cause,
-    });
-    if (Result.isOk(inline)) {
-      return inline.value;
-    }
-    if (CaseLawPayloadDeniedError.is(inline.error)) {
-      return null;
-    }
-    throw inline.error;
-  }
   const { readCorpusPayloadOrFallback } =
     await import("@/api/lib/legal-search/corpus-storage");
-  return await readCorpusPayloadOrFallback({
-    documentId: owner.decisionId,
-    key: textS3Key,
-    step: "searchPreview.decisionText",
-    read: async () =>
-      await readAdmittedCaseLawPayload(
-        owner,
-        async ({ readCorpusText }) =>
-          await (readStoredText ?? readCorpusText)(textS3Key),
-      ),
-    fallback: () => fulltext,
-    // The hit's heading still previews when the store does not serve the text.
-    whenUnserved: "absent",
-  });
+  return await Result.tryPromise(
+    async () =>
+      await readCorpusPayloadOrFallback({
+        documentId: owner.decisionId,
+        key: textS3Key,
+        step: "searchPreview.decisionText",
+        read: async () =>
+          await readAdmittedCaseLawPayload(
+            owner,
+            async ({ readCorpusText }) =>
+              await (readStoredText ?? readCorpusText)(textS3Key),
+          ),
+        fallback: () => fulltext,
+        // The hit's heading still previews when the store does not serve the text.
+        whenUnserved: "absent",
+      }),
+  );
 };
 
 /**
@@ -663,7 +659,7 @@ const isNullableText = (value: unknown): value is string | null =>
 type SearchPreviewDependencies = {
   readCaseLawText?: (
     source: CaseLawDecisionTextSource,
-  ) => Promise<string | null>;
+  ) => ReturnType<typeof readCaseLawDecisionText>;
 };
 
 /**
@@ -676,7 +672,7 @@ const readCaseLawDecisionPreview = async (
   input: SearchPreviewQuery,
   scopedDb: ScopedDb,
   readCaseLawText: NonNullable<SearchPreviewDependencies["readCaseLawText"]>,
-): Promise<SearchPreview | null> => {
+): Promise<Result<SearchPreview | null, UnhandledException>> => {
   const rows = await scopedDb(
     async (tx) =>
       await tx.execute(
@@ -688,7 +684,7 @@ const readCaseLawDecisionPreview = async (
   const title = nullableText(row?.["title"]);
   const id = nullableText(row?.["id"]);
   if (row === undefined || id === null || title === null) {
-    return null;
+    return Result.ok(null);
   }
   const generation = row["payload_generation"];
   const redactedAt = row["redacted_at"];
@@ -713,19 +709,22 @@ const readCaseLawDecisionPreview = async (
     textS3Key: nullableText(row["text_s3_key"]),
     contentHash: nullableText(row["content_hash"]),
   });
+  if (text.isErr()) {
+    return text;
+  }
   const heading = title.slice(0, SEARCH_PREVIEW_TITLE_CHARACTER_LIMIT);
   const body = truncateSearchPreviewAroundCandidates({
     candidates: getSearchPreviewLocatorCandidates(input.query),
     maxLength: LIMITS.searchPreviewResponseCharacterLimit - heading.length - 1,
-    source: (text ?? "").slice(
+    source: (text.value ?? "").slice(
       0,
       SEARCH_PREVIEW_NORMALIZED_SOURCE_CHARACTER_LIMIT,
     ),
   });
-  return {
+  return Result.ok({
     type: "plain-text",
     content: body.trim().length === 0 ? heading : `${heading} ${body}`,
-  };
+  });
 };
 
 /** Preview of one search hit, read on the request's scoped handle. */
@@ -733,7 +732,12 @@ export const readSearchPreview = async (
   input: SearchPreviewQuery,
   scopedDb: ScopedDb,
   { readCaseLawText = readCaseLawDecisionText }: SearchPreviewDependencies = {},
-): Promise<Result<SearchPreview | null, ArtefactProvenanceDecodeError>> => {
+): Promise<
+  Result<
+    SearchPreview | null,
+    ArtefactProvenanceDecodeError | UnhandledException
+  >
+> => {
   if (input.type === "chat") {
     const rows = await scopedDb(
       async (tx) =>
@@ -866,11 +870,9 @@ export const readSearchPreview = async (
   );
   const preview = rows.at(0)?.["preview"];
   if (!isSearchPreviewRow(preview)) {
-    return Result.ok(
-      input.type === "case-law"
-        ? await readCaseLawDecisionPreview(input, scopedDb, readCaseLawText)
-        : null,
-    );
+    return input.type === "case-law"
+      ? await readCaseLawDecisionPreview(input, scopedDb, readCaseLawText)
+      : Result.ok(null);
   }
 
   if (preview.sourceContent === null) {

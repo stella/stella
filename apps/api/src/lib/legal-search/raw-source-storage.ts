@@ -21,6 +21,15 @@ import {
   formatCorpusLocation,
   parseCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
+import {
+  rawDocumentPrefix,
+  sourceBinaryKey,
+  sourceBinaryRef,
+} from "@/api/lib/legal-search/raw-source-address";
+import type {
+  RawDocumentOwner,
+  SourceBinaryInput,
+} from "@/api/lib/legal-search/raw-source-address";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 import { emitRawSourceStoredMetric } from "@/api/lib/observability/request-metrics";
 import {
@@ -35,6 +44,11 @@ import {
 import { copyObject, S3PresignError } from "@/api/lib/s3-presign";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
+export {
+  rawDocumentPrefix,
+  sourceBinaryRef,
+} from "@/api/lib/legal-search/raw-source-address";
+export type { RawDocumentOwner } from "@/api/lib/legal-search/raw-source-address";
 export { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
 
 /**
@@ -48,31 +62,6 @@ export { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
  * decision's payloads and files live under a prefix of its own, so erasing
  * one decision is deleting one prefix and nothing another decision holds.
  */
-
-type RawSourceFamily =
-  (typeof RAW_SOURCE_FAMILY)[keyof typeof RAW_SOURCE_FAMILY];
-
-/** The stored document one raw object belongs to. */
-export type RawDocumentOwner = {
-  family: RawSourceFamily;
-  sourceId: string;
-  /** The stored document (a decision's row id) the object was served for. */
-  documentId: string;
-};
-
-/**
- * Every raw object one document owns lives under this prefix, and nothing
- * else does, so erasing the document is deleting the prefix.
- *
- * Per document rather than per source: two decisions served the same bytes
- * each hold their own copy, so erasing one can never remove the other's.
- */
-export const rawDocumentPrefix = ({
-  family,
-  sourceId,
-  documentId,
-}: RawDocumentOwner): string =>
-  `${family}/raw/${sourceId}/documents/${documentId}/`;
 
 /** Payloads sit apart from files, so neither can take the other's key. */
 const PAYLOADS_SEGMENT = "payloads/";
@@ -339,43 +328,6 @@ export const writeCaseLawRawPayload = async ({
     ...(s3Policy === undefined ? {} : { s3Policy }),
   });
   return Result.ok(key);
-};
-
-type SourceBinaryInput = RawDocumentOwner & {
-  bytes: Uint8Array;
-  contentType: string;
-};
-
-/** A file's key within its document, from its digest. */
-const sourceBinaryKey = (owner: RawDocumentOwner, sha256: string): string =>
-  `${rawDocumentPrefix(owner)}${sha256}`;
-
-/**
- * The reference one publisher file is addressed by, from its owner and its
- * bytes alone.
- *
- * Separate from the write so the address is a function of the payload and
- * not of a response: a caller that has to state what a stored envelope will
- * say, before or without the write, derives it here instead of spelling the
- * key format a second time. The address is written in the corpus location
- * form: standalone today, and a packed address once these files are packed,
- * which changes this function and nothing that reads its result.
- */
-export const sourceBinaryRef = ({
-  bytes,
-  contentType,
-  ...owner
-}: SourceBinaryInput): SourceRawObjectRef => {
-  const sha256 = hashSha256Hex(bytes);
-  return {
-    location: formatCorpusLocation({
-      type: "object",
-      key: sourceBinaryKey(owner, sha256),
-    }),
-    sha256,
-    contentType,
-    byteLength: bytes.byteLength,
-  };
 };
 
 /**
@@ -724,7 +676,7 @@ export const copyRawObject = async ({
 
 export class RawDocumentErasureIncompleteError extends TaggedError(
   "RawDocumentErasureIncompleteError",
-)<{ message: string; prefix: string }> {}
+)<{ message: string; prefix: string; cause?: unknown }> {}
 
 /** Deletes an erasure keeps in flight at once. */
 const RAW_DELETE_CONCURRENCY = 8;
@@ -754,9 +706,8 @@ const RAW_ERASE_MAX_ROUNDS = 10;
  * Delete every raw object one document owns: its payloads, including those
  * an earlier observation stored and a later one replaced, and its files.
  *
- * A prefix that outlasts the round bound is an error, and a failed listing
- * or delete throws, so the caller keeps the erasure as a retry target rather
- * than recording one it did not finish.
+ * The caller keeps a failed listing, failed delete, or prefix that outlasts
+ * the round bound as a retry target.
  */
 export const eraseRawDocument = async ({
   signal,
@@ -768,12 +719,22 @@ export const eraseRawDocument = async ({
   const eraseRound = async (
     round: number,
   ): Promise<Result<void, RawDocumentErasureIncompleteError>> => {
-    const keys = await listS3ObjectKeys({
+    const listing = await listS3ObjectKeys({
       bucket: envBase.S3_BUCKET,
       prefix,
       maxKeys: RAW_ERASE_PAGE,
       signal,
     });
+    if (listing.isErr()) {
+      return Result.err(
+        new RawDocumentErasureIncompleteError({
+          message: listing.error.message,
+          prefix,
+          cause: listing.error,
+        }),
+      );
+    }
+    const keys = listing.value;
     await deleteRawKeys(keys, signal);
     if (keys.length <= RAW_ERASE_PAGE) {
       return Result.ok(undefined);

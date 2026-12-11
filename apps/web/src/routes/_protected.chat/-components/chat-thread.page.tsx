@@ -814,7 +814,6 @@ export const ChatThreadPage = ({
                       />
                       <ChatThreadShareButton
                         access={data.access}
-                        labelClassName={CHAT_THREAD_NEW_CHAT_LABEL_CLASS}
                         threadExists={data.threadExists}
                         threadRef={threadRef}
                       />

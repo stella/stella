@@ -1,6 +1,15 @@
 import { sql } from "drizzle-orm";
 
 import {
+  SHAREPOINT_FILE_LINK_FAILURE,
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  type SharepointFileLinkFailure,
+  type SharepointFileLinkMode,
+  type SharepointFileLinkStatus,
+} from "@stll/api-contract/sharepoint";
+
+import {
   entityFeatureGateChecks,
   entityFeatureGateColumns,
   entityFeatureWorkspaceGateColumns,
@@ -130,46 +139,23 @@ export const sharepointOAuthState = p.pgTable(
   ],
 );
 
-/**
- * Whether a linked document follows its SharePoint file. A `snapshot` link
- * only records where an import came from; a `synced` link is checked in the
- * background as the member who chose to keep it up to date.
- */
-export const SHAREPOINT_FILE_LINK_MODE = {
-  snapshot: "snapshot",
-  synced: "synced",
-} as const;
-export type SharepointFileLinkMode =
-  (typeof SHAREPOINT_FILE_LINK_MODE)[keyof typeof SHAREPOINT_FILE_LINK_MODE];
 const SHAREPOINT_FILE_LINK_MODES = [
   SHAREPOINT_FILE_LINK_MODE.snapshot,
   SHAREPOINT_FILE_LINK_MODE.synced,
 ] as const;
-
-/**
- * What the last check of a linked file found, against the bytes the document
- * last took from it. A snapshot link is never checked and stays `in_sync`.
- */
-export const SHAREPOINT_FILE_LINK_STATUS = {
-  inSync: "in_sync",
-  /** SharePoint holds a newer file than the document. */
-  remoteAhead: "remote_ahead",
-  /**
-   * Graph answers that the checking member has no such file: it was deleted,
-   * moved out of their reach, or no longer shared with them. One answer cannot
-   * tell which, so nothing may treat it as a deletion.
-   */
-  remoteUnavailable: "remote_unavailable",
-  /** The checking member can no longer read the file. */
-  accessLost: "access_lost",
-} as const;
-export type SharepointFileLinkStatus =
-  (typeof SHAREPOINT_FILE_LINK_STATUS)[keyof typeof SHAREPOINT_FILE_LINK_STATUS];
 const SHAREPOINT_FILE_LINK_STATUSES = [
   SHAREPOINT_FILE_LINK_STATUS.inSync,
   SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
   SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
   SHAREPOINT_FILE_LINK_STATUS.accessLost,
+  SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+] as const;
+const SHAREPOINT_FILE_LINK_FAILURES = [
+  SHAREPOINT_FILE_LINK_FAILURE.notAFile,
+  SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
+  SHAREPOINT_FILE_LINK_FAILURE.fileRejected,
+  SHAREPOINT_FILE_LINK_FAILURE.fileUnreadable,
+  SHAREPOINT_FILE_LINK_FAILURE.documentUnavailable,
 ] as const;
 
 // The scheduled check claims due links of every organization as the table
@@ -242,11 +228,18 @@ export const sharepointFileLinks = p.pgTable(
       .notNull()
       .default(SHAREPOINT_FILE_LINK_STATUS.inSync)
       .$type<SharepointFileLinkStatus>(),
-    /** `remote_ahead`: the ETag of the newer file, and when it was seen. */
+    /**
+     * `remote_ahead` and `pull_failed`: the ETag of the newer file, and when
+     * it was seen.
+     */
     seenEtag: p.text("seen_etag"),
     seenAt: timestamptz("seen_at"),
     /** `remote_unavailable` and `access_lost`: when the check found it. */
     observedAt: timestamptz("observed_at"),
+    /** `pull_failed`: why the newer file could not become a version. */
+    failureCode: p
+      .text("failure_code", { enum: SHAREPOINT_FILE_LINK_FAILURES })
+      .$type<SharepointFileLinkFailure>(),
     /**
      * Advances with every write of the link's remote record, so a check
      * that read an older record cannot overwrite a newer one.
@@ -330,24 +323,40 @@ export const sharepointFileLinks = p.pgTable(
       "sharepoint_file_links_snapshot_status_check",
       sql`${table.mode} = 'synced' OR ${table.status} = 'in_sync'`,
     ),
+    p.check(
+      "sharepoint_file_links_failure_code_check",
+      sql`${table.failureCode} IN (${sql.join(
+        SHAREPOINT_FILE_LINK_FAILURES.map((code) => sql`${code}`),
+        sql`, `,
+      )})`,
+    ),
     stateFieldsCheck({
       name: "sharepoint_file_links_status_fields_check",
       state: table.status,
       rules: {
         in_sync: {
-          absent: [table.seenEtag, table.seenAt, table.observedAt],
+          absent: [
+            table.seenEtag,
+            table.seenAt,
+            table.observedAt,
+            table.failureCode,
+          ],
         },
         remote_ahead: {
           required: [table.seenEtag, table.seenAt],
-          absent: [table.observedAt],
+          absent: [table.observedAt, table.failureCode],
         },
         remote_unavailable: {
           required: [table.observedAt],
-          absent: [table.seenEtag, table.seenAt],
+          absent: [table.seenEtag, table.seenAt, table.failureCode],
         },
         access_lost: {
           required: [table.observedAt],
-          absent: [table.seenEtag, table.seenAt],
+          absent: [table.seenEtag, table.seenAt, table.failureCode],
+        },
+        pull_failed: {
+          required: [table.seenEtag, table.seenAt, table.failureCode],
+          absent: [table.observedAt],
         },
       },
     }),

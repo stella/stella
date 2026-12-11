@@ -4,18 +4,15 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { cn } from "@stll/ui/utils";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 
 import type { CitedDecisionAddress } from "@/features/case-law/citation-treatment";
 import {
-  CITATION_TREATMENT_DOT,
-  CITATION_TREATMENT_LABEL,
-  CITATION_TREATMENT_ORDER,
   citationSummaryIsCapped,
   totalCitations,
 } from "@/features/case-law/citation-treatment";
 import { CitationHeader } from "@/features/case-law/components/case-viewer/citation-header";
-import { DecisionCitations } from "@/features/case-law/components/case-viewer/decision-citations";
+import { DecisionCitationList } from "@/features/case-law/components/case-viewer/decision-citations";
 import { ProvisionsCited } from "@/features/case-law/components/case-viewer/provisions-cited";
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionProvisionsInfiniteOptions } from "@/features/case-law/queries/provisions";
@@ -24,6 +21,8 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import type { SafeId } from "@/lib/safe-id";
+
+type CitationBoxTab = "incoming" | "outgoing" | "provisions";
 
 type DecisionCitationBoxProps = {
   decision: CitedDecisionAddress;
@@ -42,13 +41,16 @@ const CountLabel = ({
   format: (value: number) => string;
   label: string;
 }) => (
-  <span>
+  <span className="tabular-nums">
     {label} {count === null ? "…" : format(count)}
     {capped ? "+" : ""}
   </span>
 );
 
-/** One compact summary and one disclosure for all three citation lists. */
+const isCitationBoxTab = (value: unknown): value is CitationBoxTab =>
+  value === "incoming" || value === "outgoing" || value === "provisions";
+
+/** Segmented citation bar and flat tab panels for the inspector reader. */
 export const DecisionCitationBox = ({
   decision,
   decisionDate,
@@ -56,7 +58,7 @@ export const DecisionCitationBox = ({
 }: DecisionCitationBoxProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [expanded, setExpanded] = useState(false);
+  const [activeTab, setActiveTab] = useState<CitationBoxTab | null>(null);
   const hydrated = useHydrated();
   const {
     data: summary,
@@ -76,7 +78,7 @@ export const DecisionCitationBox = ({
       return null;
     }
     return (
-      <section className="reader-chrome border-border/60 mb-6 rounded-lg border px-3 py-2 print:hidden">
+      <section className="reader-chrome border-border/60 mb-5 border-b pb-3 print:hidden">
         <div className="flex items-center gap-2">
           <p className="text-muted-foreground text-xs">
             {t("errors.actionFailed")}
@@ -105,86 +107,101 @@ export const DecisionCitationBox = ({
   const lastProvisionPage = provisions?.pages.at(-1);
   const provisionCapped = typeof lastProvisionPage?.nextCursor === "string";
 
+  const handleTabClick = (tab: CitationBoxTab) => {
+    if (activeTab === tab) {
+      setActiveTab(null);
+    }
+  };
+
   return (
-    <section className="reader-chrome border-border/60 mb-6 rounded-lg border print:hidden">
-      <div className="flex flex-col items-center gap-1.5 px-3 pt-2">
-        <CitationHeader
-          compact
-          decisionDate={decisionDate}
-          decisionId={decisionId}
-          target={{
-            caseNumber: decision.caseNumber,
-            country: decision.country,
-            court: decision.court,
-            decisionId,
-            language: decision.language,
-            languageAlternates: decision.languageAlternates,
-            slug: decision.slug,
-          }}
-        />
-        <p className="text-muted-foreground flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs tabular-nums">
-          <CountLabel
-            count={totalCitations(summary.incoming)}
-            capped={citationSummaryIsCapped(summary, "incoming")}
-            label={t("caseLaw.viewer.citedBy")}
-            format={format.number}
-          />
-          <span aria-hidden="true">·</span>
-          <CountLabel
-            count={totalCitations(summary.outgoing)}
-            capped={citationSummaryIsCapped(summary, "outgoing")}
-            label={t("caseLaw.viewer.cites")}
-            format={format.number}
-          />
-          <span aria-hidden="true">·</span>
-          <CountLabel
-            count={provisionCount}
-            capped={provisionCount !== null && provisionCapped}
-            label={t("caseLaw.viewer.provisionsCited")}
-            format={format.number}
-          />
-          <span className="flex items-center gap-1.5">
-            {CITATION_TREATMENT_ORDER.filter(
-              (treatment) => summary.incoming[treatment] > 0,
-            ).map((treatment) => (
-              <span
-                aria-label={t(CITATION_TREATMENT_LABEL[treatment])}
-                className={cn(
-                  "size-1.5 rounded-full",
-                  CITATION_TREATMENT_DOT[treatment],
-                )}
-                key={treatment}
-                role="img"
-              />
-            ))}
-          </span>
-        </p>
-      </div>
-      <Button
-        aria-expanded={expanded}
-        className="group/plain flex w-full"
-        onClick={() => setExpanded(!expanded)}
-        variant="plain"
+    <section className="reader-chrome border-border/60 @container mb-5 border-b pb-3 print:hidden">
+      <Tabs
+        onValueChange={(value) => {
+          setActiveTab(isCitationBoxTab(value) ? value : null);
+        }}
+        value={activeTab}
       >
-        <span className="text-foreground-strong-muted group-hover/plain:text-foreground flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium">
-          <span>{t("common.citations")}</span>
-          <span aria-hidden="true">{expanded ? "−" : "+"}</span>
-        </span>
-      </Button>
-      {expanded && (
-        <div className="border-border/60 flex flex-col gap-4 border-t px-3 py-3">
-          <DecisionCitations
-            decision={decision}
-            decisionId={decisionId}
-            expanded
-          />
-          <ProvisionsCited
-            decisionDate={decisionDate}
-            decisionId={decisionId}
-            expanded
-          />
+        <div className="flex items-center justify-start gap-2">
+          <TabsList size="sm">
+            <TabsTab
+              onClick={() => handleTabClick("incoming")}
+              value="incoming"
+            >
+              <CountLabel
+                capped={citationSummaryIsCapped(summary, "incoming")}
+                count={totalCitations(summary.incoming)}
+                format={format.number}
+                label={t("caseLaw.viewer.citedBy")}
+              />
+            </TabsTab>
+            <TabsTab
+              onClick={() => handleTabClick("outgoing")}
+              value="outgoing"
+            >
+              <CountLabel
+                capped={citationSummaryIsCapped(summary, "outgoing")}
+                count={totalCitations(summary.outgoing)}
+                format={format.number}
+                label={t("caseLaw.viewer.cites")}
+              />
+            </TabsTab>
+            <TabsTab
+              onClick={() => handleTabClick("provisions")}
+              value="provisions"
+            >
+              <CountLabel
+                capped={provisionCount !== null && provisionCapped}
+                count={provisionCount}
+                format={format.number}
+                label={t("caseLaw.viewer.provisionsCited")}
+              />
+            </TabsTab>
+          </TabsList>
+          <div className="hidden shrink-0 items-center @[28rem]:flex">
+            <CitationHeader
+              compact
+              decisionDate={decisionDate}
+              decisionId={decisionId}
+              target={{
+                caseNumber: decision.caseNumber,
+                country: decision.country,
+                court: decision.court,
+                decisionId,
+                language: decision.language,
+                languageAlternates: decision.languageAlternates,
+                slug: decision.slug,
+              }}
+            />
+          </div>
         </div>
-      )}
+        {activeTab === "incoming" && (
+          <TabsPanel value="incoming">
+            <DecisionCitationList
+              decision={decision}
+              decisionId={decisionId}
+              direction="incoming"
+            />
+          </TabsPanel>
+        )}
+        {activeTab === "outgoing" && (
+          <TabsPanel value="outgoing">
+            <DecisionCitationList
+              decision={decision}
+              decisionId={decisionId}
+              direction="outgoing"
+            />
+          </TabsPanel>
+        )}
+        {activeTab === "provisions" && (
+          <TabsPanel value="provisions">
+            <ProvisionsCited
+              decisionDate={decisionDate}
+              decisionId={decisionId}
+              expanded
+            />
+          </TabsPanel>
+        )}
+      </Tabs>
     </section>
   );
 };

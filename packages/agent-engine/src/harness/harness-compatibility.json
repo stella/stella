@@ -1,26 +1,26 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-07T00:00:00Z",
+  "updatedAt": "2026-12-11T00:00:00Z",
   "compatibility": [
     {
       "harness": "codex",
       "desktopRange": ">=0.0.1",
-      "recommendedVersion": "0.166.0",
-      "recommendedRange": ">=0.166.0",
+      "recommendedVersion": "0.177.0",
+      "recommendedRange": ">=0.177.0",
       "ranges": [
-        { "range": ">=0.166.0", "status": "supported" },
-        { "range": ">=0.164.0 <0.166.0", "status": "graceful" },
+        { "range": ">=0.177.0", "status": "supported" },
+        { "range": ">=0.164.0 <0.177.0", "status": "graceful" },
         { "range": "<0.164.0", "status": "unsupported" }
       ]
     },
     {
       "harness": "claude-code",
       "desktopRange": ">=0.0.1",
-      "recommendedVersion": "2.1.335",
-      "recommendedRange": ">=2.1.335",
+      "recommendedVersion": "2.1.341",
+      "recommendedRange": ">=2.1.341",
       "ranges": [
-        { "range": ">=2.1.335", "status": "supported" },
-        { "range": ">=2.1.309 <2.1.335", "status": "graceful" },
+        { "range": ">=2.1.341", "status": "supported" },
+        { "range": ">=2.1.309 <2.1.341", "status": "graceful" },
         { "range": "<2.1.309", "status": "unsupported" }
       ]
     },

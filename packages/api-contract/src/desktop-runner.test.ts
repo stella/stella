@@ -14,6 +14,7 @@ import {
   DESKTOP_RUNNER_CLOSE,
   DESKTOP_RUNNER_DESKTOP_ID_HEADER,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
+  DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES,
   DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES,
   DESKTOP_RUNNER_FRAME_REJECTION,
   DESKTOP_RUNNER_FS_POLICIES,
@@ -156,6 +157,7 @@ describe("desktop runner fixtures", () => {
       serverMessageTypes: Object.values(DESKTOP_RUNNER_SERVER_MESSAGE),
       answerLimits: DESKTOP_RUNNER_ANSWER_LIMITS,
       folderRestoreOutcomes: [...DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES],
+      folderDiffOutcomes: [...DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES],
       linkedFolderStates: [...DESKTOP_RUNNER_LINKED_FOLDER_STATES],
     });
   });
@@ -238,6 +240,9 @@ describe("desktop runner fixtures", () => {
         ),
         folderRestoreOutcomes: desktop.flatMap((message) =>
           message.type === "folder.restored" ? [message.outcome] : [],
+        ),
+        folderDiffOutcomes: desktop.flatMap((message) =>
+          message.type === "folder.diffed" ? [message.outcome] : [],
         ),
         linkedFolderStates: [
           ...desktop.flatMap((message) =>

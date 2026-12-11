@@ -2073,6 +2073,12 @@
       }
     },
     {
+      "id": "DELETE /v1/sharepoint/links/:workspaceId/:entityId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/skills/:skillId",
       "reason": {
         "type": "awaits-write-harness"
@@ -2648,6 +2654,12 @@
     },
     {
       "id": "PATCH /v1/seller-profiles/:sellerProfileId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PATCH /v1/sharepoint/links/:workspaceId/:entityId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4092,6 +4104,12 @@
     },
     {
       "id": "POST /v1/sharepoint/imports/:workspaceId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/sharepoint/links/:workspaceId/:entityId/sync",
       "reason": {
         "type": "awaits-write-harness"
       }

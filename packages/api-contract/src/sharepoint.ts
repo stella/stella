@@ -1,8 +1,5 @@
-/**
- * Refusal codes of the SharePoint / OneDrive connection. A client localizes a
- * refusal by its code; the English message and hint are for agents and logs.
- */
-export const SHAREPOINT_REFUSAL_CODE = {
+/** The refusals a Microsoft Graph call through the connection answers with. */
+export const SHAREPOINT_GRAPH_REFUSAL_CODE = {
   /** The caller has not connected a Microsoft account in this organization. */
   notConnected: "sharepoint_not_connected",
   /** The stored grant was revoked or expired; connect the account again. */
@@ -19,6 +16,83 @@ export const SHAREPOINT_REFUSAL_CODE = {
   notAFile: "sharepoint_not_a_file",
   /** The file is larger than a stella document may be. */
   fileTooLarge: "sharepoint_file_too_large",
+} as const;
+export type SharepointGraphRefusalCode =
+  (typeof SHAREPOINT_GRAPH_REFUSAL_CODE)[keyof typeof SHAREPOINT_GRAPH_REFUSAL_CODE];
+
+/**
+ * Refusal codes of the SharePoint / OneDrive connection. A client localizes a
+ * refusal by its code; the English message and hint are for agents and logs.
+ */
+export const SHAREPOINT_REFUSAL_CODE = {
+  ...SHAREPOINT_GRAPH_REFUSAL_CODE,
+  /** This deployment does not keep SharePoint files up to date. */
+  syncUnavailable: "sharepoint_sync_unavailable",
+  /** The document was not imported from SharePoint, or was unlinked. */
+  notLinked: "sharepoint_not_linked",
+  /** The linked file was deleted in SharePoint, or the caller can no longer see it. */
+  remoteDeleted: "sharepoint_remote_deleted",
+  /** The link changed while the request ran; read it and send it again. */
+  linkChanged: "sharepoint_link_changed",
+} as const;
+
+/**
+ * Whether a linked document follows its SharePoint file. A `snapshot` link
+ * only records where an import came from; a `synced` link is checked in the
+ * background as the member who chose to keep it up to date.
+ */
+export const SHAREPOINT_FILE_LINK_MODE = {
+  snapshot: "snapshot",
+  synced: "synced",
+} as const;
+export type SharepointFileLinkMode =
+  (typeof SHAREPOINT_FILE_LINK_MODE)[keyof typeof SHAREPOINT_FILE_LINK_MODE];
+
+/**
+ * What the last check of a linked file found, against the bytes the document
+ * last took from it. A snapshot link is never checked and stays `in_sync`.
+ */
+export const SHAREPOINT_FILE_LINK_STATUS = {
+  inSync: "in_sync",
+  /** SharePoint holds a newer file than the document. */
+  remoteAhead: "remote_ahead",
+  /**
+   * Graph answers that the checking member has no such file: it was deleted,
+   * moved out of their reach, or no longer shared with them. One answer cannot
+   * tell which, so nothing may treat it as a deletion.
+   */
+  remoteUnavailable: "remote_unavailable",
+  /** The checking member can no longer read the file. */
+  accessLost: "access_lost",
+  /**
+   * The newer file cannot become a document version (too large, rejected by
+   * the scan, unreadable). Tried again once SharePoint holds another version.
+   */
+  pullFailed: "pull_failed",
+} as const;
+export type SharepointFileLinkStatus =
+  (typeof SHAREPOINT_FILE_LINK_STATUS)[keyof typeof SHAREPOINT_FILE_LINK_STATUS];
+
+/** Why a newer SharePoint file could not become a document version. */
+export const SHAREPOINT_FILE_LINK_FAILURE = {
+  notAFile: "not_a_file",
+  fileTooLarge: "file_too_large",
+  fileRejected: "file_rejected",
+  fileUnreadable: "file_unreadable",
+  /** The document was deleted, made read-only, or its matter archived. */
+  documentUnavailable: "document_unavailable",
+} as const;
+export type SharepointFileLinkFailure =
+  (typeof SHAREPOINT_FILE_LINK_FAILURE)[keyof typeof SHAREPOINT_FILE_LINK_FAILURE];
+
+/**
+ * Who keeps a synced link up to date after an update: `current` leaves the
+ * member who keeps it now (the caller when nobody does), `caller` takes it
+ * over.
+ */
+export const SHAREPOINT_LINK_KEEPER = {
+  current: "current",
+  caller: "caller",
 } as const;
 
 /** How many files one SharePoint import request may name. */

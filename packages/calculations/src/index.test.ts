@@ -235,6 +235,25 @@ describe("money", () => {
       ],
     });
   });
+
+  test("money reductions exceeding safe integers return unsupported instead of panicking", () => {
+    expect(
+      runCalculation({
+        kind: "sum",
+        values: [money("EUR", Number.MAX_SAFE_INTEGER), money("EUR", 1)],
+      }),
+    ).toEqual({ type: "unsupported", kind: "sum", reason: "non-numeric" });
+
+    expect(
+      runCalculation({
+        kind: "range",
+        values: [
+          money("EUR", Number.MIN_SAFE_INTEGER),
+          money("EUR", Number.MAX_SAFE_INTEGER),
+        ],
+      }),
+    ).toEqual({ type: "unsupported", kind: "range", reason: "non-numeric" });
+  });
 });
 
 test("counts remain exact for columns larger than typical UI pages", () => {

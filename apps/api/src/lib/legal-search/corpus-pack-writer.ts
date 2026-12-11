@@ -237,19 +237,37 @@ export const putCorpusPacks = async ({
   put = putPack,
   exists = corpusS3ObjectExists,
 }: PutCorpusPacksOptions): Promise<Result<void, CorpusPackError>> => {
+  const policySignal = s3Policy?.signal;
+  const transferSignal =
+    signal !== undefined && policySignal !== undefined
+      ? AbortSignal.any([signal, policySignal])
+      : (signal ?? policySignal);
+  const operationPolicy = (operationSignal: AbortSignal) =>
+    s3Policy === undefined
+      ? undefined
+      : { ...s3Policy, signal: operationSignal };
   for (const pack of packs) {
     const written = await Result.tryPromise({
       try: async () => {
         const already = await withTimeout(
           async (probeSignal) =>
-            await exists(pack.packKey, probeSignal, s3Policy),
-          { label: "corpus-pack-exists", signal, timeoutMs },
+            await exists(
+              pack.packKey,
+              probeSignal,
+              operationPolicy(probeSignal),
+            ),
+          { label: "corpus-pack-exists", signal: transferSignal, timeoutMs },
         );
         if (!already) {
           await withTimeout(
             async (writeSignal) =>
-              await put(pack.packKey, pack.bytes, writeSignal, s3Policy),
-            { label: "corpus-write-pack", signal, timeoutMs },
+              await put(
+                pack.packKey,
+                pack.bytes,
+                writeSignal,
+                operationPolicy(writeSignal),
+              ),
+            { label: "corpus-write-pack", signal: transferSignal, timeoutMs },
           );
         }
       },

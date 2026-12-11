@@ -335,6 +335,8 @@ type GraphJsonRequest = {
   query: URLSearchParams;
   /** Whether the query is a client cursor, so a 400 can name it. */
   cursorSent: boolean;
+  retryAfterMaxMs?: number | undefined;
+  signal?: AbortSignal | undefined;
 };
 
 const readGraphJson = async (
@@ -355,6 +357,7 @@ type GraphGet = {
   path: string;
   query: URLSearchParams;
   headers?: Record<string, string>;
+  signal?: AbortSignal | undefined;
 };
 
 const sendGraphGet = async ({
@@ -362,6 +365,7 @@ const sendGraphGet = async ({
   path,
   query,
   headers,
+  signal,
 }: GraphGet): Promise<Result<Response, HandlerError<502>>> => {
   const url = new URL(`${GRAPH_API_BASE_URL}${path}`);
   url.search = query.toString();
@@ -374,6 +378,7 @@ const sendGraphGet = async ({
           Accept: "application/json",
         },
         redirect: "error",
+        signal,
         timeout: { type: "headers", ms: GRAPH_FETCH_TIMEOUT_MS },
       }),
     catch: (cause) => upstreamError("Failed to reach Microsoft Graph", cause),
@@ -386,8 +391,10 @@ const getGraphJson = async ({
   path,
   query,
   cursorSent,
+  retryAfterMaxMs,
+  signal,
 }: GraphJsonRequest): Promise<Result<unknown, SharepointGraphError>> => {
-  const response = await sendGraphGet({ accessToken, path, query });
+  const response = await sendGraphGet({ accessToken, path, query, signal });
   if (Result.isError(response)) {
     return response;
   }
@@ -398,7 +405,7 @@ const getGraphJson = async ({
       graphRefusal({
         status: response.value.status,
         retryAfter: response.value.headers.get("retry-after"),
-        retryAfterMaxMs: REQUEST_RETRY_AFTER_MAX_MS,
+        retryAfterMaxMs: retryAfterMaxMs ?? REQUEST_RETRY_AFTER_MAX_MS,
         cursorSent,
       }),
     );
@@ -712,15 +719,28 @@ const parseDriveFile = (
 const driveItemPathOf = ({ driveId, itemId }: DriveItemRequest): string =>
   `${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}`;
 
+/**
+ * Graph failures that end a batch of item reads rather than one item: a
+ * revoked grant, or throttling, which applies to every further request.
+ */
+export const endsSharepointBatch = (error: SharepointGraphError): boolean =>
+  error.code === SHAREPOINT_REFUSAL_CODE.reconnectRequired ||
+  error.code === SHAREPOINT_REFUSAL_CODE.throttled;
+
 /** One drive item's current metadata, as the caller may see it. */
 export const getSharepointDriveItem = async (
-  request: DriveItemRequest,
+  request: DriveItemRequest & {
+    retryAfterMaxMs?: number | undefined;
+    signal?: AbortSignal | undefined;
+  },
 ): Promise<Result<SharepointDriveFile, SharepointGraphError>> => {
   const body = await getGraphJson({
     accessToken: request.accessToken,
     path: driveItemPathOf(request),
     query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
     cursorSent: false,
+    retryAfterMaxMs: request.retryAfterMaxMs,
+    signal: request.signal,
   });
   return body.andThen((value) => parseDriveFile(value, request.driveId));
 };
@@ -800,6 +820,8 @@ const isSharepointDownloadUrl = (url: URL): boolean =>
 type DownloadRequest = DriveItemRequest & {
   /** The largest file accepted; a longer body fails rather than truncates. */
   maxBytes: number;
+  retryAfterMaxMs?: number | undefined;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -813,6 +835,8 @@ export const downloadSharepointFile = async ({
   driveId,
   itemId,
   maxBytes,
+  retryAfterMaxMs,
+  signal,
 }: DownloadRequest): Promise<Result<Uint8Array, SharepointGraphError>> => {
   const contentUrl = new URL(
     `${GRAPH_API_BASE_URL}${drivePathOf(driveId)}/items/${encodeURIComponent(itemId)}/content`,
@@ -822,6 +846,7 @@ export const downloadSharepointFile = async ({
       await fetchWithTimeout(contentUrl, {
         headers: { Authorization: `Bearer ${accessToken}` },
         redirect: "manual",
+        signal,
         timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
       }),
     catch: (cause) => upstreamError("Failed to reach Microsoft Graph", cause),
@@ -845,6 +870,7 @@ export const downloadSharepointFile = async ({
         // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- Microsoft Graph's own /content redirect, checked above to be HTTPS on a Microsoft file host; sent without credentials, redirects refused
         await fetchWithTimeout(location, {
           redirect: "error",
+          signal,
           timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
         }),
       catch: (cause) =>
@@ -872,7 +898,7 @@ export const downloadSharepointFile = async ({
       graphRefusal({
         status: response.status,
         retryAfter: response.headers.get("retry-after"),
-        retryAfterMaxMs: REQUEST_RETRY_AFTER_MAX_MS,
+        retryAfterMaxMs: retryAfterMaxMs ?? REQUEST_RETRY_AFTER_MAX_MS,
         cursorSent: false,
       }),
     );
