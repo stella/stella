@@ -6,19 +6,26 @@ import {
   host,
   test,
 } from "@anomaly/tear/mbt";
-import { TaggedError } from "better-result";
 
 import { createCoalescedDrain } from "./coalesced-drain";
 
-class SimulatedDrainError extends TaggedError("SimulatedDrainError")<{
-  runId: number;
-  message: string;
-}> {}
+type SimulatedDrainFailure = {
+  readonly kind: "simulated-drain-failure";
+  readonly runId: number;
+};
+
+const isSimulatedDrainFailure = (
+  value: unknown,
+): value is SimulatedDrainFailure =>
+  typeof value === "object" &&
+  value !== null &&
+  "kind" in value &&
+  value.kind === "simulated-drain-failure";
 
 type ActiveRun = {
   runId: number;
   resolve: () => void;
-  reject: (err: SimulatedDrainError) => void;
+  reject: (err: SimulatedDrainFailure) => void;
 };
 
 type TrackedTicket = {
@@ -117,8 +124,9 @@ const drainHost = host<DrainHarness, Act, Reply, Snap>({
           return undefined;
         },
         (error: unknown) => {
-          rec.settled =
-            error instanceof SimulatedDrainError ? "rejected" : "fulfilled";
+          rec.settled = isSimulatedDrainFailure(error)
+            ? "rejected"
+            : "fulfilled";
           rec.settledAtRunCount = h.completedRunCount;
           return undefined;
         },
@@ -135,12 +143,10 @@ const drainHost = host<DrainHarness, Act, Reply, Snap>({
     if (a.outcome === "fulfilled") {
       run.resolve();
     } else {
-      run.reject(
-        new SimulatedDrainError({
-          runId: run.runId,
-          message: `drain-fail:${run.runId}`,
-        }),
-      );
+      run.reject({
+        kind: "simulated-drain-failure",
+        runId: run.runId,
+      });
     }
     await flushMicrotasks();
     return { op: "finishRun", ok: true };

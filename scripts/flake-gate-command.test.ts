@@ -93,7 +93,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
   expect(unsupported).toMatchInlineSnapshot(`
     [
       {
-        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun scripts/run-tests.ts",
+        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun scripts/run-tests.ts && bun run test:tear",
         "reason": "shell-syntax",
         "script": "apps/api/package.json:test",
       },
@@ -118,14 +118,29 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "apps/web/package.json:test",
       },
       {
+        "command": "bun test src scripts && bun run test:tear",
+        "reason": "shell-syntax",
+        "script": "packages/agent-engine/package.json:test",
+      },
+      {
         "command": "bun scripts/generate-manifest.ts --check && bun scripts/validate.ts && bun test src",
         "reason": "shell-syntax",
         "script": "packages/catalogue/package.json:test",
       },
       {
+        "command": "bun test src && bun run test:tear",
+        "reason": "shell-syntax",
+        "script": "packages/chat/package.json:test",
+      },
+      {
         "command": "bun run codegen:runtime && bun test",
         "reason": "shell-syntax",
         "script": "packages/cli/package.json:test",
+      },
+      {
+        "command": "bun test src && bun run test:tear",
+        "reason": "shell-syntax",
+        "script": "packages/concurrency/package.json:test",
       },
       {
         "command": "bun run test:bun && bash ../../scripts/cargo-test.sh",

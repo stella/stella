@@ -113,14 +113,15 @@ test("tear model files require a tear test collector reached from test", () => {
       dir: "packages/a",
       scripts: {
         test: "bun test src && bun run test:tear",
-        "test:tear": "tear test --seed 20260901 --runs 100",
+        "test:tear": "bun --bun tear test --seed 20260901 --runs 100",
       },
     },
     {
       dir: "packages/b",
       scripts: {
         test: "bun test src && bun run test:tear",
-        "test:tear": "tear test src/gov.tear.ts --seed 20260901 --runs 100",
+        "test:tear":
+          "bun --bun tear test src/gov.tear.ts --seed 20260901 --runs 100",
       },
     },
     {

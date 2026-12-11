@@ -6,6 +6,7 @@ import {
   host,
   test,
 } from "@anomaly/tear/mbt";
+import { Result } from "better-result";
 
 import type { HealthConfig, VerdictKind } from "@stll/db-load-gate/health";
 
@@ -154,22 +155,25 @@ const governorHost = host<GovernorHarness, Act, Reply, Snap>({
       return { op: "recheck", result: res.type };
     }
     if (a.op === "admit") {
-      try {
-        const res = await h.governor.admit();
-        if (res.type === "run") {
-          h.admitted = true;
-          h.lastSize = res.size;
-          h.lastSleepMs = res.sleepMs;
-        } else {
-          h.admitted = false;
-          h.stopped = true;
-        }
-        return { op: "admit", result: res.type };
-      } catch {
+      const outcome = await Result.tryPromise({
+        try: async () => await h.governor.admit(),
+        catch: (cause) => cause,
+      });
+      if (Result.isError(outcome)) {
         h.admitted = false;
         h.aborted = true;
         return { op: "admit", result: "aborted" };
       }
+      const res = outcome.value;
+      if (res.type === "run") {
+        h.admitted = true;
+        h.lastSize = res.size;
+        h.lastSleepMs = res.sleepMs;
+      } else {
+        h.admitted = false;
+        h.stopped = true;
+      }
+      return { op: "admit", result: res.type };
     }
     if (a.op === "commit") {
       h.governor.committed(a.gateHoldMs);

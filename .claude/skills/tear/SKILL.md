@@ -15,7 +15,7 @@ Tear (`@anomaly/tear/mbt`) drives **real code** through seeded sequences of acti
 ## Stella wiring
 
 1. **Per-package dependency:** declare `"@anomaly/tear": "catalog:"` in the owning package's `devDependencies` (not root-only, so `dependencies:check` passes).
-2. **Package scripts:** add `"test:tear": "tear test --seed 20260901 --runs 100"` (or pass explicit `*.tear.ts` paths when deeper than Tear's auto-discovery depth) and chain `&& bun run test:tear` into the package's `test` script. `scripts/check-workspace-test-gating.ts` enforces that every tracked `*.tear.ts` is reached by its package's `test` script.
+2. **Package scripts:** add `"test:tear": "bun --bun tear test --seed 20260901 --runs 100"` (or pass explicit `*.tear.ts` paths when deeper than Tear's auto-discovery depth) and chain `&& bun run test:tear` into the package's `test` script. `scripts/check-workspace-test-gating.ts` enforces that every tracked `*.tear.ts` is reached by its package's `test` script.
 3. **Knip entry:** list `"src/**/*.tear.ts"` in the package's `entry` array in `knip.json`.
 4. **Stella coding conventions apply:** use `TaggedError` (never bare `new Error()`), no `console.*`, `as const` unions, and avoid wall-clock time or `Math.random()` so `--replay <token> --twice` is deterministic; normalize any UUIDs in `observe` snapshots.
 
@@ -60,7 +60,7 @@ export default test<Act, Record<string, never>, { app: typeof myHost }>({
 
 ## Workflow and verification
 
-1. **Run baseline:** `bun --filter <pkg> test:tear` (or `tear test path/to/file.tear.ts --seed 20260901 --runs 200`).
+1. **Run baseline:** `bun --filter @stll/concurrency test:tear` (or `bun --bun tear test packages/concurrency/src/ttl-flight-cache.tear.ts --seed 20260901 --runs 200`).
 2. **Prove it can fail:** temporarily plant a bug in the target (or wire `bug: "name"` with `--plant-bug`), verify Tear shrinks the counterexample, replay the `tpbt1_…` token with `--twice` to confirm determinism, then revert the planted bug.
 3. **Real failures are real bugs:** never mask a real bug with `knownBug(...)`; fix the bug and keep the model green.
 4. **Name every assertion:** `assert(cond, "name", msg)` and `expect(val, "name")` identify failures for shrinking and grouping.
@@ -69,8 +69,8 @@ export default test<Act, Record<string, never>, { app: typeof myHost }>({
 ## Useful CLI flags
 
 ```sh
-tear test --seed 20260901 --runs 100
-tear test path/to/file.tear.ts --replay <tpbt1_token> --twice
-tear test path/to/file.tear.ts --record /tmp/rec && tear view /tmp/rec
-tear view --explore path/to/file.tear.ts
+bun --bun tear test --seed 20260901 --runs 100
+bun --bun tear test packages/concurrency/src/ttl-flight-cache.tear.ts --replay <tpbt1_token> --twice
+bun --bun tear test packages/concurrency/src/ttl-flight-cache.tear.ts --record /tmp/rec && bun --bun tear view /tmp/rec
+bun --bun tear view --explore packages/concurrency/src/ttl-flight-cache.tear.ts
 ```

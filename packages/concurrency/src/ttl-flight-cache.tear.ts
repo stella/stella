@@ -6,7 +6,6 @@ import {
   host,
   test,
 } from "@anomaly/tear/mbt";
-import { TaggedError } from "better-result";
 
 import { createTtlFlightCache } from "./ttl-flight-cache";
 
@@ -14,10 +13,20 @@ const KEYS = ["a", "b", "c"] as const;
 const TTL_MS = 10;
 const MAX_ENTRIES = 2;
 
-class SimulatedLoadError extends TaggedError("SimulatedLoadError")<{
-  loadId: number;
-  message: string;
-}> {}
+type SimulatedLoadFailure = {
+  readonly kind: "simulated-load-failure";
+  readonly loadId: number;
+};
+
+const isSimulatedLoadFailure = (
+  value: unknown,
+): value is SimulatedLoadFailure =>
+  typeof value === "object" &&
+  value !== null &&
+  "kind" in value &&
+  value.kind === "simulated-load-failure" &&
+  "loadId" in value &&
+  typeof value.loadId === "number";
 
 type LoadResult = {
   loadId: number;
@@ -31,7 +40,7 @@ type PendingLoad = {
   key: string;
   loadStartedAt: number;
   resolve: (value: LoadResult) => void;
-  reject: (err: SimulatedLoadError) => void;
+  reject: (err: SimulatedLoadFailure) => void;
 };
 
 type PendingRead = {
@@ -171,8 +180,7 @@ const cacheHost = host<CacheHarness, Act, Reply, Snap>({
           },
           (error: unknown) => {
             rec.settled = true;
-            const loadId =
-              error instanceof SimulatedLoadError ? error.loadId : -1;
+            const loadId = isSimulatedLoadFailure(error) ? error.loadId : -1;
             rec.outcome = { ok: false, loadId, settledAt: h.now };
             return undefined;
           },
@@ -206,12 +214,10 @@ const cacheHost = host<CacheHarness, Act, Reply, Snap>({
       };
     }
     if (a.kind === "failed") {
-      load.reject(
-        new SimulatedLoadError({
-          loadId: load.loadId,
-          message: `load-fail:${load.loadId}`,
-        }),
-      );
+      load.reject({
+        kind: "simulated-load-failure",
+        loadId: load.loadId,
+      });
     } else {
       load.resolve({
         loadId: load.loadId,

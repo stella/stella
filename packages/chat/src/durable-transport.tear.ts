@@ -1,4 +1,5 @@
 import { assert, type Choice, choice, host, test } from "@anomaly/tear/mbt";
+import { Result } from "better-result";
 
 import {
   ChatReconnectError,
@@ -67,7 +68,9 @@ const transportHost = host<TransportHarness, Act, Reply, Snap>({
     const fetchClient = async () => {
       const next = fetchQueue.shift() ?? { kind: "sse-done" };
       if (next.kind === "network-error") {
-        throw new ChatReconnectError({ message: "network down" });
+        return await Promise.reject(
+          new ChatReconnectError({ message: "network down" }),
+        );
       }
       if (next.kind === "status") {
         return await Promise.resolve(
@@ -118,10 +121,12 @@ const transportHost = host<TransportHarness, Act, Reply, Snap>({
       now: () => now,
       wait: async (delay, signal) => {
         if (signal?.aborted) {
-          throw new ChatReconnectError({
-            message: "Chat reconnect aborted.",
-            cause: signal.reason,
-          });
+          return await Promise.reject(
+            new ChatReconnectError({
+              message: "Chat reconnect aborted.",
+              cause: signal.reason,
+            }),
+          );
         }
         now += delay;
         await Promise.resolve();
@@ -129,7 +134,9 @@ const transportHost = host<TransportHarness, Act, Reply, Snap>({
       probe: async (): Promise<ChatResumeProbe> => {
         const next = probeQueue.shift() ?? { kind: "transcript" };
         if (next.kind === "throw") {
-          throw new ChatReconnectError({ message: "probe failed" });
+          return await Promise.reject(
+            new ChatReconnectError({ message: "probe failed" }),
+          );
         }
         if (next.kind === "preparing") {
           return await Promise.resolve({ type: "preparing", turnId: "t1" });
@@ -189,21 +196,21 @@ const transportHost = host<TransportHarness, Act, Reply, Snap>({
     if (a.abortAfterWaits === 0) {
       controller.abort("user-cancelled");
     }
-    try {
-      for await (const _chunk of h.transport.connection.joinRun(
-        a.runId,
-        controller.signal,
-      )) {
-        if (a.abortAfterWaits === 1) {
-          controller.abort("mid-stream-cancelled");
+    const outcome = await Result.tryPromise({
+      try: async () => {
+        for await (const _chunk of h.transport.connection.joinRun(
+          a.runId,
+          controller.signal,
+        )) {
+          if (a.abortAfterWaits === 1) {
+            controller.abort("mid-stream-cancelled");
+          }
         }
-      }
-      h.lastOutcome = "completed";
-    } catch {
-      h.lastOutcome = "threw";
-    } finally {
-      h.inFlight = false;
-    }
+      },
+      catch: (cause) => cause,
+    });
+    h.lastOutcome = Result.isError(outcome) ? "threw" : "completed";
+    h.inFlight = false;
     return { op: "joinRun", outcome: h.lastOutcome };
   },
   observe: (h) => ({

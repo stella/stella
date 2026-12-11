@@ -158,6 +158,9 @@ export const scriptCollectors = (
     if (words[0] !== "bun") {
       return [];
     }
+    if (words[1] === "--bun" && words[2] === "tear" && words[3] === "test") {
+      return [{ type: "tear-test", args: words.slice(4) }];
+    }
     if (words[1] === "test") {
       return [{ type: "bun-test", args: words.slice(2) }];
     }
@@ -252,7 +255,11 @@ export const tearTestCollects = (
       }
       continue;
     }
-    targets.push(arg.replace(/^\.\//u, "").replace(/\/+$/u, ""));
+    let target = arg.startsWith("./") ? arg.slice(2) : arg;
+    while (target.endsWith("/")) {
+      target = target.slice(0, -1);
+    }
+    targets.push(target);
   }
   return (
     targets.length === 0 ||
