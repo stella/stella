@@ -14,7 +14,7 @@ const QUEUE_OPERATION_TIMEOUT_MS = 2000;
  * they stand when it runs, so jobs for quick changes in a row all draw the
  * latest, and the payload's timestamp keeps an older one from winning.
  */
-export type TimerActivityOwnerJobData = {
+type TimerActivityOwnerJobData = {
   organizationId: string;
   userId: string;
 };
@@ -23,7 +23,7 @@ export type TimerActivityOwnerJobData = {
  * A matter whose name changed. The worker finds only the owners who hold an
  * active timer on this matter and refreshes their Lock Screens.
  */
-export type TimerActivityWorkspaceJobData = {
+type TimerActivityWorkspaceJobData = {
   organizationId: string;
   workspaceId: string;
 };

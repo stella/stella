@@ -225,7 +225,7 @@ describe("updating a person's Lock Screens", () => {
       readTimers: async () =>
         await Promise.resolve({
           timers: [{ ...RUNNING, matterId: workspaceId }],
-          matterNames: new Map([[workspaceId, "Acme Acquisition"]]),
+          matterNames: new Map([[workspaceId, "Kral Logistics Acquisition"]]),
         }),
       claimStart: async () => await Promise.resolve(true),
       releaseStart: async () => {},
@@ -257,7 +257,7 @@ describe("updating a person's Lock Screens", () => {
       JSON.parse(push?.payload.aps["content-state"].props ?? "{}"),
     ).toMatchObject({
       title: "Call",
-      detail: "Acme Acquisition",
+      detail: "Kral Logistics Acquisition",
     });
   });
 
