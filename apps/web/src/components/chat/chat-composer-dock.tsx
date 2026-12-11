@@ -17,6 +17,7 @@ import {
   CHAT_COMPOSER_DOCK_END_CLASS,
   CHAT_COMPOSER_DOCK_START_CLASS,
 } from "@/components/chat/chat-composer-dock.pending";
+import { ChatConsultPicker } from "@/components/chat/chat-consult-picker";
 import {
   ChatContextMeter,
   type ChatContextUsage,
@@ -27,6 +28,7 @@ import {
   type ComposerModelsMenuProps,
 } from "@/components/chat/chat-model-options-menu";
 import { ChatComposerChips } from "@/components/chat/chat-model-selector";
+import { setChatConsult } from "@/features/chat/chat-consult-store";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatAnonymizedToggle } from "@/features/chat/components/chat-anonymized-toggle";
 import { ChatWebSearchToggle } from "@/features/chat/components/chat-web-search-toggle";
@@ -280,13 +282,26 @@ export const ChatComposerDock = (props: ChatComposerDockProps) => {
                   <ChatAnonymizedToggle
                     disabled={disabled}
                     enabled={anonymized}
-                    onChange={setAnonymized}
+                    onChange={(nextAnonymized) => {
+                      setAnonymized(nextAnonymized);
+                      if (nextAnonymized) {
+                        setChatConsult(threadRef, null);
+                      }
+                    }}
                     size="icon-xs"
                     tooltip={false}
                   />
                 }
               />
             </span>
+            {models !== null && (
+              <ChatConsultPicker
+                activeOrganizationId={models.activeOrganizationId}
+                anonymized={anonymized}
+                disabled={disabled}
+                threadRef={threadRef}
+              />
+            )}
             {!disabled && <BrowserExtensionChip />}
             {endExtras}
           </div>

@@ -305,6 +305,28 @@
       "tokenRequired": "{connector} needs an access token. Add it on the tools page, then check the connection.",
       "waiting": "Finish signing in in the window that opened."
     },
+    "consult": {
+      "activeCount": "{count} models",
+      "activeLocalCount": "{count} local",
+      "cloudSection": "Cloud models",
+      "combineModels": "Combine models",
+      "disabledAnonymized": "Combining models is unavailable in anonymized mode",
+      "error": {
+        "cancelled": "Stopped early",
+        "desktopBusy": "Computer busy",
+        "desktopUnavailable": "Computer offline",
+        "timeout": "Timed out",
+        "unsupportedAttachment": "Attachments unsupported"
+      },
+      "localBadge": "On device",
+      "localOnlyReady": "Runs locally on your computer (no cloud models)",
+      "localSection": "On your computer",
+      "noLocalModels": "Connect stella desktop to combine local models.",
+      "oneShotHint": "One-shot for next message",
+      "readyCount": "Combines {count} models for this message",
+      "selectRangeHint": "Select {min}–{max} models",
+      "title": "Combined models"
+    },
     "contextMeter": {
       "attachments": "Attached documents",
       "autoCompact": "At 100% stella automatically summarizes older messages to free space.",

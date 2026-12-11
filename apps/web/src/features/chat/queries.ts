@@ -1254,11 +1254,17 @@ export type ChatModelBenchmarkOption = Awaited<
 // menu opens) rather than eagerly on composer mount, so opening the chat
 // surface never fires the request for users who never touch the picker.
 export const modelOptionsOptions = (activeOrganizationId: string) =>
-  queryOptions({
-    queryKey: chatKeys.modelOptions(activeOrganizationId),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-    queryFn: async () => await fetchChatModelOptions(),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.modelOptions(activeOrganizationId),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+      queryFn: async () => await fetchChatModelOptions(),
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId: activeOrganizationId },
+    },
+  );
 
 const fetchChatLocalRunners = async (signal: AbortSignal) =>
   unwrapApiResponse(await api.chat["local-runners"].get({ fetch: { signal } }));
