@@ -21,14 +21,18 @@ import type { DecisionDocumentRole } from "@stll/api-contract/decision-document-
 import type { DecisionInstance } from "@stll/api-contract/decision-instance";
 import { withExceptionScope } from "@stll/errors/exception-scope-context";
 import type { CitationOpinionScope } from "@stll/legal-ast/citation-opinion-scope";
-import type {
-  DecisionIdentifiers,
-  DecisionPrimaryReferenceType,
+import {
+  type DecisionIdentifier,
+  type DecisionIdentifiers,
+  type DecisionPrimaryReferenceType,
+  hasDecisionIdentifierContent,
+  persistedDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
+import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { normalizeWordHyphensInDecision } from "@stll/legal-ast/word-hyphens";
 import type {
   DocumentStage,
@@ -526,6 +530,74 @@ const sharedRuleEvidenceBeforeProjection = (raw: RawIngestionResult) => {
   };
 };
 
+type PlainDecisionIdentifier = Omit<DecisionIdentifier, "value"> & {
+  value: PlainText;
+};
+type PlainDecisionIdentifiers = readonly [
+  PlainDecisionIdentifier,
+  ...PlainDecisionIdentifier[],
+];
+
+/** The publisher's identifiers as plain text, in their order. */
+const toPlainDecisionIdentifiers = (
+  identifiers: DecisionIdentifiers,
+): Result<PlainDecisionIdentifiers, PlainTextError> =>
+  Result.gen(function* () {
+    const [first, ...rest] = yield* Result.all(
+      identifiers.map((identifier) =>
+        toPlainText(identifier.value).map((value): PlainDecisionIdentifier => ({
+          type: identifier.type,
+          value,
+        })),
+      ),
+    );
+    if (first === undefined) {
+      return panic("Decision identifiers lost their primary identifier");
+    }
+    return Result.ok([first, ...rest] as const);
+  });
+
+const unkeptIdentifier = (identifier: PlainDecisionIdentifier) =>
+  stripDangerousChars(identifier.value).trim().length === 0
+    ? new PlainTextError({
+        message: `The primary ${identifier.type} identifier holds no text`,
+        reason: "empty-present-text",
+      })
+    : new PlainTextError({
+        message: `A ${identifier.type} identifier the store cannot keep`,
+        reason: "unpersistable-identifier",
+      });
+
+// parser-output-unchanged: only a decision whose write refused an identifier reads differently; every decision the write stored reads as before.
+/**
+ * The identifiers the store can keep. Reading a value drops its markup, so
+ * one that held only markup ("<br>") names nothing: a secondary one is left
+ * out, while the primary one refuses the decision as an empty case number
+ * does. An identifier the store cannot keep for any other reason refuses
+ * the decision here, typed, instead of failing the write. Checked after
+ * every other field, so another field's refusal still names the decision.
+ */
+const keptDecisionIdentifiers = ([
+  first,
+  ...rest
+]: PlainDecisionIdentifiers): Result<
+  PlainDecisionIdentifiers,
+  PlainTextError
+> => {
+  if (persistedDecisionIdentifier(first) === undefined) {
+    return Result.err(unkeptIdentifier(first));
+  }
+  const kept: PlainDecisionIdentifier[] = [];
+  for (const identifier of rest) {
+    if (persistedDecisionIdentifier(identifier) !== undefined) {
+      kept.push(identifier);
+    } else if (hasDecisionIdentifierContent(identifier.value)) {
+      return Result.err(unkeptIdentifier(identifier));
+    }
+  }
+  return Result.ok([first, ...kept] as const);
+};
+
 /** Source identifiers, URLs, sourceRaw and AST structure retain their separate contracts. */
 export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
   raw: T,
@@ -572,19 +644,7 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
     const plainIdentifiers =
       identifiers === undefined
         ? undefined
-        : ([
-            {
-              type: identifiers[0].type,
-              value: yield* toPlainText(identifiers[0].value),
-            },
-            ...(yield* Result.all(
-              identifiers
-                .slice(1)
-                .map(({ type, value }) =>
-                  toPlainText(value).map((plain) => ({ type, value: plain })),
-                ),
-            )),
-          ] as const);
+        : yield* toPlainDecisionIdentifiers(identifiers);
     return Result.ok({
       ...raw,
       sharedTextRuleEvidence,
@@ -634,7 +694,10 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
         raw.publisherCitedCases === undefined
           ? undefined
           : yield* Result.all(raw.publisherCitedCases.map(toPlainText)),
-      identifiers: plainIdentifiers,
+      identifiers:
+        plainIdentifiers === undefined
+          ? undefined
+          : yield* keptDecisionIdentifiers(plainIdentifiers),
     });
   });
 
