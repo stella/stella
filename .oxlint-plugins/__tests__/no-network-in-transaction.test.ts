@@ -30,6 +30,15 @@ describe("no-network-in-transaction", () => {
     ).toEqual([]);
   });
 
+  test("reports network, S3, and LLM awaits inside safeDb and scoped tx helpers", async () => {
+    expect(
+      await lintSingleRule(
+        "no-network-in-transaction",
+        'import { readS3ObjectBounded } from "@/api/lib/s3";\nimport { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";\nasync function save() { await safeDb(async () => { await readS3ObjectBounded({ key: "k", maxBytes: 10 }); }); await resultTx(safeDb, async () => { await generateTanStackObjectForTask({}); }); await abortableTx(safeDb, async () => { await fetch(url); }); }',
+      ),
+    ).toEqual([3, 3, 3]);
+  });
+
   test("accepts deferred nested callbacks", async () => {
     expect(
       await lintSingleRule(
