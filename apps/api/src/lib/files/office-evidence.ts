@@ -593,7 +593,7 @@ const createClaimedOfficeEvidence = async ({
           eq(officeFileEvidence.claimToken, claimToken),
         ),
       )
-      .returning({ id: officeFileEvidence.id });
+      .returning({ status: officeFileEvidence.status });
     return updated.length === 1;
   });
   if (Result.isError(persistResult)) {
