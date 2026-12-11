@@ -31,7 +31,6 @@ import {
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
-import { captureError } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -59,7 +58,8 @@ import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
@@ -116,6 +116,11 @@ const REVISION_FAILURE_TOOL_ERROR_KIND = {
     "invalid-input",
   [DOCX_EDIT_REVISION_FAILURES.unreadableDocument]: "server-defect",
 } as const satisfies Record<DocxEditRevisionFailure, ChatToolErrorKind>;
+
+const REVISION_CHECK_FAILED_SINK = failureSink({
+  event: "chat.auto_apply_suggest_changes.revision_check_failed",
+  expected: [],
+});
 
 const operationIdSchema = v.strictObject({ id: v.string() });
 
@@ -489,16 +494,13 @@ export const createAutoApplySuggestChangesTools = ({
         });
         if (Result.isError(revisionCheck)) {
           const { error, location } = revisionCheck.error;
-          captureError(
-            error,
-            handlerErrorContext(
-              "tools.autoApplySuggestChanges.revisionCheck_error",
-              {
-                reason: error.reason,
-                representation: docxEditRepresentation,
-              },
-            ),
-          );
+          observeFailure(error, {
+            sink: REVISION_CHECK_FAILED_SINK,
+            ctx: {
+              tool: SUGGEST_CHANGES_TOOL_NAME,
+              mode: docxEditRepresentation,
+            },
+          });
           return Result.err(
             new ChatToolError({
               kind: REVISION_FAILURE_TOOL_ERROR_KIND[error.reason],

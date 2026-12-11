@@ -249,6 +249,7 @@ export const FAILURE_TAGS = [
   "DocxArchiveError",
   "DocxAuthoringError",
   "DocxBlockManifestError",
+  "DocxEditRevisionError",
   "DocxReviewError",
   "DocxStampError",
   "DocxTranslationError",
