@@ -27,6 +27,7 @@ import {
 } from "./dev-docker";
 import { withSharedPostgresLock } from "./dev-postgres-lock";
 import { withGenerationLock } from "./generation-lock";
+import { LOCAL_DATABASE_GATE_ENV } from "./local-database-gate";
 
 class SharedTestPostgresError extends TaggedError("SharedTestPostgresError")<{
   message: string;
@@ -587,7 +588,11 @@ const ensureWorkerTemplate = async ({
   return Result.ok({ key: history.key, template });
 };
 
-const migrateWorkerOnline = (tree: string, url: string) => {
+/**
+ * Runs a worker revision's online migrations against its test database,
+ * gated as a local database, never by a deployment's windows.
+ */
+export const migrateWorkerOnline = (tree: string, url: string) => {
   if (
     !existsSync(path.join(tree, "apps/api/node_modules/better-result")) ||
     !existsSync(path.join(tree, "apps/api/src/db/migrate.ts"))
@@ -599,7 +604,7 @@ const migrateWorkerOnline = (tree: string, url: string) => {
     env: {
       ...process.env,
       DATABASE_URL: url,
-      DB_LOAD_GATE_EBS_SIGNAL: "disabled",
+      ...LOCAL_DATABASE_GATE_ENV,
     },
     stdout: "pipe",
     stderr: "pipe",

@@ -189,7 +189,10 @@ create_database "$CLEAN_DATABASE_URL" clean
 run_migrate() {
   local checkout="$1"
   local url="$2"
-  (cd "$checkout/apps/api" && DATABASE_URL="$url" bun run src/db/migrate.ts)
+  # Rehearsal databases are local: no RDS balance, no deployment busy windows.
+  (cd "$checkout/apps/api" && DATABASE_URL="$url" \
+    DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER= DB_LOAD_GATE_EBS_SIGNAL=disabled \
+    DB_LOAD_GATE_BUSY_WINDOWS='[]' bun run src/db/migrate.ts)
 }
 
 snapshot() {

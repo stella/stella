@@ -1266,6 +1266,13 @@ describe("legacy shared Docker service detection", () => {
   });
 });
 
+/** A deployment's database gate, as an operator's shell or .env may carry it. */
+const DEPLOYED_GATE = {
+  DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "stella-db",
+  DB_LOAD_GATE_BUSY_WINDOWS:
+    '[{"start":"06:30","end":"08:00","timeZone":"Europe/Prague"}]',
+} as const;
+
 describe("dev env factories", () => {
   test("uses the configured content encryption key without creating local state", () => {
     const rootDir = createTempDir();
@@ -1626,7 +1633,8 @@ describe("dev env factories", () => {
 
   test("threads computed ports into the API env without infra overrides at offset 0", () => {
     const result = createApiEnv({
-      baseEnv: { KEEP_ME: "1" },
+      // At offset 0 the database comes from apps/api/.env and keeps its gate.
+      baseEnv: { KEEP_ME: "1", ...DEPLOYED_GATE },
       infraOffset: 0,
       infraPorts: infraPortsForOffset(0),
       ports: {
@@ -1640,7 +1648,9 @@ describe("dev env factories", () => {
     expect(result).toMatchObject({
       BETTER_AUTH_COOKIE_PREFIX: "stella-dev-3101",
       BETTER_AUTH_URL: "http://localhost:3101",
+      DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "stella-db",
       DB_LOAD_GATE_EBS_SIGNAL: "disabled",
+      DB_LOAD_GATE_BUSY_WINDOWS: DEPLOYED_GATE.DB_LOAD_GATE_BUSY_WINDOWS,
       FRONTEND_URL: "http://localhost:3100",
       KEEP_ME: "1",
       DEPLOY_ENVIRONMENT: "development",
@@ -1656,7 +1666,9 @@ describe("dev env factories", () => {
   test("threads shifted infra ports into the API env at non-zero offset", () => {
     expect(
       createApiEnv({
-        baseEnv: {},
+        // The stack pins its own Postgres, so a shell's or an older
+        // apps/api/.env's deployment gate never holds its migrations.
+        baseEnv: { ...DEPLOYED_GATE },
         infraOffset: 10,
         infraPorts: infraPortsForOffset(10),
         ports: {
@@ -1668,6 +1680,9 @@ describe("dev env factories", () => {
       }),
     ).toMatchObject({
       DATABASE_URL: "postgres://postgres:postgres@localhost:5442/stella",
+      DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: "",
+      DB_LOAD_GATE_EBS_SIGNAL: "disabled",
+      DB_LOAD_GATE_BUSY_WINDOWS: "[]",
       GOTENBERG_URL: "http://localhost:3013",
       REDIS_URL: "redis://localhost:6389",
       S3_ENDPOINT: "http://localhost:9010",
