@@ -12,7 +12,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { readIngestionAdapterActivation } from "@/api/env-ingestion";
-import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
+import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,

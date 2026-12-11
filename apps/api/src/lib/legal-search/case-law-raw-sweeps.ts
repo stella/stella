@@ -16,7 +16,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { shareCaseLawDecisionRawPointers } from "@/api/lib/db/aggregate-lock";
 import { liveCaseLawLegacyReferenceSql } from "@/api/lib/legal-search/case-law-legacy-reference-sql";
-import { PACKED_LOCATION_PREFIX } from "@/api/lib/legal-search/corpus-location";
 import { writeCaseLawRedactionTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import {
   eraseRawDocument,
@@ -183,7 +182,8 @@ export const readRawPrefixStates = async (
  * whose pointer is under its own prefix has had its files moved there too
  * (the write and the layout backfill both copy them in before they point
  * the row at the payload). Packed envelopes are managed by the pack owner.
- * Keep the prefix predicate for the existing source index.
+ * The predicate is the partial index's own, so the probe reads only the
+ * source's live legacy pointers.
  */
 export const liveLegacyReferenceQuery = (
   tx: Transaction,
@@ -211,7 +211,6 @@ export const liveLegacyReferenceQuery = (
           sourceId: caseLawDecisions.sourceId,
           sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
         }),
-        sql`NOT starts_with(${caseLawDecisions.sourceRawS3Key}, ${PACKED_LOCATION_PREFIX})`,
       ),
     )
     .limit(1);

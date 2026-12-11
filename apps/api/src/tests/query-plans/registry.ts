@@ -75,7 +75,8 @@ import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-r
 import {
   corpusProjectionQueryOnlyReplacementClaimQuery,
   corpusProjectionQueryOnlyReplacementIndexIdsQuery,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
+import { liveLegacyReferenceQuery } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { corpusChangeLogPruneWindowQuery } from "@/api/lib/legal-search/corpus-change-log";
 import {
   corpusIndexFlipBehindCursorQuery,
@@ -267,6 +268,19 @@ export const QUERY_PLAN_REGISTRY = [
     seed: "case-law",
     planMode: "covering-index",
     contract: planContracts["case-law.outstanding-document-probe"],
+  },
+  {
+    // The legacy raw sweep's refusal probe: one source's live pointers that
+    // name neither the row's own prefix nor a pack.
+    id: "case-law.live-legacy-raw-probe",
+    class: "point",
+    role: "root",
+    build: (tx) =>
+      liveLegacyReferenceQuery(tx, {
+        sourceId: QUERY_PLAN_SAMPLE.caseLaw.sourceId,
+      }),
+    seed: "case-law",
+    contract: planContracts["case-law.live-legacy-raw-probe"],
   },
   {
     id: "case-law.ecli-identity",

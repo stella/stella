@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 5,
-  "reason": "The scheduled reference-rate refresh writes public official rate data read from the central banks (series status and new rate changes); no member acts and no organization data changes, and the scheduler run records each refresh."
-}

@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/handlers/sharepoint/sync/check-links.ts",
-  "delta": 1,
-  "reason": "The check writes each changed link in its own transaction, fenced on the generation it read, so a refused or superseded write does not roll back the other links; one member's share of a batch bounds the loop."
-}

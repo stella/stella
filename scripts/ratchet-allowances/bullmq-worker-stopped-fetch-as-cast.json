@@ -1,5 +1,0 @@
-{
-  "metric": "as-casts",
-  "delta": 1,
-  "reason": "BullMqWorker.moveToActive answers a fetch that a pause or close ended with no job. BullMQ types moveToActive as always returning a job, but its own fetch on an empty queue returns undefined and its fetch loop reads that as no job; the only cast-free alternative, nextJobFromJobData without job data, would emit a false drained event."
-}

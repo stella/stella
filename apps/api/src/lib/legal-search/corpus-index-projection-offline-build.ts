@@ -27,7 +27,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { CorpusProjectionReservationQueueKey } from "@/api/lib/db/aggregate-lock";
+import type { CorpusProjectionReservationQueueKey } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import {

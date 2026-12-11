@@ -1,5 +1,0 @@
-{
-  "metric": "lint-suppression-directives",
-  "delta": 1,
-  "reason": "The no-unsafe-type-assertion suppression on the same BullMqWorker.moveToActive return: the as-casts allowance for that line states why a fetch that a pause or close ended answers undefined under BullMQ's job type."
-}

@@ -347,6 +347,31 @@ export const isDecisionIdentifier = (
 ): value is DecisionIdentifier =>
   v.safeParse(decisionIdentifierSchema, value).success;
 
+// parser-output-unchanged: the write's identifier check moves here as it was; it accepts and refuses the same values.
+// parser-output-unchanged: [case-law-citations] citation extraction calls neither new function.
+// parser-output-unchanged: [case-law-reviews] review extraction calls neither new function.
+/**
+ * The identifier as the store keeps it (dangerous characters removed,
+ * trimmed), or undefined when that spelling is no identifier the store can
+ * keep. The plain-text boundary and the write both read this one check.
+ */
+export const persistedDecisionIdentifier = (
+  identifier: DecisionIdentifier,
+): DecisionIdentifier | undefined => {
+  const persisted = {
+    type: identifier.type,
+    value: stripDangerousChars(identifier.value).trim(),
+  };
+  return isDecisionIdentifier(persisted) ? persisted : undefined;
+};
+
+/**
+ * Whether a spelling holds anything a lookup could match, beyond spaces and
+ * punctuation: a value that held only markup holds nothing once it is read.
+ */
+export const hasDecisionIdentifierContent = (value: string): boolean =>
+  normalizeStructuredCitation(value).length > 0;
+
 /**
  * Canonical lookup spelling for identifiers whose syntax is globally stable.
  *

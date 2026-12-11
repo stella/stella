@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "A kept harness process reports after its run finished that it could not save the session; the store clears the run's resume fields. Runner bookkeeping with no member action; the run's caller audited the work."
-}

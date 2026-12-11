@@ -33,7 +33,7 @@ import {
   lockCorpusProjectionStatesOfRevisions,
   lockFreeCorpusProjectionDeleteTasks,
   lockPendingCorpusProjectionCleanups,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { transitionBatch } from "@/api/lib/db/transitions";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type {

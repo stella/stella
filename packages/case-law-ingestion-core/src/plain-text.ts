@@ -54,7 +54,9 @@ export class PlainTextError extends TaggedError("PlainTextError")<{
     | "unsupported-metadata"
     | "empty-present-text"
     | "entity-decode-failed"
-    | "address-as-label";
+    | "address-as-label"
+    // parser-output-unchanged: a refusal reason for identifiers the write already refused.
+    | "unpersistable-identifier";
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);

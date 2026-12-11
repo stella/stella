@@ -29,6 +29,16 @@
       }
     ]
   },
+  "case-law.live-legacy-raw-probe": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Only Scan",
+        "index": "case_law_decisions_live_legacy_raw_unpacked_idx"
+      }
+    ]
+  },
   "case-law.ecli-identity": {
     "scans": [
       {
