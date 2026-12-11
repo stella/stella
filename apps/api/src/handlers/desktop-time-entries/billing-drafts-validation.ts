@@ -274,18 +274,34 @@ export const validateBillingDraftResult = (
   result: DesktopBillingGuidedDraftResponse,
   context: BillingDraftValidationContext,
 ) => {
-  const entries = new Map(
-    context.entries.map((entry) => [entry.entryId, entry]),
-  );
-  const matters = new Map(
-    context.matters.map((matter) => [matter.matterId, matter]),
-  );
-  const earlierEntries = new Map(
-    context.earlierEntries.map((entry) => [entry.id, entry]),
-  );
-  const guidelines = new Map(
-    context.guidelines.map((file) => [file.fileId, file]),
-  );
+  const entries = new Map<
+    string,
+    BillingDraftValidationContext["entries"][number]
+  >();
+  for (const entry of context.entries) {
+    entries.set(entry.entryId, entry);
+  }
+  const matters = new Map<
+    string,
+    BillingDraftValidationContext["matters"][number]
+  >();
+  for (const matter of context.matters) {
+    matters.set(matter.matterId, matter);
+  }
+  const earlierEntries = new Map<
+    string,
+    BillingDraftValidationContext["earlierEntries"][number]
+  >();
+  for (const entry of context.earlierEntries) {
+    earlierEntries.set(entry.id, entry);
+  }
+  const guidelines = new Map<
+    string,
+    BillingDraftValidationContext["guidelines"][number]
+  >();
+  for (const file of context.guidelines) {
+    guidelines.set(file.fileId, file);
+  }
   const validClassification = (
     classification: DesktopBillingDraftClassification,
     matterId: string,

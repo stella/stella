@@ -83,6 +83,13 @@ export const envCollabServerSchema = {
     "3002",
   ),
   STELLA_COLLAB_REDIS_URL: v.optional(v.pipe(v.string(), v.url())),
-  ...redisSettingsSchema.entries,
+  REDIS_CONNECTION_ENFORCED:
+    redisSettingsSchema.entries.REDIS_CONNECTION_ENFORCED,
+  REDIS_USERNAME: redisSettingsSchema.entries.REDIS_USERNAME,
+  REDIS_PASSWORD: redisSettingsSchema.entries.REDIS_PASSWORD,
+  REDIS_TLS_CA_PEM: redisSettingsSchema.entries.REDIS_TLS_CA_PEM,
+  REDIS_TLS_SERVER_NAME: redisSettingsSchema.entries.REDIS_TLS_SERVER_NAME,
+  REDIS_TLS_REJECT_UNAUTHORIZED:
+    redisSettingsSchema.entries.REDIS_TLS_REJECT_UNAUTHORIZED,
   STELLA_COLLAB_SERVICE_TOKEN: v.pipe(v.string(), v.minLength(32)),
 };

@@ -629,8 +629,12 @@ export const appendCustomSkillEntries = ({
     if (
       curatedSlugs.has(row.slug) ||
       (!canReadActiveSkillBody({
-        ...row,
+        boundClientId: row.boundClientId,
+        boundWorkspaceId: row.boundWorkspaceId,
+        enabled: row.enabled,
         memberRole,
+        origin: row.origin,
+        scope: row.scope,
         skillUserId: row.userId,
         userId,
       }) &&

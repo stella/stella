@@ -167,7 +167,9 @@ export const hydrateDecisionPayload = async (
     return withResolvedDecisionBody(
       {
         ...legacyDecision,
-        ...projection,
+        documentAst: projection.documentAst,
+        projectionDigest: projection.projectionDigest,
+        documentAstSource: projection.documentAstSource,
         documentPending: false,
         hasDocument: true,
         fulltext: projection.documentAst === null ? document.fulltext : null,
@@ -178,7 +180,9 @@ export const hydrateDecisionPayload = async (
   return withResolvedDecisionBody(
     {
       ...decision,
-      ...projection,
+      documentAst: projection.documentAst,
+      projectionDigest: projection.projectionDigest,
+      documentAstSource: projection.documentAstSource,
       // These are the existing successful hydration flags; the other legacy
       // flags intentionally retain the original response's values.
       documentPending: false,
