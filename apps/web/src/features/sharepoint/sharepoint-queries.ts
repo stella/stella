@@ -212,6 +212,11 @@ const fetchChildrenPage = async ({
       .children.get({ query: cursorQuery(cursor), fetch: { signal } }),
   );
 
+/** One file, folder or other item listed inside a folder. */
+export type SharepointChildItem = Awaited<
+  ReturnType<typeof fetchChildrenPage>
+>["items"][number];
+
 /** The files and folders directly inside one folder of a drive. */
 export const sharepointChildrenOptions = (
   { organizationId, userId }: SharepointViewer,
