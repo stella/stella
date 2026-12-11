@@ -683,7 +683,7 @@ describe("counterparty check subject routing", () => {
       observer: "unobserved",
       permit,
       check: "cz-insolvency",
-      subject: { type: "company-id", value: "27082440", country: "CZ" },
+      subject: { type: "company-id", value: "99000008", country: "CZ" },
       runCheck: neverRunCheck,
       reserveLookup: async () =>
         await Promise.resolve(

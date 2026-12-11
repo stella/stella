@@ -10,14 +10,16 @@ import {
 } from "./search-company-result.logic";
 
 test("KRS guides noncanonical input without restricting name-search registries", () => {
-  for (const query of ["ALZA", "6865", "", "12345678901", "000000686X"]) {
+  for (const query of ["LHOTICE", "6865", "", "12345678901", "000000686X"]) {
     expect(getRegistryQueryHint("krs", query)).toBe("search.registryKrsHint");
   }
   for (const query of ["0000006865", " 0000 006865 ", null]) {
     expect(getRegistryQueryHint("krs", query)).toBeNull();
   }
-  expect(getRegistryQueryHint("ares", "ALZA")).toBeNull();
-  expect(getRegistryQueryHint("vies", "ALZA")).toBe("search.registryVatHint");
+  expect(getRegistryQueryHint("ares", "LHOTICE")).toBeNull();
+  expect(getRegistryQueryHint("vies", "LHOTICE")).toBe(
+    "search.registryVatHint",
+  );
 });
 
 describe("country-grouped registry search", () => {

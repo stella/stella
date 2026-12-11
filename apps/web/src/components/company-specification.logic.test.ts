@@ -11,7 +11,7 @@ describe("company specification", () => {
   test("keeps cached renderings scoped to the active organization", () => {
     const input = {
       registry: "ares" as const,
-      companyId: "27082440",
+      companyId: "99000008",
       format: "[company name]",
     };
 
@@ -31,7 +31,7 @@ describe("company specification", () => {
   test("does not copy a rendering from the previous debounced format", () => {
     expect(
       canCopyCompanySpecification({
-        rendered: "Alza.cz a.s.",
+        rendered: "Lhotická energetika a.s.",
         isPending: false,
         format: "[company name], [registry number]",
         debouncedFormat: "[company name]",
@@ -39,7 +39,7 @@ describe("company specification", () => {
     ).toBe(false);
     expect(
       canCopyCompanySpecification({
-        rendered: "Alza.cz a.s., 27082440",
+        rendered: "Lhotická energetika a.s., 99000008",
         isPending: false,
         format: "[company name], [registry number]",
         debouncedFormat: "[company name], [registry number]",

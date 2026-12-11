@@ -82,15 +82,15 @@ const registryHit = (
   HandlerError.is(hit) ? panic(`Registry lookup failed: ${hit.message}`) : hit;
 
 const ARES_COMPANY_FIXTURE: AresCompany = {
-  ico: "27082440",
-  name: "Alza.cz a.s.",
+  ico: "99000008",
+  name: "Lhotická energetika a.s.",
   legalForm: "Akciová společnost",
   address: null,
   dateEstablished: null,
   dateDissolved: null,
   dateRegistered: null,
   czNace: [],
-  registryUrl: "https://example.invalid/27082440",
+  registryUrl: "https://example.invalid/99000008",
   source: "res",
   status: null,
   courtFile: null,
@@ -114,11 +114,11 @@ describe("executeRegistryLookup — details channel", () => {
       isCanonicalId: () => true,
       lookup: async () => ({
         registry: "ares",
-        id: "27082440",
-        name: "Alza.cz a.s.",
+        id: "99000008",
+        name: "Lhotická energetika a.s.",
         legalForm: "Akciová společnost",
         address: null,
-        registryUrl: "https://example.invalid/27082440",
+        registryUrl: "https://example.invalid/99000008",
         details: { registry: "ares", company: ARES_COMPANY_FIXTURE },
       }),
     });
@@ -129,7 +129,7 @@ describe("executeRegistryLookup — details channel", () => {
       observer: "unobserved",
       permit,
       handler,
-      query: "27082440",
+      query: "99000008",
     });
 
     if (result instanceof Error) {
@@ -150,11 +150,11 @@ describe("executeRegistryLookup — details channel", () => {
       search: async () => [
         {
           registry: "ares",
-          id: "27082440",
-          name: "Alza.cz a.s.",
+          id: "99000008",
+          name: "Lhotická energetika a.s.",
           legalForm: null,
           address: null,
-          registryUrl: "https://example.invalid/27082440",
+          registryUrl: "https://example.invalid/99000008",
         },
       ],
     });
@@ -165,7 +165,7 @@ describe("executeRegistryLookup — details channel", () => {
       observer: "unobserved",
       permit,
       handler,
-      query: "Alza",
+      query: "Lhotická",
     });
 
     if (result instanceof Error) {
@@ -192,7 +192,7 @@ describe("executeRegistryLookup — details channel", () => {
           throw cause;
         },
       }),
-      query: "27082440",
+      query: "99000008",
     });
 
     expect(result).toMatchObject({
@@ -960,7 +960,7 @@ describe("executeRegistryLookup — canonical-id guard", () => {
           throw new Error("native binding unavailable");
         },
       }),
-      query: "27082440",
+      query: "99000008",
     });
 
     if (!(result instanceof HandlerError)) {

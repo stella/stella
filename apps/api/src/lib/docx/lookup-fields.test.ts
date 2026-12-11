@@ -360,38 +360,38 @@ describe("renderLookupOutput", () => {
     [
       "Městský soud v Praze",
       "B",
-      "8573",
+      "4471",
       "Praha 7",
-      "**Example a.s.**, se sídlem Praha 7, IČO: 270 82 440, zapsaná v obchodním rejstříku vedeném Městským soudem v Praze pod sp. zn. B 8573",
+      "**Example a.s.**, se sídlem Praha 7, IČO: 990 00 008, zapsaná v obchodním rejstříku vedeném Městským soudem v Praze pod sp. zn. B 4471",
     ],
     [
       "UNKNOWN",
       "B",
-      "8573",
+      "4471",
       "Praha 7",
-      "**Example a.s.**, se sídlem Praha 7, IČO: 270 82 440",
+      "**Example a.s.**, se sídlem Praha 7, IČO: 990 00 008",
     ],
-    [null, "B", "8573", null, "**Example a.s.**, IČO: 270 82 440"],
+    [null, "B", "4471", null, "**Example a.s.**, IČO: 990 00 008"],
     [
       "Městský soud v Praze",
       "",
-      "8573",
+      "4471",
       "Praha 7",
-      "**Example a.s.**, se sídlem Praha 7, IČO: 270 82 440",
+      "**Example a.s.**, se sídlem Praha 7, IČO: 990 00 008",
     ],
     [
       "Městský soud v Praze",
       "B",
       "",
       "Praha 7",
-      "**Example a.s.**, se sídlem Praha 7, IČO: 270 82 440",
+      "**Example a.s.**, se sídlem Praha 7, IČO: 990 00 008",
     ],
   ])(
     "uses the ARES default without inventing absent particulars: %s/%s/%s/%s",
     (court, section, insert, address, expected) => {
       const company = {
         ...parseResRecord({
-          ico: "27082440",
+          ico: "99000008",
           obchodniJmeno: "Example a.s.",
           pravniForma: "121",
           primarniZaznam: true,
@@ -416,7 +416,7 @@ describe("renderLookupOutput", () => {
           "Custom **[company name]** ([registry number])",
           hit,
         ),
-      ).toBe("Custom **Example a.s.** (27082440)");
+      ).toBe("Custom **Example a.s.** (99000008)");
       expect(stripLookupMarkdown(renderLookupOutput(null, hit))).toBe(
         expected.replaceAll("**", ""),
       );
@@ -504,14 +504,14 @@ describe("renderLookupOutput", () => {
   });
 
   test.each([
-    ["Městský soud v Praze", "B", "8573"],
+    ["Městský soud v Praze", "B", "4471"],
     [null, "", ""],
   ])(
     "a saved copy of the previous ARES built-in still renders as the built-in: %s",
     (court, section, insert) => {
       const company = {
         ...parseResRecord({
-          ico: "27082440",
+          ico: "99000008",
           obchodniJmeno: "Example a.s.",
           pravniForma: "121",
           primarniZaznam: true,
@@ -537,7 +537,7 @@ describe("renderLookupOutput", () => {
     (legalForm) => {
       const company = {
         ...parseResRecord({
-          ico: "27082440",
+          ico: "99000008",
           obchodniJmeno: "Example",
           primarniZaznam: true,
         }),
@@ -558,10 +558,10 @@ describe("renderLookupOutput", () => {
         details: { registry: "ares", company },
       } satisfies BusinessRegistryHit;
       expect(renderLookupOutput(null, hit)).toBe(
-        "**Example**, IČO: 270 82 440",
+        "**Example**, IČO: 990 00 008",
       );
       expect(renderLookupOutput(ARES_DEFAULT_FORMAT, hit)).toBe(
-        "**Example**, IČO: 270 82 440",
+        "**Example**, IČO: 990 00 008",
       );
     },
   );
@@ -580,12 +580,12 @@ describe("renderLookupOutput", () => {
     (court, instrumental, genitive) => {
       const company = {
         ...parseResRecord({
-          ico: "27082440",
-          obchodniJmeno: "Alza.cz a.s.",
+          ico: "99000008",
+          obchodniJmeno: "Lhotická energetika a.s.",
           primarniZaznam: true,
         }),
         courtFile:
-          court === null ? null : { court, section: "B", insert: "8573" },
+          court === null ? null : { court, section: "B", insert: "4471" },
       };
       const hit = {
         registry: "ares",
@@ -603,7 +603,7 @@ describe("renderLookupOutput", () => {
         `u ${genitive}`.trim(),
       );
       expect(renderLookupOutput("IČO: [registry number spaced]", hit)).toBe(
-        "IČO: 270 82 440",
+        "IČO: 990 00 008",
       );
     },
   );

@@ -497,13 +497,13 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       });
       // No NIP on the seller profile, or a foreign VAT ID on a firm that banks
       // in Poland: no code, and the PDF still renders.
-      for (const vatId of [null, "CZ27082440", "PL 526-000-12-47"]) {
+      for (const vatId of [null, "CZ99000008", "PL 526-000-12-47"]) {
         const seller = { ...polish.seller, vatId };
         expect(buildInvoicePaymentPayload({ ...polish, seller })).toBeNull();
       }
       const czechSeller = {
         ...polish,
-        seller: { ...polish.seller, vatId: "CZ27082440" },
+        seller: { ...polish.seller, vatId: "CZ99000008" },
       } satisfies RenderInvoicePdfOptions;
       expect((await textOf(czechSeller)).text).toContain("Kancelaria Nowak");
     });
