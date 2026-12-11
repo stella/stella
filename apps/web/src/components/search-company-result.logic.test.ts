@@ -10,10 +10,10 @@ import {
 } from "./search-company-result.logic";
 
 test("KRS guides noncanonical input without restricting name-search registries", () => {
-  for (const query of ["LHOTICE", "6865", "", "12345678901", "000000686X"]) {
+  for (const query of ["LHOTICE", "1946283", "", "12345678901", "000194628X"]) {
     expect(getRegistryQueryHint("krs", query)).toBe("search.registryKrsHint");
   }
-  for (const query of ["0000006865", " 0000 006865 ", null]) {
+  for (const query of ["0001946283", " 0001 946283 ", null]) {
     expect(getRegistryQueryHint("krs", query)).toBeNull();
   }
   expect(getRegistryQueryHint("ares", "LHOTICE")).toBeNull();
