@@ -42,7 +42,9 @@ const namesAuthInstance = (node: Node): boolean => {
     return namesAuth(node.name);
   }
   if (node.type === "CallExpression") {
-    return node.callee.type === "Identifier" && namesAuth(node.callee.name);
+    return node.callee.type === "Identifier"
+      ? namesAuth(node.callee.name)
+      : namesAuthInstance(node.callee);
   }
   return (
     node.type === "MemberExpression" &&
@@ -51,6 +53,12 @@ const namesAuthInstance = (node: Node): boolean => {
     namesAuth(node.property.name)
   );
 };
+
+/** `.handler`, `["handler"]` or a `{ handler }` binding. */
+const isHandlerKey = (key: Node, computed: boolean): boolean =>
+  computed
+    ? key.type === "Literal" && key.value === "handler"
+    : key.type === "Identifier" && key.name === "handler";
 
 /** `198.51.100.${n}`: an IPv4 address minted from a counter or a random. */
 const isIpv4Generator = (node: Node): boolean =>
@@ -70,10 +78,21 @@ const findOffences = (file: string, source: string): Offence[] => {
   walk(parsed.program, (node) => {
     if (
       node.type === "MemberExpression" &&
-      !node.computed &&
-      node.property.type === "Identifier" &&
-      node.property.name === "handler" &&
+      isHandlerKey(node.property, node.computed) &&
       namesAuthInstance(node.object)
+    ) {
+      offences.push({ kind: "auth-handler", line: lineOf(node) });
+    }
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "ObjectPattern" &&
+      node.init !== null &&
+      namesAuthInstance(node.init) &&
+      node.id.properties.some(
+        (property) =>
+          property.type === "Property" &&
+          isHandlerKey(property.key, property.computed),
+      )
     ) {
       offences.push({ kind: "auth-handler", line: lineOf(node) });
     }
@@ -105,7 +124,7 @@ const testSources = async (): Promise<{ file: string; source: string }[]> =>
 
 /** Only sources naming a handler or an address can offend; parse just those. */
 const mayOffend = (source: string): boolean =>
-  source.includes(".handler") ||
+  source.includes("handler") ||
   source.includes(AUTH_CLIENT_ADDRESS_HEADER_NAME) ||
   source.includes("sendAuthRequest");
 
@@ -169,6 +188,13 @@ describe("auth test request guard", () => {
     expect(flagged("serve({ fetch: context.auth.handler });")).toEqual([
       "auth-handler",
     ]);
+    expect(flagged("await fixture.getAuth().handler(request);")).toEqual([
+      "auth-handler",
+    ]);
+    expect(flagged('await auth["handler"](request);')).toEqual([
+      "auth-handler",
+    ]);
+    expect(flagged("const { handler } = getAuth();")).toEqual(["auth-handler"]);
     expect(
       flagged(`let requests = 0;
 const headers = {
