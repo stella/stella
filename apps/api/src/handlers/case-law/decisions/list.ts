@@ -69,7 +69,7 @@ import {
   CASE_LAW_FILTER_SCOPE_BASIS,
   readCaseLawFilterScope,
 } from "@/api/lib/case-law/filter-country-scope";
-import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
+import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
 import {
   redistributableCaseLawSource,
@@ -746,37 +746,34 @@ export const listDecisionsHandler = async (
       return panic("Unknown case-law filter scope basis");
   }
 
-  // One transaction, so both bands of a page read the same snapshot.
-  const decisions = await caseLawDb(
-    async (tx) =>
-      await readListDecisionsPage({
-        query: scopedQuery,
-        sort,
-        limit,
-        position,
-        offset: query.offset ?? 0,
-        tx,
+  // One transaction, so both bands of a page and its language alternates read
+  // the same snapshot; read the court registry (cached for a minute) in parallel.
+  const [{ decisions, alternatesByGroupKey }, courtWeights] = await Promise.all(
+    [
+      caseLawDb(async (tx) => {
+        const pageDecisions = await readListDecisionsPage({
+          query: scopedQuery,
+          sort,
+          limit,
+          position,
+          offset: query.offset ?? 0,
+          tx,
+        });
+        const visibleDecisions = pageDecisions.slice(0, limit);
+        const pageAlternates = await readPublicDecisionLanguageAlternatesInTx(
+          tx,
+          visibleDecisions.map((decision) => decision.languageGroupKey),
+        );
+        return {
+          decisions: pageDecisions,
+          alternatesByGroupKey: pageAlternates,
+        };
       }),
+      // Bounded and degraded to no badge: a court chip is not worth failing a
+      // page of decisions over.
+      readCourtRegistry(readCourtWeights),
+    ],
   );
-
-  const languageGroupKeys = [
-    ...new Set(
-      decisions
-        .map((decision) => decision.languageGroupKey)
-        .filter((value): value is string => value !== null),
-    ),
-  ];
-  // Two independent reads of the page's context: the alternates come from
-  // Postgres, the court registry from a loader that caches for a minute.
-  const [alternatesByGroupKey, courtWeights] = await Promise.all([
-    readPublicDecisionLanguageAlternatesByGroup({
-      caseLawDb,
-      languageGroupKeys,
-    }),
-    // Bounded and degraded to no badge: a court chip is not worth failing a
-    // page of decisions over.
-    readCourtRegistry(readCourtWeights),
-  ]);
 
   return createCursorPage({
     rows: decisions.map((decision) => {

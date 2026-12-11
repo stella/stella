@@ -29,7 +29,7 @@ import { languageVersionRankSql } from "@/api/lib/case-law/decision-language-sql
 import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   type PublicDecisionLanguageAlternate,
-  readPublicDecisionLanguageAlternatesByGroup,
+  readPublicDecisionLanguageAlternatesInTx,
 } from "@/api/lib/case-law/language-alternates";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import {
@@ -164,9 +164,8 @@ export const readLatestDecisionsByCourt = async ({
     { language: sql.raw("d.language"), metadata: sql.raw("d.metadata") },
     readingLanguages,
   );
-  const result: unknown = await caseLawDb(
-    async (tx) =>
-      await tx.execute(sql`
+  const { rows, alternatesByGroupKey } = await caseLawDb(async (tx) => {
+    const result: unknown = await tx.execute(sql`
         SELECT
           d.id,
           d.case_number,
@@ -225,22 +224,14 @@ export const readLatestDecisionsByCourt = async ({
           LIMIT ${LIMITS.caseLawLatestPerCourt}
         ) d
         ORDER BY shelf.ordinality, ${decisionDateSortKeySql(sql.raw("d.decision_date"))} DESC, d.id DESC
-      `),
-  );
-  const rows = executedRows(result).filter(isRecord);
-
-  const languageGroupKeys = [
-    ...new Set(
-      rows
-        .map((row) => toNullableString(row["language_group_key"]))
-        .filter((value): value is string => value !== null),
-    ),
-  ];
-  const alternatesByGroupKey =
-    await readPublicDecisionLanguageAlternatesByGroup({
-      caseLawDb,
-      languageGroupKeys,
-    });
+      `);
+    const shelfRows = executedRows(result).filter(isRecord);
+    const shelfAlternates = await readPublicDecisionLanguageAlternatesInTx(
+      tx,
+      shelfRows.map((row) => toNullableString(row["language_group_key"])),
+    );
+    return { rows: shelfRows, alternatesByGroupKey: shelfAlternates };
+  });
 
   const byCourt = new Map<string, LatestDecision[]>(
     courts.map((shelf) => [shelf.court, []]),

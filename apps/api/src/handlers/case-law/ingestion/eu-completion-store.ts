@@ -272,7 +272,7 @@ type ReceiptMoveOptions = {
 const moveReceiptTx = async (
   tx: Transaction,
   { receipt, status, attemptState, set }: ReceiptMoveOptions,
-) => {
+): Promise<void> => {
   const { graphs } = TRANSITIONS.euCompletionReceipts;
   const statusMove = { from: [receipt.status], to: status };
   const attemptMove = { from: [receipt.attemptState], to: attemptState };
@@ -293,7 +293,6 @@ const moveReceiptTx = async (
   if (moved.type === "stale") {
     panic("Completion locked receipt changed under its lock");
   }
-  return await receiptTx(tx, receipt.id);
 };
 const controlsTx = async (
   tx: Transaction,
@@ -798,12 +797,13 @@ const createSettlementOperations = ({
       decision,
       at: new Date(now()),
     });
-    const settled = await moveReceiptTx(tx, {
+    await moveReceiptTx(tx, {
       receipt,
       status: settledStatus,
       attemptState,
       set: metadata,
     });
+    const settled = await receiptTx(tx, receipt.id);
     if (settled.completedAt !== null) {
       await retireCompletedReceiptsTx(tx, {
         receipt: settled,
@@ -1336,7 +1336,7 @@ const createPayloadOperations = ({ transaction, now }: StoreContext) => {
         ) {
           return null;
         }
-        return await moveReceiptTx(tx, {
+        await moveReceiptTx(tx, {
           receipt,
           status: "fetched",
           attemptState: receipt.attemptState,
@@ -1349,6 +1349,7 @@ const createPayloadOperations = ({ transaction, now }: StoreContext) => {
             updatedAt: new Date(now()),
           },
         });
+        return await receiptTx(tx, receipt.id);
       }),
     );
   };
