@@ -82,6 +82,12 @@ export const requireProfessionalUseForSignedInRoute = async ({
     return authContext;
   }
   const { activeOrganizationId, userId } = authContext.session;
+  const cachedProfessionalUse = queryClient.getQueryData(
+    professionalUseOptions(userId).queryKey,
+  );
+  if (cachedProfessionalUse?.status === PROFESSIONAL_USE_STATUS.accepted) {
+    return authContext;
+  }
   let resolvedProfessionalUse = suppliedProfessionalUse;
   if (
     resolvedProfessionalUse === undefined &&
