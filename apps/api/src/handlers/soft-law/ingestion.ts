@@ -259,12 +259,11 @@ const fetchSoftLawPage = async ({
   signal,
   fetch,
 }: PrepareSoftLawPageOptions) => {
-  const prior = new Map(
-    (await store.loadAttempts({ runId, entries })).map((attempt) => [
-      attempt.url,
-      attempt,
-    ]),
-  );
+  const loadedAttempts = await store.loadAttempts({ runId, entries });
+  const prior = new Map<string, (typeof loadedAttempts)[number]>();
+  for (const attempt of loadedAttempts) {
+    prior.set(attempt.url, attempt);
+  }
   const attempts: SoftLawAttempt[] = [];
   const fetched: FetchedSoftLawItem[] = [];
   const pendingEntries = [...prior.values()]

@@ -240,7 +240,11 @@ const submitGenerationCandidates = createSafeHandler(
           [];
         const sourceValues: (typeof legalListGenerationCandidateSources.$inferInsert)[] =
           [];
-        for (const [position, candidate] of candidates.entries()) {
+        for (let position = 0; position < candidates.length; position += 1) {
+          const candidate = candidates[position];
+          if (candidate === undefined) {
+            continue;
+          }
           const candidateId = createSafeId<"legalListGenerationCandidate">();
           ids.push(candidateId);
           candidateValues.push({

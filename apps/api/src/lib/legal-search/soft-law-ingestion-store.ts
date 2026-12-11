@@ -518,9 +518,11 @@ const persistSoftLawVersions = async (
       .set({ observedTo: observedAt })
       .where(inArray(softLawDocumentVersions.id, closing));
   }
-  const currentObservations = [
-    ...new Map(items.map((item) => [item.documentId, item])).values(),
-  ];
+  const observationsByDoc = new Map<string, (typeof items)[number]>();
+  for (const item of items) {
+    observationsByDoc.set(item.documentId, item);
+  }
+  const currentObservations = [...observationsByDoc.values()];
   if (currentObservations.length) {
     // Quality rank decides: a worse extraction never replaces a better one,
     // and a textless one never replaces stored text of equal rank. A failed
