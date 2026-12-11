@@ -220,13 +220,13 @@ describe("lookupByIco (fixture)", () => {
             id: 1,
             fileReference: { section: "Sro", insertNumber: 1, court: "B" },
             registrationNumber: "54303346",
-            corporateBodyFullName: "31333532 s.r.o.",
+            corporateBodyFullName: "98004310 s.r.o.",
           },
         ],
       });
     });
     expect(
-      await lookupByIco("31333532", { observer: "unobserved" }),
+      await lookupByIco("98004310", { observer: "unobserved" }),
     ).toBeNull();
     expect(extractCalled).toBe(false);
   });
@@ -258,13 +258,13 @@ describe("lookupByIco (fixture)", () => {
             id: 1,
             fileReference: { section: "Sro", insertNumber: 1, court: "B" },
             registrationNumber: null,
-            corporateBodyFullName: "31333532 s.r.o.",
+            corporateBodyFullName: "98004310 s.r.o.",
           },
         ],
       });
     });
     expect(
-      await lookupByIco("31333532", { observer: "unobserved" }),
+      await lookupByIco("98004310", { observer: "unobserved" }),
     ).toBeNull();
     expect(extractCalled).toBe(false);
   });
@@ -293,7 +293,7 @@ describe("lookupByIco (fixture)", () => {
       jsonResponse({ title: "Bad request" }, 400),
     );
     expect(
-      await rejectionOf(lookupByIco("31333532", { observer: "unobserved" })),
+      await rejectionOf(lookupByIco("98004310", { observer: "unobserved" })),
     ).toMatchObject({
       name: "OrsrAPIError",
       httpStatus: 400,
@@ -310,7 +310,7 @@ describe("lookupByIco (fixture)", () => {
         }),
     );
     expect(
-      await rejectionOf(lookupByIco("31333532", { observer: "unobserved" })),
+      await rejectionOf(lookupByIco("98004310", { observer: "unobserved" })),
     ).toMatchObject({
       name: "OrsrAPIError",
       httpStatus: 200,
@@ -735,7 +735,7 @@ describe("lookupFullRecordByIco", () => {
     });
 
     expect(
-      await lookupFullRecordByIco("31333532", { observer: "unobserved" }),
+      await lookupFullRecordByIco("98004310", { observer: "unobserved" }),
     ).toBeNull();
     expect(paths).toEqual(["/api/legal-person"]);
   });

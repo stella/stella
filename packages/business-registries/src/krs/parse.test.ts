@@ -78,10 +78,12 @@ describe("parseAddress", () => {
 
 describe("parseStatus", () => {
   test("maps an entity with no lifecycle entries to `active`", () => {
-    expect(parseStatus(undefined, "CD PROJEKT SPÓŁKA AKCYJNA")).toEqual({
+    expect(
+      parseStatus(undefined, "BAŁTYCKA GRUPA MEBLOWA SPÓŁKA AKCYJNA"),
+    ).toEqual({
       type: "active",
     });
-    expect(parseStatus({}, "CD PROJEKT SPÓŁKA AKCYJNA")).toEqual({
+    expect(parseStatus({}, "BAŁTYCKA GRUPA MEBLOWA SPÓŁKA AKCYJNA")).toEqual({
       type: "active",
     });
   });
