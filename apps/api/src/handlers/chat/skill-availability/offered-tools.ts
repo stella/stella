@@ -155,6 +155,13 @@ export const loadOrgSkillAvailabilityData = async (
   return { settings, webSearchProviders, registryCredentialRows };
 };
 
+export const skillAvailabilityLoadError = (cause: unknown): HandlerError<500> =>
+  new HandlerError({
+    status: 500,
+    message: "Failed to load the chat tools that decide skill availability",
+    cause,
+  });
+
 /** The caller's inputs every chat of theirs shares, loaded once. */
 const loadCallerChatToolInputs = async (
   context: ChatSkillAvailabilityContext,
@@ -184,13 +191,7 @@ const loadCallerChatToolInputs = async (
       workspaces === undefined
         ? Result.tryPromise({
             try: async () => await context.getAccessibleWorkspaces(),
-            catch: (cause) =>
-              new HandlerError({
-                status: 500,
-                message:
-                  "Failed to load the chat tools that decide skill availability",
-                cause,
-              }),
+            catch: skillAvailabilityLoadError,
           })
         : Promise.resolve(Result.ok(workspaces));
     const [orgDataResult, workspacesResult] = await Promise.all([
@@ -212,12 +213,7 @@ const loadCallerChatToolInputs = async (
         organizationId,
         orgData.registryCredentialRows,
       ),
-    catch: (cause) =>
-      new HandlerError({
-        status: 500,
-        message: "Failed to load the chat tools that decide skill availability",
-        cause,
-      }),
+    catch: skillAvailabilityLoadError,
   });
   if (Result.isError(registryDispatch)) {
     return Result.err(registryDispatch.error);
