@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import "@/api/tests/setup-env";
@@ -40,6 +40,7 @@ import {
   featureEnrolments,
   fields,
   organizationSettings,
+  workspaceSearchDocuments,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import type { RlsDatabase } from "@/api/db/scoped";
@@ -49,6 +50,8 @@ import { env } from "@/api/env";
 import { createAskEmail } from "@/api/handlers/ai/ask-email";
 import { createDraftEmail } from "@/api/handlers/ai/draft-email";
 import { createSummarizeEmail } from "@/api/handlers/ai/summarize";
+import { createExpandCaseLawSearch } from "@/api/handlers/case-law/decisions/search-expand";
+import { createRefineCaseLawSearch } from "@/api/handlers/case-law/decisions/search-refine";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { generateAdmittedThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
@@ -62,6 +65,8 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
 import { createClauseVersionSummarize } from "@/api/handlers/clauses/versions/summarize";
 import { createSuggestPrompt } from "@/api/handlers/properties/prompt/suggest";
+import { createRefineSearchEndpoint } from "@/api/handlers/search/refine";
+import { createSummarizeSearchEndpoint } from "@/api/handlers/search/summarize";
 import { createGenerateSkillDraft } from "@/api/handlers/skills/drafts/generate";
 import { createDraftSkillFromChat } from "@/api/handlers/skills/from-chat/draft";
 import { createCreateProposalFromComments } from "@/api/handlers/skills/proposals/from-comments/create";
@@ -523,6 +528,9 @@ const CLOUD_OBJECTS: readonly unknown[] = [
       },
     ],
   },
+  { query: "kauce jistota" },
+  { alternatives: [{ term: "kauce", alternatives: ["jistota"] }] },
+  { title: "Cloud summary", summary: "Cloud summary text.", citations: [] },
 ];
 
 type ProofDeps = CustomerTextDeps & CustomerObjectDeps;
@@ -1187,7 +1195,78 @@ const OWNED_KIND_DRIVERS: Record<
       },
       field: "answer",
     }),
+  "case-law.search-refine": async (deps) =>
+    await driveHandler({
+      actionKind: "case-law.search-refine",
+      handler: createRefineCaseLawSearch(deps),
+      input: {
+        body: { query: "vrácení kauce", country: "CZE" },
+      },
+      read: (answered) => answered["query"],
+    }),
+  "case-law.search-expand": async (deps) =>
+    await driveHandler({
+      actionKind: "case-law.search-expand",
+      handler: createExpandCaseLawSearch({
+        completionDeps: deps,
+        legalSearchProvider: () => "corpus-index",
+        useCache: false,
+      }),
+      input: {
+        body: { query: "vrácení kauce", country: "CZE" },
+      },
+      read: (answered) =>
+        v.parse(
+          v.array(v.object({ alternatives: v.array(v.string()) })),
+          answered["alternatives"],
+        )[0]?.alternatives[0],
+    }),
+  "search.refine": async (deps) =>
+    await driveHandler({
+      actionKind: "search.refine",
+      handler: createRefineSearchEndpoint(deps),
+      input: {
+        body: { query: "lease agreement" },
+      },
+      read: (answered) => answered["query"],
+    }),
+  "search.summarize": async (deps) => {
+    await testDb.execute(
+      sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_ts_config WHERE cfgname = 'stella_unaccent') THEN CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple); END IF; END $$;`,
+    );
+    await testDb
+      .update(workspaceSearchDocuments)
+      .set({
+        tsv: sql`to_tsvector('public.stella_unaccent', 'ws a1 REF-A1')`,
+      })
+      .where(eq(workspaceSearchDocuments.workspaceId, ids.wsA1));
+    return await driveHandler({
+      actionKind: "search.summarize",
+      handler: createSummarizeSearchEndpoint(deps),
+      input: {
+        getActiveWorkspaceIds: async () => [ids.wsA1],
+        scopedDb: createScopedDb(
+          markRlsDatabase(testDb),
+          [ids.wsA1],
+          ids.orgA,
+          ids.userA1,
+        ),
+        body: {
+          query: "REF-A1",
+          limit: 5,
+          workspaceIds: [],
+          types: ["matter"],
+          editedByUserIds: [],
+          mimeTypes: [],
+        },
+      },
+      read: (answered) => answered["summary"],
+    });
+  },
 };
+
+const alnumToken = (nonce: string) =>
+  nonce.replace(/[^a-z0-9]/giu, "").toLowerCase();
 
 /**
  * What the computer answers each owned kind with, carrying the nonce: the
@@ -1237,6 +1316,21 @@ const OWNED_KIND_ANSWERS: Record<
   "email.draft-reply": (nonce) => nonce,
   "email.ask": (nonce) => nonce,
   "chat.table-chart": () => JSON.stringify(chartDecisions("bar")),
+  "case-law.search-refine": (nonce) =>
+    JSON.stringify({ query: `kauce ${alnumToken(nonce)}` }),
+  "case-law.search-expand": (nonce) =>
+    JSON.stringify({
+      alternatives: [
+        {
+          term: "kauce",
+          alternatives: [`jistota${alnumToken(nonce).slice(0, 12)}`],
+        },
+      ],
+    }),
+  "search.refine": (nonce) =>
+    JSON.stringify({ query: `lease AND ${alnumToken(nonce)}` }),
+  "search.summarize": (nonce) =>
+    JSON.stringify({ title: "Search summary", summary: nonce, citations: [] }),
 };
 
 /**
@@ -1268,6 +1362,10 @@ const OWNED_KIND_ANSWER_TURNS: Record<
   "email.draft-reply": 1,
   "email.ask": 1,
   "chat.table-chart": 2,
+  "case-law.search-refine": 2,
+  "case-law.search-expand": 2,
+  "search.refine": 2,
+  "search.summarize": 2,
 };
 
 /**
@@ -1278,6 +1376,10 @@ const ANSWER_MARKERS: Partial<
   Record<(typeof OWNED_COMPLETION_KINDS)[number], (nonce: string) => string>
 > = {
   "chat.table-chart": () => "bar",
+  "case-law.search-refine": alnumToken,
+  "case-law.search-expand": (nonce) =>
+    `jistota${alnumToken(nonce).slice(0, 12)}`,
+  "search.refine": alnumToken,
 };
 
 /** The member the proof acts as. */

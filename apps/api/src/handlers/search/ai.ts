@@ -29,6 +29,14 @@ import { resolveCaching } from "@/api/lib/ai-config";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiErrorStatusBody } from "@/api/lib/ai-error";
+import {
+  createCompletionSession,
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import {
   createTanStackAIAnalyticsCallbacks,
@@ -70,7 +78,6 @@ import {
   type GlobalSearchResultType,
 } from "@/api/lib/search/types";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const SEARCH_REFINE_FAILED = failureSink({
   event: "search.refine_failed",
@@ -244,6 +251,11 @@ type RefineSearchBody = v.InferOutput<typeof refineSearchBodySchema>;
 type SummarizeSearchBody = v.InferOutput<typeof summarizeSearchBodySchema>;
 type SearchSummaryChatBody = v.InferOutput<typeof searchSummaryChatBodySchema>;
 
+type SearchCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
+
 type SearchAIContext = {
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
@@ -254,6 +266,7 @@ type SearchAIContext = {
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   userId: SafeId<"user">;
+  completionDeps?: SearchCompletionDeps | undefined;
 };
 
 type SearchSummaryContext = SearchAIContext & {
@@ -355,6 +368,7 @@ type GenerateRefinedSearchQueryOptions = {
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
+  resolvedCompletionDeps: ReturnType<SearchCompletionDeps>;
 };
 
 type SearchQueryValidation =
@@ -394,33 +408,41 @@ const generateRefinedSearchQuery = async ({
   admission,
   orgAIConfig,
   managedAIResidency,
+  resolvedCompletionDeps,
 }: GenerateRefinedSearchQueryOptions) =>
   await Result.tryPromise({
     try: async () =>
-      await generateTanStackObjectForTask({
-        userId: admission.userId,
-        dataClass: "customer",
-        task: "short-text",
-        serviceTier: "standard",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        admission,
-        // No workspace id is threaded through SearchAIContext at this call site.
-        tenantWorkspaceIds: [],
-        analytics,
-        caching,
-        system: SEARCH_REFINE_SYSTEM,
-        prompt: JSON.stringify({
-          attempt,
-          locale: body.locale ?? null,
-          query: body.query,
-          previousValidationError: lastValidationError,
-        }),
-        outputSchema: refineSearchOutputSchema,
-        maxOutputTokens: 180,
-        deadlineMs: 20_000,
-      }),
+      await generateCustomerObject(
+        {
+          userId: admission.userId,
+          dataClass: "customer",
+          task: "short-text",
+          serviceTier: "standard",
+          orgAIConfig,
+          managedAIResidency,
+          organizationId,
+          admission,
+          // No workspace id is threaded through SearchAIContext at this call site.
+          tenantWorkspaceIds: [],
+          analytics,
+          caching,
+          system: SEARCH_REFINE_SYSTEM,
+          prompt: JSON.stringify({
+            attempt,
+            locale: body.locale ?? null,
+            query: body.query,
+            previousValidationError: lastValidationError,
+          }),
+          outputSchema: refineSearchOutputSchema,
+          maxOutputTokens: 180,
+          deadlineMs: 20_000,
+        },
+        {
+          generateObject: async (cloud) =>
+            await generateTanStackObjectForTask(cloud),
+          ...resolvedCompletionDeps,
+        },
+      ),
     catch: (error: unknown) => error,
   });
 
@@ -430,28 +452,14 @@ export const refineSearchQuery = async ({
   admission,
   orgAIConfig,
   managedAIResidency,
-  orgAIConfigStatus,
   promptCachingEnabled,
   safeDb,
   scopedDb,
   userId,
+  completionDeps = customerCompletionDeps,
 }: SearchAIContext & {
   body: RefineSearchBody;
 }) => {
-  const gate = requireTanStackAIAvailableForTask({
-    dataClass: "customer",
-    configStatus: orgAIConfigStatus,
-    orgConfig: orgAIConfig,
-    task: "short-text",
-  });
-  if (gate.isErr()) {
-    return observedStatus(
-      { sink: SEARCH_REFINE_FAILED, cause: gate.error },
-      gate.error.status,
-      { message: gate.error.message },
-    );
-  }
-
   const aiAnalytics = createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
     usageMetering: {
@@ -470,6 +478,11 @@ export const refineSearchQuery = async ({
     traceId: Bun.randomUUIDv7(),
   });
 
+  const completionSession = createCompletionSession();
+  const resolvedCompletionDeps = {
+    session: completionSession,
+    ...completionDeps(safeDb),
+  };
   let lastValidationError: string | null = null;
 
   for (let attempt = 1; attempt <= SEARCH_REFINE_MAX_ATTEMPTS; attempt++) {
@@ -487,6 +500,7 @@ export const refineSearchQuery = async ({
         task: "short-text",
         scopeKey: null,
       }),
+      resolvedCompletionDeps,
     });
 
     if (result.isErr()) {
@@ -502,7 +516,7 @@ export const refineSearchQuery = async ({
       );
     }
 
-    const refinedQuery = result.value.query.trim();
+    const refinedQuery = result.value.object.query.trim();
     if (!refinedQuery) {
       lastValidationError = "AI returned an empty query.";
       continue;
@@ -521,7 +535,10 @@ export const refineSearchQuery = async ({
 
     switch (postgresValidation.type) {
       case "valid":
-        return { query: refinedQuery };
+        return {
+          query: refinedQuery,
+          ranOn: ranOnOf(result.value.execution),
+        };
       case "failed":
         return observedStatus(
           { sink: SEARCH_REFINE_FAILED, cause: postgresValidation.cause },
@@ -558,27 +575,13 @@ export const summarizeSearchResults = async ({
   grantedScopes,
   orgAIConfig,
   managedAIResidency,
-  orgAIConfigStatus,
   promptCachingEnabled,
   safeDb,
   scopedDb,
+  completionDeps = customerCompletionDeps,
 }: SearchSummaryContext & {
   body: SummarizeSearchBody;
 }) => {
-  const gate = requireTanStackAIAvailableForTask({
-    dataClass: "customer",
-    configStatus: orgAIConfigStatus,
-    orgConfig: orgAIConfig,
-    task: "short-text",
-  });
-  if (gate.isErr()) {
-    return observedStatus(
-      { sink: SEARCH_SUMMARY_FAILED, cause: gate.error },
-      gate.error.status,
-      { message: gate.error.message },
-    );
-  }
-
   const resolved = await resolveSelectedWorkspaceIds({
     scopedDb,
     organizationId,
@@ -630,33 +633,40 @@ export const summarizeSearchResults = async ({
 
   const result = await Result.tryPromise({
     try: async () =>
-      await generateTanStackObjectForTask({
-        userId: admission.userId,
-        dataClass: "customer",
-        task: "short-text",
-        serviceTier: "standard",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        admission,
-        tenantWorkspaceIds: resolved.ids,
-        analytics: aiAnalytics,
-        caching: resolveCaching({
-          promptCachingEnabled,
+      await generateCustomerObject(
+        {
+          userId: admission.userId,
+          dataClass: "customer",
           task: "short-text",
-          scopeKey: null,
-        }),
-        system: SEARCH_SUMMARY_SYSTEM,
-        prompt: JSON.stringify({
-          locale: body.locale ?? "en",
-          originalQuery: body.originalQuery ?? body.query,
-          searchQuery: body.query,
-          results: contextsResult.map(toModelSearchResultContext),
-        }),
-        outputSchema: searchSummaryOutputSchema,
-        maxOutputTokens: 700,
-        deadlineMs: 30_000,
-      }),
+          serviceTier: "standard",
+          orgAIConfig,
+          managedAIResidency,
+          organizationId,
+          admission,
+          tenantWorkspaceIds: resolved.ids,
+          analytics: aiAnalytics,
+          caching: resolveCaching({
+            promptCachingEnabled,
+            task: "short-text",
+            scopeKey: null,
+          }),
+          system: SEARCH_SUMMARY_SYSTEM,
+          prompt: JSON.stringify({
+            locale: body.locale ?? "en",
+            originalQuery: body.originalQuery ?? body.query,
+            searchQuery: body.query,
+            results: contextsResult.map(toModelSearchResultContext),
+          }),
+          outputSchema: searchSummaryOutputSchema,
+          maxOutputTokens: 700,
+          deadlineMs: 30_000,
+        },
+        {
+          generateObject: async (cloud) =>
+            await generateTanStackObjectForTask(cloud),
+          ...completionDeps(safeDb),
+        },
+      ),
     catch: (error: unknown) => error,
   });
 
@@ -677,8 +687,8 @@ export const summarizeSearchResults = async ({
     );
   }
 
-  const title = result.value.title.trim();
-  const summary = result.value.summary.trim();
+  const title = result.value.object.title.trim();
+  const summary = result.value.object.summary.trim();
   if (!title || !summary) {
     return observedStatus(
       {
@@ -695,8 +705,9 @@ export const summarizeSearchResults = async ({
     summary,
     citations: resolveSummaryCitations({
       contexts: contextsResult,
-      citations: result.value.citations,
+      citations: result.value.object.citations,
     }),
+    ranOn: ranOnOf(result.value.execution),
   };
 };
 

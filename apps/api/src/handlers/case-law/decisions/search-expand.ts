@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import {
   PUBLIC_CASE_LAW_COUNTRIES,
   type PublicCaseLawCountry,
@@ -23,6 +24,13 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import { envBase } from "@/api/env-base";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -55,7 +63,6 @@ import type { PublicCountryUnavailableAnswer } from "@/api/lib/legal-search/publ
 import { LIMITS } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 /**
  * How long a search waits for alternatives. Past this the reader gets the
@@ -169,19 +176,7 @@ const settledAnswer = (alternatives: LegalAlternatives): ExpansionAnswer => ({
  *
  * @public
  */
-export const proposeLegalAlternatives = async ({
-  abortSignal,
-  admission,
-  country,
-  managedAIResidency,
-  orgAIConfig,
-  organizationId,
-  promptCachingEnabled,
-  query,
-  required,
-  safeDb,
-  userId,
-}: {
+type ProposeLegalAlternativesOptions = {
   abortSignal: AbortSignal;
   admission: ModelDispatchAdmission;
   country: PublicCaseLawCountry;
@@ -193,7 +188,31 @@ export const proposeLegalAlternatives = async ({
   required: readonly CorpusQueryToken[];
   safeDb: SafeDb;
   userId: SafeId<"user">;
-}): Promise<ExpansionAnswer> => {
+  completionDeps?:
+    | ((
+        safeDb: SafeDb,
+      ) => CustomerCompletionDeps &
+        Partial<Pick<CustomerObjectDeps, "generateObject">>)
+    | undefined;
+};
+
+const proposeLegalAlternativesWithExecution = async ({
+  abortSignal,
+  admission,
+  country,
+  managedAIResidency,
+  orgAIConfig,
+  organizationId,
+  promptCachingEnabled,
+  query,
+  required,
+  safeDb,
+  userId,
+  completionDeps = customerCompletionDeps,
+}: ProposeLegalAlternativesOptions): Promise<{
+  answer: ExpansionAnswer;
+  ranOn: AIRanOn | null;
+}> => {
   const corpusLanguage = corpusMorphologyLanguage(country);
   const analytics = createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
@@ -214,47 +233,62 @@ export const proposeLegalAlternatives = async ({
   });
   const generated = await Result.tryPromise({
     try: async () =>
-      await generateTanStackObjectForTask({
-        userId,
-        dataClass: "customer",
-        admission,
-        task: "search-expand",
-        serviceTier: "standard",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        tenantWorkspaceIds: [],
-        analytics,
-        caching: resolveCaching({
-          promptCachingEnabled,
+      await generateCustomerObject(
+        {
+          userId,
+          dataClass: "customer",
+          admission,
           task: "search-expand",
-          scopeKey: null,
-        }),
-        system: EXPANSION_SYSTEM,
-        prompt: JSON.stringify({
-          jurisdiction: country,
-          corpusLanguage,
-          query: formatCorpusQueryTokens(required),
-        }),
-        outputSchema: expansionOutputSchema,
-        ...EXPANSION_REQUEST,
-        abortSignal,
-      }),
+          serviceTier: "standard",
+          orgAIConfig,
+          managedAIResidency,
+          organizationId,
+          tenantWorkspaceIds: [],
+          analytics,
+          caching: resolveCaching({
+            promptCachingEnabled,
+            task: "search-expand",
+            scopeKey: null,
+          }),
+          system: EXPANSION_SYSTEM,
+          prompt: JSON.stringify({
+            jurisdiction: country,
+            corpusLanguage,
+            query: formatCorpusQueryTokens(required),
+          }),
+          outputSchema: expansionOutputSchema,
+          ...EXPANSION_REQUEST,
+          abortSignal,
+        },
+        {
+          generateObject: async (cloud) =>
+            await generateTanStackObjectForTask(cloud),
+          ...completionDeps(safeDb),
+        },
+      ),
     catch: (error: unknown) => error,
   });
   // A timeout or a failed call degrades to the search as typed, and is
   // reported.
   if (generated.isErr()) {
     analytics.captureError(generated.error);
-    return DEGRADED;
+    return { answer: DEGRADED, ranOn: null };
   }
-  return settledAnswer(
-    normalizeLegalAlternatives(generated.value.alternatives, {
-      functionWords: functionWordsFor(corpusLanguage),
-      query,
-    }),
-  );
+  return {
+    answer: settledAnswer(
+      normalizeLegalAlternatives(generated.value.object.alternatives, {
+        functionWords: functionWordsFor(corpusLanguage),
+        query,
+      }),
+    ),
+    ranOn: ranOnOf(generated.value.execution),
+  };
 };
+
+export const proposeLegalAlternatives = async (
+  options: ProposeLegalAlternativesOptions,
+): Promise<ExpansionAnswer> =>
+  (await proposeLegalAlternativesWithExecution(options)).answer;
 
 const config = {
   effect: "write",
@@ -285,111 +319,127 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "search-expand" },
 } satisfies HandlerConfig;
 
-const expandCaseLawSearch = createSafeRootHandler(
-  config,
-  async function* ({
-    modelAdmission,
-    body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    promptCachingEnabled,
-    request,
-    safeDb,
-    session,
-    user,
-  }): SafeHandlerGenerator<ExpansionAnswer | PublicCountryUnavailableAnswer> {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.ok(NO_ALTERNATIVES);
-    }
-
-    const countryRead = readPublicLawCountry(body.country, {
-      domain: "caseLaw",
-      admitted: PUBLIC_CASE_LAW_COUNTRIES,
-      surface: "search",
-    });
-    if (countryRead.kind === "unavailable") {
-      return Result.ok(countryRead.answer);
-    }
-    if (countryRead.kind === "unreadable") {
-      return yield* Result.err(
-        new HandlerError({ status: 400, message: countryRead.message }),
-      );
-    }
-    const country = publicCaseLawCountry(countryRead.country);
-    if (country === null) {
-      return yield* Result.err(
-        new HandlerError({ status: 404, message: "Not Found" }),
-      );
-    }
-
-    // Only the corpus-index search reads alternatives; the Postgres search
-    // requires the words as typed, so asking the model there would spend
-    // usage on an answer no query uses.
-    if (envBase.LEGAL_SEARCH_PROVIDER !== "corpus-index") {
-      return Result.ok(NO_ALTERNATIVES);
-    }
-
-    // An entry that is an identifier is matched as written, so there is
-    // nothing to expand; words around an embedded one are still text.
-    const intent = parseDecisionQuery(body.query, {
-      grammar: decisionDocketGrammarForCountry(country),
-      reporters: decisionReporterGrammarForJurisdiction(country),
-    });
-    if (isWholeEntryIdentifier(intent)) {
-      return Result.ok(NO_ALTERNATIVES);
-    }
-
-    // No AI for this organization means no expansion, not a failed search.
-    const available = requireTanStackAIAvailableForTask({
-      dataClass: "customer",
-      configStatus: orgAIConfigStatus,
-      orgConfig: orgAIConfig,
-      task: "search-expand",
-    });
-    if (available.isErr()) {
-      return Result.ok(NO_ALTERNATIVES);
-    }
-
-    const functionWords = functionWordsFor(corpusMorphologyLanguage(country));
-    const { required } = partitionCorpusFunctionWords(
-      tokenizeCorpusFreeText(body.query),
-      functionWords,
-    );
-    if (!required.some((token) => token.type === "term")) {
-      return Result.ok(NO_ALTERNATIVES);
-    }
-
-    const organizationId = session.activeOrganizationId;
-    const cacheKey = [
-      organizationId,
-      country,
-      functionWordKey(formatCorpusQueryTokens(required)),
-    ].join("\u0000");
-    const cached = readCachedExpansion(cacheKey);
-    if (cached !== null) {
-      return Result.ok(settledAnswer(cached));
-    }
-
-    const answer = await proposeLegalAlternatives({
-      abortSignal: request.signal,
-      admission: configuredModelAdmission({ modelAdmission }),
-      country,
-      managedAIResidency,
+export const createExpandCaseLawSearch = ({
+  completionDeps = customerCompletionDeps,
+  legalSearchProvider = () => envBase.LEGAL_SEARCH_PROVIDER,
+  useCache = true,
+}: {
+  completionDeps?:
+    | ((
+        safeDb: SafeDb,
+      ) => CustomerCompletionDeps &
+        Partial<Pick<CustomerObjectDeps, "generateObject">>)
+    | undefined;
+  legalSearchProvider?: (() => string) | undefined;
+  useCache?: boolean | undefined;
+} = {}) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      modelAdmission,
+      body,
       orgAIConfig,
-      organizationId,
+      managedAIResidency,
+      orgAIConfigStatus,
       promptCachingEnabled,
-      query: body.query,
-      required,
+      request,
       safeDb,
-      userId: user.id,
-    });
-    // A degraded answer is not cached, so the next search asks again.
-    if (answer.outcome !== "degraded") {
-      cacheExpansion(cacheKey, answer.alternatives);
-    }
-    return Result.ok(answer);
-  },
-);
+      session,
+      user,
+    }): SafeHandlerGenerator<
+      (ExpansionAnswer & { ranOn?: AIRanOn }) | PublicCountryUnavailableAnswer
+    > {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.ok(NO_ALTERNATIVES);
+      }
 
-export default expandCaseLawSearch;
+      const countryRead = readPublicLawCountry(body.country, {
+        domain: "caseLaw",
+        admitted: PUBLIC_CASE_LAW_COUNTRIES,
+        surface: "search",
+      });
+      if (countryRead.kind === "unavailable") {
+        return Result.ok(countryRead.answer);
+      }
+      if (countryRead.kind === "unreadable") {
+        return yield* Result.err(
+          new HandlerError({
+            status: 400,
+            code: "validation_error",
+            message: countryRead.message,
+          }),
+        );
+      }
+      const country = publicCaseLawCountry(countryRead.country);
+      if (country === null) {
+        return yield* Result.err(
+          new HandlerError({
+            status: 404,
+            code: "not_found",
+            message: "Not Found",
+          }),
+        );
+      }
+
+      // Only the corpus-index search reads alternatives; the Postgres search
+      // requires the words as typed, so asking the model there would spend
+      // usage on an answer no query uses.
+      if (legalSearchProvider() !== "corpus-index") {
+        return Result.ok(NO_ALTERNATIVES);
+      }
+
+      // An entry that is an identifier is matched as written, so there is
+      // nothing to expand; words around an embedded one are still text.
+      const intent = parseDecisionQuery(body.query, {
+        grammar: decisionDocketGrammarForCountry(country),
+        reporters: decisionReporterGrammarForJurisdiction(country),
+      });
+      if (isWholeEntryIdentifier(intent)) {
+        return Result.ok(NO_ALTERNATIVES);
+      }
+
+      const functionWords = functionWordsFor(corpusMorphologyLanguage(country));
+      const { required } = partitionCorpusFunctionWords(
+        tokenizeCorpusFreeText(body.query),
+        functionWords,
+      );
+      if (!required.some((token) => token.type === "term")) {
+        return Result.ok(NO_ALTERNATIVES);
+      }
+
+      const organizationId = session.activeOrganizationId;
+      const cacheKey = [
+        organizationId,
+        country,
+        functionWordKey(formatCorpusQueryTokens(required)),
+      ].join("\u0000");
+      if (useCache) {
+        const cached = readCachedExpansion(cacheKey);
+        if (cached !== null) {
+          return Result.ok(settledAnswer(cached));
+        }
+      }
+
+      const { answer, ranOn } = await proposeLegalAlternativesWithExecution({
+        abortSignal: request.signal,
+        admission: configuredModelAdmission({ modelAdmission }),
+        country,
+        managedAIResidency,
+        orgAIConfig,
+        organizationId,
+        promptCachingEnabled,
+        query: body.query,
+        required,
+        safeDb,
+        userId: user.id,
+        completionDeps,
+      });
+      // A degraded answer is not cached, so the next search asks again.
+      if (useCache && answer.outcome !== "degraded") {
+        cacheExpansion(cacheKey, answer.alternatives);
+      }
+      return Result.ok(ranOn === null ? answer : { ...answer, ranOn });
+    },
+  );
+
+export default createExpandCaseLawSearch();

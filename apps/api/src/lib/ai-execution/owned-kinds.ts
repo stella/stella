@@ -29,6 +29,10 @@ export const OWNED_COMPLETION_KINDS = [
   "versions.summarize",
   "templates.suggest-fields",
   "properties.suggest-prompt",
+  "case-law.search-refine",
+  "case-law.search-expand",
+  "search.refine",
+  "search.summarize",
 ] as const satisfies readonly ActionKind[];
 
 /**
