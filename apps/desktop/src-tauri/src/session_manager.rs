@@ -1369,7 +1369,7 @@ impl SessionManager {
 
     // Write to local disk
     let file_path = self
-      .write_managed_copy(&folder_name, &managed_file_name, &buffer)
+      .write_managed_copy(&folder_name, &managed_file_name, buffer)
       .await?;
 
     // Clean up existing session if any
@@ -2655,7 +2655,7 @@ impl SessionManager {
     &self,
     folder_name: &str,
     file_name: &str,
-    buffer: &[u8],
+    buffer: Vec<u8>,
   ) -> Result<String, String> {
     let owner = self
       .account_owner
@@ -2672,7 +2672,6 @@ impl SessionManager {
       )));
     }
     let file_path = session_folder.join(file_name);
-    let buffer = buffer.to_vec();
     tokio::task::spawn_blocking(move || {
       crate::local_store::create_private_dir(&edit_root)
         .and_then(|()| crate::local_store::create_private_dir(&session_folder))
@@ -3395,7 +3394,7 @@ mod tests {
       std::env::temp_dir().join(format!("stella-edit-{}", uuid::Uuid::new_v4()));
     let path = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"document")
+        .write_managed_copy("session", "document.docx", b"document".to_vec())
         .await
         .unwrap(),
     );
@@ -3422,7 +3421,7 @@ mod tests {
     // copy is still waiting to be quarantined.
     let preserved = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"unsynced edits")
+        .write_managed_copy("session", "document.docx", b"unsynced edits".to_vec())
         .await
         .unwrap(),
     );
@@ -3434,7 +3433,7 @@ mod tests {
 
     let reopened = PathBuf::from(
       manager
-        .write_managed_copy("session", "document.docx", b"server version")
+        .write_managed_copy("session", "document.docx", b"server version".to_vec())
         .await
         .unwrap(),
     );

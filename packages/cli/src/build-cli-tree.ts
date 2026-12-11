@@ -308,20 +308,27 @@ const fullDescription = ({
 const buildLeafCommand = (spec: LeafCommandSpec): RoutingTarget => {
   const flags = buildLeafFlags(spec);
   const brief = leafBrief(spec);
-  const description = fullDescription({
-    brief,
-    discriminatorInject: spec.discriminatorInject,
-    inputSchema: spec.inputSchema,
-    inputOnly: spec.inputOnly,
-    requiredPaths: spec.flags
-      .filter((flag) => flag.required)
-      .map((flag) => flag.prop),
-    requiredFlags: spec.flags,
-  });
+  let cachedDescription: string | undefined;
+  let descriptionComputed = false;
   const builderArgs = {
     docs: {
       brief,
-      ...(description === undefined ? {} : { fullDescription: description }),
+      get fullDescription() {
+        if (!descriptionComputed) {
+          descriptionComputed = true;
+          cachedDescription = fullDescription({
+            brief,
+            discriminatorInject: spec.discriminatorInject,
+            inputSchema: spec.inputSchema,
+            inputOnly: spec.inputOnly,
+            requiredPaths: spec.flags
+              .filter((flag) => flag.required)
+              .map((flag) => flag.prop),
+            requiredFlags: spec.flags,
+          });
+        }
+        return cachedDescription;
+      },
     },
     parameters: {
       ...(spec.downloadable === true
@@ -452,24 +459,31 @@ const buildCapabilityLeafCommand = (
     );
   }
   const brief = capabilityLeafBrief(spec);
-  const description = fullDescription({
-    brief,
-    // Help must read the same shape `--input` validates against. The baked
-    // schema is `$defs`-compacted, and the contract renderer does not resolve
-    // refs, so documenting the stored form would describe a referenced object
-    // as an opaque JSON value and could advertise an example the executor then
-    // rejects. Expansion is per-command, on the help path only.
-    inputSchema: expandSchemaDefs(spec.inputSchema) ?? spec.inputSchema,
-    inputOnly: spec.inputOnly,
-    requiredPaths: spec.flags
-      .filter((flag) => flag.required)
-      .map((flag) => `${flag.part}.${flag.partPath}`),
-    requiredFlags: spec.flags,
-  });
+  let cachedDescription: string | undefined;
+  let descriptionComputed = false;
   const builderArgs = {
     docs: {
       brief,
-      ...(description === undefined ? {} : { fullDescription: description }),
+      get fullDescription() {
+        if (!descriptionComputed) {
+          descriptionComputed = true;
+          cachedDescription = fullDescription({
+            brief,
+            // Help must read the same shape `--input` validates against. The baked
+            // schema is `$defs`-compacted, and the contract renderer does not resolve
+            // refs, so documenting the stored form would describe a referenced object
+            // as an opaque JSON value and could advertise an example the executor then
+            // rejects. Expansion is per-command, on the help path only.
+            inputSchema: expandSchemaDefs(spec.inputSchema) ?? spec.inputSchema,
+            inputOnly: spec.inputOnly,
+            requiredPaths: spec.flags
+              .filter((flag) => flag.required)
+              .map((flag) => `${flag.part}.${flag.partPath}`),
+            requiredFlags: spec.flags,
+          });
+        }
+        return cachedDescription;
+      },
     },
     parameters: { aliases: { o: RESERVED_FLAG_KEYS.save }, flags },
     func: async function func(
