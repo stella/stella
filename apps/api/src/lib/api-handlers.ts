@@ -1573,9 +1573,7 @@ const createSafeScopedHandler = <
             config: checkedConfig,
           }): Promise<Result<void, HandlerError>> => {
             const skipsUsage =
-              checkedConfig.requiresUsage?.skipForBody?.(
-                checkedContext.body,
-              ) === true;
+              checkedConfig.skipUsageForBody?.(checkedContext.body) === true;
             const configStatusError =
               checkedConfig.requiresUsage && !skipsUsage
                 ? orgAIConfigStatusError(checkedContext.orgAIConfigStatus)

@@ -506,17 +506,14 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "realtime_stream" },
   body: agUiSendMessageBodySchema,
-  requiresUsage: {
-    actionType: "chat",
-    laneRouting: true,
-    skipForBody: (body) =>
-      typeof body === "object" &&
-      body !== null &&
-      "consult" in body &&
-      isAllLocalConsultRequest(
-        v.is(chatConsultRequestSchema, body.consult) ? body.consult : undefined,
-      ),
-  },
+  requiresUsage: { actionType: "chat", laneRouting: true },
+  skipUsageForBody: (body) =>
+    typeof body === "object" &&
+    body !== null &&
+    "consult" in body &&
+    isAllLocalConsultRequest(
+      v.is(chatConsultRequestSchema, body.consult) ? body.consult : undefined,
+    ),
 } satisfies HandlerConfig;
 
 /**
