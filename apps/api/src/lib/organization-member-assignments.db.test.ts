@@ -26,6 +26,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorization";
 import {
@@ -201,7 +202,8 @@ test.each([
     const headers = owner.headers();
     headers.set("content-type", "application/json");
     headers.set("origin", "http://localhost:3001");
-    const response = await auth.handler(
+    const response = await sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/organization/remove-member", {
         method: "POST",
         headers,
@@ -452,7 +454,8 @@ test("a re-invited member returns without credentials, matters or approvals", as
     referenceId: leaver.userId,
     metadata: JSON.stringify({ organizationId: org.id }),
   });
-  const outsider = await auth.handler(
+  const outsider = await sendAuthRequest(
+    auth,
     removeMemberRequest(owner.headers(), {
       organizationId: brandPersistedOrganizationId(org.id),
       memberIdOrEmail: added.id,
@@ -465,7 +468,8 @@ test("a re-invited member returns without credentials, matters or approvals", as
   });
   expect(await db.$count(member, eq(member.id, added.id))).toBe(1);
 
-  const removed = await auth.handler(
+  const removed = await sendAuthRequest(
+    auth,
     removeMemberRequest(owner.headers(), {
       organizationId: brandPersistedOrganizationId(org.id),
       memberIdOrEmail: added.id,

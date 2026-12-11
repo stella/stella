@@ -14,6 +14,7 @@ import {
   createSocialLinkHintPlugin,
   socialLinkHintIdentifier,
 } from "@/api/lib/auth/social-link-hint";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const baseURL = "http://localhost:3001";
@@ -126,14 +127,16 @@ const createFixture = async ({
     cookie,
     state,
   }: Awaited<ReturnType<typeof start>>) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(
         `${baseURL}/api/auth/callback/google?state=${state}&code=fixture-code`,
         { headers: { cookie } },
       ),
     );
   const consume = async (cookie = "") =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(`${baseURL}/api/auth/social-link-hint`, {
         method: "POST",
         headers: { cookie, origin: baseURL },

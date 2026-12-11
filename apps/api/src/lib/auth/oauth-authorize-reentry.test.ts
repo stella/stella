@@ -6,6 +6,8 @@ import { createAuthMiddleware } from "better-auth/api";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
+
 const AUTH_BASE_URL = "http://localhost:3001";
 const CLIENT_REDIRECT_URI = "https://reentry-client.example.test/callback";
 /** Bounds the test if authorization re-enters itself; one run is correct. */
@@ -93,7 +95,8 @@ test("an authorization response that re-issues the session cookie runs authoriza
     path: string,
     { cookie = "", body }: { cookie?: string; body?: object } = {},
   ) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(`${AUTH_BASE_URL}/api/auth${path}`, {
         method: body === undefined ? "GET" : "POST",
         headers: {

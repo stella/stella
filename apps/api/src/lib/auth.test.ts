@@ -54,6 +54,7 @@ import { AUTH_RATE_LIMITS } from "@/api/lib/limits";
 import { OAUTH_CLIENT_REGISTRATION_PATH } from "@/api/lib/oauth-loopback-registration";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -1182,7 +1183,8 @@ describe("email OTP response schedule", () => {
 
 describe("session freshness", () => {
   test("organization leave is not served", async () => {
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request("http://localhost/api/auth/organization/leave", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1208,7 +1210,8 @@ describe("session freshness", () => {
   });
 
   test("sign-in method confirmation requires a signed-in account", async () => {
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("sign-in-methods/send-otp"), {
         method: "POST",
       }),

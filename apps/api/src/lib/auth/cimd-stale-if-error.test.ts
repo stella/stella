@@ -12,6 +12,7 @@ import {
   recordClientMetadataValidated,
   withStaleIfError,
 } from "@/api/lib/auth/cimd-stale-if-error";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const CLIENT_ID = "https://client.example.test/metadata.json";
 const REDIRECT_URI = "https://client.example.test/callback";
@@ -116,7 +117,8 @@ const createHarness = ({ minimumFetchInterval, wrapInner }: HarnessOptions) => {
       code_challenge_method: "S256",
       state: "request-state",
     });
-    return await auth.handler(
+    return await sendAuthRequest(
+      auth,
       new Request(
         `http://localhost:3001/api/auth/oauth2/authorize?${query.toString()}`,
       ),

@@ -12,6 +12,7 @@ import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
 import { createAuth } from "@/api/lib/auth";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -66,7 +67,8 @@ const signInThroughExchange = async (
     GOOGLE_AUTH_CLIENT_SECRET: "token-exchange-google-secret",
   });
   const auth = createAuth();
-  const started = await auth.handler(
+  const started = await sendAuthRequest(
+    auth,
     new Request(`${origin}/api/auth/sign-in/social`, {
       method: "POST",
       headers: { "content-type": "application/json", origin },
@@ -98,7 +100,8 @@ const signInThroughExchange = async (
   );
   testFetchState.set(providerFetch);
   try {
-    const callback = await auth.handler(
+    const callback = await sendAuthRequest(
+      auth,
       new Request(
         `${origin}/api/auth/callback/google?code=fixture&state=${encodeURIComponent(state)}`,
         { headers: { cookie } },

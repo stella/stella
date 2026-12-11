@@ -18,6 +18,7 @@ import * as v from "valibot";
 
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/node";
 
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -95,7 +96,7 @@ beforeAll(async () => {
           ? new Request(input, init)
           : new Request(String(input), init);
       expect(request.url).toBe(getAuthEndpointUrl("jwks"));
-      return await getAuth().handler(request);
+      return await sendAuthRequest(getAuth(), request);
     },
     { preconnect: fetch.preconnect },
   );
@@ -107,7 +108,6 @@ afterAll(async () => {
 });
 
 let requests = 0;
-const nextAddress = () => `198.51.100.${String(++requests)}`;
 
 // Every grant uses a fresh human and organization, so an earlier consent
 // cannot mask the confidential hosted client's consent requirement.
@@ -132,25 +132,25 @@ const authorizeAndConsent = async () => {
     state,
   }).toString();
   const consentPage = await readOAuthRedirect(
-    await getAuth().handler(
+    await sendAuthRequest(
+      getAuth(),
       new Request(url.href, {
         headers: {
           accept: "application/json",
           cookie: browser.cookieHeader(),
-          "x-forwarded-for": nextAddress(),
         },
       }),
     ),
   );
   expect(consentPage.pathname).toBe("/consent");
   const redirect = await readOAuthRedirect(
-    await getAuth().handler(
+    await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/consent"), {
         method: "POST",
         headers: {
           "content-type": "application/json",
           cookie: browser.cookieHeader(),
-          "x-forwarded-for": nextAddress(),
         },
         body: JSON.stringify({
           accept: true,
@@ -198,13 +198,11 @@ const exchange = async (
   grant: Awaited<ReturnType<typeof authorizeAndConsent>>,
   assertion: string,
 ) =>
-  await getAuth().handler(
+  await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/token"), {
       method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        "x-forwarded-for": nextAddress(),
-      },
+      headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: CLIENT_ID,
         client_assertion_type:

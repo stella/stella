@@ -17,6 +17,10 @@ import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -297,7 +301,8 @@ export const browserJar = (...responses: Response[]): BrowserJar => {
     send: async (request) => {
       const headers = new Headers(request.headers);
       headers.set("cookie", cookieHeader());
-      const response = await getAuth().handler(
+      const response = await sendAuthRequest(
+        getAuth(),
         new Request(request, { headers }),
       );
       keep(response);
@@ -367,8 +372,9 @@ export const signInWithSso = async (
   claims: JWTPayload,
   options: SsoSignInOptions = {},
 ): Promise<SsoBrowser> => {
-  const address = `203.0.113.${String(Math.floor(Math.random() * 254) + 1)}`;
-  const started = await getAuth().handler(
+  const address = testClientAddress();
+  const started = await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("sign-in/sso"), {
       method: "POST",
       headers: {

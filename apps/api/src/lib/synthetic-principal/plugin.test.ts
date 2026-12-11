@@ -19,6 +19,7 @@ import {
   checkSyntheticPrincipalAccess,
   syntheticPrincipalAuthConfig,
 } from "@/api/lib/synthetic-principal/policy";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 type RefusedOperation = {
   [
@@ -175,7 +176,8 @@ const postAuth = async (
   body: Record<string, unknown>,
   cookie?: string,
 ) =>
-  await auth.handler(
+  await sendAuthRequest(
+    auth,
     new Request(`http://localhost:3001/api/auth${path}`, {
       method: "POST",
       headers: {
@@ -430,7 +432,8 @@ test("refuses OAuth authorization from a monitoring session", async () => {
     code_challenge: "fixture-challenge",
     code_challenge_method: "S256",
   });
-  const response = await auth.handler(
+  const response = await sendAuthRequest(
+    auth,
     new Request(
       `http://localhost:3001/api/auth/oauth2/authorize?${query.toString()}`,
       {

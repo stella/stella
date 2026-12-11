@@ -44,6 +44,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   refusedCredentialIssuerProbes,
   syntheticCredentialPrincipal,
@@ -314,7 +315,8 @@ const setup = async () => {
   expect(cacheCookies).toContain("session_data=");
   const cookie = `${tokenCookie}; ${cacheCookies}`;
   const authPost = async (path: string, body: unknown) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(`http://localhost:3001/api/auth${path}`, {
         method: "POST",
         headers: {

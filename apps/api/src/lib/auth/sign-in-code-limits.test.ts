@@ -28,6 +28,7 @@ import {
   OTP_SEND_TARGET_BUDGETS,
   OTP_VERIFICATION_FAILURE_ALARM_EVENT,
 } from "@/api/lib/rate-limit/otp-account-budget";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const BASE_URL = "http://localhost:3001";
@@ -135,7 +136,8 @@ const createFixture = ({ limits, localPassword = false }: FixtureOptions) => {
     body: Record<string, unknown>,
     cookie?: string,
   ) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(`${BASE_URL}/api/auth${path}`, {
         method: "POST",
         headers: {

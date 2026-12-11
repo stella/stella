@@ -8,6 +8,7 @@ import {
   createAgentUserPlugin,
 } from "@/api/lib/auth/agent-auth-user";
 import { createSocialIdentityValidation } from "@/api/lib/auth/social-identity-policy";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 describe("agent identity user creation", () => {
   test.each([false, true])(
@@ -65,7 +66,8 @@ describe("agent identity user creation", () => {
       database: memoryAdapter(database),
       plugins: [createAgentUserPlugin()],
     });
-    const response = await auth.handler(
+    const response = await sendAuthRequest(
+      auth,
       new Request(
         `http://localhost:3001/api/auth${AGENT_IDENTITY_CREATE_USER_PATH}`,
         {

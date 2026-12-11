@@ -6,6 +6,7 @@ import {
   AUTO_CONNECT_CREATE_USER_PATH,
   createAutoConnectUserPlugin,
 } from "@/api/lib/auth/auto-connect-user";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const authWithPlugin = () => {
   const database = { user: [], session: [], account: [], verification: [] };
@@ -33,7 +34,8 @@ describe("auto-connect account creation", () => {
 
   test("is reachable only through the server API", async () => {
     const { auth, database } = authWithPlugin();
-    const response = await auth.handler(
+    const response = await sendAuthRequest(
+      auth,
       new Request(
         `http://localhost:3001/api/auth${AUTO_CONNECT_CREATE_USER_PATH}`,
         {

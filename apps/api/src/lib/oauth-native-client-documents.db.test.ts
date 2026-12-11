@@ -15,6 +15,7 @@ import * as v from "valibot";
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -115,7 +116,7 @@ const serveInProcess = async (
     },
   );
   return url.pathname.startsWith("/api/auth/")
-    ? await getAuth().handler(local)
+    ? await sendAuthRequest(getAuth(), local)
     : await api.fetch(local);
 };
 

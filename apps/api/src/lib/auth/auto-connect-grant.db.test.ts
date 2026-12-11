@@ -16,6 +16,11 @@ import * as v from "valibot";
 import { systemClock } from "@stll/test-kit";
 import { dbClock } from "@stll/test-kit/db";
 
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
+
 /**
  * Claude auto-connect, driven through the real token endpoint: a Claude
  * organization's issuer, local here (a jose key pair whose discovery
@@ -200,15 +205,9 @@ afterAll(async () => {
   await releaseAgentAuthTestDb();
 });
 
-let requestsIssued = 0;
-const nextAddress = () => {
-  requestsIssued += 1;
-  return `203.0.${String(113 + Math.floor(requestsIssued / 250))}.${String((requestsIssued % 250) + 1)}`;
-};
-
 const ADMIN_REQUEST = () =>
   new Request(getAuthEndpointUrl("oauth2/token"), {
-    headers: { "x-forwarded-for": nextAddress() },
+    headers: { "x-forwarded-for": testClientAddress() },
   });
 
 type Organization = {
@@ -331,8 +330,9 @@ const requestToken = async (
   signed: string,
   extra: Record<string, string> = {},
 ): Promise<Response> => {
-  const address = nextAddress();
-  return await getAuth().handler(
+  const address = testClientAddress();
+  return await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/token"), {
       method: "POST",
       headers: {

@@ -28,7 +28,6 @@ import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import { probeOidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import { ORGANIZATION_ENDPOINT_SSO } from "@/api/lib/auth/sso-organization-guard";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { sealText } from "@/api/lib/db/sealed-text";
 import {
   createOrganizationOidcProvider,
@@ -43,6 +42,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
@@ -149,24 +149,16 @@ const signInWithEmailCode = async (email: string, cookieHeader: string) => {
   });
 };
 
-let clientAddressSequence = 0;
-const nextClientAddress = (): string => {
-  clientAddressSequence += 1;
-  const third = Math.floor(clientAddressSequence / 250) % 256;
-  const fourth = (clientAddressSequence % 250) + 1;
-  return `198.51.${String(100 + third)}.${String(fourth)}`;
-};
-
 /** A browser posting an authenticator code, as the web client does. */
 const verifyTotp = async (cookieHeader: string, code: string) =>
-  await getAuth().handler(
+  await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("two-factor/verify-totp"), {
       method: "POST",
       headers: {
         cookie: cookieHeader,
         "content-type": "application/json",
         origin: new URL(env.FRONTEND_URL).origin,
-        [AUTH_CLIENT_ADDRESS_HEADER]: nextClientAddress(),
       },
       body: JSON.stringify({ code }),
     }),
@@ -179,7 +171,8 @@ const organizationEndpoint = async (
 ) => {
   const url = new URL(getAuthEndpointUrl(path));
   url.search = new URLSearchParams(init.query).toString();
-  return await getAuth().handler(
+  return await sendAuthRequest(
+    getAuth(),
     new Request(
       url.toString(),
       init.body === undefined
@@ -190,7 +183,6 @@ const organizationEndpoint = async (
               cookie: browser.cookieHeader(),
               "content-type": "application/json",
               origin: new URL(env.FRONTEND_URL).origin,
-              [AUTH_CLIENT_ADDRESS_HEADER]: nextClientAddress(),
             },
             body: JSON.stringify(init.body),
           },
@@ -672,13 +664,13 @@ describe("organization SSO", () => {
     await testDb.execute(
       sql`update sso_provider set oidc_config = ${sealed} where id = ${provider.id}`,
     );
-    const started = await getAuth().handler(
+    const started = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("sign-in/sso"), {
         method: "POST",
         headers: {
           "content-type": "application/json",
           origin: new URL(env.FRONTEND_URL).origin,
-          [AUTH_CLIENT_ADDRESS_HEADER]: nextClientAddress(),
         },
         body: JSON.stringify({
           providerId: provider.providerId,
@@ -880,13 +872,13 @@ describe("organization SSO", () => {
         .where(eq(ssoProvider.id, provider.id)),
     );
     expect(String(read)).toContain("may not override user profiles");
-    const started = await getAuth().handler(
+    const started = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("sign-in/sso"), {
         method: "POST",
         headers: {
           "content-type": "application/json",
           origin: new URL(env.FRONTEND_URL).origin,
-          [AUTH_CLIENT_ADDRESS_HEADER]: nextClientAddress(),
         },
         body: JSON.stringify({
           providerId: provider.providerId,

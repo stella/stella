@@ -9,6 +9,7 @@ import { ssoSignInReturnUrls } from "@stll/api-contract/sso";
 import { env } from "@/api/env";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
+import { testClientAddress } from "@/api/tests/helpers/auth-request";
 import {
   authorizeOAuthClient,
   consentOAuthClient,
@@ -162,7 +163,7 @@ export const restartExpiredAuthorization = async ({
 }): Promise<URL> => {
   const authorizeUrl = new URL(getAuthEndpointUrl("oauth2/authorize"));
   authorizeUrl.search = authorizationRequestOf(signedQuery).toString();
-  const address = `198.51.99.${String(Math.floor(Math.random() * 250) + 1)}`;
+  const address = testClientAddress();
   return await readOAuthRedirect(
     await browser.send(
       new Request(authorizeUrl.href, {

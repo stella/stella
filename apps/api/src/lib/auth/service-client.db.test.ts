@@ -30,6 +30,7 @@ import { extractMcpSession } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { McpAuthenticationError } from "@/api/mcp/errors";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { verifyWithLocalJwks } from "@/api/tests/helpers/local-jwks";
 import {
   initAgentAuthTestDb,
@@ -58,20 +59,16 @@ const authenticateIssuedToken = async (token: string) =>
   await authenticateLegalResolveToken(token, {
     verifyToken: await verifyWithLocalJwks(),
   });
-let requests = 0;
 const issue = async (
   client: { clientId: string; clientSecret: string },
   scope = "stella:law_read",
   resource = getMcpResourceUrl("law"),
-) => {
-  requests += 1;
-  return await getAuth().handler(
+) =>
+  await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/token"), {
       method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        "x-forwarded-for": `198.51.100.${String(requests)}`,
-      },
+      headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "client_credentials",
         client_id: client.clientId,
@@ -81,7 +78,6 @@ const issue = async (
       }),
     }),
   );
-};
 
 const fixture = async () => {
   const organizationId = mintAuthProviderId<"organization">();

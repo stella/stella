@@ -11,6 +11,7 @@ import {
   emailAddressSchema,
   normalizeEmail,
 } from "@/api/lib/email/normalized-email";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 // Characters whose case mapping differs between folds or runtimes: Turkish
 // dotted and dotless i, the long s, the Kelvin sign, Greek sigma in its
@@ -184,7 +185,8 @@ const createAuth = () => {
     ],
   });
   const requestCode = async (email: string) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(
         "http://localhost:3001/api/auth/email-otp/send-verification-otp",
         {

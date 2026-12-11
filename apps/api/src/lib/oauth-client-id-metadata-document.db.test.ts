@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
+
 /**
  * Client ID Metadata Document discovery, driven through the real authorization
  * endpoint.
@@ -64,14 +66,11 @@ afterAll(async () => {
 });
 
 // Better Auth buckets rate limits per client address, so every request here
-// comes from its own RFC 5737 documentation address.
-let requestsIssued = 0;
-
+// comes from its own address (`sendAuthRequest` gives each one).
 const authorize = async (
   clientId: string,
   redirectUri: string,
 ): Promise<Response> => {
-  requestsIssued += 1;
   const query = new URLSearchParams({
     client_id: clientId,
     // A fixed verifier's S256 challenge; PKCE is mandatory for these clients.
@@ -81,12 +80,10 @@ const authorize = async (
     response_type: "code",
     scope: "openid",
   });
-  return await getAuth().handler(
+  return await sendAuthRequest(
+    getAuth(),
     new Request(
       `${getAuthEndpointUrl("oauth2/authorize")}?${query.toString()}`,
-      {
-        headers: { "x-forwarded-for": `198.51.100.${String(requestsIssued)}` },
-      },
     ),
   );
 };
@@ -132,7 +129,6 @@ describe("OAuth client ID metadata documents", () => {
 
   /** The scope the provider signs into the authorization request it continues. */
   const signedScope = async (clientId: string, scope: string | null) => {
-    requestsIssued += 1;
     const parameters = new URLSearchParams({
       client_id: clientId,
       redirect_uri: REDIRECT_URI,
@@ -141,14 +137,10 @@ describe("OAuth client ID metadata documents", () => {
       code_challenge_method: "S256",
       ...(scope === null ? {} : { scope }),
     });
-    const authorized = await getAuth().handler(
+    const authorized = await sendAuthRequest(
+      getAuth(),
       new Request(
         `${getAuthEndpointUrl("oauth2/authorize")}?${parameters.toString()}`,
-        {
-          headers: {
-            "x-forwarded-for": `198.51.100.${String(requestsIssued)}`,
-          },
-        },
       ),
     );
     expect(authorized.status).toBe(302);
@@ -372,14 +364,11 @@ describe("OAuth client ID metadata documents", () => {
   });
 
   test("leaves a conventionally registered client unaffected", async () => {
-    requestsIssued += 1;
-    const registration = await getAuth().handler(
+    const registration = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/register"), {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-forwarded-for": `198.51.100.${String(requestsIssued)}`,
-        },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({
           client_name: "Registered Client",
           grant_types: ["authorization_code"],

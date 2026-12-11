@@ -15,6 +15,7 @@ import {
   SESSION_COOKIE_CACHE_MAX_AGE_SECONDS,
   TWO_FACTOR_SESSION_PATHS,
 } from "@/api/lib/auth";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const AUTH_BASE_URL = "http://localhost:3001";
 const TOTP_SECRET = "two-factor-session-authority-0001";
@@ -108,7 +109,8 @@ const createFixture = async ({
     path: string,
     { cookie, body }: { cookie: string; body?: object },
   ) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(`${AUTH_BASE_URL}/api/auth${path}`, {
         method: body === undefined ? "GET" : "POST",
         headers: {

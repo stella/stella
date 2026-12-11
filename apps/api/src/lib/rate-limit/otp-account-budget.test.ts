@@ -12,6 +12,7 @@ import {
   OTP_ACCOUNT_BUDGET,
 } from "@/api/lib/rate-limit/otp-account-budget";
 import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 type PostAuthOptions = {
   path: string;
@@ -20,10 +21,11 @@ type PostAuthOptions = {
 };
 
 const postAuth = async (
-  auth: { handler: (request: Request) => Promise<Response> },
+  auth: Parameters<typeof sendAuthRequest>[0],
   { path, body, headers }: PostAuthOptions,
 ) => {
-  const response = await auth.handler(
+  const response = await sendAuthRequest(
+    auth,
     new Request(`http://localhost:3001/api/auth${path}`, {
       method: "POST",
       headers: {

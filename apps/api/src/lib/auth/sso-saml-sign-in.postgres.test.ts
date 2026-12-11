@@ -30,6 +30,10 @@ import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   finishMcpAuthorization,
@@ -171,8 +175,9 @@ const startSamlSignIn = async (
     providerStart?: boolean;
   } = {},
 ) => {
-  const address = `203.0.113.${String(Math.floor(Math.random() * 254) + 1)}`;
-  const started = await getAuth().handler(
+  const address = testClientAddress();
+  const started = await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("sign-in/sso"), {
       method: "POST",
       headers: {
@@ -244,7 +249,8 @@ const postToAcs = async (
     address: string;
   },
 ) => {
-  const consumed = await getAuth().handler(
+  const consumed = await sendAuthRequest(
+    getAuth(),
     new Request(provider.acsUrl ?? panic("a SAML provider has an ACS URL"), {
       method: "POST",
       headers: {
@@ -399,7 +405,8 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
     test("the SP metadata names the entity ID, ACS URL and Name ID format the setup guide hands the admin", async () => {
       const fixture = await samlFixture("metadata", "jit_active");
       try {
-        const response = await getAuth().handler(
+        const response = await sendAuthRequest(
+          getAuth(),
           new Request(
             fixture.provider.spMetadataUrl ??
               panic("a SAML provider has an entity ID"),
@@ -783,7 +790,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             samlResponse,
             relayState: started.relayState,
             cookieHeader: "",
-            address: `198.51.100.${String(Math.floor(Math.random() * 254) + 1)}`,
+            address: testClientAddress(),
           });
           expect(withoutCookie.location.searchParams.get("error")).toBe(
             "sso_browser_mismatch",
@@ -833,14 +840,14 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         samlResponse: string,
         cookieHeader = "",
       ) => {
-        const response = await getAuth().handler(
+        const response = await sendAuthRequest(
+          getAuth(),
           new Request(acsUrl, {
             method: "POST",
             headers: {
               "content-type": "application/x-www-form-urlencoded",
               origin: "https://login.microsoftonline.com",
               "sec-fetch-site": "cross-site",
-              [AUTH_CLIENT_ADDRESS_HEADER]: `198.51.100.${String(Math.floor(Math.random() * 254) + 1)}`,
               ...(cookieHeader === "" ? {} : { cookie: cookieHeader }),
             },
             body: new URLSearchParams({
@@ -1031,7 +1038,8 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
       test("a sign-in the page starts on its own is refused outside the browser that was sent back", async () => {
         const fixture = await samlFixture("idp-start-link", "jit_active");
         try {
-          const refused = await getAuth().handler(
+          const refused = await sendAuthRequest(
+            getAuth(),
             new Request(getAuthEndpointUrl("sign-in/sso"), {
               method: "POST",
               headers: {

@@ -16,6 +16,7 @@ import {
   requireAuthRetention,
   withAuthRetention,
 } from "@/api/lib/auth/registration-adapter";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 describe("auth persistence retention", () => {
   test.each(["open-client", "managed"] as const)(
@@ -82,7 +83,8 @@ describe("auth persistence retention", () => {
       }
       const endpoint =
         origin === "managed" ? "/oauth2/create-client" : "/oauth2/register";
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         new Request(`http://localhost:3001/api/auth${endpoint}`, {
           method: "POST",
           headers,
@@ -290,7 +292,8 @@ describe("auth persistence retention", () => {
         code_challenge_method: "S256",
         state: "request-state",
       });
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         new Request(
           `http://localhost:3001/api/auth/oauth2/authorize?${query.toString()}`,
         ),

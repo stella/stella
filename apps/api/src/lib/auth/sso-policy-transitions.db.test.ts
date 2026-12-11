@@ -29,6 +29,7 @@ import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { toSafeId } from "@/api/lib/branded-types";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
@@ -165,7 +166,8 @@ describe("an organization's SSO requirement across every surface", () => {
       });
       const listUrl = new URL(getAuthEndpointUrl("organization/list-members"));
       listUrl.searchParams.set("organizationId", organization.id);
-      const organizationMembers = await getAuth().handler(
+      const organizationMembers = await sendAuthRequest(
+        getAuth(),
         new Request(listUrl.toString(), { headers: person.headers() }),
       );
       if (organizationMembers.status === 403) {
@@ -251,7 +253,8 @@ describe("an organization's SSO requirement across every surface", () => {
       ).toContain(SSO_SIGN_IN_REQUIRED_CODE);
       // Recovery stays open: the refused session still lists and switches
       // organizations, and is never signed out.
-      const listed = await getAuth().handler(
+      const listed = await sendAuthRequest(
+        getAuth(),
         new Request(getAuthEndpointUrl("organization/list"), {
           headers: owner.headers(),
         }),

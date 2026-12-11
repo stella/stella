@@ -10,6 +10,7 @@ import { decodeJwt } from "jose";
 
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   signInHuman,
   signInHumanFromOAuthPage,
@@ -69,7 +70,8 @@ const continueAfterPicking = async ({
   status,
 }: ContinueAfterPickingOptions): Promise<URL> =>
   await readOAuthRedirect(
-    await getAuth().handler(
+    await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/continue"), {
         method: "POST",
         headers: {
@@ -204,7 +206,8 @@ describe("OAuth organization picker", () => {
         status: "created",
       }),
       await readOAuthRedirect(
-        await getAuth().handler(
+        await sendAuthRequest(
+          getAuth(),
           new Request(getAuthEndpointUrl("oauth2/consent"), {
             method: "POST",
             headers: {
