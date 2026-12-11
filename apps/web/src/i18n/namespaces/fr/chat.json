@@ -382,6 +382,7 @@
     "dictationFinish": "Terminer la dictée",
     "dictationSilent": "Aucune parole n’a été entendue.",
     "dictationTranscribing": "Transcription…",
+    "documentPassageCitation": "Ouvrir le document au passage cité",
     "editMessage": "Modifier le message",
     "editMessageAiUnavailable": "Aucun modèle d’IA n’est disponible : la modification n’a pas été envoyée. Vérifiez les paramètres d’IA de l’organisation.",
     "editMessageInput": "Message modifié",

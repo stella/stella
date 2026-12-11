@@ -8,17 +8,18 @@ import type {
   PdfPageGlyphText,
   PdfTextBox,
 } from "@stll/api-contract/pdf-mark-placement";
+import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
 import { findSearchMatchRanges } from "@stll/text-normalize";
 
 import { resolvePDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
+import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
 import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
 import { MAX_SEARCH_PREVIEW_MATCHES } from "@/lib/search-match-navigation";
 import {
   getSearchTextCandidates,
   selectNonOverlappingSearchMatches,
 } from "@/lib/search-text";
-import type { SearchTextQuery } from "@/lib/search-text";
 
 export type PDFSearchBox = PdfTextBox;
 
@@ -45,7 +46,7 @@ type FindPDFSearchResultsOptions = {
   bytes: Uint8Array;
   password?: string | undefined;
   pageSource: PDFPageSource;
-  searchText: SearchTextQuery;
+  searchText: PDFSearchQuery;
   signal: AbortSignal;
 };
 
@@ -198,6 +199,42 @@ const getViewerSearchPages = async ({
   return pages;
 };
 
+type FindPassageMatchOptions = {
+  pages: readonly ViewerSearchPage[];
+  signal: AbortSignal;
+  text: string;
+};
+
+/**
+ * The first page that holds the passage, as one match. A passage the text
+ * layer does not hold (a scan without one, or a passage running across a page
+ * break) finds nothing, and the document opens without a highlight.
+ */
+const findPassageMatch = ({
+  pages,
+  signal,
+  text,
+}: FindPassageMatchOptions): PDFSearchResult | null => {
+  for (const { page, pageIndex } of pages) {
+    signal.throwIfAborted();
+    const pageSearchText = readPdfPageGlyphText(page.extractText());
+    const span = locateDocumentPassage(pageSearchText.text, text);
+    if (span === null) {
+      continue;
+    }
+    const match = toPDFSearchMatch({
+      end: span.end,
+      pageIndex,
+      pageSearchText,
+      start: span.start,
+    });
+    if (match.boxes.length > 0) {
+      return { matches: [match], truncated: false };
+    }
+  }
+  return null;
+};
+
 export const findPDFSearchResults = async ({
   bytes,
   password,
@@ -216,6 +253,9 @@ export const findPDFSearchResults = async ({
 
   const pages = await getViewerSearchPages({ pdf, signal, pageSource });
   signal.throwIfAborted();
+  if (typeof searchText !== "string" && searchText.type === "passage") {
+    return findPassageMatch({ pages, signal, text: searchText.text });
+  }
   const candidates = getSearchTextCandidates(searchText);
   const pageSearchTextCache = new WeakMap<PDFPage, PageSearchText>();
 

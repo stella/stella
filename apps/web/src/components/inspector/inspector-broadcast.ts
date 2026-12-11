@@ -5,7 +5,6 @@ import { isTaskStatus } from "@stll/api-contract";
 import { Temporal } from "@stll/time";
 
 import { isActiveSkillContext } from "@/components/inspector/inspector-active-skill";
-import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { normalizeInspectorGroupAssignments } from "@/components/inspector/inspector-groups.logic";
 import {
   inspectorMinimizedEntry,
@@ -335,9 +334,6 @@ const applySharedInspectorTabs = (
   );
   store.setState(next);
   adoptRestoredLegalDocumentChatThreads(legalDocumentChatThreadsIn(next.tabs));
-  useInspectorCommandStore
-    .getState()
-    .clearCommandsForMissingTabs(new Set(next.tabs.map((tab) => tab.id)));
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

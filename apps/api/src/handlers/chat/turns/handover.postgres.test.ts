@@ -364,9 +364,7 @@ const startOwner = async ({
       loadServed: () => panic("A local run carries no messages snapshot"),
     },
     visualOrigin: createVisualResourceOrigin({ persistedParts: [] }),
-    decisionPassageStamper: knownDecisionPassageStamper(
-      NO_DECISION_PASSAGE_NUMBERS,
-    ),
+    passageStamper: knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
     answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
     resolveAssistantTextRefs: undefined,
     resolveAssistantToolInputRefs: undefined,

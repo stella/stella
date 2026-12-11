@@ -3,6 +3,7 @@ import { Fragment, isValidElement } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -385,9 +386,9 @@ const SourceCitationChip = ({
   interactive: boolean;
   target: ChatSourceCitationTarget;
 }) => {
+  const tChat = useTranslations("chat");
   const visibleText = getPlainText(children)?.trim();
-  const fallbackLabel =
-    target.type === "pdf-bates" ? target.bates : target.blockId;
+  const { fallbackLabel, tooltip } = sourceCitationLabels(target, tChat);
 
   return (
     <InlinePill
@@ -420,6 +421,11 @@ const SourceCitationChip = ({
                         .getState()
                         .requestPdfPageScroll(request);
                     },
+                    requestPdfPassage: (request) => {
+                      useInspectorCommandStore
+                        .getState()
+                        .requestPdfPassage(request);
+                    },
                     dispatchBlockScroll: (detail) => {
                       window.dispatchEvent(
                         new CustomEvent<FolioScrollEventDetail>(
@@ -435,11 +441,37 @@ const SourceCitationChip = ({
             }
           : undefined
       }
+      tooltip={interactive ? tooltip : undefined}
       truncate
     >
       {visibleText ? children : fallbackLabel}
     </InlinePill>
   );
+};
+
+/**
+ * What a source chip says when the answer gave it no text, and what hovering
+ * it says it opens. A quoted passage names the passage it opens; the locator
+ * kinds name it in their own chip text already.
+ */
+const sourceCitationLabels = (
+  target: ChatSourceCitationTarget,
+  tChat: ReturnType<typeof useTranslations<"chat">>,
+): { fallbackLabel: string; tooltip: string | undefined } => {
+  switch (target.type) {
+    case "docx-folio":
+      return { fallbackLabel: target.blockId, tooltip: undefined };
+    case "pdf-bates":
+      return { fallbackLabel: target.bates, tooltip: undefined };
+    case "pdf-passage":
+      return {
+        fallbackLabel: target.text,
+        tooltip: tChat("documentPassageCitation"),
+      };
+    default:
+      target satisfies never;
+      return panic(`Unhandled source citation: ${String(target)}`);
+  }
 };
 
 const CellCitationChip = ({

@@ -153,6 +153,10 @@ import {
 import { createTurnDecisionPassageStamper } from "@/api/handlers/chat/decision-passage-numbers";
 import type { DecisionPassageNumbers } from "@/api/handlers/chat/decision-passage-numbers";
 import {
+  createDocumentPassageStamper,
+  loadDocumentPassageSources,
+} from "@/api/handlers/chat/document-passage-citations";
+import {
   authorizeRequestedUserMessageEdit,
   refuseChatUserMessageEditTarget,
   refuseChatUserMessageEditTurn,
@@ -183,6 +187,7 @@ import {
   resolveMentionedEntities,
 } from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
+import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
@@ -4069,10 +4074,20 @@ export const createSendMessage = (
                         },
                       }),
                   usageLane: turnLane.lane,
-                  decisionPassageStamper: createTurnDecisionPassageStamper({
-                    caseLawDb: dependencies.caseLawDb,
-                    known: chatContext.decisionPassageNumbers,
-                  }),
+                  passageStamper: combinePassageStampers([
+                    createTurnDecisionPassageStamper({
+                      caseLawDb: dependencies.caseLawDb,
+                      known: chatContext.decisionPassageNumbers,
+                    }),
+                    createDocumentPassageStamper({
+                      refRegistry,
+                      load: loadDocumentPassageSources({
+                        accessibleWorkspaceIds: accessibleSet,
+                        organizationId: session.activeOrganizationId,
+                        scopedDb,
+                      }),
+                    }),
+                  ]),
                   answerQuoteChecker: createTurnAnswerQuoteChecker({
                     caseLawDb: dependencies.caseLawDb,
                   }),

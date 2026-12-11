@@ -382,6 +382,7 @@
     "dictationFinish": "Pabeigt diktēšanu",
     "dictationSilent": "Runa netika sadzirdēta.",
     "dictationTranscribing": "Transkribē…",
+    "documentPassageCitation": "Atvērt dokumentu citētajā vietā",
     "editMessage": "Rediģēt ziņu",
     "editMessageAiUnavailable": "Nav pieejams neviens AI modelis, tāpēc labojums netika nosūtīts. Pārbaudiet organizācijas AI iestatījumus.",
     "editMessageInput": "Rediģētā ziņa",

@@ -251,6 +251,7 @@ export type {
   ChatReferenceHrefPrefix,
 } from "./chat-references";
 export {
+  CHAT_DOCUMENT_PASSAGE_MAX_CHARS,
   CHAT_SOURCE_CITATION_HREF_PREFIX,
   parseCanonicalChatSourceCitationHref,
   parseChatSourceCitationHref,

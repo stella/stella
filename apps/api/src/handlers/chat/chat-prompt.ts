@@ -162,6 +162,7 @@ import type {
 import { buildOrganizationAIInstructionsPrompt } from "@/api/lib/chat/organization-ai-instructions";
 import {
   CHAT_CELL_CITATION_REF_PREFIX,
+  CHAT_ENTITY_REF_PREFIX,
   type ChatRefRegistry,
 } from "@/api/lib/chat/ref-registry";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
@@ -515,6 +516,12 @@ const CITATIONS_RULE =
 const MATTER_MENTIONS_RULE =
   "MATTER MENTIONS: When you name a matter, document, task, or contact from tool results, link it with the ref the tool returned: [Human name](#stella-entity-ref=ent_N) for entities, [Matter name](#stella-workspace-ref=mat_N) for matters, copying the ref verbatim from the tool output (entityRef, matterRef, or list item ids). Never invent a ref — a citation with an unknown ref renders as plain text and is flagged. If you cannot cite a ref for an item, you did not read it from a tool this turn, so do not present it as existing (see FRESH DATA).";
 
+/**
+ * Cloud turns only: the stamp that verifies the quote and mints the passage
+ * link (`document-passage-citations.ts`) runs on stella's own stream.
+ */
+export const DOCUMENT_PASSAGE_CITATIONS_RULE = `DOCUMENT PASSAGES: Quote a matter document read this turn as [phrase](${CHAT_ENTITY_REF_PREFIX}ent_N "exact words from the document"), the title being 5-30 contiguous words copied verbatim, without ellipsis or inner double quotes; an inexact title renders as plain text.`;
+
 const DECISION_CITATIONS_RULE = `DECISION CITATIONS: When you name a case-law decision that a stella case-law tool returned this turn, link it with the decisionId the tool gave: [court and docket](${CHAT_DECISION_HREF_TEMPLATE}), copying decisionId verbatim. Prefer the decisionId link for an in-app decision citation; when a URL is needed, use the returned primary url. The source_url is only a secondary publisher source. A statement about what courts hold, require, or usually do is a claim about decisions: cite at least one returned decision that supports it, or say that the corpus returned none and present the statement as unsupported.`;
 
 const PEOPLE_MENTIONS_RULE = `PEOPLE MENTIONS: When you name a person a tool returned with a userId (a task assignee, a matter member, a person field), link the name with that userId: [Person's name](${CHAT_USER_HREF_TEMPLATE}), copying userId verbatim. This applies to every person you name, including in lists and "assigned to" lines. A person without a userId stays plain text; never build a link from a name, handle, or email.`;
@@ -572,6 +579,7 @@ const buildCoreRuleSections = ({
   DOCX_REVIEW_TAGS_RULE,
   CITATIONS_RULE,
   MATTER_MENTIONS_RULE,
+  DOCUMENT_PASSAGE_CITATIONS_RULE,
   DECISION_CITATIONS_RULE,
   PEOPLE_MENTIONS_RULE,
   LEGAL_REFERENCE_RULE,

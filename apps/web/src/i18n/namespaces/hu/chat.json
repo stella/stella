@@ -382,6 +382,7 @@
     "dictationFinish": "Diktálás befejezése",
     "dictationSilent": "Nem hallatszott beszéd.",
     "dictationTranscribing": "Átírás…",
+    "documentPassageCitation": "A dokumentum megnyitása az idézett résznél",
     "editMessage": "Üzenet szerkesztése",
     "editMessageAiUnavailable": "Nincs elérhető AI-modell, ezért a szerkesztés nem lett elküldve. Ellenőrizze a szervezet AI-beállításait.",
     "editMessageInput": "Szerkesztett üzenet",

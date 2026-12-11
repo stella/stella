@@ -54,7 +54,9 @@ const render = (queryClient: QueryClient, children: ReactNode) =>
 /** The pill's content (glyph and label), without the element that differs
  * between a clickable and a static chip. A clickable chip is a plain Button
  * around the pill, so its content sits one span deeper. The label's hint id
- * comes from its place in the rendered tree, so it is left out. */
+ * comes from its place in the rendered tree, so it is left out, and so is
+ * whether the label is a hint trigger: a chip with a tooltip of its own
+ * answers the pointer itself, one without shows a cut label. */
 const chipContent = (html: string): string => {
   const match =
     /^<(?<tag>span|button)[^>]*data-reference-type="entity"[^>]*>(?<inner>.*)<\/\k<tag>>$/su.exec(
@@ -77,7 +79,9 @@ const chipContent = (html: string): string => {
 };
 
 const withoutGeneratedIds = (html: string): string =>
-  html.replaceAll(/ id="base-ui-[^"]*"/gu, "");
+  html
+    .replaceAll(/ id="base-ui-[^"]*"/gu, "")
+    .replaceAll(' data-base-ui-tooltip-trigger=""', "");
 
 const sessionClient = () => {
   const queryClient = new QueryClient();
