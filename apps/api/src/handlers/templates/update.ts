@@ -65,46 +65,7 @@ const updateTemplateHandler = async function* ({
   editorId,
   recordAuditEvent,
 }: UpdateTemplateProps) {
-  const existing = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.templates.findFirst({
-        where: {
-          id: { eq: templateId },
-          organizationId: { eq: organizationId },
-        },
-        columns: {
-          id: true,
-        },
-      }),
-    ),
-  );
-
-  if (!existing) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Template not found" }),
-    );
-  }
-
   const categoryId = body.categoryId;
-  if (categoryId !== undefined && categoryId !== null) {
-    const category = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.templateCategories.findFirst({
-          where: {
-            id: { eq: categoryId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true },
-        }),
-      ),
-    );
-    if (!category) {
-      return Result.err(
-        new HandlerError({ status: 400, message: "Category not found" }),
-      );
-    }
-  }
-
   const updates: TemplateMetadataUpdate = pickDefined(body, [
     "name",
     "categoryId",
@@ -136,8 +97,31 @@ const updateTemplateHandler = async function* ({
     updates.languages = normalized.languages;
   }
 
-  const updated = yield* Result.await(
+  const updateResult = yield* Result.await(
     safeDb(async (tx) => {
+      if (categoryId !== undefined && categoryId !== null) {
+        const existing = await tx.query.templates.findFirst({
+          where: {
+            id: { eq: templateId },
+            organizationId: { eq: organizationId },
+          },
+          columns: { id: true },
+        });
+        if (!existing) {
+          return { status: "template-not-found" as const };
+        }
+        const category = await tx.query.templateCategories.findFirst({
+          where: {
+            id: { eq: categoryId },
+            organizationId: { eq: organizationId },
+          },
+          columns: { id: true },
+        });
+        if (!category) {
+          return { status: "category-not-found" as const };
+        }
+      }
+
       const [row] = await tx
         .update(templates)
         .set({ ...updates, ...libraryEdit(editorId) })
@@ -153,6 +137,10 @@ const updateTemplateHandler = async function* ({
           fieldCount: templates.fieldCount,
           updatedAt: templates.updatedAt,
         });
+
+      if (!row) {
+        return { status: "template-not-found" as const };
+      }
 
       const changes: Record<string, { old: unknown; new: unknown }> =
         Object.fromEntries(
@@ -170,13 +158,26 @@ const updateTemplateHandler = async function* ({
         changes,
       });
 
-      return row;
+      return { status: "ok" as const, row };
     }),
   );
 
-  if (!updated) {
-    panic("Failed to update template");
+  switch (updateResult.status) {
+    case "template-not-found":
+      return Result.err(
+        new HandlerError({ status: 404, message: "Template not found" }),
+      );
+    case "category-not-found":
+      return Result.err(
+        new HandlerError({ status: 400, message: "Category not found" }),
+      );
+    case "ok":
+      break;
+    default:
+      updateResult satisfies never;
+      return panic("Unhandled template update result");
   }
+  const updated = updateResult.row;
 
   return Result.ok(updated);
 };
