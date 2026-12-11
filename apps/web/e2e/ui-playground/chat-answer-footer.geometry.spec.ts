@@ -11,6 +11,8 @@
 import {
   expect,
   expectGeometry,
+  expectUniformRow,
+  ROW_VIEWPORTS,
   stableBoundingBox,
   test,
 } from "../helpers/stable-geometry";
@@ -45,7 +47,9 @@ test("the answer footer keeps its actions and consulted sources on one row", asy
   expectGeometry(duration, actions, EPSILON_PX);
   expectGeometry(closed.y + closed.height / 2, actions, EPSILON_PX);
   await expect(
-    footer.locator("[data-chat-answer-citations-divider]"),
+    footer.locator(
+      "[data-chat-answer-citations-divider] [data-ui-row-divider]",
+    ),
   ).toBeVisible();
 
   await trigger.click();
@@ -60,3 +64,62 @@ test("the answer footer keeps its actions and consulted sources on one row", asy
   expect(panelBox.y).toBeGreaterThan(opened.y + opened.height - EPSILON_PX);
   expectGeometry(panelBox.width, footerBox.width, EPSILON_PX);
 });
+
+/** A fixed start for the page clock (2026-01-01 UTC). */
+const PAGE_CLOCK_START_MS = 1_767_225_600_000;
+/** Past any page load: the clock pauses here before Copy is pressed. */
+const PAGE_CLOCK_PAUSE_MS = PAGE_CLOCK_START_MS + 600_000;
+
+for (const viewport of ROW_VIEWPORTS) {
+  test.describe(`at ${String(viewport.width)}px`, () => {
+    test.use({ viewport });
+
+    test(`the answer footer is one uniform row at both transcript densities`, async ({
+      page,
+    }) => {
+      await page.goto("/dev?visual=chat-follow-ups", {
+        waitUntil: "domcontentloaded",
+      });
+      for (const density of ["default", "compact"] as const) {
+        const footer = page
+          .locator(`[data-chat-density="${density}"] [data-chat-answer-footer]`)
+          .last();
+        await expect(footer.locator("[data-chat-turn-duration]")).toBeVisible();
+        await expectUniformRow(page, footer);
+      }
+    });
+
+    test.describe("while Copy reads Copied", () => {
+      test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+      for (const density of ["default", "compact"] as const) {
+        test(`the ${density} answer footer stays one uniform row`, async ({
+          page,
+        }) => {
+          // A paused page clock holds "Copied" while the row is measured; it
+          // would otherwise revert after a moment.
+          await page.clock.install({ time: PAGE_CLOCK_START_MS });
+          await page.goto("/dev?visual=chat-follow-ups", {
+            waitUntil: "domcontentloaded",
+          });
+          const footer = page
+            .locator(
+              `[data-chat-density="${density}"] [data-chat-answer-footer]`,
+            )
+            .last();
+          await expect(
+            footer.locator("[data-chat-turn-duration]"),
+          ).toBeVisible();
+          await page.clock.pauseAt(PAGE_CLOCK_PAUSE_MS);
+          // The copy control is the item that announces its state.
+          await footer
+            .locator("[data-ui-row-item]")
+            .filter({ has: page.locator("[aria-live]") })
+            .click();
+          await expect(footer.locator("[data-copied]")).toBeVisible();
+          await expectUniformRow(page, footer, { sampling: "driver-polls" });
+        });
+      }
+    });
+  });
+}

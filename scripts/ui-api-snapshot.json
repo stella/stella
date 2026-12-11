@@ -521,6 +521,14 @@
       "AccordionPanel",
       "AccordionTrigger"
     ],
+    "./action-row": [
+      "ActionRow",
+      "ActionRowButton",
+      "ActionRowGroup",
+      "ActionRowMeta",
+      "actionRowControlClass",
+      "useActionRowDensity"
+    ],
     "./ai-label": ["AiLabel"],
     "./alert-dialog": [
       "AlertDialog",
@@ -2094,6 +2102,9 @@
     "AccordionPanel.size": ["compact", "default", "sm"],
     "AccordionTrigger.size": ["compact", "default", "sm"],
     "AccordionTrigger.variant": ["default", "muted"],
+    "ActionRow.density": ["compact", "default"],
+    "ActionRowButton.variant": ["muted", "outline"],
+    "ActionRowGroup.lead": ["divider", "none"],
     "AlertDialogBackdrop.layer": [
       "chrome",
       "chrome-raised",
@@ -2224,6 +2235,7 @@
     "ComposerFrame.stature": ["compact", "large"],
     "ComposerFrame.surface": ["document", "page"],
     "ContactMark.type": ["organization", "person"],
+    "CopyFeedback.labelWidth": ["shown", "widest"],
     "CourtBadge.size": ["default", "inline", "prose"],
     "CourtBadge.weight": ["dashed", "outline", "solid", "tinted"],
     "DatePickerPopover.layer": [
@@ -2521,6 +2533,7 @@
       "headline",
       "label",
       "link",
+      "meta",
       "rowTitle",
       "section",
       "title"
@@ -2535,6 +2548,7 @@
       "headline",
       "label",
       "link",
+      "meta",
       "rowTitle",
       "section",
       "title"
@@ -2552,7 +2566,14 @@
       "success",
       "warning"
     ],
-    "TextMark.variant": ["dotted", "fill", "strike", "underline", "wavy"],
+    "TextMark.variant": [
+      "dotted",
+      "fill",
+      "strike",
+      "tint",
+      "underline",
+      "wavy"
+    ],
     "TextMark.weight": ["inherit", "medium"],
     "Textarea.appearance": ["composer", "default"],
     "Textarea.fieldSizing": ["content", "fixed"],

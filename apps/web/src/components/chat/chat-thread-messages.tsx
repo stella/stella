@@ -19,8 +19,6 @@ import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
 import {
   CHAT_CONSULT_ACTIVITY_TYPE,
-  CHAT_CONSULT_STATUS,
-  CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
 } from "@stll/api-contract/chat-consult";
 import { unansweredLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
@@ -59,6 +57,13 @@ import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { Temporal } from "@stll/time";
 import {
+  ActionRow,
+  ActionRowButton,
+  type ActionRowDensity,
+  ActionRowGroup,
+  ActionRowMeta,
+} from "@stll/ui/action-row";
+import {
   AlertDialog,
   AlertDialogClose,
   AlertDialogDescription,
@@ -87,7 +92,6 @@ import {
 } from "@stll/ui/entity-actions";
 import {
   ArrowUpIcon,
-  CheckIcon,
   ChevronRightIcon,
   CircleDashedIcon,
   ClockIcon,
@@ -116,6 +120,7 @@ import { AttachmentChip } from "@/components/chat/attachment-chip";
 import type { AttachmentChipOpen } from "@/components/chat/attachment-chip";
 import { chatAppOrigins } from "@/components/chat/chat-app-origins";
 import { useChatApproval } from "@/components/chat/chat-approval-context";
+import { ChatConsultCard } from "@/components/chat/chat-consult-card";
 import { ChatAnswerDecisionProvider } from "@/components/chat/chat-decision-citation";
 import { ChatAttachmentChip } from "@/components/chat/chat-draft-attachment-chips";
 import { ChatImageAttachment } from "@/components/chat/chat-image-attachment";
@@ -219,13 +224,7 @@ import type { CreateDocumentDestination } from "@/components/chat/needs-matter-c
 import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
 import { RequestSecretCard } from "@/components/chat/request-secret-card";
 import { collectSourceChipEntries } from "@/components/chat/source-chips.logic";
-import {
-  SpawnSubagentsCard,
-  SubagentsCallStatusIndicator,
-  SubagentsCardHeader,
-  SubagentsCardShell,
-} from "@/components/chat/spawn-subagents-card";
-import { SPAWN_SUBAGENTS_CALL_STATUS } from "@/components/chat/spawn-subagents-card.logic";
+import { SpawnSubagentsCard } from "@/components/chat/spawn-subagents-card";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import {
   PendingToolApprovalCard,
@@ -250,7 +249,7 @@ import {
 } from "@/components/chat/user-message-edit";
 import type { UserMessageEditActions } from "@/components/chat/user-message-edit";
 import { WebSearchSources } from "@/components/chat/web-search-sources";
-import { CopyControl } from "@/components/copy-control";
+import { ActionRowCopyControl } from "@/components/copy-control";
 import { DocumentIcon } from "@/components/document-icon";
 import { UnscannedContentMark } from "@/components/inspector/unscanned-content-notice";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
@@ -724,6 +723,8 @@ export const ChatThreadMessages = ({
                             threadRef={threadRef}
                           />
                           <AnswerFooter
+                            density={assistantTextDensity}
+                            followUps={followUps}
                             message={message}
                             latestMessageId={retryableAssistantMessageId}
                             onContinue={turnAction(continuePaused)}
@@ -752,9 +753,6 @@ export const ChatThreadMessages = ({
                               workspaceId={workspaceId}
                             />
                           </AnswerFooter>
-                          {followUps?.messageId === message.id && (
-                            <SuggestedFollowups {...followUps} />
-                          )}
                         </ChatAnswerDecisionProvider>
                       );
                     case "text":
@@ -1853,19 +1851,30 @@ type PausedTurnNoticeProps = {
   onContinue: (() => void | PromiseLike<void>) | undefined;
 };
 
-/** The row under an answer: where a paused turn stopped, then `children`. */
+/**
+ * The row under an answer (where a paused turn stopped, then `children`),
+ * then what to ask next when the suggestions follow this answer, both at the
+ * transcript's density. The `ActionRow` sizes every item in the row.
+ */
 const AnswerFooter = ({
   children,
+  density,
+  followUps,
   ...notice
-}: PausedTurnNoticeProps & { children: ReactNode }) => (
-  <div
-    className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-    data-chat-answer-footer
-    data-chat-copy-exclude
-  >
-    <PausedTurnNotice {...notice} />
-    {children}
-  </div>
+}: PausedTurnNoticeProps & {
+  children: ReactNode;
+  density: ActionRowDensity;
+  followUps: SuggestedFollowupsProps | undefined;
+}) => (
+  <>
+    <ActionRow data-chat-answer-footer data-chat-copy-exclude density={density}>
+      <PausedTurnNotice {...notice} />
+      {children}
+    </ActionRow>
+    {followUps?.messageId === notice.message.id && (
+      <SuggestedFollowups {...followUps} density={density} />
+    )}
+  </>
 );
 
 /** Where a paused answer stopped, with Continue on the latest answer. */
@@ -1882,22 +1891,21 @@ const PausedTurnNotice = ({
   const onContinue = message.id === latestMessageId ? continueTurn : undefined;
 
   return (
-    <div className="flex items-center gap-1" data-chat-turn-paused>
-      <span className="text-muted-foreground px-1.5 text-xs" role="status">
+    <ActionRowGroup data-chat-turn-paused>
+      <ActionRowMeta role="status">
         {t("chat.turnPaused.status", { count: paused.toolCalls })}
-      </span>
+      </ActionRowMeta>
       {onContinue !== undefined && (
-        <Button
+        <ActionRowButton
           onClick={() => {
             detached(onContinue(), "chat-thread-messages.continue-paused-turn");
           }}
-          size="xs"
           variant="outline"
         >
           {t("chat.turnPaused.continue")}
-        </Button>
+        </ActionRowButton>
       )}
-    </div>
+    </ActionRowGroup>
   );
 };
 
@@ -1937,46 +1945,34 @@ const AssistantMessageActions = ({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1" data-chat-answer-actions>
+    <ActionRowGroup data-chat-answer-actions>
       {stoppedByUser && (
-        <span className="text-muted-foreground px-1.5 text-xs" role="status">
-          {t("chat.stopped")}
-        </span>
+        <ActionRowMeta role="status">{t("chat.stopped")}</ActionRowMeta>
       )}
       {/* The one place a turn that ended at a failed step says so: its
           steps stay calm, and Retry sits beside this line. */}
       {unfinished && (
-        <span className="text-muted-foreground px-1.5 text-xs" role="status">
+        <ActionRowMeta role="status">
           {t("chat.answerNotFinished")}
-        </span>
+        </ActionRowMeta>
       )}
-      {text && (
-        <CopyControl
-          className="text-muted-foreground h-6 px-1.5"
-          size="xs"
-          text={text}
-          variant="ghost"
-        />
-      )}
+      {text && <ActionRowCopyControl text={text} />}
       {canRetry && (
-        <Button
+        <ActionRowButton
           aria-label={t("common.retry")}
-          className="text-muted-foreground h-6 px-1.5"
           onClick={() => {
             detached(
               onResend?.({ messageId: message.id }),
               "chat-thread-messages.resend",
             );
           }}
-          size="xs"
-          variant="ghost"
         >
-          <RotateCcwIcon className="size-3.5" />
+          <RotateCcwIcon />
           {t("common.retry")}
-        </Button>
+        </ActionRowButton>
       )}
       {canFork && <ChatMessageActionsButton />}
-    </div>
+    </ActionRowGroup>
   );
 };
 
@@ -2756,71 +2752,8 @@ type ChatActivityPartProps = {
   part: Extract<ChatUIPart, { type: "activity" }>;
 };
 
-const renderConsultStatusIcon = (
-  status:
-    | typeof CHAT_CONSULT_STATUS.running
-    | typeof CHAT_CONSULT_STATUS.synthesizing
-    | typeof CHAT_CONSULT_STATUS.completed
-    | typeof CHAT_CONSULT_STATUS.failed
-    | typeof CHAT_CONSULT_STATUS.cancelled,
-) => {
-  if (
-    status === CHAT_CONSULT_STATUS.running ||
-    status === CHAT_CONSULT_STATUS.synthesizing
-  ) {
-    return (
-      <SubagentsCallStatusIndicator
-        status={SPAWN_SUBAGENTS_CALL_STATUS.running}
-      />
-    );
-  }
-  if (
-    status === CHAT_CONSULT_STATUS.failed ||
-    status === CHAT_CONSULT_STATUS.cancelled
-  ) {
-    return (
-      <SubagentsCallStatusIndicator
-        status={SPAWN_SUBAGENTS_CALL_STATUS.failed}
-      />
-    );
-  }
-  return (
-    <SubagentsCallStatusIndicator status={SPAWN_SUBAGENTS_CALL_STATUS.done} />
-  );
-};
-
-const renderConsultWorkerStatusIcon = (
-  status:
-    | typeof CHAT_CONSULT_WORKER_STATUS.working
-    | typeof CHAT_CONSULT_WORKER_STATUS.done
-    | typeof CHAT_CONSULT_WORKER_STATUS.error,
-) => {
-  if (status === CHAT_CONSULT_WORKER_STATUS.working) {
-    return (
-      <SubagentsCallStatusIndicator
-        status={SPAWN_SUBAGENTS_CALL_STATUS.running}
-      />
-    );
-  }
-  if (status === CHAT_CONSULT_WORKER_STATUS.done) {
-    return (
-      <CheckIcon
-        aria-hidden="true"
-        className="text-muted-foreground size-3.5 shrink-0"
-      />
-    );
-  }
-  return (
-    <CircleDashedIcon
-      aria-hidden="true"
-      className="text-destructive size-3.5 shrink-0"
-    />
-  );
-};
-
 const ChatActivityPart = ({ part }: ChatActivityPartProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   let labelKey: TranslationKey;
   switch (part.activityType) {
     case "progress":
@@ -2839,34 +2772,7 @@ const ChatActivityPart = ({ part }: ChatActivityPartProps) => {
           />
         );
       }
-      return (
-        <SubagentsCardShell>
-          <SubagentsCardHeader
-            sizeLabel={format.number(consult.workers.length)}
-            status={renderConsultStatusIcon(consult.status)}
-            title={t("chat.tool.spawn_subagents")}
-          />
-          <ul className="border-border/50 border-t px-3">
-            {consult.workers.map((worker) => (
-              <li
-                className="flex items-center justify-between gap-2 py-2 text-xs"
-                key={worker.id}
-              >
-                <TruncatedText
-                  className="text-foreground font-mono"
-                  lines={1}
-                  render={<span />}
-                >
-                  {worker.status === CHAT_CONSULT_WORKER_STATUS.done
-                    ? `${worker.actualProvider}:${worker.actualModelId}`
-                    : `${worker.target.provider}:${worker.target.modelId}`}
-                </TruncatedText>
-                {renderConsultWorkerStatusIcon(worker.status)}
-              </li>
-            ))}
-          </ul>
-        </SubagentsCardShell>
-      );
+      return <ChatConsultCard consult={consult} />;
     }
     // A part a newer release stored: named, never read or rendered here.
     case UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE:

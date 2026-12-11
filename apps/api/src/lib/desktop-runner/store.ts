@@ -1670,6 +1670,13 @@ export const cancelRunsNoOneReads = async (
 
 /** Completions one member may have open on their computers at once. */
 export const MAX_OPEN_COMPLETIONS_PER_MEMBER = 3;
+/**
+ * Higher open-completion ceiling for interactive multi-model consults so up to
+ * 4 parallel local consult workers can run even when routine background
+ * completions are already open.
+ */
+export const MAX_OPEN_CONSULT_COMPLETIONS_PER_MEMBER =
+  MAX_OPEN_COMPLETIONS_PER_MEMBER + 4;
 
 /** How many completion runs of `owner` are still open, on any computer. */
 export const countOpenCompletionRuns = async (
@@ -2011,7 +2018,11 @@ type InsertRunOptions = {
         network: DesktopRunnerNetworkPolicy;
       }
     /** With files, its harness must also take a completion's files. */
-    | { kind: "completion"; attachments: boolean };
+    | {
+        kind: "completion";
+        attachments: boolean;
+        maxOpenCompletions?: number;
+      };
   workspaceIds: readonly SafeId<"workspace">[];
   /** The folder linked on the computer the run works in, if any. */
   linkedFolderId: string | null;
@@ -2118,7 +2129,7 @@ export const insertAssignedRun = async (
     if (
       options.run.kind === "completion" &&
       (await countOpenCompletionRuns(tx, owner)) >=
-        MAX_OPEN_COMPLETIONS_PER_MEMBER
+        (options.run.maxOpenCompletions ?? MAX_OPEN_COMPLETIONS_PER_MEMBER)
     ) {
       return { type: "completion_busy" };
     }

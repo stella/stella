@@ -45,7 +45,51 @@ const easterSunday = (year: number) => {
 // May 8 and September 15 from days of rest only in 2026.
 // https://static.slov-lex.sk/static/SK/ZZ/1993/241/20240101.print.html
 // https://www.slov-lex.sk/ezbierky-fe/pravne-predpisy/SK/ZZ/1993/241/20251101
-const statutoryHolidays = (jurisdiction: "CZ" | "SK", year: number) => {
+// DE: national set = the holidays observed in every Land: New Year's Day,
+// Good Friday, Easter Monday, 1 May, Ascension (Easter + 39), Whit Monday
+// (Easter + 50), 3 October, 25 and 26 December. Land-only days (e.g. 6 January
+// in BY) are covered by the subdivision tests.
+// AT: New Year's Day, Epiphany, Easter Monday, 1 May, Ascension, Whit Monday,
+// Corpus Christi (Easter + 60), 15 August, 26 October, 1 November, 8 December,
+// 25 and 26 December. Good Friday is not a public holiday in AT.
+const statutoryHolidays = (
+  jurisdiction: "AT" | "CZ" | "DE" | "SK",
+  year: number,
+) => {
+  const easter = easterSunday(year);
+  expect(easter.dayOfWeek).toBe(7);
+  expect(
+    Temporal.PlainDate.compare(easter, `${year}-03-22`),
+  ).toBeGreaterThanOrEqual(0);
+  expect(
+    Temporal.PlainDate.compare(easter, `${year}-04-25`),
+  ).toBeLessThanOrEqual(0);
+  const relative = (...offsets: number[]) =>
+    offsets.map((days) => easter.add({ days }).toString());
+  if (jurisdiction === "DE") {
+    return new Set([
+      ...["01-01", "05-01", "10-03", "12-25", "12-26"].map(
+        (day) => `${year}-${day}`,
+      ),
+      ...relative(-2, 1, 39, 50),
+    ]);
+  }
+  if (jurisdiction === "AT") {
+    return new Set([
+      ...[
+        "01-01",
+        "01-06",
+        "05-01",
+        "08-15",
+        "10-26",
+        "11-01",
+        "12-08",
+        "12-25",
+        "12-26",
+      ].map((day) => `${year}-${day}`),
+      ...relative(1, 39, 50, 60),
+    ]);
+  }
   const fixed =
     jurisdiction === "CZ"
       ? [
@@ -83,22 +127,10 @@ const statutoryHolidays = (jurisdiction: "CZ" | "SK", year: number) => {
       fixed.push("05-08", "09-15");
     }
   }
-  const easter = easterSunday(year);
-  expect(easter.dayOfWeek).toBe(7);
-  expect(
-    Temporal.PlainDate.compare(easter, `${year}-03-22`),
-  ).toBeGreaterThanOrEqual(0);
-  expect(
-    Temporal.PlainDate.compare(easter, `${year}-04-25`),
-  ).toBeLessThanOrEqual(0);
-  return new Set([
-    ...fixed.map((day) => `${year}-${day}`),
-    easter.subtract({ days: 2 }).toString(),
-    easter.add({ days: 1 }).toString(),
-  ]);
+  return new Set([...fixed.map((day) => `${year}-${day}`), ...relative(-2, 1)]);
 };
 
-for (const jurisdiction of ["CZ", "SK"] as const) {
+for (const jurisdiction of ["AT", "CZ", "DE", "SK"] as const) {
   const { firstYear, lastYear } = VERIFIED_HOLIDAY_COVERAGE[jurisdiction];
   for (let year = firstYear; year <= lastYear; year++) {
     test(`${jurisdiction} ${year} classifies every date according to statutory public holidays`, () => {
@@ -252,7 +284,10 @@ test("coverage tiers distinguish statutory-oracle-verified and upstream jurisdic
   expect(getHolidayCoverageTier("SK", 2027)).toBe("verified");
   expect(getHolidayCoverageTier("CZ", 2028)).toBe("upstream");
   expect(getHolidayCoverageTier("SK", 2028)).toBe("upstream");
-  expect(getHolidayCoverageTier("DE", 2026)).toBe("upstream");
+  expect(getHolidayCoverageTier("DE", 2030)).toBe("verified");
+  expect(getHolidayCoverageTier("AT", 2026)).toBe("verified");
+  expect(getHolidayCoverageTier("DE", 2031)).toBeNull();
+  expect(getHolidayCoverageTier("PL", 2026)).toBe("upstream");
   expect(getHolidayCoverageTier("US", 2026)).toBe("upstream");
   expect(getHolidayCoverageTier("DE", 2015)).toBeNull();
   expect(getHolidayCoverageTier("XX", 2026)).toBeNull();

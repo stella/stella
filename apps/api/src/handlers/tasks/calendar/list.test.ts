@@ -63,29 +63,44 @@ const taskRows = [
   },
 ];
 
+const createSafeDb = (results: unknown[]): CalendarCtx["safeDb"] => {
+  const createQuery = (): unknown => {
+    const query = Object.assign(Promise.resolve(results.shift() ?? []), {
+      from: (): unknown => query,
+      innerJoin: (): unknown => query,
+      where: (): unknown => query,
+      orderBy: (): unknown => query,
+      limit: (): unknown => query,
+    });
+    return query;
+  };
+  const fakeTx = {
+    select: () => createQuery(),
+  };
+  return asTestRaw<CalendarCtx["safeDb"]>(
+    async (operation: (tx: typeof fakeTx) => Promise<unknown>) =>
+      Result.ok(await operation(fakeTx)),
+  );
+};
+
 describe("calendar task handler", () => {
   test("returns bounded task rows and requested custom date fields", async () => {
-    const results: unknown[] = [
+    const safeDb = createSafeDb([
       [{ id: taskId }],
+      taskRows,
       [
-        taskRows,
-        [
-          {
-            entityId: taskId,
-            id: fieldId,
-            propertyId: customPropertyId,
-            content: {
-              type: "date" as const,
-              version: 1 as const,
-              value: "2026-05-04",
-            },
+        {
+          entityId: taskId,
+          id: fieldId,
+          propertyId: customPropertyId,
+          content: {
+            type: "date" as const,
+            version: 1 as const,
+            value: "2026-05-04",
           },
-        ],
+        },
       ],
-    ];
-    const safeDb = asTestRaw<CalendarCtx["safeDb"]>(async () =>
-      Result.ok(results.shift()),
-    );
+    ]);
 
     const result = await calendarTasks.handler(
       createContext({
@@ -130,7 +145,7 @@ describe("calendar task handler", () => {
   });
 
   test("accepts an ordered range with different offsets", async () => {
-    const safeDb = asTestRaw<CalendarCtx["safeDb"]>(async () => Result.ok([]));
+    const safeDb = createSafeDb([[]]);
     const result = await calendarTasks.handler(
       createContext({
         body: {

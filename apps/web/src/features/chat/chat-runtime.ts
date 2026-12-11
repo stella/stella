@@ -31,6 +31,7 @@ import {
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_STEER_EVENT,
   CHAT_LOCAL_RUN_STEER_SOURCE,
@@ -92,6 +93,7 @@ import {
   isBrowserExtensionBridgeMounted,
 } from "@/features/chat/browser-control/browser-extension-bridge";
 import { browserTurnId } from "@/features/chat/browser-control/browser-turn";
+import { takeChatConsult } from "@/features/chat/chat-consult-store";
 import {
   type ShownChatMessage,
   toPersistedChatMessages,
@@ -2562,12 +2564,13 @@ export const buildSendRequestBody = ({
 
   applyChatContext({ body, context });
 
-  // A surface with a Run on choice names it, cloud included; the server runs
-  // a send that names none where its thread runs.
-  const runTarget = context?.getRunTarget?.();
-  if (runTarget !== undefined) {
-    body.runTarget = runTarget;
-  }
+  applyConsultAndRunTarget({
+    body,
+    context,
+    key,
+    messageRole: message.role,
+    resumesRun: run.resume !== undefined,
+  });
 
   const { editApplyMode, docxEditRepresentation } =
     resolveChatRequestDocxEditPreferences({
@@ -2655,6 +2658,46 @@ export const ACTIVE_DOCUMENT_SEND_FIELD = {
   Extract<keyof ChatThreadOptionsContext, `getActive${string}`>,
   keyof ChatSendRequestDraft
 >;
+
+const applyConsultAndRunTarget = ({
+  body,
+  context,
+  key,
+  messageRole,
+  resumesRun,
+}: {
+  body: ChatSendRequestDraft;
+  context: ChatThreadOptionsContext | undefined;
+  key: ChatThreadKey;
+  messageRole: "assistant" | "system" | "user";
+  resumesRun: boolean;
+}): void => {
+  const pendingConsult =
+    messageRole === "user" &&
+    !resumesRun &&
+    body.sendMode !== CHAT_SEND_MODE.anonymized
+      ? takeChatConsult(key)
+      : null;
+
+  const runTarget = context?.getRunTarget?.();
+  if (pendingConsult !== null) {
+    body.consult = pendingConsult;
+    // One-shot consult cannot combine with a single local runTarget, so
+    // override only local targets while preserving any cloud target's
+    // existing approval level.
+    if (runTarget?.kind === "local") {
+      body.runTarget = CHAT_CLOUD_RUN_TARGET;
+    } else if (runTarget !== undefined) {
+      body.runTarget = runTarget;
+    }
+    return;
+  }
+  if (runTarget !== undefined) {
+    // A surface with a Run on choice names it, cloud included; the server runs
+    // a send that names none where its thread runs.
+    body.runTarget = runTarget;
+  }
+};
 
 const applyChatContext = ({
   body,

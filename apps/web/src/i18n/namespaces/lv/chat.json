@@ -305,6 +305,28 @@
       "tokenRequired": "Savienotājam {connector} nepieciešams piekļuves tokens. Pievienojiet to rīku lapā un pēc tam pārbaudiet savienojumu.",
       "waiting": "Pabeidziet pierakstīšanos atvērtajā logā."
     },
+    "consult": {
+      "activeCount": "{count} modeļi",
+      "activeLocalCount": "{count} lokāli",
+      "cloudSection": "Mākoņa modeļi",
+      "combineModels": "Apvienot modeļus",
+      "disabledAnonymized": "Modeļu apvienošana nav pieejama anonimizētajā režīmā",
+      "error": {
+        "cancelled": "Atcelts",
+        "desktopBusy": "Dators aizņemts",
+        "desktopUnavailable": "Dators bezsaistē",
+        "timeout": "Laiks beidzās",
+        "unsupportedAttachment": "Pielikumi netiek atbalstīti"
+      },
+      "localBadge": "Lokāls",
+      "localOnlyReady": "Darbojas lokāli jūsu datorā (bez mākoņa modeļiem)",
+      "localSection": "Jūsu datorā",
+      "noLocalModels": "Pievienojiet lietotni stella desktop, lai apvienotu lokālos modeļus.",
+      "oneShotHint": "Vienreizēji nākamajam ziņojumam",
+      "readyCount": "Šim ziņojumam apvieno {count} modeļus",
+      "selectRangeHint": "Izvēlieties {min}–{max} modeļus",
+      "title": "Apvienotie modeļi"
+    },
     "contextMeter": {
       "attachments": "Pievienotie dokumenti",
       "autoCompact": "Sasniedzot 100%, stella automātiski apkopo vecākos ziņojumus, lai atbrīvotu vietu.",
@@ -360,6 +382,7 @@
     "dictationFinish": "Pabeigt diktēšanu",
     "dictationSilent": "Runa netika sadzirdēta.",
     "dictationTranscribing": "Transkribē…",
+    "documentPassageCitation": "Atvērt dokumentu citētajā vietā",
     "editMessage": "Rediģēt ziņu",
     "editMessageAiUnavailable": "Nav pieejams neviens AI modelis, tāpēc labojums netika nosūtīts. Pārbaudiet organizācijas AI iestatījumus.",
     "editMessageInput": "Rediģētā ziņa",

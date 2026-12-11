@@ -92,7 +92,7 @@ Two coverage tiers are tracked explicitly via `getHolidayCoverageTier(jurisdicti
 
 - **`verified`**: checked day-by-day against an independent statutory oracle in
   `src/holiday-calendar.test.ts`, bounded by `VERIFIED_HOLIDAY_COVERAGE`
-  (`CZ` 2016–2027, `SK` 2019–2027; exported years 2028–2030 are in the `upstream` tier).
+  (`AT` 2020–2030, `CZ` 2016–2027, `DE` 2020–2030, `SK` 2019–2027; exported years 2028–2030 for `CZ` and `SK` are in the `upstream` tier). The `DE` oracle covers the national set, the holidays every Land observes; Land-specific days stay `upstream`.
 - **`upstream`**: exported from the pinned `vacanza/holidays` snapshot without
   a local statutory oracle (247 countries and 651 subnational subdivisions,
   default window 2020–2030, trimmed per country to non-empty years).

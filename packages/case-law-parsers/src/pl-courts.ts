@@ -338,9 +338,31 @@ const normalizeLegacyPlainText = (text: string): string =>
 const isDecisionTitleText = (text: string): boolean =>
   DECISION_TITLES.has(text.trim().toLocaleUpperCase("pl-PL"));
 
-const isCaseNumberText = (state: ParserState, plainText: string): boolean =>
-  CASE_NUMBER_RE.test(plainText) ||
-  plainText.replace(/\s+/gu, " ").trim() === state.normalizedCaseNumber;
+const MAX_CASE_NUMBER_LINE_CHARS = 160;
+
+const isCaseNumberText = (state: ParserState, plainText: string): boolean => {
+  if (plainText.replace(/\s+/gu, " ").trim() === state.normalizedCaseNumber) {
+    return true;
+  }
+  if (
+    plainText.length > MAX_CASE_NUMBER_LINE_CHARS ||
+    !CASE_NUMBER_RE.test(plainText)
+  ) {
+    return false;
+  }
+  if (!plainText.includes("\n")) {
+    return true;
+  }
+  // Multi-line docket blocks carry stacked dockets ("Sygn. akt KIO 1/10\nKIO 2/10"),
+  // never a body prose sentence starting on the second line.
+  const lines = plainText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.every(
+    (line) => line.length <= 60 && !/[.!?]\s+\p{Lu}/u.test(line),
+  );
+};
 
 const normalizeDecisionTitle = (
   decisionType: string | undefined,
@@ -1744,19 +1766,10 @@ const parsePrintedLineChildren = (
     }
     const wrapper = $("<span></span>").append($(run).clone());
     replacePublisherBreaks(wrapper, PUBLISHER_BREAK.SPACE);
-    // Reparse to coalesce text nodes inserted for adjacent breaks, then apply
-    // the export's rendered-whitespace rules without consuming `&nbsp;`.
-    const normalizedWrapper = $("<span></span>").html(wrapper.html() ?? "");
-    normalizedWrapper
-      .find("*")
-      .addBack()
-      .contents()
-      .each((_, node) => {
-        if (isText(node)) {
-          node.data = node.data.replace(/[\t\n\f\r ]+/gu, " ");
-        }
-      });
-    if (parseParagraphElement($, state, normalizedWrapper, pendingMarker)) {
+    // Folding a printed break can expose spaces at either edge of a run.
+    // Render the assembled paragraph with its new whitespace boundaries.
+    wrapper.each((_, assembled) => renderHtmlWhiteSpace(assembled));
+    if (parseParagraphElement($, state, wrapper, pendingMarker)) {
       parsed = true;
       pendingMarker = undefined;
     }

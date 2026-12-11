@@ -204,6 +204,15 @@ const createSourceCitationRefKey = (target: ChatSourceCitationTarget) => {
         target.pageNumber,
         target.bates,
       ]);
+    case "pdf-passage":
+      return JSON.stringify([
+        target.type,
+        target.workspaceId,
+        target.entityId,
+        target.entityVersionId,
+        target.fieldId,
+        target.text,
+      ]);
     default:
       target satisfies never;
       return panic(`Unhandled target: ${String(target)}`);

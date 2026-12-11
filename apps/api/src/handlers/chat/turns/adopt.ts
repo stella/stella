@@ -574,9 +574,7 @@ const adoptChatTurn = async ({
       loadServed: () => panic("A local run carries no messages snapshot"),
     },
     visualOrigin,
-    decisionPassageStamper: knownDecisionPassageStamper(
-      NO_DECISION_PASSAGE_NUMBERS,
-    ),
+    passageStamper: knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
     answerQuoteChecker:
       dependencies.answerQuoteChecker ??
       createTurnAnswerQuoteChecker({ caseLawDb: dependencies.caseLawDb }),

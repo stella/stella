@@ -29,6 +29,7 @@ import type { CreateAutoApplySuggestChangesToolsProps } from "@/api/handlers/cha
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { checkDocxEditRevisions } from "@/api/lib/docx-authoring/check-edit-revisions";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer as createEntityVersionFromBufferWithDependencies } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { CreateEntityVersionFromBufferDependencies } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
@@ -45,6 +46,7 @@ import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-ac
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createScopedDbMock,
@@ -857,6 +859,175 @@ describe("createAutoApplySuggestChangesTools", () => {
     );
     expect(insertedTables).toEqual([]);
     expect(requestKeys("PUT")).toEqual([]);
+  });
+
+  describe("with another author's pending tracked changes", () => {
+    const OTHER_STAMP = 'w:author="Bob Counsel" w:date="2026-01-05T10:00:00Z"';
+    const REVIEWED_BODY =
+      '<w:p><w:r><w:t xml:space="preserve">The lessee shall pay </w:t></w:r>' +
+      `<w:ins w:id="1" ${OTHER_STAMP}><w:r><w:t xml:space="preserve">the agreed rent </w:t></w:r></w:ins>` +
+      "<w:r><w:t>monthly.</w:t></w:r></w:p>" +
+      `<w:p><w:pPr><w:rPr><w:del w:id="2" ${OTHER_STAMP}/></w:rPr></w:pPr>` +
+      "<w:r><w:t>Either party may terminate</w:t></w:r></w:p>" +
+      "<w:p><w:r><w:t>by written notice.</w:t></w:r></w:p>";
+
+    const seedReviewedDocx = async (): Promise<ArrayBuffer> => {
+      const docx = new Uint8Array(await minimalDocx(REVIEWED_BODY));
+      fake.put(bucket, activeObjectKey, docx, DOCX_MIME_TYPE);
+      return docx.buffer;
+    };
+
+    const blockStartingWith = async (buffer: ArrayBuffer, prefix: string) => {
+      const reviewer = await FolioDocxReviewer.fromBuffer(buffer);
+      const block = reviewer
+        .snapshot()
+        .blocks.filter(isFolioAIContentBlock)
+        .find((candidate) => candidate.text.startsWith(prefix));
+      if (!block) {
+        throw new Error(`Expected a block starting with "${prefix}"`);
+      }
+      return block;
+    };
+
+    type ExecuteEditOptions = {
+      find: string;
+      replace: string;
+      prefix: string;
+      revisionCheck?: CreateAutoApplySuggestChangesToolsProps["checkDocxEditRevisions"];
+    };
+
+    const executeEdit = async ({
+      find,
+      replace,
+      prefix,
+      revisionCheck,
+    }: ExecuteEditOptions) => {
+      const { tx, insertedTables } = buildTx({ preferredName: "Alice Author" });
+      const { safeDb } = createScopedDbMock(tx);
+      const source = await seedReviewedDocx();
+      const tools = createAutoApplySuggestChangesTools({
+        safeDb,
+        organizationId,
+        userId,
+        access,
+        fileFieldId,
+        recordAuditEvent: async () => undefined,
+        docxEditRepresentation: "tracked-changes",
+        expectedCurrentVersionId: entityVersionId,
+        ...(revisionCheck === undefined
+          ? {}
+          : { checkDocxEditRevisions: revisionCheck }),
+      });
+      const execute = tools[SUGGEST_CHANGES_TOOL_NAME].execute;
+      if (!execute) {
+        throw new Error("suggest_changes must be server-executed here");
+      }
+      const block = await blockStartingWith(source, prefix);
+      const outcome = await Result.tryPromise({
+        try: async () =>
+          await execute(
+            {
+              documentVersion: entityVersionId,
+              operations: [
+                { type: "replaceInBlock", blockId: block.id, find, replace },
+              ],
+            },
+            asTestRaw<Parameters<typeof execute>[1]>({}),
+          ),
+        catch: (error: unknown) => error,
+      });
+      return { outcome, insertedTables };
+    };
+
+    test("writes an edit inside the other author's insertion and keeps that insertion", async () => {
+      const { outcome } = await executeEdit({
+        find: "agreed rent",
+        replace: "fixed rent",
+        prefix: "The lessee",
+      });
+
+      expect(Result.isOk(outcome) ? outcome.value.success : outcome.error).toBe(
+        true,
+      );
+      const changes = (
+        await FolioDocxReviewer.fromBuffer(writtenDocx())
+      ).getChanges();
+      expect(new Set(changes.map((change) => change.author))).toEqual(
+        new Set(["Alice Author", "Bob Counsel"]),
+      );
+    });
+
+    test("writes an edit to a paragraph whose mark alone the other author deleted", async () => {
+      const { outcome } = await executeEdit({
+        find: "terminate",
+        replace: "end",
+        prefix: "Either party",
+      });
+
+      expect(Result.isOk(outcome) ? outcome.value.success : outcome.error).toBe(
+        true,
+      );
+      expect(requestKeys("PUT")).toHaveLength(1);
+    });
+
+    test("refuses an edit whose revisions fail the tracked-change check and writes nothing", async () => {
+      // Checking against another author makes the edit's own revisions read
+      // as revisions attributed to someone else.
+      const { outcome, insertedTables } = await executeEdit({
+        find: "monthly",
+        replace: "weekly",
+        prefix: "The lessee",
+        revisionCheck: async (input) =>
+          await checkDocxEditRevisions({
+            ...input,
+            actingAuthor: "Bob Counsel",
+          }),
+      });
+
+      expect(Result.isError(outcome) ? outcome.error : null).toMatchObject({
+        _tag: "ChatToolError",
+        kind: "server-defect",
+        message: expect.stringContaining("another author"),
+      });
+      expect(requestKeys("PUT")).toEqual([]);
+      expect(insertedTables).toEqual([]);
+    });
+
+    test("refuses an edit that places text inside another author's deletion as invalid input and writes nothing", async () => {
+      // The engine never nests new text in a pending deletion, so the check
+      // reads a pair that does: the refusal path is what is under test.
+      const struck = (inserted: string) =>
+        "<w:p><w:r><w:t>Intro.</w:t></w:r></w:p>" +
+        `<w:p><w:del w:id="1" ${OTHER_STAMP}><w:r><w:delText xml:space="preserve">Struck </w:delText></w:r>` +
+        `${inserted}</w:del></w:p>`;
+      const nested = await minimalDocx(
+        struck(
+          '<w:ins w:id="2" w:author="Alice Author" w:date="2026-03-02T09:30:00Z">' +
+            "<w:r><w:t>added</w:t></w:r></w:ins>",
+        ),
+      );
+      const { outcome, insertedTables } = await executeEdit({
+        find: "monthly",
+        replace: "weekly",
+        prefix: "The lessee",
+        revisionCheck: async ({ actingAuthor }) =>
+          await checkDocxEditRevisions({
+            source: await minimalDocx(struck("")),
+            output: nested,
+            actingAuthor,
+          }),
+      });
+
+      expect(Result.isError(outcome) ? outcome.error : null).toMatchObject({
+        _tag: "ChatToolError",
+        kind: "invalid-input",
+        message: expect.stringContaining(
+          "Location: word/document.xml, paragraph number 2.",
+        ),
+      });
+      expect(requestKeys("PUT")).toEqual([]);
+      expect(insertedTables).toEqual([]);
+    });
   });
 
   test("surfaces object-storage failures as a sanitized tool error", async () => {

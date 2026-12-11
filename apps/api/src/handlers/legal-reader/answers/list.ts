@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import type * as v from "valibot";
 
@@ -145,9 +145,9 @@ export const listReaderAnswersHandler = async function* ({
       }),
     );
   }
-  const rows = yield* Result.await(
-    safeDb((tx) =>
-      tx
+  const { page, messages } = yield* Result.await(
+    safeDb(async (tx) => {
+      const rows = await tx
         .select({
           answer: ANSWER_PROJECTION,
           createdAtCursor: cursorCodec.cursorValue.as("created_at_cursor"),
@@ -155,22 +155,18 @@ export const listReaderAnswersHandler = async function* ({
         .from(legalReaderAnswers)
         .where(and(...conditions))
         .orderBy(asc(legalReaderAnswers.createdAt), asc(legalReaderAnswers.id))
-        .limit(limit + 1),
-    ),
-  );
-  const page = createCursorPage({
-    rows,
-    limit,
-    cursorForItem: ({ answer, createdAtCursor }) =>
-      cursorCodec.encode(createdAtCursor, answer.id),
-  });
-  const ids = page.items.map(({ answer }) => answer.id);
-  const messages =
-    ids.length === 0
-      ? []
-      : yield* Result.await(
-          safeDb((tx) =>
-            tx
+        .limit(limit + 1);
+      const loadedPage = createCursorPage({
+        rows,
+        limit,
+        cursorForItem: ({ answer, createdAtCursor }) =>
+          cursorCodec.encode(createdAtCursor, answer.id),
+      });
+      const ids = loadedPage.items.map(({ answer }) => answer.id);
+      const loadedMessages =
+        ids.length === 0
+          ? []
+          : await tx
               .select({ message: MESSAGE_PROJECTION })
               .from(legalReaderAnswerMessages)
               .innerJoin(
@@ -185,16 +181,27 @@ export const listReaderAnswersHandler = async function* ({
                 asc(legalReaderAnswerMessages.answerId),
                 asc(legalReaderAnswerMessages.sequence),
               )
-              .limit(limit * READER_ANSWER_MAX_MESSAGES),
-          ),
-        );
+              .limit(limit * READER_ANSWER_MAX_MESSAGES);
+      return { page: loadedPage, messages: loadedMessages };
+    }),
+  );
   const projection = yield* Result.await(
     Result.tryPromise(async () =>
       readCopies({ values: [page.items, messages] }),
     ),
   );
+  const messagesByAnswerId = new Map<
+    string,
+    (typeof messages)[number]["message"][]
+  >(page.items.map(({ answer }) => [answer.id, []]));
+  for (const { message } of messages) {
+    messagesByAnswerId.get(message.answerId)?.push(message);
+  }
   const items = page.items.map(({ answer: storedAnswer }): ReaderAnswer => {
     const answer = projection.answer(storedAnswer);
+    const answerMessages =
+      messagesByAnswerId.get(answer.id) ??
+      panic("Missing pre-seeded answer message group");
     return {
       id: answer.id,
       decisionId: answer.decisionId,
@@ -205,27 +212,25 @@ export const listReaderAnswersHandler = async function* ({
       anchor: { spans: readerAnswerSpansOf(answer) },
       createdAt: answer.createdAt.toISOString(),
       updatedAt: answer.updatedAt.toISOString(),
-      messages: messages
-        .filter(({ message }) => message.answerId === answer.id)
-        .map(({ message: storedMessage }) => {
-          const message = projection.answerMessage(
-            storedMessage,
-            answer.decisionId,
-          );
-          return {
-            id: message.id,
-            role: message.role,
-            content: message.content,
-            citations: message.citations,
-            model: message.model,
-            usage: message.usage,
-            status: message.status,
-            errorCode: message.errorCode,
-            invalidCitationCount: message.invalidCitationCount,
-            createdAt: message.createdAt.toISOString(),
-            updatedAt: message.updatedAt.toISOString(),
-          };
-        }),
+      messages: answerMessages.map((storedMessage) => {
+        const message = projection.answerMessage(
+          storedMessage,
+          answer.decisionId,
+        );
+        return {
+          id: message.id,
+          role: message.role,
+          content: message.content,
+          citations: message.citations,
+          model: message.model,
+          usage: message.usage,
+          status: message.status,
+          errorCode: message.errorCode,
+          invalidCitationCount: message.invalidCitationCount,
+          createdAt: message.createdAt.toISOString(),
+          updatedAt: message.updatedAt.toISOString(),
+        };
+      }),
     };
   });
   return Result.ok({ items, nextCursor: page.nextCursor, limit: page.limit });

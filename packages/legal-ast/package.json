@@ -175,6 +175,10 @@
       "types": "./src/projection-digest.ts",
       "import": "./src/projection-digest.ts"
     },
+    "./passage-locate": {
+      "types": "./src/passage-locate.ts",
+      "import": "./src/passage-locate.ts"
+    },
     "./provision-reference": {
       "types": "./src/provision-reference.ts",
       "import": "./src/provision-reference.ts"

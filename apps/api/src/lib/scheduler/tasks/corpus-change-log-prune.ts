@@ -196,7 +196,7 @@ const runPruneCorpusChangeLog = async (
     getIngestionDb = getCaseLawIngestionDb,
   }: PruneTaskOptions,
 ): Promise<Result<void, SchedulerTaskFailure>> => {
-  const clock = () => performance.now();
+  const clock = (): number => Bun.nanoseconds() / 1_000_000;
   const deadline = clock() + RUN_BUDGET_MS;
   signal.throwIfAborted();
   const boundedSignal = AbortSignal.any([

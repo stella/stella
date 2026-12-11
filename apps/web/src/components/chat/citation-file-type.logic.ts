@@ -16,6 +16,7 @@ export const sourceCitationMimeType = (
     case "docx-folio":
       return DOCX_MIME;
     case "pdf-bates":
+    case "pdf-passage":
       return PDF_MIME;
     default:
       kind satisfies never;

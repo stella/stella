@@ -13,9 +13,11 @@ import {
   type ChatConsultCloudProvider,
   type ChatConsultCloudTarget,
   type ChatConsultErrorCode,
+  type ChatConsultLocalTarget,
   type ChatConsultRequest,
   type ChatConsultSynthesizerRecord,
   type ChatConsultWorkerRecord,
+  type ChatConsultWorkerTarget,
 } from "@stll/api-contract/chat-consult";
 import type { SafeId } from "@stll/api-contract/safe-id";
 import { Temporal } from "@stll/time";
@@ -46,6 +48,10 @@ import { computeUsageUnitCost } from "@/api/lib/usage/action-weights";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 import { assertUsageAvailable } from "@/api/lib/usage/usage-ledger";
 
+import {
+  executeLocalConsultCompletion,
+  type LocalConsultDeps,
+} from "./multi-model-consult-local";
 import { runSubagent, type RunSubagentResult } from "./subagent-runner";
 
 type RunErrorChunk = Extract<
@@ -60,6 +66,7 @@ export class ChatConsultPlanError extends TaggedError("ChatConsultPlanError")<{
     | "consult_duplicate_target"
     | "consult_target_not_entitled"
     | "consult_provider_unsupported"
+    | "consult_desktop_policy_disabled"
     | "consult_usage_check_failed"
     | "consult_usage_limit_exceeded";
   message: string;
@@ -90,19 +97,38 @@ const isConsultCloudProvider = (
   CHAT_CONSULT_CLOUD_PROVIDERS.some((candidate) => candidate === provider);
 
 type ResolvedConsultCloudWorker = {
+  kind: "cloud";
   id: string;
   target: ChatConsultCloudTarget;
   encodedModelId: string;
   model: ResolvedTanStackTextModel;
 };
 
+type ResolvedConsultLocalWorker = {
+  kind: "local";
+  id: string;
+  target: ChatConsultLocalTarget;
+};
+
+type ResolvedConsultWorker =
+  ResolvedConsultCloudWorker | ResolvedConsultLocalWorker;
+
+type ResolvedConsultSynthesizer =
+  | {
+      kind: "cloud";
+      target: ChatConsultCloudTarget;
+      encodedModelId: string;
+      model: ResolvedTanStackTextModel;
+    }
+  | {
+      kind: "local";
+      target: ChatConsultLocalTarget;
+      implicit: boolean;
+    };
+
 export type ChatConsultPlan = {
-  workers: readonly ResolvedConsultCloudWorker[];
-  synthesizer: {
-    target: ChatConsultCloudTarget;
-    encodedModelId: string;
-    model: ResolvedTanStackTextModel;
-  };
+  workers: readonly ResolvedConsultWorker[];
+  synthesizer: ResolvedConsultSynthesizer;
 };
 
 export type ResolveChatConsultPlanOptions = {
@@ -116,6 +142,9 @@ export type ResolveChatConsultPlanOptions = {
   organizationId: SafeId<"organization">;
   primaryModel: ResolvedTanStackTextModel;
   safeDb: SafeDb;
+  localAgentsEnabled?: boolean | undefined;
+  readDesktopAIActionPolicy?:
+    (() => Promise<Result<string, unknown>>) | undefined;
   assertUsageAvailable?: typeof assertUsageAvailable;
 };
 
@@ -134,6 +163,16 @@ const toConsultProviderResult = (
   );
 };
 
+const consultTargetKey = (target: ChatConsultWorkerTarget): string =>
+  target.kind === "cloud"
+    ? `cloud::${target.provider}::${target.modelId}`
+    : `local::${target.harness}::${target.modelId}::${target.desktopId ?? ""}`;
+
+const consultTargetLabel = (target: ChatConsultWorkerTarget): string =>
+  target.kind === "cloud"
+    ? `${target.provider}:${target.modelId}`
+    : `${target.harness}:${target.modelId}`;
+
 const preflightConsultUsage = async ({
   resolvedWorkers,
   synthesizerEncodedModelId,
@@ -144,8 +183,8 @@ const preflightConsultUsage = async ({
   safeDb,
   checkUsage,
 }: {
-  resolvedWorkers: readonly ResolvedConsultCloudWorker[];
-  synthesizerEncodedModelId: string;
+  resolvedWorkers: readonly ResolvedConsultWorker[];
+  synthesizerEncodedModelId: string | null;
   orgAIConfig: OrgAIConfig | null;
   dataClass: "customer";
   modelTier: ManagedModelTier;
@@ -159,6 +198,9 @@ const preflightConsultUsage = async ({
 
   let requiredUnits = 0;
   for (const worker of resolvedWorkers) {
+    if (worker.kind !== "cloud") {
+      continue;
+    }
     const info = getTanStackTextModelInfoById(
       worker.encodedModelId,
       orgAIConfig,
@@ -177,22 +219,24 @@ const preflightConsultUsage = async ({
     });
   }
 
-  const synthInfo = getTanStackTextModelInfoById(
-    synthesizerEncodedModelId,
-    orgAIConfig,
-    "chat",
-    { dataClass, modelTier },
-  );
-  const synthServiceTier = resolveEffectiveServiceTierForProvider({
-    provider: synthInfo.provider,
-    region: synthInfo.region,
-    serviceTier: "standard",
-  });
-  requiredUnits += computeUsageUnitCost({
-    actionType: "chat",
-    serviceTier: synthServiceTier,
-    isByok: synthInfo.keySource === "byok",
-  });
+  if (synthesizerEncodedModelId !== null) {
+    const synthInfo = getTanStackTextModelInfoById(
+      synthesizerEncodedModelId,
+      orgAIConfig,
+      "chat",
+      { dataClass, modelTier },
+    );
+    const synthServiceTier = resolveEffectiveServiceTierForProvider({
+      provider: synthInfo.provider,
+      region: synthInfo.region,
+      serviceTier: "standard",
+    });
+    requiredUnits += computeUsageUnitCost({
+      actionType: "chat",
+      serviceTier: synthServiceTier,
+      isByok: synthInfo.keySource === "byok",
+    });
+  }
 
   if (requiredUnits <= 0) {
     return Result.ok(undefined);
@@ -227,6 +271,139 @@ const preflightConsultUsage = async ({
   return Result.ok(undefined);
 };
 
+const assertLocalConsultPolicy = async ({
+  localAgentsEnabled,
+  readDesktopAIActionPolicy,
+}: {
+  localAgentsEnabled: boolean | undefined;
+  readDesktopAIActionPolicy:
+    (() => Promise<Result<string, unknown>>) | undefined;
+}): Promise<Result<void, ChatConsultPlanError>> => {
+  if (!localAgentsEnabled) {
+    return Result.err(
+      new ChatConsultPlanError({
+        message: "Local harness consults are not enabled for this workspace.",
+        status: 403,
+        code: "consult_desktop_policy_disabled",
+      }),
+    );
+  }
+  if (readDesktopAIActionPolicy === undefined) {
+    return Result.err(
+      new ChatConsultPlanError({
+        message: "Desktop AI policy could not be verified for local consult.",
+        status: 403,
+        code: "consult_desktop_policy_disabled",
+      }),
+    );
+  }
+  const policyResult = await readDesktopAIActionPolicy();
+  if (Result.isError(policyResult) || policyResult.value === "off") {
+    return Result.err(
+      new ChatConsultPlanError({
+        message:
+          "Organization desktop AI policy disables local harness consults.",
+        status: 403,
+        code: "consult_desktop_policy_disabled",
+      }),
+    );
+  }
+  return Result.ok(undefined);
+};
+
+const resolveConsultSynthesizer = async ({
+  consult,
+  resolvedWorkers,
+  primaryModel,
+  dataClass,
+  admission,
+  organizationId,
+  orgAIConfig,
+  managedAIResidency,
+}: {
+  consult: ChatConsultRequest;
+  resolvedWorkers: readonly ResolvedConsultWorker[];
+  primaryModel: ResolvedTanStackTextModel;
+  dataClass: "customer";
+  admission: ModelDispatchAdmission;
+  organizationId: SafeId<"organization">;
+  orgAIConfig: OrgAIConfig | null;
+  managedAIResidency: ManagedAIResidency;
+}): Promise<Result<ResolvedConsultSynthesizer, ChatConsultPlanError>> => {
+  if (consult.synthesizer !== undefined) {
+    if (consult.synthesizer.kind === "local") {
+      return Result.ok({
+        kind: "local",
+        target: consult.synthesizer,
+        implicit: false,
+      });
+    }
+    const allowed = isModelSelectionAvailableForTask({
+      dataClass,
+      provider: consult.synthesizer.provider,
+      modelId: consult.synthesizer.modelId,
+      orgAIConfig,
+      task: "chat",
+    });
+    if (!allowed) {
+      return Result.err(
+        new ChatConsultPlanError({
+          message: `Synthesizer model "${consult.synthesizer.provider}:${consult.synthesizer.modelId}" is not available for this organization.`,
+          status: 403,
+          code: "consult_target_not_entitled",
+        }),
+      );
+    }
+    const encodedModelId = `${consult.synthesizer.provider}::${consult.synthesizer.modelId}`;
+    const model = await resolveTanStackTextModel({
+      userId: admission.userId,
+      dataClass,
+      modelId: encodedModelId,
+      organizationId,
+      admission,
+      orgAIConfig,
+      managedAIResidency,
+      task: "chat",
+    });
+    return Result.ok({
+      kind: "cloud",
+      target: consult.synthesizer,
+      encodedModelId,
+      model,
+    });
+  }
+
+  // When every selected worker is local and no synthesizer was explicitly
+  // named, synthesize locally with the first local worker so 100% local-only
+  // consults never touch a cloud model.
+  const firstWorker = resolvedWorkers.at(0);
+  if (
+    firstWorker?.kind === "local" &&
+    resolvedWorkers.every((worker) => worker.kind === "local")
+  ) {
+    return Result.ok({
+      kind: "local",
+      target: firstWorker.target,
+      implicit: true,
+    });
+  }
+
+  const primaryProvider = toConsultProviderResult(primaryModel.provider);
+  if (Result.isError(primaryProvider)) {
+    return primaryProvider;
+  }
+  return Result.ok({
+    kind: "cloud",
+    target: {
+      kind: "cloud",
+      provider: primaryProvider.value,
+      modelId: primaryModel.modelId,
+    },
+    encodedModelId: `${primaryProvider.value}::${primaryModel.modelId}`,
+    model: primaryModel,
+  });
+};
+
 export const resolveChatConsultPlan = async ({
   consult,
   isLocalRunRequested,
@@ -238,6 +415,8 @@ export const resolveChatConsultPlan = async ({
   organizationId,
   primaryModel,
   safeDb,
+  localAgentsEnabled,
+  readDesktopAIActionPolicy,
   assertUsageAvailable: checkUsage = assertUsageAvailable,
 }: ResolveChatConsultPlanOptions): Promise<
   Result<ChatConsultPlan, ChatConsultPlanError>
@@ -265,11 +444,11 @@ export const resolveChatConsultPlan = async ({
 
   const seenKeys = new Set<string>();
   for (const workerTarget of consult.workers) {
-    const dedupeKey = `${workerTarget.provider}::${workerTarget.modelId}`;
+    const dedupeKey = consultTargetKey(workerTarget);
     if (seenKeys.has(dedupeKey)) {
       return Result.err(
         new ChatConsultPlanError({
-          message: `Duplicate model target "${dedupeKey}" in multi-model consult.`,
+          message: `Duplicate model target "${consultTargetLabel(workerTarget)}" in multi-model consult.`,
           status: 400,
           code: "consult_duplicate_target",
         }),
@@ -278,11 +457,33 @@ export const resolveChatConsultPlan = async ({
     seenKeys.add(dedupeKey);
   }
 
+  const usesLocal =
+    consult.workers.some((worker) => worker.kind === "local") ||
+    consult.synthesizer?.kind === "local";
+  if (usesLocal) {
+    const policy = await assertLocalConsultPolicy({
+      localAgentsEnabled,
+      readDesktopAIActionPolicy,
+    });
+    if (Result.isError(policy)) {
+      return policy;
+    }
+  }
+
   const dataClass = "customer" as const;
   const seenResolvedKeys = new Set<string>();
-  const resolvedWorkers: ResolvedConsultCloudWorker[] = [];
+  const resolvedWorkers: ResolvedConsultWorker[] = [];
 
   for (const [index, workerTarget] of consult.workers.entries()) {
+    if (workerTarget.kind === "local") {
+      resolvedWorkers.push({
+        kind: "local",
+        id: `worker-${index + 1}`,
+        target: workerTarget,
+      });
+      continue;
+    }
+
     const allowed = isModelSelectionAvailableForTask({
       dataClass,
       provider: workerTarget.provider,
@@ -311,11 +512,11 @@ export const resolveChatConsultPlan = async ({
       managedAIResidency,
       task: "chat",
     });
-    const resolvedKey = `${model.provider}::${model.modelId}`;
+    const resolvedKey = `cloud::${model.provider}::${model.modelId}`;
     if (seenResolvedKeys.has(resolvedKey)) {
       return Result.err(
         new ChatConsultPlanError({
-          message: `Consult models resolved to the same model "${resolvedKey}"; select distinct available models.`,
+          message: `Consult models resolved to the same model "${model.provider}:${model.modelId}"; select distinct available models.`,
           status: 400,
           code: "consult_duplicate_target",
         }),
@@ -323,6 +524,7 @@ export const resolveChatConsultPlan = async ({
     }
     seenResolvedKeys.add(resolvedKey);
     resolvedWorkers.push({
+      kind: "cloud",
       id: `worker-${index + 1}`,
       target: workerTarget,
       encodedModelId,
@@ -330,56 +532,25 @@ export const resolveChatConsultPlan = async ({
     });
   }
 
-  let synthesizerTarget: ChatConsultCloudTarget;
-  let synthesizerEncodedModelId: string;
-  let synthesizerModel: ResolvedTanStackTextModel;
-
-  if (consult.synthesizer !== undefined) {
-    const allowed = isModelSelectionAvailableForTask({
-      dataClass,
-      provider: consult.synthesizer.provider,
-      modelId: consult.synthesizer.modelId,
-      orgAIConfig,
-      task: "chat",
-    });
-    if (!allowed) {
-      return Result.err(
-        new ChatConsultPlanError({
-          message: `Synthesizer model "${consult.synthesizer.provider}:${consult.synthesizer.modelId}" is not available for this organization.`,
-          status: 403,
-          code: "consult_target_not_entitled",
-        }),
-      );
-    }
-    synthesizerTarget = consult.synthesizer;
-    synthesizerEncodedModelId = `${consult.synthesizer.provider}::${consult.synthesizer.modelId}`;
-    synthesizerModel = await resolveTanStackTextModel({
-      userId: admission.userId,
-      dataClass,
-      modelId: synthesizerEncodedModelId,
-      organizationId,
-      admission,
-      orgAIConfig,
-      managedAIResidency,
-      task: "chat",
-    });
-  } else {
-    const primaryProvider = toConsultProviderResult(primaryModel.provider);
-    if (Result.isError(primaryProvider)) {
-      return primaryProvider;
-    }
-    synthesizerTarget = {
-      kind: "cloud",
-      provider: primaryProvider.value,
-      modelId: primaryModel.modelId,
-    };
-    synthesizerEncodedModelId = `${primaryProvider.value}::${primaryModel.modelId}`;
-    synthesizerModel = primaryModel;
+  const synthesizerResult = await resolveConsultSynthesizer({
+    consult,
+    resolvedWorkers,
+    primaryModel,
+    dataClass,
+    admission,
+    organizationId,
+    orgAIConfig,
+    managedAIResidency,
+  });
+  if (Result.isError(synthesizerResult)) {
+    return synthesizerResult;
   }
+  const synthesizer = synthesizerResult.value;
 
   const usageResult = await preflightConsultUsage({
     resolvedWorkers,
-    synthesizerEncodedModelId,
+    synthesizerEncodedModelId:
+      synthesizer.kind === "cloud" ? synthesizer.encodedModelId : null,
     orgAIConfig,
     dataClass,
     modelTier,
@@ -393,11 +564,7 @@ export const resolveChatConsultPlan = async ({
 
   return Result.ok({
     workers: resolvedWorkers,
-    synthesizer: {
-      target: synthesizerTarget,
-      encodedModelId: synthesizerEncodedModelId,
-      model: synthesizerModel,
-    },
+    synthesizer,
   });
 };
 
@@ -510,6 +677,7 @@ const WORKER_SYSTEM_SAFE = [
 
 export const buildConsultSynthesisInstructions = (
   workers: readonly ChatConsultWorkerRecord[],
+  maxParticipantChars: number = CHAT_CONSULT_MAX_ANSWER_CHARS,
 ): string => {
   const completed: string[] = [];
   const failed: string[] = [];
@@ -518,21 +686,23 @@ export const buildConsultSynthesisInstructions = (
     switch (worker.status) {
       case CHAT_CONSULT_WORKER_STATUS.done: {
         const fenced = sanitizeForPrompt(untrustedText(worker.answer), {
-          maxLength: CHAT_CONSULT_MAX_ANSWER_CHARS,
+          maxLength: maxParticipantChars,
         });
-        completed.push(
-          `[Participant ${worker.id} (${worker.actualProvider}:${worker.actualModelId})]\n${fenced}`,
-        );
+        const doneLabel =
+          worker.target.kind === "local"
+            ? `${worker.target.harness}:${worker.actualModelId} (local)`
+            : `${worker.actualProvider ?? worker.target.provider}:${worker.actualModelId}`;
+        completed.push(`[Participant ${worker.id} (${doneLabel})]\n${fenced}`);
         break;
       }
       case CHAT_CONSULT_WORKER_STATUS.error:
         failed.push(
-          `- ${worker.id} (${worker.target.provider}:${worker.target.modelId}): unavailable (${worker.errorCode})`,
+          `- ${worker.id} (${consultTargetLabel(worker.target)}): unavailable (${worker.errorCode})`,
         );
         break;
       case CHAT_CONSULT_WORKER_STATUS.working:
         failed.push(
-          `- ${worker.id} (${worker.target.provider}:${worker.target.modelId}): did not complete`,
+          `- ${worker.id} (${consultTargetLabel(worker.target)}): did not complete`,
         );
         break;
       default: {
@@ -649,11 +819,12 @@ export type ExecuteCloudConsultWorkerFn = (args: {
 }) => Promise<RunSubagentResult>;
 
 type RunSingleConsultWorkerOptions = {
-  worker: ResolvedConsultCloudWorker;
+  worker: ResolvedConsultWorker;
   evidence: ConsultEvidenceSnapshot;
   abortSignal: AbortSignal;
   workerTimeoutMs: number;
   executeWorker: ExecuteCloudConsultWorkerFn;
+  localDeps?: LocalConsultDeps | undefined;
 };
 
 const runSingleConsultWorker = async ({
@@ -662,7 +833,46 @@ const runSingleConsultWorker = async ({
   abortSignal,
   workerTimeoutMs,
   executeWorker,
+  localDeps,
 }: RunSingleConsultWorkerOptions): Promise<ChatConsultWorkerRecord> => {
+  if (worker.kind === "local") {
+    if (localDeps === undefined) {
+      return {
+        id: worker.id,
+        target: worker.target,
+        status: CHAT_CONSULT_WORKER_STATUS.error,
+        errorCode: CHAT_CONSULT_ERROR_CODE.desktopUnavailable,
+        message: "Local desktop runner control is unavailable.",
+      };
+    }
+    const localResult = await executeLocalConsultCompletion({
+      deps: localDeps,
+      role: "worker",
+      target: worker.target,
+      instructions: WORKER_SYSTEM_SAFE,
+      evidence,
+      abortSignal,
+      timeoutMs: workerTimeoutMs,
+    });
+    if (localResult.outcome === "completed") {
+      return {
+        id: worker.id,
+        target: worker.target,
+        actualModelId: localResult.actualModelId,
+        desktopId: localResult.desktopId,
+        status: CHAT_CONSULT_WORKER_STATUS.done,
+        answer: clipAnswer(localResult.text),
+      };
+    }
+    return {
+      id: worker.id,
+      target: worker.target,
+      status: CHAT_CONSULT_WORKER_STATUS.error,
+      errorCode: localResult.errorCode,
+      message: localResult.message,
+    };
+  }
+
   const rejectsImage =
     evidence.hasImages &&
     modelImageInputCapability(worker.model) === "unsupported";
@@ -798,6 +1008,7 @@ export type RunConsultWorkersOptions = {
   abortSignal: AbortSignal;
   workerTimeoutMs?: number | undefined;
   executeWorker: ExecuteCloudConsultWorkerFn;
+  localDeps?: LocalConsultDeps | undefined;
 };
 
 type SettledWorkerUpdate = {
@@ -816,17 +1027,28 @@ export const runConsultWorkers = async function* ({
   abortSignal,
   workerTimeoutMs = CONSULT_WORKER_TIMEOUT_MS,
   executeWorker,
+  localDeps,
 }: RunConsultWorkersOptions): AsyncGenerator<
   PublicStreamChunk,
   ConsultWorkersOutcome
 > {
   const messageId = `consult-${runId}`;
   const evidence = buildConsultEvidenceSnapshot(history);
-  const synthesizerRecord: ChatConsultSynthesizerRecord = {
-    kind: "cloud",
-    provider: plan.synthesizer.target.provider,
-    requestedModelId: plan.synthesizer.target.modelId,
-  };
+  const synthesizerRecord: ChatConsultSynthesizerRecord =
+    plan.synthesizer.kind === "local"
+      ? {
+          kind: "local",
+          harness: plan.synthesizer.target.harness,
+          requestedModelId: plan.synthesizer.target.modelId,
+          ...(plan.synthesizer.target.desktopId === undefined
+            ? {}
+            : { desktopId: plan.synthesizer.target.desktopId }),
+        }
+      : {
+          kind: "cloud",
+          provider: plan.synthesizer.target.provider,
+          requestedModelId: plan.synthesizer.target.modelId,
+        };
 
   const workerRecords: ChatConsultWorkerRecord[] = plan.workers.map(
     (worker) => ({
@@ -864,6 +1086,7 @@ export const runConsultWorkers = async function* ({
       abortSignal,
       workerTimeoutMs,
       executeWorker,
+      localDeps,
     });
     queue.push({ index, record });
     const wake = notify;
@@ -930,18 +1153,60 @@ export const runConsultWorkers = async function* ({
     return { outcome: "all_failed", messageId, snapshot: failedSnapshot };
   }
 
-  const synthesizingSnapshot = makeSnapshot(CHAT_CONSULT_STATUS.synthesizing);
+  // For an implicit local synthesizer, prefer the first local worker that
+  // actually answered so an offline first worker does not fail synthesis when
+  // another local worker succeeded.
+  let effectiveSynthesizer = plan.synthesizer;
+  let effectiveSynthesizerRecord = synthesizerRecord;
+  if (effectiveSynthesizer.kind === "local" && effectiveSynthesizer.implicit) {
+    const firstDoneLocal = workerRecords.find(
+      (record) =>
+        record.status === CHAT_CONSULT_WORKER_STATUS.done &&
+        record.target.kind === "local",
+    );
+    if (firstDoneLocal?.target.kind === "local") {
+      effectiveSynthesizer = {
+        kind: "local",
+        target: firstDoneLocal.target,
+        implicit: true,
+      };
+      effectiveSynthesizerRecord = {
+        kind: "local",
+        harness: firstDoneLocal.target.harness,
+        requestedModelId: firstDoneLocal.target.modelId,
+        ...(firstDoneLocal.target.desktopId === undefined
+          ? {}
+          : { desktopId: firstDoneLocal.target.desktopId }),
+      };
+    }
+  }
+
+  const synthesizingSnapshot: ChatConsultActivityContent = {
+    ...makeSnapshot(CHAT_CONSULT_STATUS.synthesizing),
+    synthesizer: effectiveSynthesizerRecord,
+  };
   yield buildActivitySnapshotChunk({
     messageId,
     content: synthesizingSnapshot,
   });
 
+  // Desktop runner completion instructions have a 65,536-char protocol cap;
+  // budget participant excerpts when synthesizing locally so multi-worker
+  // outputs fit comfortably alongside the system prompt.
+  const maxParticipantChars =
+    effectiveSynthesizer.kind === "local"
+      ? Math.max(2000, Math.floor(40_000 / Math.max(1, completedCount)))
+      : CHAT_CONSULT_MAX_ANSWER_CHARS;
+
   return {
     outcome: "ready_to_synthesize",
     messageId,
     snapshot: synthesizingSnapshot,
-    synthesisInstructions: buildConsultSynthesisInstructions(workerRecords),
-    synthesizer: plan.synthesizer,
+    synthesisInstructions: buildConsultSynthesisInstructions(
+      workerRecords,
+      maxParticipantChars,
+    ),
+    synthesizer: effectiveSynthesizer,
   };
 };
 
@@ -961,24 +1226,39 @@ const buildConsultTerminalSnapshotChunk = ({
   actualProvider?: AIProvider | undefined;
   actualModelId?: string | undefined;
 }): PublicStreamChunk => {
-  const resolvedProvider =
-    actualProvider !== undefined && isConsultCloudProvider(actualProvider)
-      ? actualProvider
-      : snapshot.synthesizer.actualProvider;
+  let synthesizer: ChatConsultSynthesizerRecord;
+  if (snapshot.synthesizer.kind === "local") {
+    synthesizer = {
+      kind: "local",
+      harness: snapshot.synthesizer.harness,
+      requestedModelId: snapshot.synthesizer.requestedModelId,
+      ...(actualModelId === undefined ? {} : { actualModelId }),
+      ...(snapshot.synthesizer.desktopId === undefined
+        ? {}
+        : { desktopId: snapshot.synthesizer.desktopId }),
+    };
+  } else {
+    const resolvedProvider =
+      actualProvider !== undefined && isConsultCloudProvider(actualProvider)
+        ? actualProvider
+        : snapshot.synthesizer.actualProvider;
+    synthesizer = {
+      kind: "cloud",
+      provider: snapshot.synthesizer.provider,
+      requestedModelId: snapshot.synthesizer.requestedModelId,
+      ...(resolvedProvider === undefined
+        ? {}
+        : { actualProvider: resolvedProvider }),
+      ...(actualModelId === undefined ? {} : { actualModelId }),
+    };
+  }
+
   return buildActivitySnapshotChunk({
     messageId,
     content: {
       version: 1,
       status,
-      synthesizer: {
-        kind: "cloud",
-        provider: snapshot.synthesizer.provider,
-        requestedModelId: snapshot.synthesizer.requestedModelId,
-        ...(resolvedProvider === undefined
-          ? {}
-          : { actualProvider: resolvedProvider }),
-        ...(actualModelId === undefined ? {} : { actualModelId }),
-      },
+      synthesizer,
       workers: snapshot.workers,
     },
   });

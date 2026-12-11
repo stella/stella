@@ -106,47 +106,47 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.BR_TST]: 2,
 
-  [ADAPTER_KEYS.COE_ECHR]: 1,
+  [ADAPTER_KEYS.COE_ECHR]: 2,
 
-  [ADAPTER_KEYS.CZ_ISIR]: 3,
+  [ADAPTER_KEYS.CZ_ISIR]: 4,
 
-  [ADAPTER_KEYS.CZ_NS_SBIRKA]: 3,
+  [ADAPTER_KEYS.CZ_NS_SBIRKA]: 4,
 
-  [ADAPTER_KEYS.CZ_NS]: 35,
+  [ADAPTER_KEYS.CZ_NS]: 36,
 
-  [ADAPTER_KEYS.CZ_NSS]: 46,
+  [ADAPTER_KEYS.CZ_NSS]: 47,
 
-  [ADAPTER_KEYS.CZ_REGIONAL]: 29,
+  [ADAPTER_KEYS.CZ_REGIONAL]: 30,
 
-  [ADAPTER_KEYS.CZ_UOHS]: 28,
+  [ADAPTER_KEYS.CZ_UOHS]: 29,
 
-  [ADAPTER_KEYS.CZ_US]: 48,
+  [ADAPTER_KEYS.CZ_US]: 49,
 
-  [ADAPTER_KEYS.EU_ECJ]: 30,
+  [ADAPTER_KEYS.EU_ECJ]: 31,
 
-  [ADAPTER_KEYS.HU_BHGY]: 36,
+  [ADAPTER_KEYS.HU_BHGY]: 37,
 
-  [ADAPTER_KEYS.PL_COURTS]: 39,
+  [ADAPTER_KEYS.PL_COURTS]: 41,
 
-  [ADAPTER_KEYS.PL_KIO]: 33,
+  [ADAPTER_KEYS.PL_KIO]: 35,
 
-  [ADAPTER_KEYS.PL_KIS]: 38,
+  [ADAPTER_KEYS.PL_KIS]: 40,
 
-  [ADAPTER_KEYS.PL_NCOURT]: 40,
+  [ADAPTER_KEYS.PL_NCOURT]: 42,
 
   [ADAPTER_KEYS.PL_NSA]: 13,
 
-  [ADAPTER_KEYS.PL_SN]: 35,
+  [ADAPTER_KEYS.PL_SN]: 37,
 
   [ADAPTER_KEYS.PL_TK]: 16,
 
-  [ADAPTER_KEYS.PL_UODO]: 23,
+  [ADAPTER_KEYS.PL_UODO]: 24,
 
-  [ADAPTER_KEYS.PL_UOKIK]: 41,
+  [ADAPTER_KEYS.PL_UOKIK]: 43,
 
-  [ADAPTER_KEYS.SK_COURTS]: 35,
+  [ADAPTER_KEYS.SK_COURTS]: 36,
 
-  [ADAPTER_KEYS.SK_US]: 31,
+  [ADAPTER_KEYS.SK_US]: 32,
 
   [ADAPTER_KEYS.UK_FCL]: 8,
 } as const satisfies Record<AdapterKey, number>;
@@ -278,7 +278,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.PL_KIO]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIO], scope: {"type":"all","reason":"Recount a court's printed paragraph numbers with the shared reading: a run that counts up through the whole reasoning is numbered even where many unnumbered paragraphs sit between its numbers; only paragraph numbering in block text changes and it has no feature storage of its own. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 
-  [ADAPTER_KEYS.PL_KIS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIS], scope: {"type":"all","reason":"PDF text reads letter-spaced type by glyph position: a space glyph drawn over the letter before it, inside an evenly tracked run, separates no words, so a spaced heading reads as one word; the text layer has no separate feature storage. Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Read a parliamentary answer's question (TRESC_INTERP_ZAPYT) before its text, and a newsletter's own text (TRESC_NEWS), into the document. Drop lines that only link back within the document, and join a footnote's line its sentence runs across. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. A running footer or header that counts its pages after its words (`… 2/13`, `… 2 z 13`) is compared without the count, so it is read as one repeated line and leaves the body, and a paragraph the page break crossed joins again; the AST has no separate feature storage."} },
+  [ADAPTER_KEYS.PL_KIS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_KIS], scope: {"type":"all","reason":"Render the reconstructed printed-line prose through the shared whitespace reader. Only the tax document source needs replay."} },
 
   [ADAPTER_KEYS.PL_NCOURT]: { version: PARSER_VERSIONS[ADAPTER_KEYS.PL_NCOURT], scope: {"type":"all","reason":"Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change."} },
 

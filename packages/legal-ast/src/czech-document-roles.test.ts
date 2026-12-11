@@ -396,3 +396,12 @@ describe("a Czech bench recital", () => {
     ).toBeUndefined();
   });
 });
+
+describe("authority ruling lead-in words", () => {
+  test("recognizes standalone USNESENÍ: and PŘÍKAZ: lead-ins", () => {
+    expect(isCzechRulingLeadIn("usnesení:")).toBe(true);
+    expect(isCzechRulingLeadIn("PŘÍKAZ:")).toBe(true);
+    expect(isCzechRulingLeadIn("ROZHODNUTÍ:")).toBe(true);
+    expect(isCzechRulingLeadIn("USNESENÍ")).toBe(false);
+  });
+});

@@ -305,6 +305,28 @@
       "tokenRequired": "يحتاج {connector} إلى رمز وصول. أضفه في صفحة الأدوات، ثم تحقق من الاتصال.",
       "waiting": "أكمل تسجيل الدخول في النافذة التي فُتحت."
     },
+    "consult": {
+      "activeCount": "{count} نماذج",
+      "activeLocalCount": "{count} محلي",
+      "cloudSection": "النماذج السحابية",
+      "combineModels": "دمج النماذج",
+      "disabledAnonymized": "دمج النماذج غير متاح في وضع إخفاء الهوية",
+      "error": {
+        "cancelled": "ملغى",
+        "desktopBusy": "الجهاز مشغول",
+        "desktopUnavailable": "الجهاز غير متصل",
+        "timeout": "انتهت المهلة",
+        "unsupportedAttachment": "المرفقات غير مدعومة"
+      },
+      "localBadge": "محلي",
+      "localOnlyReady": "يعمل محلياً على جهازك (دون نماذج سحابية)",
+      "localSection": "على جهازك",
+      "noLocalModels": "قم بتوصيل تطبيق stella desktop لدمج النماذج المحلية.",
+      "oneShotHint": "لمرة واحدة للرسالة التالية",
+      "readyCount": "يدمج {count} نماذج لهذه الرسالة",
+      "selectRangeHint": "اختر من {min} إلى {max} نماذج",
+      "title": "النماذج المدمجة"
+    },
     "contextMeter": {
       "attachments": "المستندات المرفقة",
       "autoCompact": "عند 100% تلخّص stella الرسائل الأقدم تلقائيًا لإتاحة مساحة.",
@@ -360,6 +382,7 @@
     "dictationFinish": "إنهاء الإملاء",
     "dictationSilent": "لم يُسمع أي كلام.",
     "dictationTranscribing": "جارٍ التفريغ…",
+    "documentPassageCitation": "فتح المستند عند المقطع المقتبس",
     "editMessage": "تعديل الرسالة",
     "editMessageAiUnavailable": "لا يتوفر أي نموذج ذكاء اصطناعي، لذلك لم يُرسل التعديل. تحقق من إعدادات الذكاء الاصطناعي للمؤسسة.",
     "editMessageInput": "الرسالة المعدّلة",

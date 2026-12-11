@@ -10,8 +10,10 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { copyRichToClipboard, copyToClipboard } from "@stll/clipboard";
+import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
 import { CopyFeedback, useCopiedFeedback } from "@stll/ui/copy-button";
+import type { CopyFeedbackLabelWidth } from "@stll/ui/copy-button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import type { CopyToClipboardIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
@@ -295,6 +297,7 @@ type CopyControlFeedbackProps = {
   iconClassName?: string | undefined;
   /** Classes for the visible label, e.g. to hide it on narrow screens. */
   labelClassName?: string | undefined;
+  labelWidth?: CopyFeedbackLabelWidth | undefined;
 };
 
 /**
@@ -308,6 +311,7 @@ export const CopyControlFeedback = ({
   iconOnly,
   label,
   labelClassName,
+  labelWidth,
 }: CopyControlFeedbackProps) => {
   const t = useTranslations();
   return (
@@ -319,6 +323,7 @@ export const CopyControlFeedback = ({
       iconOnly={iconOnly}
       label={label ?? t("common.copy")}
       labelClassName={labelClassName}
+      labelWidth={labelWidth}
     />
   );
 };
@@ -340,7 +345,12 @@ type CopyButtonElementProps = Omit<
   "aria-label" | "children" | "onClick"
 >;
 
-type CopyFeedbackOptions = Omit<CopyControlFeedbackProps, "control">;
+// The label's width is the action row's to choose (`ActionRowCopyControl`);
+// a standalone copy control always reserves the wider label.
+type CopyFeedbackOptions = Omit<
+  CopyControlFeedbackProps,
+  "control" | "labelWidth"
+>;
 
 type CopyButtonProps = CopyButtonElementProps & CopyFeedbackOptions;
 
@@ -428,4 +438,26 @@ export const CopyControl = ({
     currentLabel,
     feedback: { icon, iconClassName, iconOnly, label, labelClassName },
   });
+};
+
+/**
+ * The app's Copy of a value as an item of an `ActionRow` (an answer's
+ * footer), at the row's metrics instead of a size of its own.
+ */
+export const ActionRowCopyControl = ({ text }: { text: string }) => {
+  const control = useCopyControl({ payload: text });
+  const currentLabel = useCopyControlLabel(control);
+  return (
+    <ActionRowButton
+      aria-label={currentLabel}
+      data-copied={control.copied ? "" : undefined}
+      onClick={() => {
+        detached(control.copy(text), "copy-control.copy");
+      }}
+    >
+      {/* An action row keeps its visible gaps equal, so the label takes only
+          its own width. */}
+      <CopyControlFeedback control={control} labelWidth="shown" />
+    </ActionRowButton>
+  );
 };

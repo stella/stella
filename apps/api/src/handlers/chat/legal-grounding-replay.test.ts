@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
 import * as v from "valibot";
 
@@ -715,10 +716,19 @@ describe("Part A: End-to-end legal-grounding & citation-pipeline golden replay",
 
     const rewritten = replaceCanonicalChatSourceCitationHrefs(
       `Compare (${docxHref}) with (${batesHref}).`,
-      (target) =>
-        target.type === "pdf-bates"
-          ? `[${target.bates}, p. ${target.pageNumber}]`
-          : `[${target.blockId}]`,
+      (target) => {
+        switch (target.type) {
+          case "pdf-bates":
+            return `[${target.bates}, p. ${target.pageNumber}]`;
+          case "docx-folio":
+            return `[${target.blockId}]`;
+          case "pdf-passage":
+            return `[${target.text}]`;
+          default:
+            target satisfies never;
+            return panic("unknown source citation target");
+        }
+      },
     );
     expect(rewritten).toBe("Compare ([blk-42]) with ([STELLA-00012, p. 12]).");
     expectNoLeakedInternalTokens(rewritten);

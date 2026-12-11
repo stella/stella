@@ -305,6 +305,28 @@
       "tokenRequired": "Jungčiai {connector} reikia prieigos rakto. Pridėkite jį įrankių puslapyje, tada patikrinkite ryšį.",
       "waiting": "Užbaikite prisijungimą atsidariusiame lange."
     },
+    "consult": {
+      "activeCount": "{count} modeliai",
+      "activeLocalCount": "{count} vietiniai",
+      "cloudSection": "Debesijos modeliai",
+      "combineModels": "Sujungti modelius",
+      "disabledAnonymized": "Modelių sujungimas nepasiekiamas anonimizuotu režimu",
+      "error": {
+        "cancelled": "Atšaukta",
+        "desktopBusy": "Kompiuteris užimtas",
+        "desktopUnavailable": "Kompiuteris neprisijungęs",
+        "timeout": "Baigėsi laikas",
+        "unsupportedAttachment": "Priedai nepalaikomi"
+      },
+      "localBadge": "Vietinis",
+      "localOnlyReady": "Veikia lokaliai jūsų kompiuteryje (be debesijos modelių)",
+      "localSection": "Jūsų kompiuteryje",
+      "noLocalModels": "Prijunkite stella desktop programą, kad galėtumėte sujungti vietinius modelius.",
+      "oneShotHint": "Vienkartinis kitai žinutei",
+      "readyCount": "Šiai žinutei sujungia {count} modelius",
+      "selectRangeHint": "Pasirinkite {min}–{max} modelius",
+      "title": "Sujungti modeliai"
+    },
     "contextMeter": {
       "attachments": "Pridėti dokumentai",
       "autoCompact": "Pasiekus 100%, stella automatiškai apibendrina senesnes žinutes, kad atlaisvintų vietos.",
@@ -360,6 +382,7 @@
     "dictationFinish": "Baigti diktuoti",
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTranscribing": "Transkribuojama…",
+    "documentPassageCitation": "Atidaryti dokumentą cituotoje vietoje",
     "editMessage": "Redaguoti žinutę",
     "editMessageAiUnavailable": "Nėra prieinamo DI modelio, todėl pataisymas nebuvo išsiųstas. Patikrinkite organizacijos DI nustatymus.",
     "editMessageInput": "Redaguota žinutė",

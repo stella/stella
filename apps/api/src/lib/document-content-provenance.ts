@@ -305,6 +305,12 @@ const resolveCurrentExtractedRowsFromDatabase = async (
         ...current,
         currentVersionId: version.id,
         sourceFieldId: sourceField.id,
+        // The file the text was extracted from, so a reader knows which
+        // viewer can show a passage of it.
+        sourceMimeType:
+          sourceField.content.type === "file"
+            ? sourceField.content.mimeType
+            : null,
         legalFormat:
           sourceField.content.type === "file"
             ? legalFileFormat(

@@ -312,6 +312,7 @@ When a screen needs a look the components lack, add it once here and in
 | Fact with no value                                                 | `DetailsItem` with empty children (draws a dash)                                                                                                                                                              |
 | Task name in a card, table, inspector or mobile list               | `@stll/ui/task-name` renders the task name or a muted label in the viewer’s language. `useTaskDisplayName` supplies the label for titles and accessibility text.                                              |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                            |
+| Row of small actions and status text (answer footer)               | `ActionRow density` with `ActionRowButton`, `ActionRowMeta`                                                                                                                                                   |
 | Disclosure inside a dialog or card                                 | `AccordionTrigger`/`AccordionPanel` `size="sm"`                                                                                                                                                               |
 | Choice row or card around a radio                                  | `Label variant="choice"` / `"choice-card"`                                                                                                                                                                    |
 | Checkbox row in a filter list among menu rows                      | `Label variant="choice-row"`                                                                                                                                                                                  |
@@ -348,6 +349,9 @@ it, and add it here in the same change that adds it to `packages/ui`.
 
 - `AccordionContent`, `AccordionPanel`, `AccordionTrigger` `size`: `compact`, `default`, `sm`
 - `AccordionTrigger` `variant`: `default`, `muted`
+- `ActionRow` `density`: `compact`, `default`
+- `ActionRowButton` `variant`: `muted`, `outline`
+- `ActionRowGroup` `lead`: `divider`, `none`
 - `AlertDialogBackdrop`, `AlertDialogContent`, `AlertDialogOverlay`, `AlertDialogPopup`, `AlertDialogViewport`, `DatePickerPopover`, `DateRangeFilter`, `DialogBackdrop`, `DialogContent`, `DialogOverlay`, `DialogPopup`, `DialogViewport`, `PopoverContent`, `PopoverPopup` `layer`: `chrome`, `chrome-raised`, `default`, `popup`, `search`, `search-child`
 - `AlertDialogFooter`, `DialogFooter`, `SheetFooter` `variant`: `bare`, `default`
 - `AnimatedPreview`, `AnimatedPreviewMotion` `pace`: `beat`, `glance`, `read`
@@ -371,6 +375,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ColorPickerContent` `presentation`: `inline`, `popover`
 - `ComboboxTrigger` `variant`: `field`, `plain`
 - `CommandItem` `size`: `default`, `row`
+- `CopyFeedback` `labelWidth`: `shown`, `widest`
 - `ComposerFrame` `ring`: `anonymized`, `attention`, `focus`, `none`
 - `ComposerFrame` `surface`: `document`, `page`
 - `ComposerFrame` `stature`: `compact`, `large`
@@ -470,10 +475,10 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TableChart` `xMode`: `category`, `numeric`
 - `TableHeader` `surface`: `muted`, `plain`
 - `TabsList` `variant`: `default`, `underline`
-- `TaskName`, `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `rowTitle`, `section`, `title`
+- `TaskName`, `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `meta`, `rowTitle`, `section`, `title`
 - `TextMark` `state`: `active`, `matched`, `rest`
 - `TextMark` `tone`: `destructive`, `muted`, `option-green`, `option-purple`, `option-red`, `option-sky`, `option-violet`, `option-yellow`, `success`, `warning`
-- `TextMark` `variant`: `dotted`, `fill`, `strike`, `underline`, `wavy`
+- `TextMark` `variant`: `dotted`, `fill`, `strike`, `tint`, `underline`, `wavy`
 - `TextMark` `weight`: `inherit`, `medium`
 - `ToastProvider` `position`: `bottom-center`, `bottom-left`, `bottom-right`, `top-center`, `top-left`, `top-right`
 - `Toggle`, `ToggleGroupItem` `variant`: `ghost`, `muted`, `outline`

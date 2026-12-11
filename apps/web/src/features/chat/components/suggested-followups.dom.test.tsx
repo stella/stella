@@ -44,6 +44,7 @@ test("reports each shown set once and the chosen row without prompt text", async
       <IntlProvider locale="en" messages={messages}>
         <SuggestedFollowups
           analyticsSurface="chat-thread"
+          density="default"
           messageId="message-1"
           onSelect={onSelect}
           prompts={nextPrompts}
@@ -83,6 +84,7 @@ test("shows at most three wrapping rows under a named heading", () => {
       <IntlProvider locale="cs" messages={csMessages}>
         <SuggestedFollowups
           analyticsSurface="chat-thread"
+          density="default"
           messageId="message-1"
           onSelect={() => undefined}
           prompts={prompts}
@@ -110,6 +112,7 @@ test("draws nothing without suggestions", () => {
       <IntlProvider locale="en" messages={messages}>
         <SuggestedFollowups
           analyticsSurface="chat-thread"
+          density="default"
           messageId="message-1"
           onSelect={() => undefined}
           prompts={[]}

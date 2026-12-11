@@ -1016,14 +1016,18 @@ describe("scope and revision guards", () => {
       await run(
         sql`SELECT set_case_law_provision_extraction_revision('SVK', ${desired}, ${minCurrent})`,
       );
-    await setRevision(2, 1);
+    // The first registration sets the floor; later calls never raise it.
+    await setRevision(2, 2);
     await setRevision(3, 2);
     expect(await refusal(setRevision(2, 2))).toMatch(/never decrease/u);
     expect(await refusal(setRevision(3, 1))).toMatch(/never decrease/u);
+    expect(await refusal(setRevision(3, 3))).toMatch(
+      /does not rise to 3 until a revision sweep/u,
+    );
     // The floor never passes the desired revision, and an unregistered
     // revision cannot be desired.
     expect(await refusal(setRevision(3, 4))).toMatch(/revisions_floor/u);
-    expect(await refusal(setRevision(9, 3))).toMatch(/revisions_registry_fk/u);
+    expect(await refusal(setRevision(9, 2))).toMatch(/revisions_registry_fk/u);
     expect(
       await refusal(
         run(
@@ -1412,5 +1416,80 @@ test("inactive or unversioned scopes never state a zero count", async () => {
   expect(unversioned).toEqual({
     availability: "revision_unavailable",
     pending_count: null,
+  });
+});
+
+describe("revision advance", () => {
+  const sessionConnection: ProvisionBackfillSession = {
+    execute: async (query, params = []) => {
+      await client.query(query, [...params]);
+    },
+    query: async (query, params = []) =>
+      (await client.query(query, [...params])).rows,
+    setTransactionBudget: async () => undefined,
+  };
+  const register = async (jurisdiction: string, revision: number) =>
+    await run(sql`INSERT INTO case_law_provision_extraction_revisions_registry
+      (revision, jurisdiction, engine_input_digest, profile_digest, projection_revision)
+      VALUES (${revision}, ${jurisdiction}, ${"1".repeat(64)}, ${"2".repeat(64)}, 1)`);
+  const advance = async (
+    jurisdiction: string,
+    desired: number,
+    minCurrent: number,
+  ) =>
+    await run(
+      sql`SELECT set_case_law_provision_extraction_revision(${jurisdiction}, ${desired}, ${minCurrent})`,
+    );
+  const clock = async (jurisdiction: string) =>
+    await one(sql`SELECT availability, pending_count
+      FROM read_case_law_provision_pending(${jurisdiction}, 'zz', ARRAY[]::text[])`);
+
+  test("an advance after the seed walk keeps the clock available", async () => {
+    await setScope("ZZY", "zz", "active");
+    await register("ZZY", 1);
+    await register("ZZY", 2);
+    await advance("ZZY", 1, 1);
+    await run(sql`INSERT INTO case_law_provision_repair_cursors (name, completed_at)
+      VALUES ('state-seed', now()), ('scope-bootstrap', now())
+      ON CONFLICT (name) DO UPDATE SET completed_at = now()`);
+    expect(await clock("ZZY")).toEqual({
+      availability: "available",
+      pending_count: "0",
+    });
+
+    // The walk finished well before the advance, whatever the clock's
+    // resolution between statements.
+    await run(sql`UPDATE case_law_provision_repair_cursors
+      SET completed_at = completed_at - interval '1 second' WHERE name = 'state-seed'`);
+    await advance("ZZY", 2, 1);
+
+    // The seed walk never reruns once complete, so nothing could release a
+    // clock that waited for it.
+    const stateSeed =
+      PROVISION_STATE_BACKFILL_STEPS.find(
+        (step) => step.name === "state-seed",
+      ) ?? panic("Missing state-seed scheduler step");
+    expect(await stateSeed.readCompletion(sessionConnection)).toEqual({
+      type: "complete",
+    });
+    expect(await clock("ZZY")).toEqual({
+      availability: "available",
+      pending_count: "0",
+    });
+  });
+
+  test("an existing floor never rises until a revision sweep exists", async () => {
+    await register("ZZX", 1);
+    await register("ZZX", 2);
+    await advance("ZZX", 1, 1);
+    // Nothing queues extractions published below a raised floor.
+    expect(await refusal(advance("ZZX", 2, 2))).toMatch(
+      /floor of ZZX does not rise to 2 until a revision sweep/u,
+    );
+    await advance("ZZX", 2, 1);
+    expect(
+      await one(sql`SELECT desired_revision AS desired, min_current_revision AS "minCurrent"
+        FROM case_law_provision_extraction_revisions WHERE jurisdiction = 'ZZX'`),
+    ).toEqual({ desired: 2, minCurrent: 1 });
   });
 });

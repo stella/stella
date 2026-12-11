@@ -90,9 +90,12 @@ const STREAMDOWN_COMPONENTS = {
  */
 export function ChatCitationsPlayground({
   cassette = CHAT_CITATIONS_CASSETTE,
+  density = "default",
   followUps,
 }: {
   cassette?: Cassette;
+  /** The transcript's density: the thread page's, or a document overlay's. */
+  density?: ComponentProps<typeof ChatThreadMessages>["assistantTextDensity"];
   /** Suggestions the settled answer ends with, as a thread page gives them. */
   followUps?: SuggestedFollowupsProps | undefined;
 }) {
@@ -168,6 +171,7 @@ export function ChatCitationsPlayground({
           >
             <ChatThreadMessages
               activitySession={activitySession}
+              assistantTextDensity={density}
               isGenerating={frame.isGenerating}
               key={`run-${run}`}
               messages={frame.messages}

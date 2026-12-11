@@ -21,6 +21,7 @@ type SourceCitationNavigationDeps = {
     tabId: string;
     pageNumber: number;
   }) => void;
+  requestPdfPassage: (request: { tabId: string; text: string }) => void;
 };
 
 let latestSourceCitationActivation = 0;
@@ -64,6 +65,9 @@ export const activateSourceCitation = async ({
         tabId: target.fieldId,
         pageNumber: target.pageNumber,
       });
+      break;
+    case "pdf-passage":
+      deps.requestPdfPassage({ tabId: target.fieldId, text: target.text });
       break;
     default:
       target satisfies never;

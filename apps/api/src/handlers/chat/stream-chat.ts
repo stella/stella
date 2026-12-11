@@ -159,7 +159,6 @@ import {
   knownDecisionPassageStamper,
   NO_DECISION_PASSAGE_NUMBERS,
 } from "@/api/handlers/chat/decision-passage-numbers";
-import type { DecisionPassageStamper } from "@/api/handlers/chat/decision-passage-numbers";
 import { settleDraftVerification } from "@/api/handlers/chat/draft-verification";
 import {
   createDraftVerifierGenerate,
@@ -180,12 +179,19 @@ import {
   shouldSurfaceFinalContentLoop,
 } from "@/api/handlers/chat/loop-detector";
 import {
+  buildConsultEvidenceSnapshot,
   type ChatConsultPlan,
   createDefaultCloudConsultWorkerExecutor,
   resolveChatConsultPlan,
   runConsultWorkers,
   withConsultTerminalSnapshot,
 } from "@/api/handlers/chat/multi-model-consult";
+import {
+  createDefaultLocalConsultDeps,
+  type LocalConsultAuditRecord,
+  streamLocalConsultSynthesis,
+} from "@/api/handlers/chat/multi-model-consult-local";
+import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
 import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
@@ -464,15 +470,23 @@ type StreamChatProps = {
   localRun?: LocalChatRun | undefined;
   /** One-shot multi-model consult request; never persisted on the thread. */
   consult?: ChatConsultRequest | undefined;
+  /** Org policy and audit hooks for local harness consult participants. */
+  consultLocal?:
+    | {
+        localAgentsEnabled: boolean;
+        readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
+        recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
+      }
+    | undefined;
   /** Budget lane the pre-flight resolved for this turn. */
   usageLane: UsageEventLane;
   /**
-   * Stamps the court's paragraph number onto the answer's passage citations
-   * before the turn is stored or shown, so the stored text, the live stream
-   * and every reload name the same paragraph. Without one, a number the model
-   * wrote is still dropped.
+   * Stamps server-held facts onto the answer's passage citations before the
+   * turn is stored or shown (`ChatPassageStamper`): the court's paragraph
+   * number, a verified matter-document passage. Without one, a number the
+   * model wrote is still dropped.
    */
-  decisionPassageStamper?: DecisionPassageStamper | undefined;
+  passageStamper?: ChatPassageStamper | undefined;
   /**
    * Checks the finished answer's quotations against the decisions it cites,
    * before the turn is stored or its end is shown, so the live answer and
@@ -705,6 +719,7 @@ export const observeChatOutputStages = async function* ({
 
 const resolveOptionalConsultPlan = async ({
   consult,
+  consultLocal,
   localRun,
   sandboxRun,
   thirdPartyBoundary,
@@ -716,6 +731,13 @@ const resolveOptionalConsultPlan = async ({
   safeDb,
 }: {
   consult: ChatConsultRequest | undefined;
+  consultLocal?:
+    | {
+        localAgentsEnabled: boolean;
+        readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
+        recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
+      }
+    | undefined;
   localRun: unknown;
   sandboxRun: unknown;
   thirdPartyBoundary: ChatThirdPartyBoundary;
@@ -743,6 +765,8 @@ const resolveOptionalConsultPlan = async ({
     organizationId,
     primaryModel,
     safeDb,
+    localAgentsEnabled: consultLocal?.localAgentsEnabled,
+    readDesktopAIActionPolicy: consultLocal?.readDesktopAIActionPolicy,
   });
   if (Result.isError(planResult)) {
     return {
@@ -782,10 +806,9 @@ export const streamChat = async ({
   sandboxRun,
   localRun,
   consult,
+  consultLocal,
   usageLane,
-  decisionPassageStamper = knownDecisionPassageStamper(
-    NO_DECISION_PASSAGE_NUMBERS,
-  ),
+  passageStamper = knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
   answerQuoteChecker = NO_ANSWER_QUOTE_CHECKER,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
@@ -1035,6 +1058,7 @@ export const streamChat = async ({
 
   const consultPlanOutcome = await resolveOptionalConsultPlan({
     consult,
+    consultLocal,
     localRun,
     sandboxRun,
     thirdPartyBoundary,
@@ -1131,6 +1155,7 @@ export const streamChat = async ({
       sandboxRun,
       localRun,
       consultPlan,
+      consultLocalAudit: consultLocal?.recordAudit,
       chatTurnId: run.execution.id,
       usageLane,
       runId,
@@ -1213,7 +1238,7 @@ export const streamChat = async ({
     answerQuoteChecker,
     answerSoFar: "none",
     contextNotice,
-    decisionPassageStamper,
+    passageStamper,
     dismissesAwaited: resumeDismissesAwaited(preparedResume),
     initialMessages: preparedMessageList,
     latestMessageId,
@@ -1229,10 +1254,11 @@ export const streamChat = async ({
     runId,
     safeDb,
     source: stream,
-    // A turn on the member's computer was answered by its harness, not by a
-    // cloud model: it names no turn model and its reasoning no provenance.
+    // A turn on the member's computer (or a local consult synthesizer) was
+    // answered by its local harness, not by a cloud model: it names no cloud
+    // turn model and its reasoning no cloud provenance.
     stampAnswer: (message) =>
-      localRun === undefined
+      localRun === undefined && consultPlan?.synthesizer.kind !== "local"
         ? stampReasoningProvenance({
             message: {
               ...message,
@@ -1419,7 +1445,7 @@ type ProduceChatTurnOptions = {
   ) => StreamChatFinishEvent["responseMessage"];
   storedHistory: StoredHistory;
   visualOrigin: Pick<VisualResourceOrigin, "accepts"> | undefined;
-  decisionPassageStamper: DecisionPassageStamper;
+  passageStamper: ChatPassageStamper;
   answerQuoteChecker: AnswerQuoteChecker;
   resolveAssistantTextRefs: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs: AssistantToolInputRefResolver | undefined;
@@ -1440,7 +1466,7 @@ export const produceChatTurn = ({
   answerQuoteChecker,
   answerSoFar,
   contextNotice,
-  decisionPassageStamper,
+  passageStamper,
   dismissesAwaited,
   initialMessages: preparedMessageList,
   latestMessageId,
@@ -1496,7 +1522,7 @@ export const produceChatTurn = ({
         : new Set<string>(),
     restorationPairs,
     source: projectVisualPreviewStream(source),
-    stamper: decisionPassageStamper,
+    stamper: passageStamper,
   });
   const timingPhase: { status: "running" | "settled" } = { status: "running" };
   const processedStream = processTurnForPersistence({
@@ -2032,6 +2058,8 @@ type RunChatAttemptsProps = {
   sandboxRun: StellaSandboxRunInput | undefined;
   localRun: LocalChatRun | undefined;
   consultPlan: ChatConsultPlan | undefined;
+  consultLocalAudit:
+    ((record: LocalConsultAuditRecord) => Promise<void> | void) | undefined;
   /** The turn this attempt produces for. */
   chatTurnId: SafeId<"chatTurn">;
   /** Budget lane the pre-flight resolved for this turn. */
@@ -2176,6 +2204,7 @@ const runConsultChatAttempt = async function* ({
   parentRunId,
   promptCacheKey,
   promptCachingEnabled,
+  consultLocalAudit,
   runId,
   safeDb,
   surfaces,
@@ -2189,6 +2218,18 @@ const runConsultChatAttempt = async function* ({
 }: RunChatAttemptsProps & {
   consultPlan: ChatConsultPlan;
 }): AsyncIterable<PublicStreamChunk> {
+  const usesLocal =
+    consultPlan.workers.some((worker) => worker.kind === "local") ||
+    consultPlan.synthesizer.kind === "local";
+  const localDeps = usesLocal
+    ? createDefaultLocalConsultDeps({
+        owner: { organizationId, userId },
+        ...(consultLocalAudit === undefined
+          ? {}
+          : { recordAudit: consultLocalAudit }),
+      })
+    : undefined;
+
   const workerStream = runConsultWorkers({
     plan: consultPlan,
     runId,
@@ -2207,6 +2248,7 @@ const runConsultChatAttempt = async function* ({
       sessionId: threadId,
       traceId: runId,
     }),
+    localDeps,
   });
   let next = await workerStream.next();
   while (!next.done) {
@@ -2215,6 +2257,30 @@ const runConsultChatAttempt = async function* ({
   }
   const consultOutcome = next.value;
   if (consultOutcome.outcome !== "ready_to_synthesize") {
+    return;
+  }
+
+  if (consultOutcome.synthesizer.kind === "local") {
+    if (localDeps === undefined) {
+      return;
+    }
+    onAttemptStarted();
+    yield* withConsultTerminalSnapshot({
+      stream: streamLocalConsultSynthesis({
+        deps: localDeps,
+        target: consultOutcome.synthesizer.target,
+        instructions: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+        evidence: buildConsultEvidenceSnapshot(surfaces.messages),
+        runId,
+        threadId,
+        abortSignal: abortController.signal,
+        timeoutMs: 90_000,
+      }),
+      messageId: consultOutcome.messageId,
+      snapshot: consultOutcome.snapshot,
+      actualModelId: consultOutcome.synthesizer.target.modelId,
+      abortSignal: abortController.signal,
+    });
     return;
   }
 
@@ -4690,7 +4756,7 @@ type TransformOutgoingStreamProps = {
   restorationPairs: ChatAnonRestoration[];
   source: AsyncIterable<PublicStreamChunk>;
   /** Server-owned facts written into the assistant's own text. */
-  stamper?: DecisionPassageStamper | undefined;
+  stamper?: ChatPassageStamper | undefined;
 };
 
 /**
@@ -4819,12 +4885,12 @@ const stampableChunk = (chunk: StreamChunk): StampableChunk | null => {
 
 const stampedChunk = (
   chunk: StreamChunk,
-  stamper: DecisionPassageStamper,
+  stamper: ChatPassageStamper,
 ): StreamChunk => stampableChunk(chunk)?.rewrite(stamper.stamp) ?? chunk;
 
 const stampChunk = async (
   chunk: StreamChunk,
-  stamper: DecisionPassageStamper | undefined,
+  stamper: ChatPassageStamper | undefined,
 ): Promise<StreamChunk> => {
   if (stamper === undefined) {
     return chunk;
@@ -5415,6 +5481,14 @@ const partialMarkerTailStart = (text: string): number => {
   return text.length;
 };
 
+/**
+ * An href followed only by spacing, or by a link title the closing paren has
+ * not ended yet (`"…`, `"…"`): the title may be the passage a document link
+ * quotes, which the stamp reads whole with its paren
+ * (`document-passage-citations.ts`).
+ */
+const OPEN_LINK_TITLE = /^[^\s)]*[ \t]+(?:"[^"\n]{0,2000}(?:"[ \t]*)?)?$/u;
+
 const getResolvedTextPrefixLength = (text: string): number => {
   const markerIndex = text.lastIndexOf(STELLA_REF_MARKER);
   if (markerIndex === -1) {
@@ -5422,7 +5496,7 @@ const getResolvedTextPrefixLength = (text: string): number => {
   }
 
   const markerSuffix = text.slice(markerIndex);
-  return /[\s)]/u.test(markerSuffix)
+  return /[\s)]/u.test(markerSuffix) && !OPEN_LINK_TITLE.test(markerSuffix)
     ? partialMarkerTailStart(text)
     : markerIndex;
 };
