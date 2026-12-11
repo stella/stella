@@ -258,32 +258,41 @@ export const issueFolioCollabToken = async ({
 };
 
 export const recordFolioCollabContribution = async ({
+  lockedRoom,
+  recordedAt = new Date(),
   roomId,
   tx,
   userId,
   workspaceId,
 }: {
+  lockedRoom?: {
+    baseVersionId: SafeId<"entityVersion">;
+    entityId: SafeId<"entity">;
+  };
+  recordedAt?: Date;
   roomId: SafeId<"folioCollabRoom">;
   tx: Transaction;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
 }) => {
-  const recordedAt = new Date();
-  const rooms = await tx
-    .select({
-      baseVersionId: folioCollabRooms.baseVersionId,
-      entityId: folioCollabRooms.entityId,
-    })
-    .from(folioCollabRooms)
-    .where(
-      and(
-        eq(folioCollabRooms.id, roomId),
-        eq(folioCollabRooms.workspaceId, workspaceId),
-      ),
-    )
-    .limit(1)
-    .for("update");
-  const room = rooms.at(0);
+  const room =
+    lockedRoom ??
+    (
+      await tx
+        .select({
+          baseVersionId: folioCollabRooms.baseVersionId,
+          entityId: folioCollabRooms.entityId,
+        })
+        .from(folioCollabRooms)
+        .where(
+          and(
+            eq(folioCollabRooms.id, roomId),
+            eq(folioCollabRooms.workspaceId, workspaceId),
+          ),
+        )
+        .limit(1)
+        .for("update")
+    ).at(0);
   if (!room) {
     return false;
   }
@@ -575,18 +584,20 @@ export const touchFolioCollabRoom = async (
 ): Promise<TouchFolioCollabRoomResult> => {
   const touchedAt = new Date();
   return await value.scopedDb(async (tx) => {
-    await withAggregateLock({
+    const { rows: workspaceRows } = await withAggregateRowQuery({
       aggregate: "workspace",
       id: { id: value.workspaceId, organizationId: value.organizationId },
       mode: "update",
       tx,
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: workspaces.id,
+            organizationId: workspaces.organizationId,
+            status: workspaces.status,
+          })
+          .from(workspaces),
     });
-    const workspaceRows = await tx
-      .select({ status: workspaces.status })
-      .from(workspaces)
-      .where(eq(workspaces.id, value.workspaceId))
-      .limit(1)
-      .for("update");
     if (!workspaceAcceptsWrites(workspaceRows.at(0)?.status)) {
       return {
         status: "workspace-inactive",
@@ -633,14 +644,25 @@ export const touchFolioCollabRoom = async (
           eq(folioCollabRooms.workspaceId, value.workspaceId),
         ),
       )
-      .returning({ id: folioCollabRooms.id });
+      .returning({
+        baseVersionId: folioCollabRooms.baseVersionId,
+        entityId: folioCollabRooms.entityId,
+        id: folioCollabRooms.id,
+      });
 
-    if (!updated.at(0)) {
+    const updatedRoom = updated.at(0);
+    if (!updatedRoom) {
       return { status: "room-missing" } satisfies TouchFolioCollabRoomResult;
     }
     // Only a participant who may edit contributes to the published version.
+    // The UPDATE above already holds the row lock on `folio_collab_rooms`.
     if (value.canEdit) {
       await recordFolioCollabContribution({
+        lockedRoom: {
+          baseVersionId: updatedRoom.baseVersionId,
+          entityId: updatedRoom.entityId,
+        },
+        recordedAt: touchedAt,
         roomId: value.roomId,
         tx,
         userId: value.userId,

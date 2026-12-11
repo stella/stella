@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -31,31 +32,27 @@ export const removeAssigneeHandler = async function* ({
   recordAuditEvent,
   body,
 }: RemoveAssigneeHandlerProps) {
-  const task = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.entities.findFirst({
+  yield* Result.await(
+    resultTx(safeDb, async (tx) => {
+      const task = await tx.query.entities.findFirst({
         where: {
           id: { eq: body.taskId },
           kind: { eq: "task" },
           workspaceId: { eq: workspaceId },
         },
         columns: { id: true, readOnly: true },
-      }),
-    ),
-  );
-  if (!task) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Task not found" }),
-    );
-  }
-  if (task.readOnly) {
-    return Result.err(
-      new HandlerError({ status: 409, message: "Task is read-only" }),
-    );
-  }
+      });
+      if (!task) {
+        return Result.err(
+          new HandlerError({ status: 404, message: "Task not found" }),
+        );
+      }
+      if (task.readOnly) {
+        return Result.err(
+          new HandlerError({ status: 409, message: "Task is read-only" }),
+        );
+      }
 
-  yield* Result.await(
-    safeDb(async (tx) => {
       await removeTaskAssignment({
         tx,
         workspaceId,
@@ -73,6 +70,7 @@ export const removeAssigneeHandler = async function* ({
           assigneeUserId: body.userId,
         },
       });
+      return Result.ok(undefined);
     }),
   );
 

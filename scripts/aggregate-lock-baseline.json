@@ -2301,12 +2301,6 @@
     "reason": "builder-for in apps/api/src/lib/folio-collab-rooms.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/lib/folio-collab-rooms.ts",
-    "fingerprint": "eefb098f7e2a73554a61c5d1881fdb2b05a37160be0410cd1c1659fe77db08a6",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/folio-collab-rooms.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/folio-collab-service-room.ts",
     "fingerprint": "af5a732eed8713e3face3d5f0350d69f4a09ce50b8d93a9bab7235e0d108f18c",
     "count": 1,

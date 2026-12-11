@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entityLinks } from "@/api/db/schema";
 import { taskRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -32,9 +33,9 @@ export const deleteEntityLinkHandler = async function* ({
   recordAuditEvent,
   body,
 }: DeleteEntityLinkHandlerProps) {
-  const link = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.entityLinks.findFirst({
+  yield* Result.await(
+    resultTx(safeDb, async (tx) => {
+      const link = await tx.query.entityLinks.findFirst({
         where: {
           id: { eq: body.linkId },
           workspaceId: { eq: workspaceId },
@@ -43,39 +44,35 @@ export const deleteEntityLinkHandler = async function* ({
           sourceEntity: { columns: { kind: true, readOnly: true } },
           targetEntity: { columns: { kind: true, readOnly: true } },
         },
-      }),
-    ),
-  );
-  if (!link) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Link not found" }),
-    );
-  }
-  // Both endpoints are guaranteed by the notNull sourceEntityId/targetEntityId
-  // FKs, so a missing relation is a broken invariant, not an expected state.
-  const sourceEntity =
-    link.sourceEntity ?? panic("Entity link is missing its source entity");
-  const targetEntity =
-    link.targetEntity ?? panic("Entity link is missing its target entity");
-  if (sourceEntity.kind !== "task" && targetEntity.kind !== "task") {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "This endpoint only manages task links",
-      }),
-    );
-  }
-  if (
-    (sourceEntity.kind === "task" && sourceEntity.readOnly) ||
-    (targetEntity.kind === "task" && targetEntity.readOnly)
-  ) {
-    return Result.err(
-      new HandlerError({ status: 409, message: "Task is read-only" }),
-    );
-  }
+      });
+      if (!link) {
+        return Result.err(
+          new HandlerError({ status: 404, message: "Link not found" }),
+        );
+      }
+      // Both endpoints are guaranteed by the notNull sourceEntityId/targetEntityId
+      // FKs, so a missing relation is a broken invariant, not an expected state.
+      const sourceEntity =
+        link.sourceEntity ?? panic("Entity link is missing its source entity");
+      const targetEntity =
+        link.targetEntity ?? panic("Entity link is missing its target entity");
+      if (sourceEntity.kind !== "task" && targetEntity.kind !== "task") {
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            message: "This endpoint only manages task links",
+          }),
+        );
+      }
+      if (
+        (sourceEntity.kind === "task" && sourceEntity.readOnly) ||
+        (targetEntity.kind === "task" && targetEntity.readOnly)
+      ) {
+        return Result.err(
+          new HandlerError({ status: 409, message: "Task is read-only" }),
+        );
+      }
 
-  yield* Result.await(
-    safeDb(async (tx) => {
       await tx
         .delete(entityLinks)
         .where(
@@ -101,6 +98,7 @@ export const deleteEntityLinkHandler = async function* ({
           targetEntityId: link.targetEntityId,
         },
       });
+      return Result.ok(undefined);
     }),
   );
 
