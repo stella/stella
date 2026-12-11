@@ -19,6 +19,7 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
+import { refreshCaseLawDecisionSlugTx } from "@/api/handlers/case-law/decisions/slug-backfill";
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
@@ -332,6 +333,7 @@ type RowUpdate = Pick<
   | "staleDatePolicyBasis"
   | "endsWithdrawalAt"
   | "withdrawnCopy"
+  | "replacedState"
 >;
 
 /**
@@ -350,6 +352,7 @@ const refreshDecisionRowTx = async (
       staleDatePolicyBasis,
       endsWithdrawalAt,
       withdrawnCopy,
+      replacedState,
     },
     payloadNeedsGuard,
     projectionLock,
@@ -376,13 +379,28 @@ const refreshDecisionRowTx = async (
         .update(caseLawDecisions)
         .set(set)
         .where(where)
-        .returning(packPointerChange);
+        .returning({
+          ...packPointerChange,
+          caseNumber: caseLawDecisions.caseNumber,
+          slug: caseLawDecisions.slug,
+        });
   await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
   if (updated.length > 0 && withdrawnCopy.length > 0) {
     await giveUpWithdrawnCorpusCopyTx(tx, {
       decisionId: existing.id,
       addresses: withdrawnCopy,
     });
+  }
+  const updatedRow = updated.at(0);
+  // A changed identity commits even when the payload guard leaves the
+  // stored document in place. Only authoritative writes may also repair a
+  // stale slug without changing the docket.
+  if (
+    updatedRow !== undefined &&
+    !preservesExistingDetail &&
+    (!payloadNeedsGuard || updatedRow.caseNumber !== replacedState?.caseNumber)
+  ) {
+    await refreshCaseLawDecisionSlugTx(tx, updatedRow);
   }
 
   await releaseEndedWithdrawalHolds(tx, {
@@ -773,6 +791,7 @@ const writeDecisionRow = async (
               staleDatePolicyBasis,
               endsWithdrawalAt,
               withdrawnCopy,
+              replacedState,
             },
             payloadNeedsGuard,
             projectionLock,
