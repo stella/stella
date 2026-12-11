@@ -1654,29 +1654,29 @@ enum BridgeOutcome<S> {
 }
 
 /// Pure bounded-reopen state machine: attempts to reopen a stream after a
-/// recoverable error until `now() + budget`, counting probe and reopen work
-/// against the deadline and waking early if recording stops.
+/// recoverable error until `elapsed() >= budget`, counting probe and reopen
+/// work against the budget and waking early if recording stops.
 fn bridge_stream<S>(
   kind: cpal::ErrorKind,
   reopens_so_far: usize,
   budget: Duration,
   poll: Duration,
-  mut now: impl FnMut() -> Instant,
-  mut try_open: impl FnMut(Instant) -> Option<S>,
+  mut elapsed: impl FnMut() -> Duration,
+  mut try_open: impl FnMut(Duration) -> Option<S>,
   mut wait_for_stop: impl FnMut(Duration) -> bool,
 ) -> BridgeOutcome<S> {
   if !may_recover(kind) || reopens_so_far >= MAX_STREAM_REOPENS {
     return BridgeOutcome::Lost;
   }
-  let deadline = now() + budget;
   loop {
     if wait_for_stop(Duration::ZERO) {
       return BridgeOutcome::Stopped;
     }
-    if let Some(stream) = try_open(deadline) {
+    let remaining = budget.saturating_sub(elapsed());
+    if let Some(stream) = try_open(remaining) {
       return BridgeOutcome::Reopened(stream);
     }
-    let remaining = deadline.saturating_duration_since(now());
+    let remaining = budget.saturating_sub(elapsed());
     if remaining.is_zero() {
       return BridgeOutcome::Lost;
     }
@@ -1684,7 +1684,7 @@ fn bridge_stream<S>(
     if wait_for_stop(step) {
       return BridgeOutcome::Stopped;
     }
-    if now() >= deadline {
+    if elapsed() >= budget {
       return BridgeOutcome::Lost;
     }
   }
@@ -1781,13 +1781,14 @@ fn capture(
         // Drop the invalidated stream before trying to reopen the device.
         active_stream = None;
         let next_generation = generation + 1;
+        let bridge_started = Instant::now();
         let outcome = bridge_stream(
           kind,
           reopens,
           STREAM_REOPEN_BUDGET,
           STREAM_REOPEN_POLL,
-          Instant::now,
-          |deadline| {
+          || bridge_started.elapsed(),
+          |remaining| {
             reopen_stream_into_tape(
               opened.device_id.as_deref(),
               &opened.tape,
@@ -1798,7 +1799,7 @@ fn capture(
               &signals_tx,
               signals_rx,
               next_generation,
-              deadline,
+              Instant::now() + remaining,
             )
           },
           |wait| wait_for_stop(signals_rx, wait),
@@ -2748,18 +2749,13 @@ mod tests {
     assert!(!ends_capture(cpal::ErrorKind::DeviceChanged));
   }
 
-  fn fake_clock_origin() -> Instant {
-    // kit-allow: synthetic Instant anchor for deterministic injected-clock tests
-    Instant::now()
-  }
-
   #[test]
   fn bridge_reopens_transient_bluetooth_restart_within_500_ms() {
     for kind in [
       cpal::ErrorKind::StreamInvalidated,
       cpal::ErrorKind::DeviceNotAvailable,
     ] {
-      let clock = std::cell::Cell::new(fake_clock_origin());
+      let clock = std::cell::Cell::new(Duration::ZERO);
       let mut attempts = 0usize;
       let mut waited = Duration::ZERO;
       let outcome = bridge_stream(
@@ -2768,7 +2764,7 @@ mod tests {
         STREAM_REOPEN_BUDGET,
         STREAM_REOPEN_POLL,
         || clock.get(),
-        |_deadline| {
+        |_remaining| {
           attempts += 1;
           // Device comes back on the 5th attempt (~200 ms into the 500 ms budget).
           (attempts == 5).then_some("reopened-stream")
@@ -2787,8 +2783,7 @@ mod tests {
 
   #[test]
   fn bridge_counts_probe_work_toward_500_ms_monotonic_budget() {
-    let start = fake_clock_origin();
-    let clock = std::cell::Cell::new(start);
+    let clock = std::cell::Cell::new(Duration::ZERO);
     let mut attempts = 0usize;
     let outcome: BridgeOutcome<()> = bridge_stream(
       cpal::ErrorKind::StreamInvalidated,
@@ -2796,7 +2791,7 @@ mod tests {
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
       || clock.get(),
-      |_deadline| {
+      |_remaining| {
         attempts += 1;
         // Each failed probe consumes 100 ms of wall time.
         clock.set(clock.get() + Duration::from_millis(100));
@@ -2811,12 +2806,12 @@ mod tests {
     // 4 attempts * 100 ms + 3 * 50 ms waits = 550 ms on the 4th probe, never
     // running 11 attempts like a wait-only counter would.
     assert!(attempts <= 4, "attempts={attempts}");
-    assert!(clock.get().duration_since(start) >= STREAM_REOPEN_BUDGET);
+    assert!(clock.get() >= STREAM_REOPEN_BUDGET);
   }
 
   #[test]
   fn bridge_marks_lost_once_500_ms_budget_elapses_or_error_is_fatal() {
-    let clock = std::cell::Cell::new(fake_clock_origin());
+    let clock = std::cell::Cell::new(Duration::ZERO);
     let mut waited = Duration::ZERO;
     let outcome: BridgeOutcome<()> = bridge_stream(
       cpal::ErrorKind::StreamInvalidated,
@@ -2824,7 +2819,7 @@ mod tests {
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
       || clock.get(),
-      |_deadline| None,
+      |_remaining| None,
       |step| {
         waited += step;
         clock.set(clock.get() + step);
@@ -2842,7 +2837,7 @@ mod tests {
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
       || clock.get(),
-      |_deadline| {
+      |_remaining| {
         attempts += 1;
         Some(())
       },
@@ -2858,7 +2853,7 @@ mod tests {
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
       || clock.get(),
-      |_deadline| Some(()),
+      |_remaining| Some(()),
       |_| false,
     );
     assert_eq!(outcome, BridgeOutcome::Lost);
@@ -2866,7 +2861,7 @@ mod tests {
 
   #[test]
   fn bridge_exits_early_when_recording_stops_during_reopen() {
-    let clock = std::cell::Cell::new(fake_clock_origin());
+    let clock = std::cell::Cell::new(Duration::ZERO);
     let mut polls = 0usize;
     let outcome: BridgeOutcome<()> = bridge_stream(
       cpal::ErrorKind::DeviceNotAvailable,
