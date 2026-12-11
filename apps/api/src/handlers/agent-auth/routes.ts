@@ -17,15 +17,23 @@ import { routes } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import { defineEndpoint } from "@/api/lib/endpoints";
 
+const MANIFEST_PREFLIGHT_HEADERS = {
+  "Content-Type": AGENT_AUTH_MANIFEST_HEADERS["Content-Type"],
+  "Access-Control-Allow-Origin":
+    AGENT_AUTH_MANIFEST_HEADERS["Access-Control-Allow-Origin"],
+  "Access-Control-Allow-Methods":
+    AGENT_AUTH_MANIFEST_HEADERS["Access-Control-Allow-Methods"],
+} as const satisfies Record<keyof typeof AGENT_AUTH_MANIFEST_HEADERS, string>;
+
 /** The manifest's preflight: any origin may read the skill manifest. */
 const manifestPreflight = defineEndpoint.public(
   { effect: "unverified", cors: "own" },
   ({ set }) => {
-    set.headers["Content-Type"] = AGENT_AUTH_MANIFEST_HEADERS["Content-Type"];
+    set.headers["Content-Type"] = MANIFEST_PREFLIGHT_HEADERS["Content-Type"];
     set.headers["Access-Control-Allow-Origin"] =
-      AGENT_AUTH_MANIFEST_HEADERS["Access-Control-Allow-Origin"];
+      MANIFEST_PREFLIGHT_HEADERS["Access-Control-Allow-Origin"];
     set.headers["Access-Control-Allow-Methods"] =
-      AGENT_AUTH_MANIFEST_HEADERS["Access-Control-Allow-Methods"];
+      MANIFEST_PREFLIGHT_HEADERS["Access-Control-Allow-Methods"];
     return status(204);
   },
 );

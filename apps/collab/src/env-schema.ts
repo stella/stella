@@ -92,4 +92,8 @@ export const envCollabServerSchema = {
   REDIS_TLS_REJECT_UNAUTHORIZED:
     redisSettingsSchema.entries.REDIS_TLS_REJECT_UNAUTHORIZED,
   STELLA_COLLAB_SERVICE_TOKEN: v.pipe(v.string(), v.minLength(32)),
-};
+} satisfies {
+  [
+    Key in keyof typeof redisSettingsSchema.entries
+  ]: (typeof redisSettingsSchema.entries)[Key];
+} & Record<string, unknown>;

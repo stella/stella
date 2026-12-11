@@ -155,7 +155,12 @@ export const hydrateDecisionPayload = async (
         resolvedAst: document.documentAst,
         plainText,
       })
-    : { documentAst: null, projectionDigest: null, documentAstSource: null };
+    : {
+        documentAst: null,
+        projectionDigest: null,
+        documentAstSource: null,
+        sections: decision.sections,
+      };
   if (
     selected.projection.supplementDiagnostic !== null ||
     selected.projection.content.type === "ast" ||
@@ -170,6 +175,7 @@ export const hydrateDecisionPayload = async (
         documentAst: projection.documentAst,
         projectionDigest: projection.projectionDigest,
         documentAstSource: projection.documentAstSource,
+        sections: projection.sections,
         documentPending: false,
         hasDocument: true,
         fulltext: projection.documentAst === null ? document.fulltext : null,
@@ -183,6 +189,7 @@ export const hydrateDecisionPayload = async (
       documentAst: projection.documentAst,
       projectionDigest: projection.projectionDigest,
       documentAstSource: projection.documentAstSource,
+      sections: projection.sections,
       // These are the existing successful hydration flags; the other legacy
       // flags intentionally retain the original response's values.
       documentPending: false,
