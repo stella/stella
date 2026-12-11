@@ -388,6 +388,14 @@ const shardLocator = ({ method, url }: PageRequest) =>
     ? new Response(null, { status: 302, headers: { Location: url.href } })
     : undefined;
 
+const expectEuEcjBranchNoticeOutcome = (value: unknown) => {
+  expect(value).toMatchObject({
+    observationDetail: "secondary-pending",
+    sourceRaw: expect.stringContaining("notice:pending"),
+    metadata: { readOutcome: { scope: "part", type: "unavailable" } },
+  });
+};
+
 const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   crawl("cz-ns", endpoint(/\bReadViewEntries\b/u), zeroPage(dominoZero), "1"),
   crawl("cz-nss", nssSession, "no-zero", `${DAY}:0`),
@@ -671,13 +679,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     "eu-ecj/branch-notice",
     endpoint(/\/resource\/celex\//u),
     euEcjFixture({ allowPendingPart: true }).buildDecision,
-    (value) => {
-      expect(value).toMatchObject({
-        observationDetail: "secondary-pending",
-        sourceRaw: expect.stringContaining("notice:pending"),
-        metadata: { readOutcome: { scope: "part", type: "unavailable" } },
-      });
-    },
+    expectEuEcjBranchNoticeOutcome,
   ),
   ...sourceListingCases(
     "sk-us",
@@ -1664,6 +1666,16 @@ const hudocEnglishRow =
       row["columns"]["itemid"] === "001-181821",
   ) ?? panic("Expected the recorded HUDOC listing expression");
 
+const expectUnreadAtRisListings =
+  (firstId: string, secondId: string) => (value: unknown) => {
+    expect(value).toMatchObject({
+      unreadItems: [
+        { listing: { isListingOnly: true, sourceDocumentId: firstId } },
+        { listing: { isListingOnly: true, sourceDocumentId: secondId } },
+      ],
+    });
+  };
+
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
   {
     path: "coe-echr/document",
@@ -1990,13 +2002,7 @@ const listingOnlyCrawlFixtures: readonly PageCase[] = [
             })
           : undefined,
       requests: () => 2,
-      expectOutcome: (value) =>
-        expect(value).toMatchObject({
-          unreadItems: [
-            { listing: { isListingOnly: true, sourceDocumentId: firstId } },
-            { listing: { isListingOnly: true, sourceDocumentId: secondId } },
-          ],
-        }),
+      expectOutcome: expectUnreadAtRisListings(firstId, secondId),
     };
   }),
   {

@@ -104,10 +104,7 @@ const boundName = (value: Node): string | undefined => {
 type Offender = { file: string; line: number; reason: string };
 
 /** Every side effect in `sourceText` that does not wait for the commit. */
-export const earlySideEffects = (
-  file: string,
-  sourceText: string,
-): Offender[] => {
+const earlySideEffects = (file: string, sourceText: string): Offender[] => {
   const parsed = parseSource(file, sourceText);
   const offenders: Offender[] = [];
   const report = (node: Node, reason: string) => {

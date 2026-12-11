@@ -142,7 +142,7 @@ test("an unregistered baseline is never prunable", () => {
   expect(pruneViolations(".changeset/release.md", "x", "")).not.toEqual([]);
 });
 
-test("test determinism baselines only permit lower counts and deleted files", () => {
+test("determinism baselines only permit lower counts and deleted files", () => {
   const before = JSON.stringify({
     "apps/api/src/example.test.ts": {
       count: 3,

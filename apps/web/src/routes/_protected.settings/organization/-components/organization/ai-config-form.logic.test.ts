@@ -123,7 +123,7 @@ test.each([
     expected: "unknown",
   },
 ] as const)(
-  "key need: configured , .unavailableReason -> ",
+  "key need: configured , .unavailableReason ->",
   ({ configured, availability, expected }) => {
     expect(resolveProviderKeyNeed({ configured, availability })).toBe(expected);
   },
