@@ -2082,6 +2082,57 @@ describe("reading a document folio handed over", () => {
     ]);
   });
 
+  test("a centered regular glyph stays before the bold title as apparatus", () => {
+    const parsed = parseDocument(
+      readRtfString(
+        [
+          String.raw`{\rtf1\ansi\ansicpg1250\pard\qc \'e9\par\par\par\par\par`,
+          String.raw`\b A K\'faria\par mint fel\'fclvizsg\'e1lati b\'edr\'f3s\'e1g\b0\par`,
+          String.raw`\pard Az \'fcgy sz\'e1ma: Mfv.10.281/2023/7.\par}`,
+        ].join(""),
+      ),
+    );
+    expect(shapeOf(parsed.documentAst.blocks)).toEqual([
+      "p:apparatus:é",
+      "h1:decision-title:A Kúria",
+      "p:intro:mint felülvizsgálati bíróság",
+      "p:case-number:Az ügy száma: Mfv.10.281/2023/7.",
+    ]);
+  });
+
+  test.each([
+    { text: "A Kúria", centered: true },
+    { text: "A Kúria", bold: true },
+    { text: "Kúria", centered: true, bold: true },
+    { text: "Rendelkező rész", centered: true, bold: true },
+  ])("a glyph without a centered bold title witness keeps its role", (next) => {
+    const parsed = parse([{ text: "é", centered: true }, next]);
+    expect(shapeOf(parsed.documentAst.blocks).at(0)).toBe(
+      "h1:decision-title:é",
+    );
+  });
+
+  test("an opening docket gets its own role without carrying it to any continuation", () => {
+    const parsed = parse([
+      { text: "Szegedi Törvényszék" },
+      { text: "A bíróság 7.K.24.913/2014/8.sz. alatt járt el." },
+      { text: "7.K.24.913/2014/8.sz.\nA bíróság megvizsgálta a kérelmet." },
+      { text: "7.K.24.913/2014/8.sz." },
+      { text: "8.P.20.071/2013/2. szám" },
+      { text: "Indokolás" },
+      { text: "9.G.25.071/2014/5." },
+    ]);
+    expect(shapeOf(parsed.documentAst.blocks)).toEqual([
+      "h1:decision-title:Szegedi Törvényszék",
+      "p:intro:A bíróság 7.K.24.913/2014/8.sz. alatt járt el.",
+      "p:intro:7.K.24.913/2014/8.sz.\nA bíróság megvizsgálta a kérelmet.",
+      "p:case-number:7.K.24.913/2014/8.sz.",
+      "p:intro:8.P.20.071/2013/2. szám",
+      "h1:section-heading:Indokolás",
+      "p:argumentation:9.G.25.071/2014/5.",
+    ]);
+  });
+
   test("front-matter labels carry the role each names", () => {
     const parsed = parse([
       { text: "A Kúria" },
@@ -2474,6 +2525,11 @@ describe("a decision the publisher served", () => {
     expect(parsed.readerWarnings).toEqual([]);
     expect(parsed.documentDocket).toBe("Bhar.31/2009/6");
     expect(parsed.decisionDate).toBe("2009-06-30");
+    expect(
+      parsed.documentAst.blocks
+        .slice(0, 4)
+        .map((block) => (block.type === "image" ? undefined : block.role)),
+    ).toEqual(["decision-title", "case-number", "front-matter", "intro"]);
     // The Central-European code page decoded, so the vowels are Hungarian.
     expect(parsed.fulltext).toContain("Győri Ítélőtábla");
     // The legacy era sets its section titles letter by letter; the text keeps
@@ -2509,6 +2565,11 @@ describe("a decision the publisher served", () => {
     });
 
     expect(parsed.readerWarnings).toEqual([]);
+    expect(
+      parsed.documentAst.blocks
+        .slice(0, 4)
+        .map((block) => (block.type === "image" ? undefined : block.role)),
+    ).toEqual(["decision-title", "case-number", "front-matter", "intro"]);
     expect(parsed.fulltext.match(/§/gu)).toHaveLength(18);
     expect(parsed.fulltext).toContain("Mt.134. § (2) bekezdése");
     expect(parsed.fulltext).toContain("Pp. 87. § (2) bekezdése");
@@ -2839,6 +2900,11 @@ describe("the operative part's introduction, wherever the court prints it", () =
       documentId: "AHK4T__16044485",
       statutes: [],
     });
+    expect(
+      parsed.documentAst.blocks
+        .slice(0, 4)
+        .map((block) => (block.type === "image" ? undefined : block.role)),
+    ).toEqual(["decision-title", "intro", "case-number", "intro"]);
     expect(rolesOf(parsed.documentAst.blocks).slice(4, 6)).toEqual([
       "heading:r é s z í t é l e t e t .",
       "p:holding:A bíróság a keresetet",

@@ -30,6 +30,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
  */
 // parser-output-unchanged: inlines small helper/type aliases to decouple from apps/api; output unchanged.
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
+import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import {
   type BodyDocumentLine,
   createParagraphLineReader,
@@ -48,6 +49,7 @@ import type {
   TrackedRunContent,
 } from "@stll/docx-core/model";
 import {
+  DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_TYPES,
   isDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
@@ -975,6 +977,20 @@ const DOCKET_LABEL = "az ügy száma:";
 const LEGACY_DOCKET_LINE =
   /^(?<docket>[\p{Lu}\p{Ll}]{1,5}\.(?:[\p{L}\d]{1,6}\.){0,4}\d{1,6}\/\d{4}\/\d{1,4})\.?\s*sz[áa]m/u;
 
+/** The opening roles use the whole printed line, including dockets with a
+ * panel number, spaced separators or an abbreviated `szám` suffix. */
+const isLegacyOpeningDocket = (text: string): boolean => {
+  if (text.length > DECISION_IDENTIFIER_MAX_LENGTH || text.includes("\n")) {
+    return false;
+  }
+  const docket = text
+    .replace(/(?:szám|sz\.)$/iu, "")
+    .split(/([./])/u)
+    .map((part) => part.trim())
+    .join("");
+  return DECISION_DOCKET_GRAMMARS.HUN.parse(docket) !== null;
+};
+
 /** The docket a labelled line states, with the sentence's full stop dropped. */
 const docketAfterLabel = (line: string): string | undefined => {
   const head = line.slice(0, DOCKET_LABEL.length).toLocaleLowerCase("hu-HU");
@@ -1320,6 +1336,41 @@ const weightOf = (runs: readonly DocRun[]): RunWeight => {
     : "regular";
 };
 
+/** A regular glyph stands outside the title when the following nonblank
+ * paragraph has the publisher's centered, bold title layout. */
+const openingGlyphBeforeTitle = (items: readonly DocItem[]) => {
+  let glyph: DocLineData | undefined;
+  for (const item of items) {
+    if (item.type !== "line" || item.line.kind !== "body") {
+      return undefined;
+    }
+    const line = item.line.value;
+    const text = line.text.trim();
+    if (text.length === 0) {
+      continue;
+    }
+    if (!line.centered) {
+      return undefined;
+    }
+    if (glyph === undefined) {
+      if (weightOf(line.runs) !== "regular" || !/^\p{L}\p{M}*$/u.test(text)) {
+        return undefined;
+      }
+      glyph = line;
+      continue;
+    }
+    const key = headingKey(text);
+    return weightOf(line.runs) === "bold" &&
+      /\p{L}\p{M}*\s+\p{L}/u.test(text) &&
+      sectionHeadingIn(key) === null &&
+      !opensOperativePart(key, text, false) &&
+      !REPUBLIC_FORMULAE.has(key.trimEnd())
+      ? { glyph, title: line }
+      : undefined;
+  }
+  return undefined;
+};
+
 /**
  * How the last body paragraph ended. One that runs on may continue in the
  * next line, so only a line its weight sets apart can be a title after it.
@@ -1498,12 +1549,14 @@ export const parseHuBhgyDecisionV34 = (
     input.document.package.document.content,
     createParagraphLineReader(input.document, lineOf),
   );
+  const openingGlyph = openingGlyphBeforeTitle(items);
 
   const builder = createBlockBuilder();
   const lineTexts: string[] = [];
   const relatedProceedings: string[] = [];
   const panelLines: string[] = [];
   const statedLabels = new Set<HuBhgyHeaderLabel>();
+  let sawLegacyOpeningDocket = false;
   /** The header label the lines below a labelled one still belong to. */
   let continuedRole: ParagraphRole | null = null;
   let region: Region = "front";
@@ -1623,6 +1676,29 @@ export const parseHuBhgyDecisionV34 = (
     });
   };
 
+  const openingParagraphRoleOf = (
+    line: DocLineData,
+    key: string,
+  ): ParagraphRole | undefined => {
+    if (REPUBLIC_FORMULAE.has(key.trimEnd())) {
+      return "front-matter";
+    }
+    if (line === openingGlyph?.glyph) {
+      return "apparatus";
+    }
+    if (
+      region === "front" &&
+      builder.blocks.length !== 0 &&
+      !sawLegacyOpeningDocket &&
+      statedLabels.size === 0 &&
+      isLegacyOpeningDocket(line.text)
+    ) {
+      sawLegacyOpeningDocket = true;
+      return "case-number";
+    }
+    return undefined;
+  };
+
   const classifyBodyLine = (
     body: BodyDocumentLine<DocLineData>,
     next: NextBodyLine,
@@ -1705,10 +1781,11 @@ export const parseHuBhgyDecisionV34 = (
       return;
     }
 
-    if (REPUBLIC_FORMULAE.has(key)) {
+    const openingRole = openingParagraphRoleOf(line, key);
+    if (openingRole !== undefined) {
       builder.paragraph({
         type: "paragraph",
-        role: "front-matter",
+        role: openingRole,
         inlines: inlinesOf(line.runs),
         plainText: line.text,
       });
@@ -1716,9 +1793,7 @@ export const parseHuBhgyDecisionV34 = (
     }
 
     // ── The document's own title block ──
-    // Every earlier region transition emits a block, so an empty builder
-    // means this is the document's first unclassified line.
-    if (builder.blocks.length === 0) {
+    if (builder.blocks.length === 0 || line === openingGlyph?.title) {
       builder.heading({
         type: "heading",
         level: 1,
