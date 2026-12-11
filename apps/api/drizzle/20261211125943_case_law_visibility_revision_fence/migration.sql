@@ -1,4 +1,4 @@
--- requires: 20261211104612_case_law_visibility_revision
+-- requires: 20261211125942_case_law_visibility_revision
 SET lock_timeout = '1s';--> statement-breakpoint
 SET statement_timeout = '5s';--> statement-breakpoint
 
