@@ -305,6 +305,28 @@
       "tokenRequired": "{connector} precisa de um token de acesso. Adicione-o na página de ferramentas e depois verifique a conexão.",
       "waiting": "Conclua o login na janela que foi aberta."
     },
+    "consult": {
+      "activeCount": "{count} modelos",
+      "activeLocalCount": "{count} locais",
+      "cloudSection": "Modelos na nuvem",
+      "combineModels": "Combinar modelos",
+      "disabledAnonymized": "Combinar modelos não está disponível no modo anonimizado",
+      "error": {
+        "cancelled": "Cancelado",
+        "desktopBusy": "Computador ocupado",
+        "desktopUnavailable": "Computador offline",
+        "timeout": "Tempo esgotado",
+        "unsupportedAttachment": "Anexos não suportados"
+      },
+      "localBadge": "No dispositivo",
+      "localOnlyReady": "Executa localmente no seu computador (sem modelos na nuvem)",
+      "localSection": "No seu computador",
+      "noLocalModels": "Conecte o stella desktop para combinar modelos locais.",
+      "oneShotHint": "Apenas para a próxima mensagem",
+      "readyCount": "Combina {count} modelos para esta mensagem",
+      "selectRangeHint": "Selecione de {min} a {max} modelos",
+      "title": "Modelos combinados"
+    },
     "contextMeter": {
       "attachments": "Documentos anexados",
       "autoCompact": "Aos 100%, a stella resume automaticamente as mensagens mais antigas para liberar espaço.",

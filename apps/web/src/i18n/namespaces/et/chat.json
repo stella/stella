@@ -305,6 +305,28 @@
       "tokenRequired": "Konnektor {connector} vajab juurdepääsutõendit. Lisa see tööriistade lehel ja kontrolli seejärel ühendust.",
       "waiting": "Lõpeta sisselogimine avanenud aknas."
     },
+    "consult": {
+      "activeCount": "{count} mudelit",
+      "activeLocalCount": "{count} kohalikku",
+      "cloudSection": "Pilvemudelid",
+      "combineModels": "Kombineeri mudeleid",
+      "disabledAnonymized": "Mudelite kombineerimine ei ole anonüümses režiimis saadaval",
+      "error": {
+        "cancelled": "Tühistatud",
+        "desktopBusy": "Arvuti hõivatud",
+        "desktopUnavailable": "Arvuti võrguühenduseta",
+        "timeout": "Aeg sai läbi",
+        "unsupportedAttachment": "Manuseid ei toetata"
+      },
+      "localBadge": "Kohalik",
+      "localOnlyReady": "Töötab kohalikult teie arvutis (ilma pilvemudeliteta)",
+      "localSection": "Teie arvutis",
+      "noLocalModels": "Kohalike mudelite kombineerimiseks ühenda stella desktop.",
+      "oneShotHint": "Ühekordselt järgmise sõnumi jaoks",
+      "readyCount": "Kombineerib selle sõnumi jaoks {count} mudelit",
+      "selectRangeHint": "Vali {min}–{max} mudelit",
+      "title": "Kombineeritud mudelid"
+    },
     "contextMeter": {
       "attachments": "Manustatud dokumendid",
       "autoCompact": "100% juures teeb stella vanematest sõnumitest automaatselt kokkuvõtte, et ruumi vabastada.",
