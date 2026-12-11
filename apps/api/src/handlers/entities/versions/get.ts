@@ -25,34 +25,28 @@ const readVersionByIdHandler = async function* ({
   entityId,
   versionId,
 }: ReadVersionByIdHandlerProps) {
-  // Validate entity exists in workspace
-  const entity = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.entities.findFirst({
+  const outcome = yield* Result.await(
+    safeDb(async (tx) => {
+      // Validate entity exists in workspace
+      const entity = await tx.query.entities.findFirst({
         where: {
           id: { eq: entityId },
           workspaceId: { eq: workspaceId },
         },
         columns: { id: true },
-      }),
-    ),
-  );
+      });
 
-  if (!entity) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Entity not found" }),
-    );
-  }
+      if (!entity) {
+        return { status: "entity-not-found" as const };
+      }
 
-  // Fetch the version metadata AND its fields in a single tombstone-checked
-  // query. Reading the fields separately (keyed only by entityVersionId) after
-  // a `deletedAt IS NULL` metadata check left a TOCTOU window: a tombstone
-  // landing between the two reads would still return the withdrawn version's
-  // field content. Tying the fields to the same live-version row closes it —
-  // either the live version and its fields come back together, or neither does.
-  const versionRow = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.entityVersions.findFirst({
+      // Fetch the version metadata AND its fields in a single tombstone-checked
+      // query. Reading the fields separately (keyed only by entityVersionId) after
+      // a `deletedAt IS NULL` metadata check left a TOCTOU window: a tombstone
+      // landing between the two reads would still return the withdrawn version's
+      // field content. Tying the fields to the same live-version row closes it —
+      // either the live version and its fields come back together, or neither does.
+      const versionRow = await tx.query.entityVersions.findFirst({
         where: {
           id: { eq: versionId },
           entityId: { eq: entityId },
@@ -76,15 +70,28 @@ const readVersionByIdHandler = async function* ({
             },
           },
         },
-      }),
-    ),
+      });
+
+      if (!versionRow) {
+        return { status: "version-not-found" as const };
+      }
+
+      return { status: "ok" as const, versionRow };
+    }),
   );
 
-  if (!versionRow) {
+  if (outcome.status === "entity-not-found") {
+    return Result.err(
+      new HandlerError({ status: 404, message: "Entity not found" }),
+    );
+  }
+  if (outcome.status === "version-not-found") {
     return Result.err(
       new HandlerError({ status: 404, message: "Version not found" }),
     );
   }
+
+  const { versionRow } = outcome;
 
   return Result.ok({
     id: versionRow.id,

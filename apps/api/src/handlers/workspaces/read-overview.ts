@@ -50,18 +50,20 @@ export const readOverviewHandler = async ({
           },
           with: {
             currentVersion: {
+              where: { workspaceId: { eq: workspaceId } },
               columns: { id: true },
               with: {
-                // The row UI needs the file field for documents (mime
-                // icon + click-to-open) but Drizzle's relational
-                // `orderBy` here can't take a SQL "prefer file" rule,
-                // so we fetch all fields and pick the file-first in
-                // JS. Acceptable while LIMITS.overviewRecentEntities
-                // and per-matter property counts stay small; revisit
-                // with a `DISTINCT ON ... ORDER BY (content->>'type'
-                // = 'file') DESC` raw query if either grows.
+                // Select only the primary field (file first, lowest id tie-break)
+                // inside the lateral subquery so overview never hydrates every
+                // property field of each recent document.
                 fields: {
+                  where: { workspaceId: { eq: workspaceId } },
                   columns: { id: true, propertyId: true, content: true },
+                  orderBy: (field, { asc }) => [
+                    sql`(${field.content}->>'type' = 'file') IS TRUE DESC`,
+                    asc(field.id),
+                  ],
+                  limit: 1,
                 },
               },
             },
@@ -122,10 +124,7 @@ export const readOverviewHandler = async ({
     }) => {
       const recent = recentEntities.map((e) => {
         const cv = e.currentVersion ?? panic("Entity has no currentVersion");
-        // Prefer the file field so document rows render the right mime
-        // icon and click-to-open works.
-        const primaryField =
-          cv.fields.find((f) => f.content.type === "file") ?? cv.fields.at(0);
+        const primaryField = cv.fields.at(0);
         let name = e.name;
         let mimeType: string | null = null;
         let fieldId: string | null = null;

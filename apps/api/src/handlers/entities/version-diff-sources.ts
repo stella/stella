@@ -50,9 +50,9 @@ export const loadEntityVersionDiffSources = async function* ({
   entityId,
   versionId,
 }: LoadEntityVersionDiffSourcesOptions) {
-  const version = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.entityVersions.findFirst({
+  const loaded = yield* Result.await(
+    safeDb(async (tx) => {
+      const version = await tx.query.entityVersions.findFirst({
         where: {
           id: { eq: versionId },
           entityId: { eq: entityId },
@@ -60,19 +60,13 @@ export const loadEntityVersionDiffSources = async function* ({
           deletedAt: { isNull: true },
         },
         columns: { versionNumber: true },
-      }),
-    ),
-  );
+      });
 
-  if (!version) {
-    return yield* Result.err(
-      new HandlerError({ status: 404, message: "Version not found" }),
-    );
-  }
+      if (!version) {
+        return { status: "not-found" as const };
+      }
 
-  const previousRows = yield* Result.await(
-    safeDb((tx) =>
-      tx
+      const previousRows = await tx
         .select({ id: entityVersions.id })
         .from(entityVersions)
         .where(
@@ -84,28 +78,20 @@ export const loadEntityVersionDiffSources = async function* ({
           ),
         )
         .orderBy(desc(entityVersions.versionNumber))
-        .limit(1),
-    ),
-  );
-  const previousVersionId = previousRows.at(0)?.id ?? null;
+        .limit(1);
+      const previousVersionId = previousRows.at(0)?.id ?? null;
 
-  const versionIds = [
-    versionId,
-    ...(previousVersionId ? [previousVersionId] : []),
-  ];
-  // Join entity_versions and require a live (non-tombstoned) version in the SAME
-  // query as the content read. Reading fields separately (keyed only by
-  // entityVersionId) after the `deletedAt IS NULL` check above left a TOCTOU
-  // window: a tombstone landing between the two reads would still surface the
-  // withdrawn version's DOCX content. If the target version is tombstoned
-  // concurrently, its fields drop out here and the caller gets a 400 rather
-  // than the withdrawn bytes.
-  const fieldRows = yield* Result.await(
-    safeDb((tx) =>
+      const versionIds = [
+        versionId,
+        ...(previousVersionId ? [previousVersionId] : []),
+      ];
+      // Join entity_versions and require a live (non-tombstoned) version in
+      // the SAME query as the content read so a concurrent tombstone drops its
+      // fields atomically.
       // SAFETY: at most two version ids (current + previous); each version's
       // fields are bounded by LIMITS.propertiesCount via the unique
       // (propertyId, entityVersionId) index.
-      tx
+      const fieldRows = await tx
         .select({
           entityVersionId: fields.entityVersionId,
           content: fields.content,
@@ -121,9 +107,19 @@ export const loadEntityVersionDiffSources = async function* ({
             eq(fields.workspaceId, workspaceId),
             isNull(entityVersions.deletedAt),
           ),
-        ),
-    ),
+        );
+
+      return { status: "ok" as const, previousVersionId, fieldRows };
+    }),
   );
+
+  if (loaded.status === "not-found") {
+    return yield* Result.err(
+      new HandlerError({ status: 404, message: "Version not found" }),
+    );
+  }
+
+  const { previousVersionId, fieldRows } = loaded;
 
   const currentFile = findDocxFile(
     fieldRows.filter((f) => f.entityVersionId === versionId),
