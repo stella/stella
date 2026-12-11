@@ -247,6 +247,22 @@ same commit. The suite only appends: it checks the header before it starts
 and refuses a file whose first line is not the column list, and it never
 rewrites a row. A wrong row is removed in an ordinary commit.
 
+### Run it on a commit of main
+
+Run the suite for rows you intend to commit from a checkout of `origin/main`
+itself, not from a feature branch, and not from the branch that carries
+earlier rows:
+
+```sh
+git fetch origin && git checkout --detach origin/main
+```
+
+The `commit` column records whatever commit is checked out. A commit that
+exists only on a branch disappears when its pull request is squash-merged,
+and the row then points at nothing. Before starting, check that
+`git rev-parse HEAD` and `git rev-parse origin/main` print the same hash.
+After the run, move the new rows onto the rows branch and commit them there.
+
 ## The judge
 
 `lib/judge.ts` asks a cheap model one yes-or-no question about one text: a
