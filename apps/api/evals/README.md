@@ -167,7 +167,7 @@ Flags:
 The suite takes no `--scenario`: a row built from part of an eval's scenarios
 could not be compared with the others. Each eval runs in a process of its
 own, started the way its package script starts it, with a time limit of one
-hour per model. `judge-cases` runs first and once, on the judge model, not on
+hour per model and repeat. `judge-cases` runs first and once, on the judge model, not on
 each model in `--models`.
 
 Standard output carries one Markdown table with a line per eval and model,

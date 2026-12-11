@@ -20,9 +20,10 @@ import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool } from "@tanstack/ai";
 import * as v from "valibot";
 
+import { toWireInput } from "@stll/api-contract/http-input";
+
 import { createSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
-import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import listGraphNeighbours from "@/api/handlers/lists/graph/neighbours/list";
 import listGraphNodes from "@/api/handlers/lists/graph/nodes/list";
 import listGraphPaths from "@/api/handlers/lists/graph/paths/list";
@@ -34,7 +35,12 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
+import { toRouteJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { toJsonValue } from "@/api/lib/json-value";
+import {
+  projectToProviderSafeJsonSchema,
+  providerSafeJsonSchemaOptionsForTanStackProvider,
+} from "@/api/lib/provider-safe-json-schema";
 import {
   mergeGenerationOptions,
   systemPromptsPatch,
@@ -139,10 +145,11 @@ const handlerContext = (matter: Matter) => ({
 });
 
 /** Each tool parses its input with its handler's own schema, then runs the
- *  handler: the call a model makes is the call a transport makes. */
+ *  handler: the call a model makes is the call a transport makes. Query values
+ *  travel as the strings a URL carries, as they do for a capability call. */
 const RUNNERS = {
   [GRAPH_TOOL_NAMES.nodes]: async (matter: Matter, input: unknown) => {
-    const parsed = v.safeParse(listGraphNodes.config.query, input);
+    const parsed = v.safeParse(listGraphNodes.config.query, toWireInput(input));
     return parsed.success
       ? {
           type: "handled",
@@ -155,7 +162,10 @@ const RUNNERS = {
       : { type: "rejected", issues: parsed.issues };
   },
   [GRAPH_TOOL_NAMES.neighbours]: async (matter: Matter, input: unknown) => {
-    const parsed = v.safeParse(listGraphNeighbours.config.query, input);
+    const parsed = v.safeParse(
+      listGraphNeighbours.config.query,
+      toWireInput(input),
+    );
     return parsed.success
       ? {
           type: "handled",
@@ -168,7 +178,7 @@ const RUNNERS = {
       : { type: "rejected", issues: parsed.issues };
   },
   [GRAPH_TOOL_NAMES.paths]: async (matter: Matter, input: unknown) => {
-    const parsed = v.safeParse(listGraphPaths.config.query, input);
+    const parsed = v.safeParse(listGraphPaths.config.query, toWireInput(input));
     return parsed.success
       ? {
           type: "handled",
@@ -194,12 +204,16 @@ const HANDLERS = {
 const createGraphTools = (
   matter: Matter,
   calls: GraphToolCall[],
+  provider: string,
 ): AnyServerTool[] =>
   Object.values(GRAPH_TOOL_NAMES).map((name) =>
     toolDefinition({
       name,
       description: HANDLERS[name].config.description,
-      inputSchema: toTanStackToolSchema(HANDLERS[name].config.query),
+      inputSchema: projectToProviderSafeJsonSchema(
+        { ...toRouteJsonSchema(HANDLERS[name].config.query) },
+        providerSafeJsonSchemaOptionsForTanStackProvider(provider, "tool"),
+      ).schema,
     }).server(async (input: unknown) => {
       const outcome: ToolOutcome = await RUNNERS[name](matter, input);
       if (outcome.type === "rejected") {
@@ -278,7 +292,7 @@ const runTask = async ({
           serviceTier: "standard",
           temperature: 0,
         }),
-        tools: createGraphTools(matter, calls),
+        tools: createGraphTools(matter, calls, model.provider),
       }),
     onChunk: (chunk) => {
       if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {

@@ -41,8 +41,8 @@ import type {
 export const RESULTS_REPO_PATH = "apps/api/evals/results.csv";
 
 const DEFAULT_RUNS = 3;
-// An eval runs its models one after another in one process.
-const EVAL_TIME_LIMIT_MS_PER_MODEL = 60 * 60 * 1000;
+// An eval runs its models and repeats one after another in one process.
+const EVAL_TIME_LIMIT_MS_PER_MODEL_REPEAT = 60 * 60 * 1000;
 
 type SuiteOptions = {
   models: string[];
@@ -390,7 +390,8 @@ export const runSuite = async (
               : ["--max-usd", String(remainingUsd)]),
           ],
           outDir,
-          timeLimitMs: EVAL_TIME_LIMIT_MS_PER_MODEL * models.length,
+          timeLimitMs:
+            EVAL_TIME_LIMIT_MS_PER_MODEL_REPEAT * models.length * options.runs,
         }),
       );
       if (remainingUsd !== null) {
