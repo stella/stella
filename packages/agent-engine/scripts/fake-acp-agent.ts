@@ -217,6 +217,47 @@ const FAKE_ACP_SCENARIOS = {
       error: { code: -32_000, message: "Authentication required" },
     },
   ],
+  probe_auth_status_signed_out: [
+    {
+      expect: "initialize",
+      result: {
+        ...AGENT,
+        agentCapabilities: { ...AGENT.agentCapabilities, auth: { status: {} } },
+      },
+    },
+    { expect: "auth/status", result: { state: "unauthenticated" } },
+  ],
+  probe_auth_status_signed_in: [
+    {
+      expect: "initialize",
+      result: {
+        ...AGENT,
+        agentCapabilities: { ...AGENT.agentCapabilities, auth: { status: {} } },
+      },
+    },
+    { expect: "auth/status", result: { state: "authenticated" } },
+    {
+      expect: "session/new",
+      result: { sessionId: FAKE_ACP_SESSION, ...SESSION_STATE },
+    },
+  ],
+  probe_auth_status_method_not_found: [
+    {
+      expect: "initialize",
+      result: {
+        ...AGENT,
+        agentCapabilities: { ...AGENT.agentCapabilities, auth: { status: {} } },
+      },
+    },
+    {
+      expect: "auth/status",
+      error: { code: -32_601, message: "Method not found" },
+    },
+    {
+      expect: "session/new",
+      result: { sessionId: FAKE_ACP_SESSION, ...SESSION_STATE },
+    },
+  ],
   probe_no_http: [
     {
       expect: "initialize",

@@ -5,11 +5,11 @@
     {
       "harness": "codex",
       "desktopRange": ">=0.0.1",
-      "recommendedVersion": "0.166.0",
-      "recommendedRange": ">=0.166.0",
+      "recommendedVersion": "0.177.0",
+      "recommendedRange": ">=0.177.0",
       "ranges": [
-        { "range": ">=0.166.0", "status": "supported" },
-        { "range": ">=0.164.0 <0.166.0", "status": "graceful" },
+        { "range": ">=0.177.0", "status": "supported" },
+        { "range": ">=0.164.0 <0.177.0", "status": "graceful" },
         { "range": "<0.164.0", "status": "unsupported" }
       ]
     },

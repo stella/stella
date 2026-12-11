@@ -54,6 +54,7 @@ type AcpWait = "request" | "startup" | "unbounded";
 const STARTUP_REQUESTS: ReadonlySet<AcpClientRequestMethod> = new Set([
   "initialize",
   "authenticate",
+  "auth/status",
   "session/new",
   "session/load",
   "session/resume",

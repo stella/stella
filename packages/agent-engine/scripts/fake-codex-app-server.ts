@@ -1618,6 +1618,15 @@ export const FAKE_SCENARIOS = {
       result: rateLimitsRead(planLimits(40)),
     },
   ],
+  /** Signed in on a release older than the one completions were verified on. */
+  probe_pre_completion_release: [
+    ...handshake(signedIn, "0.171.0"),
+    { expect: "model/list", result: { data: [], nextCursor: null } },
+    {
+      expect: "account/rateLimits/read",
+      result: rateLimitsRead(planLimits(40)),
+    },
+  ],
   /** Signed in at the first release completions are verified on. */
   probe_completion_release: [
     ...handshake(signedIn, FAKE_COMPLETION_VERSION),

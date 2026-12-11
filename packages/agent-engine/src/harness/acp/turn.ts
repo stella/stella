@@ -456,6 +456,49 @@ const noticeOfSeverity = (severity: string): HarnessNotice | null => {
   }
 };
 
+type ClassifyAcpRpcErrorOptions = {
+  code: number | null;
+  message: string;
+  displayName: string;
+};
+
+/** Maps standard ACP JSON-RPC error codes to typed harness failures. */
+const classifyAcpRpcError = ({
+  code,
+  message,
+  displayName,
+}: ClassifyAcpRpcErrorOptions): HarnessFailure => {
+  if (code === null) {
+    return { type: "provider_error", message, code: "error" };
+  }
+  switch (code) {
+    case ACP_ERROR.authRequired:
+      return {
+        type: "auth_required",
+        message: `${displayName} is not signed in.`,
+      };
+    case ACP_ERROR.quotaExceeded:
+      return {
+        type: "usage_limit",
+        message: message || `You have reached your ${displayName} usage limit.`,
+        resetsAt: null,
+      };
+    case ACP_ERROR.overloaded:
+      return {
+        type: "model_at_capacity",
+        message:
+          message ||
+          `${displayName} is temporarily overloaded. Please try again.`,
+      };
+    default:
+      return {
+        type: "provider_error",
+        message,
+        code: String(code),
+      };
+  }
+};
+
 /** Milliseconds as `performance.now()` counts them, and a wait. */
 type AcpStderrClock = {
   now: () => number;
@@ -814,6 +857,10 @@ export class AcpTurnSession {
     }
     if (method === ACP_AGENT_NOTIFICATIONS.cancelRequest) {
       this.withdrawn(params);
+      return;
+    }
+    if (method === ACP_AGENT_NOTIFICATIONS.authStatusUpdate) {
+      // Connection-wide auth status updates are not turn events.
       return;
     }
     if (method !== ACP_AGENT_NOTIFICATIONS.update) {
@@ -1914,16 +1961,11 @@ export class AcpTurnSession {
         return;
       }
       this.fail(
-        error.code === ACP_ERROR.authRequired
-          ? {
-              type: "auth_required",
-              message: `${this.options.displayName} is not signed in.`,
-            }
-          : {
-              type: "provider_error",
-              message: error.message,
-              code: String(error.code ?? "error"),
-            },
+        classifyAcpRpcError({
+          code: error.code,
+          message: error.message,
+          displayName: this.options.displayName,
+        }),
       );
       return;
     }

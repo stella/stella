@@ -16,6 +16,7 @@ const HTTP_UNAUTHORIZED = 401;
 /** Codex's error code for a model at capacity. */
 const SERVER_OVERLOADED = "serverOverloaded";
 const USAGE_LIMIT_EXCEEDED = "usageLimitExceeded";
+const GATEWAY_SPEND_LIMIT_EXCEEDED = "gatewaySpendLimitExceeded";
 
 /** Rate-limit updates are partial; omitted windows keep earlier values. */
 export const mergeRateLimits = (
@@ -249,6 +250,10 @@ export const classifyTurnFailure = ({
       message,
       resetsAt: usageLimitResetsAt(rateLimits, now),
     };
+  }
+  if (code === GATEWAY_SPEND_LIMIT_EXCEEDED) {
+    // A gateway spend limit is independent of the plan's rate-limit windows.
+    return { type: "usage_limit", message, resetsAt: null };
   }
   // Reached once the continuations are spent, or when no turn may continue.
   if (code === SERVER_OVERLOADED) {
