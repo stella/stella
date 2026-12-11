@@ -21,7 +21,7 @@ const rootDbLimitMock = mock(
 );
 const rootDbWhereMock = mock(() => ({ limit: rootDbLimitMock }));
 const rootDbFromMock = mock(() => ({ where: rootDbWhereMock }));
-export const rootDbSelectMock = mock(() => ({ from: rootDbFromMock }));
+const rootDbSelectMock = mock(() => ({ from: rootDbFromMock }));
 const rootDbCaseLawDecisionFindFirstMock = mock(
   async () => await Promise.resolve(null),
 );
