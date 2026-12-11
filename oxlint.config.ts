@@ -481,6 +481,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-enqueue-from-event-listener.fixture.ts", [
     "no-enqueue-from-event-listener/no-enqueue-from-event-listener",
   ]),
+  fixtureRuleOverride("no-redundant-base64-copy.fixture.ts", [
+    "no-redundant-base64-copy/no-redundant-base64-copy",
+  ]),
   fixtureRuleOverride("prefer-bun-native.fixture.ts", [
     "prefer-bun-native/no-buffer-string-encoding",
     "prefer-bun-native/no-headers-from-entries",
@@ -1523,6 +1526,7 @@ const customCssClassNames = [
 // Exact files with verified Bun execution owners; new paths do not inherit a runtime.
 const bunNativeFiles = [
   ".oxlint-plugins/__tests__/no-raw-sha256.test.ts",
+  ".oxlint-plugins/__tests__/no-redundant-base64-copy.test.ts",
   ".oxlint-plugins/__tests__/prefer-bun-native.test.ts",
   "apps/api/evals/template-authoring.ts",
   "apps/api/scripts/ai-native-image-canary.ts",
@@ -2611,6 +2615,7 @@ const config = defineConfig({
     "./.oxlint-plugins/require-coordination-key.ts",
     "./.oxlint-plugins/no-async-context-enter-with.ts",
     "./.oxlint-plugins/no-enqueue-from-event-listener.ts",
+    "./.oxlint-plugins/no-redundant-base64-copy.ts",
     "./.oxlint-plugins/prefer-bun-native.ts",
     "./.oxlint-plugins/request-lifetime.ts",
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
@@ -4499,6 +4504,7 @@ const config = defineConfig({
       rules: {
         "prefer-bun-native/no-buffer-string-encoding": "error",
         "prefer-bun-native/no-headers-from-entries": "error",
+        "no-redundant-base64-copy/no-redundant-base64-copy": "error",
         "no-raw-sha256/no-raw-sha256": ["error", { hmacTarget: "bun" }],
       },
     },

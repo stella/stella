@@ -46,6 +46,9 @@ contract:
   conditional.
 - `no-stretched-button` adds `self-start` (flex column) or `justify-self-start`
   (grid) to a stretched button's plain string `className`.
+- `no-redundant-base64-copy` removes a redundant `Buffer.from()` around a fresh
+  native byte array or imported Yjs state update before Base64 encoding. Existing
+  bindings and calls containing comments remain report-only.
 
 Context-dependent forms remain diagnostics. `scripts/oxlint-safe-fixers.test.ts`
 runs the real CLI twice per repair, checks the exact output, and proves each fixer
@@ -347,6 +350,7 @@ runtime validation, or integration tests.
 
 - [`no-async-context-enter-with`](./no-async-context-enter-with.ts) (`no-async-context-enter-with`): bans `AsyncLocalStorage.enterWith`, whose ambient context can leak into unrelated background work; use `run`.
 - [`no-enqueue-from-event-listener`](./no-enqueue-from-event-listener.ts) (`no-enqueue-from-event-listener`): bans `enqueue` into a web stream from a Node `on`/`once`/`addListener` listener, which throws once the stream has closed and ignores backpressure; bridge with `Readable.toWeb`/`Duplex.toWeb` or a pull-based source.
+- [`no-redundant-base64-copy`](./no-redundant-base64-copy.ts) (`no-redundant-base64-copy`): rejects copying known byte arrays through `Buffer.from()` immediately before Base64 encoding in enrolled Bun files. Fresh native byte producers and imported Yjs state updates support automatic fixes.
 - [`prefer-bun-native`](./prefer-bun-native.ts) (`no-buffer-string-encoding`, `no-headers-from-entries`): explicitly enrolled Bun files prefer native byte encoding for proven Buffer factories/randomBytes and native Headers records. Scope-aware constructor/import identity and immutable aliases reject custom or shadowed receivers; reassigned, mutated, escaped and unknown receivers stay outside analysis. Computed and optional calls receive no automatic replacement. Headers reports stay manual because `toJSON()` retains `set-cookie` as an array. Unknown, browser and Node targets never inherit Bun enrollment.
 - [`request-lifetime`](./request-lifetime.ts) (`confine-request-reads`): on a chat turn's send-to-settlement path, reads the request only through the send's `isClientConnectionAborted` probe, called while the send runs, so a turn's run never depends on a request that has ended.
 - [`refusal-code`](./refusal-code.ts) (`require-refusal-code`): a `new HandlerError({ status, ... })` in `apps/api/src` whose status is a client refusal (400, 402, 404, 409, 413, 422, 426, 428 or 429, read statically, conditional branches included) names a `code`. Clients localize a refusal by its code and drop the English message and hint of a codeless one, so a person sees only the caller's fallback and an agent cannot branch on it; 401 and 403 are shown by status and are exempt, and a status or code passed through a variable or spread is not read. Existing sites are budgeted per file, function and status in [the refusal-code ledger](../scripts/refusal-code-ledger.json); a budget only shrinks (`bun scripts/refusal-code-ledger.ts --write` regenerates it, `--base` checks it in CI).
