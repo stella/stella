@@ -1,0 +1,33 @@
+[
+  {
+    "dos_id": "4154481",
+    "current_entity_name": "011 SERVICES CORP.",
+    "initial_dos_filing_date": "2011-10-18T00:00:00.000",
+    "county": "New York",
+    "jurisdiction": "New York",
+    "entity_type": "DOMESTIC BUSINESS CORPORATION",
+    "dos_process_name": "011 SERVICES CORP.",
+    "dos_process_address_1": "61-20 185TH ST",
+    "dos_process_address_2": "#2",
+    "dos_process_city": "FRESH MEADOWS",
+    "dos_process_state": "NY",
+    "dos_process_zip": "11365",
+    "chairman_name": "ALLAN CHEMTOB",
+    "chairman_address_1": "ALLAN CHEMTOB",
+    "chairman_address_2": "#2",
+    "chairman_city": "FRESH MEADOWS",
+    "chairman_state": "NY",
+    "chairman_zip": "11365",
+    "registered_agent_name": "SPIEGEL & UTRERA, P.A., P.C.",
+    "registered_agent_address_1": "1 MAIDEN LANE 5TH FLOOR",
+    "registered_agent_city": "NEW YORK",
+    "registered_agent_state": "NEW YORK",
+    "registered_agent_zip": "10038",
+    "location_name": "011 SERVICES CORP.",
+    "location_address_1": "61-20 185TH ST",
+    "location_address_2": "#2",
+    "location_city": "FRESH MEADOWS",
+    "location_state": "NY",
+    "location_zip": "11365"
+  }
+]

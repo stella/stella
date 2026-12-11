@@ -312,6 +312,8 @@ const getRegistryRecord = (details: RegistryDetailsValue) => {
       return details.licence;
     case "us-fdic":
       return details.institution;
+    case "us-ny-dos":
+      return details.corporation;
     case "vies":
       return details.validation;
     default: {
