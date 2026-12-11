@@ -2538,6 +2538,15 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
       throw new Error("expected the run's first step to be enqueued");
     }
 
+    const existingMemberships = await testDb
+      .select()
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, workspaceId),
+          eq(workspaceMembers.userId, userId),
+        ),
+      );
     const removedMembers = await testDb
       .delete(member)
       .where(
@@ -2580,6 +2589,12 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     } finally {
       if (removedMembers.length > 0) {
         await testDb.insert(member).values(removedMembers);
+      }
+      if (existingMemberships.length > 0) {
+        await testDb
+          .insert(workspaceMembers)
+          .values(existingMemberships)
+          .onConflictDoNothing();
       }
     }
 

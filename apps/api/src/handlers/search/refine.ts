@@ -31,7 +31,7 @@ export const createRefineSearchEndpoint = (
     {
       effect: "write",
       contract: "patch",
-      permissions: { workspace: ["read"] },
+      permissions: { chat: ["create"], workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
       actionAdmission: { type: "handler", actionKind: "search.refine" },
       mcp: { type: "internal", reason: "search_ui" },

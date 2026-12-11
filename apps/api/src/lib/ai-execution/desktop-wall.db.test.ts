@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import "@/api/tests/setup-env";
@@ -40,6 +40,7 @@ import {
   featureEnrolments,
   fields,
   organizationSettings,
+  workspaceSearchDocuments,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import type { RlsDatabase } from "@/api/db/scoped";
@@ -527,6 +528,9 @@ const CLOUD_OBJECTS: readonly unknown[] = [
       },
     ],
   },
+  { query: "kauce jistota" },
+  { alternatives: [{ term: "kauce", alternatives: ["jistota"] }] },
+  { title: "Cloud summary", summary: "Cloud summary text.", citations: [] },
 ];
 
 type ProofDeps = CustomerTextDeps & CustomerObjectDeps;
@@ -1226,8 +1230,17 @@ const OWNED_KIND_DRIVERS: Record<
       },
       read: (answered) => answered["query"],
     }),
-  "search.summarize": async (deps) =>
-    await driveHandler({
+  "search.summarize": async (deps) => {
+    await testDb.execute(
+      sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_ts_config WHERE cfgname = 'stella_unaccent') THEN CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple); END IF; END $$;`,
+    );
+    await testDb
+      .update(workspaceSearchDocuments)
+      .set({
+        tsv: sql`to_tsvector('public.stella_unaccent', 'ws a1 REF-A1')`,
+      })
+      .where(eq(workspaceSearchDocuments.workspaceId, ids.wsA1));
+    return await driveHandler({
       actionKind: "search.summarize",
       handler: createSummarizeSearchEndpoint(deps),
       input: {
@@ -1238,10 +1251,18 @@ const OWNED_KIND_DRIVERS: Record<
           ids.orgA,
           ids.userA1,
         ),
-        body: { query: "REF-A1", limit: 5 },
+        body: {
+          query: "REF-A1",
+          limit: 5,
+          workspaceIds: [],
+          types: ["matter"],
+          editedByUserIds: [],
+          mimeTypes: [],
+        },
       },
       read: (answered) => answered["summary"],
-    }),
+    });
+  },
 };
 
 const alnumToken = (nonce: string) =>
