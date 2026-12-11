@@ -16,7 +16,7 @@ import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   type DecisionIdentifier,
   type DecisionIdentifiers,
-  isDecisionIdentifier,
+  persistedDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 import {
   type DocumentAst,
@@ -148,11 +148,9 @@ export const normalizeDecisionType = (
 const sanitizeDecisionIdentifier = (
   identifier: DecisionIdentifier,
 ): DecisionIdentifier => {
-  const sanitized = {
-    type: identifier.type,
-    value: stripDangerousChars(identifier.value).trim(),
-  };
-  if (!isDecisionIdentifier(sanitized)) {
+  // parser-output-unchanged: the same check, read from its one owner.
+  const sanitized = persistedDecisionIdentifier(identifier);
+  if (sanitized === undefined) {
     throw new UnpersistableDecisionFieldError({
       message: "Decision identifier is not persistable",
       field: UNPERSISTABLE_DECISION_FIELDS.IDENTIFIER,

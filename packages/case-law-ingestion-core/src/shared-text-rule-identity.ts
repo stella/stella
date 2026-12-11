@@ -24,6 +24,7 @@ export const STORED_PLAIN_TEXT_CONTROL_CHARACTERS =
 export const sharedTextRuleForPlainTextRefusal = (
   reason: PlainTextError["reason"],
 ): SharedTextRuleId | undefined => {
+  // parser-output-unchanged: the new identifier refusal falls under no shared text rule.
   switch (reason) {
     case "rtf-syntax":
     case PLAIN_TEXT_CONTROL_CHARACTER_REASON:
@@ -32,6 +33,7 @@ export const sharedTextRuleForPlainTextRefusal = (
     case "empty-present-text":
     case "entity-decode-failed":
     case "address-as-label":
+    case "unpersistable-identifier":
       return undefined;
     default:
       reason satisfies never;
