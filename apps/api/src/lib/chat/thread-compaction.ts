@@ -234,26 +234,34 @@ const runChatThreadCompactionUnderEgressFence = async (
   await Result.gen(async function* () {
     const { safeDb, threadId } = options;
 
-    const observed = yield* Result.await(
-      safeDb(async (tx) => await readChainStateOnTx({ threadId, tx })),
-    );
-    const { checkpoint } = observed;
-
-    const deltaSnapshot = yield* Result.await(
+    const snapshot = yield* Result.await(
       safeDb(async (tx) => {
-        const gate = await readCompactionGateOnTx({
-          lock: false,
-          threadId,
-          tx,
-        });
+        const [checkpoint, gate] = await Promise.all([
+          readActiveCheckpointOnTx({ threadId, tx }),
+          readCompactionGateOnTx({ lock: false, threadId, tx }),
+        ]);
         const delta = await readCompactionDeltaOnTx({
           cursor: decodeCheckpointCursor(checkpoint),
           threadId,
           tx,
         });
-        return { dataWorkspaceIds: gate.dataWorkspaceIds, delta };
+        return {
+          checkpoint,
+          dataWorkspaceIds: gate.dataWorkspaceIds,
+          delta,
+          epoch: gate.epoch,
+        };
       }),
     );
+    const observed: ChatCompactionChainState = {
+      checkpoint: snapshot.checkpoint,
+      epoch: snapshot.epoch,
+    };
+    const { checkpoint } = observed;
+    const deltaSnapshot = {
+      dataWorkspaceIds: snapshot.dataWorkspaceIds,
+      delta: snapshot.delta,
+    };
 
     const plan = planIncrementalCompaction({
       delta: deltaSnapshot.delta,
@@ -395,20 +403,6 @@ const readActiveCheckpointOnTx = async ({
  * other could still write a summary built from content an edit has since
  * replaced.
  */
-const readChainStateOnTx = async ({
-  threadId,
-  tx,
-}: {
-  threadId: SafeId<"chatThread">;
-  tx: Transaction;
-}): Promise<ChatCompactionChainState> => {
-  const [checkpoint, gate] = await Promise.all([
-    readActiveCheckpointOnTx({ threadId, tx }),
-    readCompactionGateOnTx({ lock: false, threadId, tx }),
-  ]);
-  return { checkpoint, epoch: gate.epoch };
-};
-
 type CompactionGate = {
   dataWorkspaceIds: readonly SafeId<"workspace">[];
   epoch: number;
@@ -627,15 +621,18 @@ const planIncrementalCompaction = ({
   triggerTokens: number;
 }): IncrementalCompactionPlan => {
   const hasMoreDelta = delta.nextMessage !== null;
-  const visible = delta.messages.filter(
-    (message) => estimateDeltaMessageTokens(message) > 0,
-  );
-  const totalTokens =
-    priorSummaryTokens +
-    visible.reduce(
-      (total, message) => total + estimateDeltaMessageTokens(message),
-      0,
-    );
+  const visible: DeltaMessage[] = [];
+  const tokensByMessage = new Map<DeltaMessage, number>();
+  let visibleTokens = 0;
+  for (const message of delta.messages) {
+    const tokens = estimateDeltaMessageTokens(message);
+    if (tokens > 0) {
+      visible.push(message);
+      tokensByMessage.set(message, tokens);
+      visibleTokens += tokens;
+    }
+  }
+  const totalTokens = priorSummaryTokens + visibleTokens;
 
   if (!hasMoreDelta && totalTokens <= triggerTokens) {
     return { type: "none" };
@@ -646,7 +643,7 @@ const planIncrementalCompaction = ({
   // slice keeps its newest tail and stops the cursor just before it.
   const preserved = hasMoreDelta
     ? []
-    : selectPreservedTail(visible, preserveTokens);
+    : selectPreservedTail(visible, preserveTokens, tokensByMessage);
   const messagesToSummarize = visible.slice(
     0,
     visible.length - preserved.length,
@@ -665,15 +662,18 @@ const planIncrementalCompaction = ({
     return { type: "none" };
   }
 
+  let preservedTokens = 0;
+  for (const message of preserved) {
+    preservedTokens +=
+      tokensByMessage.get(message) ?? estimateDeltaMessageTokens(message);
+  }
+
   return {
     advanceCursor: boundary.cursor,
     firstKeptMessageId: boundary.firstKeptMessageId,
     hasMoreDelta,
     messagesToSummarize,
-    preservedTokens: preserved.reduce(
-      (total, message) => total + estimateDeltaMessageTokens(message),
-      0,
-    ),
+    preservedTokens,
     totalTokens,
     type: "compact",
   };
@@ -747,6 +747,7 @@ const encodeDeltaCursor = (message: DeltaMessage): string =>
 const selectPreservedTail = (
   messages: readonly DeltaMessage[],
   preserveTokens: number,
+  tokensByMessage?: ReadonlyMap<DeltaMessage, number>,
 ): DeltaMessage[] => {
   const maxPreserved = Math.max(messages.length - 1, 0);
   const preserved: DeltaMessage[] = [];
@@ -762,7 +763,8 @@ const selectPreservedTail = (
       continue;
     }
 
-    const messageTokens = estimateDeltaMessageTokens(message);
+    const messageTokens =
+      tokensByMessage?.get(message) ?? estimateDeltaMessageTokens(message);
     // The first message is admitted regardless, so the checkpoint always has a
     // row to anchor `firstKept` on even when one message exceeds the budget.
     if (
@@ -773,10 +775,10 @@ const selectPreservedTail = (
     }
 
     preservedTokens += messageTokens;
-    preserved.unshift(message);
+    preserved.push(message);
   }
 
-  return trimToUserTurn(preserved);
+  return trimToUserTurn(preserved.toReversed());
 };
 
 /**
