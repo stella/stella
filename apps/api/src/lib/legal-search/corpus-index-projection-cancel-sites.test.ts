@@ -17,18 +17,16 @@ const CANCEL_SITES: Record<string, readonly string[]> = {
     // and backed off or blocked; a state that moved is superseded.
     "classified failure",
     // startCorpusProjectionAppendTx and startAppendBatchTx: a state that
-    // moved is superseded, an unattested group holds the queue. An expired
-    // lease is not backed off yet: the follow-up routes it through the
-    // settlement as `lease_expired`.
+    // moved is superseded, an unattested group holds the queue, and an
+    // expired lease is handed back as `lease_expired` and backed off.
     "append start (single)",
     "append start (batch)",
   ],
   // advanceCorpusProjectionErasuresTx: the state wants an erasure, which
   // supersedes the upsert revision.
   "corpus-index-projection-erasure-store.ts": ["superseded by erasure"],
-  // recoverExpiredCorpusProjectionIntentsTx: an expired reservation. Not
-  // backed off yet: the follow-up routes it through the settlement as
-  // `lease_expired`.
+  // recoverExpiredCorpusProjectionIntentsTx: an expired reservation, handed
+  // back as `lease_expired` and backed off.
   "corpus-index-projection-cleanup-store.ts": ["expired lease sweep"],
 };
 
