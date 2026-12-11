@@ -1485,11 +1485,7 @@ const foldQuotedHistoryAndSignatures = ($: CheerioApi): EmailBodyFold[] => {
   const bodyFolds: EmailBodyFold[] = [];
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
-    if (
-      token === undefined ||
-      token.type !== "candidate" ||
-      index < lastVisibleContentIndex
-    ) {
+    if (token?.type !== "candidate" || index < lastVisibleContentIndex) {
       continue;
     }
     const bodyFold = {
