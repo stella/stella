@@ -11,7 +11,7 @@ const payment = {
   iban: "PL92 1240 1234 0001 5678 9012 3456",
   amountMinor: cents(1200),
   currency: "PLN",
-  recipientNip: "526-000-12-46",
+  recipientNip: "360-773-91-90",
   recipientName: "Odbiorca 1",
   title: "FV 1234/34/2012",
 };
@@ -21,7 +21,7 @@ describe("Polish ZBP payment payload", () => {
     expect(buildPolishQrPaymentPayload(payment).unwrap()).toEqual({
       status: "payable",
       payload:
-        "5260001246|PL|92124012340001567890123456|001200|Odbiorca 1|FV 1234/34/2012|||",
+        "3607739190|PL|92124012340001567890123456|001200|Odbiorca 1|FV 1234/34/2012|||",
     });
   });
 
