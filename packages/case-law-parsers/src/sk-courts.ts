@@ -544,7 +544,12 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
   /** Whether the paragraph being built is the closing formula or a signature. */
   let inSignatures = false;
 
-  for (const [index, line] of lines.entries()) {
+  // parser-output-unchanged: indexed loop preserves identical line merging
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines.at(index);
+    if (line === undefined) {
+      continue;
+    }
     if (line.bold && isSkHoldingMarker(line.text)) {
       section = "holding";
     }

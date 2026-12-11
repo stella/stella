@@ -2396,9 +2396,12 @@ const citationsOf = (
 ): ExtractedCitation[] => {
   const byKey = new Map<string, ExtractedCitation>();
   const positions = new Map<string, CitationPosition>();
-  const sectionText = new Map(
-    sections.map((section) => [section.index, section.text] as const),
-  );
+  // parser-output-unchanged: [case-law-citations] direct Map population preserves identical section text lookup
+  // parser-output-unchanged: [case-law-reviews] direct Map population preserves identical section text lookup
+  const sectionText = new Map<number, string>();
+  for (const section of sections) {
+    sectionText.set(section.index, section.text);
+  }
   // Keys whose occurrences named two different types. One text calling the
   // same docket both a nález and an usnesení is naming two documents, and a
   // single hint would pick one of them by occurrence order.
