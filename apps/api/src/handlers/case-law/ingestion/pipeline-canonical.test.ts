@@ -352,7 +352,7 @@ const scopedDb: ScopedDb = async (callback) => {
             where: () => ({ limit: () => ({ for: rows }) }),
           }),
           // Awaited directly by the pack reference recorder's pointer read.
-          where: () =>
+          where: (): unknown =>
             Object.assign(rows(), {
               limit: rows,
               // The batch's reservation awaits `.for("share")` for the whole
