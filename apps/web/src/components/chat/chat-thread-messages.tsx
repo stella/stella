@@ -57,6 +57,13 @@ import { desktopAgentSettingsUrl } from "@stll/api-contract/desktop-account-link
 import { knownUnscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
 import { Temporal } from "@stll/time";
 import {
+  ActionRow,
+  ActionRowButton,
+  type ActionRowDensity,
+  ActionRowGroup,
+  ActionRowMeta,
+} from "@stll/ui/action-row";
+import {
   AlertDialog,
   AlertDialogClose,
   AlertDialogDescription,
@@ -242,7 +249,7 @@ import {
 } from "@/components/chat/user-message-edit";
 import type { UserMessageEditActions } from "@/components/chat/user-message-edit";
 import { WebSearchSources } from "@/components/chat/web-search-sources";
-import { CopyControl } from "@/components/copy-control";
+import { ActionRowCopyControl } from "@/components/copy-control";
 import { DocumentIcon } from "@/components/document-icon";
 import { UnscannedContentMark } from "@/components/inspector/unscanned-content-notice";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
@@ -716,6 +723,8 @@ export const ChatThreadMessages = ({
                             threadRef={threadRef}
                           />
                           <AnswerFooter
+                            density={assistantTextDensity}
+                            followUps={followUps}
                             message={message}
                             latestMessageId={retryableAssistantMessageId}
                             onContinue={turnAction(continuePaused)}
@@ -744,9 +753,6 @@ export const ChatThreadMessages = ({
                               workspaceId={workspaceId}
                             />
                           </AnswerFooter>
-                          {followUps?.messageId === message.id && (
-                            <SuggestedFollowups {...followUps} />
-                          )}
                         </ChatAnswerDecisionProvider>
                       );
                     case "text":
@@ -1845,19 +1851,30 @@ type PausedTurnNoticeProps = {
   onContinue: (() => void | PromiseLike<void>) | undefined;
 };
 
-/** The row under an answer: where a paused turn stopped, then `children`. */
+/**
+ * The row under an answer (where a paused turn stopped, then `children`),
+ * then what to ask next when the suggestions follow this answer, both at the
+ * transcript's density. The `ActionRow` sizes every item in the row.
+ */
 const AnswerFooter = ({
   children,
+  density,
+  followUps,
   ...notice
-}: PausedTurnNoticeProps & { children: ReactNode }) => (
-  <div
-    className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-    data-chat-answer-footer
-    data-chat-copy-exclude
-  >
-    <PausedTurnNotice {...notice} />
-    {children}
-  </div>
+}: PausedTurnNoticeProps & {
+  children: ReactNode;
+  density: ActionRowDensity;
+  followUps: SuggestedFollowupsProps | undefined;
+}) => (
+  <>
+    <ActionRow data-chat-answer-footer data-chat-copy-exclude density={density}>
+      <PausedTurnNotice {...notice} />
+      {children}
+    </ActionRow>
+    {followUps?.messageId === notice.message.id && (
+      <SuggestedFollowups {...followUps} density={density} />
+    )}
+  </>
 );
 
 /** Where a paused answer stopped, with Continue on the latest answer. */
@@ -1874,22 +1891,21 @@ const PausedTurnNotice = ({
   const onContinue = message.id === latestMessageId ? continueTurn : undefined;
 
   return (
-    <div className="flex items-center gap-1" data-chat-turn-paused>
-      <span className="text-muted-foreground px-1.5 text-xs" role="status">
+    <ActionRowGroup data-chat-turn-paused>
+      <ActionRowMeta role="status">
         {t("chat.turnPaused.status", { count: paused.toolCalls })}
-      </span>
+      </ActionRowMeta>
       {onContinue !== undefined && (
-        <Button
+        <ActionRowButton
           onClick={() => {
             detached(onContinue(), "chat-thread-messages.continue-paused-turn");
           }}
-          size="xs"
           variant="outline"
         >
           {t("chat.turnPaused.continue")}
-        </Button>
+        </ActionRowButton>
       )}
-    </div>
+    </ActionRowGroup>
   );
 };
 
@@ -1929,46 +1945,34 @@ const AssistantMessageActions = ({
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1" data-chat-answer-actions>
+    <ActionRowGroup data-chat-answer-actions>
       {stoppedByUser && (
-        <span className="text-muted-foreground px-1.5 text-xs" role="status">
-          {t("chat.stopped")}
-        </span>
+        <ActionRowMeta role="status">{t("chat.stopped")}</ActionRowMeta>
       )}
       {/* The one place a turn that ended at a failed step says so: its
           steps stay calm, and Retry sits beside this line. */}
       {unfinished && (
-        <span className="text-muted-foreground px-1.5 text-xs" role="status">
+        <ActionRowMeta role="status">
           {t("chat.answerNotFinished")}
-        </span>
+        </ActionRowMeta>
       )}
-      {text && (
-        <CopyControl
-          className="text-muted-foreground h-6 px-1.5"
-          size="xs"
-          text={text}
-          variant="ghost"
-        />
-      )}
+      {text && <ActionRowCopyControl text={text} />}
       {canRetry && (
-        <Button
+        <ActionRowButton
           aria-label={t("common.retry")}
-          className="text-muted-foreground h-6 px-1.5"
           onClick={() => {
             detached(
               onResend?.({ messageId: message.id }),
               "chat-thread-messages.resend",
             );
           }}
-          size="xs"
-          variant="ghost"
         >
-          <RotateCcwIcon className="size-3.5" />
+          <RotateCcwIcon />
           {t("common.retry")}
-        </Button>
+        </ActionRowButton>
       )}
       {canFork && <ChatMessageActionsButton />}
-    </div>
+    </ActionRowGroup>
   );
 };
 

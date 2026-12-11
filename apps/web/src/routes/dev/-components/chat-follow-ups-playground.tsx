@@ -1,3 +1,5 @@
+import type { ComponentProps } from "react";
+
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 
 import { CHAT_ANSWER_FOOTER_CASSETTE } from "./chat-answer-footer-cassette";
@@ -15,19 +17,34 @@ const FOLLOW_UPS = [
   "Shrň, co z toho plyne pro nájemce.",
 ];
 
+type Density = NonNullable<
+  ComponentProps<typeof ChatCitationsPlayground>["density"]
+>;
+
+const FollowUpsAt = ({ density }: { density: Density }) => (
+  <section data-chat-density={density}>
+    <ChatCitationsPlayground
+      cassette={CHAT_ANSWER_FOOTER_CASSETTE}
+      density={density}
+      followUps={{
+        analyticsSurface: "chat-thread",
+        messageId: ANSWER_ID,
+        onSelect: noop,
+        prompts: FOLLOW_UPS,
+        threadId: toChatThreadId(`dev-follow-ups-${density}`),
+      }}
+    />
+  </section>
+);
+
 /**
  * Suggested follow-ups where they appear: after a finished answer's actions,
- * in the transcript's flow. A fourth suggestion is passed and never shown.
+ * in the transcript's flow, at the thread page's density and at a document
+ * overlay's. A fourth suggestion is passed and never shown.
  */
 export const ChatFollowUpsPlayground = () => (
-  <ChatCitationsPlayground
-    cassette={CHAT_ANSWER_FOOTER_CASSETTE}
-    followUps={{
-      analyticsSurface: "chat-thread",
-      messageId: ANSWER_ID,
-      onSelect: noop,
-      prompts: FOLLOW_UPS,
-      threadId: toChatThreadId("dev-follow-ups"),
-    }}
-  />
+  <div className="flex flex-col gap-6">
+    <FollowUpsAt density="default" />
+    <FollowUpsAt density="compact" />
+  </div>
 );

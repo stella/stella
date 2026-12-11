@@ -7,6 +7,8 @@ import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { FollowUpIcon } from "@stll/ui/icons";
+import { Text } from "@stll/ui/text";
+import { cn } from "@stll/ui/utils";
 
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -14,6 +16,18 @@ import type { FollowupSurface } from "@/lib/analytics/types";
 
 /** More than three reads as a menu to scan, not a next step to take. */
 const MAX_FOLLOWUPS = 3;
+
+/**
+ * A suggestion's type, one step below the answer it follows (`text-base`
+ * prose, or the compact overlay's 13px), so the answer stays the thing read.
+ */
+const FOLLOWUP_TEXT_CLASS = {
+  compact: "text-xs sm:text-xs",
+  default: "text-sm sm:text-sm",
+} as const;
+
+/** How dense the transcript's answers are set; the suggestions follow. */
+type SuggestedFollowupsDensity = keyof typeof FOLLOWUP_TEXT_CLASS;
 
 export type SuggestedFollowupsProps = {
   analyticsSurface: FollowupSurface;
@@ -38,11 +52,12 @@ export type SuggestedFollowupsProps = {
  */
 export const SuggestedFollowups = ({
   analyticsSurface,
+  density,
   messageId,
   onSelect,
   prompts,
   threadId,
-}: SuggestedFollowupsProps) => {
+}: SuggestedFollowupsProps & { density: SuggestedFollowupsDensity }) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const headingId = useId();
@@ -73,11 +88,11 @@ export const SuggestedFollowups = ({
   return (
     <section
       aria-labelledby={headingId}
-      className="flex flex-col gap-1 pt-3"
+      className="flex flex-col gap-0.5 pt-3"
       data-chat-follow-ups=""
     >
-      <h3 className="text-muted-foreground text-xs font-medium" id={headingId}>
-        {t("chat.nextSteps")}
+      <h3 id={headingId}>
+        <Text variant="meta">{t("chat.nextSteps")}</Text>
       </h3>
       <ul className="flex flex-col">
         {shown.map((prompt, index) => (
@@ -86,8 +101,12 @@ export const SuggestedFollowups = ({
           <li key={`${messageId}:${String(index)}`}>
             <Button
               // The row's padding sits outside the column, so its arrow lines
-              // up with the answer's text above it.
-              className="-ms-3"
+              // up with the answer's text above it. Rows are list rows, not
+              // touch tiles: compact on a fine pointer, 44px on a coarse one.
+              className={cn(
+                "-ms-2.5 min-h-8 pointer-coarse:min-h-11",
+                FOLLOWUP_TEXT_CLASS[density],
+              )}
               layout="wrap"
               onClick={() => {
                 const selected =
@@ -101,6 +120,7 @@ export const SuggestedFollowups = ({
                 });
                 onSelect(selected);
               }}
+              size="sm"
               variant="muted"
             >
               <DirectionalIcon icon={FollowUpIcon} />

@@ -8,6 +8,7 @@ const { cleanup, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { ChatTurnDuration } =
   await import("@/components/chat/chat-turn-duration");
+const { ActionRow } = await import("@stll/ui/action-row");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
@@ -17,7 +18,9 @@ afterAll(async () => unregisterDomEnvironment());
 const view = (timing: Parameters<typeof ChatTurnDuration>[0]["timing"]) => (
   <IntlProvider locale="en" messages={messages} timeZone="UTC">
     <FormattingProvider locale="en" timeZone="UTC">
-      <ChatTurnDuration timing={timing} />
+      <ActionRow density="default">
+        <ChatTurnDuration timing={timing} />
+      </ActionRow>
     </FormattingProvider>
   </IntlProvider>
 );

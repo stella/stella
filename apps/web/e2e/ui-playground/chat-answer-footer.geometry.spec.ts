@@ -11,6 +11,8 @@
 import {
   expect,
   expectGeometry,
+  expectUniformRow,
+  ROW_VIEWPORTS,
   stableBoundingBox,
   test,
 } from "../helpers/stable-geometry";
@@ -60,3 +62,24 @@ test("the answer footer keeps its actions and consulted sources on one row", asy
   expect(panelBox.y).toBeGreaterThan(opened.y + opened.height - EPSILON_PX);
   expectGeometry(panelBox.width, footerBox.width, EPSILON_PX);
 });
+
+for (const viewport of ROW_VIEWPORTS) {
+  test.describe(`at ${String(viewport.width)}px`, () => {
+    test.use({ viewport });
+
+    test(`the answer footer is one uniform row at both transcript densities`, async ({
+      page,
+    }) => {
+      await page.goto("/dev?visual=chat-follow-ups", {
+        waitUntil: "domcontentloaded",
+      });
+      for (const density of ["default", "compact"] as const) {
+        const footer = page
+          .locator(`[data-chat-density="${density}"] [data-chat-answer-footer]`)
+          .last();
+        await expect(footer.locator("[data-chat-turn-duration]")).toBeVisible();
+        await expectUniformRow(page, footer);
+      }
+    });
+  });
+}

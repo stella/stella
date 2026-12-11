@@ -224,3 +224,137 @@ export const captureLandmarks = async (
       ),
     landmarks,
   );
+
+/** Widths every row and hierarchy invariant holds at: a phone and a desktop. */
+export const ROW_VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 1280, height: 900 },
+] as const;
+
+/**
+ * An `ActionRow` (`[data-ui-row]`, `@stll/ui/action-row`) sets every item it
+ * holds alike: each item (`[data-ui-row-item]`) has the same font size, line
+ * height, glyph box and height, and items and dividers on one line sit one gap
+ * apart. Items of a nested row are that row's to check.
+ */
+export const expectUniformRow = async (
+  page: Page,
+  row: Locator,
+  tolerancePx = 1,
+): Promise<void> => {
+  await waitForStableGeometry(page, row);
+  const measured = await row.evaluate((root) => {
+    const own = (selector: string) =>
+      [...root.querySelectorAll(selector)].filter(
+        (element) =>
+          element.parentElement?.closest("[data-ui-row]") === root &&
+          element.getBoundingClientRect().width > 0,
+      );
+    const items = own("[data-ui-row-item]").map((element) => {
+      const style = getComputedStyle(element);
+      // Every glyph, a hidden swap glyph (Copy's check) included.
+      const glyphs = [...element.querySelectorAll("svg")].map((glyph) => {
+        const glyphStyle = getComputedStyle(glyph);
+        return {
+          height: Number.parseFloat(glyphStyle.height),
+          width: Number.parseFloat(glyphStyle.width),
+        };
+      });
+      return {
+        fontSize: Number.parseFloat(style.fontSize),
+        glyphs,
+        height: element.getBoundingClientRect().height,
+        lineHeight: Number.parseFloat(style.lineHeight),
+      };
+    });
+    const spaced = own("[data-ui-row-item], [data-ui-row-separator]").map(
+      (element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          centre: box.top + box.height / 2,
+          end: box.right,
+          start: box.left,
+        };
+      },
+    );
+    return { items, spaced };
+  });
+  const [first] = measured.items;
+  if (first === undefined || measured.items.length < 2) {
+    throw new Error("The row must hold at least two items to compare");
+  }
+  for (const item of measured.items) {
+    expect(Math.abs(item.fontSize - first.fontSize)).toBeLessThanOrEqual(
+      tolerancePx,
+    );
+    expect(Math.abs(item.lineHeight - first.lineHeight)).toBeLessThanOrEqual(
+      tolerancePx,
+    );
+    expect(Math.abs(item.height - first.height)).toBeLessThanOrEqual(
+      tolerancePx,
+    );
+  }
+  const glyphs = measured.items.flatMap((item) => item.glyphs);
+  for (const glyph of glyphs) {
+    expect(
+      Math.abs(glyph.width - (glyphs.at(0)?.width ?? 0)),
+    ).toBeLessThanOrEqual(tolerancePx);
+    expect(
+      Math.abs(glyph.height - (glyphs.at(0)?.height ?? 0)),
+    ).toBeLessThanOrEqual(tolerancePx);
+  }
+  // Gaps are read per line, in visual order, so a wrapped row and a
+  // right-to-left one are measured alike.
+  const lines = new Map<number, { start: number; end: number }[]>();
+  for (const box of measured.spaced) {
+    const line = [...lines.keys()].find(
+      (centre) => Math.abs(centre - box.centre) <= tolerancePx,
+    );
+    const key = line ?? box.centre;
+    lines.set(key, [...(lines.get(key) ?? []), box]);
+  }
+  const gaps = [...lines.values()].flatMap((boxes) => {
+    const ordered = boxes.toSorted((a, b) => a.start - b.start);
+    return ordered
+      .slice(1)
+      .map((box, index) => box.start - (ordered.at(index)?.end ?? box.start));
+  });
+  expect(gaps.length).toBeGreaterThan(0);
+  for (const gap of gaps) {
+    expect(gap).toBeGreaterThan(0);
+    expect(Math.abs(gap - (gaps.at(0) ?? gap))).toBeLessThanOrEqual(
+      tolerancePx,
+    );
+  }
+};
+
+/**
+ * Secondary text reads a step below the primary text it follows: every
+ * element each `secondary` locator matches (each must match at least one) has
+ * a smaller font size than the first element `primary` matches.
+ */
+export const expectHierarchy = async (
+  page: Page,
+  { primary, secondary }: { primary: Locator; secondary: readonly Locator[] },
+): Promise<void> => {
+  await waitForStableGeometry(page, [
+    primary.first(),
+    ...secondary.map((locator) => locator.first()),
+  ]);
+  const primarySize = await primary
+    .first()
+    .evaluate((element) =>
+      Number.parseFloat(getComputedStyle(element).fontSize),
+    );
+  for (const locator of secondary) {
+    const sizes = await locator.evaluateAll((elements) =>
+      elements.map((element) =>
+        Number.parseFloat(getComputedStyle(element).fontSize),
+      ),
+    );
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const size of sizes) {
+      expect(size).toBeLessThan(primarySize);
+    }
+  }
+};

@@ -10,6 +10,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { copyRichToClipboard, copyToClipboard } from "@stll/clipboard";
+import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
 import { CopyFeedback, useCopiedFeedback } from "@stll/ui/copy-button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
@@ -428,4 +429,24 @@ export const CopyControl = ({
     currentLabel,
     feedback: { icon, iconClassName, iconOnly, label, labelClassName },
   });
+};
+
+/**
+ * The app's Copy of a value as an item of an `ActionRow` (an answer's
+ * footer), at the row's metrics instead of a size of its own.
+ */
+export const ActionRowCopyControl = ({ text }: { text: string }) => {
+  const control = useCopyControl({ payload: text });
+  const currentLabel = useCopyControlLabel(control);
+  return (
+    <ActionRowButton
+      aria-label={currentLabel}
+      data-copied={control.copied ? "" : undefined}
+      onClick={() => {
+        detached(control.copy(text), "copy-control.copy");
+      }}
+    >
+      <CopyControlFeedback control={control} />
+    </ActionRowButton>
+  );
 };

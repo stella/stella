@@ -6,6 +6,12 @@ import { useTranslations } from "use-intl";
 
 import { isEntityKind } from "@stll/api-contract";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
+import {
+  ActionRowButton,
+  ActionRowGroup,
+  ActionRowMeta,
+  ActionRowSeparator,
+} from "@stll/ui/action-row";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
@@ -17,7 +23,6 @@ import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { ChevronRightIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
-import { Separator } from "@stll/ui/separator";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -89,16 +94,10 @@ export const SourceChips = ({
   // width below.
   return (
     <div className="contents" data-chat-answer-citations>
-      <div className="flex min-w-0 items-center gap-2">
-        <Separator
-          className="self-stretch"
-          data-chat-answer-citations-divider
-          orientation="vertical"
-        />
-        <span className="text-muted-foreground shrink-0 text-xs">
-          {t("sources")}
-        </span>
-      </div>
+      <ActionRowGroup>
+        <ActionRowSeparator data-chat-answer-citations-divider />
+        <ActionRowMeta>{t("sources")}</ActionRowMeta>
+      </ActionRowGroup>
       {groups.map((group) => (
         <SourceGroupChip
           group={group}
@@ -120,12 +119,12 @@ export const SourceChips = ({
         >
           <CollapsibleTrigger
             data-chat-answer-consulted-trigger
-            render={<Button size="xs" variant="muted" />}
+            render={<ActionRowButton />}
           >
             {t("sourceChips.moreConsulted", { count: consulted.length })}
             <DirectionalIcon
               className={cn(
-                "size-3.5 shrink-0 transition-transform",
+                "shrink-0 transition-transform",
                 consultedOpen && "rotate-90",
               )}
               flip={!consultedOpen}
@@ -166,7 +165,7 @@ const SourceGroupChip = ({
     <Popover>
       <PopoverTrigger
         data-chat-answer-source-group
-        render={<Button size="xs" variant="muted" />}
+        render={<ActionRowButton />}
       >
         <BidiText as="span">{group.label}</BidiText>
         <span className="text-muted-foreground tabular-nums">
