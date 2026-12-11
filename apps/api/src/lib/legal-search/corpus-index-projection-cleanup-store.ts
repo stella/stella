@@ -105,6 +105,7 @@ import {
   corpusIndexProjectionStateServesRevision,
   lifecycleIn,
   lifecycleIs,
+  lifecycleRawIn,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { readPostgresClock } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
@@ -2527,7 +2528,7 @@ export const reopenCorpusProjectionCleanupTx = async (
             AND reopened.generation = ${corpusIndexProjectionStates.generation}
             AND reopened.entity_id = ${corpusIndexProjectionStates.entityId}
             AND reopened.epoch <= ${corpusIndexProjectionStates.appliedEpoch}
-            AND ${inArray(sql`reopened.status`, CORPUS_PROJECTION_REOPEN_FROM_STATUSES)}
+            AND ${lifecycleRawIn(sql`reopened.status`, CORPUS_PROJECTION_REOPEN_FROM_STATUSES)}
         )`,
       ),
     );

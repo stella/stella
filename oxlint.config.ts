@@ -4638,9 +4638,13 @@ const config = defineConfig({
           "error",
           {
             owner:
-              "the lifecycle helpers in apps/api/src/lib/legal-search/corpus-index-projection-sql.ts",
+              "the literal comparisons in apps/api/src/lib/legal-search/corpus-index-projection-sql.ts",
             columns: {
-              corpusIndexProjectionIntents: ["status"],
+              corpusIndexProjectionIntents: [
+                "status",
+                "appendDelivery",
+                "cleanupAttempts",
+              ],
               corpusIndexProjectionStates: [
                 "workStatus",
                 "desiredAction",

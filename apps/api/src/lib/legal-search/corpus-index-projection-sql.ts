@@ -15,6 +15,7 @@ import {
   CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
   type CorpusIndexAppendHold,
   type CorpusIndexDesiredAction,
+  type CorpusIndexIntentStatus,
   corpusIndexIntentStatusesWithCopy,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
@@ -37,6 +38,11 @@ type LifecycleColumn<Value extends string> = Column & {
   readonly _: { readonly data: Value };
 };
 
+/** A column's closed vocabulary; a free-text column has none. */
+type LifecycleValue<Value extends string> = string extends Value
+  ? never
+  : NoInfer<Value>;
+
 /*
  * Comparisons of the projection tables' lifecycle columns, with the compared
  * values written into the statement as literals. Partial indexes of these
@@ -52,29 +58,39 @@ type LifecycleColumn<Value extends string> = Column & {
 
 export const lifecycleIs = <Value extends string>(
   column: LifecycleColumn<Value>,
-  value: NoInfer<Value>,
+  value: LifecycleValue<Value>,
 ): SQL => sql`${column} = ${sqlLiteralValues([value])}`;
 
 export const lifecycleIsNot = <Value extends string>(
   column: LifecycleColumn<Value>,
-  value: NoInfer<Value>,
+  value: LifecycleValue<Value>,
 ): SQL => sql`${column} <> ${sqlLiteralValues([value])}`;
 
 export const lifecycleIn = <Value extends string>(
   column: LifecycleColumn<Value>,
-  values: readonly NoInfer<Value>[],
+  values: readonly LifecycleValue<Value>[],
 ): SQL =>
   values.length === 0
     ? sql`false`
     : sql`${column} IN (${sqlLiteralValues(values)})`;
 
-export const lifecycleNotIn = <Value extends string>(
-  column: LifecycleColumn<Value>,
-  values: readonly NoInfer<Value>[],
+/** A raw column reference (a self-joined alias) inside a statement's text. */
+export const lifecycleRawIn = (
+  column: SQL,
+  values: readonly CorpusIndexIntentStatus[],
 ): SQL =>
   values.length === 0
-    ? sql`true`
-    : sql`${column} NOT IN (${sqlLiteralValues(values)})`;
+    ? sql`false`
+    : sql`${column} IN (${sqlLiteralValues(values)})`;
+
+/** A counter a partial index is keyed on, compared with a literal count. */
+export const lifecycleCountIs = (
+  column: Column & { readonly _: { readonly data: number } },
+  count: number,
+): SQL =>
+  Number.isSafeInteger(count) && count >= 0
+    ? sql`${column} = ${sql.raw(String(count))}`
+    : panic(`Not a lifecycle count: ${String(count)}`);
 
 type CorpusProjectionWorkColumns = {
   workStatus: SQLWrapper;

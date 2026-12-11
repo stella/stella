@@ -9,13 +9,14 @@
 // to an index that holds the whole table's history for those keys.
 //
 // The rule flags one shape: one of those four helpers called with a
-// configured `<table>.<column>` as its first argument, the table named
-// directly or through a `const x = <table>` alias. The configured columns
-// compare through their owner's literal helpers instead (`lifecycleIs`,
-// `lifecycleIsNot`, `lifecycleIn`, `lifecycleNotIn` in
-// apps/api/src/lib/legal-search/corpus-index-projection-sql.ts). A
-// comparison built from a column held in a variable, or written in a `sql`
-// template, is out of reach.
+// configured `<table>.<column>` as its first argument. The table resolves
+// through scope: an import (renamed or not), a `const x = <table>` alias, a
+// chain of them, or a drizzle `alias(<table>, …)`; a parameter or any other
+// binding of the same name is not the table. The configured columns compare
+// through their owner's literal helpers instead (`lifecycleIs`,
+// `lifecycleIsNot`, `lifecycleIn`, `lifecycleRawIn`, `lifecycleCountIs` in
+// apps/api/src/lib/legal-search/corpus-index-projection-sql.ts). A column
+// written as text inside a `sql` template is out of reach.
 //
 // Flags:
 //   eq(corpusIndexProjectionIntents.status, "settled")
@@ -25,26 +26,44 @@
 // Allows:
 //   lifecycleIs(corpusIndexProjectionIntents.status, "settled")
 //   eq(corpusIndexProjectionIntents.indexId, indexId)
+//   (states) => eq(states.workStatus, "eligible"), `states` a parameter
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import {
+  eslintCompatPlugin,
+  type ESTree,
+  type Variable,
+} from "@oxlint/plugins";
+import { panic } from "better-result";
 
-import { getCalleeName, isAstNode, isIdentifier } from "./utils.ts";
+import {
+  getCalleeName,
+  isAstNode,
+  isIdentifier,
+  isIdentifierReference,
+  resolveVariable,
+} from "./utils.ts";
 
 const BINDING_COMPARISONS = new Set(["eq", "ne", "inArray", "notInArray"]);
 
+/** The configured columns by table, or null when the options are unusable. */
 const columnsFrom = (
   value: unknown,
-): ReadonlyMap<string, ReadonlySet<string>> => {
-  const columns = new Map<string, ReadonlySet<string>>();
+): ReadonlyMap<string, ReadonlySet<string>> | null => {
   if (typeof value !== "object" || value === null) {
-    return columns;
+    return null;
   }
+  const columns = new Map<string, ReadonlySet<string>>();
   for (const [table, keys] of Object.entries(value)) {
-    if (Array.isArray(keys) && keys.every((key) => typeof key === "string")) {
-      columns.set(table, new Set(keys));
+    if (
+      !Array.isArray(keys) ||
+      keys.length === 0 ||
+      !keys.every((key) => typeof key === "string" && key.length > 0)
+    ) {
+      return null;
     }
+    columns.set(table, new Set(keys));
   }
-  return columns;
+  return columns.size > 0 ? columns : null;
 };
 
 export default eslintCompatPlugin({
@@ -61,8 +80,16 @@ export default eslintCompatPlugin({
           {
             type: "object",
             properties: {
-              owner: { type: "string" },
-              columns: { type: "object" },
+              owner: { type: "string", minLength: 1 },
+              columns: {
+                type: "object",
+                minProperties: 1,
+                additionalProperties: {
+                  type: "array",
+                  minItems: 1,
+                  items: { type: "string", minLength: 1 },
+                },
+              },
             },
             required: ["owner", "columns"],
             additionalProperties: false,
@@ -71,34 +98,85 @@ export default eslintCompatPlugin({
       },
       createOnce(context) {
         let configured: ReadonlyMap<string, ReadonlySet<string>> = new Map();
-        // The configured tables plus each file's `const x = <table>` aliases.
-        let columns = new Map<string, ReadonlySet<string>>();
         let owner = "";
+
+        // The configured table an identifier names, followed through imports,
+        // const aliases and drizzle `alias()` calls; null for anything else.
+        const tableOf = (
+          identifier: ESTree.IdentifierReference,
+          visited: Set<Variable>,
+        ): string | null => {
+          const variable = resolveVariable(context, identifier);
+          if (variable === null) {
+            return configured.has(identifier.name) ? identifier.name : null;
+          }
+          if (visited.has(variable)) {
+            return null;
+          }
+          visited.add(variable);
+          const [definition] = variable.defs;
+          if (definition === undefined || variable.defs.length !== 1) {
+            return null;
+          }
+          const node: unknown = definition.node;
+          if (!isAstNode(node)) {
+            return null;
+          }
+          if (node.type === "ImportSpecifier") {
+            const imported = isIdentifier(node.imported)
+              ? node.imported.name
+              : null;
+            return imported !== null && configured.has(imported)
+              ? imported
+              : null;
+          }
+          if (node.type !== "VariableDeclarator" || !isIdentifier(node.id)) {
+            return null;
+          }
+          const init: unknown = node.init;
+          if (init === null || init === undefined) {
+            // A declared table (`declare const <table>: …`) is the table.
+            return configured.has(identifier.name) ? identifier.name : null;
+          }
+          if (!isAstNode(init)) {
+            return null;
+          }
+          if (isIdentifierReference(init)) {
+            return tableOf(init, visited);
+          }
+          if (
+            init.type === "CallExpression" &&
+            getCalleeName(init.callee) === "alias"
+          ) {
+            const args: unknown = Reflect.get(init, "arguments");
+            const table: unknown = Array.isArray(args) ? args[0] : undefined;
+            return isIdentifierReference(table)
+              ? tableOf(table, visited)
+              : null;
+          }
+          return null;
+        };
+
         return {
           before() {
             const options: unknown = context.options[0];
-            if (typeof options !== "object" || options === null) {
-              return false;
+            const columns =
+              typeof options === "object" && options !== null
+                ? columnsFrom(Reflect.get(options, "columns"))
+                : null;
+            const named: unknown =
+              typeof options === "object" && options !== null
+                ? Reflect.get(options, "owner")
+                : undefined;
+            // An enabled rule without its columns would pass everything.
+            if (columns === null || typeof named !== "string" || !named) {
+              return panic(
+                "partial-index-literal needs { owner, columns: { <table>: [<column>, …] } }",
+              );
             }
-            configured = columnsFrom(Reflect.get(options, "columns"));
-            columns = new Map(configured);
-            const named: unknown = Reflect.get(options, "owner");
-            owner = typeof named === "string" ? named : "";
-            return configured.size > 0;
-          },
-          VariableDeclarator(node) {
-            if (!isIdentifier(node.id) || configured.has(node.id.name)) {
-              return;
-            }
-            const aliased = isIdentifier(node.init)
-              ? configured.get(node.init.name)
-              : undefined;
-            // A later binding of the same name to anything else ends the alias.
-            if (aliased === undefined) {
-              columns.delete(node.id.name);
-            } else {
-              columns.set(node.id.name, aliased);
-            }
+            configured = columns;
+            owner = named;
+            return true;
           },
           CallExpression(node) {
             const helper = getCalleeName(node.callee);
@@ -110,20 +188,24 @@ export default eslintCompatPlugin({
               !isAstNode(first) ||
               first.type !== "MemberExpression" ||
               first.computed ||
-              !isIdentifier(first.object) ||
+              !isIdentifierReference(first.object) ||
               !isIdentifier(first.property)
             ) {
               return;
             }
-            const table = first.object.name;
+            const table = tableOf(first.object, new Set());
             const column = first.property.name;
-            if (columns.get(table)?.has(column) !== true) {
+            if (table === null || configured.get(table)?.has(column) !== true) {
               return;
             }
             context.report({
               node,
               messageId: "bound",
-              data: { column: `${table}.${column}`, helper, owner },
+              data: {
+                column: `${first.object.name}.${column}`,
+                helper,
+                owner,
+              },
             });
           },
         };

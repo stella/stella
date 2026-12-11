@@ -1,5 +1,7 @@
 // A suppression becoming unused proves the bound-comparison detector stopped firing.
 
+import { corpusIndexProjectionIntents as revisionsTable } from "../../apps/api/src/db/schema/corpus-index-projections.ts";
+
 declare const eq: (column: unknown, value: unknown) => unknown;
 declare const ne: (column: unknown, value: unknown) => unknown;
 declare const inArray: (column: unknown, values: unknown) => unknown;
@@ -28,17 +30,41 @@ export const unblocked = notInArray(corpusIndexProjectionStates.workStatus, [
   "blocked",
 ]);
 
+// oxlint-disable-next-line partial-index-literal/partial-index-literal -- A bound status on a renamed import of the table.
+export const viaImport = eq(revisionsTable.status, "settled");
+
+const intents = corpusIndexProjectionIntents;
+
 export const viaAlias = (() => {
   const states = corpusIndexProjectionStates;
   // oxlint-disable-next-line partial-index-literal/partial-index-literal -- A bound status through a table alias.
   return eq(states.workStatus, "eligible");
 })();
 
+export const viaChain = (() => {
+  const revisions = intents;
+  // oxlint-disable-next-line partial-index-literal/partial-index-literal -- A bound status through an alias of an alias.
+  return eq(revisions.status, "applied");
+})();
+
+declare const alias: (table: unknown, name: string) => typeof corpusIndexProjectionIntents;
+const reopened = alias(corpusIndexProjectionIntents, "reopened");
+// oxlint-disable-next-line partial-index-literal/partial-index-literal -- A bound status on a drizzle alias.
+export const viaDrizzleAlias = eq(reopened.status, "settled");
+
+export const shadowedThenAliased = (() => {
+  const shadow = (states: { workStatus: string }) => states.workStatus;
+  // oxlint-disable-next-line partial-index-literal/partial-index-literal -- A shadow in a sibling scope leaves the outer alias.
+  return [shadow, eq(intents.status, "reserved")];
+})();
+
 // expect-clean: partial-index-literal/partial-index-literal
 export const rebound = (() => {
-  // The same name bound to a row, not the table, later in the file.
+  // The same name bound to a row, not the table.
   const states = { workStatus: "eligible" };
   return eq(states.workStatus, "eligible");
 })();
+export const parameter = (states: { workStatus: string }) =>
+  eq(states.workStatus, "eligible");
 export const literal = lifecycleIs(corpusIndexProjectionIntents.status, "settled");
 export const otherColumn = eq(corpusIndexProjectionIntents.indexId, "case_law_v5");

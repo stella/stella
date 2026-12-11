@@ -109,6 +109,7 @@ import {
   corpusIndexProjectionAppendIsUnblocked,
   corpusIndexProjectionNeedsWork,
   corpusIndexProjectionProducesAppend,
+  lifecycleCountIs,
   lifecycleIn,
   lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
@@ -3006,9 +3007,9 @@ type ProvableScope<Family extends CorpusFamily> =
  */
 const unknownIngestRevision = and(
   lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_pending"),
-  eq(corpusIndexProjectionIntents.appendDelivery, "ingest_api"),
+  lifecycleIs(corpusIndexProjectionIntents.appendDelivery, "ingest_api"),
   isNull(corpusIndexProjectionIntents.appendCommittedAt),
-  eq(corpusIndexProjectionIntents.cleanupAttempts, 0),
+  lifecycleCountIs(corpusIndexProjectionIntents.cleanupAttempts, 0),
 );
 
 /** One the census may resolve now: past its barrier, its cleanup not yet due. */
@@ -3497,7 +3498,10 @@ const provableCorpusProjectionAppends = <Family extends CorpusFamily>(
       through === null
         ? undefined
         : and(
-            eq(corpusIndexProjectionIntents.appendDelivery, "ingest_api"),
+            lifecycleIs(
+              corpusIndexProjectionIntents.appendDelivery,
+              "ingest_api",
+            ),
             sql`${corpusIndexProjectionIntents.appendCommittedAt} < ${through.token}::timestamptz`,
           ),
     ),

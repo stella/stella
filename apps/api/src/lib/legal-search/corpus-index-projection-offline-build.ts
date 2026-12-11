@@ -1425,7 +1425,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
               eq(corpusIndexProjectionIntents.indexId, indexId),
               // One probe of the route's offline start index: the latest
               // start decides, however old; one long ended waits nothing.
-              eq(
+              lifecycleIs(
                 corpusIndexProjectionIntents.appendDelivery,
                 "offline_indexer",
               ),
