@@ -87,29 +87,6 @@ export const readRateEntriesForOwner = async function* ({
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.rateEntriesPageSizeDefault,
   );
-  const tables = yield* Result.await(
-    safeDb((tx) =>
-      tx
-        .select({ id: rateTables.id })
-        .from(rateTables)
-        .where(
-          and(
-            eq(rateTables.id, rateTableId),
-            rateTableOwnerCondition(organizationId, owner),
-          ),
-        )
-        .limit(1),
-    ),
-  );
-
-  if (tables.length === 0) {
-    return Result.ok({
-      items: [],
-      limit,
-      nextCursor: null,
-    });
-  }
-
   const conditions = [eq(rateEntries.rateTableId, rateTableId)];
 
   if (query.cursor) {
@@ -138,9 +115,24 @@ export const readRateEntriesForOwner = async function* ({
     }
   }
 
-  const rows = yield* Result.await(
-    safeDb((tx) =>
-      tx
+  const loaded = yield* Result.await(
+    safeDb(async (tx) => {
+      const tables = await tx
+        .select({ id: rateTables.id })
+        .from(rateTables)
+        .where(
+          and(
+            eq(rateTables.id, rateTableId),
+            rateTableOwnerCondition(organizationId, owner),
+          ),
+        )
+        .limit(1);
+
+      if (tables.length === 0) {
+        return null;
+      }
+
+      const rows = await tx
         .select({
           id: rateEntries.id,
           userId: rateEntries.userId,
@@ -166,51 +158,63 @@ export const readRateEntriesForOwner = async function* ({
         )
         .where(and(...conditions))
         .orderBy(asc(rateEntries.effectiveFrom), asc(rateEntries.id))
-        .limit(limit + 1),
-    ),
+        .limit(limit + 1);
+
+      const loadedPage = createCursorPage({
+        rows,
+        limit,
+        cursorForItem: (item) =>
+          encodePaginationCursor([item.effectiveFrom, item.id]),
+      });
+
+      const userIds = new Set<string>();
+      for (const row of loadedPage.items) {
+        if (row.userId) {
+          userIds.add(row.userId);
+        }
+      }
+
+      let usersResult: {
+        id: string;
+        image: string | null;
+        name: string;
+      }[] = [];
+      if (userIds.size > 0) {
+        const organizationMembers = tx
+          .select({ userId: member.userId })
+          .from(member)
+          .where(
+            and(
+              inArray(member.userId, [...userIds]),
+              eq(member.organizationId, organizationId),
+            ),
+          )
+          .groupBy(member.userId)
+          .as("organization_members");
+
+        usersResult = await tx
+          .select({ id: user.id, image: user.image, name: user.name })
+          .from(organizationMembers)
+          .innerJoin(user, eq(organizationMembers.userId, user.id));
+      }
+
+      return { page: loadedPage, usersResult };
+    }),
   );
 
-  const page = createCursorPage({
-    rows,
-    limit,
-    cursorForItem: (item) =>
-      encodePaginationCursor([item.effectiveFrom, item.id]),
-  });
-
-  const userIds = new Set<string>();
-  for (const row of page.items) {
-    if (row.userId) {
-      userIds.add(row.userId);
-    }
+  if (loaded === null) {
+    return Result.ok({
+      items: [],
+      limit,
+      nextCursor: null,
+    });
   }
 
-  const usersResult =
-    userIds.size > 0
-      ? yield* Result.await(
-          safeDb((tx) => {
-            const organizationMembers = tx
-              .select({ userId: member.userId })
-              .from(member)
-              .where(
-                and(
-                  inArray(member.userId, [...userIds]),
-                  eq(member.organizationId, organizationId),
-                ),
-              )
-              .groupBy(member.userId)
-              .as("organization_members");
-
-            return tx
-              .select({ id: user.id, image: user.image, name: user.name })
-              .from(organizationMembers)
-              .innerJoin(user, eq(organizationMembers.userId, user.id));
-          }),
-        )
-      : [];
-
-  const userMap = new Map(
-    usersResult.map((u) => [u.id, { image: u.image, name: u.name }]),
-  );
+  const { page, usersResult } = loaded;
+  const userMap = new Map<string, { image: string | null; name: string }>();
+  for (const u of usersResult) {
+    userMap.set(u.id, { image: u.image, name: u.name });
+  }
 
   return Result.ok({
     ...page,
