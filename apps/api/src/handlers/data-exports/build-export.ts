@@ -452,9 +452,10 @@ const documentEntries = async function* ({
   paths,
 }: DocumentEntriesArgs): AsyncGenerator<ZipEntryInput, ManifestDocument> {
   const versions: ManifestDocument["versions"] = [];
-  const sourceVersions = new Map(
-    document.versions.map((version) => [version.id, version]),
-  );
+  const sourceVersions = new Map<string, (typeof document.versions)[number]>();
+  for (const version of document.versions) {
+    sourceVersions.set(version.id, version);
+  }
   for (const [versionId, versionPaths] of Object.entries(paths.versions)) {
     const version = sourceVersions.get(versionId);
     if (version === undefined) {

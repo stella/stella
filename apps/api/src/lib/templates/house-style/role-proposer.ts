@@ -410,7 +410,11 @@ const partyHeadsOf = (
       .findLast(({ text }) => text.trim() !== "")
       ?.text.trim() ?? "",
   );
-  for (const [at, entry] of provisions.entries()) {
+  for (let at = 0; at < provisions.length; at += 1) {
+    const entry = provisions[at];
+    if (entry === undefined) {
+      continue;
+    }
     const first = heads.at(0);
     if (
       enumerated(entry) !== heads.length + 1 ||

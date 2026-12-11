@@ -119,7 +119,10 @@ const citingLines = (page: ChronologyGraphPage): Map<string, string[]> => {
   const statementName = new Map(
     page.statements.map((statement) => [statement.id, statement.name]),
   );
-  const claims = new Map(page.claims.map((claim) => [claim.id, claim]));
+  const claims = new Map<string, ChronologyGraphPage["claims"][number]>();
+  for (const claim of page.claims) {
+    claims.set(claim.id, claim);
+  }
   const lines = new Map<string, string[]>();
   for (const citation of page.citations) {
     const claim =
