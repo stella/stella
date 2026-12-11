@@ -571,9 +571,16 @@ export const SPACE_RECLAIM_MAINTENANCE: OnlineMaintenanceUnit = {
       if (reclaimed.isErr()) {
         // The session may be gone (the gate ends a stalled one), and its end
         // released the fence; the failure that ended it is what to report.
-        await Result.tryPromise(
+        const released = await Result.tryPromise(
           async () => await releaseCaseLawBulkLoadFence(connection),
         );
+        if (released.isErr()) {
+          emit({
+            event: "online.maintenance_fence_release_skipped",
+            index: target.name,
+            reason: released.error.message,
+          });
+        }
         throw reclaimed.error;
       }
       // On a live session a fence that will not release must not leak into
