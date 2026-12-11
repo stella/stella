@@ -6,6 +6,7 @@ import { withTimeout } from "@/api/lib/with-timeout";
 
 export const TIMER_ACTIVITY_QUEUE_NAME = "timer-activity-updates";
 const TIMER_ACTIVITY_JOB_NAME = "update";
+const TIMER_ACTIVITY_WORKSPACE_JOB_NAME = "workspace-update";
 const QUEUE_OPERATION_TIMEOUT_MS = 2000;
 
 /**
@@ -13,10 +14,22 @@ const QUEUE_OPERATION_TIMEOUT_MS = 2000;
  * they stand when it runs, so jobs for quick changes in a row all draw the
  * latest, and the payload's timestamp keeps an older one from winning.
  */
-export type TimerActivityJobData = {
+export type TimerActivityOwnerJobData = {
   organizationId: string;
   userId: string;
 };
+
+/**
+ * A matter whose name changed. The worker finds only the owners who hold an
+ * active timer on this matter and refreshes their Lock Screens.
+ */
+export type TimerActivityWorkspaceJobData = {
+  organizationId: string;
+  workspaceId: string;
+};
+
+export type TimerActivityJobData =
+  TimerActivityOwnerJobData | TimerActivityWorkspaceJobData;
 
 const getQueue = createLazyBullMqQueue<TimerActivityJobData>({
   name: TIMER_ACTIVITY_QUEUE_NAME,
@@ -37,6 +50,11 @@ const getQueue = createLazyBullMqQueue<TimerActivityJobData>({
 export type TimerOwnerChange = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
+};
+
+export type TimerWorkspaceChange = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
 };
 
 /**
@@ -73,5 +91,37 @@ export const scheduleTimerActivityUpdates = (
         },
       ),
     "timer-activity.enqueue",
+  );
+};
+
+/**
+ * Refresh the Lock Screens of people who hold an active timer on this matter,
+ * once the transaction that renamed it has committed.
+ *
+ * Fire and forget: the worker looks up only owners with an active timer on
+ * this matter, so a queue outage is captured without failing or delaying the
+ * rename, and nothing is queued while push is off.
+ */
+export const scheduleWorkspaceTimerActivityUpdates = (
+  workspace: TimerWorkspaceChange,
+  { configured = isMobilePushConfigured }: { configured?: () => boolean } = {},
+): void => {
+  if (!configured()) {
+    return;
+  }
+  detached(
+    async () =>
+      await withTimeout(
+        async () =>
+          await getQueue().add(TIMER_ACTIVITY_WORKSPACE_JOB_NAME, {
+            organizationId: workspace.organizationId,
+            workspaceId: workspace.workspaceId,
+          }),
+        {
+          label: "timer-activity.enqueue-workspace",
+          timeoutMs: QUEUE_OPERATION_TIMEOUT_MS,
+        },
+      ),
+    "timer-activity.enqueue-workspace",
   );
 };

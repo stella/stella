@@ -5,12 +5,17 @@ import type { TimerActivityTimer } from "@stll/api-contract/timer-activity";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { ApnsActivityPush, ApnsOutcome } from "@/api/lib/push/apns-client";
 import type { TimerActivityDevice } from "@/api/lib/push/timer-activity-devices";
-import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
+import {
+  scheduleTimerActivityUpdates,
+  scheduleWorkspaceTimerActivityUpdates,
+} from "@/api/lib/push/timer-activity-queue";
+import type { TimerOwnerChange } from "@/api/lib/push/timer-activity-queue";
 import { updateTimerActivities } from "@/api/lib/push/timer-activity-worker";
 import type { TimerActivityDeps } from "@/api/lib/push/timer-activity-worker";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
+  brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -48,20 +53,26 @@ const RUNNING: TimerActivityTimer = {
 const fakeDeps = ({
   devices,
   timers,
+  matterNames = new Map(),
+  workspaceOwners = [],
   outcome = () => ({ type: "delivered" }),
   claim = true,
 }: {
   devices: TimerActivityDevice[];
   timers: TimerActivityTimer[];
+  matterNames?: ReadonlyMap<string, string>;
+  workspaceOwners?: readonly TimerOwnerChange[];
   outcome?: (push: ApnsActivityPush) => ApnsOutcome;
   claim?: boolean;
 }) => {
   const log: string[] = [];
+  const sentPushes: ApnsActivityPush[] = [];
   const deps: TimerActivityDeps = {
     listDevices: async () =>
       await Promise.resolve({ type: "complete", rows: devices }),
-    readTimers: async () =>
-      await Promise.resolve({ timers, matterNames: new Map() }),
+    readTimers: async () => await Promise.resolve({ timers, matterNames }),
+    listWorkspaceTimerOwners: async () =>
+      await Promise.resolve(workspaceOwners),
     claimStart: async (_, { deviceId }) => {
       log.push(`claim ${deviceId}`);
       return await Promise.resolve(claim);
@@ -75,12 +86,13 @@ const fakeDeps = ({
       await Promise.resolve();
     },
     send: async (push) => {
+      sentPushes.push(push);
       log.push(`send ${push.payload.aps.event} ${push.token.slice(0, 2)}`);
       return await Promise.resolve(outcome(push));
     },
     now: () => NOW,
   };
-  return { deps, log };
+  return { deps, log, sentPushes };
 };
 
 describe("updating a person's Lock Screens", () => {
@@ -181,6 +193,133 @@ describe("updating a person's Lock Screens", () => {
     ).toEqual({ status: "skipped", reason: "invalid_job" });
     expect(log).toEqual([]);
   });
+
+  test("refreshes only timer owners on a renamed matter with the updated matter name", async () => {
+    const workspaceId = "ws-renamed";
+    const ownerWithTimer: TimerOwnerChange = {
+      organizationId: brandPersistedOrganizationId(JOB.organizationId),
+      userId: brandPersistedUserId("user-with-timer"),
+    };
+    const otherUserDevice = device("p9");
+    const ownerDevice = device("p1");
+    const listedOwners: string[] = [];
+    const sentPushes: ApnsActivityPush[] = [];
+    const deps: TimerActivityDeps = {
+      listWorkspaceTimerOwners: async (workspace) => {
+        expect(workspace).toEqual({
+          organizationId: brandPersistedOrganizationId(JOB.organizationId),
+          workspaceId: brandPersistedWorkspaceId(workspaceId),
+        });
+        return await Promise.resolve([ownerWithTimer]);
+      },
+      listDevices: async (owner) => {
+        listedOwners.push(owner.userId);
+        return await Promise.resolve({
+          type: "complete",
+          rows:
+            owner.userId === ownerWithTimer.userId
+              ? [ownerDevice]
+              : [otherUserDevice],
+        });
+      },
+      readTimers: async () =>
+        await Promise.resolve({
+          timers: [{ ...RUNNING, matterId: workspaceId }],
+          matterNames: new Map([[workspaceId, "Acme Acquisition"]]),
+        }),
+      claimStart: async () => await Promise.resolve(true),
+      releaseStart: async () => {},
+      forgetToken: async () => {},
+      send: async (push) => {
+        sentPushes.push(push);
+        return await Promise.resolve({ type: "delivered" });
+      },
+      now: () => NOW,
+    };
+
+    expect(
+      await updateTimerActivities(
+        { organizationId: JOB.organizationId, workspaceId },
+        deps,
+      ),
+    ).toEqual({
+      status: "sent",
+      sent: 1,
+      retryable: 0,
+      rejected: [],
+    });
+    expect(listedOwners).toEqual([ownerWithTimer.userId]);
+    expect(sentPushes).toHaveLength(1);
+    const [push] = sentPushes;
+    expect(push?.token).toBe(ownerDevice.activityToken ?? "");
+    expect(push?.payload.aps.event).toBe("update");
+    expect(
+      JSON.parse(push?.payload.aps["content-state"].props ?? "{}"),
+    ).toMatchObject({
+      title: "Call",
+      detail: "Acme Acquisition",
+    });
+  });
+
+  test("refreshes a paused timer's Live Activity when its matter is renamed", async () => {
+    const workspaceId = "ws-paused";
+    const pausedTimer: TimerActivityTimer = {
+      accumulatedSeconds: 300,
+      description: null,
+      id: "t-paused",
+      lastResumedAt: null,
+      matterId: workspaceId,
+      state: "paused",
+    };
+    const { deps, sentPushes } = fakeDeps({
+      devices: [device("p1")],
+      timers: [pausedTimer],
+      matterNames: new Map([[workspaceId, "Renamed Litigation"]]),
+      workspaceOwners: [
+        {
+          organizationId: brandPersistedOrganizationId(JOB.organizationId),
+          userId: brandPersistedUserId(JOB.userId),
+        },
+      ],
+    });
+
+    expect(
+      await updateTimerActivities(
+        { organizationId: JOB.organizationId, workspaceId },
+        deps,
+      ),
+    ).toEqual({
+      status: "sent",
+      sent: 1,
+      retryable: 0,
+      rejected: [],
+    });
+    expect(sentPushes).toHaveLength(1);
+    expect(
+      JSON.parse(sentPushes[0]?.payload.aps["content-state"].props ?? "{}"),
+    ).toMatchObject({
+      title: "Renamed Litigation",
+      running: false,
+    });
+  });
+
+  test("skips a renamed matter when no active timers exist on it", async () => {
+    const { deps, log } = fakeDeps({
+      devices: [device("p1")],
+      timers: [RUNNING],
+      workspaceOwners: [],
+    });
+    expect(
+      await updateTimerActivities(
+        { organizationId: JOB.organizationId, workspaceId: "ws-empty" },
+        deps,
+      ),
+    ).toEqual({
+      status: "skipped",
+      reason: "no_timers",
+    });
+    expect(log).toEqual([]);
+  });
 });
 
 describe("scheduling", () => {
@@ -193,6 +332,13 @@ describe("scheduling", () => {
             userId: brandPersistedUserId(JOB.userId),
           },
         ],
+        { configured: () => false },
+      );
+      scheduleWorkspaceTimerActivityUpdates(
+        {
+          organizationId: brandPersistedOrganizationId(JOB.organizationId),
+          workspaceId: brandPersistedWorkspaceId("ws-1"),
+        },
         { configured: () => false },
       );
     }).not.toThrow();
