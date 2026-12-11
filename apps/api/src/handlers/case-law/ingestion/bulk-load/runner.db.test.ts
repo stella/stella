@@ -416,11 +416,24 @@ test("a chunk whose reservations lapse after the lease is halved until it fits, 
 });
 
 test("the shared load governor's stop stops the run before any decision is written", async () => {
+  const lowBalance: Verdict = {
+    kind: "stop",
+    signals: [
+      {
+        indicator: "ebs_balance",
+        kind: "stop",
+        // Below the test config's hard floor, so the hold is a load hold.
+        value: 30,
+        threshold: 40,
+        observedAt: "2026-01-01T00:00:00.000Z",
+        reason: "Minimum byte and IO balance",
+      },
+    ],
+  };
   const held = runOptions({
     governor: {
       ...runOptions().governor,
-      readVerdict: async () =>
-        await Promise.resolve<Verdict>({ kind: "stop", signals: [] }),
+      readVerdict: async () => await Promise.resolve(lowBalance),
     },
   });
   const outcome = await runBulkLoadPart(held);
@@ -430,6 +443,32 @@ test("the shared load governor's stop stops the run before any decision is writt
   });
   expect(await storedDocuments()).toEqual([]);
   expect(await db.select().from(caseLawCorpusUploadIntents)).toEqual([]);
+
+  // Every hold before the stop is logged, with the verdict that placed it:
+  // the first, then each longer backoff, held since the first.
+  const holds = held.logs
+    .filter(({ event }) => event === "case_law.bulk_load.governor_held")
+    .map(({ fields }) => fields);
+  // The test config backs off from 30 s, doubling, and stops at 10 minutes
+  // held: the sixth reading, 15.5 minutes in, is the stop, not a hold.
+  expect(
+    holds.map(({ holdCount, heldMs, holdMs }) => [holdCount, heldMs, holdMs]),
+  ).toEqual([
+    [1, 0, 30_000],
+    [2, 30_000, 60_000],
+    [3, 90_000, 120_000],
+    [4, 210_000, 240_000],
+    [5, 450_000, 480_000],
+  ]);
+  for (const hold of holds) {
+    expect(hold).toMatchObject({
+      holdCause: "load",
+      verdict: "stop",
+      signals: lowBalance.signals,
+    });
+  }
+  // The run's own stop line still follows the last hold.
+  expect(held.logs.at(-1)?.event).toBe("case_law.bulk_load.part_stopped");
 });
 
 test("a stopped task ends the governor's hold instead of waiting it out", async () => {
@@ -564,6 +603,12 @@ test("rechecks pressure on grant and waits outside the lane", async () => {
   });
   expect((await runBulkLoadPart(run)).type).toBe("loaded");
   expect(sleptAtStop).toBe(true);
+  // The hold placed by the recheck inside the lane is logged as one.
+  expect(
+    run.logs
+      .filter(({ event }) => event === "case_law.bulk_load.governor_held")
+      .map(({ fields }) => [fields["holdCount"], fields["verdict"]]),
+  ).toEqual([[1, "stop"]]);
 });
 
 test("alternating normal and degraded pressure shrinks the preparation and finishes", async () => {

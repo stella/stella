@@ -63,6 +63,19 @@ type ChunkAdmission =
       heldSince: number;
     };
 
+/** One hold the governor placed on the load, and the verdict that placed it. */
+export type ChunkGovernorHold = {
+  /** Holds in a row: 1 is the first, each later one a longer backoff. */
+  holdCount: number;
+  /** How long the load has been held, counted from its first hold. */
+  heldMs: number;
+  /** How long this hold lasts before the governor asks again. */
+  holdMs: number;
+  holdCause: BatchState["holdCause"];
+  verdict: VerdictKind;
+  signals: Verdict["signals"];
+};
+
 /**
  * The shared load governor, admitting one chunk at a time. Every chunk is
  * admitted by a fresh verdict: a stopped or unreadable database holds the
@@ -78,8 +91,14 @@ export const createChunkGovernor = ({
   initialSize,
   minSize,
   signal,
+  onHold,
 }: {
   governor: BulkLoadGovernor;
+  /**
+   * Told of every hold: the first, and each backoff step after it. A hold
+   * writes nothing, so without this a held load reads as a hung one.
+   */
+  onHold: (hold: ChunkGovernorHold) => void;
   /** A stopped run ends a hold rather than waiting it out. */
   signal?: AbortSignal;
   /** The first chunk's size, and the largest any chunk takes. */
@@ -126,10 +145,20 @@ export const createChunkGovernor = ({
     }
     admitted = null;
     state = decision.state;
-    const heldSince = state.heldSince ?? clock();
-    return isHeldTooLong(state, clock(), config)
-      ? { type: "stopped" as const, verdict: verdict.kind, heldSince }
-      : { type: "hold" as const, until: decision.holdUntil };
+    const now = clock();
+    const heldSince = state.heldSince ?? now;
+    if (isHeldTooLong(state, now, config)) {
+      return { type: "stopped" as const, verdict: verdict.kind, heldSince };
+    }
+    onHold({
+      holdCount: state.holdCount,
+      heldMs: Math.max(0, now - heldSince),
+      holdMs: Math.max(0, decision.holdUntil - now),
+      holdCause: state.holdCause,
+      verdict: verdict.kind,
+      signals: verdict.signals,
+    });
+    return { type: "hold" as const, until: decision.holdUntil };
   };
   return {
     recheck,

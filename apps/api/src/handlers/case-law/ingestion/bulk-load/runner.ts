@@ -1109,6 +1109,9 @@ export const runBulkLoadPart = async (
       initialSize: chunking.initial,
       minSize: chunking.floor,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
+      onHold: (hold) => {
+        options.log("case_law.bulk_load.governor_held", hold);
+      },
     }),
     leaseCap: { size: chunking.initial },
     measures: [],
