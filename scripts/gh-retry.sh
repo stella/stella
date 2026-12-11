@@ -288,7 +288,9 @@ for ((attempt=1; attempt<=max_attempts; attempt+=1)); do
       transient_http=$http
       ((response_after <= retry_after)) || retry_after=$response_after
     elif ((http >= 400 && http <= 499)); then
-      permanent=$http
+      if ((permanent == 0 || permanent == 404)); then
+        permanent=$http
+      fi
     elif ((http >= 200 && http <= 299)); then
       successful_http=$http
     fi
