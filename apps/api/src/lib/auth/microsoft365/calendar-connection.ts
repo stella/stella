@@ -5,7 +5,11 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
-import { capabilityEnabled, grantedCapabilities } from "./capabilities";
+import {
+  capabilityEnabled,
+  grantedCapabilities,
+  SHAREPOINT_POLICY_COLUMNS,
+} from "./capabilities";
 
 type CalendarConnectionContext = {
   safeDb: SafeDb;
@@ -32,10 +36,7 @@ export const readCalendarConnection = async (
   return await safeDb(async (tx) => {
     const policy = await tx.query.organizationSettings.findFirst({
       where: { organizationId: { eq: organizationId } },
-      columns: {
-        sharepointConnectionEnabled: true,
-        microsoft365CalendarReadEnabled: true,
-      },
+      columns: SHAREPOINT_POLICY_COLUMNS,
     });
     if (!capabilityEnabled(policy, "calendar.read")) {
       return TURNED_OFF;

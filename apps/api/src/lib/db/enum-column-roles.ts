@@ -791,6 +791,10 @@ export const ENUM_COLUMN_ROLES = {
     failure_code: ATTRIBUTE,
     mode: ATTRIBUTE,
   },
+  sharepoint_push_attempts: {
+    entity_feature_gate: ATTRIBUTE,
+    error_code: ATTRIBUTE,
+  },
   signal_events: {
     type: ATTRIBUTE,
   },

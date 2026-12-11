@@ -85,42 +85,43 @@ organization_settings.prompt_caching_enabled               boolean             d
 organization_settings.verification_decision_model_enabled  boolean             default,not null        workspace-admin.ts:395  Whether Anchor Verification asks the decision model for each claim's verdict (`lists/verification/verdict-decider.ts`).
 organization_settings.sharepoint_connection_enabled        boolean             default,not null        workspace-admin.ts:404  File-read opt-in for the delegated Microsoft Graph connection.
 organization_settings.microsoft365_calendar_read_enabled   boolean             default,not null        workspace-admin.ts:409  Calendar reads require their own organization opt-in.
-organization_settings.memory_extraction_enabled            boolean             default,not null        workspace-admin.ts:419  Whether stella may run background memory extraction over this organization's compacted chat threads.
-organization_settings.template_packs_hidden                boolean             default,not null        workspace-admin.ts:428  Whether the bundled template-pack catalogue is offered in this organization's template library.
-organization_settings.memory_extraction_enabled_at         timestamptz         null                    workspace-admin.ts:433  Start of the current opt-in window; null while extraction is off.
-organization_settings.memory_extraction_scheduled_at       timestamptz         null                    workspace-admin.ts:438  Durable tenant queue position for background extraction.
-organization_settings.updated_at                           timestamptz         default,not null        workspace-admin.ts:439
+organization_settings.sharepoint_file_write_enabled        boolean             default,not null        workspace-admin.ts:418  File-write opt-in: members may grant writing file content back to SharePoint.
+organization_settings.memory_extraction_enabled            boolean             default,not null        workspace-admin.ts:428  Whether stella may run background memory extraction over this organization's compacted chat threads.
+organization_settings.template_packs_hidden                boolean             default,not null        workspace-admin.ts:437  Whether the bundled template-pack catalogue is offered in this organization's template library.
+organization_settings.memory_extraction_enabled_at         timestamptz         null                    workspace-admin.ts:442  Start of the current opt-in window; null while extraction is off.
+organization_settings.memory_extraction_scheduled_at       timestamptz         null                    workspace-admin.ts:447  Durable tenant queue position for background extraction.
+organization_settings.updated_at                           timestamptz         default,not null        workspace-admin.ts:448
 ```
 
-## anonymization_allowlist_entries · `anonymizationAllowlistEntries` · workspace-admin.ts:559 · rls
+## anonymization_allowlist_entries · `anonymizationAllowlistEntries` · workspace-admin.ts:572 · rls
 
 Anonymization allowlist — entries that the detection pipeline should NOT mask.
 
 ```text
-anonymization_allowlist_entries.{...entityFeatureGateColumns()}           spread                                workspace-admin.ts:562
-anonymization_allowlist_entries.{...entityFeatureWorkspaceGateColumns()}  spread                                workspace-admin.ts:563
-anonymization_allowlist_entries.id                                        pUuid               pk,not null       workspace-admin.ts:564
-anonymization_allowlist_entries.organization_id                           safeOrganizationId  fk,not null       workspace-admin.ts:565
-anonymization_allowlist_entries.workspace_id                              safeWorkspaceId     fk,null           workspace-admin.ts:566
-anonymization_allowlist_entries.entity_id                                 safeUuid            fk,null           workspace-admin.ts:570
-anonymization_allowlist_entries.label                                     varchar             not null          workspace-admin.ts:573
-anonymization_allowlist_entries.canonical                                 varchar             not null          workspace-admin.ts:574
-anonymization_allowlist_entries.created_by                                text                fk,null           workspace-admin.ts:575
-anonymization_allowlist_entries.created_at                                timestamptz         default,not null  workspace-admin.ts:578
+anonymization_allowlist_entries.{...entityFeatureGateColumns()}           spread                                workspace-admin.ts:575
+anonymization_allowlist_entries.{...entityFeatureWorkspaceGateColumns()}  spread                                workspace-admin.ts:576
+anonymization_allowlist_entries.id                                        pUuid               pk,not null       workspace-admin.ts:577
+anonymization_allowlist_entries.organization_id                           safeOrganizationId  fk,not null       workspace-admin.ts:578
+anonymization_allowlist_entries.workspace_id                              safeWorkspaceId     fk,null           workspace-admin.ts:579
+anonymization_allowlist_entries.entity_id                                 safeUuid            fk,null           workspace-admin.ts:583
+anonymization_allowlist_entries.label                                     varchar             not null          workspace-admin.ts:586
+anonymization_allowlist_entries.canonical                                 varchar             not null          workspace-admin.ts:587
+anonymization_allowlist_entries.created_by                                text                fk,null           workspace-admin.ts:588
+anonymization_allowlist_entries.created_at                                timestamptz         default,not null  workspace-admin.ts:591
 ```
 
-## anonymization_blacklist_entries · `anonymizationBlacklistEntries` · workspace-admin.ts:634 · rls
+## anonymization_blacklist_entries · `anonymizationBlacklistEntries` · workspace-admin.ts:647 · rls
 
 ```text
-anonymization_blacklist_entries.id               pUuid               pk,not null       workspace-admin.ts:637
-anonymization_blacklist_entries.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:638
-anonymization_blacklist_entries.workspace_id     safeWorkspaceId     fk,null           workspace-admin.ts:645  When set, the entry is scoped to a single workspace and is only consulted by detection runs for that workspace.
-anonymization_blacklist_entries.label            varchar             not null          workspace-admin.ts:649
-anonymization_blacklist_entries.canonical        varchar             not null          workspace-admin.ts:650
-anonymization_blacklist_entries.variants         jsonb               default,not null  workspace-admin.ts:651
-anonymization_blacklist_entries.enabled          boolean             default,not null  workspace-admin.ts:652
-anonymization_blacklist_entries.created_by       text                fk,null           workspace-admin.ts:653
-anonymization_blacklist_entries.updated_by       text                fk,null           workspace-admin.ts:656
-anonymization_blacklist_entries.created_at       timestamptz         default,not null  workspace-admin.ts:659
-anonymization_blacklist_entries.updated_at       timestamptz         default,not null  workspace-admin.ts:660
+anonymization_blacklist_entries.id               pUuid               pk,not null       workspace-admin.ts:650
+anonymization_blacklist_entries.organization_id  safeOrganizationId  fk,not null       workspace-admin.ts:651
+anonymization_blacklist_entries.workspace_id     safeWorkspaceId     fk,null           workspace-admin.ts:658  When set, the entry is scoped to a single workspace and is only consulted by detection runs for that workspace.
+anonymization_blacklist_entries.label            varchar             not null          workspace-admin.ts:662
+anonymization_blacklist_entries.canonical        varchar             not null          workspace-admin.ts:663
+anonymization_blacklist_entries.variants         jsonb               default,not null  workspace-admin.ts:664
+anonymization_blacklist_entries.enabled          boolean             default,not null  workspace-admin.ts:665
+anonymization_blacklist_entries.created_by       text                fk,null           workspace-admin.ts:666
+anonymization_blacklist_entries.updated_by       text                fk,null           workspace-admin.ts:669
+anonymization_blacklist_entries.created_at       timestamptz         default,not null  workspace-admin.ts:672
+anonymization_blacklist_entries.updated_at       timestamptz         default,not null  workspace-admin.ts:673
 ```

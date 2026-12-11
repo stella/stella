@@ -54,6 +54,7 @@ const UNPROJECTED_DATA_BOX_SETTINGS_COLUMNS = [
   "aiInstructions", // AI policy belongs to general settings.
   "sharepointConnectionEnabled", // Connection policy belongs to general settings.
   "microsoft365CalendarReadEnabled", // Connection policy belongs to SharePoint settings.
+  "sharepointFileWriteEnabled", // Connection policy belongs to SharePoint settings.
   "memoryExtractionEnabled", // Memory policy belongs to general settings.
   "templatePacksHidden", // Template preferences belong to general settings.
   "memoryExtractionEnabledAt", // Extraction scheduling is internal state.

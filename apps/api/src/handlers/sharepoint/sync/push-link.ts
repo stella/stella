@@ -1,0 +1,755 @@
+/**
+ * Writes a linked document's version to its SharePoint file. The write is
+ * conditional on the tag the link last recorded (`if-match`), so a file that
+ * changed in SharePoint is never overwritten. An attempt row commits before
+ * the upload: after a crash or a lost answer the next push resolves that
+ * attempt instead of writing blind. Every link write is fenced on
+ * `generation`, so a late push cannot mark a newer version synced.
+ */
+import { panic, Result } from "better-result";
+import { and, eq, sql } from "drizzle-orm";
+
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_PUSH_RESULT,
+  SHAREPOINT_WRITE_REFUSAL,
+  type SharepointFileLinkMode,
+  type SharepointFileLinkStatus,
+} from "@stll/api-contract/sharepoint";
+import { sha256Hex } from "@stll/sha256/bun";
+
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import {
+  entities,
+  SHAREPOINT_PUSH_ATTEMPT_STATUS,
+  sharepointFileLinks,
+  sharepointPushAttempts,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import {
+  getSharepointDriveItem,
+  type SharepointDriveFile,
+  type SharepointGraphError,
+} from "@/api/handlers/sharepoint/graph-client";
+import {
+  type SharepointWriteRefusal,
+  uploadDriveItemContent,
+  type UploadedDriveItem,
+} from "@/api/handlers/sharepoint/sync/graph-write-client";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditRecorder,
+} from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId } from "@/api/lib/branded-types";
+import { TRANSITIONS } from "@/api/lib/db/transition-specs";
+import { transition } from "@/api/lib/db/transitions";
+import type { AccessToken } from "@/api/lib/secret-brands";
+
+/** A started attempt younger than this may still be uploading. */
+const PUSH_LEASE_MS = 10 * 60_000;
+
+/** The link as the push read it; every write is fenced on `generation`. */
+export type PushableLink = {
+  id: SafeId<"sharepointFileLink">;
+  entityId: SafeId<"entity">;
+  driveId: string;
+  itemId: string;
+  mode: SharepointFileLinkMode;
+  status: SharepointFileLinkStatus;
+  remoteEtag: string;
+  syncedVersionId: SafeId<"entityVersion"> | null;
+  generation: number;
+};
+
+/** One document's link with what a push needs, if it has one. */
+export const readPushableLink = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityId,
+  }: { workspaceId: SafeId<"workspace">; entityId: SafeId<"entity"> },
+): Promise<PushableLink | null> => {
+  const rows = await tx
+    .select({
+      id: sharepointFileLinks.id,
+      entityId: sharepointFileLinks.entityId,
+      driveId: sharepointFileLinks.driveId,
+      itemId: sharepointFileLinks.itemId,
+      mode: sharepointFileLinks.mode,
+      status: sharepointFileLinks.status,
+      remoteEtag: sharepointFileLinks.remoteEtag,
+      syncedVersionId: sharepointFileLinks.syncedVersionId,
+      generation: sharepointFileLinks.generation,
+    })
+    .from(sharepointFileLinks)
+    .where(
+      and(
+        eq(sharepointFileLinks.workspaceId, workspaceId),
+        eq(sharepointFileLinks.entityId, entityId),
+      ),
+    )
+    .limit(1);
+  return rows.at(0) ?? null;
+};
+
+/**
+ * A link a push may write through. Only a synced link is written back; a
+ * snapshot link only records where an import came from.
+ */
+export type SyncedPushableLink = Omit<PushableLink, "mode"> & {
+  mode: typeof SHAREPOINT_FILE_LINK_MODE.synced;
+};
+
+export const syncedPushableLink = (
+  link: PushableLink,
+): SyncedPushableLink | null => {
+  const { mode } = link;
+  switch (mode) {
+    case SHAREPOINT_FILE_LINK_MODE.synced:
+      return { ...link, mode };
+    case SHAREPOINT_FILE_LINK_MODE.snapshot:
+      return null;
+    default:
+      mode satisfies never;
+      return panic("Unhandled SharePoint link mode");
+  }
+};
+
+/** Who writes, on whose Microsoft grant, with the audit trail. */
+type PushWriter = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  userId: SafeId<"user">;
+  recordAuditEvent: AuditRecorder;
+};
+
+export const PUSH_ORIGIN = { ours: "ours", theirs: "theirs" } as const;
+type PushOrigin = (typeof PUSH_ORIGIN)[keyof typeof PUSH_ORIGIN];
+
+type PushEvidence = {
+  attempt: { entityVersionId: SafeId<"entityVersion">; baseEtag: string };
+  /** The item as Graph reports it now; its eTag is not the attempt's base. */
+  item: SharepointDriveFile;
+};
+
+/**
+ * Whether the file SharePoint holds is the write an attempt sent, when no
+ * commit answer said so (a crash or a lost answer). Bytes cannot tell:
+ * SharePoint rewrites Office files it stores. Which evidence does is decided
+ * on a tenant: whether tags settle after the commit answer, what the
+ * modifier and version history show.
+ */
+export type RecognisePush = (evidence: PushEvidence) => PushOrigin;
+
+/**
+ * Until a tenant shows which evidence holds, a file that moved on is someone
+ * else's: the link waits for a person rather than claim a write it cannot
+ * prove, and nothing is overwritten.
+ */
+export const recognisePushConservatively: RecognisePush = () =>
+  PUSH_ORIGIN.theirs;
+
+export const PUSH_OUTCOME = {
+  ...SHAREPOINT_LINK_PUSH_RESULT,
+  /** SharePoint did not take the version; a synced link records why. */
+  refused: "refused",
+} as const;
+
+export type PushOutcome =
+  | { type: typeof PUSH_OUTCOME.pushed }
+  | { type: typeof PUSH_OUTCOME.inSync }
+  | { type: typeof PUSH_OUTCOME.superseded }
+  | { type: typeof PUSH_OUTCOME.refused; refusal: SharepointWriteRefusal };
+
+// Also the answer while another push of the link is still uploading.
+const SUPERSEDED = { type: PUSH_OUTCOME.superseded } as const;
+
+const refused = (refusal: SharepointWriteRefusal): PushOutcome => ({
+  type: PUSH_OUTCOME.refused,
+  refusal,
+});
+
+/** A link a push writes through: in sync with its file. */
+type PushingLink = Omit<SyncedPushableLink, "status"> & {
+  status: typeof SHAREPOINT_FILE_LINK_STATUS.inSync;
+};
+
+/**
+ * A link whose file changed in SharePoint, or whose file is gone or
+ * unreadable, is resolved by a pull or a person before a push.
+ */
+const pushingLink = (
+  link: SyncedPushableLink,
+): Result<PushingLink, SharepointWriteRefusal> => {
+  const { status } = link;
+  switch (status) {
+    case SHAREPOINT_FILE_LINK_STATUS.inSync:
+      return Result.ok({ ...link, status });
+    case SHAREPOINT_FILE_LINK_STATUS.remoteAhead:
+    case SHAREPOINT_FILE_LINK_STATUS.pullFailed:
+      return Result.err({ kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged });
+    case SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable:
+      return Result.err({ kind: SHAREPOINT_WRITE_REFUSAL.remoteUnavailable });
+    case SHAREPOINT_FILE_LINK_STATUS.accessLost:
+      return Result.err({ kind: SHAREPOINT_WRITE_REFUSAL.accessDenied });
+    default:
+      status satisfies never;
+      return panic("Unhandled SharePoint link status");
+  }
+};
+
+type StartedAttempt = {
+  id: SafeId<"sharepointPushAttempt">;
+  entityVersionId: SafeId<"entityVersion">;
+  baseEtag: string;
+  updatedAt: Date;
+};
+
+const CLAIM = {
+  claimed: "claimed",
+  /** A started attempt outlived its lease; its outcome is resolved first. */
+  unresolved: "unresolved",
+  busy: "busy",
+  superseded: "superseded",
+} as const;
+
+type Claim =
+  | {
+      type: typeof CLAIM.claimed;
+      attemptId: SafeId<"sharepointPushAttempt">;
+      generation: number;
+    }
+  | { type: typeof CLAIM.unresolved; attempt: StartedAttempt }
+  | { type: typeof CLAIM.busy }
+  | { type: typeof CLAIM.superseded };
+
+type ClaimOptions = {
+  writer: PushWriter;
+  link: PushingLink;
+  versionId: SafeId<"entityVersion">;
+  now: Date;
+};
+
+/**
+ * Records the attempt and takes the link's generation, so a concurrent push
+ * or a late one finds the link moved. A refused attempt of the same version
+ * starts again on the link's current tag.
+ */
+const claimPush = async ({
+  writer,
+  link,
+  versionId,
+  now,
+}: ClaimOptions): Promise<Result<Claim, SafeDbError>> =>
+  await writer.safeDb(async (tx): Promise<Claim> => {
+    const started = await tx
+      .select({
+        id: sharepointPushAttempts.id,
+        entityVersionId: sharepointPushAttempts.entityVersionId,
+        baseEtag: sharepointPushAttempts.baseEtag,
+        updatedAt: sharepointPushAttempts.updatedAt,
+      })
+      .from(sharepointPushAttempts)
+      .where(
+        and(
+          eq(sharepointPushAttempts.linkId, link.id),
+          eq(sharepointPushAttempts.workspaceId, writer.workspaceId),
+          eq(
+            sharepointPushAttempts.status,
+            SHAREPOINT_PUSH_ATTEMPT_STATUS.started,
+          ),
+        ),
+      )
+      .limit(1);
+    const open = started.at(0);
+    if (open !== undefined) {
+      return open.updatedAt.getTime() > now.getTime() - PUSH_LEASE_MS
+        ? { type: CLAIM.busy }
+        : { type: CLAIM.unresolved, attempt: open };
+    }
+    const [entityRow] = await tx
+      .select({ currentVersionId: entities.currentVersionId })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.id, link.entityId),
+          eq(entities.workspaceId, writer.workspaceId),
+        ),
+      )
+      .limit(1);
+    if (entityRow?.currentVersionId !== versionId) {
+      return { type: CLAIM.superseded };
+    }
+    // audit: skip - takes the link's generation for the push; the write's outcome is audited when it settles
+    const taken = await tx
+      .update(sharepointFileLinks)
+      .set({ generation: link.generation + 1, updatedAt: sql`now()` })
+      .where(
+        and(
+          eq(sharepointFileLinks.id, link.id),
+          eq(sharepointFileLinks.workspaceId, writer.workspaceId),
+          eq(sharepointFileLinks.generation, link.generation),
+        ),
+      )
+      .returning({ id: sharepointFileLinks.id });
+    if (taken.length === 0) {
+      return { type: CLAIM.superseded };
+    }
+    const existing = await tx
+      .select({
+        id: sharepointPushAttempts.id,
+        status: sharepointPushAttempts.status,
+      })
+      .from(sharepointPushAttempts)
+      .where(
+        and(
+          eq(sharepointPushAttempts.linkId, link.id),
+          eq(sharepointPushAttempts.workspaceId, writer.workspaceId),
+          eq(sharepointPushAttempts.entityVersionId, versionId),
+        ),
+      )
+      .limit(1);
+    const previous = existing.at(0);
+    if (previous === undefined) {
+      const attemptId = createSafeId<"sharepointPushAttempt">();
+      // audit: skip - the attempt is the write's own record; its outcome is audited on the document when it settles
+      await tx.insert(sharepointPushAttempts).values({
+        id: attemptId,
+        organizationId: writer.organizationId,
+        workspaceId: writer.workspaceId,
+        linkId: link.id,
+        entityVersionId: versionId,
+        baseEtag: link.remoteEtag,
+        actorUserId: writer.userId,
+      });
+      return {
+        type: CLAIM.claimed,
+        attemptId,
+        generation: link.generation + 1,
+      };
+    }
+    if (previous.status !== SHAREPOINT_PUSH_ATTEMPT_STATUS.refused) {
+      // A committed write of this version whose link update lost a race:
+      // the link no longer names the file it wrote, so a person decides.
+      return { type: CLAIM.superseded };
+    }
+    const restarted = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointPushAttempts,
+      id: previous.id,
+      options: {
+        from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.refused],
+        to: SHAREPOINT_PUSH_ATTEMPT_STATUS.started,
+        set: {
+          baseEtag: link.remoteEtag,
+          actorUserId: writer.userId,
+          errorCode: null,
+        },
+      },
+      recordTransitionAuditEvent: async () => {
+        // audit: skip - an attempt starting again is not an outcome; the write's outcome is audited when it settles
+        await Promise.resolve();
+      },
+    });
+    return restarted.type === "transitioned"
+      ? {
+          type: CLAIM.claimed,
+          attemptId: previous.id,
+          generation: link.generation + 1,
+        }
+      : { type: CLAIM.superseded };
+  });
+
+type SettleOptions = {
+  writer: PushWriter;
+  link: PushingLink;
+  attemptId: SafeId<"sharepointPushAttempt">;
+  versionId: SafeId<"entityVersion">;
+  /** The generation the claim took. */
+  generation: number;
+  written: UploadedDriveItem;
+  /** SHA-256 of the bytes sent; the file SharePoint stores may differ. */
+  contentHash: string | null;
+};
+
+/**
+ * Records a landed write: the attempt commits with the file's new tags, and
+ * the link names the version and those tags unless it moved since the claim.
+ */
+const settlePushed = async ({
+  writer,
+  link,
+  attemptId,
+  versionId,
+  generation,
+  written,
+  contentHash,
+}: SettleOptions): Promise<Result<PushOutcome, SafeDbError>> =>
+  await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    const committed = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointPushAttempts,
+      id: attemptId,
+      options: {
+        from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
+        to: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
+        set: { pushedEtag: written.eTag, pushedCtag: written.cTag },
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        await writer.recordAuditEvent(auditTx, {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+          resourceId: link.entityId,
+          workspaceId: writer.workspaceId,
+          metadata: {
+            operation: "sharepoint_file_pushed",
+            sharepointFileLinkId: link.id,
+            entityVersionId: versionId,
+          },
+        });
+      },
+    });
+    if (committed.type !== "transitioned") {
+      return SUPERSEDED;
+    }
+    const record = {
+      remoteEtag: written.eTag,
+      remoteCtag: written.cTag,
+      syncedVersionId: versionId,
+      ...(contentHash === null ? {} : { remoteContentHash: contentHash }),
+    };
+    const moved = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointFileLinks,
+      id: link.id,
+      options: {
+        from: [link.status],
+        to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        fence: generation,
+        nextFence: generation + 1,
+        set: {
+          ...record,
+          seenEtag: null,
+          seenAt: null,
+          observedAt: null,
+          failureCode: null,
+        },
+      },
+      // The attempt's commit above records the push; the status stays in sync.
+      recordTransitionAuditEvent: async () => {
+        await Promise.resolve();
+      },
+    });
+    return moved.type === "transitioned"
+      ? { type: PUSH_OUTCOME.pushed }
+      : SUPERSEDED;
+  });
+
+type RefuseOptions = {
+  writer: PushWriter;
+  attemptId: SafeId<"sharepointPushAttempt">;
+  refusal: SharepointWriteRefusal;
+};
+
+/**
+ * Records a write SharePoint refused on its attempt. The link keeps its
+ * status; only the caller hears why.
+ */
+const settleRefused = async ({
+  writer,
+  attemptId,
+  refusal,
+}: RefuseOptions): Promise<Result<PushOutcome, SafeDbError>> =>
+  await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    // audit: skip - a refused attempt changes nothing in SharePoint or the document
+    const settled = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointPushAttempts,
+      id: attemptId,
+      options: {
+        from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
+        to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+        set: { errorCode: refusal.kind },
+      },
+      recordTransitionAuditEvent: async () => {
+        await Promise.resolve();
+      },
+    });
+    return settled.type === "transitioned" ? refused(refusal) : SUPERSEDED;
+  });
+
+type ReadItemOptions = {
+  accessToken: AccessToken;
+  link: PushableLink;
+};
+
+const readItem = async ({
+  accessToken,
+  link,
+}: ReadItemOptions): Promise<
+  Result<SharepointDriveFile, SharepointGraphError>
+> =>
+  await getSharepointDriveItem({
+    accessToken,
+    driveId: link.driveId,
+    itemId: link.itemId,
+  });
+
+type ResolveOptions = {
+  accessToken: AccessToken;
+  writer: PushWriter;
+  link: PushingLink;
+  attempt: {
+    id: SafeId<"sharepointPushAttempt">;
+    entityVersionId: SafeId<"entityVersion">;
+    baseEtag: string;
+  };
+  generation: number;
+  /** Why the write's outcome is unknown, for the attempt's record. */
+  refusal: SharepointWriteRefusal;
+  recognise: RecognisePush;
+};
+
+const RESOLUTION = {
+  landed: "landed",
+  notLanded: "not_landed",
+  theirs: "theirs",
+  /** Graph could not be read; the attempt stays started. */
+  unknown: "unknown",
+} as const;
+
+type Resolution = {
+  type: (typeof RESOLUTION)[keyof typeof RESOLUTION];
+  outcome: PushOutcome;
+};
+
+/**
+ * Settles an attempt whose answer never came. A file still carrying the
+ * attempt's base tag proves nothing landed (`if-match`); a file that moved
+ * on is the write or someone else's, as `recognise` judges.
+ */
+const resolveUnknownOutcome = async ({
+  accessToken,
+  writer,
+  link,
+  attempt,
+  generation,
+  refusal,
+  recognise,
+}: ResolveOptions): Promise<Result<Resolution, SafeDbError>> => {
+  const settle = {
+    writer,
+    link,
+    attemptId: attempt.id,
+    versionId: attempt.entityVersionId,
+    generation,
+  };
+  const item = await readItem({ accessToken, link });
+  if (Result.isError(item) || item.value.eTag === null) {
+    // The attempt stays started; its lease decides when a push looks again.
+    return Result.ok({ type: RESOLUTION.unknown, outcome: refused(refusal) });
+  }
+  const as = (type: Resolution["type"]) => (outcome: PushOutcome) => ({
+    type,
+    outcome,
+  });
+  if (item.value.eTag === attempt.baseEtag) {
+    return (await settleRefused({ ...settle, refusal })).map(
+      as(RESOLUTION.notLanded),
+    );
+  }
+  const origin = recognise({ attempt, item: item.value });
+  switch (origin) {
+    case PUSH_ORIGIN.ours:
+      return (
+        await settlePushed({
+          ...settle,
+          written: { eTag: item.value.eTag, cTag: item.value.cTag },
+          contentHash: null,
+        })
+      ).map(as(RESOLUTION.landed));
+    case PUSH_ORIGIN.theirs:
+      return (
+        await settleRefused({
+          ...settle,
+          refusal: { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged },
+        })
+      ).map(as(RESOLUTION.theirs));
+    default:
+      origin satisfies never;
+      return panic("Unhandled SharePoint push origin");
+  }
+};
+
+type PushLinkedDocumentOptions = {
+  accessToken: AccessToken;
+  link: SyncedPushableLink;
+  version: { id: SafeId<"entityVersion">; bytes: Uint8Array };
+  writer: PushWriter;
+  recognise: RecognisePush;
+  now: Date;
+};
+
+/**
+ * Writes `version` to the link's file unless the link already names it.
+ * Reads the link again after settling an earlier attempt, so the write is
+ * conditional on the tag that attempt left.
+ */
+export const pushLinkedDocument = async (
+  options: PushLinkedDocumentOptions,
+): Promise<Result<PushOutcome, SafeDbError>> => {
+  const first = await pushOnce(options);
+  if (Result.isError(first) || first.value.type !== CLAIM.unresolved) {
+    return first.map(settledOutcome);
+  }
+  const { accessToken, writer, recognise } = options;
+  const resolved = await resolveUnknownOutcome({
+    accessToken,
+    writer,
+    link: first.value.link,
+    attempt: first.value.attempt,
+    generation: first.value.link.generation,
+    refusal: {
+      kind: SHAREPOINT_WRITE_REFUSAL.upstream,
+      message: "An earlier write to the file never answered",
+    },
+    recognise,
+  });
+  if (Result.isError(resolved)) {
+    return resolved;
+  }
+  const { type, outcome } = resolved.value;
+  if (
+    type === RESOLUTION.unknown ||
+    type === RESOLUTION.theirs ||
+    outcome.type === PUSH_OUTCOME.superseded
+  ) {
+    return Result.ok(outcome);
+  }
+  const again = await writer.safeDb(
+    async (tx) =>
+      await readPushableLink(tx, {
+        workspaceId: writer.workspaceId,
+        entityId: options.link.entityId,
+      }),
+  );
+  if (Result.isError(again)) {
+    return again;
+  }
+  // A link removed, replaced, or switched to snapshot meanwhile has moved on.
+  const relinked =
+    again.value === null ? null : syncedPushableLink(again.value);
+  if (relinked === null || relinked.id !== options.link.id) {
+    return Result.ok(SUPERSEDED);
+  }
+  const second = await pushOnce({ ...options, link: relinked });
+  return second.map(settledOutcome);
+};
+
+/** A second unresolved attempt is left to its lease. */
+const settledOutcome = (result: PushOnceResult): PushOutcome =>
+  result.type === CLAIM.unresolved ? SUPERSEDED : result;
+
+type PushOnceResult =
+  | PushOutcome
+  | {
+      type: typeof CLAIM.unresolved;
+      link: PushingLink;
+      attempt: ResolveOptions["attempt"];
+    };
+
+const pushOnce = async ({
+  accessToken,
+  link: found,
+  version,
+  writer,
+  recognise,
+  now,
+}: PushLinkedDocumentOptions): Promise<Result<PushOnceResult, SafeDbError>> => {
+  const pushing = pushingLink(found);
+  if (Result.isError(pushing)) {
+    return Result.ok(refused(pushing.error));
+  }
+  const link = pushing.value;
+  if (link.syncedVersionId === version.id) {
+    return Result.ok({ type: PUSH_OUTCOME.inSync });
+  }
+  const claim = await claimPush({ writer, link, versionId: version.id, now });
+  if (Result.isError(claim)) {
+    return claim;
+  }
+  switch (claim.value.type) {
+    case CLAIM.busy:
+      return Result.ok(SUPERSEDED);
+    case CLAIM.superseded:
+      return Result.ok(SUPERSEDED);
+    case CLAIM.unresolved:
+      return Result.ok({
+        type: CLAIM.unresolved,
+        link,
+        attempt: claim.value.attempt,
+      });
+    case CLAIM.claimed:
+      break;
+    default:
+      claim.value satisfies never;
+      return panic("Unhandled SharePoint push claim");
+  }
+  const { attemptId, generation } = claim.value;
+  const written = await uploadDriveItemContent({
+    accessToken,
+    driveId: link.driveId,
+    itemId: link.itemId,
+    bytes: version.bytes,
+    ifMatch: link.remoteEtag,
+  });
+  const settle = {
+    writer,
+    link,
+    attemptId,
+    versionId: version.id,
+    generation,
+  };
+  if (Result.isOk(written)) {
+    return await settlePushed({
+      ...settle,
+      written: written.value,
+      contentHash: sha256Hex(version.bytes),
+    });
+  }
+  const refusal = written.error;
+  switch (refusal.kind) {
+    // A lost commit answer reads as either; the bytes may have landed.
+    case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
+    case SHAREPOINT_WRITE_REFUSAL.upstream:
+      return (
+        await resolveUnknownOutcome({
+          accessToken,
+          writer,
+          link,
+          attempt: {
+            id: attemptId,
+            entityVersionId: version.id,
+            baseEtag: link.remoteEtag,
+          },
+          generation,
+          refusal,
+          recognise,
+        })
+      ).map(({ outcome }) => outcome);
+    case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
+    case SHAREPOINT_WRITE_REFUSAL.throttled:
+    case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
+    case SHAREPOINT_WRITE_REFUSAL.accessDenied:
+    case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
+    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+      return await settleRefused({ ...settle, refusal });
+    default:
+      refusal satisfies never;
+      return panic("Unhandled SharePoint write refusal");
+  }
+};

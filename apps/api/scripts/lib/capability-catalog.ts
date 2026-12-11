@@ -247,6 +247,7 @@ export const DOMAIN_ACTION_VERBS = [
   "prefill",
   "prepare",
   "preview",
+  "push",
   "release",
   "remove",
   "rename",

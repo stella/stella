@@ -13,6 +13,8 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import {
   capabilityEnabled,
   grantedCapabilities,
+  NO_SHAREPOINT_POLICY,
+  SHAREPOINT_POLICY_COLUMNS,
 } from "@/api/lib/auth/microsoft365/capabilities";
 
 const config = {
@@ -44,10 +46,7 @@ const sharepointConnectionStatus = createSafeRootHandler(
       safeDb((tx) =>
         tx.query.organizationSettings.findFirst({
           where: { organizationId: { eq: session.activeOrganizationId } },
-          columns: {
-            sharepointConnectionEnabled: true,
-            microsoft365CalendarReadEnabled: true,
-          },
+          columns: SHAREPOINT_POLICY_COLUMNS,
         }),
       ),
     );
@@ -79,10 +78,7 @@ const sharepointConnectionStatus = createSafeRootHandler(
     );
 
     const connection = rows.at(0);
-    const currentPolicy = policy ?? {
-      sharepointConnectionEnabled: false,
-      microsoft365CalendarReadEnabled: false,
-    };
+    const currentPolicy = policy ?? NO_SHAREPOINT_POLICY;
     return Result.ok({
       policy: currentPolicy,
       enabledCapabilities: MICROSOFT365_CAPABILITIES.filter((capability) =>

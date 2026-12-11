@@ -400,10 +400,19 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.syncUnavailable]:
     "errors.apiCodes.sharepointSyncUnavailable",
   [SHAREPOINT_REFUSAL_CODE.notLinked]: "errors.apiCodes.sharepointNotLinked",
+  [SHAREPOINT_REFUSAL_CODE.notSynced]: "errors.apiCodes.sharepointNotSynced",
   [SHAREPOINT_REFUSAL_CODE.remoteDeleted]:
     "errors.apiCodes.sharepointRemoteDeleted",
   [SHAREPOINT_REFUSAL_CODE.linkChanged]:
     "errors.apiCodes.sharepointLinkChanged",
+  [SHAREPOINT_REFUSAL_CODE.remoteChanged]:
+    "errors.apiCodes.sharepointRemoteChanged",
+  [SHAREPOINT_REFUSAL_CODE.remoteLocked]:
+    "errors.apiCodes.sharepointRemoteLocked",
+  [SHAREPOINT_REFUSAL_CODE.writeNotGranted]:
+    "errors.apiCodes.sharepointWriteNotGranted",
+  [SHAREPOINT_REFUSAL_CODE.quotaExceeded]:
+    "errors.apiCodes.sharepointQuotaExceeded",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**

@@ -14,6 +14,7 @@ import {
   sharepointConnections,
   sharepointFileLinks,
   sharepointOAuthState,
+  sharepointPushAttempts,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -28,7 +29,10 @@ import {
   getTestDb,
   releaseTestDb,
 } from "@/api/tests/security/test-utils";
-import type { TestDatabase } from "@/api/tests/security/test-utils";
+import type {
+  TestDatabase,
+  TestDatabaseTransaction,
+} from "@/api/tests/security/test-utils";
 
 setDefaultTimeout(120_000);
 
@@ -52,6 +56,8 @@ const iv = () => Buffer.alloc(12);
 
 const linkA1 = createSafeId<"sharepointFileLink">();
 const linkB1 = createSafeId<"sharepointFileLink">();
+const attemptA1 = createSafeId<"sharepointPushAttempt">();
+const attemptB1 = createSafeId<"sharepointPushAttempt">();
 /** A document of matter A1 no link names yet. */
 const unlinkedEntityA1 = createSafeId<"entity">();
 
@@ -155,6 +161,26 @@ beforeAll(async () => {
       }),
       syncedVersionId: ids.entityVersionB1,
       createdBy: ids.userB1,
+    },
+  ]);
+  await testDb.insert(sharepointPushAttempts).values([
+    {
+      id: attemptA1,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+      linkId: linkA1,
+      entityVersionId: ids.entityVersionA1,
+      baseEtag: '"{6B0F2C1D-3E4A-4B5C-8D9E-0F1A2B3C4D5E},1"',
+      actorUserId: ids.userA1,
+    },
+    {
+      id: attemptB1,
+      organizationId: ids.orgB,
+      workspaceId: ids.wsB1,
+      linkId: linkB1,
+      entityVersionId: ids.entityVersionB1,
+      baseEtag: '"{6B0F2C1D-3E4A-4B5C-8D9E-0F1A2B3C4D5E},1"',
+      actorUserId: ids.userB1,
     },
   ]);
 });
@@ -441,5 +467,92 @@ describe("sharepoint_file_links RLS", () => {
         .from(sharepointFileLinks)
         .where(eq(sharepointFileLinks.entityId, unlinkedEntityA1)),
     ).toEqual([]);
+  });
+});
+
+describe("sharepoint_push_attempts RLS", () => {
+  const attemptIds = (rows: { id: SafeId<"sharepointPushAttempt"> }[]) =>
+    rows.map(({ id }) => id);
+  const selectAttempts = async (tx: TestDatabaseTransaction) =>
+    await tx
+      .select({ id: sharepointPushAttempts.id })
+      .from(sharepointPushAttempts);
+
+  test("a member of the matter reads its link's attempts and no other organization's", async () => {
+    const rows = await scopedQuery(
+      [ids.wsA1, ids.wsB1],
+      ids.orgA,
+      selectAttempts,
+      ids.userA1,
+    );
+    expect(attemptIds(rows)).toEqual([attemptA1]);
+  });
+
+  test("a member of another matter in the organization sees no attempt", async () => {
+    const rows = await scopedQuery(
+      [ids.wsA2],
+      ids.orgA,
+      selectAttempts,
+      ids.userA2,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  test("another organization cannot change or delete an attempt, even naming its matter", async () => {
+    const changed = await scopedQuery(
+      [ids.wsB1],
+      ids.orgA,
+      async (tx) =>
+        await tx
+          .update(sharepointPushAttempts)
+          .set({ baseEtag: "forged" })
+          .where(eq(sharepointPushAttempts.id, attemptB1))
+          .returning({ id: sharepointPushAttempts.id }),
+      ids.userA1,
+    );
+    const deleted = await scopedQuery(
+      [ids.wsB1],
+      ids.orgA,
+      async (tx) =>
+        await tx
+          .delete(sharepointPushAttempts)
+          .where(eq(sharepointPushAttempts.id, attemptB1))
+          .returning({ id: sharepointPushAttempts.id }),
+      ids.userA1,
+    );
+    expect([changed, deleted]).toEqual([[], []]);
+    expect(
+      await testDb
+        .select({ baseEtag: sharepointPushAttempts.baseEtag })
+        .from(sharepointPushAttempts)
+        .where(eq(sharepointPushAttempts.id, attemptB1)),
+    ).toEqual([{ baseEtag: '"{6B0F2C1D-3E4A-4B5C-8D9E-0F1A2B3C4D5E},1"' }]);
+  });
+
+  test("an attempt cannot be written for another organization's link", async () => {
+    const forged = await refusalOf(
+      async () =>
+        await scopedQuery(
+          [ids.wsA1],
+          ids.orgA,
+          async (tx) =>
+            await tx.insert(sharepointPushAttempts).values({
+              organizationId: ids.orgA,
+              workspaceId: ids.wsA1,
+              linkId: linkB1,
+              entityVersionId: ids.entityVersionA1,
+              baseEtag: "forged",
+              actorUserId: ids.userA1,
+            }),
+          ids.userA1,
+        ),
+    );
+    expect(isPgError(forged, PG_ERROR.INSUFFICIENT_PRIVILEGE)).toBe(true);
+    expect(
+      await testDb
+        .select({ id: sharepointPushAttempts.id })
+        .from(sharepointPushAttempts)
+        .where(eq(sharepointPushAttempts.linkId, linkB1)),
+    ).toEqual([{ id: attemptB1 }]);
   });
 });

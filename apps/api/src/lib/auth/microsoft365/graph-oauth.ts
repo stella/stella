@@ -9,10 +9,11 @@ import { Result } from "better-result";
  * and derive the tenant-scoped v2.0 endpoints directly — no discovery, no
  * SSRF surface (the hosts are constants).
  *
- * Every requested scope is READ-ONLY and delegated (the user's own grant):
- * Microsoft enforces the ACLs on every downstream read, so the system never
- * mirrors a permission model. The read-only property is enforced at compile
- * time in the capability scope catalogue, not by discipline.
+ * Every requested scope is delegated (the user's own grant): Microsoft
+ * enforces the ACLs on every downstream call, so the system never mirrors a
+ * permission model. Every scope is read-only except one, writing file
+ * content, which an organization enables on its own; the capability scope
+ * catalogue enforces both at compile time, not by discipline.
  */
 import * as v from "valibot";
 

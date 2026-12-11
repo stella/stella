@@ -36,6 +36,7 @@ test("an unset deployment flag and a new organization leave calendar reads off",
       {
         sharepointConnectionEnabled: false,
         microsoft365CalendarReadEnabled: calendarColumn.default === true,
+        sharepointFileWriteEnabled: false,
       },
       "calendar.read",
     ),

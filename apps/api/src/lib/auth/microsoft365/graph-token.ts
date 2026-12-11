@@ -16,6 +16,7 @@ import {
   delegatedScopes,
   grantedCapabilities,
   scopeSet,
+  SHAREPOINT_POLICY_COLUMNS,
 } from "@/api/lib/auth/microsoft365/capabilities";
 import {
   decryptSharepointSecret,
@@ -43,6 +44,39 @@ const TOKEN_EXPIRY_BUFFER_MS = 60_000;
 const TOKEN_COLLABORATORS = {
   getSharepointOAuthConfig,
   refreshAccessToken: refreshSharepointAccessToken,
+};
+
+const CAPABILITY_REFUSAL = {
+  missing: {
+    message: "Microsoft capability missing",
+    writeHint:
+      "Reconnect the Microsoft account in stella's SharePoint settings and grant file write access.",
+  },
+  disabled: {
+    message: "Microsoft capability is not enabled",
+    writeHint:
+      "Ask an organization administrator to allow SharePoint file writes.",
+  },
+} as const;
+
+/**
+ * A token that cannot carry `capability`: the member has not granted it, or
+ * the organization has it turned off. A refused file write names its code
+ * and the step that allows it.
+ */
+const capabilityRefused = (
+  capability: Microsoft365Capability,
+  reason: keyof typeof CAPABILITY_REFUSAL,
+): HandlerError<403> => {
+  const { message, writeHint } = CAPABILITY_REFUSAL[reason];
+  return capability === "files.readwrite"
+    ? new HandlerError({
+        status: 403,
+        code: SHAREPOINT_REFUSAL_CODE.writeNotGranted,
+        message,
+        hint: writeHint,
+      })
+    : new HandlerError({ status: 403, message });
 };
 
 /** Columns `ensureSharepointAccessToken` needs from a connection row. */
@@ -283,12 +317,7 @@ const refreshStoredSharepointAccessToken = async (
       return Result.err(reconnectRequiredError());
     }
     if (!stored.capabilityGranted) {
-      return Result.err(
-        new HandlerError({
-          status: 403,
-          message: "Microsoft capability missing",
-        }),
-      );
+      return Result.err(capabilityRefused(capability, "missing"));
     }
 
     // Re-decrypt what we just stored so the returned value is minted through
@@ -337,31 +366,18 @@ export const acquireSharepointAccessToken = async (
       return Result.err(reconnectRequiredError());
     }
     if (!grantedCapabilities(connection.scope).includes(capability)) {
-      return Result.err(
-        new HandlerError({
-          status: 403,
-          message: "Microsoft capability missing",
-        }),
-      );
+      return Result.err(capabilityRefused(capability, "missing"));
     }
     const policy = yield* Result.await(
       safeDb((tx) =>
         tx.query.organizationSettings.findFirst({
           where: { organizationId: { eq: connection.organizationId } },
-          columns: {
-            sharepointConnectionEnabled: true,
-            microsoft365CalendarReadEnabled: true,
-          },
+          columns: SHAREPOINT_POLICY_COLUMNS,
         }),
       ),
     );
     if (!capabilityEnabled(policy, capability)) {
-      return Result.err(
-        new HandlerError({
-          status: 403,
-          message: "Microsoft capability is not enabled",
-        }),
-      );
+      return Result.err(capabilityRefused(capability, "disabled"));
     }
     const requestedScope = delegatedScopes({
       requested: [],
@@ -438,12 +454,7 @@ export const acquireSharepointAccessToken = async (
         }),
       );
       if (admission === "denied") {
-        return Result.err(
-          new HandlerError({
-            status: 403,
-            message: "Microsoft capability is not enabled",
-          }),
-        );
+        return Result.err(capabilityRefused(capability, "disabled"));
       }
       if (admission === "stale") {
         return Result.err(reconnectRequiredError());

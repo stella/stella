@@ -927,6 +927,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/sharepoint/connect": "crud",
   "POST /v1/sharepoint/imports/:workspaceId": "crud",
   "POST /v1/sharepoint/links/:workspaceId/:entityId/sync": "crud",
+  "POST /v1/sharepoint/links/:workspaceId/:entityId/push": "crud",
   "POST /v1/signals/:signalId/acceptances": "crud",
   "POST /v1/signals/:signalId/assignments": "crud",
   "POST /v1/signals/:signalId/dismissals": "crud",

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -18,7 +19,14 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
+type SharepointFileCapability = Extract<
+  Microsoft365Capability,
+  "files.read" | "files.readwrite"
+>;
+
 type WithSharepointGraphOptions<T, E> = {
+  /** What the call does in Graph; the token must carry it. */
+  capability: SharepointFileCapability;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   safeDb: SafeDb;
@@ -40,14 +48,15 @@ export const sharepointNotConnectedError = (): HandlerError<404> =>
   });
 
 /**
- * Runs one delegated Graph file read as the signed-in person: checks both
+ * Runs one delegated Graph file call as the signed-in person: checks both
  * enablement gates, loads that person's own connection in the active
- * organization, acquires a token that carries the file capability
- * (refreshing it when needed), and runs `call`. When Graph
+ * organization, acquires a token that carries `capability` (refreshing it
+ * when needed), and runs `call`. When Graph
  * no longer accepts the token (a revoked grant), the connection is marked for
  * reconnect so the status endpoint reports it.
  */
 export const withSharepointGraph = async <T, E = never>({
+  capability,
   organizationId,
   userId,
   safeDb,
@@ -106,7 +115,7 @@ export const withSharepointGraph = async <T, E = never>({
       acquireSharepointAccessToken({
         connection,
         safeDb,
-        capability: "files.read",
+        capability,
         permit: grantThirdPartyOutboundPermit(),
         recordAuditEvent,
         signal,

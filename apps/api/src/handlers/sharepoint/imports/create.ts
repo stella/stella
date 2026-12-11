@@ -178,6 +178,7 @@ const importSharepointFiles = createSafeHandler(
 
     const results = yield* Result.await(
       withSharepointGraph({
+        capability: "files.read",
         organizationId,
         userId: user.id,
         safeDb,

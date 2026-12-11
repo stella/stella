@@ -229,6 +229,8 @@ export type SafeIdType =
   | "outboundAction"
   | "sharepointConnection"
   | "sharepointFileLink"
+  // parser-output-unchanged: Adds the SharePoint push attempt id kind; no parser reads or emits it.
+  | "sharepointPushAttempt"
   | "sharepointOAuthState"
   | "styleSet"
   | "taskAssignee"

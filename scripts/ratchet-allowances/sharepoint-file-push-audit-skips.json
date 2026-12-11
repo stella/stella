@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 4,
+  "reason": "A push's intermediate writes (taking the link's generation, recording or restarting its attempt, and an attempt refused without a link change) change nothing in SharePoint or the document; the attempt row is the write's own record with its actor, the pushed write is audited on the document when it settles, and every link status change is audited."
+}

@@ -85,3 +85,46 @@ test("selective file opt-out retains calendar policy only for the authorized org
     microsoft365CalendarReadEnabled: { old: false, new: true },
   });
 });
+
+test("the write opt-in follows the capability list and leaves with files", async () => {
+  const events: AuditEvent[] = [];
+  const recordAuditEvent: AuditRecorder = async (_tx, event) => {
+    events.push(...(Array.isArray(event) ? event : [event]));
+  };
+  const handler = createSetSharepointCapabilities(() => true);
+  const setCapabilities = async (
+    capabilities: ("files.read" | "calendar.read" | "files.readwrite")[],
+  ) =>
+    await handler.handler(
+      asTestRaw<Parameters<typeof handler.handler>[0]>({
+        body: { capabilities },
+        safeDb: createSafeDb(testDb, [], ids.orgA, ids.userA1),
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        memberRole: sessionMemberRole("owner"),
+        recordAuditEvent,
+        request: new Request(
+          "https://api.example.test/v1/sharepoint/capabilities",
+        ),
+        route: "/v1/sharepoint/capabilities",
+      }),
+    );
+  const readPolicy = async () =>
+    await testDb
+      .select({
+        file: organizationSettings.sharepointConnectionEnabled,
+        write: organizationSettings.sharepointFileWriteEnabled,
+      })
+      .from(organizationSettings)
+      .where(eq(organizationSettings.organizationId, ids.orgA));
+
+  await setCapabilities(["files.read", "files.readwrite"]);
+  expect(await readPolicy()).toEqual([{ file: true, write: true }]);
+
+  await setCapabilities(["calendar.read"]);
+  expect(await readPolicy()).toEqual([{ file: false, write: false }]);
+  expect(events.map((event) => event.changes)).toMatchObject([
+    { sharepointFileWriteEnabled: { old: false, new: true } },
+    { sharepointFileWriteEnabled: { old: true, new: false } },
+  ]);
+});
