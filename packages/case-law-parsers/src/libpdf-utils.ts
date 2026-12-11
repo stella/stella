@@ -240,6 +240,7 @@ export const buildFontStyleRanges = (
     const bold = isBoldFont(span.fontName);
     const italic = /italic|oblique/iu.test(span.fontName);
 
+    // parser-output-unchanged: token scan matches identical span ranges without per-span RegExp compilation
     // Find this span's tokens in the remaining line text with any whitespace
     // separating adjacent tokens, without compiling a RegExp per span.
     const tokens = text.trim().split(/\s+/u);

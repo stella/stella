@@ -962,6 +962,7 @@ const readNumbering = (blocks: readonly Block[]): Reading => {
           startPriority =
             reading.accepted.at(0)?.number === start.startingAt ? 0 : 2;
         }
+        // parser-output-unchanged: explicit field copy preserves identical reading object shape and values
         return {
           style: candidateStyle,
           start,
