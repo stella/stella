@@ -36,19 +36,58 @@ const cellRetry = createSafeHandler(
   async function* ({ workspaceId, session, user, scopedDb, safeDb, body }) {
     const { entityId, propertyId } = body;
 
-    const property = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.properties.findFirst({
+    const preflight = yield* Result.await(
+      safeDb(async (tx) => {
+        const property = await tx.query.properties.findFirst({
           columns: { id: true, tool: true },
           where: {
             id: { eq: propertyId },
             workspaceId: { eq: workspaceId },
           },
-        }),
-      ),
+        });
+        if (!property) {
+          return { status: "property-not-found" as const };
+        }
+        if (property.tool.type !== "ai-model") {
+          return { status: "not-ai-extracted" as const };
+        }
+
+        const entity = await tx.query.entities.findFirst({
+          columns: { id: true, currentVersionId: true, readOnly: true },
+          where: {
+            id: { eq: entityId },
+            workspaceId: { eq: workspaceId },
+          },
+        });
+        if (!entity?.currentVersionId) {
+          return { status: "entity-not-found" as const };
+        }
+        if (entity.readOnly) {
+          return { status: "read-only" as const };
+        }
+
+        // Fail fast on locked cells so the user sees an explicit 409
+        // instead of a silent no-op (the worker also skips locked cells
+        // inside `processOneBatch`, so omitting this check would still be
+        // safe — just user-hostile).
+        const lockedRows = await tx
+          .select({ metadata: cellMetadata.metadata })
+          .from(cellMetadata)
+          .where(
+            and(
+              eq(cellMetadata.entityVersionId, entity.currentVersionId),
+              eq(cellMetadata.propertyId, propertyId),
+            ),
+          );
+        if (lockedRows.at(0)?.metadata.locked === true) {
+          return { status: "locked" as const };
+        }
+
+        return { status: "ready" as const };
+      }),
     );
 
-    if (!property) {
+    if (preflight.status === "property-not-found") {
       return Result.err(
         new HandlerError({
           status: 404,
@@ -56,8 +95,7 @@ const cellRetry = createSafeHandler(
         }),
       );
     }
-
-    if (property.tool.type !== "ai-model") {
+    if (preflight.status === "not-ai-extracted") {
       return Result.err(
         new HandlerError({
           status: 400,
@@ -65,20 +103,7 @@ const cellRetry = createSafeHandler(
         }),
       );
     }
-
-    const entity = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.entities.findFirst({
-          columns: { id: true, currentVersionId: true, readOnly: true },
-          where: {
-            id: { eq: entityId },
-            workspaceId: { eq: workspaceId },
-          },
-        }),
-      ),
-    );
-
-    if (!entity?.currentVersionId) {
+    if (preflight.status === "entity-not-found") {
       return Result.err(
         new HandlerError({
           status: 404,
@@ -86,7 +111,7 @@ const cellRetry = createSafeHandler(
         }),
       );
     }
-    if (entity.readOnly) {
+    if (preflight.status === "read-only") {
       return Result.err(
         new HandlerError({
           status: 409,
@@ -94,26 +119,7 @@ const cellRetry = createSafeHandler(
         }),
       );
     }
-    const entityVersionId = entity.currentVersionId;
-
-    // Fail fast on locked cells so the user sees an explicit 409
-    // instead of a silent no-op (the worker also skips locked cells
-    // inside `processOneBatch`, so omitting this check would still be
-    // safe — just user-hostile).
-    const lockedRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({ metadata: cellMetadata.metadata })
-          .from(cellMetadata)
-          .where(
-            and(
-              eq(cellMetadata.entityVersionId, entityVersionId),
-              eq(cellMetadata.propertyId, propertyId),
-            ),
-          ),
-      ),
-    );
-    if (lockedRows.at(0)?.metadata.locked === true) {
+    if (preflight.status === "locked") {
       return Result.err(
         new HandlerError({ status: 409, message: "Cell is locked" }),
       );

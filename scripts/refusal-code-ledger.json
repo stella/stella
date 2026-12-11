@@ -721,7 +721,7 @@
   },
   {
     "id": "require-refusal-code::apps/api/src/handlers/clauses/versions/restore.ts::<module>::status 404",
-    "count": 3,
+    "count": 2,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
@@ -1376,7 +1376,7 @@
   },
   {
     "id": "require-refusal-code::apps/api/src/handlers/entities/versions/restore.ts::<module>::status 404",
-    "count": 2,
+    "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
