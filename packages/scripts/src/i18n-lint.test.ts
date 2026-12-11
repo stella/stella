@@ -202,7 +202,7 @@ describe("stella brand form across inflected locales", () => {
     [
       "cs",
       "V stella AI, s stella AI, přes stella Style, mimo stella Style a k stella AI.",
-      "Ve službě stella AI, se službou stella AI, přes styl stella Style, mimo stylu stella Style a ke službě stella AI.",
+      "Ve službě stella AI, se službou stella AI, přes styl stella Style, mimo styl stella Style a ke službě stella AI.",
     ],
     [
       "sk",

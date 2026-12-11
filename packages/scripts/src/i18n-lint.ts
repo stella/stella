@@ -628,7 +628,7 @@ const STELLA_PREPOSITIONS = {
     od: "genitive",
     k: "dative",
     ke: "dative",
-    o: "locative",
+    o: null,
     na: null,
     po: null,
     při: "locative",
@@ -638,7 +638,7 @@ const STELLA_PREPOSITIONS = {
     bez: "genitive",
     pro: "accusative",
     přes: "accusative",
-    mimo: "genitive",
+    mimo: "accusative",
     kromě: "genitive",
   },
   sk: {
