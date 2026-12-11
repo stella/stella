@@ -70,6 +70,17 @@ const parseLedger = (text: string, label: string): string[] => {
   return expandLedger(rows);
 };
 
+const compiledGlobs = new Map<string, Bun.Glob>();
+
+const matchGlob = (pattern: string, file: string): boolean => {
+  let matcher = compiledGlobs.get(pattern);
+  if (matcher === undefined) {
+    matcher = new Bun.Glob(pattern);
+    compiledGlobs.set(pattern, matcher);
+  }
+  return matcher.match(file);
+};
+
 /** Whether `rule` (plugin-qualified) is on for `file` once every override
  *  has applied, in order. */
 export const ruleApplies = (
@@ -80,14 +91,13 @@ export const ruleApplies = (
   let on = false;
   for (const override of overrides) {
     const level = override.rules[rule];
+    if (level === undefined) {
+      continue;
+    }
     const excluded = (override.excludeFiles ?? []).some((glob) =>
-      new Bun.Glob(glob).match(file),
+      matchGlob(glob, file),
     );
-    if (
-      level !== undefined &&
-      !excluded &&
-      override.files.some((glob) => new Bun.Glob(glob).match(file))
-    ) {
+    if (!excluded && override.files.some((glob) => matchGlob(glob, file))) {
       on = level !== "off";
     }
   }

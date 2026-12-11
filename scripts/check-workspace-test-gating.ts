@@ -171,6 +171,17 @@ export const scriptCollectors = (
   });
 };
 
+const compiledIgnoreGlobs = new Map<string, Bun.Glob>();
+
+const matchesIgnorePattern = (pattern: string, file: string): boolean => {
+  let matcher = compiledIgnoreGlobs.get(pattern);
+  if (matcher === undefined) {
+    matcher = new Bun.Glob(pattern);
+    compiledIgnoreGlobs.set(pattern, matcher);
+  }
+  return matcher.match(file);
+};
+
 /**
  * Whether `bun test <args>`, run in the package root, collects `file` (a
  * package-relative path). Bun skips hidden directories and node_modules,
@@ -210,7 +221,7 @@ export const bunTestCollects = (
     }
     filters.push(arg);
   }
-  if (ignores.some((pattern) => new Bun.Glob(pattern).match(file))) {
+  if (ignores.some((pattern) => matchesIgnorePattern(pattern, file))) {
     return false;
   }
   return (
