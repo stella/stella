@@ -788,6 +788,8 @@ export type NetworkBaselineEntry = {
   requestCounts?: Record<string, number>;
   // Optional so baselines written before the counter existed still parse.
   dbQueries?: Record<string, number>;
+  // Optional so baselines written before transaction budgets existed still parse.
+  dbTransactions?: Record<string, number>;
   // Optional so baselines written before the response-size dimension existed
   // still parse. Bytes, rounded up to the next KiB by the writer.
   responseSizes?: Record<string, number>;
@@ -1019,6 +1021,43 @@ const pushDbQueryProblems = ({
   }
 };
 
+const pushDbTransactionProblems = ({
+  route,
+  entry,
+  metrics,
+  problems,
+}: {
+  route: string;
+  entry: NetworkBaselineEntry;
+  metrics: RouteNetworkMetrics;
+  problems: string[];
+}) => {
+  const baselineTransactions = entry.dbTransactions ?? {};
+  for (const key of Object.keys(baselineTransactions)) {
+    if (metrics.missingTransactionCounts[key] === undefined) {
+      continue;
+    }
+    problems.push(
+      `DB transaction count missing on ${route}: ${key}\n` +
+        `  This request has a committed DB-transaction budget, but the response did\n` +
+        `  not expose the x-db-transactions header. Restore the dev/test transaction\n` +
+        `  counter before trusting this route's transaction budget.`,
+    );
+  }
+  for (const [key, observed] of Object.entries(metrics.transactions)) {
+    const budget = baselineTransactions[key];
+    if (budget === undefined || observed <= dbTransactionAllowance(budget)) {
+      continue;
+    }
+    problems.push(
+      `DB transactions per request grew on ${route}: ${key} ran ${budget} -> ${observed} transactions\n` +
+        `  The endpoint now opens more database transactions for the same page.\n` +
+        `  Share a single scoped safeDb() transaction for contiguous DB work\n` +
+        `  (never across remote I/O) or, if the extra phase is required, ${WRITE_HINT}.`,
+    );
+  }
+};
+
 const pushResponseSizeProblems = ({
   route,
   entry,
@@ -1103,6 +1142,8 @@ const pushImprovementNotices = ({
 // without masking the failure mode it exists for.
 export const dbQueryAllowance = (budget: number): number =>
   budget + Math.max(2, Math.ceil(budget * 0.15));
+
+export const dbTransactionAllowance = (budget: number): number => budget;
 
 // Response bodies wobble run to run: generated ids, timestamps, and
 // locale-formatted numbers all shift byte counts by a few percent without
@@ -1206,6 +1247,7 @@ export const diffNetworkBaseline = (
     // hits, timing) and re-noticing it every run would be noise; tightening
     // happens via a deliberate rewrite.
     pushDbQueryProblems({ route, entry, metrics, problems });
+    pushDbTransactionProblems({ route, entry, metrics, problems });
     // Same one-directional policy as DB-query budgets: a smaller payload is
     // never a failure, only a growth beyond the allowance is.
     pushResponseSizeProblems({ route, entry, metrics, problems });
@@ -1262,6 +1304,8 @@ const isNetworkBaselineEntry = (
     (value["requestCounts"] === undefined ||
       isNumberRecord(value["requestCounts"])) &&
     (value["dbQueries"] === undefined || isNumberRecord(value["dbQueries"])) &&
+    (value["dbTransactions"] === undefined ||
+      isNumberRecord(value["dbTransactions"])) &&
     (value["responseSizes"] === undefined ||
       isNumberRecord(value["responseSizes"]))
   );
@@ -1305,6 +1349,15 @@ export const mergeNetworkBaseline = (
         dbQueries[key] = Math.max(dbQueries[key] ?? 0, count);
       }
     }
+    const dbTransactions: Record<string, number> = {};
+    for (const source of [
+      previous?.dbTransactions ?? {},
+      metrics.transactions,
+    ]) {
+      for (const [key, count] of Object.entries(source)) {
+        dbTransactions[key] = Math.max(dbTransactions[key] ?? 0, count);
+      }
+    }
     const responseSizes: Record<string, number> = {};
     for (const source of [
       previous?.responseSizes ?? {},
@@ -1314,6 +1367,14 @@ export const mergeNetworkBaseline = (
         responseSizes[key] = Math.max(responseSizes[key] ?? 0, bytes);
       }
     }
+    const sortedDbTransactions = Object.fromEntries(
+      Object.entries(dbTransactions).toSorted(([a], [b]) => {
+        if (a < b) {
+          return -1;
+        }
+        return a > b ? 1 : 0;
+      }),
+    );
     merged[route] = {
       depth: Math.max(
         metrics.depth,
@@ -1331,6 +1392,9 @@ export const mergeNetworkBaseline = (
       dbQueries: Object.fromEntries(
         Object.entries(dbQueries).toSorted(([a], [b]) => a.localeCompare(b)),
       ),
+      ...(Object.keys(sortedDbTransactions).length > 0
+        ? { dbTransactions: sortedDbTransactions }
+        : {}),
       // Rounded up to the next KiB here (the writer), not at measurement time,
       // so the raw max observed across write runs is what gets rounded once.
       responseSizes: Object.fromEntries(

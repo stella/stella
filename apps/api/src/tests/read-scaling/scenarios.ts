@@ -12,6 +12,7 @@ import { readBillingDraftSettings } from "@/api/handlers/desktop-time-entries/bi
 import resolveDesktopMatters from "@/api/handlers/desktop-time-entries/resolve";
 import readFilesystemTree from "@/api/handlers/entities/filesystem-tree/get";
 import readEntities from "@/api/handlers/entities/list";
+import readGroupCounts from "@/api/handlers/entities/read-group-counts";
 import readVersions from "@/api/handlers/entities/versions/list";
 import listSecurityEmails from "@/api/handlers/me/security-emails";
 import readSsoSignIn from "@/api/handlers/me/sso-sign-in";
@@ -84,6 +85,41 @@ export const readScalingScenarios = [
           transactionRoundTrips: counter.transactions,
           responseBytes: Buffer.byteLength(JSON.stringify(response)),
           rows: response.items.length,
+        };
+      }),
+  },
+  {
+    name: "entity group counts",
+    expectedRows: 1,
+    definition: readGroupCounts,
+    budget: { maxTransactionRoundTrips: 2 },
+    measure: async (fixture: ReadFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await readGroupCounts.handler(
+          asTestRaw<Parameters<typeof readGroupCounts.handler>[0]>({
+            workspaceId: fixture.workspaceId,
+            user: { id: fixture.userId },
+            session: { activeOrganizationId: fixture.organizationId },
+            memberRole: sessionMemberRole("owner"),
+            body: { groupByPropertyId: "_kind" },
+            safeDb: fixture.safeDb,
+            request: new Request(
+              "https://example.test/v1/entities/group-counts",
+            ),
+            route:
+              "/v1/entities/:workspaceId/group-counts" satisfies ApiRoutePath,
+          }),
+        );
+        if (response instanceof HttpStatusResponse) {
+          panic(
+            "Entity group counts scaling requires a successful handler response",
+          );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          rows: response.counts.length,
         };
       }),
   },

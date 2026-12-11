@@ -12,6 +12,7 @@ import {
 } from "@/api/tests/read-scaling/entity-fixture";
 import {
   readScalingViolations,
+  type ScalingAbsoluteBudget,
   writeScalingViolations,
 } from "@/api/tests/read-scaling/measurement";
 import { organizationCreateScalingScenario } from "@/api/tests/read-scaling/organization-create";
@@ -19,6 +20,11 @@ import { readScalingScenarios } from "@/api/tests/read-scaling/scenarios";
 import { writeScalingScenarios } from "@/api/tests/read-scaling/write-scenarios";
 
 const testState = createTestState({ file: import.meta.path, config: env });
+
+const scenarioBudget = (scenario: {
+  name: string;
+  budget?: ScalingAbsoluteBudget | undefined;
+}): ScalingAbsoluteBudget | undefined => scenario.budget;
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "registered handler scaling",
@@ -68,7 +74,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               expect(at10.transactionRoundTrips).toBeGreaterThan(0);
             }
             expect(
-              readScalingViolations({ small: at10, large: at200 }),
+              readScalingViolations({
+                small: at10,
+                large: at200,
+                budget: scenarioBudget(scenario),
+              }),
             ).toEqual([]);
           }
         } finally {

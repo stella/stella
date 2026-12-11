@@ -58,6 +58,7 @@ test("successive write recordings retain declarations and timing-conditional pea
           requests,
           requestCounts: { "GET /conditional": 3, "GET /observed": 2 },
           dbQueries: { "GET /conditional": 8, "GET /observed": 4 },
+          dbTransactions: { "GET /conditional": 2, "GET /observed": 1 },
           responseSizes: { "GET /conditional": 8192, "GET /observed": 4096 },
         },
       },

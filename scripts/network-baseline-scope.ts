@@ -18,6 +18,7 @@ type BaselineEntry = {
   requests: string[];
   requestCounts?: Record<string, number>;
   dbQueries?: Record<string, number>;
+  dbTransactions?: Record<string, number>;
   responseSizes?: Record<string, number>;
 };
 type Baseline = Record<string, BaselineEntry>;
@@ -64,6 +65,7 @@ const isBaselineEntry = (value: unknown): value is BaselineEntry => {
   for (const field of [
     "requestCounts",
     "dbQueries",
+    "dbTransactions",
     "responseSizes",
   ] as const) {
     const budgets = value[field];
@@ -84,6 +86,7 @@ const isBaselineEntry = (value: unknown): value is BaselineEntry => {
       "requests",
       "requestCounts",
       "dbQueries",
+      "dbTransactions",
       "responseSizes",
     ].includes(field),
   );
@@ -200,6 +203,7 @@ const touchedRoutesInTree = (
 const PER_REQUEST_KEYS = [
   "requestCounts",
   "dbQueries",
+  "dbTransactions",
   "responseSizes",
 ] as const;
 

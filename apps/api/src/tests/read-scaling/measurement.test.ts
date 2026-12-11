@@ -47,6 +47,26 @@ describe("fixed-page read scaling", () => {
       readScalingViolations({ small, large: { ...small, rows: 0 } }),
     ).toThrow("nonempty pages");
   });
+  test("catches constant statement and transaction regressions against absolute ceilings", () => {
+    const regressed = { ...small, statements: 7, transactionRoundTrips: 3 };
+    expect(
+      readScalingViolations({
+        small: regressed,
+        large: regressed,
+        budget: { maxStatements: 5, maxTransactionRoundTrips: 2 },
+      }),
+    ).toEqual([
+      "statements budget exceeded: 7 > 5",
+      "transaction round trips budget exceeded: 3 > 2",
+    ]);
+    expect(
+      readScalingViolations({
+        small,
+        large: small,
+        budget: { maxStatements: 5, maxTransactionRoundTrips: 2 },
+      }),
+    ).toEqual([]);
+  });
 });
 
 describe("write scaling", () => {
