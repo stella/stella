@@ -32,7 +32,9 @@ const separator = fc.constantFrom(" ", "  ", "\n", " \n ", "\t", " ");
 const join = (parts: readonly string[], separators: readonly string[]) =>
   parts
     .map((part, index) =>
-      index === 0 ? part : `${separators.at(index % separators.length)}${part}`,
+      index === 0
+        ? part
+        : `${separators.at(index % separators.length) ?? " "}${part}`,
     )
     .join("");
 
