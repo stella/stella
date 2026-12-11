@@ -9,14 +9,16 @@ import {
   projectPlainText,
 } from "@stll/legal-ast/document-ast";
 
+import { chunkDocument } from "@/api/lib/corpus-index/chunking";
 import { readGzipJson } from "@/api/lib/gzip-json";
+import { toPlainCorpusText } from "@/api/mcp/tool-utils";
 
 const parseSkUsDocumentXhtml = guardParser(uncheckedParseSkUsDocumentXhtml);
 
 const FIXTURES = new URL("__fixtures__/", import.meta.url);
 
 /** A recorded `dms/content` response: the decision as base64 XHTML. */
-const parsedFixture = async (name: string, caseNumber: string) => {
+const parsedFixtureResult = async (name: string, caseNumber: string) => {
   const payload = await readGzipJson(
     new URL(`${name}.content.json.gz`, FIXTURES),
   );
@@ -36,8 +38,11 @@ const parsedFixture = async (name: string, caseNumber: string) => {
     decisionDate: undefined,
     decisionType: undefined,
     documentUrl: "https://www.ustavnysud.sk/docDownload/fixture",
-  }).documentAst.blocks;
+  });
 };
+
+const parsedFixture = async (name: string, caseNumber: string) =>
+  (await parsedFixtureResult(name, caseNumber)).documentAst.blocks;
 
 /** What search and the reader see: the text the stored inlines project to. */
 const textOf = (block: HeadingBlock | ParagraphBlock): string =>
@@ -413,6 +418,35 @@ test("IV. ÚS 344/2012: a parenthesis left open at a page break goes on onto the
       text.includes("proti Csaba Csipai a spol. C-472/11 z 21. 2. 2013)"),
     ),
   ).toBe(true);
+});
+
+test("reader prose has single word gaps after the layout has been read", async () => {
+  const { documentAst, fulltext } = await parsedFixtureResult(
+    "sk-us-iv-us-344-2012",
+    "fixture",
+  );
+  const excerpt = /S\s+prihliadnutím\s+na\s+uvedené\s+ústavný\s+súd/u;
+  const paragraph = paragraphs(documentAst.blocks).find((block) =>
+    excerpt.test(textOf(block)),
+  );
+  const mcpText = toPlainCorpusText({
+    blocks: documentAst.blocks,
+    fulltext: null,
+  });
+  const indexed = chunkDocument({ ast: documentAst, fallbackText: "" })
+    .map((chunk) => chunk.text)
+    .join("\n\n");
+  for (const text of [
+    paragraph?.plainText,
+    paragraph && textOf(paragraph),
+    fulltext,
+    mcpText,
+    indexed,
+  ]) {
+    expect(text?.match(excerpt)?.[0]).toBe(
+      "S prihliadnutím na uvedené ústavný súd",
+    );
+  }
 });
 
 test("III. ÚS 298/2018: the unlabelled paragraph that opens the reasoning is paragraph 1 of the printed run", async () => {

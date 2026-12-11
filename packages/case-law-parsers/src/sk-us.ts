@@ -50,6 +50,7 @@ import { createBlockAnchorAllocator } from "@stll/legal-ast/block-anchors";
 import { COURT_PARAGRAPH_NUMBERING_LIMITS } from "@stll/legal-ast/court-paragraph-numbers";
 import {
   hasInlineChildren,
+  plainTextOf,
   withUniqueBlockIdentities,
 } from "@stll/legal-ast/document-ast";
 // parser-output-unchanged: imports the document AST from its package owner
@@ -92,6 +93,11 @@ import {
   letterGapCounts,
   normalizeUnicode,
 } from "@stll/text-normalize";
+
+import {
+  collapseInlineLayoutSpaces,
+  preservesInlineLayoutSpaces,
+} from "./inline-layout-spaces";
 
 /**
  * What a dropped anonymized run reads as.
@@ -155,8 +161,10 @@ const TITLE_FONT_SIZE = 14;
 /** One visual line of the document, with the size it was rendered at. */
 type MarkupLine = {
   inlines: Inline[];
+  /** Source text used by structure recognition, including layout gaps. */
   text: string;
   fontSize: number;
+  spacing?: "preserved" | "projected";
   /** A blank line that separates two pages rather than two paragraphs. */
   pageBreak?: true;
 };
@@ -210,7 +218,11 @@ const readMarkupLines = ($: cheerio.CheerioAPI): MarkupLine[] => {
     }
   };
 
-  const appendRun = (inlines: readonly Inline[], fontSize: number): void => {
+  const appendRun = (
+    inlines: readonly Inline[],
+    fontSize: number,
+    preserve: boolean,
+  ): void => {
     for (const [index, lineInlines] of splitAtLineBreaks(inlines).entries()) {
       if (index > 0) {
         close();
@@ -218,18 +230,25 @@ const readMarkupLines = ($: cheerio.CheerioAPI): MarkupLine[] => {
       const text = inlinesToPlainText(lineInlines);
       if (open === null) {
         open = { inlines: [...lineInlines], text, fontSize };
-        continue;
+      } else {
+        open.inlines.push(...lineInlines);
+        open.text += text;
+        open.fontSize = Math.max(open.fontSize, fontSize);
       }
-      open.inlines.push(...lineInlines);
-      open.text += text;
-      open.fontSize = Math.max(open.fontSize, fontSize);
+      if (preserve) {
+        open.spacing = "preserved";
+      }
     }
   };
 
-  const visit = (node: cheerio.Cheerio<AnyNode>): void => {
+  const visit = (node: cheerio.Cheerio<AnyNode>, preserve: boolean): void => {
     node.contents().each((_, child) => {
       if (isText(child)) {
-        appendRun([{ type: "text", text: child.data }], DEFAULT_FONT_SIZE);
+        appendRun(
+          [{ type: "text", text: child.data }],
+          DEFAULT_FONT_SIZE,
+          preserve,
+        );
         return;
       }
       if (!isTag(child)) {
@@ -241,6 +260,7 @@ const readMarkupLines = ($: cheerio.CheerioAPI): MarkupLine[] => {
         return;
       }
       const element = $(child);
+      const preservesSpacing = preserve || preservesInlineLayoutSpaces(child);
       if (child.name === "br") {
         close();
         return;
@@ -252,6 +272,8 @@ const readMarkupLines = ($: cheerio.CheerioAPI): MarkupLine[] => {
             anonymized: element.hasClass(ANONYMIZED_CLASS),
           }),
           fontSize,
+          preservesSpacing ||
+            element.find("*").toArray().some(preservesInlineLayoutSpaces),
         );
         return;
       }
@@ -260,14 +282,16 @@ const readMarkupLines = ($: cheerio.CheerioAPI): MarkupLine[] => {
       if (["p", "td", "th", "tr"].includes(child.name)) {
         close();
       }
-      visit(element);
+      visit(element, preservesSpacing);
       if (["p", "td", "th", "tr"].includes(child.name)) {
         close();
       }
     });
   };
 
-  visit($("body"));
+  const body = $("body");
+  const root = body.get(0);
+  visit(body, root !== undefined && preservesInlineLayoutSpaces(root));
   close();
 
   // A line's inlines are trimmed with its text, so a paragraph joined from
@@ -723,6 +747,9 @@ const readTextLayerSeams = (lines: readonly MarkupLine[]): MarkupLine[] => {
   }
   const words = wholeWordsOf(lines);
   return lines.flatMap((line) => {
+    if (line.spacing === "preserved") {
+      return [line];
+    }
     const offsets = Array.from(
       line.text.matchAll(LOST_LINE_BREAK),
       (match) => match.index,
@@ -804,6 +831,16 @@ const readTypography = (
 
 type Section = SkDocumentSection;
 
+const readerInlines = (line: MarkupLine): Inline[] =>
+  line.spacing === undefined
+    ? collapseInlineLayoutSpaces(line.inlines)
+    : line.inlines;
+
+const readerLine = (line: MarkupLine) => {
+  const inlines = readerInlines(line);
+  return { inlines, plainText: plainTextOf(inlines) };
+};
+
 const headingBlock = ({
   id,
   anchorId,
@@ -821,8 +858,7 @@ const headingBlock = ({
   level,
   ...(level === 1 ? { role: "decision-title" as const } : {}),
   ...(level === 2 ? { role: "section-heading" as const } : {}),
-  inlines: line.inlines,
-  plainText: line.text,
+  ...readerLine(line),
 });
 
 /**
@@ -839,9 +875,10 @@ const joinLines = (above: MarkupLine, below: MarkupLine): MarkupLine => {
     ENDS_IN_GLUED_HYPHEN.test(above.text) && /^\S/u.test(below.text);
   const separator: Inline[] = glued ? [] : [{ type: "text", text: " " }];
   return {
-    inlines: [...above.inlines, ...separator, ...below.inlines],
+    inlines: [...readerInlines(above), ...separator, ...readerInlines(below)],
     text: `${above.text}${glued ? "" : " "}${below.text}`,
     fontSize: Math.max(above.fontSize, below.fontSize),
+    spacing: "projected",
   };
 };
 
@@ -1023,8 +1060,7 @@ const flushParagraph = (builder: BlockBuilder): void => {
     anchorId: builder.makeAnchor(`p${builder.blockCount}`),
     type: "paragraph",
     ...(role === null ? {} : { role }),
-    inlines: line.inlines,
-    plainText: line.text,
+    ...readerLine(line),
   });
 };
 
@@ -1122,8 +1158,7 @@ const readOpeningFormula = (
     ),
     type: "paragraph",
     role: "opening-formula",
-    inlines: line.inlines,
-    plainText: line.text,
+    ...readerLine(line),
   });
   return true;
 };
@@ -1165,11 +1200,13 @@ const readPartMarker = (builder: BlockBuilder, line: MarkupLine): boolean => {
           inlines: previous.inlines,
           text: previous.plainText,
           fontSize: line.fontSize,
+          spacing: "projected",
         },
         line,
       );
-      previous.inlines = joined.inlines;
-      previous.plainText = joined.text;
+      const { inlines, plainText } = readerLine(joined);
+      previous.inlines = inlines;
+      previous.plainText = plainText;
       return true;
     }
     pushHeading(builder, line, 1, "h-title");
@@ -1235,8 +1272,7 @@ const readClosingMarker = (
       anchorId: builder.makeAnchor(`p${builder.blockCount}`),
       type: "paragraph",
       role: "closing",
-      inlines: line.inlines,
-      plainText: line.text,
+      ...readerLine(line),
     });
     return true;
   }
@@ -1477,7 +1513,8 @@ const classifyLines = (lines: readonly MarkupLine[]): Block[] => {
       index += 1;
       continue;
     }
-    const lostBreaks = lostBreakOffsets(line.text, builder);
+    const lostBreaks =
+      line.spacing === "preserved" ? [] : lostBreakOffsets(line.text, builder);
     if (lostBreaks.length > 0) {
       const parts = splitLineAt(line, lostBreaks);
       readLines.splice(index, 1, ...parts);
@@ -1621,7 +1658,9 @@ export const parseSkUsDocumentXhtml = ({
   const lines = readTextLayerSeams(removePageFurniture(readMarkupLines($)));
   const words = typographyWords(lines);
   for (const line of lines) {
-    setInlines(line, readTypography(line.inlines, words));
+    if (line.spacing !== "preserved") {
+      setInlines(line, readTypography(line.inlines, words));
+    }
   }
   const blocks = withUniqueBlockIdentities(
     courtParagraphNumbers(classifyLines(lines), {

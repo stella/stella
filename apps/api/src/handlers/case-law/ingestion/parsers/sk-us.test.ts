@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { parseSkUsDocumentXhtml as uncheckedParseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
 import { hasInlineChildren, plainTextOf } from "@stll/legal-ast/document-ast";
+import { assertProperty } from "@stll/property-testing";
 
 import { segmentDecision } from "@/api/handlers/case-law/ingestion/segmenter";
 import { readGzipJson } from "@/api/lib/gzip-json";
@@ -44,6 +46,46 @@ const inlinesOf = (blocks: readonly Block[]): Inline[] => {
 
 const roleOf = (block: Block): string | undefined =>
   "role" in block ? block.role : undefined;
+
+test("layout gaps collapse in prose and survive in tables and preformatted markup", () => {
+  const { fulltext, documentAst } = parse(
+    "<html><body><p><span>First <strong>  finding</strong>   follows.</span></p>" +
+      "<table><tr><td>Cell   value</td><td>Other   cell</td></tr></table>" +
+      '<pre>Exact   alignment</pre><div style="white-space: pre-wrap">Styled   alignment</div>' +
+      "<p><span>Final   finding.</span></p></body></html>",
+  );
+  const reader = documentAst.blocks
+    .map((block) => ("inlines" in block ? plainTextOf(block.inlines) : ""))
+    .join("\n\n");
+  for (const text of [fulltext, reader]) {
+    expect(text).toContain("First finding follows.");
+    expect(text).toContain("Final finding.");
+    expect(text).toContain("Cell   value");
+    expect(text).toContain("Other   cell");
+    expect(text).toContain("Exact   alignment");
+    expect(text).toContain("Styled   alignment");
+  }
+});
+
+test("runs spanning formatting collapse only in prose", () => {
+  const spaces = fc
+    .integer({ min: 1, max: 8 })
+    .map((length) => " ".repeat(length));
+  assertProperty(
+    "runs spanning formatting collapse only in prose",
+    fc.property(spaces, spaces, (before, after) => {
+      const gap = before + after;
+      const { fulltext } = parse(
+        `<p><span>Prose${before}<b>${after}follows.</b></span></p>` +
+          `<pre>Verbatim${gap}example</pre>` +
+          `<table><tr><td>Cell${gap}value</td></tr></table>`,
+      );
+      expect(fulltext).toContain("Prose follows.");
+      expect(fulltext).toContain(`Verbatim${gap}example`);
+      expect(fulltext).toContain(`Cell${gap}value`);
+    }),
+  );
+});
 
 describe("the document the court renders as markup", () => {
   test("a preamble title spanning large-font lines is one reader heading", () => {
