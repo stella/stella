@@ -922,6 +922,13 @@ const HU_DECISION_TYPES = [
  */
 const HU_POSSESSIVE_ENDINGS = ["e", "a"] as const;
 
+/**
+ * Collapse a typographic dash before a Hungarian accusative suffix on a
+ * letter-spaced operative introduction (`H A T Á R O Z A T – ot.` -> `határozatot`).
+ */
+const operativeIntroKey = (key: string): string =>
+  key.replace(/ ?[–—-] ?(ot|et|t)$/u, "$1");
+
 export const huDecisionTypeFrom = (
   lines: readonly string[],
 ): string | undefined => {
@@ -937,9 +944,10 @@ export const huDecisionTypeFrom = (
     if (matched !== undefined) {
       return matched;
     }
+    const introKey = operativeIntroKey(key);
     const accusative = HU_DECISION_TYPES.find((type) =>
-      OPERATIVE_INTRODUCTIONS.has(key)
-        ? key.startsWith(type.slice(0, 4))
+      OPERATIVE_INTRODUCTIONS.has(introKey)
+        ? introKey.startsWith(type.slice(0, 4))
         : false,
     );
     if (accusative !== undefined) {
@@ -951,17 +959,22 @@ export const huDecisionTypeFrom = (
 
 /**
  * Whether a short line introduces the operative part: its accusative
- * introduction (`Í T É L E T E T :`), or, below a header, the kind printed
- * alone (`V é g z é s`). Above a header the same word is the title block's.
+ * introduction (`Í T É L E T E T :`, `H A T Á R O Z A T – ot.`), or, below a
+ * header, the kind printed alone (`V é g z é s`). Above a header the same word
+ * is the title block's.
  */
 const opensOperativePart = (
   key: string,
   text: string,
   belowHeader: boolean,
-): boolean =>
-  text.length <= 40 &&
-  (OPERATIVE_INTRODUCTIONS.has(key) ||
-    (belowHeader && HU_DECISION_TYPES.some((type) => type === key)));
+): boolean => {
+  const introKey = operativeIntroKey(key);
+  return (
+    text.length <= 40 &&
+    (OPERATIVE_INTRODUCTIONS.has(introKey) ||
+      (belowHeader && HU_DECISION_TYPES.some((type) => type === key)))
+  );
+};
 
 /** `Az ügy száma:      Gfv.VI.30.091/2025/4.` */
 const DOCKET_LABEL = "az ügy száma:";
@@ -1157,8 +1170,8 @@ const inlinesOf = (runs: readonly DocRun[]): Inline[] =>
 
 // ── Paragraph numbers ────────────────────────────────────
 
-/** `[1]`, `[42]`: the number the court itself cites its paragraphs by. */
-const COURT_PARAGRAPH_NUMBER = /^\[(?<number>\d{1,4})\]\s*/u;
+/** `[1]`, `[1.]`, `[42]`: the number the court itself cites its paragraphs by. */
+const COURT_PARAGRAPH_NUMBER = /^\[(?<number>\d{1,4})\.?\]\s*/u;
 
 /**
  * The bracketed number a body line opens with, on its first line or after

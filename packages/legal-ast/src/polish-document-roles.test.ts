@@ -479,3 +479,14 @@ describe("a Polish recital that rules in its last clause", () => {
     expect(plRulingClauseStart("Sąd, oddala apelację")).toBeUndefined();
   });
 });
+
+describe("multi-line Polish signing blocks", () => {
+  test("recognizes newline-joined dotted signing labels and rejects named bench lines", () => {
+    expect(
+      isPlSignatureLine(
+        "Przewodniczący:\n.................................\nCzłonkowie:\n……………………….",
+      ),
+    ).toBe(true);
+    expect(isPlSignatureLine("Przewodniczący: Jan Kowalski")).toBe(false);
+  });
+});

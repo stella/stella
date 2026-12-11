@@ -2,7 +2,7 @@
   "type": "parser",
   "name": "PL_KIS",
   "key": "pl-kis",
-  "parserVersion": 38,
+  "parserVersion": 39,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",

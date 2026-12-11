@@ -108,6 +108,7 @@ import type {
   Inline,
   ParagraphRole,
 } from "@stll/legal-ast/document-ast";
+import { projectPlainText } from "@stll/legal-ast/document-ast";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { sha256Hex } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
@@ -691,7 +692,7 @@ type CzUohsDocumentInput = {
  * the head of the first page (`*UOHSX00BKPME*`): the filing system's, not
  * the decision's words.
  */
-const DOCUMENT_BARCODE_RE = /^\*?UOHSX[0-9A-Z]{7}\*?$/u;
+const DOCUMENT_BARCODE_RE = /^\*?UOHSX[0-9A-Z]{7}\*?$/iu;
 
 /**
  * Roles by the decision's own parts: the head matter and the operative part
@@ -887,7 +888,7 @@ export const czUohsDocumentAst = ({
     const id = `b${index + 1}`;
     const anchorId = `p-${index + 1}`;
     const inlines: Inline[] = pdfRunInlines(runs);
-    const plainText = texts[index] ?? "";
+    const plainText = projectPlainText(inlines);
     const heading = headings[index];
     if (heading !== undefined) {
       return {
@@ -911,13 +912,14 @@ export const czUohsDocumentAst = ({
     };
   });
   for (const { label, noteId, runs } of notes) {
-    const plainText = textOf(runs);
+    const inlines = pdfRunInlines(runs);
+    const plainText = projectPlainText(inlines);
     blocks.push({
       id: `b${blocks.length + 1}`,
       anchorId: noteId,
       type: "paragraph",
       note: { type: "footnote", label, noteId },
-      inlines: pdfRunInlines(runs),
+      inlines,
       plainText,
     });
   }

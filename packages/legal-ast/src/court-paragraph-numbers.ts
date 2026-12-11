@@ -20,7 +20,11 @@
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import { closedQuotationParagraphStarts } from "./closed-quotation-paragraphs";
-import type { Block, ParagraphBlock } from "./document-ast.js";
+import {
+  type Block,
+  type ParagraphBlock,
+  projectPlainText,
+} from "./document-ast.js";
 import { normalizeInlineLine, stripInlineLinePrefix } from "./inline-line.js";
 import {
   COURT_PARAGRAPH_MARKER_PATTERNS,
@@ -1069,7 +1073,7 @@ const withNumber = (
     ...block,
     number: candidate.number,
     inlines: line.inlines,
-    plainText: line.plainText,
+    plainText: projectPlainText(line.inlines),
   };
 };
 
