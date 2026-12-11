@@ -42,7 +42,7 @@
     "@stll/folio-react": "catalog:",
     "@stll/locales": "workspace:*",
     "@stll/portable-path": "workspace:*",
-    "@stll/time": "0.4.3",
+    "@stll/time": "0.5.0",
     "@stll/ui": "workspace:*",
     "@stll/workspace-ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",

@@ -253,7 +253,7 @@
     "@stll/sha256": "workspace:*",
     "@stll/skills": "workspace:*",
     "@stll/text-normalize": "workspace:*",
-    "@stll/time": "0.4.3",
+    "@stll/time": "0.5.0",
     "better-result": "catalog:",
     "hyparquet": "^1.34.1",
     "valibot": "catalog:"
