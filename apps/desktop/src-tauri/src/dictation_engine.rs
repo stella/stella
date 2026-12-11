@@ -1620,16 +1620,13 @@ fn capture(
   };
   // Ends when `Recorder::finish` drops the sender, or the recorder is gone.
   if let Some(app) = meter {
-    loop {
-      match stopped.recv_timeout(METER_INTERVAL) {
-        Err(RecvTimeoutError::Timeout) => {
-          if dictation_preview::accepts_level(app)
-            && let Some(dbfs) = lock(&opened.tape).take_level()
-          {
-            dictation_preview::level(app, dbfs);
-          }
-        }
-        Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+    while let Err(RecvTimeoutError::Timeout) =
+      stopped.recv_timeout(METER_INTERVAL)
+    {
+      if dictation_preview::accepts_level(app)
+        && let Some(dbfs) = lock(&opened.tape).take_level()
+      {
+        dictation_preview::level(app, dbfs);
       }
     }
   } else {
