@@ -15,6 +15,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { CASE_LAW_LIVE_LEGACY_RAW_INDEX } from "@/api/lib/legal-search/case-law-legacy-reference-sql";
 import {
   RAW_LAYOUT_MODE,
   reconcileCaseLawRawLayoutPage,
@@ -138,9 +139,18 @@ test(
     const plan = await client.transaction(async (tx) => {
       await tx.query("SET LOCAL enable_seqscan = off");
       await tx.query("SET LOCAL enable_bitmapscan = off");
-      const explained = await tx.query(`EXPLAIN (COSTS OFF) ${query.sql}`, [
-        ...query.params,
-      ]);
+      // The generic plan, which a pooled prepared statement settles on: a
+      // bound value proves no partial index predicate there, so the
+      // predicate's constants must be spelled inline for the index to apply.
+      expect(query.params).toEqual([sourceId, 1]);
+      // The simple protocol, which binds nothing, so the parameters stay
+      // unknown to the planner.
+      const [explained] = await tx.exec(
+        `EXPLAIN (COSTS OFF, GENERIC_PLAN) ${query.sql}`,
+      );
+      if (explained === undefined) {
+        return panic("EXPLAIN returned no result");
+      }
       return explained.rows.map((row) => {
         const line = isRecord(row) ? row["QUERY PLAN"] : undefined;
         return typeof line === "string"
@@ -148,9 +158,7 @@ test(
           : panic("EXPLAIN row has no plan text");
       });
     });
-    expect(plan.join("\n")).toContain(
-      "case_law_decisions_live_legacy_raw_source_idx",
-    );
+    expect(plan.join("\n")).toContain(CASE_LAW_LIVE_LEGACY_RAW_INDEX);
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -254,36 +262,39 @@ test(
   DB_TEST_TIMEOUT_MS, // timeout: the census and two sweeps share a ten-second object-store deadline.
 );
 
+/** The CREATE INDEX a migration file holds for one index. */
+const migrationCreate = (directory: string, indexName: string): string => {
+  const migration = readFileSync(
+    nodePath.resolve(
+      import.meta.dir,
+      "../../../drizzle",
+      directory,
+      "migration.sql",
+    ),
+    "utf-8",
+  );
+  return (
+    migration
+      .split("--> statement-breakpoint")
+      .find((part) => part.includes(`CREATE INDEX CONCURRENTLY "${indexName}"`))
+      ?.trim() ?? panic(`Migration has no CREATE INDEX for ${indexName}.`)
+  );
+};
+
 test(
+  // The live legacy raw index is built online and checked against its online
+  // declaration in `db/case-law-live-legacy-raw-index.db.test.ts`.
   "migration indexes match the schema-built source indexes",
   async () => {
-    for (const { directory, indexName } of [
+    for (const { create, indexName } of [
       {
-        directory: "20260928171000_case_law_live_legacy_raw_source_idx",
-        indexName: "case_law_decisions_live_legacy_raw_source_idx",
-      },
-      {
-        directory: "20260928171100_case_law_source_id_page_idx",
+        create: migrationCreate(
+          "20260928171100_case_law_source_id_page_idx",
+          "case_law_decisions_source_id_page_idx",
+        ),
         indexName: "case_law_decisions_source_id_page_idx",
       },
     ]) {
-      const migration = readFileSync(
-        nodePath.resolve(
-          import.meta.dir,
-          "../../../drizzle",
-          directory,
-          "migration.sql",
-        ),
-        "utf-8",
-      );
-      const create = migration
-        .split("--> statement-breakpoint")
-        .find((part) =>
-          part.includes(`CREATE INDEX CONCURRENTLY "${indexName}"`),
-        );
-      if (create === undefined) {
-        panic(`Migration has no CREATE INDEX for ${indexName}.`);
-      }
       const copyName = `${indexName}_migration`;
       await client.query(
         create
