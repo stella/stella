@@ -17,7 +17,6 @@ import {
   selectCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
-import { publicLawReadDb } from "@/api/lib/public-law-read-db";
 
 /**
  * The corpus payload readers, bound to this deployment's denial list.
@@ -47,6 +46,9 @@ export const readCorpusTombstones: CorpusTombstoneReader = async (
   if (packed.length === 0) {
     return new Set();
   }
+  // Parser planning imports the readers without a database. Only a read
+  // using the default denial list needs to load the deployment's pools.
+  const { publicLawReadDb } = await import("@/api/lib/public-law-read-db");
   return await publicLawReadDb(
     async (tx) => await selectCorpusTombstones(tx, packed),
   );
