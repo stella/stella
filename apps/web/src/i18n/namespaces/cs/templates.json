@@ -522,7 +522,7 @@
     "description": "Opakovaně použitelné formátování dokumentů pro vzory a nové dokumenty",
     "editor": {
       "bodyText": "Základní text",
-      "createFromStella": "Vytvořit variantu z aplikace stella Style",
+      "createFromStella": "Vytvořit variantu ze stylu stella Style",
       "createTitle": "Vytvořit sadu stylů",
       "description": "Upravte systém dokumentu a před uložením zkontrolujte výsledek.",
       "double": "Dvojité",

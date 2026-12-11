@@ -50,7 +50,7 @@
     "batchFailed": "Koncepty se nepodařilo vytvořit. Zkuste to znovu.",
     "billingDraftsForgetPreference": "Zapomenout preferenci",
     "billingDraftsGranted": "stella AI navrhuje popisy vašich časových záznamů z podrobností, které každý záznam zobrazuje.",
-    "billingDraftsManaged": "Vaše organizace v tomto počítači vypnula návrhy od aplikace stella AI.",
+    "billingDraftsManaged": "Vaše organizace v tomto počítači vypnula návrhy od služby stella AI.",
     "billingDraftsPreference": "Vaše preference pro návrhy",
     "billingDraftsRevoked": "stella AI nenavrhne žádný popis, dokud ji nepovolíte.",
     "billingDraftsTitle": "Návrhy stella AI",
@@ -142,7 +142,7 @@
       },
       "aiDraftProvider": "poskytovateli AI, kterého používá vaše kancelář, nebo poskytovateli stella AI",
       "control": "Nic se nezaznamenává, dokud nestisknete Začít zaznamenávat. Kdykoli můžete pozastavit, vyloučit aplikace nebo smazat kterýkoli den.",
-      "detailsStay": "Názvy oken, názvy dokumentů a domény webů zůstávají v tomto počítači, pokud si nevyžádáte návrh od aplikace stella AI",
+      "detailsStay": "Názvy oken, názvy dokumentů a domény webů zůstávají v tomto počítači, pokud si nevyžádáte návrh od služby stella AI",
       "never": {
         "audio": "Zvuk z mikrofonu",
         "keystrokes": "Stisky kláves ani psaný text",
@@ -159,7 +159,7 @@
       },
       "recordedTitle": "Co se zaznamenává",
       "sent": {
-        "aiDrafts": "Návrhy od aplikace stella AI, o které po udělení souhlasu požádáte. Ke každému stella AI použije: {inputs}. Vše jde k {provider}, jen kvůli napsání návrhu; stella návrh ani to, co se kvůli němu odeslalo, neukládá.",
+        "aiDrafts": "Návrhy od služby stella AI, o které po udělení souhlasu požádáte. Ke každému stella AI použije: {inputs}. Vše jde k {provider}, jen kvůli napsání návrhu; stella návrh ani to, co se kvůli němu odeslalo, neukládá.",
         "timeEntries": "Časové záznamy, které vytvoříte: spis, datum, délka, popis, fakturovatelnost a případné fakturační kódy"
       },
       "sentTitle": "Co opouští tento počítač",
@@ -793,7 +793,7 @@
     "customWords": {
       "add": "Přidat",
       "count": "{count, number} z {limit, number}",
-      "description": "Například jména klientů nebo anglické výrazy, které používáte v češtině. Ukládají se v tomto počítači pro tento účet a odesílají se jen s diktátem, k převodu přes aplikaci stella AI a k úpravě pomocí AI. Když přepisuje model řeči v tomto počítači a úprava pomocí AI je vypnutá, stella opraví jejich pravopis přímo v tomto počítači.",
+      "description": "Například jména klientů nebo anglické výrazy, které používáte v češtině. Ukládají se v tomto počítači pro tento účet a odesílají se jen s diktátem, k převodu přes službu stella AI a k úpravě pomocí AI. Když přepisuje model řeči v tomto počítači a úprava pomocí AI je vypnutá, stella opraví jejich pravopis přímo v tomto počítači.",
       "duplicate": "Toto slovo už v seznamu je.",
       "failed": "Seznam se nepodařilo uložit. Zkuste to znovu.",
       "full": "Seznam pojme nejvýše {limit, number} slov. Chcete-li přidat další, nějaké odeberte.",
@@ -1547,8 +1547,8 @@
     },
     "destination": {
       "cloud": "stella AI",
-      "cloudDescription": "Zvuk se k přepisu odešle do aplikace stella AI a poskytovateli modelu vybraného v nastavení Diktování. stella ho neukládá.",
-      "cloudDescriptionModel": "Zvuk se k přepisu odešle do aplikace stella AI a poskytovateli modelu {model}. stella ho neukládá.",
+      "cloudDescription": "Zvuk se k přepisu odešle do služby stella AI a poskytovateli modelu vybraného v nastavení Diktování. stella ho neukládá.",
+      "cloudDescriptionModel": "Zvuk se k přepisu odešle do služby stella AI a poskytovateli modelu {model}. stella ho neukládá.",
       "loadingModel": "Kontroluje se model stella AI pro přepis…",
       "localDescription": "Nahrávka zůstane v tomto počítači.",
       "localMissing": "Abyste mohli přepisovat v tomto počítači, stáhněte si v Nastavení v části Diktování řečový model.",

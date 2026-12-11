@@ -144,10 +144,7 @@ describe("stella brand form across inflected locales", () => {
   });
 
   test.each([
-    [
-      "cs",
-      "v ve z ze do od k ke o na po při s se u za bez pro přes mimo kromě",
-    ],
+    ["cs", "v ve z ze do od k ke o na po při s u za bez pro přes mimo kromě"],
     ["sk", "v vo z zo do od k ku o na po pri s so u za bez pre cez mimo okrem"],
   ])(
     "flags every %s preposition before a bare or compound brand name",
@@ -172,6 +169,7 @@ describe("stella brand form across inflected locales", () => {
     ["sk", "v aplikácii stella"],
     ["sk", "z aplikácie stella desktop"],
     ["cs", "úv stella"],
+    ["cs", "Jak se stella liší?"],
     ["sk", "v stellač"],
     ["cs", "vo stella"],
     ["sk", "při stella"],
@@ -184,7 +182,7 @@ describe("stella brand form across inflected locales", () => {
     [
       "cs",
       "Ve stella desktop, ze stella Style a přes stella web.",
-      "V aplikaci stella desktop, z aplikace stella Style a přes aplikaci stella web.",
+      "V aplikaci stella desktop, ze stylu stella Style a přes aplikaci stella web.",
     ],
     [
       "cs",
@@ -200,6 +198,16 @@ describe("stella brand form across inflected locales", () => {
       "sk",
       "Ku stella, s stella a pre stella.",
       "K aplikácii stella, s aplikáciou stella a pre aplikáciu stella.",
+    ],
+    [
+      "cs",
+      "V stella AI, s stella AI, přes stella Style, mimo stella Style a k stella AI.",
+      "Ve službě stella AI, se službou stella AI, přes styl stella Style, mimo stylu stella Style a ke službě stella AI.",
+    ],
+    [
+      "sk",
+      "So stella AI, zo stella Style, ku stella AI, cez stella AI a pri stella Style.",
+      "So službou stella AI, zo štýlu stella Style, k službe stella AI, cez službu stella AI a pri štýle stella Style.",
     ],
     [
       "cs",
@@ -230,12 +238,39 @@ describe("stella brand form across inflected locales", () => {
     ).toEqual({
       value:
         "Jak se stella liší v aplikaci stella desktop? Na stella, za stella a po stella.",
-      needsReview: ["se stella", "Na stella", "za stella", "po stella"],
+      needsReview: ["Na stella", "za stella", "po stella"],
     });
-    const value = "So stella, na stella, za stella a po stella.";
+    const value = "So stella, ide o stella, na stella, za stella a po stella.";
     expect(fixStellaPrepositions(value, "sk")).toEqual({
-      value,
-      needsReview: ["So stella", "na stella", "za stella", "po stella"],
+      value:
+        "S aplikáciou stella, ide o stella, na stella, za stella a po stella.",
+      needsReview: ["o stella", "na stella", "za stella", "po stella"],
+    });
+  });
+
+  test("reads ICU prose without changing select keys, arguments, tags or escaping", () => {
+    const input =
+      "{v, select, stella {Ve <stella>STELLA AI</stella> a z <em>stella</em> Style '{x}'} other {v {stella} <v>registru</v>}}";
+    const expected =
+      "{v, select, stella {Ve službě <stella>stella AI</stella> a ze stylu <em>stella</em> Style '{x}'} other {v {stella} <v>registru</v>}}";
+    expect(hasBareUngrammaticalStella(input, "cs")).toBe(true);
+    expect(fixStellaPrepositions(input, "cs")).toEqual({
+      value: expected,
+      needsReview: [],
+    });
+    expect(hasBareUngrammaticalStella(expected, "cs")).toBe(false);
+    expect(fixStellaPrepositions(expected, "cs")).toEqual({
+      value: expected,
+      needsReview: [],
+    });
+  });
+
+  test("does not join words across ICU arguments or alternative branches", () => {
+    const input = "{v, select, stella {v {stella} stella v} other {stella}}";
+    expect(hasBareUngrammaticalStella(input, "cs")).toBe(false);
+    expect(fixStellaPrepositions(input, "cs")).toEqual({
+      value: input,
+      needsReview: [],
     });
   });
 });

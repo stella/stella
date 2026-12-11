@@ -50,7 +50,7 @@
     "batchFailed": "Koncepty sa nepodarilo vytvoriť. Skúste to znova.",
     "billingDraftsForgetPreference": "Zabudnúť preferenciu",
     "billingDraftsGranted": "stella AI navrhuje popisy vašich časových záznamov z podrobností, ktoré každý záznam zobrazuje.",
-    "billingDraftsManaged": "Vaša organizácia v tomto počítači vypla návrhy od aplikácie stella AI.",
+    "billingDraftsManaged": "Vaša organizácia v tomto počítači vypla návrhy od služby stella AI.",
     "billingDraftsPreference": "Vaša preferencia pre návrhy",
     "billingDraftsRevoked": "stella AI nenavrhne žiadny popis, kým ju nepovolíte.",
     "billingDraftsTitle": "Návrhy stella AI",
@@ -142,7 +142,7 @@
       },
       "aiDraftProvider": "poskytovateľovi AI, ktorého používa vaša kancelária, alebo poskytovateľovi stella AI",
       "control": "Nič sa nezaznamenáva, kým nestlačíte Začať zaznamenávať. Kedykoľvek môžete pozastaviť, vylúčiť aplikácie alebo vymazať ktorýkoľvek deň.",
-      "detailsStay": "Názvy okien, názvy dokumentov a domény webov zostávajú v tomto počítači, pokiaľ si nevyžiadate návrh od aplikácie stella AI",
+      "detailsStay": "Názvy okien, názvy dokumentov a domény webov zostávajú v tomto počítači, pokiaľ si nevyžiadate návrh od služby stella AI",
       "never": {
         "audio": "Zvuk z mikrofónu",
         "keystrokes": "Stlačenia klávesov ani písaný text",
@@ -159,7 +159,7 @@
       },
       "recordedTitle": "Čo sa zaznamenáva",
       "sent": {
-        "aiDrafts": "Návrhy od aplikácie stella AI, o ktoré po udelení súhlasu požiadate. Ku každému stella AI použije: {inputs}. Všetko ide k {provider}, len na napísanie návrhu; stella návrh ani to, čo sa kvôli nemu odoslalo, neukladá.",
+        "aiDrafts": "Návrhy od služby stella AI, o ktoré po udelení súhlasu požiadate. Ku každému stella AI použije: {inputs}. Všetko ide k {provider}, len na napísanie návrhu; stella návrh ani to, čo sa kvôli nemu odoslalo, neukladá.",
         "timeEntries": "Časové záznamy, ktoré vytvoríte: spis, dátum, trvanie, popis, fakturovateľnosť a prípadné fakturačné kódy"
       },
       "sentTitle": "Čo opúšťa tento počítač",
@@ -793,7 +793,7 @@
     "customWords": {
       "add": "Pridať",
       "count": "{count, number} z {limit, number}",
-      "description": "Napríklad mená klientov alebo anglické výrazy, ktoré používate v slovenčine. Ukladajú sa v tomto počítači pre tento účet a odosielajú sa len s diktátom, na prevod cez aplikáciu stella AI a na úpravu pomocou AI. Keď prepisuje model reči v tomto počítači a úprava pomocou AI je vypnutá, stella opraví ich pravopis priamo v tomto počítači.",
+      "description": "Napríklad mená klientov alebo anglické výrazy, ktoré používate v slovenčine. Ukladajú sa v tomto počítači pre tento účet a odosielajú sa len s diktátom, na prevod cez službu stella AI a na úpravu pomocou AI. Keď prepisuje model reči v tomto počítači a úprava pomocou AI je vypnutá, stella opraví ich pravopis priamo v tomto počítači.",
       "duplicate": "Toto slovo už v zozname je.",
       "failed": "Zoznam sa nepodarilo uložiť. Skúste to znova.",
       "full": "Zoznam pojme najviac {limit, number} slov. Ak chcete pridať ďalšie, niektoré odoberte.",
@@ -1547,8 +1547,8 @@
     },
     "destination": {
       "cloud": "stella AI",
-      "cloudDescription": "Zvuk sa na prepis odošle do aplikácie stella AI a poskytovateľovi modelu vybraného v nastaveniach Diktovania. stella ho neukladá.",
-      "cloudDescriptionModel": "Zvuk sa na prepis odošle do aplikácie stella AI a poskytovateľovi modelu {model}. stella ho neukladá.",
+      "cloudDescription": "Zvuk sa na prepis odošle do služby stella AI a poskytovateľovi modelu vybraného v nastaveniach Diktovania. stella ho neukladá.",
+      "cloudDescriptionModel": "Zvuk sa na prepis odošle do služby stella AI a poskytovateľovi modelu {model}. stella ho neukladá.",
       "loadingModel": "Kontroluje sa model stella AI na prepis…",
       "localDescription": "Nahrávka zostane v tomto počítači.",
       "localMissing": "Ak chcete prepisovať v tomto počítači, stiahnite si v Nastaveniach v časti Diktovanie rečový model.",

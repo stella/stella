@@ -328,7 +328,7 @@
           "title": "Kompatibilní s MCP"
         },
         "2": {
-          "body": "Příkazy CLI se generují z registru nástrojů MCP, takže se obě rozhraní vyvíjejí společně s aplikací stella.",
+          "body": "Příkazy CLI se generují z registru nástrojů MCP, takže obě rozhraní zůstávají v souladu, i když se stella vyvíjí.",
           "title": "Jeden registr schopností"
         },
         "3": {

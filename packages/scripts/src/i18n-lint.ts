@@ -29,7 +29,10 @@
  *                   state, grandfathering today's violations.
  */
 import { parse, TYPE } from "@formatjs/icu-messageformat-parser";
-import type { MessageFormatElement } from "@formatjs/icu-messageformat-parser";
+import type {
+  LiteralElement,
+  MessageFormatElement,
+} from "@formatjs/icu-messageformat-parser";
 import { panic } from "better-result";
 import path from "node:path";
 
@@ -38,6 +41,11 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import { parseGlossary } from "./glossary-gen";
 import type { Glossary, Term } from "./glossary-gen";
+import {
+  isStellaPrepositionLocale,
+  stellaPrepositionCatalogLocale,
+} from "./i18n-catalog-paths";
+import type { StellaPrepositionLocale } from "./i18n-catalog-paths";
 import { isPlainRecord, parseNestedMessages } from "./i18n-check";
 import type { NestedMessages } from "./i18n-check";
 
@@ -546,29 +554,38 @@ export const EM_DASH_GUIDANCE =
 // Prefer the single Unicode horizontal ellipsis (…) over three ASCII dots (...).
 // Extract only literal text from an ICU message so placeholder names (e.g.
 // `{dir}` in German) and select branch keys are excluded from prose checks.
-const collectLiteralText = (
+function* literalMessageParts(
   elements: readonly MessageFormatElement[],
-): string =>
-  elements
-    .map((el) => {
-      if (el.type === TYPE.literal) {
-        return el.value;
+): Generator<LiteralElement | null> {
+  for (const element of elements) {
+    if (element.type === TYPE.literal) {
+      yield element;
+    } else if (element.type === TYPE.tag) {
+      yield* literalMessageParts(element.children);
+    } else if (element.type === TYPE.plural || element.type === TYPE.select) {
+      yield null;
+      for (const option of Object.values(element.options)) {
+        yield* literalMessageParts(option.value);
+        yield null;
       }
-      if (el.type === TYPE.plural || el.type === TYPE.select) {
-        return Object.values(el.options)
-          .map((opt) => collectLiteralText(opt.value))
-          .join(" ");
-      }
-      if (el.type === TYPE.tag) {
-        return collectLiteralText(el.children);
-      }
-      return " ";
-    })
-    .join("");
+    } else {
+      yield null;
+    }
+  }
+}
 
-const literalMessageText = (value: string): string => {
+// Keep arguments and alternative branches from making adjacent words look
+// like one phrase. Tags are transparent because their children render inline.
+const ICU_TEXT_BOUNDARY = "\0";
+
+const literalMessageText = (value: string, boundary = " "): string => {
   const ast = safeParse(value);
-  return ast === null ? value : collectLiteralText(ast);
+  return ast === null
+    ? value
+    : Array.from(
+        literalMessageParts(ast),
+        (part) => part?.value ?? boundary,
+      ).join("");
 };
 
 export const hasAsciiEllipsis = (value: string): boolean =>
@@ -598,77 +615,166 @@ const INFLECTED_STELLA_PATTERN =
 const BARE_STELLA_VERB_PATTERN =
   /(?<!\p{L})(?:otevřít|otevřete|otvoriť|otvorte|připojit|připojte|pripojiť|pripojte)\s+stella(?!\p{L}|\s+(?:desktop|web|CLI|MCP|Style|AI|Legal|Editor)\b)/iu;
 
-const stellaPrepositionRule = (
-  replacements: ReadonlyMap<string, string | null>,
+type Case = "accusative" | "dative" | "genitive" | "instrumental" | "locative";
+type Product = "app" | "ai" | "style";
+
+const STELLA_PREPOSITIONS = {
+  cs: {
+    v: "locative",
+    ve: "locative",
+    z: "genitive",
+    ze: "genitive",
+    do: "genitive",
+    od: "genitive",
+    k: "dative",
+    ke: "dative",
+    o: "locative",
+    na: null,
+    po: null,
+    při: "locative",
+    s: "instrumental",
+    u: "genitive",
+    za: null,
+    bez: "genitive",
+    pro: "accusative",
+    přes: "accusative",
+    mimo: "genitive",
+    kromě: "genitive",
+  },
+  sk: {
+    v: "locative",
+    vo: "locative",
+    z: "genitive",
+    zo: "genitive",
+    do: "genitive",
+    od: "genitive",
+    k: "dative",
+    ku: "dative",
+    o: null,
+    na: null,
+    po: null,
+    pri: "locative",
+    s: "instrumental",
+    so: "instrumental",
+    u: "genitive",
+    za: null,
+    bez: "genitive",
+    pre: "accusative",
+    cez: "accusative",
+    mimo: "genitive",
+    okrem: "genitive",
+  },
+} as const satisfies Record<
+  StellaPrepositionLocale,
+  Record<string, Case | null>
+>;
+
+const STELLA_NOUNS = {
+  cs: {
+    app: {
+      genitive: "aplikace",
+      dative: "aplikaci",
+      accusative: "aplikaci",
+      locative: "aplikaci",
+      instrumental: "aplikací",
+    },
+    ai: {
+      genitive: "služby",
+      dative: "službě",
+      accusative: "službu",
+      locative: "službě",
+      instrumental: "službou",
+    },
+    style: {
+      genitive: "stylu",
+      dative: "stylu",
+      accusative: "styl",
+      locative: "stylu",
+      instrumental: "stylem",
+    },
+  },
+  sk: {
+    app: {
+      genitive: "aplikácie",
+      dative: "aplikácii",
+      accusative: "aplikáciu",
+      locative: "aplikácii",
+      instrumental: "aplikáciou",
+    },
+    ai: {
+      genitive: "služby",
+      dative: "službe",
+      accusative: "službu",
+      locative: "službe",
+      instrumental: "službou",
+    },
+    style: {
+      genitive: "štýlu",
+      dative: "štýlu",
+      accusative: "štýl",
+      locative: "štýle",
+      instrumental: "štýlom",
+    },
+  },
+} as const satisfies Record<
+  StellaPrepositionLocale,
+  Record<Product, Record<Case, string>>
+>;
+
+type VocalizedPreposition = "v" | "z" | "k" | "s";
+const STELLA_PREPOSITION_FORMS = {
+  cs: {
+    app: { v: "v", z: "z", k: "k", s: "s" },
+    ai: { v: "ve", z: "ze", k: "ke", s: "se" },
+    style: { v: "ve", z: "ze", k: "ke", s: "se" },
+  },
+  sk: {
+    app: { v: "v", z: "z", k: "k", s: "s" },
+    ai: { v: "v", z: "zo", k: "k", s: "so" },
+    style: { v: "v", z: "zo", k: "k", s: "so" },
+  },
+} as const satisfies Record<
+  StellaPrepositionLocale,
+  Record<Product, Record<VocalizedPreposition, string>>
+>;
+
+const vocalizedPreposition = (
+  preposition: string,
+  locale: StellaPrepositionLocale,
+  product: Product,
 ) => {
-  const pattern = String.raw`(?<!\p{L})(${[...replacements.keys()].join("|")})\s+stella(?!\p{L})`;
+  const base = preposition.replace(/^(?:ve|vo|ze|zo|ke|ku|so)$/u, (form) =>
+    form.charAt(0),
+  );
+  switch (base) {
+    case "v":
+    case "z":
+    case "k":
+    case "s":
+      return STELLA_PREPOSITION_FORMS[locale][product][base];
+    default:
+      return preposition;
+  }
+};
+
+const stellaPrepositionRule = (
+  prepositions: Readonly<Record<string, Case | null>>,
+) => {
+  const pattern = String.raw`(?<!\p{L})(${Object.keys(prepositions).join("|")})\s+(stella)(?!\p{L})(?=(?:\s+(AI|Style)(?!\p{L}))?)`;
   return {
-    replacements,
+    caseOf: (preposition: string) => prepositions[preposition],
     pattern: new RegExp(pattern, "iu"),
     fixPattern: new RegExp(pattern, "giu"),
   };
 };
 
-// A null replacement requires context to choose the case or distinguish a
-// preposition from a reflexive construction.
-const STELLA_PREPOSITIONS = new Map([
-  [
-    "cs",
-    stellaPrepositionRule(
-      new Map([
-        ["v", "v aplikaci"],
-        ["ve", "v aplikaci"],
-        ["z", "z aplikace"],
-        ["ze", "z aplikace"],
-        ["do", "do aplikace"],
-        ["od", "od aplikace"],
-        ["k", "k aplikaci"],
-        ["ke", "k aplikaci"],
-        ["o", "o aplikaci"],
-        ["na", null],
-        ["po", null],
-        ["při", "při aplikaci"],
-        ["s", "s aplikací"],
-        ["se", null],
-        ["u", "u aplikace"],
-        ["za", null],
-        ["bez", "bez aplikace"],
-        ["pro", "pro aplikaci"],
-        ["přes", "přes aplikaci"],
-        ["mimo", "mimo aplikaci"],
-        ["kromě", "kromě aplikace"],
-      ]),
-    ),
-  ],
-  [
-    "sk",
-    stellaPrepositionRule(
-      new Map([
-        ["v", "v aplikácii"],
-        ["vo", "v aplikácii"],
-        ["z", "z aplikácie"],
-        ["zo", "z aplikácie"],
-        ["do", "do aplikácie"],
-        ["od", "od aplikácie"],
-        ["k", "k aplikácii"],
-        ["ku", "k aplikácii"],
-        ["o", "o aplikácii"],
-        ["na", null],
-        ["po", null],
-        ["pri", "pri aplikácii"],
-        ["s", "s aplikáciou"],
-        ["so", null],
-        ["u", "u aplikácie"],
-        ["za", null],
-        ["bez", "bez aplikácie"],
-        ["pre", "pre aplikáciu"],
-        ["cez", "cez aplikáciu"],
-        ["mimo", "mimo aplikácie"],
-        ["okrem", "okrem aplikácie"],
-      ]),
-    ),
-  ],
-]);
+const STELLA_PREPOSITION_RULES = {
+  cs: stellaPrepositionRule(STELLA_PREPOSITIONS.cs),
+  sk: stellaPrepositionRule(STELLA_PREPOSITIONS.sk),
+} satisfies Record<
+  StellaPrepositionLocale,
+  ReturnType<typeof stellaPrepositionRule>
+>;
 
 export const hasInflectedStella = (value: string, locale: string): boolean =>
   INFLECTED_STELLA_LOCALES.has(locale) && INFLECTED_STELLA_PATTERN.test(value);
@@ -677,47 +783,110 @@ export const hasBareUngrammaticalStella = (
   value: string,
   locale: string,
 ): boolean => {
-  const rule = STELLA_PREPOSITIONS.get(locale);
+  if (!isStellaPrepositionLocale(locale)) {
+    return false;
+  }
+  const text = literalMessageText(value, ICU_TEXT_BOUNDARY);
   return (
-    rule !== undefined &&
-    (rule.pattern.test(value) || BARE_STELLA_VERB_PATTERN.test(value))
+    STELLA_PREPOSITION_RULES[locale].pattern.test(text) ||
+    BARE_STELLA_VERB_PATTERN.test(text)
   );
 };
 
 export const fixStellaPrepositions = (value: string, locale: string) => {
   const needsReview: string[] = [];
-  const rule = STELLA_PREPOSITIONS.get(locale);
-  if (rule === undefined) {
+  if (!isStellaPrepositionLocale(locale)) {
+    return { value, needsReview };
+  }
+  const rule = STELLA_PREPOSITION_RULES[locale];
+  if (!rule.pattern.test(literalMessageText(value, ICU_TEXT_BOUNDARY))) {
+    return { value, needsReview };
+  }
+  if (safeParse(value) === null) {
+    // The ICU lint diagnoses malformed messages. Source offsets are unsafe here.
     return { value, needsReview };
   }
 
-  const fixed = value.replaceAll(
-    rule.fixPattern,
-    (match: string, preposition: string) => {
-      const lower = preposition.toLowerCase();
-      const replacement = rule.replacements.get(
-        normalizeUnicode(lower, "NFKC"),
-      );
-      if (replacement === undefined) {
-        return panic(
-          `Missing stella preposition for ${locale}: ${preposition}`,
-        );
-      }
-      if (replacement === null) {
-        needsReview.push(match);
-        return match;
-      }
-      const cased = replacement.replace(/^\p{L}+/u, (word) => {
-        if (preposition === lower) {
-          return word;
-        }
-        return preposition === preposition.toUpperCase()
-          ? word.toUpperCase()
-          : word.charAt(0).toUpperCase() + word.slice(1);
-      });
-      return `${cased} stella`;
-    },
-  );
+  let literalText = "";
+  const spans: { start: number; end: number; sourceStart: number }[] = [];
+  for (const part of literalMessageParts(
+    parse(value, { captureLocation: true }),
+  )) {
+    if (part === null) {
+      literalText += ICU_TEXT_BOUNDARY;
+      continue;
+    }
+    const location = part.location ?? panic("Missing ICU literal location");
+    const start = literalText.length;
+    literalText += value.slice(location.start.offset, location.end.offset);
+    spans.push({
+      start,
+      end: literalText.length,
+      sourceStart: location.start.offset,
+    });
+  }
+
+  const sourceOffset = (start: number, length: number) => {
+    const span = spans.find(
+      (part) => part.start <= start && start + length <= part.end,
+    );
+    return span === undefined
+      ? undefined
+      : span.sourceStart + start - span.start;
+  };
+  const edits: { start: number; length: number; text: string }[] = [];
+  for (const match of literalText.matchAll(rule.fixPattern)) {
+    const [phrase, preposition, brand, suffix] = match;
+    if (preposition === undefined || brand === undefined) {
+      return panic("Missing stella preposition or brand capture");
+    }
+    const lower = preposition.toLowerCase();
+    const base = normalizeUnicode(lower, "NFKC");
+    const grammaticalCase = rule.caseOf(base);
+    if (grammaticalCase === undefined) {
+      return panic(`Missing stella preposition for ${locale}: ${preposition}`);
+    }
+    const prepOffset = sourceOffset(match.index, preposition.length);
+    const brandOffset = sourceOffset(
+      match.index + phrase.length - brand.length,
+      brand.length,
+    );
+    if (
+      grammaticalCase === null ||
+      prepOffset === undefined ||
+      (brand !== "stella" && brandOffset === undefined)
+    ) {
+      needsReview.push(phrase);
+      continue;
+    }
+
+    const namedProduct = suffix?.toLowerCase();
+    const product =
+      namedProduct === "ai" || namedProduct === "style" ? namedProduct : "app";
+    let cased = vocalizedPreposition(base, locale, product);
+    if (preposition !== lower) {
+      cased =
+        preposition.length > 1 && preposition === preposition.toUpperCase()
+          ? cased.toUpperCase()
+          : cased.charAt(0).toUpperCase() + cased.slice(1);
+    }
+    edits.push({
+      start: prepOffset,
+      length: preposition.length,
+      text: `${cased} ${STELLA_NOUNS[locale][product][grammaticalCase]}`,
+    });
+    if (brand !== "stella" && brandOffset !== undefined) {
+      edits.push({ start: brandOffset, length: brand.length, text: "stella" });
+    }
+  }
+
+  // Apply source spans backwards so earlier offsets remain valid.
+  let fixed = value;
+  for (const { start, length, text } of edits.toSorted(
+    (a, b) => b.start - a.start,
+  )) {
+    fixed = fixed.slice(0, start) + text + fixed.slice(start + length);
+  }
   return { value: fixed, needsReview };
 };
 
@@ -1172,30 +1341,16 @@ export const isSuppressed = ({
 
 // --- CLI ---
 
-const FIXABLE_STELLA_CATALOGS = [
-  new Bun.Glob("apps/web/src/i18n/namespaces/{cs,sk}/*.json"),
-  new Bun.Glob("apps/web/src/**/i18n/langs/{cs,sk}.json"),
-  new Bun.Glob("apps/{desktop,mobile}/src/i18n/langs/{cs,sk}.json"),
-  new Bun.Glob("apps/landing/src/i18n/messages/{cs,sk}.json"),
-  new Bun.Glob("packages/transactional/i18n/langs/{cs,sk}.json"),
-];
-
 const fixStellaCatalogs = async (files: readonly string[]) => {
   const root = process.cwd();
   for (const file of new Set(
     files.map((candidate) => repoRelativePath(root, path.resolve(candidate))),
   )) {
-    if (
-      file.startsWith("apps/web/src/i18n/langs/") ||
-      file.split("/").includes("__fixtures__") ||
-      !FIXABLE_STELLA_CATALOGS.some((glob) => glob.match(file))
-    ) {
+    const locale = stellaPrepositionCatalogLocale(file);
+    if (locale === undefined) {
       continue;
     }
 
-    const locale = file.startsWith("apps/web/src/i18n/namespaces/")
-      ? path.basename(path.dirname(file))
-      : path.basename(file, ".json");
     const catalog = parseNestedMessages(await Bun.file(file).text(), file);
     let fixed = 0;
     const fixMessages = (messages: NestedMessages, prefix = "") => {
