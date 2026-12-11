@@ -11,7 +11,7 @@ import {
   skTaxVatKey,
 } from "./sk-tax-snapshot";
 
-const COMPANY_ICO = "00686930";
+const COMPANY_ICO = "00374954";
 
 const zipXml = async (
   source: SkTaxExport,
@@ -24,7 +24,10 @@ const zipXml = async (
 
 const recordedXml = async (fixture: "ds_dphs" | "ds_iz_ran") =>
   await Bun.file(
-    new URL(`__fixtures__/sk-tax-${fixture}-tatra-banka.xml`, import.meta.url),
+    new URL(
+      `__fixtures__/sk-tax-${fixture}-hronska-banka.xml`,
+      import.meta.url,
+    ),
   ).text();
 
 const parseXml = async (source: SkTaxExport, xml: string) =>
@@ -37,7 +40,7 @@ const parseXml = async (source: SkTaxExport, xml: string) =>
 describe("Slovak tax exports", () => {
   test("projects the published VAT registration and operative payer date", async () => {
     const result = await parseXml("vat", await recordedXml("ds_dphs"));
-    const vatKey = skTaxVatKey("SK7020000944");
+    const vatKey = skTaxVatKey("SK2021847366");
     ok(vatKey !== null);
 
     expect(result.unwrap()).toEqual({
@@ -49,8 +52,8 @@ describe("Slovak tax exports", () => {
           {
             type: "vat",
             registrationType: "§4b",
-            registeredOn: "2001-03-01",
-            payerSince: "2001-03-01",
+            registeredOn: "2004-07-01",
+            payerSince: "2004-07-01",
           },
         ],
       ]),
@@ -156,7 +159,7 @@ describe("Slovak tax exports", () => {
     );
     const malformed = await parseXml(
       "vat",
-      xml.replace("01.03.2001", "31.02.2001"),
+      xml.replace("01.07.2004", "31.02.2004"),
     );
 
     expect(duplicate.unwrap().rows.get(COMPANY_ICO)).toBeNull();
