@@ -6,6 +6,7 @@ import type { SafeId } from "@stll/api-contract/safe-id";
 import { courtParagraphNumbersByAnchor } from "@stll/legal-ast/court-paragraph-number";
 import type { Block } from "@stll/legal-ast/document-ast";
 
+import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
 import {
   COURT_PARAGRAPH_NUMBER_DECISIONS_MAX,
   loadCourtParagraphNumbers,
@@ -44,19 +45,6 @@ export const decisionPassageNumbers = (
         : courtParagraphNumbersByAnchor(blocks),
     ],
   ]);
-
-/**
- * Stamps the court's number into an answer's passage citations.
- *
- * `prepare` resolves, in one batch, every decision a text cites that the turn
- * has not resolved yet; `stamp` then rewrites the text from what is resolved.
- * A number the model wrote is never kept: an unresolved decision, an unknown
- * anchor or an unnumbered block all stamp the bare passage.
- */
-export type DecisionPassageStamper = {
-  prepare: (text: string) => Promise<void>;
-  stamp: (text: string) => string;
-};
 
 type DecisionPassageStamperOptions = {
   /** What the turn resolved before streaming: the open decision's numbers. */
@@ -108,12 +96,18 @@ const withinTimeout = async <T>(
   }
 };
 
-/** One per turn: its cache lives as long as the answer it stamps. */
+/**
+ * Stamps the court's number into an answer's decision passage citations.
+ * `prepare` resolves every decision a text cites that the turn has not
+ * resolved yet. A number the model wrote is never kept: an unresolved
+ * decision, an unknown anchor or an unnumbered block all stamp the bare
+ * passage. One per turn: its cache lives as long as the answer it stamps.
+ */
 export const createDecisionPassageStamper = ({
   known,
   load,
   timeoutMs = DECISION_PASSAGE_LOOKUP_TIMEOUT_MS,
-}: DecisionPassageStamperOptions): DecisionPassageStamper => {
+}: DecisionPassageStamperOptions): ChatPassageStamper => {
   const resolved = new Map(known);
   let lookupsLeft = DECISION_PASSAGE_TURN_DECISIONS_MAX;
   return {
@@ -178,7 +172,7 @@ export const createTurnDecisionPassageStamper = ({
 }: {
   caseLawDb: Parameters<typeof loadCourtParagraphNumbers>[0]["caseLawDb"];
   known: DecisionPassageNumbers;
-}): DecisionPassageStamper =>
+}): ChatPassageStamper =>
   createDecisionPassageStamper({
     known,
     load: async (decisionIds) =>
@@ -188,7 +182,7 @@ export const createTurnDecisionPassageStamper = ({
 /** A stamper that resolves nothing beyond what it is given. */
 export const knownDecisionPassageStamper = (
   known: DecisionPassageNumbers,
-): DecisionPassageStamper =>
+): ChatPassageStamper =>
   createDecisionPassageStamper({
     known,
     load: async () => await Promise.resolve(NO_DECISION_PASSAGE_NUMBERS),

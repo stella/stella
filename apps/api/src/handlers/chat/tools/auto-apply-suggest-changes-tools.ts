@@ -34,6 +34,11 @@ import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-sc
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  checkDocxEditRevisions,
+  DOCX_EDIT_REVISION_FAILURES,
+  type DocxEditRevisionFailure,
+} from "@/api/lib/docx-authoring/check-edit-revisions";
+import {
   authorizeDocumentWrite,
   documentWriteRefusalChatToolError,
   DocumentWriteRefusedError,
@@ -48,10 +53,13 @@ import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-enti
 import { resolveDocxEditAuthorName } from "@/api/lib/entity-versions/resolve-docx-edit-author-name";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import type { ChatToolErrorKind } from "@/api/lib/errors/tagged-errors";
 import { openScannedDocxReviewer } from "@/api/lib/file-scan/document-parsers";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
@@ -65,7 +73,8 @@ import { DOCX_MIME_TYPE } from "@/api/mime-types";
  * projected from `getFolioToolDefinitions`, the lenient parser comes from
  * `executeFolioToolCall`, and the batch-level `documentVersion` pin comes from
  * `FolioSuggestChangesOptions`. This module only adds what the host owns:
- * author resolution, the document load, and the version write.
+ * author resolution, the document load, the tracked-change check, and the
+ * version write.
  */
 
 /**
@@ -94,6 +103,77 @@ const resolveAuthorForChatTool = async (
 };
 
 const SUGGEST_CHANGES_AUTHOR_NAME_REQUIRED_CODE = "author_name_required";
+
+/**
+ * How the model should treat a refused edit: an engine output that breaks
+ * attribution cannot be fixed by retrying the same call, while a placement
+ * refusal asks for a different target.
+ */
+const REVISION_FAILURE_TOOL_ERROR_KIND = {
+  [DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged]: "server-defect",
+  [DOCX_EDIT_REVISION_FAILURES.insertionInForeignRemoval]: "invalid-input",
+  [DOCX_EDIT_REVISION_FAILURES.insertionInForeignDeletedParagraph]:
+    "invalid-input",
+  [DOCX_EDIT_REVISION_FAILURES.unreadableDocument]: "server-defect",
+} as const satisfies Record<DocxEditRevisionFailure, ChatToolErrorKind>;
+
+const REVISION_CHECK_FAILED_SINK = failureSink({
+  event: "chat.auto_apply_suggest_changes.revision_check_failed",
+  expected: [],
+});
+
+type CheckEditedDocxOptions = {
+  source: Parameters<typeof checkDocxEditRevisions>[0]["source"];
+  edited: Parameters<typeof checkDocxEditRevisions>[0]["output"];
+  actingAuthor: string | null;
+  representation: DocxEditRepresentation;
+  checkRevisions: typeof checkDocxEditRevisions;
+};
+
+/**
+ * Refuses an edited DOCX that is not a valid document or breaks a
+ * tracked-change invariant against its source, before anything is written.
+ */
+const checkEditedDocx = async ({
+  source,
+  edited,
+  actingAuthor,
+  representation,
+  checkRevisions,
+}: CheckEditedDocxOptions): Promise<Result<void, ChatToolError>> => {
+  const validation = await validateDocxBuffer(edited);
+  if (!validation.valid) {
+    return Result.err(
+      new ChatToolError({
+        kind: "invalid-input",
+        message: `The edited document failed validation: ${validation.error}`,
+      }),
+    );
+  }
+  const revisionCheck = await checkRevisions({
+    source,
+    output: edited,
+    actingAuthor,
+  });
+  if (Result.isError(revisionCheck)) {
+    const { error, location } = revisionCheck.error;
+    observeFailure(error, {
+      sink: REVISION_CHECK_FAILED_SINK,
+      ctx: { tool: SUGGEST_CHANGES_TOOL_NAME, mode: representation },
+    });
+    return Result.err(
+      new ChatToolError({
+        kind: REVISION_FAILURE_TOOL_ERROR_KIND[error.reason],
+        message:
+          location === null
+            ? error.message
+            : `${error.message} Location: ${location}.`,
+        cause: error,
+      }),
+    );
+  }
+  return Result.ok();
+};
 
 const operationIdSchema = v.strictObject({ id: v.string() });
 
@@ -291,12 +371,14 @@ export type CreateAutoApplySuggestChangesToolsProps = {
   createEntityVersionFromBuffer?: typeof createEntityVersionFromBuffer;
   getScanWarnings?: typeof getScanWarnings;
   scanFile?: typeof scanFile;
+  checkDocxEditRevisions?: typeof checkDocxEditRevisions;
 };
 
 /**
  * Server-executed `suggest_changes` for the `auto` review mode. Applies the
  * batch through folio's reviewer bridge (`createReviewerBridge` over
- * `FolioDocxReviewer`), then validates, scans, and writes the result as a
+ * `FolioDocxReviewer`), then validates, checks its tracked changes against
+ * the loaded document, scans, and writes the result as a
  * new entity version -- no browser review panel, no per-suggestion accept
  * step.
  *
@@ -328,6 +410,7 @@ export const createAutoApplySuggestChangesTools = ({
   createEntityVersionFromBuffer: createVersion = createEntityVersionFromBuffer,
   getScanWarnings: getWarnings = getScanWarnings,
   scanFile: scan = scanFile,
+  checkDocxEditRevisions: checkRevisions = checkDocxEditRevisions,
 }: CreateAutoApplySuggestChangesToolsProps) => {
   const suggestChanges = buildAutoApplyOptions(expectedCurrentVersionId);
   const toolOptions: FolioAgentToolOptions = { suggestChanges };
@@ -447,14 +530,15 @@ export const createAutoApplySuggestChangesTools = ({
         }
 
         const edited = await reviewer.toBuffer();
-        const validation = await validateDocxBuffer(edited);
-        if (!validation.valid) {
-          return Result.err(
-            new ChatToolError({
-              kind: "invalid-input",
-              message: `The edited document failed validation: ${validation.error}`,
-            }),
-          );
+        const checked = await checkEditedDocx({
+          source: loaded.scanned.bytes,
+          edited,
+          actingAuthor: authorName,
+          representation: docxEditRepresentation,
+          checkRevisions,
+        });
+        if (Result.isError(checked)) {
+          return Result.err(checked.error);
         }
 
         const scannedResult = await scan({

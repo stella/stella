@@ -186,6 +186,13 @@ RUN bun build \
 #     ["bun", "/app/corpus-snippet-compare.js",
 #      "--queries", "/app/corpus-snippet-compare.sample.json",
 #      "--out-dir", "/tmp/snippets"]
+# - advance-provision-extraction-revision.js: registers a provision extraction
+#   revision tuple from the extraction worker build and advances the
+#   jurisdiction to it in one transaction; reports without writing until
+#   `--apply`.
+#     ["bun", "/app/advance-provision-extraction-revision.js", "--jurisdiction", "CZE",
+#      "--revision", "<n>", "--min-current", "<m>", "--engine-input-digest", "<hex>",
+#      "--profile-digest", "<hex>", "--projection-revision", "<k>", "--apply"]
 #
 # Better Auth migration rehearsal, run on the isolated clone task:
 # - better-auth-migration-audit.js: accepts only a database credential plus a
@@ -265,6 +272,7 @@ RUN bun build \
     apps/api/src/scripts/corpus-generation.ts \
     apps/api/src/scripts/corpus-snippet-compare.ts \
     apps/api/src/scripts/drain-pending-online-units.ts \
+    apps/api/src/scripts/advance-provision-extraction-revision.ts \
     apps/api/src/scripts/image-smoke-model-ingress.ts \
     apps/api/src/scripts/image-smoke.ts
 # Dedicated durable document-processing worker. Deploy the same image with

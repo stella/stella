@@ -182,6 +182,11 @@ const PROVISION_REDACTION_RETIREMENT_MIGRATION_PATH = nodePath.join(
   "20261027160600_case_law_redaction_retirement",
   "migration.sql",
 );
+const PROVISION_REVISION_ADVANCE_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261211180000_case_law_provision_revision_advance",
+  "migration.sql",
+);
 const CASE_LAW_OBSERVATION_FENCE_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20260731190000_case_law_observation_legacy_fence",
@@ -1492,6 +1497,7 @@ export const installPgliteProvisionExtractionState = async (
     PROVISION_SCOPE_TRANSITION_KEYSET_MIGRATION_PATH,
     PROVISION_PENDING_SINCE_MIGRATION_PATH,
     PROVISION_REDACTION_RETIREMENT_MIGRATION_PATH,
+    PROVISION_REVISION_ADVANCE_MIGRATION_PATH,
   ]) {
     const statements = readMigrationStatements(migrationPath).filter(
       (statement) =>

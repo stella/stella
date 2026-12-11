@@ -727,13 +727,80 @@ export const startCorpusProjectionAppendTx = async (
         ),
       ),
     )
-    .returning({ id: corpusIndexProjectionIntents.id });
+    .returning(CANCELLED_AT_START);
   if (cancelled.length === 1) {
+    await backOffExpiredStartsTx(tx, {
+      scope: identity,
+      cancelled,
+      transitionAt,
+    });
     return "stale_cancelled";
   }
   // The intent is locked and still reserved under this token (checked
   // above), so a lease neither started nor cancelled is live and short.
   return "lease_ends_before_run";
+};
+
+export const EXPIRED_LEASE_HAND_BACK: CorpusProjectionCancelDisposition = {
+  type: "handed_back",
+  reason: "lease_expired",
+  message: CORPUS_INDEX_APPEND_CANCEL_REASON.leaseExpired,
+};
+
+/**
+ * Back off the states of the revisions an append start cancelled because
+ * their lease ran out: the run took the work and never started it, so the
+ * next reservation turn would take it again at once. Their states are
+ * already locked by the start.
+ */
+/** What an append start reads back from each revision it cancels. */
+const CANCELLED_AT_START = {
+  id: corpusIndexProjectionIntents.id,
+  entityId: corpusIndexProjectionIntents.entityId,
+  epoch: corpusIndexProjectionIntents.epoch,
+  fingerprint: corpusIndexProjectionIntents.fingerprint,
+  indexId: corpusIndexProjectionIntents.indexId,
+  lastError: corpusIndexProjectionIntents.lastError,
+};
+
+const backOffExpiredStartsTx = async (
+  tx: Transaction,
+  {
+    scope: { family, generation },
+    cancelled,
+    transitionAt,
+  }: {
+    scope: { family: CorpusFamily; generation: string };
+    cancelled: readonly {
+      entityId: string;
+      epoch: bigint;
+      fingerprint: string;
+      indexId: string;
+      lastError: string | null;
+    }[];
+    transitionAt: Date;
+  },
+) => {
+  const expired = cancelled.filter(
+    ({ lastError }) =>
+      lastError === CORPUS_INDEX_APPEND_CANCEL_REASON.leaseExpired,
+  );
+  if (expired.length === 0) {
+    return;
+  }
+  const states = await lockCorpusProjectionSettlementStates(tx, {
+    family,
+    generation,
+    entityIds: [...new Set(expired.map(({ entityId }) => entityId))],
+  });
+  await backOffUnprogressedCorpusProjectionStatesTx(tx, {
+    family,
+    generation,
+    states,
+    cancelled: expired,
+    disposition: EXPIRED_LEASE_HAND_BACK,
+    transitionAt,
+  });
 };
 
 type CorpusProjectionAppendStartDecided = {
@@ -1377,7 +1444,8 @@ const startAppendBatchTx = async (
         ),
       ),
     )
-    .returning({ id: corpusIndexProjectionIntents.id });
+    .returning(CANCELLED_AT_START);
+  await backOffExpiredStartsTx(tx, { scope: first, cancelled, transitionAt });
   const cancelledIds = new Set(cancelled.map(({ id }) => id));
   const reservedUntil =
     startedIds.size + cancelledIds.size === leases.length
@@ -4225,73 +4293,34 @@ export type CorpusProjectionSettledReservations = {
 };
 
 /**
- * Cancel many reservations of one generation, and back off each state that
- * still wants its cancelled revision. Takes the generation's mutation lock,
- * then the states, then the intents in id order, as every state writer does.
- * A reservation whose lease moved on is counted as lost, not touched. A state
- * that is blocked, scheduled for repair, or names a copy whose cleanup
- * stalled is left as it is: the stall already holds the entity's append.
+ * Back off each state that still wants a revision a cancel just ended: it
+ * made no progress, so it waits a doubling, uncharged backoff before the
+ * queue offers it again. `states` are the cancelled revisions' states, read
+ * under their row locks before the cancel. Returns how many it backed off.
  */
-export const settleCorpusProjectionReservationsTx = async (
+export const backOffUnprogressedCorpusProjectionStatesTx = async (
   tx: Transaction,
-  { leases, disposition, testNow }: SettleCorpusProjectionReservationsOptions,
-): Promise<CorpusProjectionSettledReservations> => {
-  // audit: skip - reservation bookkeeping on the derived public corpus projection
-  const first = leases.at(0);
-  if (first === undefined) {
-    return { cancelled: 0, leaseLost: 0, backedOff: 0, notSuperseded: 0 };
-  }
-  if (
-    leases.length > CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE ||
-    leases.some(
-      ({ family, generation }) =>
-        family !== first.family || generation !== first.generation,
-    ) ||
-    new Set(leases.map(({ intentId }) => intentId)).size !== leases.length
-  ) {
-    return panic(
-      "A reservation cancel names one generation's unique leases, at most one store batch",
-    );
-  }
-  await lockCorpusIndexProjectionMutationsTx(tx, [first]);
-  const states = await lockCorpusProjectionSettlementStates(tx, {
-    family: first.family,
-    generation: first.generation,
-    entityIds: [...new Set(leases.map(({ entityId }) => entityId))],
-  });
-  await lockCorpusProjectionIntentsById(
-    tx,
-    leases.map(({ intentId }) => intentId),
-  );
-  const transitionAt = testNow ?? (await readPostgresClock(tx));
-  const leased = sql.join(
-    leases.map(
-      ({ intentId, leaseToken }) => sql`(${intentId}::uuid, ${leaseToken})`,
-    ),
-    sql`, `,
-  );
-  const cancelled = await tx
-    .update(corpusIndexProjectionIntents)
-    .set({
-      status: "cancelled",
-      leaseToken: null,
-      leaseExpiresAt: null,
-      cancelledAt: transitionAt,
-      lastError: disposition.message.slice(0, 2048),
-      updatedAt: transitionAt,
-    })
-    .where(
-      and(
-        eq(corpusIndexProjectionIntents.status, "reserved"),
-        sql`(${corpusIndexProjectionIntents.id}, ${corpusIndexProjectionIntents.leaseToken}) IN (${leased})`,
-      ),
-    )
-    .returning({
-      entityId: corpusIndexProjectionIntents.entityId,
-      epoch: corpusIndexProjectionIntents.epoch,
-      fingerprint: corpusIndexProjectionIntents.fingerprint,
-      indexId: corpusIndexProjectionIntents.indexId,
-    });
+  {
+    family,
+    generation,
+    states,
+    cancelled,
+    disposition,
+    transitionAt,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    states: Awaited<ReturnType<typeof lockCorpusProjectionSettlementStates>>;
+    cancelled: readonly {
+      entityId: string;
+      epoch: bigint;
+      fingerprint: string;
+      indexId: string;
+    }[];
+    disposition: CorpusProjectionCancelDisposition;
+    transitionAt: Date;
+  },
+): Promise<number> => {
   const stateOf = new Map(states.map((state) => [state.entityId, state]));
   // A state that still wants a revision this cancel ended made no progress:
   // it waits a doubling backoff before the queue offers it again.
@@ -4361,8 +4390,8 @@ export const settleCorpusProjectionReservationsTx = async (
       tx,
       spec: CORPUS_PROJECTION_HAND_BACK_MOVES,
       identities: backoffs.map(({ entityId }) => ({
-        family: first.family,
-        generation: first.generation,
+        family,
+        generation,
         entityId,
       })),
       options: {
@@ -4379,11 +4408,90 @@ export const settleCorpusProjectionReservationsTx = async (
       recordTransitionAuditEvent: () => undefined,
     });
   }
+  return backoffs.length;
+};
+
+/**
+ * Cancel many reservations of one generation, and back off each state that
+ * still wants its cancelled revision. Takes the generation's mutation lock,
+ * then the states, then the intents in id order, as every state writer does.
+ * A reservation whose lease moved on is counted as lost, not touched. A state
+ * that is blocked, scheduled for repair, or names a copy whose cleanup
+ * stalled is left as it is: the stall already holds the entity's append.
+ */
+export const settleCorpusProjectionReservationsTx = async (
+  tx: Transaction,
+  { leases, disposition, testNow }: SettleCorpusProjectionReservationsOptions,
+): Promise<CorpusProjectionSettledReservations> => {
+  // audit: skip - reservation bookkeeping on the derived public corpus projection
+  const first = leases.at(0);
+  if (first === undefined) {
+    return { cancelled: 0, leaseLost: 0, backedOff: 0, notSuperseded: 0 };
+  }
+  if (
+    leases.length > CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE ||
+    leases.some(
+      ({ family, generation }) =>
+        family !== first.family || generation !== first.generation,
+    ) ||
+    new Set(leases.map(({ intentId }) => intentId)).size !== leases.length
+  ) {
+    return panic(
+      "A reservation cancel names one generation's unique leases, at most one store batch",
+    );
+  }
+  await lockCorpusIndexProjectionMutationsTx(tx, [first]);
+  const states = await lockCorpusProjectionSettlementStates(tx, {
+    family: first.family,
+    generation: first.generation,
+    entityIds: [...new Set(leases.map(({ entityId }) => entityId))],
+  });
+  await lockCorpusProjectionIntentsById(
+    tx,
+    leases.map(({ intentId }) => intentId),
+  );
+  const transitionAt = testNow ?? (await readPostgresClock(tx));
+  const leased = sql.join(
+    leases.map(
+      ({ intentId, leaseToken }) => sql`(${intentId}::uuid, ${leaseToken})`,
+    ),
+    sql`, `,
+  );
+  const cancelled = await tx
+    .update(corpusIndexProjectionIntents)
+    .set({
+      status: "cancelled",
+      leaseToken: null,
+      leaseExpiresAt: null,
+      cancelledAt: transitionAt,
+      lastError: disposition.message.slice(0, 2048),
+      updatedAt: transitionAt,
+    })
+    .where(
+      and(
+        eq(corpusIndexProjectionIntents.status, "reserved"),
+        sql`(${corpusIndexProjectionIntents.id}, ${corpusIndexProjectionIntents.leaseToken}) IN (${leased})`,
+      ),
+    )
+    .returning({
+      entityId: corpusIndexProjectionIntents.entityId,
+      epoch: corpusIndexProjectionIntents.epoch,
+      fingerprint: corpusIndexProjectionIntents.fingerprint,
+      indexId: corpusIndexProjectionIntents.indexId,
+    });
+  const backedOff = await backOffUnprogressedCorpusProjectionStatesTx(tx, {
+    family: first.family,
+    generation: first.generation,
+    states,
+    cancelled,
+    disposition,
+    transitionAt,
+  });
   return {
     cancelled: cancelled.length,
     leaseLost: leases.length - cancelled.length,
-    backedOff: backoffs.length,
-    notSuperseded: disposition.type === "superseded" ? backoffs.length : 0,
+    backedOff,
+    notSuperseded: disposition.type === "superseded" ? backedOff : 0,
   };
 };
 

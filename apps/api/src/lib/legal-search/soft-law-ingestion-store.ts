@@ -490,22 +490,27 @@ const persistSoftLawVersions = async (
         sql`${softLawDocumentVersions.observedTo} IS NULL`,
       ),
     );
-  const byDocument = new Map(latest.map((row) => [row.documentId, row]));
-  const maximumSequences = new Map(
-    (
-      await tx
-        .select({
-          documentId: softLawDocumentVersions.documentId,
-          sequence: sql<number>`max(${softLawDocumentVersions.sequence})::integer`,
-        })
-        .from(softLawDocumentVersions)
-        .where(inArray(softLawDocumentVersions.documentId, ids))
-        .groupBy(softLawDocumentVersions.documentId)
-    ).map((row) => [row.documentId, row.sequence]),
-  );
-  const changes = [
-    ...new Map(items.map((item) => [item.documentId, item])).values(),
-  ].filter(
+  const byDocument = new Map<string, (typeof latest)[number]>();
+  for (const row of latest) {
+    byDocument.set(row.documentId, row);
+  }
+  const maximumSequenceRows = await tx
+    .select({
+      documentId: softLawDocumentVersions.documentId,
+      sequence: sql<number>`max(${softLawDocumentVersions.sequence})::integer`,
+    })
+    .from(softLawDocumentVersions)
+    .where(inArray(softLawDocumentVersions.documentId, ids))
+    .groupBy(softLawDocumentVersions.documentId);
+  const maximumSequences = new Map<string, number>();
+  for (const row of maximumSequenceRows) {
+    maximumSequences.set(row.documentId, row.sequence);
+  }
+  const uniqueItemsByDocument = new Map<string, (typeof items)[number]>();
+  for (const item of items) {
+    uniqueItemsByDocument.set(item.documentId, item);
+  }
+  const changes = [...uniqueItemsByDocument.values()].filter(
     (item) => byDocument.get(item.documentId)?.contentHash !== item.contentHash,
   );
   const closing = changes.flatMap((item) => {

@@ -76,6 +76,7 @@ const NO_VALKEY_ENTRYPOINTS = [
   "apps/api/src/lib/ocr-searchable-pdf-worker.ts",
   "apps/api/src/lib/recording-transcription/recording-reader-worker.ts",
   "apps/api/src/lib/search/extraction-worker.ts",
+  "apps/api/src/scripts/advance-provision-extraction-revision.ts",
   "apps/api/src/scripts/apply-reviewed-citation-labels.ts",
   "apps/api/src/scripts/backfill-case-law-slugs.ts",
   "apps/api/src/scripts/better-auth-17-backfill.ts",

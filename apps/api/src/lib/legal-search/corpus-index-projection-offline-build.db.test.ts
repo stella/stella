@@ -721,6 +721,8 @@ const changeDesired = async (entityId: string) => {
         workStatus: "eligible",
         retryNotBefore: null,
         failureAttempts: 0,
+        // As the desired-state writer does: a new desire starts fresh.
+        noProgressAttempts: 0,
         lastFailureKind: null,
         lastFailureMessage: null,
       })

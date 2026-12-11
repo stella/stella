@@ -85,6 +85,7 @@ import {
   DECISION_PASSAGE_TURN_DECISIONS_MAX,
   knownDecisionPassageStamper,
 } from "@/api/handlers/chat/decision-passage-numbers";
+import { createDocumentPassageStamper } from "@/api/handlers/chat/document-passage-citations";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
@@ -7793,6 +7794,84 @@ describe("decision passage court numbers", () => {
       `[as held](${passage(EARLIER_ID, "p-4")})`,
     );
   });
+});
+
+test("a document link's quoted title split across chunks reaches the stamp whole", async () => {
+  const refRegistry = createChatRefRegistry();
+  const document = {
+    entityId: toSafeId<"entity">("019a0000-0000-7000-8000-000000000401"),
+    workspaceId: toSafeId<"workspace">("019a0000-0000-7000-8000-000000000402"),
+  };
+  const ref = refRegistry.toEntityRef(document);
+  const stamper = createDocumentPassageStamper({
+    refRegistry,
+    load: async () =>
+      await Promise.resolve(
+        new Map([
+          [
+            `${document.workspaceId}:${document.entityId}`,
+            {
+              text: "Article 4\nThe rent is due\nmonthly in advance.",
+              view: {
+                type: "pdf",
+                entityVersionId: toSafeId<"entityVersion">(
+                  "019a0000-0000-7000-8000-000000000403",
+                ),
+                fieldId: toSafeId<"field">(
+                  "019a0000-0000-7000-8000-000000000404",
+                ),
+              },
+            } as const,
+          ],
+        ]),
+      ),
+  });
+  // Cut where providers cut: before the marker, inside the title, and
+  // between the title's closing quote and the link's closing paren.
+  const deltas = [
+    "Due [monthly](",
+    `#stella-entity-ref=${ref}`,
+    " ",
+    '"The rent is due',
+    ' monthly in advance."',
+    ") and [never](",
+    `#stella-entity-ref=${ref} "rent is waived"`,
+    ") end.",
+  ];
+  const chunks = await collectChunks(
+    transformPersistenceVisibleStream({
+      boundary: { type: "raw" },
+      initialRestorationPlaceholders: new Set(),
+      restorationPairs: [],
+      stamper,
+      source: streamChunks([
+        ...deltas.map(
+          (delta) =>
+            ({
+              type: EventType.TEXT_MESSAGE_CHUNK,
+              messageId: "provider-message",
+              role: "assistant",
+              delta,
+            }) as const,
+        ),
+        ...normalizeStreamChunk({
+          type: EventType.RUN_FINISHED,
+          finishReason: "stop",
+          runId: "run-1",
+          threadId: "thread-1",
+        }),
+      ]),
+    }),
+  );
+  const text = chunks
+    .flatMap((chunk) =>
+      chunk.type === EventType.TEXT_MESSAGE_CHUNK ? [chunk.delta] : [],
+    )
+    .join("");
+
+  expect(text).toBe(
+    "Due [monthly](#stella-source-ref=src_1) and [never](#stella-unresolved-ref) end.",
+  );
 });
 
 test("an event type outside the engine's types reaches the client between answer chunks", async () => {

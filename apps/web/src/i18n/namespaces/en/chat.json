@@ -382,6 +382,7 @@
     "dictationFinish": "Done dictating",
     "dictationSilent": "No speech was heard.",
     "dictationTranscribing": "Transcribing…",
+    "documentPassageCitation": "Open the document at the quoted passage",
     "editMessage": "Edit message",
     "editMessageAiUnavailable": "No AI model is available, so the edit was not sent. Check the organization's AI settings.",
     "editMessageInput": "Edited message",

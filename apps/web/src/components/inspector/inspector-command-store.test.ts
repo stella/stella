@@ -11,6 +11,7 @@ beforeEach(() => {
     pendingBlockScroll: null,
     blockScrollSeq: 0,
     pendingPdfPageScroll: null,
+    pdfPassage: null,
     pendingDocxEditTabId: null,
   });
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
@@ -56,6 +57,38 @@ describe("inspector commands", () => {
       tabId: "open-tab",
       pageNumber: 7,
     });
+  });
+
+  test("a PDF passage stays while its tab is open and leaves when it closes", () => {
+    const tabs = useInspectorTabsStore.getState();
+    tabs.openTask({ taskId: "pdf-tab", workspaceId: "matter-1" });
+    tabs.openTask({ taskId: "other-tab", workspaceId: "matter-1" });
+    const commands = useInspectorCommandStore.getState();
+    commands.requestPdfPassage({ tabId: "pdf-tab", text: "first passage" });
+    commands.requestPdfPassage({ tabId: "pdf-tab", text: "first passage" });
+    expect(useInspectorCommandStore.getState().pdfPassage).toEqual({
+      tabId: "pdf-tab",
+      text: "first passage",
+      seq: 2,
+    });
+
+    useInspectorTabsStore.getState().closeTab("other-tab");
+    expect(useInspectorCommandStore.getState().pdfPassage?.seq).toBe(2);
+
+    useInspectorTabsStore.getState().closeTab("pdf-tab");
+    expect(useInspectorCommandStore.getState().pdfPassage).toBeNull();
+  });
+
+  test("a page citation replaces the passage highlighted in the same file", () => {
+    const commands = useInspectorCommandStore.getState();
+    commands.requestPdfPassage({ tabId: "pdf-tab", text: "first passage" });
+    commands.requestPdfPageScroll({ tabId: "other-tab", pageNumber: 2 });
+    expect(useInspectorCommandStore.getState().pdfPassage?.tabId).toBe(
+      "pdf-tab",
+    );
+
+    commands.requestPdfPageScroll({ tabId: "pdf-tab", pageNumber: 3 });
+    expect(useInspectorCommandStore.getState().pdfPassage).toBeNull();
   });
 
   test("asking for the same block twice is two distinguishable requests", () => {

@@ -125,12 +125,14 @@ export const InlinePill = ({
 
   // The inner label owns truncation; TruncatedText lets it shrink inside
   // the flex pill and shows the cut label unless the pill's own tooltip
-  // already answers the pointer.
+  // already answers the pointer. A label with a hint of its own would be a
+  // second tooltip trigger inside the pill's, and the inner one takes the
+  // hover: over the label, the pill's tooltip never opened.
   const body = (
     <>
       {leadingIcon}
       {truncate ? (
-        <TruncatedText>{children}</TruncatedText>
+        <TruncatedText hint={!hasHint}>{children}</TruncatedText>
       ) : (
         <span>{children}</span>
       )}

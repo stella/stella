@@ -30,6 +30,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockCorpusProjectionDeleteTask,
   lockCorpusProjectionServingStatesForCleanup,
+  lockCorpusProjectionSettlementStates,
   lockCorpusProjectionStatesOfRevisions,
   lockFreeCorpusProjectionDeleteTasks,
   lockPendingCorpusProjectionCleanups,
@@ -105,12 +106,14 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { readPostgresClock } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
+  backOffUnprogressedCorpusProjectionStatesTx,
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_APPEND_RETRY_CAP_MS,
   CORPUS_PROJECTION_APPEND_UNKNOWN_ATTEMPT_LIMIT,
   CORPUS_PROJECTION_LEASE_MAX_MS,
   CORPUS_PROJECTION_LEASE_MIN_MS,
   corpusProjectionDeliveredTogether,
+  EXPIRED_LEASE_HAND_BACK,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { logger } from "@/api/lib/observability/logger";
@@ -2937,24 +2940,25 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
   if (candidates.length === 0) {
     return [];
   }
-  const appendEntityIds = candidates
-    .filter(({ status }) => status === "append_started")
-    .map(({ entityId }) => entityId);
-  if (appendEntityIds.length > 0) {
-    await tx
-      .select({ entityId: corpusIndexProjectionStates.entityId })
-      .from(corpusIndexProjectionStates)
-      .where(
-        and(
-          eq(corpusIndexProjectionStates.family, family),
-          eq(corpusIndexProjectionStates.generation, generation),
-          inArray(corpusIndexProjectionStates.entityId, appendEntityIds),
-        ),
-      )
-      .orderBy(asc(corpusIndexProjectionStates.entityId))
-      .limit(appendEntityIds.length)
-      .for("update");
-  }
+  // The states an expired append charges or an expired reservation backs
+  // off, locked in entity order before their intents, as a settlement does.
+  const stateEntityIds = [
+    ...new Set(
+      candidates
+        .filter(
+          ({ status }) => status === "append_started" || status === "reserved",
+        )
+        .map(({ entityId }) => entityId),
+    ),
+  ];
+  const states =
+    stateEntityIds.length === 0
+      ? []
+      : await lockCorpusProjectionSettlementStates(tx, {
+          family,
+          generation,
+          entityIds: stateEntityIds,
+        });
   const rows = await tx
     .select({
       id: corpusIndexProjectionIntents.id,
@@ -2990,7 +2994,7 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
 
   const reserved = rows.filter(({ status }) => status === "reserved");
   if (reserved.length > 0) {
-    await tx
+    const expiredReservations = await tx
       .update(corpusIndexProjectionIntents)
       .set({
         status: "cancelled",
@@ -3008,7 +3012,23 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
           ),
           eq(corpusIndexProjectionIntents.status, "reserved"),
         ),
-      );
+      )
+      .returning({
+        entityId: corpusIndexProjectionIntents.entityId,
+        epoch: corpusIndexProjectionIntents.epoch,
+        fingerprint: corpusIndexProjectionIntents.fingerprint,
+        indexId: corpusIndexProjectionIntents.indexId,
+      });
+    // The run took the work and never started it: its state waits the
+    // hand-back backoff, or the next turn reserves it again at once.
+    await backOffUnprogressedCorpusProjectionStatesTx(tx, {
+      family,
+      generation,
+      states,
+      cancelled: expiredReservations,
+      disposition: EXPIRED_LEASE_HAND_BACK,
+      transitionAt: testNow ?? (await readPostgresClock(tx)),
+    });
   }
 
   const cleanupStarted = rows.filter(

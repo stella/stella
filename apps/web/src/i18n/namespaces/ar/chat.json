@@ -382,6 +382,7 @@
     "dictationFinish": "إنهاء الإملاء",
     "dictationSilent": "لم يُسمع أي كلام.",
     "dictationTranscribing": "جارٍ التفريغ…",
+    "documentPassageCitation": "فتح المستند عند المقطع المقتبس",
     "editMessage": "تعديل الرسالة",
     "editMessageAiUnavailable": "لا يتوفر أي نموذج ذكاء اصطناعي، لذلك لم يُرسل التعديل. تحقق من إعدادات الذكاء الاصطناعي للمؤسسة.",
     "editMessageInput": "الرسالة المعدّلة",

@@ -75,6 +75,7 @@ import {
 import { usePDFStore } from "@/lib/pdf/pdf-context";
 import { PDFPage } from "@/lib/pdf/pdf-page";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
+import type { PDFSearchQuery } from "@/lib/pdf/pdf-search-query";
 import { PDFViewport } from "@/lib/pdf/pdf-viewport";
 import type { SearchMatchSummary } from "@/lib/search-match-navigation";
 import { MAX_SEARCH_PREVIEW_MATCHES } from "@/lib/search-match-navigation";
@@ -228,6 +229,14 @@ const PeekPdfViewerContent = ({
   const clearPendingPdfPageScroll = useInspectorCommandStore(
     (state) => state.clearPendingPdfPageScroll,
   );
+  // A passage a chat citation opened this file at. The inspector's viewer
+  // finds and highlights it in place of a search; a preview that shows a
+  // search of its own keeps that search.
+  const pdfPassage = useInspectorCommandStore((state) =>
+    interactionMode === "with-ai" && state.pdfPassage?.tabId === fieldId
+      ? state.pdfPassage
+      : null,
+  );
 
   const fileQuery = useQuery(
     fileOptions({ workspaceId, fieldId, purpose: filePurpose }),
@@ -303,7 +312,12 @@ const PeekPdfViewerContent = ({
         pageSource={pdfPageSource}
         renderPageOverlay={renderPageOverlay}
         scaleOffset={scaleOffset}
-        searchText={searchText}
+        searchRevealKey={pdfPassage?.seq}
+        searchText={
+          pdfPassage === null
+            ? searchText
+            : { type: "passage", text: pdfPassage.text }
+        }
         underOverlayBar={underOverlayBar}
       />
     </>
@@ -349,7 +363,8 @@ type PeekPdfViewportProps = {
   underOverlayBar: boolean;
   isImageOrigin?: boolean | undefined;
   onWheelZoom?: ((deltaY: number) => void) | undefined;
-  searchText?: SearchTextQuery | undefined;
+  searchText?: PDFSearchQuery | undefined;
+  searchRevealKey?: number | undefined;
   activeSearchMatchIndex?: number | undefined;
   onSearchMatchSummaryChange?:
     ((summary: SearchMatchSummary) => void) | undefined;

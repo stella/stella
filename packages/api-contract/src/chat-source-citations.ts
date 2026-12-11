@@ -6,6 +6,14 @@ import type { SafeId } from "./safe-id";
 
 export const CHAT_SOURCE_CITATION_HREF_PREFIX = "#stella-source=";
 
+/**
+ * The longest passage a `pdf-passage` citation carries, in UTF-16 units of the
+ * decoded quote. The quote travels percent-encoded in the href, so the bound
+ * keeps a persisted link and the viewer's search short whatever the model
+ * wrote.
+ */
+export const CHAT_DOCUMENT_PASSAGE_MAX_CHARS = 300;
+
 type SourceIdentity = {
   entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
@@ -23,12 +31,24 @@ export type ChatSourceCitationTarget =
       type: "pdf-bates";
       bates: string;
       pageNumber: number;
+    })
+  | (SourceIdentity & {
+      /**
+       * A passage an answer quoted from a matter PDF, verified against the
+       * document's text before the link was minted. The viewer finds and
+       * highlights it on the page that holds it.
+       */
+      type: "pdf-passage";
+      text: string;
     });
 
 export type ChatSourceCitationHref =
   `${typeof CHAT_SOURCE_CITATION_HREF_PREFIX}${string}`;
 
 const encode = (value: string) => encodeRfc3986Component(value);
+
+const isDocumentPassageText = (text: string): boolean =>
+  text.trim().length > 0 && text.length <= CHAT_DOCUMENT_PASSAGE_MAX_CHARS;
 
 export const toChatSourceCitationHref = (
   target: ChatSourceCitationTarget,
@@ -46,6 +66,14 @@ export const toChatSourceCitationHref = (
       return `${CHAT_SOURCE_CITATION_HREF_PREFIX}${identity.join(":")}:${encode(target.blockId)}:${encode(target.text)}`;
     case "pdf-bates":
       return `${CHAT_SOURCE_CITATION_HREF_PREFIX}${identity.join(":")}:${String(target.pageNumber)}:${encode(target.bates)}`;
+    case "pdf-passage":
+      // Panics rather than emitting an href the parser would refuse: an
+      // unbounded passage is a caller defect, not a link to degrade.
+      return isDocumentPassageText(target.text)
+        ? `${CHAT_SOURCE_CITATION_HREF_PREFIX}${identity.join(":")}:${encode(target.text)}`
+        : panic(
+            `Document passage href needs 1-${String(CHAT_DOCUMENT_PASSAGE_MAX_CHARS)} characters`,
+          );
     default:
       target satisfies never;
       return panic(`Unhandled target: ${String(target)}`);
@@ -122,6 +150,13 @@ export const parseChatSourceCitationHref = (
       : { ...identity, type, pageNumber, bates };
   }
 
+  if (type === "pdf-passage" && parts.length === 6) {
+    const text = decode(parts[5] ?? "");
+    return text === null || !isDocumentPassageText(text)
+      ? null
+      : { ...identity, type, text };
+  }
+
   return null;
 };
 
@@ -138,7 +173,7 @@ const CANONICAL_COMPONENT = "(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+";
 const CANONICAL_HREF_BOUNDARY =
   "(?=$|[\\s()!\"',.;?`*>\\[\\]{}]|(?=(?![\\x00-\\x7F])\\p{P}))";
 const CHAT_SOURCE_CITATION_CANDIDATE_REGEX = new RegExp(
-  `${CHAT_SOURCE_CITATION_HREF_PREFIX}(?:docx-folio:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}|pdf-bates:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:[1-9][0-9]*:${CANONICAL_COMPONENT})${CANONICAL_HREF_BOUNDARY}`,
+  `${CHAT_SOURCE_CITATION_HREF_PREFIX}(?:docx-folio:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}|pdf-bates:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:[1-9][0-9]*:${CANONICAL_COMPONENT}|pdf-passage:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT}:${CANONICAL_COMPONENT})${CANONICAL_HREF_BOUNDARY}`,
   "gu",
 );
 
