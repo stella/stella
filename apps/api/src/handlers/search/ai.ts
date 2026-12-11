@@ -30,6 +30,7 @@ import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiErrorStatusBody } from "@/api/lib/ai-error";
 import {
+  createCompletionSession,
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerObjectDeps,
@@ -477,7 +478,11 @@ export const refineSearchQuery = async ({
     traceId: Bun.randomUUIDv7(),
   });
 
-  const resolvedCompletionDeps = completionDeps(safeDb);
+  const completionSession = createCompletionSession();
+  const resolvedCompletionDeps = {
+    session: completionSession,
+    ...completionDeps(safeDb),
+  };
   let lastValidationError: string | null = null;
 
   for (let attempt = 1; attempt <= SEARCH_REFINE_MAX_ATTEMPTS; attempt++) {

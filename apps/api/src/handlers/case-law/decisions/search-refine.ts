@@ -22,6 +22,7 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
+  createCompletionSession,
   type CustomerCompletionDeps,
   customerCompletionDeps,
   type CustomerObjectDeps,
@@ -155,6 +156,11 @@ export const createRefineCaseLawSearch = (
         traceId: Bun.randomUUIDv7(),
       });
 
+      const completionSession = createCompletionSession();
+      const resolvedCompletionDeps = {
+        session: completionSession,
+        ...completionDeps(safeDb),
+      };
       let lastValidationError: string | null = null;
       for (
         let attempt = 1;
@@ -200,7 +206,7 @@ export const createRefineCaseLawSearch = (
               {
                 generateObject: async (cloud) =>
                   await generateTanStackObjectForTask(cloud),
-                ...completionDeps(safeDb),
+                ...resolvedCompletionDeps,
               },
             ),
           catch: (error: unknown) => {

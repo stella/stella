@@ -511,6 +511,7 @@ type OwnedOptions = {
         }) => void;
       }
     | undefined;
+  abortSignal?: AbortSignal | undefined;
   messages?: ModelMessage[] | undefined;
   prompt?: string | undefined;
   system?: string | undefined;
@@ -981,7 +982,9 @@ const runOnDesktopWithRecord = async ({
     userId: admission.userId,
     organizationId: admission.organizationId,
   };
-  if (admission.signal.aborted) {
+  const callerAborted = () =>
+    admission.signal.aborted || options.abortSignal?.aborted === true;
+  if (callerAborted()) {
     throw new CompletionCancelledError();
   }
   const timeoutMs = Math.floor(budget.desktopDeadline - deps.now());
@@ -997,12 +1000,16 @@ const runOnDesktopWithRecord = async ({
         instructions: options.system ?? "",
         messages: completionMessages(options),
         outputSchema,
-        signal: AbortSignal.any([admission.signal, signal]),
+        signal: AbortSignal.any([
+          admission.signal,
+          signal,
+          ...(options.abortSignal === undefined ? [] : [options.abortSignal]),
+        ]),
         desktopDeadline: budget.desktopDeadline,
       }),
     { label: DESKTOP_DEADLINE_LABEL, timeoutMs },
   ).catch((error: unknown): DesktopAnswer => {
-    if (admission.signal.aborted) {
+    if (callerAborted()) {
       throw new CompletionCancelledError();
     }
     if (TimeoutError.is(error) && error.label === DESKTOP_DEADLINE_LABEL) {

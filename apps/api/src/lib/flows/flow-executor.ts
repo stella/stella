@@ -576,40 +576,44 @@ const runAiStep = async ({
     "The workflow actor is no longer authorized in this matter.",
   );
 
-  // Runs on the acting member's connected desktop when available, falling back
-  // to cloud (`dispatchText`) when offline or unattended. Throws on provider/
-  // config failure so the BullMQ worker retries. No tools are ever passed.
-  const { text: markdown } = await generateCustomerText(
-    {
-      userId: admission.userId,
-      dataClass: "customer",
+  // Runs on the acting member's connected desktop for manually triggered runs,
+  // falling back to cloud (`dispatchText`) when offline. Automated/scheduled
+  // runs always use cloud so unattended jobs never consume the definition
+  // author's personal desktop subscription. No tools are ever passed.
+  const textOptions = {
+    userId: admission.userId,
+    dataClass: "customer" as const,
+    task: "chat" as const,
+    organizationId,
+    admission,
+    tenantWorkspaceIds: [run.workspaceId],
+    orgAIConfig,
+    managedAIResidency,
+    analytics,
+    system: FLOW_AI_SYSTEM_PROMPT,
+    prompt,
+    finishPolicy: "require-complete" as const,
+    // Enforced, not advisory: the initiator's estimate assumes this per
+    // step, so the run cannot settle above what it was admitted for.
+    maxOutputTokens: FLOW_AI_STEP_MAX_OUTPUT_TOKENS,
+    caching: resolveCaching({
+      promptCachingEnabled: false,
       task: "chat",
-      organizationId,
-      admission,
-      tenantWorkspaceIds: [run.workspaceId],
-      orgAIConfig,
-      managedAIResidency,
-      analytics,
-      system: FLOW_AI_SYSTEM_PROMPT,
-      prompt,
-      finishPolicy: "require-complete",
-      // Enforced, not advisory: the initiator's estimate assumes this per
-      // step, so the run cannot settle above what it was admitted for.
-      maxOutputTokens: FLOW_AI_STEP_MAX_OUTPUT_TOKENS,
-      caching: resolveCaching({
-        promptCachingEnabled: false,
-        task: "chat",
-        scopeKey: organizationId,
-      }),
-      serviceTier: "standard",
-      abortSignal: signal,
-      deadlineMs: FLOW_AI_GENERATION_TIMEOUT_MS,
-    },
-    {
-      generateText: async (cloud) => await dispatchText(cloud),
-      ...completionDeps(safeDb),
-    },
-  );
+      scopeKey: organizationId,
+    }),
+    serviceTier: "standard" as const,
+    abortSignal: signal,
+    deadlineMs: FLOW_AI_GENERATION_TIMEOUT_MS,
+  };
+  const markdown =
+    run.triggerSource.type === "manual"
+      ? (
+          await generateCustomerText(textOptions, {
+            generateText: async (cloud) => await dispatchText(cloud),
+            ...completionDeps(safeDb),
+          })
+        ).text
+      : await dispatchText(textOptions);
 
   return { kind: "ai", markdown };
 };
