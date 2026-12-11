@@ -41,7 +41,7 @@ const join = (parts: readonly string[], separators: readonly string[]) =>
 const hasEvidence = (quote: string) => documentPassageNeedle(quote) !== null;
 
 describe("locateDocumentPassage", () => {
-  test("a quote locates its passage whatever whitespace extraction left", () => {
+  test("document passage: extraction whitespace is ignored", () => {
     assertProperty(
       "document passage: extraction whitespace is ignored",
       fc.property(
@@ -63,7 +63,7 @@ describe("locateDocumentPassage", () => {
     );
   });
 
-  test("curly quotes, dashes and wrapping marks match their plain spelling", () => {
+  test("document passage: typographic variants are one spelling", () => {
     assertProperty(
       "document passage: typographic variants are one spelling",
       fc.property(
@@ -83,7 +83,7 @@ describe("locateDocumentPassage", () => {
     );
   });
 
-  test("composed and decomposed letters are one spelling", () => {
+  test("document passage: canonical equivalents are one spelling", () => {
     assertProperty(
       "document passage: canonical equivalents are one spelling",
       fc.property(words, fc.constantFrom("NFC", "NFD"), (parts, textForm) => {
@@ -104,7 +104,7 @@ describe("locateDocumentPassage", () => {
     );
   });
 
-  test("a word split by a hyphen at a line end matches the whole word", () => {
+  test("document passage: line-end hyphenation is joined", () => {
     assertProperty(
       "document passage: line-end hyphenation is joined",
       fc.property(
@@ -133,7 +133,7 @@ describe("locateDocumentPassage", () => {
     );
   });
 
-  test("a changed word, letter case or elided quote is not located", () => {
+  test("document passage: misquotes are rejected", () => {
     assertProperty(
       "document passage: misquotes are rejected",
       fc.property(words, fc.nat(), (parts, pick) => {

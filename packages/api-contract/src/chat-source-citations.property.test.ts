@@ -53,7 +53,7 @@ const passageText = fc
   );
 
 describe("pdf-passage source citation hrefs", () => {
-  test("a passage round-trips through its canonical href and prose", () => {
+  test("chat source citation: pdf-passage href round-trips its quote", () => {
     assertProperty(
       "chat source citation: pdf-passage href round-trips its quote",
       fc.property(passageText, (text) => {
