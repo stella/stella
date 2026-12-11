@@ -100,7 +100,7 @@ const listing = apiUrl(\`/user-files/\${fileId}/contents-index\`);`,
         sourcePath: "apps/web/src/lib/user-files.ts",
       },
     ),
-  ).toEqual([2, 3, 5]);
+  ).toEqual([2, 3, 5, 8]);
 });
 
 test("lets the owner build API file URLs", async () => {
@@ -115,4 +115,151 @@ const thumbnail = apiUrl(\`/files/\${workspaceId}/thumbnail/\${fieldId}\`);`,
       },
     ),
   ).toEqual([]);
+});
+
+// Sampled from the shapes a media source takes besides JSX: a created element
+// and a `{ type: "url" }` source handed to useMediaSource.
+test("rejects an API URL in created media elements and URL media sources", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = createElement("img", { alt: "", src: apiUrl("/exports/chart") });
+const b = React.createElement("video", { poster: toBrowserApiUrl(link), src: clip });
+const stored = apiFileUrl({ type: "user_file", fileId, rendition: "content" });
+const c = useMediaSource({ type: "url", url: stored }, EAGER_MEDIA_LOADING);
+const d = createElement("source", { srcSet: \`\${apiUrl("/exports/chart")} 2x\` });`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([1, 2, 4, 5]);
+});
+
+test("accepts created elements and URL media sources that are not API URLs", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = createElement("img", { alt: "", src: objectUrl });
+const b = createElement("a", { href: apiUrl("/exports/chart") });
+const c = useMediaSource({ type: "url", url: draft.src }, EAGER_MEDIA_LOADING);
+const d = { type: "link", url: apiUrl("/exports/chart") };`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([]);
+});
+
+test("follows a same-file function declaration into what it returns", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `function thumbnailOf(id: string) { return apiUrl(\`/exports/\${id}/chart\`); }
+const a = <img alt="" src={thumbnailOf(id)} />;
+function previewOf(id: string) {
+  const link = () => apiUrl(\`/exports/\${id}\`);
+  return objectUrls.get(id) ?? link.name;
+}
+const b = <img alt="" src={previewOf(id)} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([2]);
+});
+
+test("checks every srcset candidate, and only the start of each", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <img alt="" srcSet={\`/cdn/a.png 1x, \${apiUrl("/exports/chart")} 2x\`} />;
+const b = <source srcSet="/cdn/a.png 1x, /v1/exports/b.png 2x" />;
+const c = <img alt="" srcSet={\`\${objectUrl} 1x, /cdn/api/b.png 2x\`} />;
+const d = <img alt="" srcSet="/cdn/a.png 1x, https://cdn.example.test/v1/b.png 2x" />;
+const e = <img alt="" src="/cdn/a.png?pick=1,/api/x" />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("rejects a source led by an API origin, not by another service's", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <img alt="" src={\`\${externalApiOrigin()}/v1/exports/chart\`} />;
+const b = <img alt="" src={\`\${env.VITE_API_URL}/v1/exports/chart\`} />;
+const c = <img alt="" src={\`\${DESKTOP_BRIDGE_URL}/v1/frame.png\`} />;
+const d = <img alt="" src={\`\${cdnOrigin}/v1/logo.svg\`} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("rejects a URL resolved against an API origin", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <img alt="" src={new URL("v1/exports/chart", externalApiOrigin()).href} />;
+image.src = new URL("v1/exports/chart", browserApiBaseUrl()).toString();
+const b = <img alt="" src={new URL("logo.svg", import.meta.url).href} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("resolves the path builder and its path through bindings", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `import * as api from "@/lib/api-url";
+import { apiUrl as u } from "@/lib/api-url";
+import { apiUrl as other } from "@/lib/other-service";
+const a = api.apiUrl(\`/user-files/\${fileId}/content\`);
+const b = u(\`/user-files/\${fileId}/thumbnail\`);
+const path = \`/files/\${workspaceId}/thumbnail/\${fieldId}\`;
+const c = apiUrl(path);
+const d = u("/exports/chart");
+const listing = "/user-files/list";
+const e = apiUrl(listing);
+const f = other(\`/user-files/\${fileId}/content\`);`,
+      {
+        plugin: "no-raw-api-url",
+        sourcePath: "apps/web/src/lib/user-files.ts",
+      },
+    ),
+  ).toEqual([4, 5, 7]);
+});
+
+test("reads only the value a source takes from an object or a conditional", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const item = { href: apiFileUrl(file), previewUrl: blobUrl };
+const a = <img alt="" src={item.previewUrl} />;
+const src = path.startsWith("/api") ? objectUrl : placeholderUrl;
+const b = <img alt="" src={src} />;
+const blob = await toBlobUrl(apiUrl("/exports/chart"));
+const c = <img alt="" src={blob} />;
+const listed = { href: blobUrl, previewUrl: apiFileUrl(file) };
+const d = <img alt="" src={listed.previewUrl} />;
+const base = { src: apiUrl("/exports/chart") };
+const spread = { ...base, alt: "" };
+const e = <img alt="" src={spread.src} />;
+const chosen = ready ? apiUrl("/exports/chart") : placeholderUrl;
+const f = <img alt="" src={chosen} />;
+const g = <img alt="" src={cached ?? apiUrl("/exports/chart")} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([8, 11, 13, 14]);
+});
+
+test("reads a URL source object as a media source only where it is one", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a: MediaSource = { type: "url", url: apiUrl("/exports/chart") };
+const b = <Card thumbnail={ready ? { type: "url", url: apiUrl("/exports/chart") } : undefined} />;
+const held = { type: "url", url: apiUrl("/exports/chart") };
+const c = useMediaSource(held, EAGER_MEDIA_LOADING);
+const sourceOf = (): MediaSource | null => ({ type: "url", url: apiUrl("/exports/chart") });
+const part = { type: "url", url: apiUrl("/exports/chart") };
+messages.push(part);
+const d = <img alt="" src={objectUrl} data-part={{ type: "url", url: apiUrl("/exports/chart") }} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([1, 2, 3, 5]);
 });
