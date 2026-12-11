@@ -49,6 +49,11 @@ type SharepointLinkPushResult =
 const config = {
   effect: "write",
   contract: "patch",
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Writes the document version's file to its linked SharePoint file; the answer returns no stored-file bytes.",
+  },
   description:
     "Write a linked document's current version to its SharePoint or " +
     "OneDrive file with the caller's own Microsoft account, which must have " +
