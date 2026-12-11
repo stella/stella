@@ -26,6 +26,7 @@ import {
   attachmentLook,
   type PreviewFit,
   previewFit,
+  sentAttachmentControls,
 } from "@/state/attachment-preview";
 import type { ShownFile } from "@/state/chat-messages";
 import {
@@ -219,21 +220,22 @@ export const SentAttachment = ({
     failed: file.fileId !== null && file.fileId === failedFileId,
     file,
   });
-  const { fileId } = file;
-  const onPress =
-    fileId === null || !canOpenFiles()
-      ? undefined
-      : () => {
-          opener.open(fileId, file.name === "" ? t("attachment") : file.name);
-        };
-  const shownStatus = opener.opening === fileId ? "busy" : status;
+  const controls = sentAttachmentControls({
+    canOpen: canOpenFiles(),
+    fileId: file.fileId,
+    open: (fileId) => {
+      opener.open(fileId, file.name === "" ? t("attachment") : file.name);
+    },
+    opening: opener.opening,
+    status,
+  });
   const chip = (
     <ChatAttachmentChip
       mimeType={file.mimeType}
       name={file.name}
-      onPress={onPress}
+      onPress={controls.onPress}
       onRemove={onRemove}
-      status={shownStatus}
+      status={controls.status}
       unscannedContent={file.unscannedContent}
     />
   );
@@ -253,11 +255,11 @@ export const SentAttachment = ({
             });
             setFailedFileId(look.fileId);
           }}
-          onPress={onPress}
+          onPress={controls.onPress}
           onRemove={onRemove}
           placeholder={look.placeholder}
           size="message"
-          status={shownStatus}
+          status={controls.status}
           unscannedContent={file.unscannedContent}
         />
       );

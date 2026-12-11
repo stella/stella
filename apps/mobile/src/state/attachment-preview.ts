@@ -46,6 +46,43 @@ export const attachmentLook = ({
     ? { type: "chip" }
     : { type: "card", fileId, placeholder, badge: previewBadge(mimeType) };
 
+type SentAttachmentControlsOptions = {
+  /** Whether this build can show a stored file in the system preview. */
+  readonly canOpen: boolean;
+  /** The stored file; null for pasted text and a file not yet stored. */
+  readonly fileId: string | null;
+  /** Opens the stored file. */
+  readonly open: (fileId: string) => void;
+  /** The file being opened now, if any. */
+  readonly opening: string | null;
+  readonly status: "idle" | "busy";
+};
+
+type SentAttachmentControls = {
+  readonly onPress: (() => void) | undefined;
+  readonly status: "idle" | "busy";
+};
+
+/**
+ * How a sent file answers a touch: a tap opens a stored file. It is busy
+ * while it is the one being opened: a file with no id is never that one.
+ */
+export const sentAttachmentControls = ({
+  canOpen,
+  fileId,
+  open,
+  opening,
+  status,
+}: SentAttachmentControlsOptions): SentAttachmentControls => ({
+  onPress:
+    fileId === null || !canOpen
+      ? undefined
+      : () => {
+          open(fileId);
+        },
+  status: fileId !== null && opening === fileId ? "busy" : status,
+});
+
 type Size = { readonly width: number; readonly height: number };
 
 /**

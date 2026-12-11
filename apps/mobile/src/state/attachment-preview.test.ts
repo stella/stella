@@ -5,7 +5,11 @@ import { chatLocalRunFilePart } from "@stll/api-contract/chat-run-target";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
 import { assertProperty } from "@stll/property-testing";
 
-import { attachmentLook, previewFit } from "./attachment-preview";
+import {
+  attachmentLook,
+  previewFit,
+  sentAttachmentControls,
+} from "./attachment-preview";
 import { shownFileOf } from "./chat-messages";
 
 // A ThumbHash blur as the server renders it: a PNG data URL.
@@ -179,5 +183,39 @@ describe("how a loaded thumbnail fills its card", () => {
         }
       }),
     );
+  });
+});
+
+describe("how a sent file answers a touch", () => {
+  const STORED_ID = "0193a8f2-7c1d-7e4b-9a2f-3c5d6e7f8a9b";
+  const controls = ({
+    fileId,
+    opened = [],
+    opening,
+  }: {
+    fileId: string | null;
+    opened?: string[];
+    opening: string | null;
+  }) =>
+    sentAttachmentControls({
+      canOpen: true,
+      fileId,
+      open: (id) => {
+        opened.push(id);
+      },
+      opening,
+      status: "idle",
+    });
+
+  test("a file with no id is idle while nothing is being opened", () => {
+    expect(controls({ fileId: null, opening: null }).status).toBe("idle");
+    expect(controls({ fileId: STORED_ID, opening: null }).status).toBe("idle");
+  });
+
+  test("only the file being opened is busy", () => {
+    expect(controls({ fileId: STORED_ID, opening: STORED_ID }).status).toBe(
+      "busy",
+    );
+    expect(controls({ fileId: null, opening: STORED_ID }).status).toBe("idle");
   });
 });
