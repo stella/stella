@@ -14,7 +14,7 @@ import {
   parsePlKisDocumentPdf as uncheckedParsePlKisDocumentPdf,
 } from "@stll/case-law-parsers/pl-kis";
 import { load } from "@stll/html";
-import { hasInlineChildren } from "@stll/legal-ast/document-ast";
+import { hasInlineChildren, plainTextOf } from "@stll/legal-ast/document-ast";
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
@@ -191,6 +191,48 @@ describe("source whitespace", () => {
       );
     },
   );
+
+  test("the export's line wraps do not pad visible prose", async () => {
+    const { documentAst } = parse(await htmlOf(WRAPPED));
+    const paragraphs = documentAst.blocks.flatMap((block) =>
+      block.type === "paragraph" ? [plainTextOf(block.inlines)] : [],
+    );
+    expect(paragraphs.length).toBeGreaterThan(0);
+    expect(paragraphs.filter((text) => /^ | $/u.test(text))).toEqual([]);
+  });
+
+  test("preserves preformatted and table spacing around a printed paragraph", () => {
+    const { documentAst } = parse(
+      "<p><br><em>Alpha</em> <br><strong>beta.</strong><br></p>" +
+        "<pre>  Gamma  delta.  </pre>" +
+        "<table><tr><td><pre>  Table  content.  </pre></td></tr></table>",
+    );
+
+    expect(textLeaves(documentAst.blocks)).toEqual([
+      "Alpha",
+      " ",
+      "beta.",
+      "  Gamma  delta.  ",
+      "  Table  content.  ",
+    ]);
+  });
+
+  test("rendered prose spacing is independent of surrounding wraps and inline markup", () => {
+    const padding = fc.constantFrom("", " ", " <br>", "<br> ", " \n\t  ");
+    assertProperty(
+      "pl-kis.printed-line-boundary-whitespace",
+      fc.property(padding, padding, (before, after) => {
+        const { documentAst } = parse(
+          `<p><em>${before}One</em> <br> <strong>sentence.${after}</strong></p>`,
+        );
+        expect(textLeaves(documentAst.blocks)).toEqual([
+          "One",
+          " ",
+          "sentence.",
+        ]);
+      }),
+    );
+  });
 
   test("the fixtures carry the export's line wraps inside paragraphs", async () => {
     // A wrap between two words, inside one element: what the parse must fold.

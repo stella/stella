@@ -993,6 +993,12 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "pl-kis",
+    "parserVersion": 39,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "pl-uokik",
     "parserVersion": 40,
     "type": "pending-enrolment-wave",
