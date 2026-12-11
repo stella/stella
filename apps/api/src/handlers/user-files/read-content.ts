@@ -3,9 +3,14 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { isDownloadOnlyFileMimeType } from "@stll/api-contract/chat-file-types";
+import { userFileDeliveryQuerySchema } from "@stll/api-contract/user-file-url";
 
 import { chatThreads, userFiles } from "@/api/db/schema";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
+import {
+  deliverUserFile,
+  userFileLinkExpiry,
+} from "@/api/handlers/user-files/delivery";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
@@ -29,14 +34,17 @@ const readUserFileContent = createSafeRootHandler(
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "upload_mechanics" },
     params: v.object({ fileId: resourceIdSchema("userFile") }),
+    query: userFileDeliveryQuerySchema,
   },
   async function* ({
     params: { fileId },
+    query: { delivery },
     safeDb,
     session: { activeOrganizationId, id: sourceSessionId },
     user,
     recordAuditEvent,
   }) {
+    const expiresAt = userFileLinkExpiry();
     const result = yield* Result.await(
       safeDb(async (tx) => {
         const file = (
@@ -112,7 +120,7 @@ const readUserFileContent = createSafeRootHandler(
       );
     }
 
-    return Result.ok(Response.redirect(result, 302));
+    return Result.ok(deliverUserFile({ delivery, expiresAt, url: result }));
   },
 );
 
