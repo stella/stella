@@ -1316,7 +1316,14 @@ const resolveAst = async ({
           astS3Key === null
             ? null
             : await readCachedDecisionAst(
-                { ...decision, astS3Key },
+                {
+                  id: decisionId,
+                  versionTimestamp: decision.versionTimestamp,
+                  contentHash,
+                  astS3Key,
+                  redactedAt: decision.redactedAt,
+                  textWithdrawnAt: decision.textWithdrawnAt,
+                },
                 readTombstones,
               ),
       }),

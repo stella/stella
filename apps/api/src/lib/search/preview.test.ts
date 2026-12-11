@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
@@ -317,7 +317,7 @@ describe("case-law preview without a search projection row", () => {
     const preview = await readSearchPreview(query, scopedDb, {
       readCaseLawText: async (source) => {
         reads.push(source);
-        return await Promise.resolve(
+        return Result.ok(
           `${"Úvod. ".repeat(4000)}Žalobce se domáhal náhrady škody za vadné plnění.`,
         );
       },
@@ -344,7 +344,7 @@ describe("case-law preview without a search projection row", () => {
   test("shows the title alone when the decision has no text", async () => {
     answering(decisionRow);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => await Promise.resolve(null),
+      readCaseLawText: async () => Result.ok(null),
     });
 
     expect(preview.unwrap()).toEqual({
@@ -400,10 +400,24 @@ describe("case-law preview without a search projection row", () => {
     });
   });
 
+  test("a storage failure with no fallback returns an error", async () => {
+    answering(decisionRow);
+    const preview = await readSearchPreview(query, scopedDb, {
+      readCaseLawText: async (source) =>
+        await readCaseLawDecisionText(source, {
+          storageMode: "dual-write",
+          readStoredText: async () =>
+            await Promise.reject(new Error("Fixture object store unavailable")),
+        }),
+    });
+
+    expect(preview.isErr()).toBe(true);
+  });
+
   test("a decision the public may not read has no preview", async () => {
     answering(null);
     const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => await Promise.resolve("unused"),
+      readCaseLawText: async () => Result.ok("unused"),
     });
 
     expect(preview.unwrap()).toBeNull();

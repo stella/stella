@@ -5,7 +5,7 @@ import type { EmptyAst } from "@stll/legal-ast/document-types";
 
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
-  unwrapPackedMemberRead,
+  unwrapCorpusRead,
   withReadableCorpusMember,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { SizedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
@@ -153,7 +153,7 @@ export const createCorpusAstCache = <Context = never>({
             readTombstones,
             read: async () => await readThrough(storedKey, options),
           });
-          return unwrapPackedMemberRead(admitted);
+          return unwrapCorpusRead(admitted);
         }
         default: {
           location satisfies never;

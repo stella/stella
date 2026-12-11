@@ -1,10 +1,13 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { classifyFailure } from "@stll/errors";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { searchProvenanceError } from "@/api/handlers/search/provenance-error";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { readSearchPreview } from "@/api/lib/search/preview";
@@ -39,7 +42,19 @@ export const searchPreviewHandler = async ({
 }: SearchPreviewHandlerOptions) => {
   const preview = await readPreview(query, scopedDb);
   if (preview.isErr()) {
-    return Result.err(searchProvenanceError(preview.error));
+    if (ArtefactProvenanceDecodeError.is(preview.error)) {
+      return Result.err(searchProvenanceError(preview.error));
+    }
+    return Result.err(
+      classifyFailure(
+        new HandlerError({
+          status: 500,
+          message: "Search results could not be read",
+          cause: preview.error,
+        }),
+        "tagged_failure",
+      ),
+    );
   }
   if (preview.value === null) {
     return Result.err(
