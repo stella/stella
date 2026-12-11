@@ -2,10 +2,7 @@ import type { ModelMessage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  AGENT_HARNESSES,
-  type AgentHarness,
-} from "@stll/api-contract/agent-harness";
+import type { AgentHarness } from "@stll/api-contract/agent-harness";
 import type {
   AIRanOn,
   AIRanOnAcrossCalls,
@@ -119,9 +116,12 @@ export const chooseCompletionTarget = ({
   if (openCompletions >= MAX_OPEN_COMPLETIONS_PER_MEMBER) {
     return cloud("desktop_busy");
   }
+  // Automatic background completions stay locked to harnesses with native
+  // structured-output enforcement (`codex` and `claude-code`).
+  const DESKTOP_COMPLETION_HARNESSES = ["codex", "claude-code"] as const;
   let limited = false;
   for (const runner of connected) {
-    for (const id of AGENT_HARNESSES) {
+    for (const id of DESKTOP_COMPLETION_HARNESSES) {
       const report = runner.harnesses.find((harness) => harness.id === id);
       if (report?.state === "limit_until") {
         limited = true;

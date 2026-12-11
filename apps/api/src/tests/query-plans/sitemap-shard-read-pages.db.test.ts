@@ -21,10 +21,6 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
-import {
-  getShardConditions,
-  sitemapShardDecisionsQuery,
-} from "@/api/handlers/case-law/decisions/sitemap";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
   SITEMAP_ADMISSION_WAIT_MS,
@@ -35,11 +31,17 @@ import {
   sitemapShardColdReadMs,
 } from "@/api/lib/case-law/sitemap-shard-budget";
 import { sitemapMonthCountSql } from "@/api/lib/case-law/sitemap-shard-refresh";
+import {
+  getShardConditions,
+  SITEMAP_SHARD_DECISIONS_ORDER,
+  sitemapShardDecisionsQuery,
+} from "@/api/lib/case-law/sitemap-shard-render";
 import type { SitemapRange } from "@/api/lib/case-law/sitemap-shard-sql";
 import {
   SITEMAP_RANGES_PER_MONTH_MAX,
   sitemapDocumentRepresentativeFor,
 } from "@/api/lib/case-law/sitemap-shard-sql";
+import { boundedReadLimit } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -227,16 +229,18 @@ test("a sitemap file reads a bounded number of pages per decision, whatever its 
       if (!Array.isArray(conditions)) {
         return panic("The pages fixture's month must be valid");
       }
-      const statement = sitemapShardDecisionsQuery(
-        asTestRaw<CaseLawPublicReadTransaction>(db),
-        conditions,
-        range,
-      ).getSQL();
-      const listed = await sitemapShardDecisionsQuery(
-        asTestRaw<CaseLawPublicReadTransaction>(db),
-        conditions,
-        range,
-      );
+      // The statement the render sends: the range in its index's order,
+      // limited at its ceiling and the overflow probe `readBounded` adds.
+      const rangeRead = () =>
+        sitemapShardDecisionsQuery(
+          asTestRaw<CaseLawPublicReadTransaction>(db),
+          conditions,
+          range,
+        )
+          .orderBy(...SITEMAP_SHARD_DECISIONS_ORDER)
+          .limit(boundedReadLimit(SITEMAP_RANGE_ROWS_CEILING));
+      const statement = rangeRead().getSQL();
+      const listed = await rangeRead();
       return { pages: pagesVisited(await explain(statement)), listed };
     };
 

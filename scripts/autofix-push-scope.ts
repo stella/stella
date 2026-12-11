@@ -51,7 +51,7 @@ const PRUNABLE_PATHS = new Set<string>(
   PRUNABLE_BASELINES.map(({ path }) => path),
 );
 
-// What the format and lint fixers read besides the files they fix. Generator
+// What the source fixers read besides the files they fix. Generator
 // sources need no entry: each generator declares them as inputs.
 const FIXER_INPUTS = [
   "bunfig.toml",
@@ -68,6 +68,8 @@ const FIXER_INPUTS = [
   "scripts/fix-bridge-version.sh",
   "scripts/ci-generated-sources.ts",
   "scripts/typecheck-coverage.ts",
+  "packages/scripts/src/i18n-catalog-paths.ts",
+  "packages/scripts/src/i18n-lint.ts",
   // The type-aware pre-check parses changed files with it.
   "packages/scripts/src/syntax-tree.ts",
 ] as const;

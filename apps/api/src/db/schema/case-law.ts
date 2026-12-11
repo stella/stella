@@ -202,6 +202,7 @@ import {
 } from "@/api/lib/legal-search/withdrawal-hold-state";
 
 import {
+  bytea,
   caseLawAnalysisReaderDecisionPolicies,
   caseLawAnalysisReaderPolicies,
   caseLawAnalysisWriterPolicies,
@@ -4319,6 +4320,59 @@ export const caseLawSitemapShards = p.pgTable(
 );
 
 /**
+ * One public case-law sitemap file, rendered ahead of its request by a
+ * scheduled renderer (`lib/case-law/sitemap-shard-files.ts`), so serving a
+ * file reads one row instead of its decisions. Keyed like
+ * `case_law_sitemap_shards` but with no foreign key to it: a fold raises a
+ * shard row in place, and a file outlives that to be compared with the
+ * row; a recount deletes its month's files with the rows. The file carries
+ * the shard state it was rendered for; the shard read serves it only while
+ * that is the row's state in this build's format, and the renderer renders
+ * it again otherwise. Row security is forced (migration
+ * `20261211200107_case_law_sitemap_shard_files`) like the shards'.
+ */
+export const caseLawSitemapShardFiles = p.pgTable(
+  "case_law_sitemap_shard_files",
+  {
+    country: p.varchar({ length: 3 }).notNull(),
+    year: p.varchar({ length: 7 }).notNull(),
+    month: p.varchar({ length: 2 }).notNull(),
+    bucket: p.varchar({ length: 4 }).notNull(),
+    /** The listed size of the shard the file was rendered for. */
+    total: p.integer().notNull(),
+    /** The shard's last modification the file was rendered for. */
+    lastModifiedAt: timestamptz("last_modified_at").notNull(),
+    /** The rendered range's start as the shard row named it; null from the month's start. */
+    rangeStartDate: p.date("range_start_date"),
+    rangeStartId: p.uuid("range_start_id"),
+    /** The rendered range's end as the shard row named it; null to the month's end. */
+    rangeEndDate: p.date("range_end_date"),
+    rangeEndId: p.uuid("range_end_id"),
+    /** Which encoding of the shard read's answer `body` holds; another is never served. */
+    bodyFormat: p.varchar("body_format", { length: 32 }).notNull(),
+    /** The shard read's answer as gzip-compressed JSON. */
+    body: bytea("body").notNull(),
+    /** When the renderer read the decisions the body lists. */
+    renderedAt: timestamptz("rendered_at").notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "case_law_sitemap_shard_files_pkey",
+      columns: [t.country, t.year, t.month, t.bucket],
+    }),
+    p.check("case_law_sitemap_shard_files_total_positive", sql`${t.total} > 0`),
+    ...removalSnapshotPolicies(),
+    p.pgPolicy("case_law_sitemap_shard_file_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
+    ...publicLawReaderPolicies(),
+  ],
+);
+
+/**
  * The sitemap months a write touched, appended by triggers (migration
  * `20261029140900_case_law_sitemap_changes`): the month a decision left and
  * the month it entered. A month of `*` asks for a whole country, and a
@@ -4352,6 +4406,9 @@ export const caseLawSitemapChanges = p.pgTable(
       using: sql`true`,
       withCheck: sql`true`,
     }),
+    // The shard read probes the month key, so a file of a month whose change
+    // no recount has followed yet is not served.
+    ...publicLawReaderPolicies(),
   ],
 );
 

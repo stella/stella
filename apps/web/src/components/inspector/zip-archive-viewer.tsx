@@ -115,6 +115,7 @@ export const ZipArchiveViewer = ({
           {shown.length === 0 ? (
             <CollectionEmpty
               filters={null}
+              elsewhere={null}
               layout="inline"
               noRecords={t("inspector.fileParts.noFilesInside")}
               search={{

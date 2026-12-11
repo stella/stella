@@ -49,6 +49,7 @@
       "react-native": "./src/components/task-name.native.tsx",
       "default": "./src/components/task-name.tsx"
     },
+    "./action-row": "./src/components/action-row.tsx",
     "./brand-icons": "./src/components/brand-icons.tsx",
     "./breadcrumb": "./src/components/breadcrumb.tsx",
     "./button": {

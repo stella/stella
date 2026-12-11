@@ -11,7 +11,10 @@ import {
 import { Temporal } from "@stll/time";
 
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
-import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
+import type {
+  DesktopRunnerControl,
+  LocalRunAttachment,
+} from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import {
@@ -67,6 +70,8 @@ export type LocalConsultDeps = {
   >;
   runBell: Pick<DesktopRunnerRunBell, "listen">;
   owner: RunOwner;
+  /** Audited attachments forwarded to harnesses that report `completion_attachments`. */
+  attachments?: readonly LocalRunAttachment[] | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
   now?: () => number;
   pollMs?: number;
@@ -134,9 +139,11 @@ const readStoredCompletionEvents = async (
 
 export const createDefaultLocalConsultDeps = ({
   owner,
+  attachments,
   recordAudit,
 }: {
   owner: RunOwner;
+  attachments?: readonly LocalRunAttachment[] | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
 }): LocalConsultDeps => {
   const { control, runBell } = getDesktopRunnerControl();
@@ -144,6 +151,7 @@ export const createDefaultLocalConsultDeps = ({
     control,
     runBell,
     owner,
+    ...(attachments === undefined ? {} : { attachments }),
     ...(recordAudit === undefined ? {} : { recordAudit }),
   };
 };
@@ -151,11 +159,18 @@ export const createDefaultLocalConsultDeps = ({
 const pickReadyCompletionDesktop = async ({
   deps,
   target,
+  preferAttachments = false,
 }: {
   deps: LocalConsultDeps;
   target: ChatConsultLocalTarget;
+  preferAttachments?: boolean | undefined;
 }): Promise<
-  | { ok: true; desktopId: string; harnessVersion: string }
+  | {
+      ok: true;
+      desktopId: string;
+      harnessVersion: string;
+      supportsAttachments: boolean;
+    }
   | { ok: false; message: string }
 > => {
   const runnersResult = await deps.control.readMemberRunners({
@@ -167,6 +182,13 @@ const pickReadyCompletionDesktop = async ({
       message: "Unable to read connected computers for local consult.",
     };
   }
+
+  let fallbackWithoutAttachments: {
+    ok: true;
+    desktopId: string;
+    harnessVersion: string;
+    supportsAttachments: false;
+  } | null = null;
 
   for (const runner of runnersResult.value) {
     if (
@@ -193,11 +215,32 @@ const pickReadyCompletionDesktop = async ({
     if (!hasModel) {
       continue;
     }
+    const supportsAttachments = harness.capabilities.includes(
+      "completion_attachments",
+    );
+    if (
+      preferAttachments &&
+      target.desktopId === undefined &&
+      !supportsAttachments
+    ) {
+      fallbackWithoutAttachments ??= {
+        ok: true,
+        desktopId: runner.desktopId,
+        harnessVersion: harness.version,
+        supportsAttachments: false,
+      };
+      continue;
+    }
     return {
       ok: true,
       desktopId: runner.desktopId,
       harnessVersion: harness.version,
+      supportsAttachments,
     };
+  }
+
+  if (fallbackWithoutAttachments !== null) {
+    return fallbackWithoutAttachments;
   }
 
   return {
@@ -484,18 +527,27 @@ export const executeLocalConsultCompletion = async ({
     };
   }
 
-  // Local consult completions do not send signed file attachments in v2;
-  // refuse explicitly rather than silently dropping attachments.
-  if (evidence.hasImages || evidence.documentMimeTypes.length > 0) {
-    await emitAudit(CHAT_CONSULT_ERROR_CODE.unsupportedAttachment, null, null);
-    return {
-      outcome: "failed",
-      errorCode: CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
-      message: `Local ${target.harness} consult does not support image or document attachments.`,
-    };
+  let binaryEvidenceCount = 0;
+  for (const message of evidence.messages) {
+    for (const part of message.parts) {
+      if (part.type === "image" || part.type === "document") {
+        binaryEvidenceCount += 1;
+      }
+    }
   }
-
-  const picked = await pickReadyCompletionDesktop({ deps, target });
+  const hasAttachments =
+    binaryEvidenceCount > 0 ||
+    evidence.hasImages ||
+    evidence.documentMimeTypes.length > 0;
+  const requiredAttachments = Math.max(
+    binaryEvidenceCount,
+    hasAttachments ? 1 : 0,
+  );
+  const picked = await pickReadyCompletionDesktop({
+    deps,
+    target,
+    preferAttachments: hasAttachments,
+  });
   if (isAborted()) {
     await emitAudit(
       CHAT_CONSULT_ERROR_CODE.cancelled,
@@ -518,6 +570,27 @@ export const executeLocalConsultCompletion = async ({
     };
   }
 
+  // Forward audited attachments only to harnesses that advertise
+  // `completion_attachments`, and require complete coverage of every binary
+  // evidence part so uncovered fallback PDFs/images are never silently dropped.
+  if (
+    hasAttachments &&
+    (!picked.supportsAttachments ||
+      (deps.attachments?.length ?? 0) < requiredAttachments)
+  ) {
+    await emitAudit(
+      CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
+      picked.desktopId,
+      null,
+    );
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
+      message: `Local ${target.harness} consult does not support image or document attachments.`,
+      desktopId: picked.desktopId,
+    };
+  }
+
   const started = await deps.control.startCompletionRun({
     owner: deps.owner,
     desktopId: picked.desktopId,
@@ -527,6 +600,9 @@ export const executeLocalConsultCompletion = async ({
     reasoningEffort: null,
     instructions,
     messages: toCompletionMessages(evidence),
+    ...(hasAttachments && deps.attachments !== undefined
+      ? { attachments: deps.attachments }
+      : {}),
     maxOpenCompletions: MAX_OPEN_CONSULT_COMPLETIONS_PER_MEMBER,
   });
 

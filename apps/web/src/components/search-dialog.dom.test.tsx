@@ -221,12 +221,19 @@ const { resolveActionCapabilities } =
 const { assignUserStorage } = await import("@/lib/account/user-scoped-storage");
 const { SearchDialog } = await import("./search-dialog");
 
+// The query a page hands over when the harness mounts the dialog.
+let harnessInitialQuery = "";
+
 const SearchDialogHarness = () => {
   const [open, setOpen] = useState(true);
   return (
     <>
       <span data-testid="dialog-state">{open ? "open" : "closed"}</span>
-      <SearchDialog open={open} onOpenChange={setOpen} />
+      <SearchDialog
+        initialQuery={harnessInitialQuery}
+        open={open}
+        onOpenChange={setOpen}
+      />
     </>
   );
 };
@@ -242,6 +249,7 @@ afterEach(() => {
   caseLawSectionRequestBodies.length = 0;
   searchHits = [hit];
   searchResponseGate = null;
+  harnessInitialQuery = "";
   searchChatCoverage = GLOBAL_SEARCH_CHAT_COVERAGE.COMPLETE;
   citationHits = citationResponse.hits;
   assignUserStorage(undefined);
@@ -337,6 +345,19 @@ const typeQuery = async (
   );
   return input;
 };
+
+test("a query handed over by a page is searched as soon as the dialog opens", async () => {
+  harnessInitialQuery = "engagement";
+  await mount();
+  const input = testing.screen.getByRole("combobox", {
+    name: messages.common.search,
+  });
+  expect(input instanceof HTMLInputElement && input.value).toBe("engagement");
+  await testing.waitFor(() =>
+    expect(testing.screen.getAllByText(hit.title).length).toBeGreaterThan(0),
+  );
+  expect(searchRequestBodies.at(-1)).toMatchObject({ query: "engagement" });
+});
 
 test("actions stay on the blank screen and never sit above results", async () => {
   await mount();

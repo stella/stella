@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { stellaPrepositionCatalogLocale } from "../packages/scripts/src/i18n-catalog-paths";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
 
 // Decides, before the workspace install, whether the autofix pipeline can
@@ -22,6 +23,7 @@ type PreflightInput = {
   fixPaths: readonly string[];
   formatPaths: readonly string[];
   lintPaths: readonly string[];
+  stellaCatalogPaths: readonly string[];
 };
 
 // Dependency manifests feed the Tauri counterpart alignment and the merged
@@ -40,6 +42,7 @@ export const decideAutofixPreflight = (
     input.generatorSelected ||
     input.pruneRequested ||
     input.lintPaths.length > 0 ||
+    input.stellaCatalogPaths.length > 0 ||
     manifestChanged(input.fixPaths)
   ) {
     return "run";
@@ -70,6 +73,7 @@ if (import.meta.main) {
     generatorSelected,
     pruneRequested,
   ] = process.argv.slice(2);
+  const formatPaths = readNullSeparatedPaths(formatPathsFile);
   const decision = decideAutofixPreflight(
     {
       generatorSelected: generatorSelected === "true",
@@ -77,8 +81,11 @@ if (import.meta.main) {
       // must keep the fix pipeline running even for clean files.
       pruneRequested: pruneRequested !== "false",
       fixPaths: readNullSeparatedPaths(fixPathsFile),
-      formatPaths: readNullSeparatedPaths(formatPathsFile),
+      formatPaths,
       lintPaths: readNullSeparatedPaths(lintPathsFile),
+      stellaCatalogPaths: formatPaths.filter(
+        (file) => stellaPrepositionCatalogLocale(file) !== undefined,
+      ),
     },
     {
       formatClean: (paths) =>

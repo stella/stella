@@ -222,6 +222,18 @@ export const createPostHogServerAnalytics = (
     return rejected;
   };
 
+  const scheduleFlushTimer = () => {
+    if (timer !== undefined) {
+      return;
+    }
+    timer = setTimeout(() => {
+      timer = undefined;
+      requestDrain();
+    }, flushIntervalMs);
+    // A pending flush must not keep the process alive on its own.
+    timer.unref();
+  };
+
   // observeFailure captures through this client, so the client sits below it
   // and logs its failures directly, as a warning: a captured failure would be
   // queued behind the batch that just failed.
@@ -232,6 +244,9 @@ export const createPostHogServerAnalytics = (
       : drained.value;
     if (failure === null) {
       return;
+    }
+    if (queue.length > 0) {
+      scheduleFlushTimer();
     }
     logger.warn("analytics.delivery.failed", {
       "analytics.delivery.failure": failure.reason,
@@ -260,14 +275,7 @@ export const createPostHogServerAnalytics = (
       requestDrain();
       return;
     }
-    if (timer === undefined) {
-      timer = setTimeout(() => {
-        timer = undefined;
-        requestDrain();
-      }, flushIntervalMs);
-      // A pending flush must not keep the process alive on its own.
-      timer.unref();
-    }
+    scheduleFlushTimer();
   };
 
   // Every event carries the library stamp, marks itself as server-side, and

@@ -99,6 +99,9 @@ export const NO_NATIVE_UI_REGISTRY = {
       "from @stll/ui/accordion for a set of sections",
     { elements: ["details", "summary"] },
   ),
+  "action-row": noNative(
+    "sets one density for a row of small actions; its controls are Buttons",
+  ),
   "ai-label": noNative("a badge marking AI-generated content"),
   "alert-dialog": native("AlertDialog from @stll/ui/alert-dialog", {
     roles: ["alertdialog"],
@@ -574,6 +577,9 @@ export type ComponentModule = {
 export const NO_NATIVE_UI_REACT_NATIVE = {
   accordion: webOnly(
     "a phone discloses a section by navigating to it or through a native list section; the app has no disclosure row yet",
+  ),
+  "action-row": webOnly(
+    "sizes the web's compact action rows by pointer density; the app lays out its rows with native touch targets",
   ),
   "ai-label": webOnly(
     "marks AI output in the web's review surfaces, which the app does not show",

@@ -11,6 +11,7 @@ import type { ProtocolLog } from "../../protocol-log";
 import {
   type HarnessAdapter,
   type HarnessCapability,
+  type HarnessCompletionInput,
   type HarnessInputFileType,
   type HarnessModel,
   type HarnessProbe,
@@ -446,7 +447,7 @@ const takesSystemPrompt = (agent: AcpInitializeResponse) =>
  */
 const systemPromptParams = (
   agent: AcpInitializeResponse,
-  input: HarnessTurnInput,
+  input: Pick<HarnessTurnInput, "instructions">,
 ): { systemPrompt?: AcpSystemPrompt } =>
   takesSystemPrompt(agent)
     ? {
@@ -462,6 +463,7 @@ const capabilities = (
   definition: AcpAgentDefinition,
 ): HarnessCapability[] => [
   "approvals",
+  "completion",
   "interrupt",
   ...(steers(agent, definition) ? (["steer"] as const) : []),
   ...(canResume(agent) || canLoad(agent) ? (["resume"] as const) : []),
@@ -960,7 +962,7 @@ const rejectedStart = (message: string) =>
 const configure = async (
   client: AcpClient,
   options: AcpHarnessAdapterOptions,
-  input: HarnessTurnInput,
+  input: Pick<HarnessTurnInput, "policy" | "model" | "reasoningEffort">,
   opened: OpenedSession,
 ): Promise<Result<void, HarnessStartError>> => {
   const { sessionId } = opened;
@@ -1095,7 +1097,7 @@ const configure = async (
  */
 const promptBlocks = (
   agent: AcpInitializeResponse,
-  input: HarnessTurnInput,
+  input: Pick<HarnessTurnInput, "instructions" | "inputFiles">,
   prompt: string,
 ) => [
   ...(takesSystemPrompt(agent)
@@ -1277,6 +1279,161 @@ const startTurn = async (
   );
 };
 
+const completionInstructions = (input: HarnessCompletionInput): string =>
+  input.outputSchema === null
+    ? input.instructions
+    : `${input.instructions}\n\nRespond with a single JSON value matching this JSON Schema (no markdown fences or surrounding prose):\n${JSON.stringify(input.outputSchema)}`;
+
+const startCompletion = async (
+  options: AcpHarnessAdapterOptions,
+  input: HarnessCompletionInput,
+): Promise<Result<HarnessTurn, HarnessStartError>> => {
+  const checked = await tooOldVersion(options);
+  if (Result.isError(checked)) {
+    return Result.err(new HarnessStartError(checked.error));
+  }
+  if (checked.value !== null) {
+    return Result.err(
+      new HarnessStartError({
+        reason: "start_rejected",
+        message: `This version of ${options.definition.displayName} does not serve the Agent Client Protocol.`,
+      }),
+    );
+  }
+  const stored = options.definition.storedSignIn;
+  if (
+    stored !== null &&
+    !stored.signedIn(options.configDir, options.environment)
+  ) {
+    return Result.err(
+      new HarnessStartError({ reason: "auth_required", message: SIGNED_OUT }),
+    );
+  }
+  const prompt = buildTurnPrompt({
+    transcript: input.transcript,
+    mode: "standalone",
+  });
+  if (Result.isError(prompt)) {
+    return prompt;
+  }
+  if (!path.isAbsolute(input.workspaceDir)) {
+    panic("ACP adapter: the workspace directory must be an absolute path");
+  }
+  const instructions = completionInstructions(input);
+  const approvalMode = options.definition.approvalModes.includes("plan")
+    ? "plan"
+    : "ask";
+  const policy = {
+    approvals: approvalMode,
+    fs: "workspace",
+    network: "open",
+  } as const;
+  const session = new AcpTurnSession({
+    gracePeriodMs: options.gracePeriodMs,
+    detached: createDetached(options.onBackgroundError),
+    displayName: options.definition.displayName,
+    mcpNames: { stella: "", others: [] },
+    policy,
+    workspaceDir: input.workspaceDir,
+    unreadablePaths: [],
+    denyAllPermissions: true,
+    onPromptError: () => undefined,
+    onBrokenSession: () => undefined,
+    ...(options.definition.toolOutlivesPrompt === undefined
+      ? {}
+      : { toolOutlivesPrompt: options.definition.toolOutlivesPrompt }),
+    ...(options.definition.classifyErrorOutput === undefined
+      ? {}
+      : { classifyErrorOutput: options.definition.classifyErrorOutput }),
+  });
+  const connected = await connect({
+    options,
+    cwd: input.workspaceDir,
+    environment: toolPathEnvironment(options.environment, []),
+    handlers: session.handlers,
+  });
+  if (Result.isError(connected)) {
+    session.abandon();
+    return Result.err(new HarnessStartError(connected.error));
+  }
+  const { client, agent } = connected.value;
+  session.attach(client);
+  await session.settleStderrMark();
+  const fail = async (error: HarnessStartError) => {
+    session.abandon();
+    await client.kill();
+    return Result.err(error);
+  };
+  const signedIn = await authenticate(client, options);
+  if (Result.isError(signedIn) || signedIn.value === "signed_out") {
+    return fail(
+      new HarnessStartError(
+        Result.isError(signedIn)
+          ? { reason: "harness_unavailable", message: signedIn.error.message }
+          : { reason: "auth_required", message: SIGNED_OUT },
+      ),
+    );
+  }
+  const openedRaw = await client.request("session/new", {
+    cwd: input.workspaceDir,
+    mcpServers: [],
+    ...systemPromptParams(agent, { instructions }),
+  });
+  if (Result.isError(openedRaw)) {
+    return fail(
+      new HarnessStartError(
+        openedRaw.error.code === ACP_ERROR.authRequired
+          ? { reason: "auth_required", message: SIGNED_OUT }
+          : { reason: "start_rejected", message: openedRaw.error.message },
+      ),
+    );
+  }
+  const parsedOpened = v.safeParse(
+    AcpNewSessionResponseSchema,
+    openedRaw.value,
+  );
+  if (!parsedOpened.success) {
+    return fail(
+      new HarnessStartError({
+        reason: "protocol_violation",
+        message: "The agent answered session/new with an unexpected shape.",
+      }),
+    );
+  }
+  const opened: OpenedSession = {
+    sessionId: parsedOpened.output.sessionId,
+    state: parsedOpened.output,
+    continuation: { type: "fresh" },
+  };
+  const configured = await configure(
+    client,
+    options,
+    {
+      policy,
+      model: input.model,
+      reasoningEffort: input.reasoningEffort,
+    },
+    opened,
+  );
+  if (Result.isError(configured)) {
+    return fail(configured.error);
+  }
+  const { sessionId, continuation } = opened;
+  session.steers(false);
+  session.begin(sessionId, continuation);
+  session.prompted(
+    client.request("session/prompt", {
+      sessionId,
+      prompt: promptBlocks(
+        agent,
+        { instructions, inputFiles: input.inputFiles },
+        prompt.value,
+      ),
+    }),
+  );
+  return Result.ok(session.turn());
+};
+
 export const createAcpHarnessAdapter = (
   options: AcpHarnessAdapterOptions,
 ): HarnessAdapter => {
@@ -1286,5 +1443,6 @@ export const createAcpHarnessAdapter = (
     inputFileTypes: ACP_INPUT_FILE_TYPES,
     probe: async () => probe(options),
     startTurn: async (input) => startTurn(options, input),
+    startCompletion: async (input) => startCompletion(options, input),
   };
 };

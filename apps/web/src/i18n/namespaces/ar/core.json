@@ -809,6 +809,17 @@
       "task": "مهمة"
     },
     "mimeType": "نوع الملف",
+    "miss": {
+      "failed": "تعذّر البحث في بقية stella.",
+      "groups": {
+        "chats": "الدردشات",
+        "folders": "المجلدات"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "لا يوجد ما يطابق في بقية stella أيضًا.",
+      "searching": "جارٍ البحث في بقية stella…",
+      "showAll": "عرض كل النتائج في البحث"
+    },
     "noResults": "لا نتائج لـ «{query}».",
     "noUpcomingDeadlines": "لا توجد مواعيد نهائية قادمة",
     "openMatter": "فتح الملف القانوني <bdi>{name}</bdi>",

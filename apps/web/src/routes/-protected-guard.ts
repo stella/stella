@@ -71,21 +71,22 @@ export const loadProtectedContext = async ({
   const activeOrganizationId = authContext.session.activeOrganizationId;
   const userId = authContext.session.userId;
 
-  // Read alongside the professional-use state, in the same request wave.
-  const [twoFactorRequirement] = await Promise.all([
-    ensureRouteQueryData(
-      context.queryClient,
-      twoFactorRequirementOptions({
-        userId,
-        organizationId: activeOrganizationId,
-      }),
-    ),
-    requireProfessionalUseForSignedInRoute({
-      authContext,
-      queryClient: context.queryClient,
-      location,
+  // The two-factor requirement endpoint resolves member authorization once and
+  // piggybacks the caller's professional-use state when membership is present,
+  // avoiding a second `/v1/me/professional-use` round trip on cold loads.
+  const twoFactorRequirement = await ensureRouteQueryData(
+    context.queryClient,
+    twoFactorRequirementOptions({
+      userId,
+      organizationId: activeOrganizationId,
     }),
-  ]);
+  );
+  await requireProfessionalUseForSignedInRoute({
+    authContext,
+    queryClient: context.queryClient,
+    location,
+    professionalUse: twoFactorRequirement.professionalUse,
+  });
   // An organization that requires two-factor holds the member on account
   // security until it is set up; its other pages would only be refused.
   const heldForTwoFactorSetup =

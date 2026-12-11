@@ -2391,6 +2391,27 @@ export const chatCompactionQueueClaimLock = () => sql`FOR UPDATE SKIP LOCKED`;
 export const caseLawSitemapTouchClaimLock = () =>
   sql`FOR SHARE OF claim SKIP LOCKED`;
 
+/**
+ * The sitemap file renderer's write takes the shard row it rendered (alias
+ * `shard`) with this clause, and only in that final statement: the shard read
+ * before it holds no row lock. A row a recount, removal or touch fold is
+ * writing is skipped rather than waited for, and the file is not written: a
+ * fold re-versions a row without changing what the file compares, so the
+ * share lock (not a key share) is what keeps a render read before the touched
+ * write from storing past it. A writer that comes later waits only for that
+ * statement's commit, then deletes the file.
+ */
+export const caseLawSitemapShardRenderLock = () =>
+  sql`FOR SHARE OF shard SKIP LOCKED`;
+
+/**
+ * The sitemap file renderer claims files no listed shard names (alias
+ * `file`) with this clause: a file a recount is deleting is skipped rather
+ * than waited for, so a render batch never waits on a recount.
+ */
+export const caseLawSitemapShardFileOrphanClaimLock = () =>
+  sql`FOR UPDATE OF file SKIP LOCKED`;
+
 type OpenSigningPageOptions = {
   tx: Transaction;
   sessions: readonly AggregateIdentities["signingSession"][];
@@ -4820,7 +4841,8 @@ export const lockCaseLawRemovalSnapshots = async (
   tx: ExecuteTransaction,
 ): Promise<void> => {
   await tx.execute(sql`LOCK TABLE case_law_browse_facet_counts, case_law_coverage_summaries,
-    case_law_sitemap_shard_counts, case_law_sitemap_shards, case_law_source_arrivals
+    case_law_sitemap_shard_counts, case_law_sitemap_shards, case_law_sitemap_shard_files,
+    case_law_source_arrivals
     IN SHARE ROW EXCLUSIVE MODE`);
 };
 

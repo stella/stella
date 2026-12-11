@@ -809,6 +809,17 @@
       "task": "Zadanie"
     },
     "mimeType": "Typ pliku",
+    "miss": {
+      "failed": "Nie udało się przeszukać reszty stella.",
+      "groups": {
+        "chats": "Czaty",
+        "folders": "Foldery"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "Nic innego w stella też nie pasuje.",
+      "searching": "Przeszukiwanie reszty stella…",
+      "showAll": "Pokaż wszystkie wyniki w wyszukiwaniu"
+    },
     "noResults": "Brak wyników dla „{query}”.",
     "noUpcomingDeadlines": "Brak nadchodzących terminów",
     "openMatter": "Otwórz sprawę <bdi>{name}</bdi>",

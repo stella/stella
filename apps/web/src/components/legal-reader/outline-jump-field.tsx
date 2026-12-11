@@ -85,6 +85,7 @@ export const OutlineJumpField = ({
         <div className="px-1">
           <CollectionEmpty
             filters={null}
+            elsewhere={null}
             layout="inline"
             // Unreachable: only a search empties the outline's matches.
             noRecords={t("common.noResults")}

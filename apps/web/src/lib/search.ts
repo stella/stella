@@ -9,6 +9,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { normalizeSearchQuery } from "@/lib/search.logic";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 export const TIME_PRESETS = ["day", "week", "month", "year"] as const;
 export type TimePreset = (typeof TIME_PRESETS)[number];
@@ -213,38 +214,41 @@ const belongsToSearchOwner = (
   ) ?? false;
 
 export const searchInfiniteOptions = (params: SearchParams) =>
-  infiniteQueryOptions({
-    queryKey: searchKeys.query(params),
-    queryFn: async ({ signal, pageParam }) => {
-      const query = normalizeSearchQuery(params.query);
-      const response = await api.search.post(
-        {
-          query,
-          workspaceIds: params.workspaceIds.map((id) =>
-            toSafeId<"workspace">(id),
-          ),
-          kinds: params.kinds,
-          types: params.types,
-          editedByUserIds: params.editedByUserIds,
-          mimeTypes: params.mimeTypes,
-          ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
-          ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
-          ...(pageParam ? { cursor: pageParam } : {}),
-          ...(params.limit !== undefined ? { limit: params.limit } : {}),
-        },
-        { fetch: { signal } },
-      );
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: searchKeys.query(params),
+      queryFn: async ({ signal, pageParam }) => {
+        const query = normalizeSearchQuery(params.query);
+        const response = await api.search.post(
+          {
+            query,
+            workspaceIds: params.workspaceIds.map((id) =>
+              toSafeId<"workspace">(id),
+            ),
+            kinds: params.kinds,
+            types: params.types,
+            editedByUserIds: params.editedByUserIds,
+            mimeTypes: params.mimeTypes,
+            ...(params.updatedFrom ? { updatedFrom: params.updatedFrom } : {}),
+            ...(params.updatedTo ? { updatedTo: params.updatedTo } : {}),
+            ...(pageParam ? { cursor: pageParam } : {}),
+            ...(params.limit !== undefined ? { limit: params.limit } : {}),
+          },
+          { fetch: { signal } },
+        );
 
-      return unwrapApiResponse(response);
-    },
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    placeholderData: (previousData, previousQuery) =>
-      belongsToSearchOwner(previousQuery?.queryKey, params)
-        ? previousData
-        : undefined,
-    enabled: params.enabled,
-  });
+        return unwrapApiResponse(response);
+      },
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      placeholderData: (previousData, previousQuery) =>
+        belongsToSearchOwner(previousQuery?.queryKey, params)
+          ? previousData
+          : undefined,
+      enabled: params.enabled,
+    }),
+    { type: "independent" },
+  );
 
 export type CaseLawSectionParams = SearchOwner & {
   /** UI-owned gate: the query is typed and settled. */
@@ -398,26 +402,29 @@ export const resolveRecentFilePreviewFieldId = ({
 export const recentFilePreviewFieldOptions = (
   params: RecentFilePreviewFieldParams,
 ) =>
-  queryOptions({
-    queryKey: searchKeys.recentFilePreviewField(params),
-    // This query IS the access re-check for a recent file, so it must re-run
-    // for a fresh dialog session — but within one session it should not
-    // refire on every hover between recents.
-    staleTime: SEARCH_PREVIEW_ACCESS_RECHECK_MS,
-    queryFn: async ({ signal }) => {
-      const response = await api
-        .entities({ workspaceId: toSafeId<"workspace">(params.workspaceId) })
-        .entity({ entityId: toSafeId<"entity">(params.entityId) })
-        .get({ fetch: { signal } });
-      const entity = unwrapApiResponse(response);
-      return resolveRecentFilePreviewFieldId({
-        fields: entity.fields,
-        fileFieldId: params.fileFieldId,
-        filePropertyId: params.filePropertyId,
-        mimeType: params.mimeType,
-      });
-    },
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: searchKeys.recentFilePreviewField(params),
+      // This query IS the access re-check for a recent file, so it must re-run
+      // for a fresh dialog session — but within one session it should not
+      // refire on every hover between recents.
+      staleTime: SEARCH_PREVIEW_ACCESS_RECHECK_MS,
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .entities({ workspaceId: toSafeId<"workspace">(params.workspaceId) })
+          .entity({ entityId: toSafeId<"entity">(params.entityId) })
+          .get({ fetch: { signal } });
+        const entity = unwrapApiResponse(response);
+        return resolveRecentFilePreviewFieldId({
+          fields: entity.fields,
+          fileFieldId: params.fileFieldId,
+          filePropertyId: params.filePropertyId,
+          mimeType: params.mimeType,
+        });
+      },
+    }),
+    { type: "independent" },
+  );
 
 export const searchFacetOptions = (params: SearchFacetParams) =>
   queryOptions({

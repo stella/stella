@@ -12,7 +12,10 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/types";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
-import { withFreshIndicatorDatabase } from "@/api/tests/database-load-indicator-fixture";
+import {
+  readDatabaseLoadIndicatorMigrations,
+  withFreshIndicatorDatabase,
+} from "@/api/tests/database-load-indicator-fixture";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
@@ -84,12 +87,7 @@ describe.skipIf(!enabled)(
       ).at(0);
       expect(version?.["version"]).toBeGreaterThanOrEqual(180_000);
       expect(version?.["version"]).toBeLessThan(190_000);
-      const migration = await Bun.file(
-        new URL(
-          "../../drizzle/20261003123600_database_load_indicators/migration.sql",
-          import.meta.url,
-        ),
-      ).text();
+      const { statements } = await readDatabaseLoadIndicatorMigrations();
       await db.transaction(async (tx) => {
         const existing = (
           await tx.execute(
@@ -100,10 +98,8 @@ describe.skipIf(!enabled)(
         if (existing?.["installed"] === true) {
           return;
         }
-        for (const statement of migration.split("--> statement-breakpoint")) {
-          if (statement.trim().length > 0) {
-            await tx.execute(sql.raw(statement));
-          }
+        for (const statement of statements) {
+          await tx.execute(sql.raw(statement));
         }
       });
       await db.execute(sql.raw(`CREATE SCHEMA ${schema}`));
@@ -575,7 +571,7 @@ describe.skipIf(!enabled)(
     test("fresh definition restricts execution and reports real maintenance only on its target", async () => {
       await withFreshIndicatorDatabase(
         url,
-        async ({ client, db, migration, unrelatedRole }) => {
+        async ({ client, db, definition: installed, unrelatedRole }) => {
           const definition = (
             await client<{ prosrc: string; owner: string; visible: boolean }[]>`
         SELECT prosrc, owner.rolname AS owner,
@@ -584,9 +580,7 @@ describe.skipIf(!enabled)(
         WHERE procedure.oid = 'public.stella_database_load_indicators(regclass)'::regprocedure
       `
           ).at(0);
-          expect(definition?.prosrc).toBe(
-            migration.split("AS $$").at(1)?.split("$$;").at(0),
-          );
+          expect(definition?.prosrc).toBe(installed);
           expect(definition?.visible).toBe(true);
           const grants = await client`
         SELECT COALESCE(role.rolname, 'PUBLIC') AS grantee, acl.privilege_type, acl.is_grantable
@@ -691,8 +685,8 @@ describe.skipIf(!enabled)(
                 }
                 const direct = (
                   await client<
-                    { vacuum_active: boolean }[]
-                  >`SELECT vacuum_active FROM public.stella_database_load_indicators('public.target_a'::regclass)`
+                    { vacuum_active: boolean; transaction_age_ms: number }[]
+                  >`SELECT vacuum_active, transaction_age_ms FROM public.stella_database_load_indicators('public.target_a'::regclass)`
                 ).at(0);
                 const verdict = await readA();
                 const stillActive = (
@@ -705,6 +699,8 @@ describe.skipIf(!enabled)(
                   continue;
                 }
                 expect(direct?.vacuum_active).toBe(true);
+                // The worker holds target_a, and only its own signal reads it.
+                expect(direct?.transaction_age_ms).toBe(0);
                 expect(verdict.kind).toBe("degraded");
                 expect(
                   verdict.signals.find(

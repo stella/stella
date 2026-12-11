@@ -809,6 +809,17 @@
       "task": "Úloha"
     },
     "mimeType": "Typ súboru",
+    "miss": {
+      "failed": "Zvyšok aplikácie stella sa nepodarilo prehľadať.",
+      "groups": {
+        "chats": "Chaty",
+        "folders": "Priečinky"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "Ani inde v aplikácii stella nič nezodpovedá.",
+      "searching": "Prehľadáva sa zvyšok aplikácie stella…",
+      "showAll": "Zobraziť všetky výsledky vo vyhľadávaní"
+    },
     "noResults": "Nenašli sa žiadne výsledky pre „{query}“.",
     "noUpcomingDeadlines": "Žiadne nadchádzajúce lehoty",
     "openMatter": "Otvoriť spis <bdi>{name}</bdi>",

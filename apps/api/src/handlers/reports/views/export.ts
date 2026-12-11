@@ -76,78 +76,73 @@ const exportViewReport = createSafeHandler(
     featureAccessSnapshot,
   }) {
     const organizationId = session.activeOrganizationId;
+    const templateRef = body.templateRef;
 
-    const view = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaceViews.findFirst({
+    const validated = yield* Result.await(
+      safeDb(async (tx) => {
+        const view = await tx.query.workspaceViews.findFirst({
           where: {
             id: { eq: body.viewId },
             workspaceId: { eq: workspaceId },
           },
           columns: { id: true, layout: true },
-        }),
-      ),
-    );
-    if (!view) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "View not found" }),
-      );
-    }
-
-    if (
-      !isAvtLayoutVisible(
-        view.layout,
-        avtViewAccessStatus({
-          snapshot: featureAccessSnapshot,
-          organizationId,
-          userId: user.id,
-        }),
-      )
-    ) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Not found" }),
-      );
-    }
-    const layout = parseStoredViewLayout(view.layout);
-    if (layout.type !== "table") {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Only table views can be exported to a report.",
-        }),
-      );
-    }
-
-    // Validate the template ref before queuing.
-    const templateRef = body.templateRef;
-    if (templateRef.type === "builtin") {
-      if (!getBuiltinReportTemplate(templateRef.key)) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: `Unknown built-in report template: ${templateRef.key}`,
-          }),
-        );
-      }
-    } else {
-      const template = yield* Result.await(
-        // RLS scopes this to the caller's organization.
-        safeDb((tx) =>
-          tx.query.templates.findFirst({
+        });
+        if (!view) {
+          return Result.err(
+            new HandlerError({ status: 404, message: "View not found" }),
+          );
+        }
+        if (
+          !isAvtLayoutVisible(
+            view.layout,
+            avtViewAccessStatus({
+              snapshot: featureAccessSnapshot,
+              organizationId,
+              userId: user.id,
+            }),
+          )
+        ) {
+          return Result.err(
+            new HandlerError({ status: 404, message: "Not found" }),
+          );
+        }
+        const layout = parseStoredViewLayout(view.layout);
+        if (layout.type !== "table") {
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Only table views can be exported to a report.",
+            }),
+          );
+        }
+        if (templateRef.type === "builtin") {
+          if (!getBuiltinReportTemplate(templateRef.key)) {
+            return Result.err(
+              new HandlerError({
+                status: 400,
+                message: `Unknown built-in report template: ${templateRef.key}`,
+              }),
+            );
+          }
+        } else {
+          // RLS scopes this to the caller's organization.
+          const template = await tx.query.templates.findFirst({
             where: { id: { eq: templateRef.templateId } },
             columns: { id: true, kind: true },
-          }),
-        ),
-      );
-      if (!template || template.kind !== "report") {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "Report template not found.",
-          }),
-        );
-      }
-    }
+          });
+          if (!template || template.kind !== "report") {
+            return Result.err(
+              new HandlerError({
+                status: 400,
+                message: "Report template not found.",
+              }),
+            );
+          }
+        }
+        return Result.ok({ view, layout });
+      }),
+    );
+    const { view, layout } = yield* validated;
 
     // +1 so a view exactly one over the cap is detected, never truncated.
     const cappedRowsResult = yield* Result.await(

@@ -1339,6 +1339,11 @@
     "referenceRetired": "Documents were filed under {reference} in another matter, so it cannot be reused.",
     "referenceTaken": "This reference number is already in use",
     "reviewDecisionPermissionRequired": "You need permission to decide on these suggestions.",
+    "searchMiss": {
+      "activeMatters": "Active matters",
+      "archivedMatters": "Archived matters",
+      "mattersByContent": "Matters by party or content"
+    },
     "sections": {
       "parties": "Parties"
     },

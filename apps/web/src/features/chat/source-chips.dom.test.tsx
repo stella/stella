@@ -51,6 +51,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { RouterProvider } = await import("@tanstack/react-router");
 const { SourceChips } = await import("@/features/chat/source-chips");
+const { ActionRow } = await import("@stll/ui/action-row");
 
 afterEach(() => {
   cleanup();
@@ -81,39 +82,41 @@ const renderSources = () =>
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <SourceChips
-            messageId="answer"
-            parts={[
-              {
-                type: "tool-call",
-                id: "search",
-                name: "lookup_court_proceeding",
-                state: "complete",
-                arguments: "{}",
-                input: {},
-                output: {
-                  results: [
-                    hit(
-                      "https://example.test/cases/cited",
-                      "I. ÚS 1/26",
-                      "Ústavní soud",
-                      "ÚS",
-                    ),
-                    hit(
-                      "https://example.test/cases/consulted",
-                      "2 Cdo 2/26",
-                      "Nejvyšší soud",
-                      "NS",
-                    ),
-                  ],
+          <ActionRow density="default">
+            <SourceChips
+              messageId="answer"
+              parts={[
+                {
+                  type: "tool-call",
+                  id: "search",
+                  name: "lookup_court_proceeding",
+                  state: "complete",
+                  arguments: "{}",
+                  input: {},
+                  output: {
+                    results: [
+                      hit(
+                        "https://example.test/cases/cited",
+                        "I. ÚS 1/26",
+                        "Ústavní soud",
+                        "ÚS",
+                      ),
+                      hit(
+                        "https://example.test/cases/consulted",
+                        "2 Cdo 2/26",
+                        "Nejvyšší soud",
+                        "NS",
+                      ),
+                    ],
+                  },
                 },
-              },
-              {
-                type: "text",
-                content: "[authority](https://example.test/cases/cited)",
-              },
-            ]}
-          />
+                {
+                  type: "text",
+                  content: "[authority](https://example.test/cases/cited)",
+                },
+              ]}
+            />
+          </ActionRow>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -124,26 +127,28 @@ const renderInvalidDateSource = () =>
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <SourceChips
-            messageId="invalid-date-answer"
-            parts={[
-              {
-                type: "tool-call",
-                id: "search",
-                name: "lookup_court_proceeding",
-                state: "complete",
-                arguments: "{}",
-                input: {},
-                output: {
-                  url: "https://example.test/cases/invalid-date",
-                  caseNumber: "3 Cdo 3/26",
-                  court: "Nejvyšší soud",
-                  courtAbbreviation: "NS",
-                  decisionDate: "not-a-date",
+          <ActionRow density="default">
+            <SourceChips
+              messageId="invalid-date-answer"
+              parts={[
+                {
+                  type: "tool-call",
+                  id: "search",
+                  name: "lookup_court_proceeding",
+                  state: "complete",
+                  arguments: "{}",
+                  input: {},
+                  output: {
+                    url: "https://example.test/cases/invalid-date",
+                    caseNumber: "3 Cdo 3/26",
+                    court: "Nejvyšší soud",
+                    courtAbbreviation: "NS",
+                    decisionDate: "not-a-date",
+                  },
                 },
-              },
-            ]}
-          />
+              ]}
+            />
+          </ActionRow>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -197,33 +202,35 @@ test("cited sources alone leave no disclosure in the footer row", () => {
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <SourceChips
-            messageId="answer"
-            parts={[
-              {
-                type: "tool-call",
-                id: "search",
-                name: "lookup_court_proceeding",
-                state: "complete",
-                arguments: "{}",
-                input: {},
-                output: {
-                  results: [
-                    hit(
-                      "https://example.test/cases/cited",
-                      "I. ÚS 1/26",
-                      "Ústavní soud",
-                      "ÚS",
-                    ),
-                  ],
+          <ActionRow density="default">
+            <SourceChips
+              messageId="answer"
+              parts={[
+                {
+                  type: "tool-call",
+                  id: "search",
+                  name: "lookup_court_proceeding",
+                  state: "complete",
+                  arguments: "{}",
+                  input: {},
+                  output: {
+                    results: [
+                      hit(
+                        "https://example.test/cases/cited",
+                        "I. ÚS 1/26",
+                        "Ústavní soud",
+                        "ÚS",
+                      ),
+                    ],
+                  },
                 },
-              },
-              {
-                type: "text",
-                content: "[authority](https://example.test/cases/cited)",
-              },
-            ]}
-          />
+                {
+                  type: "text",
+                  content: "[authority](https://example.test/cases/cited)",
+                },
+              ]}
+            />
+          </ActionRow>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -254,43 +261,45 @@ test("a decision row opens in the app on a plain click, links otherwise", () => 
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <SourceChips
-            messageId="decision-row-answer"
-            parts={[
-              {
-                type: "tool-call",
-                id: "search",
-                name: "lookup_court_proceeding",
-                state: "complete",
-                arguments: "{}",
-                input: {},
-                output: {
-                  results: [
-                    {
-                      ...hit(
-                        "https://example.test/cases/with-id",
-                        "4 Cdo 4/26",
+          <ActionRow density="default">
+            <SourceChips
+              messageId="decision-row-answer"
+              parts={[
+                {
+                  type: "tool-call",
+                  id: "search",
+                  name: "lookup_court_proceeding",
+                  state: "complete",
+                  arguments: "{}",
+                  input: {},
+                  output: {
+                    results: [
+                      {
+                        ...hit(
+                          "https://example.test/cases/with-id",
+                          "4 Cdo 4/26",
+                          "Nejvyšší soud",
+                          "NS",
+                        ),
+                        decisionId,
+                      },
+                      hit(
+                        "https://example.test/cases/without-id",
+                        "5 Cdo 5/26",
                         "Nejvyšší soud",
                         "NS",
                       ),
-                      decisionId,
-                    },
-                    hit(
-                      "https://example.test/cases/without-id",
-                      "5 Cdo 5/26",
-                      "Nejvyšší soud",
-                      "NS",
-                    ),
-                  ],
+                    ],
+                  },
                 },
-              },
-              {
-                type: "text",
-                content:
-                  "[a](https://example.test/cases/with-id) [b](https://example.test/cases/without-id)",
-              },
-            ]}
-          />
+                {
+                  type: "text",
+                  content:
+                    "[a](https://example.test/cases/with-id) [b](https://example.test/cases/without-id)",
+                },
+              ]}
+            />
+          </ActionRow>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -343,72 +352,76 @@ test("counts what the answer cites by court and by act, in the answer's words, a
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="cs" messages={czechMessages} timeZone="UTC">
         <FormattingProvider locale="cs" timeZone="UTC">
-          <SourceChips
-            messageId="grouped-answer"
-            parts={[
-              {
-                type: "tool-call",
-                id: "search",
-                name: "lookup_court_proceeding",
-                state: "complete",
-                arguments: "{}",
-                input: {},
-                output: {
-                  results: [
-                    hit(
-                      "https://example.test/ns/1",
-                      "21 Cdo 1/26",
-                      "Nejvyšší soud",
-                      "NS",
-                    ),
-                    hit(
-                      "https://example.test/ns/2",
-                      "21 Cdo 2/26",
-                      "Nejvyšší soud",
-                      "NS",
-                    ),
-                    hit(
-                      "https://example.test/us/1",
-                      "I. ÚS 1/26",
-                      "Ústavní soud",
-                      "ÚS",
-                    ),
-                    hit(
-                      "https://example.test/ns/3",
-                      "21 Cdo 3/26",
-                      "Nejvyšší soud",
-                      "NS",
-                    ),
-                    hit(
-                      "https://example.test/ns/4",
-                      "21 Cdo 4/26",
-                      "Nejvyšší soud",
-                      "NS",
-                    ),
-                  ],
+          <ActionRow density="default">
+            <SourceChips
+              messageId="grouped-answer"
+              parts={[
+                {
+                  type: "tool-call",
+                  id: "search",
+                  name: "lookup_court_proceeding",
+                  state: "complete",
+                  arguments: "{}",
+                  input: {},
+                  output: {
+                    results: [
+                      hit(
+                        "https://example.test/ns/1",
+                        "21 Cdo 1/26",
+                        "Nejvyšší soud",
+                        "NS",
+                      ),
+                      hit(
+                        "https://example.test/ns/2",
+                        "21 Cdo 2/26",
+                        "Nejvyšší soud",
+                        "NS",
+                      ),
+                      hit(
+                        "https://example.test/us/1",
+                        "I. ÚS 1/26",
+                        "Ústavní soud",
+                        "ÚS",
+                      ),
+                      hit(
+                        "https://example.test/ns/3",
+                        "21 Cdo 3/26",
+                        "Nejvyšší soud",
+                        "NS",
+                      ),
+                      hit(
+                        "https://example.test/ns/4",
+                        "21 Cdo 4/26",
+                        "Nejvyšší soud",
+                        "NS",
+                      ),
+                    ],
+                  },
                 },
-              },
-              {
-                type: "tool-call",
-                id: "read",
-                name: "lookup_court_proceeding",
-                state: "complete",
-                arguments: "{}",
-                input: {},
-                output: { items: [provision("par_240"), provision("par_241")] },
-              },
-              {
-                type: "text",
-                content: [
-                  "[21 Cdo 1/26](https://example.test/ns/1),",
-                  "[21 Cdo 2/26](https://example.test/ns/2),",
-                  "[I. ÚS 1/26](https://example.test/us/1),",
-                  "[§ 240 odst. 1 o. s. ř.](https://my.stll.app/law/cze/statutes/99-1963-sb-obcansky-soudni-rad/v/2026-01-01#par_240)",
-                  "a [§ 241 o. s. ř.](https://my.stll.app/law/cze/statutes/99-1963-sb-obcansky-soudni-rad/v/2026-01-01#par_241).",
-                ].join(" "),
-              },
-            ]}
-          />
+                {
+                  type: "tool-call",
+                  id: "read",
+                  name: "lookup_court_proceeding",
+                  state: "complete",
+                  arguments: "{}",
+                  input: {},
+                  output: {
+                    items: [provision("par_240"), provision("par_241")],
+                  },
+                },
+                {
+                  type: "text",
+                  content: [
+                    "[21 Cdo 1/26](https://example.test/ns/1),",
+                    "[21 Cdo 2/26](https://example.test/ns/2),",
+                    "[I. ÚS 1/26](https://example.test/us/1),",
+                    "[§ 240 odst. 1 o. s. ř.](https://my.stll.app/law/cze/statutes/99-1963-sb-obcansky-soudni-rad/v/2026-01-01#par_240)",
+                    "a [§ 241 o. s. ř.](https://my.stll.app/law/cze/statutes/99-1963-sb-obcansky-soudni-rad/v/2026-01-01#par_241).",
+                  ].join(" "),
+                },
+              ]}
+            />
+          </ActionRow>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -431,25 +444,27 @@ test("a cited folder reveals itself in the tree on screen, not the first tree", 
   });
   seedTestMatterTrees(queryClient);
   const Answer = () => (
-    <SourceChips
-      messageId="folder-answer"
-      parts={[
-        {
-          type: "text",
-          content: `[Pleadings](#stella-entity=${TEST_MATTER_ID}:${TEST_FOLDER_ID})`,
-        },
-      ]}
-      sourceDocuments={[
-        {
-          entityId: TEST_FOLDER_ID,
-          kind: "folder",
-          mimeType: null,
-          title: "Pleadings",
-          workspaceId: TEST_MATTER_ID,
-        },
-      ]}
-      workspaceId={TEST_MATTER_ID}
-    />
+    <ActionRow density="default">
+      <SourceChips
+        messageId="folder-answer"
+        parts={[
+          {
+            type: "text",
+            content: `[Pleadings](#stella-entity=${TEST_MATTER_ID}:${TEST_FOLDER_ID})`,
+          },
+        ]}
+        sourceDocuments={[
+          {
+            entityId: TEST_FOLDER_ID,
+            kind: "folder",
+            mimeType: null,
+            title: "Pleadings",
+            workspaceId: TEST_MATTER_ID,
+          },
+        ]}
+        workspaceId={TEST_MATTER_ID}
+      />
+    </ActionRow>
   );
   const router = await createMatterViewTestRouter(
     TEST_OTHER_TREE_DOCUMENT_PATH,

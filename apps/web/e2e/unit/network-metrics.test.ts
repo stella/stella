@@ -1145,4 +1145,58 @@ describe("per-request scale evidence", () => {
     expect(result.missingTransactionCounts).toEqual({ "GET /v1/contacts": 1 });
     expect(result.transactions).toEqual({});
   });
+
+  test("gates transaction-count regressions and missing headers against dbTransactions budgets", () => {
+    const key = "GET /v1/contacts";
+    const baseline: NetworkBaseline = {
+      "/contacts": {
+        depth: 1,
+        depthMethod: NETWORK_DEPTH_METHOD,
+        requests: [key],
+        dbTransactions: { [key]: 1 },
+      },
+    };
+    const makeMetrics = (
+      transactions: Record<string, number>,
+      missingTransactionCounts: Record<string, number> = {},
+    ): RouteNetworkMetrics => ({
+      depth: 1,
+      depthChain: [[key]],
+      requests: [key],
+      requestCounts: { [key]: 1 },
+      requestCosts: {},
+      dbQueries: {},
+      missingDbQueryCounts: {},
+      transactions,
+      missingTransactionCounts,
+      responseSizes: {},
+      responseSizeFailures: {},
+      duplicateGetCounts: {},
+    });
+
+    expect(
+      diffNetworkBaseline(
+        baseline,
+        new Map([["/contacts", makeMetrics({ [key]: 1 })]]),
+      ).problems,
+    ).toEqual([]);
+    expect(
+      diffNetworkBaseline(
+        baseline,
+        new Map([["/contacts", makeMetrics({ [key]: 2 })]]),
+      ).problems.join("\n"),
+    ).toContain("DB transactions per request grew");
+    expect(
+      diffNetworkBaseline(
+        baseline,
+        new Map([["/contacts", makeMetrics({}, { [key]: 1 })]]),
+      ).problems.join("\n"),
+    ).toContain("DB transaction count missing");
+
+    const merged = mergeNetworkBaseline(
+      baseline,
+      new Map([["/contacts", makeMetrics({ [key]: 2 })]]),
+    );
+    expect(merged["/contacts"]?.dbTransactions).toEqual({ [key]: 2 });
+  });
 });

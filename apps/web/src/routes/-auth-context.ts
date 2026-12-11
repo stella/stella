@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { DataTag, QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 
@@ -7,8 +7,7 @@ import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 import { twoFactorRequirementOptions } from "@/lib/account/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
-import { detached } from "@/lib/detached";
-import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
+import { ensureRouteQueryData } from "@/lib/react-query";
 import { interruptedPathOf } from "@/lib/redirect";
 
 export const loadAuthContext = async (queryClient: QueryClient) => {
@@ -39,6 +38,15 @@ export const loadAuthContext = async (queryClient: QueryClient) => {
 
 type AuthContext = Awaited<ReturnType<typeof loadAuthContext>>;
 
+type ProfessionalUseResponse =
+  ReturnType<typeof professionalUseOptions>["queryKey"] extends DataTag<
+    unknown,
+    infer TData,
+    unknown
+  >
+    ? TData
+    : never;
+
 type ProfessionalUseGuardArgs = {
   authContext?: AuthContext;
   queryClient: QueryClient;
@@ -48,6 +56,12 @@ type ProfessionalUseGuardArgs = {
    * organization's two-factor requirement: start that read beside this one.
    */
   entersSignedInFrame?: boolean;
+  /**
+   * When the two-factor requirement read already returned the caller's
+   * professional-use state from the same member-authorization lookup, pass it
+   * here to avoid a redundant `/v1/me/professional-use` round trip.
+   */
+  professionalUse?: ProfessionalUseResponse | undefined;
 };
 
 /**
@@ -60,6 +74,7 @@ export const requireProfessionalUseForSignedInRoute = async ({
   queryClient,
   location,
   entersSignedInFrame = false,
+  professionalUse: suppliedProfessionalUse,
 }: ProfessionalUseGuardArgs): Promise<AuthContext> => {
   const authContext =
     suppliedAuthContext ?? (await loadAuthContext(queryClient));
@@ -67,27 +82,46 @@ export const requireProfessionalUseForSignedInRoute = async ({
     return authContext;
   }
   const { activeOrganizationId, userId } = authContext.session;
-  if (entersSignedInFrame && activeOrganizationId) {
-    // One request wave with the statement read, not a round after it. The
-    // frame's guard awaits this same query and reports its failure; when a
-    // redirect stops the navigation first, nothing waits on the answer.
-    detached(
-      prefetchRouteQuery(
-        queryClient,
-        twoFactorRequirementOptions({
-          userId,
-          organizationId: activeOrganizationId,
-        }),
-        () => undefined,
-      ),
-      "signed-in-frame.two-factor-requirement-prefetch",
+  const cachedProfessionalUse = queryClient.getQueryData(
+    professionalUseOptions(userId).queryKey,
+  );
+  if (cachedProfessionalUse?.status === PROFESSIONAL_USE_STATUS.accepted) {
+    return authContext;
+  }
+  let resolvedProfessionalUse = suppliedProfessionalUse;
+  if (
+    resolvedProfessionalUse === undefined &&
+    entersSignedInFrame &&
+    activeOrganizationId
+  ) {
+    // The two-factor requirement endpoint already resolves member authorization
+    // and returns `professionalUse` when membership exists, so entering the
+    // signed-in frame satisfies both gates in one request. If the read fails or
+    // omits `professionalUse`, fall back to `/v1/me/professional-use` below.
+    const twoFactorResult = await Result.tryPromise(
+      async () =>
+        await ensureRouteQueryData(
+          queryClient,
+          twoFactorRequirementOptions({
+            userId,
+            organizationId: activeOrganizationId,
+          }),
+        ),
     );
+    if (Result.isOk(twoFactorResult)) {
+      resolvedProfessionalUse = twoFactorResult.value.professionalUse;
+    }
   }
 
-  const professionalUse = await ensureRouteQueryData(
-    queryClient,
-    professionalUseOptions(authContext.session.userId),
-  );
+  if (resolvedProfessionalUse?.status === PROFESSIONAL_USE_STATUS.accepted) {
+    queryClient.setQueryData(
+      professionalUseOptions(userId).queryKey,
+      resolvedProfessionalUse,
+    );
+  }
+  const professionalUse =
+    resolvedProfessionalUse ??
+    (await ensureRouteQueryData(queryClient, professionalUseOptions(userId)));
   switch (professionalUse.status) {
     case PROFESSIONAL_USE_STATUS.accepted:
       return authContext;

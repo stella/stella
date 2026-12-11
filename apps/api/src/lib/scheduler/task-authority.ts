@@ -153,6 +153,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "case-law-sitemap-touch-fold.ts",
     "Folds public legal corpus sitemap touches under the load governor.",
   ),
+  "caseLaw.renderSitemapShardFiles": platform(
+    "case-law-sitemap-shard-files.ts",
+    "Renders public legal corpus sitemap files under the load governor.",
+  ),
   "caseLaw.mirrorSourceRedistribution": platform(
     "case-law-source-redistribution-mirror.ts",
     "Mirrors public legal corpus source policy onto decisions under the load governor.",

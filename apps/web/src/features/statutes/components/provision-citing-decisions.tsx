@@ -298,6 +298,7 @@ export const ProvisionCitingDecisions = ({
                 }),
               ),
           }}
+          elsewhere={null}
           layout="inline"
           noRecords={t("statutes.citingDecisionsNone")}
           search={{

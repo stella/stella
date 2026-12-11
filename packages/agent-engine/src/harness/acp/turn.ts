@@ -566,6 +566,8 @@ export type AcpTurnOptions = {
   backgroundSettleMs?: number;
   /** Time for the wait before the turn's stderr mark; the system clock by default. */
   stderrClock?: AcpStderrClock;
+  /** Tool-free completion runs deny every permission request without prompting. */
+  denyAllPermissions?: boolean;
 };
 
 type PromptUsage = NonNullable<
@@ -1636,14 +1638,16 @@ export class AcpTurnSession {
       answer({ outcome: "cancelled" });
       return;
     }
-    const disposition = permissionDisposition({
-      call: state,
-      policy: this.options.policy,
-      workspaceDir: this.options.workspaceDir,
-      cwd: this.cwdOf(request.sessionId),
-      unreadablePaths: this.options.unreadablePaths,
-      mcpNames: this.options.mcpNames,
-    });
+    const disposition = this.options.denyAllPermissions
+      ? "deny"
+      : permissionDisposition({
+          call: state,
+          policy: this.options.policy,
+          workspaceDir: this.options.workspaceDir,
+          cwd: this.cwdOf(request.sessionId),
+          unreadablePaths: this.options.unreadablePaths,
+          mcpNames: this.options.mcpNames,
+        });
     if (disposition !== "ask") {
       const optionId =
         disposition === "allow"

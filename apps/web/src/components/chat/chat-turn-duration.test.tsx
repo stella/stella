@@ -8,6 +8,7 @@ import {
   getChatTurnDurationMs,
   getChatTurnDurationUnits,
 } from "@stll/api-contract/chat-turn-duration";
+import { ActionRow } from "@stll/ui/action-row";
 
 import { ChatTurnDuration } from "@/components/chat/chat-turn-duration";
 import { ChatTurnStatus } from "@/components/chat/chat-turn-status";
@@ -33,13 +34,19 @@ const renderDuration = (
     ],
     performance.now(),
   );
+  // The duration is an item of the answer's footer row; only what the row
+  // holds is compared.
   return renderToStaticMarkup(
     <IntlProvider locale="en" messages={messages} now={NOW} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
-        <ChatTurnDuration timing={timing} />
+        <ActionRow density="default">
+          <ChatTurnDuration timing={timing} />
+        </ActionRow>
       </FormattingProvider>
     </IntlProvider>,
-  );
+  )
+    .replace(/^<div[^>]*data-ui-row=""[^>]*>/u, "")
+    .replace(/<\/div>$/u, "");
 };
 
 const renderLiveStatus = (
@@ -251,7 +258,9 @@ test("uses the formatting preference for Arabic duration digits and units", () =
       timeZone="UTC"
     >
       <FormattingProvider locale="ar-u-nu-arab" timeZone="UTC">
-        <ChatTurnDuration timing={{ status: "finished", durationMs: 4000 }} />
+        <ActionRow density="default">
+          <ChatTurnDuration timing={{ status: "finished", durationMs: 4000 }} />
+        </ActionRow>
       </FormattingProvider>
     </IntlProvider>,
   );

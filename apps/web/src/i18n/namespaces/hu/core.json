@@ -809,6 +809,17 @@
       "task": "Feladat"
     },
     "mimeType": "Fájltípus",
+    "miss": {
+      "failed": "A stella többi részében nem sikerült keresni.",
+      "groups": {
+        "chats": "Csevegések",
+        "folders": "Mappák"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "A stella többi részében sincs találat.",
+      "searching": "Keresés a stella többi részében…",
+      "showAll": "Összes találat megjelenítése a keresésben"
+    },
     "noResults": "Nincs találat erre: „{query}”.",
     "noUpcomingDeadlines": "Nincsenek közelgő határidők",
     "openMatter": "<bdi>{name}</bdi> ügy megnyitása",

@@ -809,6 +809,17 @@
       "task": "Task"
     },
     "mimeType": "File type",
+    "miss": {
+      "failed": "Could not search the rest of stella.",
+      "groups": {
+        "chats": "Chats",
+        "folders": "Folders"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "Nothing else in stella matches either.",
+      "searching": "Searching the rest of stella…",
+      "showAll": "Show all results in search"
+    },
     "noResults": "No results found for \"{query}\".",
     "noUpcomingDeadlines": "No upcoming deadlines",
     "openMatter": "Open matter <bdi>{name}</bdi>",

@@ -2505,13 +2505,6 @@
     "holder": "stella_ingestion"
   },
   {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts",
-    "fingerprint": "f5d599452cfd9d2d8f1b0b40d4027db9394b91c8d5e5ebf2beceedc9f0c26d9b",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "68d3a6e858fcb3879f9cdd31978d230f10ef135ec503ff63340e194218c8ba8b",
     "count": 1,

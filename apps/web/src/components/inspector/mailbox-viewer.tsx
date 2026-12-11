@@ -242,6 +242,7 @@ export const MailboxViewer = ({
                 // A non-empty mailbox: only a search can empty this list.
                 <CollectionEmpty
                   filters={null}
+                  elsewhere={null}
                   layout="inline"
                   noRecords={t("inspector.mailbox.noMessages")}
                   search={{

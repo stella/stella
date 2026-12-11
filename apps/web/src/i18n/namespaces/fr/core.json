@@ -809,6 +809,17 @@
       "task": "Tâche"
     },
     "mimeType": "Type de fichier",
+    "miss": {
+      "failed": "Impossible de rechercher dans le reste de stella.",
+      "groups": {
+        "chats": "Conversations",
+        "folders": "Répertoires"
+      },
+      "hitMeta": "<bdi>{matter}</bdi> · {date}",
+      "nothingElsewhere": "Rien d’autre ne correspond dans stella.",
+      "searching": "Recherche dans le reste de stella…",
+      "showAll": "Voir tous les résultats dans la recherche"
+    },
     "noResults": "Aucun résultat pour « {query} ».",
     "noUpcomingDeadlines": "Aucune échéance à venir",
     "openMatter": "Ouvrir le dossier <bdi>{name}</bdi>",

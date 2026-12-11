@@ -6,6 +6,7 @@ import {
 } from "@stll/case-law-adapters/pl-kio-response-budget";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {
+  parsePlCommonCourtDecision,
   parsePlDecisionContent as uncheckedParsePlDecisionContent,
   PL_DECISION_MARKUP,
 } from "@stll/case-law-parsers/pl-courts";
@@ -547,6 +548,167 @@ describe("parsePlDecisionContent", () => {
     expect(reasons).toHaveLength(1);
     expect(reasons[0]?.plainText).toContain("bezprzedmiotowy");
     expect(fulltext).toContain("Trybunał Konstytucyjny");
+  });
+
+  test("reads the headings, ruling and page continuations of a SAOS reporter export", () => {
+    const input = baseInput(
+      [
+        "Wyrok z dnia 18 kwietnia 2001 r.",
+        "I ACa 772/13",
+        "Teza orzeczenia.",
+        "Przewodniczący SSN A. B.",
+        "Sąd Najwyższy, po rozpoznaniu sprawy [...]",
+        "o d d a l i ł kasację.",
+        "U z a s a d n i e n i e",
+        "Sprawa dotyczyła zatrud-",
+        "2",
+        "nienia u strony pozwanej.",
+        "3",
+        "Sąd zakończył sprawę.",
+        "========================================",
+      ].join("\n"),
+    );
+    const {
+      documentAst: { blocks },
+      fulltext,
+    } = parsePlCommonCourtDecision(input, "pl-courts");
+
+    expect(findByRole(blocks, "decision-title")?.plainText).toBe("WYROK");
+    expect(findByRole(blocks, "case-number")?.plainText).toBe(input.caseNumber);
+    expect(findByRole(blocks, "holding")?.plainText).toBe("oddalił kasację.");
+    expect(findByRole(blocks, "section-heading")?.plainText).toBe(
+      "Uzasadnienie",
+    );
+    expect(findByRole(blocks, "argumentation")?.plainText).toBe(
+      "Sprawa dotyczyła zatrudnienia u strony pozwanej.\nSąd zakończył sprawę.",
+    );
+    expect(fulltext).not.toContain("====");
+  });
+
+  test("preserves SAOS KIO ruling items and distinguishes blank separators from empty page breaks", () => {
+    const input = baseInput(
+      [
+        "Sygn. akt: KIO 7/13 ",
+        " ",
+        "WYROK ",
+        "z dnia 3 grudnia 2013 r. ",
+        "Krajowa Izba Odwoławcza - w składzie: ",
+        "",
+        "orzeka: ",
+        "1. oddala odwołanie, ",
+        "2. zasądza koszty. ",
+        " ",
+        "Uzasadnienie ",
+        " ",
+        "Sprawa dotyczyła zgodności postępowania przeprowadzonego przez strony z ",
+        "",
+        "ustawą. ",
+        ...Array.from({ length: 33 }, () => "Tekst uzasadnienia. "),
+        "Krótki nagłówek ",
+        "",
+        "osobna treść. ",
+        " ",
+        "Zwrot określony jako ",
+        " ",
+        "osobna pozycja. ",
+      ].join("\n"),
+      { caseNumber: "KIO 7/13" },
+    );
+    const {
+      documentAst: { blocks },
+      fulltext,
+    } = parsePlCommonCourtDecision(input, "pl-courts");
+
+    expect(fulltext.match(/WYROK/gu)).toHaveLength(1);
+    expect(
+      blocks
+        .filter((block) => roleOfBlock(block) === "holding")
+        .map((block) => block.plainText),
+    ).toEqual(["1. oddala odwołanie,", "2. zasądza koszty."]);
+    expect(fulltext).toContain("przeprowadzonego przez strony z ustawą.");
+    expect(fulltext).toContain("Krótki nagłówek\n\nosobna treść.");
+    expect(fulltext).toContain("Zwrot określony jako\n\nosobna pozycja.");
+  });
+
+  test("keeps abbreviations inside operative points and recognizes the next section", () => {
+    const input = baseInput(
+      [
+        "Wyrok",
+        "1. oddala wniosek z 2013",
+        "r. w pozostałym zakresie,",
+        "2. zasądza koszty.",
+        "Pouczenie:",
+        "Termin wynosi siedem dni.",
+        "III. Uzasadnienie",
+        "Motywy rozstrzygnięcia.",
+      ].join("\n"),
+    );
+    const {
+      documentAst: { blocks },
+    } = parsePlCommonCourtDecision(input, "pl-courts");
+
+    expect(
+      blocks
+        .filter((block) => roleOfBlock(block) === "holding")
+        .map((block) => block.plainText),
+    ).toEqual([
+      "1. oddala wniosek z 2013\nr. w pozostałym zakresie,",
+      "2. zasądza koszty.",
+    ]);
+    expect(
+      blocks
+        .filter((block) => roleOfBlock(block) === "section-heading")
+        .map((block) => block.plainText),
+    ).toEqual(["Pouczenie:", "III. Uzasadnienie"]);
+  });
+
+  test("retains bare numbered content and a reporter's entry number", () => {
+    const input = baseInput(
+      [
+        "184",
+        "",
+        "Wyrok",
+        "",
+        "Uzasadnienie",
+        "Tabela:",
+        "1",
+        "Pierwszy",
+        "2",
+        "Drugi",
+        "3",
+        "Trzeci",
+        "========================================",
+      ].join("\n"),
+    );
+    const {
+      documentAst: { blocks },
+      fulltext,
+    } = parsePlCommonCourtDecision(input, "pl-courts");
+
+    expect(findByRole(blocks, "apparatus")?.plainText).toBe("184");
+    expect(fulltext).toContain("Tabela:\n1\nPierwszy\n2\nDrugi\n3\nTrzeci");
+  });
+
+  test("retains bare sequential numbers without page-layout evidence and preserves lexical compound hyphens", () => {
+    const input = baseInput(
+      [
+        "Wyrok",
+        "",
+        "Uzasadnienie",
+        "Sprawa samorządu adwokacko-",
+        "radcowskiego.",
+        "Tabela:",
+        "2",
+        "Drugi",
+        "3",
+        "Trzeci",
+        "========================================",
+      ].join("\n"),
+    );
+    const { fulltext } = parsePlCommonCourtDecision(input, "pl-courts");
+
+    expect(fulltext).toContain("adwokacko-radcowskiego.");
+    expect(fulltext).toContain("Tabela:\n2\nDrugi\n3\nTrzeci");
   });
 
   test("normalizes tab-heavy legacy plaintext into stable blocks", () => {

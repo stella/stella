@@ -845,6 +845,11 @@
     "search.kinds.message": [
       "fr"
     ],
+    "search.miss.groups.chats": [
+      "de",
+      "es",
+      "pt-BR"
+    ],
     "settings.account.desktop": [
       "de"
     ],

@@ -25,18 +25,39 @@ export const stampReasoningProvenance = <
   initialMessages,
 }: StampReasoningProvenanceOptions<TMessage>): TMessage => {
   const known = getModelReasoningCapabilities(model.modelId) !== null;
-  const previousThinking = initialMessages.flatMap(({ parts }) =>
-    parts.filter((part) => part.type === "thinking"),
-  );
-  const owningMessageThinking = initialMessages
-    .filter((initial) => initial.id === message.id)
-    .flatMap(({ parts }) => parts.filter((part) => part.type === "thinking"));
+  type ThinkingPart = Extract<ChatPart, { type: "thinking" }>;
+  const previousThinkingBySignature = new Map<string, ThinkingPart>();
+  const owningMessageThinking: ThinkingPart[] = [];
+  const owningUnsignedByContent = new Map<string, ThinkingPart>();
+  const previousCalls = new Set<string>();
+  for (const initial of initialMessages) {
+    const isOwning = initial.id === message.id;
+    for (const part of initial.parts) {
+      if (part.type === "tool-call") {
+        previousCalls.add(part.id);
+        continue;
+      }
+      if (part.type !== "thinking") {
+        continue;
+      }
+      if (
+        part.signature !== undefined &&
+        !previousThinkingBySignature.has(part.signature)
+      ) {
+        previousThinkingBySignature.set(part.signature, part);
+      }
+      if (isOwning) {
+        owningMessageThinking.push(part);
+        if (
+          part.signature === undefined &&
+          !owningUnsignedByContent.has(part.content)
+        ) {
+          owningUnsignedByContent.set(part.content, part);
+        }
+      }
+    }
+  }
   let thinkingIndex = 0;
-  const previousCalls = new Set(
-    initialMessages.flatMap(({ parts }) =>
-      parts.flatMap((part) => (part.type === "tool-call" ? [part.id] : [])),
-    ),
-  );
   const parts = message.parts.map((part): ChatPart => {
     if (part.type === "tool-call") {
       if (
@@ -73,15 +94,9 @@ export const stampReasoningProvenance = <
     // parts adopt provenance only from the message that owns them.
     const previous =
       part.signature === undefined
-        ? (owningMessageThinking.find(
-            (candidate) =>
-              candidate.signature === undefined &&
-              candidate.content === part.content,
-          ) ??
+        ? (owningUnsignedByContent.get(part.content) ??
           (ownedPrevious?.signature !== undefined ? undefined : ownedPrevious))
-        : previousThinking.find(
-            (candidate) => candidate.signature === part.signature,
-          );
+        : previousThinkingBySignature.get(part.signature);
     if (previous !== undefined) {
       return previous.provenance === undefined
         ? part

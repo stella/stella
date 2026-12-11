@@ -1549,12 +1549,6 @@
       }
     },
     {
-      "id": "POST /v1/entities/:workspaceId/group-counts",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "POST /v1/entities/:workspaceId/kanban-group",
       "reason": {
         "type": "awaits-read-scenario"

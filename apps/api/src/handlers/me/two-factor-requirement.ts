@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import { classifyFailure, readFailureBrand } from "@stll/errors";
 
+import { professionalUseResponse } from "@/api/handlers/me/professional-use";
 import {
   ACCOUNT_ACCESS,
   createSafeSessionHandler,
@@ -45,7 +46,12 @@ const readTwoFactorRequirement = createSafeSessionHandler(
         ),
       ),
     );
-    return Result.ok({ status: access.status });
+    return Result.ok({
+      status: access.status,
+      ...(access.professionalUse === undefined
+        ? {}
+        : { professionalUse: professionalUseResponse(access.professionalUse) }),
+    });
   },
 );
 

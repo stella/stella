@@ -1339,6 +1339,11 @@
     "referenceRetired": "Já há documentos registrados com {reference} em outro caso, portanto ela não pode ser reutilizada.",
     "referenceTaken": "Este número de referência já está em uso",
     "reviewDecisionPermissionRequired": "Você precisa de permissão para decidir sobre estas sugestões.",
+    "searchMiss": {
+      "activeMatters": "Casos ativos",
+      "archivedMatters": "Casos arquivados",
+      "mattersByContent": "Casos por parte ou conteúdo"
+    },
     "sections": {
       "parties": "Partes"
     },

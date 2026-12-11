@@ -82,6 +82,7 @@ import {
   toSearchQuery,
 } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { SearchMissElsewhere } from "@/components/search-miss-elsewhere";
 import Tooltip from "@/components/tooltip";
 import {
   MatterCombobox,
@@ -523,6 +524,16 @@ function ChatHistoryResults({
     return (
       <div className="px-1">
         <CollectionEmpty
+          elsewhere={
+            search.query === "" ? null : (
+              <SearchMissElsewhere
+                field={search.field}
+                lead={null}
+                own={{ kind: "chat", placement: "omitted" }}
+                query={search.query}
+              />
+            )
+          }
           filters={filters}
           layout="inline"
           noRecords={

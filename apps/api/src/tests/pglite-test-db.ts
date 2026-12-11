@@ -35,7 +35,6 @@ import {
   ROLLOUT_CASE_LAW_SOURCE_COLUMNS,
   ROLLOUT_CASE_LAW_SOURCE_RELATION,
   ROLLOUT_CASE_LAW_WHOLE_RELATIONS,
-  SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION,
 } from "@/api/lib/public-law-relations";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -398,7 +397,6 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
     [
       CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
-      SITEMAP_FILE_COLUMN_GRANTS_BY_RELATION,
     ]
       .flatMap(publicLawColumnPairs)
       .map(({ relation, column }) => `${relation}.${column}`),
@@ -655,6 +653,7 @@ export const ROLE_GRANT_STATEMENTS = [
       "case_law_sitemap_shard_counts",
       "case_law_ranking_signal_changes",
       "case_law_sitemap_shards",
+      "case_law_sitemap_shard_files",
       "case_law_source_arrivals"
     TO stella_ingestion
   `,
