@@ -442,16 +442,66 @@ const fitWidths = (
   if (width === undefined) {
     return fitted;
   }
-  let total =
+  const total =
     fitted.reduce((sum, columnWidth) => sum + columnWidth, 0) +
     COLUMN_GUTTER * (fitted.length - 1);
-  while (total > width) {
-    const widest = Math.max(...fitted);
-    if (widest <= MIN_COLUMN_WIDTH) {
+  let excess = total - width;
+  if (excess <= 0 || fitted.length === 0) {
+    return fitted;
+  }
+  const order = fitted
+    .map((columnWidth, index) => ({ columnWidth, index }))
+    .toSorted((a, b) => b.columnWidth - a.columnWidth || a.index - b.index);
+  let count = 1;
+  while (excess > 0) {
+    const first = order[0];
+    if (first === undefined) {
       break;
     }
-    fitted[fitted.indexOf(widest)] = widest - 1;
-    total -= 1;
+    const currentHeight = fitted[first.index] ?? MIN_COLUMN_WIDTH;
+    if (currentHeight <= MIN_COLUMN_WIDTH) {
+      break;
+    }
+    while (
+      count < order.length &&
+      (fitted[order[count]?.index ?? -1] ?? MIN_COLUMN_WIDTH) === currentHeight
+    ) {
+      count += 1;
+    }
+    const nextEntry = order[count];
+    const nextHeight =
+      nextEntry === undefined
+        ? MIN_COLUMN_WIDTH
+        : Math.max(
+            MIN_COLUMN_WIDTH,
+            fitted[nextEntry.index] ?? MIN_COLUMN_WIDTH,
+          );
+    const drop = currentHeight - nextHeight;
+    const capacity = drop * count;
+    if (excess >= capacity) {
+      for (let i = 0; i < count; i += 1) {
+        const entry = order[i];
+        if (entry !== undefined) {
+          fitted[entry.index] = nextHeight;
+        }
+      }
+      excess -= capacity;
+      continue;
+    }
+    const uniformDrop = Math.floor(excess / count);
+    const remainder = excess % count;
+    const activeIndices = order
+      .slice(0, count)
+      .map((entry) => entry.index)
+      .toSorted((a, b) => a - b);
+    for (let i = 0; i < activeIndices.length; i += 1) {
+      const columnIndex = activeIndices[i];
+      if (columnIndex !== undefined) {
+        fitted[columnIndex] =
+          currentHeight - uniformDrop - (i < remainder ? 1 : 0);
+      }
+    }
+    excess = 0;
   }
   return fitted;
 };
