@@ -90,9 +90,9 @@ const exportTableView = createSafeHandler(
       organizationId: session.activeOrganizationId,
       userId: user.id,
     });
-    const view = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaceViews.findFirst({
+    const loaded = yield* Result.await(
+      safeDb(async (tx) => {
+        const view = await tx.query.workspaceViews.findFirst({
           where: {
             id: { eq: viewId },
             workspaceId: { eq: workspaceId },
@@ -102,43 +102,22 @@ const exportTableView = createSafeHandler(
             name: true,
             layout: true,
           },
-        }),
-      ),
-    );
-
-    if (!view) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "View not found" }),
-      );
-    }
-
-    if (!isAvtLayoutVisible(view.layout, avtAccessStatus)) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Not found" }),
-      );
-    }
-
-    const layout = parseStoredViewLayout(view.layout);
-    if (layout.type !== "table") {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Only table views can be exported",
-        }),
-      );
-    }
-
-    const workspace = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaces.findFirst({
+        });
+        if (!view) {
+          return { status: "not-found" as const };
+        }
+        if (!isAvtLayoutVisible(view.layout, avtAccessStatus)) {
+          return { status: "hidden" as const };
+        }
+        const layout = parseStoredViewLayout(view.layout);
+        if (layout.type !== "table") {
+          return { status: "not-table" as const };
+        }
+        const workspace = await tx.query.workspaces.findFirst({
           where: { id: { eq: workspaceId } },
           columns: { name: true },
-        }),
-      ),
-    );
-    const properties = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.properties.findMany({
+        });
+        const properties = await tx.query.properties.findMany({
           where: { workspaceId: { eq: workspaceId } },
           columns: {
             id: true,
@@ -147,9 +126,36 @@ const exportTableView = createSafeHandler(
           },
           orderBy: { createdAt: "asc" },
           limit: LIMITS.propertiesCount,
-        }),
-      ),
+        });
+        return {
+          status: "ok" as const,
+          view,
+          layout,
+          workspace,
+          properties,
+        };
+      }),
     );
+
+    if (loaded.status === "not-found") {
+      return Result.err(
+        new HandlerError({ status: 404, message: "View not found" }),
+      );
+    }
+    if (loaded.status === "hidden") {
+      return Result.err(
+        new HandlerError({ status: 404, message: "Not found" }),
+      );
+    }
+    if (loaded.status === "not-table") {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          message: "Only table views can be exported",
+        }),
+      );
+    }
+    const { view, layout, workspace, properties } = loaded;
 
     const columns = buildExportColumns(layout, properties);
     const propertyColumns = columns.filter(
