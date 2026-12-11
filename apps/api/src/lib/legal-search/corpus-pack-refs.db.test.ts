@@ -28,6 +28,7 @@ import {
   PACK_MEMBER_POINTER,
   recordCorpusPackRefsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   formatCorpusLocation,
   parseCorpusLocation,
@@ -37,6 +38,7 @@ import type {
   EncodedPack,
   PackMemberKind,
 } from "@/api/lib/legal-search/corpus-pack";
+import { fetchDecisionDocument } from "@/api/lib/legal-search/sk-document-backfill";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
@@ -44,7 +46,9 @@ import {
   backfillCaseLawRedactionTombstones,
 } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
+import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -216,8 +220,7 @@ const storedInPack = async (
   return id;
 };
 
-/** The references the row's live pointers make, by kind. */
-const pointerRefsOf = async (decisionId: SafeId<"caseLawDecision">) => {
+const pointersOf = async (decisionId: SafeId<"caseLawDecision">) => {
   const row = (
     await db
       .select(PACK_MEMBER_POINTER)
@@ -227,12 +230,35 @@ const pointerRefsOf = async (decisionId: SafeId<"caseLawDecision">) => {
   if (row === undefined) {
     throw new TypeError("fixture row is missing");
   }
+  return row;
+};
+
+/** The references the row's live pointers make, by kind. */
+const pointerRefsOf = async (decisionId: SafeId<"caseLawDecision">) => {
+  const row = await pointersOf(decisionId);
   return [...PACK_MEMBER_KINDS].toSorted().flatMap((kind) => {
     const location = row[kind];
     return location !== null && parseCorpusLocation(location).type === "packed"
       ? [{ kind, location }]
       : [];
   });
+};
+
+// Older writers packed even an empty payload, identified by its content hash.
+const emptyPackedDecision = async (documentId: string, index: number) => {
+  const id = await storedInPack(documentId, index, PACK_MEMBER_KINDS);
+  await db
+    .update(caseLawDecisions)
+    .set({
+      fulltext: null,
+      sections: null,
+      documentAst: null,
+      contentHash: corpusContentHash({ text: null, sections: null, ast: null }),
+      documentUrl: "https://obcan.justice.sk/content/public/item/document.pdf",
+    })
+    .where(eq(caseLawDecisions.id, id));
+  expect(await refsOf(id)).toEqual(await pointerRefsOf(id));
+  return id;
 };
 
 beforeAll(async () => {
@@ -251,6 +277,52 @@ afterAll(async () => {
 });
 
 describe("pack references follow the row's pointers", () => {
+  test("a documentless refresh releases the empty payload and preserves other members of the pack", async () => {
+    const id = await emptyPackedDecision("refs-empty", 1);
+    const sibling = await storedInPack("refs-sibling", 2, ["raw"]);
+    const retained = await refsOf(sibling);
+
+    await observe("refs-empty", "", 2n);
+
+    expect(await pointersOf(id)).toEqual({
+      text: null,
+      sections: null,
+      ast: null,
+      raw: null,
+    });
+    expect(await refsOf(id)).toEqual([]);
+    expect(await refsOf(sibling)).toEqual(retained);
+  });
+
+  test("a deferred raw replacement releases only the packed raw member", async () => {
+    const id = await emptyPackedDecision("refs-deferred", 5);
+    const retained = (await refsOf(id)).filter(({ kind }) => kind !== "raw");
+    const memory = memorySkDocumentRawStorage();
+    memory.objects.set(packed("raw", 5), new TextEncoder().encode('{"id":5}'));
+
+    // An unreadable PDF is captured without replacing the document.
+    const outcome = await fetchDecisionDocument({
+      decisionId: id,
+      scopedDb,
+      signal: new AbortController().signal,
+      rawStorage: memory.storage,
+      checkRetention: () => undefined,
+      fetchDocument: async () =>
+        await Promise.resolve(
+          readOfResponse(new Response("%PDF-1.7 not a pdf")),
+        ),
+    });
+    expect(outcome.status).toBe("parked");
+    const { raw: key } = await pointersOf(id);
+    if (key === null) {
+      expect.unreachable("Expected a captured raw envelope");
+    }
+    expect(parseCorpusLocation(key).type).toBe("object");
+    expect(memory.objects.has(key)).toBe(true);
+    expect(await pointerRefsOf(id)).toEqual(retained);
+    expect(await refsOf(id)).toEqual(retained);
+  });
+
   test("a refresh that moves the document off its pack drops those references in its transaction", async () => {
     // Stored canonically: the settlement packs the document and records its
     // references.
