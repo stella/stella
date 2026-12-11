@@ -123,6 +123,7 @@ type ResolvedConsultSynthesizer =
   | {
       kind: "local";
       target: ChatConsultLocalTarget;
+      implicit: boolean;
     };
 
 export type ChatConsultPlan = {
@@ -331,7 +332,11 @@ const resolveConsultSynthesizer = async ({
 }): Promise<Result<ResolvedConsultSynthesizer, ChatConsultPlanError>> => {
   if (consult.synthesizer !== undefined) {
     if (consult.synthesizer.kind === "local") {
-      return Result.ok({ kind: "local", target: consult.synthesizer });
+      return Result.ok({
+        kind: "local",
+        target: consult.synthesizer,
+        implicit: false,
+      });
     }
     const allowed = isModelSelectionAvailableForTask({
       dataClass,
@@ -376,7 +381,11 @@ const resolveConsultSynthesizer = async ({
     firstWorker?.kind === "local" &&
     resolvedWorkers.every((worker) => worker.kind === "local")
   ) {
-    return Result.ok({ kind: "local", target: firstWorker.target });
+    return Result.ok({
+      kind: "local",
+      target: firstWorker.target,
+      implicit: true,
+    });
   }
 
   const primaryProvider = toConsultProviderResult(primaryModel.provider);
@@ -668,6 +677,7 @@ const WORKER_SYSTEM_SAFE = [
 
 export const buildConsultSynthesisInstructions = (
   workers: readonly ChatConsultWorkerRecord[],
+  maxParticipantChars: number = CHAT_CONSULT_MAX_ANSWER_CHARS,
 ): string => {
   const completed: string[] = [];
   const failed: string[] = [];
@@ -676,7 +686,7 @@ export const buildConsultSynthesisInstructions = (
     switch (worker.status) {
       case CHAT_CONSULT_WORKER_STATUS.done: {
         const fenced = sanitizeForPrompt(untrustedText(worker.answer), {
-          maxLength: CHAT_CONSULT_MAX_ANSWER_CHARS,
+          maxLength: maxParticipantChars,
         });
         const doneLabel =
           worker.target.kind === "local"
@@ -1143,18 +1153,60 @@ export const runConsultWorkers = async function* ({
     return { outcome: "all_failed", messageId, snapshot: failedSnapshot };
   }
 
-  const synthesizingSnapshot = makeSnapshot(CHAT_CONSULT_STATUS.synthesizing);
+  // For an implicit local synthesizer, prefer the first local worker that
+  // actually answered so an offline first worker does not fail synthesis when
+  // another local worker succeeded.
+  let effectiveSynthesizer = plan.synthesizer;
+  let effectiveSynthesizerRecord = synthesizerRecord;
+  if (effectiveSynthesizer.kind === "local" && effectiveSynthesizer.implicit) {
+    const firstDoneLocal = workerRecords.find(
+      (record) =>
+        record.status === CHAT_CONSULT_WORKER_STATUS.done &&
+        record.target.kind === "local",
+    );
+    if (firstDoneLocal?.target.kind === "local") {
+      effectiveSynthesizer = {
+        kind: "local",
+        target: firstDoneLocal.target,
+        implicit: true,
+      };
+      effectiveSynthesizerRecord = {
+        kind: "local",
+        harness: firstDoneLocal.target.harness,
+        requestedModelId: firstDoneLocal.target.modelId,
+        ...(firstDoneLocal.target.desktopId === undefined
+          ? {}
+          : { desktopId: firstDoneLocal.target.desktopId }),
+      };
+    }
+  }
+
+  const synthesizingSnapshot: ChatConsultActivityContent = {
+    ...makeSnapshot(CHAT_CONSULT_STATUS.synthesizing),
+    synthesizer: effectiveSynthesizerRecord,
+  };
   yield buildActivitySnapshotChunk({
     messageId,
     content: synthesizingSnapshot,
   });
 
+  // Desktop runner completion instructions have a 65,536-char protocol cap;
+  // budget participant excerpts when synthesizing locally so multi-worker
+  // outputs fit comfortably alongside the system prompt.
+  const maxParticipantChars =
+    effectiveSynthesizer.kind === "local"
+      ? Math.max(2000, Math.floor(40_000 / Math.max(1, completedCount)))
+      : CHAT_CONSULT_MAX_ANSWER_CHARS;
+
   return {
     outcome: "ready_to_synthesize",
     messageId,
     snapshot: synthesizingSnapshot,
-    synthesisInstructions: buildConsultSynthesisInstructions(workerRecords),
-    synthesizer: plan.synthesizer,
+    synthesisInstructions: buildConsultSynthesisInstructions(
+      workerRecords,
+      maxParticipantChars,
+    ),
+    synthesizer: effectiveSynthesizer,
   };
 };
 

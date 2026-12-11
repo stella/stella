@@ -1256,10 +1256,11 @@ export const streamChat = async ({
     runId,
     safeDb,
     source: stream,
-    // A turn on the member's computer was answered by its harness, not by a
-    // cloud model: it names no turn model and its reasoning no provenance.
+    // A turn on the member's computer (or a local consult synthesizer) was
+    // answered by its local harness, not by a cloud model: it names no cloud
+    // turn model and its reasoning no cloud provenance.
     stampAnswer: (message) =>
-      localRun === undefined
+      localRun === undefined && consultPlan?.synthesizer.kind !== "local"
         ? stampReasoningProvenance({
             message: {
               ...message,

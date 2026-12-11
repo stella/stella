@@ -108,6 +108,7 @@ const makeLocalDeps = ({
           >([
             {
               desktopId: DESKTOP_ID,
+              connected: true,
               harnesses: harnesses.map((id) => ({
                 id,
                 state: "ready",

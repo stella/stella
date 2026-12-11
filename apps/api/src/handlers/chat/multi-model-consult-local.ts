@@ -175,6 +175,9 @@ const pickReadyCompletionDesktop = async ({
     ) {
       continue;
     }
+    if (!runner.connected) {
+      continue;
+    }
     const harness = runner.harnesses.find(
       (candidate) => candidate.id === target.harness,
     );
@@ -247,6 +250,7 @@ const mapFailedFinishedOutcome = (
 
 const awaitLocalCompletionRun = async ({
   deps,
+  role,
   target,
   desktopId,
   runId,
@@ -255,6 +259,7 @@ const awaitLocalCompletionRun = async ({
   emitAudit,
 }: {
   deps: LocalConsultDeps;
+  role: "worker" | "synthesizer";
   target: ChatConsultLocalTarget;
   desktopId: string;
   runId: string;
@@ -342,6 +347,26 @@ const awaitLocalCompletionRun = async ({
           };
         }
         const events = await readStoredCompletionEvents(deps, runId);
+        if (isAborted()) {
+          await emitAudit(CHAT_CONSULT_ERROR_CODE.cancelled, desktopId, runId);
+          return {
+            outcome: "failed",
+            errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
+            message: "Cancelled.",
+            desktopId,
+            runId,
+          };
+        }
+        if (now() >= deadline) {
+          await emitAudit(CHAT_CONSULT_ERROR_CODE.timeout, desktopId, runId);
+          return {
+            outcome: "failed",
+            errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
+            message: "Timed out waiting for local harness response.",
+            desktopId,
+            runId,
+          };
+        }
         if (events.isErr()) {
           await emitAudit(
             CHAT_CONSULT_ERROR_CODE.providerError,
@@ -372,7 +397,7 @@ const awaitLocalCompletionRun = async ({
           };
         }
         const text =
-          rawText.length > CHAT_CONSULT_MAX_ANSWER_CHARS
+          role === "worker" && rawText.length > CHAT_CONSULT_MAX_ANSWER_CHARS
             ? rawText.slice(0, CHAT_CONSULT_MAX_ANSWER_CHARS)
             : rawText;
         await emitAudit("completed", desktopId, runId);
@@ -469,6 +494,19 @@ export const executeLocalConsultCompletion = async ({
   }
 
   const picked = await pickReadyCompletionDesktop({ deps, target });
+  if (abortSignal.aborted) {
+    await emitAudit(
+      CHAT_CONSULT_ERROR_CODE.cancelled,
+      picked.ok ? picked.desktopId : null,
+      null,
+    );
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
+      message: "Cancelled.",
+      ...(picked.ok ? { desktopId: picked.desktopId } : {}),
+    };
+  }
   if (!picked.ok) {
     await emitAudit(CHAT_CONSULT_ERROR_CODE.desktopUnavailable, null, null);
     return {
@@ -509,6 +547,7 @@ export const executeLocalConsultCompletion = async ({
     case "assigned":
       return await awaitLocalCompletionRun({
         deps,
+        role,
         target,
         desktopId: picked.desktopId,
         runId: startOutcome.runId,
