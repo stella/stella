@@ -1496,7 +1496,7 @@ struct StopOnDrop(Sender<CaptureSignal>);
 
 impl Drop for StopOnDrop {
   fn drop(&mut self) {
-    let _ = self.0.send(CaptureSignal::Stop);
+    drop(self.0.send(CaptureSignal::Stop));
   }
 }
 
