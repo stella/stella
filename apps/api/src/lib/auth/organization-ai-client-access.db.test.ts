@@ -48,6 +48,7 @@ import {
   McpAuthenticationError,
   McpOrganizationAccessError,
 } from "@/api/mcp/errors";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { verifyWithLocalJwks } from "@/api/tests/helpers/local-jwks";
@@ -239,7 +240,8 @@ const personalKey = (): AdmittedMcpSession["credential"] => ({
 const consentInfo = async (person: HumanBrowser, clientId: string) => {
   const url = new URL(getAuthEndpointUrl("oauth2/consent-info"));
   url.searchParams.set("client_id", clientId);
-  const response = await getAuth().handler(
+  const response = await sendAuthRequest(
+    getAuth(),
     new Request(url.toString(), { headers: person.headers() }),
   );
   expect(response.status).toBe(200);

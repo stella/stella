@@ -42,6 +42,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
@@ -150,7 +151,8 @@ const signInWithEmailCode = async (email: string, cookieHeader: string) => {
 
 /** A browser posting an authenticator code, as the web client does. */
 const verifyTotp = async (cookieHeader: string, code: string) =>
-  await getAuth().handler(
+  await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("two-factor/verify-totp"), {
       method: "POST",
       headers: {
@@ -169,7 +171,8 @@ const organizationEndpoint = async (
 ) => {
   const url = new URL(getAuthEndpointUrl(path));
   url.search = new URLSearchParams(init.query).toString();
-  return await getAuth().handler(
+  return await sendAuthRequest(
+    getAuth(),
     new Request(
       url.toString(),
       init.body === undefined
@@ -661,7 +664,8 @@ describe("organization SSO", () => {
     await testDb.execute(
       sql`update sso_provider set oidc_config = ${sealed} where id = ${provider.id}`,
     );
-    const started = await getAuth().handler(
+    const started = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("sign-in/sso"), {
         method: "POST",
         headers: {
@@ -868,7 +872,8 @@ describe("organization SSO", () => {
         .where(eq(ssoProvider.id, provider.id)),
     );
     expect(String(read)).toContain("may not override user profiles");
-    const started = await getAuth().handler(
+    const started = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("sign-in/sso"), {
         method: "POST",
         headers: {

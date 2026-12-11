@@ -21,6 +21,7 @@ import {
   setLogSinkForTesting,
 } from "@/api/lib/observability/logger";
 import { runWithRequestId } from "@/api/lib/observability/request-context";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const CLIENT_ID = "refusal-client";
 const REFRESH_VALUE = "fixture-refresh-value";
@@ -119,7 +120,8 @@ const fixture = async () => {
     const response = await runWithRequestId(
       "fixture-request-id",
       async () =>
-        await auth.handler(
+        await sendAuthRequest(
+          auth,
           new Request("http://localhost:3001/api/auth/oauth2/token", {
             method: "POST",
             headers: { "content-type": "application/x-www-form-urlencoded" },

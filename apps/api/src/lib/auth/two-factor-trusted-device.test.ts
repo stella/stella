@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const email = "account@example.test";
 const password = "correct horse battery staple";
@@ -65,7 +66,8 @@ const createRollingDeployment = async () => {
     auth: typeof older | typeof current,
     cookie: string,
   ): Promise<Response> =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/sign-in/email", {
         method: "POST",
         headers: { "content-type": "application/json", cookie },

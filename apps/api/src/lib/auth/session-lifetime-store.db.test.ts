@@ -36,6 +36,7 @@ import {
 import { SESSION_ABSOLUTE_AGE_MS } from "@/api/lib/db/session-liveness";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -568,7 +569,8 @@ const createHttpSession = async (cacheEnabled: boolean) => {
   });
   const email = `${mintAuthProviderIdValue()}@http-session.test`.toLowerCase();
   await auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } });
-  const signIn = await auth.handler(
+  const signIn = await sendAuthRequest(
+    auth,
     new Request("http://localhost:3001/api/auth/sign-in/email-otp", {
       method: "POST",
       headers: {
@@ -604,7 +606,8 @@ const createHttpSession = async (cacheEnabled: boolean) => {
     disableCookieCache = false,
     authoritative = false,
   } = {}) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(
         `http://localhost:3001/api/auth/get-session${disableCookieCache ? "?disableCookieCache=true" : ""}`,
         {

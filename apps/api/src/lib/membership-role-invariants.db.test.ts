@@ -16,6 +16,7 @@ import { createAuth, getAuth } from "@/api/lib/auth";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { OWNER_REQUIRED_ERROR_CODE } from "@/api/lib/membership-role-invariants";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -79,7 +80,8 @@ describe("single membership roles", () => {
       const mutationHeaders = owner.headers();
       mutationHeaders.set("content-type", "application/json");
       mutationHeaders.set("origin", "http://localhost:3001");
-      const update = await auth.handler(
+      const update = await sendAuthRequest(
+        auth,
         new Request(
           "http://localhost:3001/api/auth/organization/update-member-role",
           {
@@ -135,7 +137,8 @@ describe("single membership roles", () => {
       ).toEqual([]);
 
       const email = `role-invite-${Bun.randomUUIDv7()}@stella.dev`;
-      const invite = await auth.handler(
+      const invite = await sendAuthRequest(
+        auth,
         new Request(
           "http://localhost:3001/api/auth/organization/invite-member",
           {

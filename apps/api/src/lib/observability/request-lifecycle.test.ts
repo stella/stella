@@ -77,6 +77,7 @@ import { ActionSizeError } from "@/api/lib/rate-limit/action-size-limits";
 import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
 import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
 import { tenantActionAdmission } from "@/api/lib/rate-limit/tenant-action-boundary";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -211,7 +212,7 @@ const serveAuth = (auth: AuthHandler): TestServer =>
         [`${AUTH_API_PATH}/*`]: {
           GET: defineEndpoint.public(
             { effect: "read", bodyMode: "none" },
-            async ({ request }) => await auth.handler(request),
+            async ({ request }) => await sendAuthRequest(auth, request),
           ),
         },
       }),

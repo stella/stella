@@ -11,6 +11,7 @@ import { sanitizeQueryErrorText } from "@stll/errors";
 
 import { JWT_BEARER_GRANT_TYPE } from "@/api/agent-auth/constants";
 import { describeAuthRefusal } from "@/api/lib/auth/auth-refusal-log";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 describe("auth refusal log", () => {
   test("describes a refused token refresh by its protocol error", () => {
@@ -223,7 +224,8 @@ describe("auth refusal log", () => {
 
     expect(response.status).toBe(401);
 
-    const redirected = await auth.handler(
+    const redirected = await sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/fixture/refuse"),
     );
 

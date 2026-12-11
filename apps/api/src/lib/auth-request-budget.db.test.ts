@@ -14,6 +14,7 @@ import {
   AUTH_REQUEST_BUDGET_RULES,
 } from "@/api/lib/rate-limit/auth-request-budget";
 import { createAuthRateLimitStorage } from "@/api/lib/rate-limit/auth-storage";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -157,7 +158,8 @@ describe("OAuth handler quotas", () => {
         ],
       ] as const) {
         const start = metrics.length;
-        const response = await auth.handler(
+        const response = await sendAuthRequest(
+          auth,
           request(path, {
             email: "private-account@example.test",
             password: "private-password",
@@ -204,7 +206,8 @@ describe("OAuth handler quotas", () => {
     const codeLookup = spyOn(context.internalAdapter, "findVerificationValue");
     try {
       for (let index = 0; index < 2; index += 1) {
-        const response = await auth.handler(
+        const response = await sendAuthRequest(
+          auth,
           request("/oauth2/token", {
             grant_type: "refresh_token",
             refresh_token: `admitted-example-${index}`,
@@ -220,7 +223,8 @@ describe("OAuth handler quotas", () => {
       ).toBe(true);
       refreshLookup.mockClear();
       codeLookup.mockClear();
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         request("/oauth2/token", {
           grant_type: "refresh_token",
           refresh_token: "new-token",
@@ -257,7 +261,8 @@ describe("OAuth handler quotas", () => {
         orgSlugPrefix: "quota",
       });
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const response = await auth.handler(
+        const response = await sendAuthRequest(
+          auth,
           request("/oauth2/authorize", undefined, browser.cookieHeader()),
         );
         expect(response.status === 429).toBe(attempt === 2);
@@ -294,7 +299,10 @@ describe("OAuth handler quotas", () => {
       "https://second.example/callback",
     ]) {
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const response = await registrationAuth.handler(registration(callback));
+        const response = await sendAuthRequest(
+          registrationAuth,
+          registration(callback),
+        );
         expect(response.status).toBe(attempt === 2 ? 429 : 201);
       }
     }
@@ -325,7 +333,8 @@ describe("OAuth handler quotas", () => {
       });
       for (const email of ["first@example.test", "second@example.test"]) {
         for (let attempt = 0; attempt <= accountRule.max; attempt += 1) {
-          const response = await auth.handler(
+          const response = await sendAuthRequest(
+            auth,
             request(path, {
               email,
               password: "incorrect-password",
@@ -356,7 +365,8 @@ describe("OAuth handler quotas", () => {
       attempt <= AUTH_RATE_LIMITS.oauthAuthorization.max;
       attempt += 1
     ) {
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         request("/oauth2/authorize", undefined),
       );
       expect(response.status).not.toBe(429);
@@ -374,7 +384,8 @@ describe("OAuth handler quotas", () => {
         return { allowed: false, retryAfter: 42 };
       }),
     });
-    const response = await auth.handler(
+    const response = await sendAuthRequest(
+      auth,
       registration("https://limited.example/callback"),
     );
     expect(response.status).toBe(429);
@@ -396,13 +407,16 @@ describe("OAuth handler quotas", () => {
       refresh_token: grant.refreshToken,
       client_id: client.clientId,
     };
-    const rotation = await auth.handler(request("/oauth2/token", form));
+    const rotation = await sendAuthRequest(
+      auth,
+      request("/oauth2/token", form),
+    );
     expect(rotation.status).toBe(200);
     const tokens = v.parse(
       v.object({ access_token: v.string(), refresh_token: v.string() }),
       await rotation.json(),
     );
-    const replay = await auth.handler(request("/oauth2/token", form));
+    const replay = await sendAuthRequest(auth, request("/oauth2/token", form));
     expect(replay.status).toBe(200);
     expect(
       v.parse(
@@ -414,7 +428,8 @@ describe("OAuth handler quotas", () => {
     expect(Array.from(charges.values())).toEqual([2]);
     expect(
       (
-        await auth.handler(
+        await sendAuthRequest(
+          auth,
           request("/oauth2/token", {
             ...form,
             refresh_token: tokens.refresh_token,
@@ -436,7 +451,8 @@ describe("OAuth handler quotas", () => {
       const grant = await grantOAuthClient(browser, client);
       let token = grant.refreshToken;
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const response = await auth.handler(
+        const response = await sendAuthRequest(
+          auth,
           request("/oauth2/token", {
             grant_type: "refresh_token",
             refresh_token: token,
@@ -492,7 +508,8 @@ describe("OAuth handler quotas", () => {
       },
     );
     const pending = Array.from({ length: maximum * 3 }, async (_, index) =>
-      auth.handler(
+      sendAuthRequest(
+        auth,
         request("/oauth2/token", {
           grant_type: "refresh_token",
           refresh_token: `held-grant-${String(index)}`,
@@ -563,7 +580,8 @@ describe("OAuth handler quotas", () => {
         },
       );
       try {
-        const response = await auth.handler(
+        const response = await sendAuthRequest(
+          auth,
           request("/oauth2/token", {
             grant_type: "refresh_token",
             refresh_token: grant.refreshToken,
@@ -607,7 +625,8 @@ describe("OAuth handler quotas", () => {
     });
     let refreshToken = grant.refreshToken;
     for (let index = 0; index < 2; index += 1) {
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         request("/oauth2/token", {
           grant_type: "refresh_token",
           refresh_token: refreshToken,

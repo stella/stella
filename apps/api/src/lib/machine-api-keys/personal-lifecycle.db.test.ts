@@ -52,6 +52,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { PLAIN_MEMBER_FACTS } from "@/api/tests/helpers/member-authorization";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { serveForTest } from "@/api/tests/helpers/test-server";
@@ -463,7 +464,8 @@ describe("personal key persistence and receipts", () => {
               new Headers({ "x-api-key": key.key }),
               new Headers({ authorization: `Bearer ${key.key}` }),
             ]) {
-              const response = await auth.handler(
+              const response = await sendAuthRequest(
+                auth,
                 new Request("http://localhost:3001/api/auth/get-session", {
                   headers,
                 }),

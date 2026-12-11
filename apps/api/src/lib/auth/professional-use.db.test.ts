@@ -47,6 +47,7 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -350,7 +351,8 @@ describe("professional-use acceptance", () => {
     const auth = createAuth();
     const email = `professional-use-google-${Bun.randomUUIDv7()}@stella.dev`;
     const origin = "http://localhost:3001";
-    const started = await auth.handler(
+    const started = await sendAuthRequest(
+      auth,
       new Request(`${origin}/api/auth/sign-in/social`, {
         method: "POST",
         headers: { "content-type": "application/json", origin },
@@ -413,7 +415,8 @@ describe("professional-use acceptance", () => {
     );
     testFetchState.set(providerFetch);
     try {
-      const callback = await auth.handler(
+      const callback = await sendAuthRequest(
+        auth,
         new Request(
           `${origin}/api/auth/callback/google?code=fixture&state=${encodeURIComponent(state ?? "")}`,
           { headers: { cookie } },

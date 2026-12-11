@@ -22,6 +22,10 @@ import { meRoute } from "@/api/handlers/me/routes";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   authorizeOAuthClient,
@@ -97,11 +101,10 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
       eq(oauthRefreshToken.clientId, clientId),
     );
 
-  let revocationRequests = 0;
   const revoke = async (clientId: string, token: string) => {
-    revocationRequests += 1;
-    const address = `198.51.110.${String(revocationRequests)}`;
-    return await auth.handler(
+    const address = testClientAddress();
+    return await sendAuthRequest(
+      auth,
       new Request(getAuthEndpointUrl("oauth2/revoke"), {
         method: "POST",
         headers: {

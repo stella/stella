@@ -17,6 +17,7 @@ import { narrowReviewOrganizationScopes } from "@/api/lib/auth/review-account-po
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { MCP_OAUTH_SCOPES } from "@/api/mcp/constants";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -103,7 +104,8 @@ const post = async (
   body: Record<string, unknown>,
   cookie?: string,
 ) =>
-  await auth.handler(
+  await sendAuthRequest(
+    auth,
     new Request(`http://localhost:3001/api/auth${path}`, {
       method: "POST",
       headers: {

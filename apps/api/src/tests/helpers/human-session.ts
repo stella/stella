@@ -12,6 +12,10 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 
 const responseCookiePairs = (res: Response): [string, string][] =>
   (res.headers.get("set-cookie") ?? "")
@@ -155,7 +159,8 @@ export const signInHumanWithSecondFactor = async (
   const challengeCookie = responseCookiePairs(challenged)
     .map(([name, value]) => `${name}=${value}`)
     .join("; ");
-  const completed = await auth.handler(
+  const completed = await sendAuthRequest(
+    auth,
     new Request(
       getAuthEndpointUrl(
         factor.kind === "totp"
@@ -208,8 +213,9 @@ export const signInHumanFromOAuthPage = async ({
     panic(
       "dev OTP not stashed; run the suite through `bun run test`, which opts into local development access.",
     );
-  const address = `203.0.113.${String(Math.floor(Math.random() * 254) + 1)}`;
-  const signInRes = await auth.handler(
+  const address = testClientAddress();
+  const signInRes = await sendAuthRequest(
+    auth,
     new Request(getAuthEndpointUrl("sign-in/email-otp"), {
       method: "POST",
       headers: {

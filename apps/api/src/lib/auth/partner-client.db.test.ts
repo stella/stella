@@ -24,6 +24,10 @@ import {
   PARTNER_CLIENT_TYPE,
 } from "@/api/lib/db/partner-client-contract";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -57,12 +61,6 @@ const storedClient = async (clientId: string) =>
       .from(oauthClient)
       .where(eq(oauthClient.clientId, clientId))
   ).at(0);
-
-let requests = 0;
-const clientAddress = () => {
-  requests += 1;
-  return `203.0.113.${String(requests)}`;
-};
 
 const tokenSchema = v.looseObject({
   access_token: v.string(),
@@ -101,13 +99,14 @@ const authorizeAndExchange = async ({
     scope: "openid offline_access stella:read stella:search",
     state: Bun.randomUUIDv7(),
   });
-  const authorized = await getAuth().handler(
+  const authorized = await sendAuthRequest(
+    getAuth(),
     new Request(
       `${getAuthEndpointUrl("oauth2/authorize")}?${query.toString()}`,
       {
         headers: {
           cookie: browser.cookieHeader(),
-          [AUTH_CLIENT_ADDRESS_HEADER]: clientAddress(),
+          [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
         },
       },
     ),
@@ -122,7 +121,8 @@ const authorizeAndExchange = async ({
   const consented = v.parse(
     v.looseObject({ url: v.string() }),
     await (
-      await getAuth().handler(
+      await sendAuthRequest(
+        getAuth(),
         new Request(getAuthEndpointUrl("oauth2/consent"), {
           method: "POST",
           headers: {
@@ -138,13 +138,14 @@ const authorizeAndExchange = async ({
     v.string(),
     new URL(consented.url).searchParams.get("code"),
   );
-  const exchanged = await getAuth().handler(
+  const exchanged = await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/token"), {
       method: "POST",
       headers: {
         authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
         "content-type": "application/x-www-form-urlencoded",
-        [AUTH_CLIENT_ADDRESS_HEADER]: clientAddress(),
+        [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
       },
       body: new URLSearchParams({
         code,
@@ -161,13 +162,14 @@ const refresh = async (
   { clientId, clientSecret }: PartnerCredentials,
   refreshToken: string,
 ) =>
-  await getAuth().handler(
+  await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/token"), {
       method: "POST",
       headers: {
         authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
         "content-type": "application/x-www-form-urlencoded",
-        [AUTH_CLIENT_ADDRESS_HEADER]: clientAddress(),
+        [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
       },
       body: new URLSearchParams({
         grant_type: "refresh_token",
@@ -237,13 +239,14 @@ describe("partner OAuth clients", () => {
       response_type: "code",
       scope: "openid stella:read",
     });
-    const refused = await getAuth().handler(
+    const refused = await sendAuthRequest(
+      getAuth(),
       new Request(
         `${getAuthEndpointUrl("oauth2/authorize")}?${query.toString()}`,
         {
           headers: {
             cookie: browser.cookieHeader(),
-            [AUTH_CLIENT_ADDRESS_HEADER]: clientAddress(),
+            [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
           },
         },
       ),
@@ -337,12 +340,13 @@ describe("partner OAuth clients", () => {
     const registered = v.parse(
       v.looseObject({ client_id: v.string() }),
       await (
-        await getAuth().handler(
+        await sendAuthRequest(
+          getAuth(),
           new Request(getAuthEndpointUrl("oauth2/register"), {
             method: "POST",
             headers: {
               "content-type": "application/json",
-              [AUTH_CLIENT_ADDRESS_HEADER]: clientAddress(),
+              [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
             },
             body: JSON.stringify({
               client_name: "Self-registered client",
@@ -369,13 +373,14 @@ describe("partner OAuth clients", () => {
       response_type: "code",
       scope: "openid stella:read",
     });
-    const authorized = await getAuth().handler(
+    const authorized = await sendAuthRequest(
+      getAuth(),
       new Request(
         `${getAuthEndpointUrl("oauth2/authorize")}?${query.toString()}`,
         {
           headers: {
             cookie: browser.cookieHeader(),
-            [AUTH_CLIENT_ADDRESS_HEADER]: clientAddress(),
+            [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
           },
         },
       ),
@@ -393,12 +398,13 @@ describe("partner OAuth clients", () => {
     const registered = v.parse(
       v.looseObject({ client_id: v.string() }),
       await (
-        await getAuth().handler(
+        await sendAuthRequest(
+          getAuth(),
           new Request(getAuthEndpointUrl("oauth2/register"), {
             method: "POST",
             headers: {
               "content-type": "application/json",
-              [AUTH_CLIENT_ADDRESS_HEADER]: clientAddress(),
+              [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
             },
             body: JSON.stringify({
               client_name: "Self-registered client",

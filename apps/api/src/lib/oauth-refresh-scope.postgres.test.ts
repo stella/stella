@@ -23,6 +23,10 @@ import { rootDb } from "@/api/db/root";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { describeAuthRefusal } from "@/api/lib/auth/auth-refusal-log";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 import rootManifest from "../../../../package.json" with { type: "json" };
@@ -147,16 +151,15 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
   type ResourceRefreshOptions = Parameters<typeof refreshOAuthGrant>[0] & {
     resource: string;
   };
-  let resourceRequests = 0;
   const refreshResourceGrant = async ({
     client,
     refreshToken,
     scope,
     resource,
   }: ResourceRefreshOptions) => {
-    resourceRequests += 1;
-    const address = `203.0.113.${String(resourceRequests)}`;
-    return await auth.handler(
+    const address = testClientAddress();
+    return await sendAuthRequest(
+      auth,
       new Request(getAuthEndpointUrl("oauth2/token"), {
         method: "POST",
         headers: {

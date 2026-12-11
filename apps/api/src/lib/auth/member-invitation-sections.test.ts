@@ -6,6 +6,8 @@ import { expect, test } from "bun:test";
 
 import type { InvitationStatus } from "@stll/auth-model/invitation-sections";
 
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
+
 import { createMemberInvitationSectionsPlugin } from "./member-invitation-sections";
 
 const NOW = new Date("2026-10-30T12:00:00Z");
@@ -76,7 +78,8 @@ test("the authenticated organization read omits accepted invitations and retains
       });
     }
   }
-  const response = await auth.handler(
+  const response = await sendAuthRequest(
+    auth,
     new Request(
       `http://localhost:3001/api/auth/organization/get-full-organization?organizationId=${org.id}`,
       { headers },
@@ -95,7 +98,8 @@ test("the authenticated organization read omits accepted invitations and retains
     ],
   });
   expect(JSON.stringify(result)).not.toContain("accepted-");
-  const unauthorized = await auth.handler(
+  const unauthorized = await sendAuthRequest(
+    auth,
     new Request(
       `http://localhost:3001/api/auth/organization/get-full-organization?organizationId=${org.id}`,
     ),

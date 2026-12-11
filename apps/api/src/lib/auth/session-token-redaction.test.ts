@@ -13,6 +13,7 @@ import {
   createSessionTokenRedactionPlugin,
   redactForeignSessionTokens,
 } from "@/api/lib/auth/session-token-redaction";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const session = (id: string, token: string) => ({
   id,
@@ -89,7 +90,8 @@ const twoDeviceSessions = async (auth: ReturnType<typeof createAuth>) => {
     await auth.api.signInEmail({ body: credentials, asResponse: true });
   const first = await signIn();
   const second = await signIn();
-  const listed = await auth.handler(
+  const listed = await sendAuthRequest(
+    auth,
     new Request("http://localhost:3001/api/auth/list-sessions", {
       headers: { cookie: signedCookie(first) },
     }),
@@ -168,7 +170,8 @@ describe("signing out another device by id", () => {
     const current = await signIn();
     const other = await signIn();
     const whoAmI = async (cookie: string) => {
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         new Request("http://localhost:3001/api/auth/get-session", {
           headers: { cookie },
         }),
@@ -189,7 +192,8 @@ describe("signing out another device by id", () => {
         : undefined;
     expect(otherId).toBeDefined();
 
-    const listed = await auth.handler(
+    const listed = await sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/list-sessions", {
         headers: { cookie: current },
       }),
@@ -197,7 +201,8 @@ describe("signing out another device by id", () => {
     const listedText = await listed.text();
     expect(listedText).toContain(otherId ?? "missing");
 
-    const revoked = await auth.handler(
+    const revoked = await sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/revoke-session-by-id", {
         method: "POST",
         headers: {

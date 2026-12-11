@@ -4,6 +4,10 @@ import * as v from "valibot";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -40,8 +44,9 @@ const pickOrganization = async ({
   organizationId: string;
   oauthQuery: string;
 }): Promise<{ status: number; next: URL }> => {
-  const address = "198.51.100.77";
-  const response = await getAuth().handler(
+  const address = testClientAddress();
+  const response = await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("organization/set-active"), {
       method: "POST",
       headers: {

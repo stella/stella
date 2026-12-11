@@ -10,6 +10,7 @@ import {
   queryCountLogger,
   runWithQueryCounter,
 } from "@/api/lib/db-query-counter";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const REGISTRATION_QUERY_BUDGET = 13;
 // A cold metadata grant includes client discovery, consent, token writes,
@@ -306,7 +307,8 @@ describe("resource-bound refresh grants", () => {
 
   test("accepts form grants with a resource and binds the signed audience to that resource", async () => {
     const { client, grant } = await fixture("dynamic");
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("jwks")),
     );
     expect(response.status).toBe(200);

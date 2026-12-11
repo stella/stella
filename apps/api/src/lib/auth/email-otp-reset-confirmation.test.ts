@@ -16,6 +16,7 @@ import {
   hashStoredCode,
 } from "@/api/lib/auth/email-otp-storage";
 import { createOtpAccountLimitPlugin } from "@/api/lib/rate-limit/otp-account-budget";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const email = "account@example.test";
 const otp = "12345678";
@@ -134,7 +135,8 @@ const createFixture = async ({
     otp: string;
     confirmReset?: unknown;
   }) =>
-    auth.handler(
+    sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/sign-in/email-otp", {
         method: "POST",
         headers: { "content-type": "application/json" },

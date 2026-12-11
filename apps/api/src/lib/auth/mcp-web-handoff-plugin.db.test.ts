@@ -63,6 +63,10 @@ import { MCP_RATE_LIMITS } from "@/api/lib/rate-limit/budget-config";
 import { InMemoryRateLimitContext } from "@/api/lib/rate-limit/rate-limit";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { MCP_OAUTH_SCOPES } from "@/api/mcp/constants";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -251,7 +255,8 @@ const redeem = async (
   code: string,
   { confirmation, cookie, address }: RedeemOptions = {},
 ) =>
-  await auth.handler(
+  await sendAuthRequest(
+    auth,
     new Request(`${baseURL}/api/auth/mcp-handoff/redeem`, {
       method: "POST",
       headers: {
@@ -294,7 +299,8 @@ describe("MCP link sign-in", () => {
   test("redemption needs a trusted browser origin and preserves an unused link", async () => {
     const code = await mint("click");
     for (const origin of [undefined, "https://foreign.example.test"]) {
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         new Request(`${baseURL}/api/auth/mcp-handoff/redeem`, {
           method: "POST",
           headers: {
@@ -345,7 +351,8 @@ describe("MCP link sign-in", () => {
       await limitedAuth.$context;
       const before = await db.$count(auditLogs);
       await runWithQueryCounter(async (counter) => {
-        const response = await limitedAuth.handler(
+        const response = await sendAuthRequest(
+          limitedAuth,
           new Request(`${baseURL}/api/auth/mcp-handoff/redeem`, {
             method: "POST",
             headers: {
@@ -389,20 +396,20 @@ describe("MCP link sign-in", () => {
         }),
       });
     const before = await db.$count(session);
-    const incomplete = await retryAuth.handler(request());
+    const incomplete = await sendAuthRequest(retryAuth, request());
     expect(incomplete.status).toBe(403);
     expect(cookieOf(incomplete)).toBe("");
     expect(await db.$count(session)).toBe(before);
     expect((await service.inspect(code))?.handoff.consumedAt).toBeNull();
     creation = "available";
-    const completed = await retryAuth.handler(request());
+    const completed = await sendAuthRequest(retryAuth, request());
     expect(completed.status).toBe(200);
     expect(cookieOf(completed)).toContain("session_token=");
     expect(await db.$count(session)).toBe(before + 1);
     expect(
       (await service.inspect(code))?.handoff.consumedSessionId,
     ).not.toBeNull();
-    expect((await retryAuth.handler(request())).status).toBe(403);
+    expect((await sendAuthRequest(retryAuth, request())).status).toBe(403);
     expect(await db.$count(session)).toBe(before + 1);
   });
   test("the server switch keeps links plain and refuses outstanding handoffs", async () => {
@@ -532,7 +539,8 @@ describe("MCP link sign-in", () => {
       await db.select().from(session).where(eq(session.id, read!.session.id))
     ).at(0);
     expect(stored?.handoffAbsoluteExpiresAt).toBeNull();
-    const sensitive = await auth.handler(
+    const sensitive = await sendAuthRequest(
+      auth,
       new Request(`${baseURL}/api/auth/change-password`, {
         method: "POST",
         headers: {
@@ -548,7 +556,8 @@ describe("MCP link sign-in", () => {
     );
     expect(sensitive.status).toBe(403);
     expect(await sensitive.json()).toMatchObject({ code: "step_up_required" });
-    const reauthenticated = await auth.handler(
+    const reauthenticated = await sendAuthRequest(
+      auth,
       new Request(`${baseURL}/api/auth/sign-in/email`, {
         method: "POST",
         headers: {
@@ -568,7 +577,8 @@ describe("MCP link sign-in", () => {
       (await auth.api.getSession({ headers: { cookie: normalCookie } }))
         ?.session.originConsentId,
     ).toBeNull();
-    const normal = await auth.handler(
+    const normal = await sendAuthRequest(
+      auth,
       new Request(`${baseURL}/api/auth/change-password`, {
         method: "POST",
         headers: {
@@ -602,7 +612,8 @@ describe("MCP link sign-in", () => {
         ?.session.originConsentId,
     ).toBe(fixture.consentId);
     deliveredEmailOtps.length = 0;
-    const sent = await auth.handler(
+    const sent = await sendAuthRequest(
+      auth,
       new Request(`${baseURL}/api/auth/email-otp/send-verification-otp`, {
         method: "POST",
         headers: {
@@ -618,7 +629,8 @@ describe("MCP link sign-in", () => {
     );
     expect(sent.status).toBe(200);
     expect(readDeliveredEmailOtp()).toBe("314159");
-    const completed = await auth.handler(
+    const completed = await sendAuthRequest(
+      auth,
       new Request(`${baseURL}/api/auth/sign-in/email-otp`, {
         method: "POST",
         headers: {
@@ -640,7 +652,8 @@ describe("MCP link sign-in", () => {
     expect(normalSession?.user.id).toBe(fixture.userId);
     expect(normalSession?.session.originConsentId ?? null).toBeNull();
     try {
-      const sensitive = await auth.handler(
+      const sensitive = await sendAuthRequest(
+        auth,
         new Request(`${baseURL}/api/auth/change-password`, {
           method: "POST",
           headers: {
@@ -698,7 +711,8 @@ describe("MCP link sign-in", () => {
         }),
       },
     });
-    const started = await socialAuth.handler(
+    const started = await sendAuthRequest(
+      socialAuth,
       new Request(`${baseURL}/api/auth/sign-in/social`, {
         method: "POST",
         headers: {
@@ -733,7 +747,8 @@ describe("MCP link sign-in", () => {
     testFetchState.set(tokenExchange);
     let callback: Response;
     try {
-      callback = await socialAuth.handler(
+      callback = await sendAuthRequest(
+        socialAuth,
         new Request(
           `${baseURL}/api/auth/callback/google?code=code&state=${encodeURIComponent(state ?? "")}`,
           {
@@ -759,14 +774,9 @@ describe("MCP link sign-in", () => {
     expect(normalSession?.session.originConsentId ?? null).toBeNull();
   });
   test.each(
-    MCP_WEB_HANDOFF_KINDS.flatMap((priorKind, priorIndex) =>
+    MCP_WEB_HANDOFF_KINDS.flatMap((priorKind) =>
       MCP_WEB_HANDOFF_KINDS.map(
-        (nextKind, nextIndex) =>
-          [
-            priorKind,
-            nextKind,
-            `192.0.2.${priorIndex * MCP_WEB_HANDOFF_KINDS.length + nextIndex + 1}`,
-          ] as const,
+        (nextKind) => [priorKind, nextKind, testClientAddress()] as const,
       ),
     ),
   )(
@@ -930,7 +940,8 @@ describe("MCP link sign-in", () => {
     };
     const code = await mint("text");
     const before = await db.$count(session);
-    const response = await incompleteAuth.handler(
+    const response = await sendAuthRequest(
+      incompleteAuth,
       new Request(`${baseURL}/api/auth/mcp-handoff/redeem`, {
         method: "POST",
         headers: {

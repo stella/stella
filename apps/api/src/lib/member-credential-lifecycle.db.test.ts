@@ -27,6 +27,7 @@ import { authorizeDesktopRegistry } from "@/api/lib/business-registries/desktop/
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
@@ -83,7 +84,7 @@ beforeAll(async () => {
           ? new Request(input, init)
           : new Request(String(input), init);
       if (request.url === jwksUrl) {
-        return await getAuth().handler(request);
+        return await sendAuthRequest(getAuth(), request);
       }
       return await passThroughFetch(input, init);
     },

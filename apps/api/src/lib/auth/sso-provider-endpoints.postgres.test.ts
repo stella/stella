@@ -13,6 +13,7 @@ import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { sealText } from "@/api/lib/db/sealed-text";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
@@ -150,7 +151,8 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           .where(eq(ssoProvider.id, provider.id));
         expect(read?.oidcConfig).toBe(legacy);
 
-        const started = await getAuth().handler(
+        const started = await sendAuthRequest(
+          getAuth(),
           new Request(getAuthEndpointUrl("sign-in/sso"), {
             method: "POST",
             headers: {

@@ -18,6 +18,7 @@ import {
   signInAccountProvider,
 } from "@/api/lib/auth/sign-in-account-provider";
 import { toSafeId } from "@/api/lib/branded-types";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const email = "account@example.test";
 const password = "correct horse battery staple";
@@ -118,7 +119,8 @@ const enrollAuthenticator = async () => {
   const { code } = await auth.api.generateTOTP({
     body: { secret: decodeBase32Text(encodedSecret) },
   });
-  const verified = await auth.handler(
+  const verified = await sendAuthRequest(
+    auth,
     new Request("http://localhost:3001/api/auth/two-factor/verify-totp", {
       method: "POST",
       headers: { "content-type": "application/json", cookie },
@@ -257,7 +259,8 @@ const createPasswordSignIn = async ({
     backupCodes.push(...enabled.backupCodes);
   }
   const completeSecondFactor = async (pending: Response) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(
         "http://localhost:3001/api/auth/two-factor/verify-backup-code",
         {
@@ -279,7 +282,8 @@ const createPasswordSignIn = async ({
       })
     ).filter(({ identifier }) => isPendingTwoFactorSignIn(identifier));
   const signIn = async () =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/sign-in/email", {
         method: "POST",
         headers: { "content-type": "application/json" },

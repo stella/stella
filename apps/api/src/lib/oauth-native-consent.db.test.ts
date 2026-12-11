@@ -2,6 +2,11 @@ import type { OAuthConsent, SchemaClient } from "@better-auth/oauth-provider";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import * as v from "valibot";
 
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
+
 const CODE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
 const metadataByUrl = new Map<string, unknown>();
@@ -133,13 +138,10 @@ const registrationSchema = v.looseObject({ client_id: v.string() });
 
 let requestCount = 0;
 let cimdClientCount = 0;
-const nextClientAddress = () => {
-  requestCount += 1;
-  return `198.51.${String(100 + Math.floor(requestCount / 250))}.${String((requestCount % 250) + 1)}`;
-};
 
 const clientAddressHeaders = () => {
-  const address = nextClientAddress();
+  requestCount += 1;
+  const address = testClientAddress();
   // Direct auth-handler calls supply the address the HTTP boundary resolves.
   return { "x-forwarded-for": address, [AUTH_CLIENT_ADDRESS_HEADER]: address };
 };
@@ -171,7 +173,8 @@ const createClient = async (scenario: ConsentCase): Promise<string> => {
     return clientId;
   }
 
-  const registered = await getAuth().handler(
+  const registered = await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/register"), {
       method: "POST",
       headers: {
@@ -213,7 +216,8 @@ const authorize = async ({
     ...(prompt === undefined ? {} : { prompt }),
   });
   const endpoint = getAuthEndpointUrl("oauth2/authorize");
-  const response = await getAuth().handler(
+  const response = await sendAuthRequest(
+    getAuth(),
     new Request(
       method === "GET" ? `${endpoint}?${query.toString()}` : endpoint,
       {
@@ -238,7 +242,8 @@ const consentAndReadRedirect = async (
   consentPage: URL,
 ): Promise<URL> => {
   expect(consentPage.pathname).toBe("/consent");
-  const response = await getAuth().handler(
+  const response = await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/consent"), {
       method: "POST",
       headers: {

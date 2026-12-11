@@ -17,6 +17,7 @@ import {
   isSessionCreatingAuthPath,
 } from "@/api/lib/auth/session-path-classification";
 import { isSelfhostLocalPasswordAuthEnabled } from "@/api/lib/selfhost-auth";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const BASE_URL = "http://localhost:3001";
 
@@ -134,7 +135,8 @@ describe("auth session paths", () => {
       },
     });
 
-    const idTokenResponse = await auth.handler(
+    const idTokenResponse = await sendAuthRequest(
+      auth,
       new Request(`${BASE_URL}/api/auth/sign-in/social`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: BASE_URL },
@@ -151,7 +153,8 @@ describe("auth session paths", () => {
     });
     expect(idTokenResponse.headers.get("set-cookie")).toBeNull();
 
-    const redirectResponse = await auth.handler(
+    const redirectResponse = await sendAuthRequest(
+      auth,
       new Request(`${BASE_URL}/api/auth/sign-in/social`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: BASE_URL },

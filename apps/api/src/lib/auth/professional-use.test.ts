@@ -18,6 +18,7 @@ import {
 } from "@/api/lib/auth/professional-use";
 import type { CreationAcceptance } from "@/api/lib/auth/professional-use";
 import { REVIEW_ACCOUNT_CREATE_USER_PATH } from "@/api/lib/auth/review-account-plugin";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -201,7 +202,8 @@ describe("acceptance at creation", () => {
         },
       },
     });
-    const started = await auth.handler(
+    const started = await sendAuthRequest(
+      auth,
       new Request(`${BASE_URL}/api/auth/sign-in/social`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: BASE_URL },
@@ -241,7 +243,8 @@ describe("acceptance at creation", () => {
     });
     testFetchState.set(tokenExchange);
     try {
-      const callback = await auth.handler(
+      const callback = await sendAuthRequest(
+        auth,
         new Request(
           `${BASE_URL}/api/auth/callback/google?code=code&state=${encodeURIComponent(state ?? "")}`,
           { headers: { cookie } },

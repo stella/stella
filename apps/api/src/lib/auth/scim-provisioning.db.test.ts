@@ -54,6 +54,7 @@ import { subscribeUser } from "@/api/lib/sse";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { apiApp } from "@/api/server";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
@@ -167,7 +168,7 @@ const scimClient =
 
 /** Straight to the Better Auth handler. */
 const scimRequest = scimClient(
-  async (request) => await getAuth().handler(request),
+  async (request) => await sendAuthRequest(getAuth(), request),
 );
 
 const userResource = (

@@ -33,6 +33,7 @@ import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -84,7 +85,7 @@ createTestFetch().set(
           ? new Request(input, init)
           : new Request(String(input), init);
       if (request.url === getAuthEndpointUrl("jwks")) {
-        return await getAuth().handler(request);
+        return await sendAuthRequest(getAuth(), request);
       }
       return await passThroughFetch(input, init);
     },
@@ -324,7 +325,8 @@ describe("disconnecting a connected app", () => {
       throw new Error("The granted connection is not listed");
     }
 
-    const genericDeleteResponse = await getAuth().handler(
+    const genericDeleteResponse = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/delete-consent"), {
         method: "POST",
         headers: {
