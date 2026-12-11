@@ -259,6 +259,12 @@ export type UsageMeteringConfig = {
    * the actual model.
    */
   modelTask?: ModelTask;
+  /**
+   * Optional predicate on the validated request body that exempts a request
+   * from cloud AI usage preflight (for example, an all-local consult that
+   * dispatches no cloud model).
+   */
+  skipForBody?: (body: unknown) => boolean;
 };
 
 /**

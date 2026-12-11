@@ -1572,13 +1572,22 @@ const createSafeScopedHandler = <
             ctx: checkedContext,
             config: checkedConfig,
           }): Promise<Result<void, HandlerError>> => {
-            const configStatusError = checkedConfig.requiresUsage
-              ? orgAIConfigStatusError(checkedContext.orgAIConfigStatus)
-              : null;
+            const skipsUsage =
+              checkedConfig.requiresUsage?.skipForBody?.(
+                checkedContext.body,
+              ) === true;
+            const configStatusError =
+              checkedConfig.requiresUsage && !skipsUsage
+                ? orgAIConfigStatusError(checkedContext.orgAIConfigStatus)
+                : null;
             if (configStatusError) {
               return Result.err(configStatusError);
             }
-            if (checkedConfig.requiresUsage && env.USAGE_ENFORCEMENT_ENABLED) {
+            if (
+              checkedConfig.requiresUsage &&
+              !skipsUsage &&
+              env.USAGE_ENFORCEMENT_ENABLED
+            ) {
               const meteringContext = resolveMeteringContext({
                 metering: checkedConfig.requiresUsage,
                 organizationId: checkedContext.session.activeOrganizationId,

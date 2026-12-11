@@ -6422,11 +6422,22 @@ const localRunFilePath = (file: Pick<StoredUserFile, "fileName" | "id">) =>
  * The attached files of the turn's messages, newest first. Beyond the cap,
  * older files were copied on the turn that attached them.
  */
+const COMPLETION_ATTACHMENT_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "application/pdf",
+]);
+
 export const localRunAttachmentsOf = async ({
   messages,
   safeDb,
   userId,
-}: Pick<HydrateMessagesProps, "messages" | "safeDb" | "userId">) =>
+  binaryOnly = false,
+}: Pick<HydrateMessagesProps, "messages" | "safeDb" | "userId"> & {
+  binaryOnly?: boolean | undefined;
+}) =>
   await Result.gen(async function* () {
     const files = yield* Result.await(
       readUserFilesByIds({ messages, safeDb, userId }),
@@ -6439,7 +6450,14 @@ export const localRunAttachmentsOf = async ({
             ? getUserFileIdFromAttachmentPart(part)
             : null;
         const file = fileId === null ? undefined : files.get(fileId);
-        if (file !== undefined && attachments.size < MAX_RUN_ATTACHMENTS) {
+        if (
+          file !== undefined &&
+          (!binaryOnly ||
+            COMPLETION_ATTACHMENT_MIME_TYPES.has(
+              file.mimeType.toLowerCase(),
+            )) &&
+          attachments.size < MAX_RUN_ATTACHMENTS
+        ) {
           attachments.set(file.id, {
             path: localRunFilePath(file),
             fileId: file.id,

@@ -71,7 +71,7 @@ describe("chat-consult-picker.logic", () => {
               ],
             },
             {
-              id: "opencode",
+              id: "codex",
               state: "ready",
               version: "1.0.0",
               capabilities: ["approvals"],

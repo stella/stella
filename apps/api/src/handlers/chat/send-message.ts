@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import type { InferOk } from "better-result";
 import { and, eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
@@ -20,6 +21,7 @@ import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
 import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
 import {
   type ChatConsultRequest,
+  chatConsultRequestSchema,
   hasLocalConsultTargets,
   isAllLocalConsultRequest,
 } from "@stll/api-contract/chat-consult";
@@ -504,7 +506,17 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "realtime_stream" },
   body: agUiSendMessageBodySchema,
-  requiresUsage: { actionType: "chat", laneRouting: true },
+  requiresUsage: {
+    actionType: "chat",
+    laneRouting: true,
+    skipForBody: (body) =>
+      typeof body === "object" &&
+      body !== null &&
+      "consult" in body &&
+      isAllLocalConsultRequest(
+        v.is(chatConsultRequestSchema, body.consult) ? body.consult : undefined,
+      ),
+  },
 } satisfies HandlerConfig;
 
 /**
@@ -4363,12 +4375,14 @@ type PrepareChatContextResult = Result<
  * download. The run's links are signed later, when its command is sent.
  */
 const auditedLocalRunAttachments = async ({
+  binaryOnly = false,
   messages,
   recordAuditEvent,
   safeDb,
   userId,
   workspaceId,
 }: {
+  binaryOnly?: boolean | undefined;
   messages: ChatMessage[];
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
@@ -4377,7 +4391,7 @@ const auditedLocalRunAttachments = async ({
 }) =>
   await Result.gen(async function* () {
     const attachments = yield* Result.await(
-      localRunAttachmentsOf({ messages, safeDb, userId }),
+      localRunAttachmentsOf({ binaryOnly, messages, safeDb, userId }),
     );
     if (attachments.length > 0) {
       yield* Result.await(
@@ -4504,6 +4518,8 @@ const prepareChatContext = async ({
       copiesFilesToComputer || readsLocalConsultAttachments
         ? yield* Result.await(
             auditedLocalRunAttachments({
+              binaryOnly:
+                !copiesFilesToComputer && readsLocalConsultAttachments,
               messages: messageWindow,
               recordAuditEvent,
               safeDb,

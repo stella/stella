@@ -159,9 +159,11 @@ export const createDefaultLocalConsultDeps = ({
 const pickReadyCompletionDesktop = async ({
   deps,
   target,
+  preferAttachments = false,
 }: {
   deps: LocalConsultDeps;
   target: ChatConsultLocalTarget;
+  preferAttachments?: boolean | undefined;
 }): Promise<
   | {
       ok: true;
@@ -180,6 +182,13 @@ const pickReadyCompletionDesktop = async ({
       message: "Unable to read connected computers for local consult.",
     };
   }
+
+  let fallbackWithoutAttachments: {
+    ok: true;
+    desktopId: string;
+    harnessVersion: string;
+    supportsAttachments: false;
+  } | null = null;
 
   for (const runner of runnersResult.value) {
     if (
@@ -206,14 +215,32 @@ const pickReadyCompletionDesktop = async ({
     if (!hasModel) {
       continue;
     }
+    const supportsAttachments = harness.capabilities.includes(
+      "completion_attachments",
+    );
+    if (
+      preferAttachments &&
+      target.desktopId === undefined &&
+      !supportsAttachments
+    ) {
+      fallbackWithoutAttachments ??= {
+        ok: true,
+        desktopId: runner.desktopId,
+        harnessVersion: harness.version,
+        supportsAttachments: false,
+      };
+      continue;
+    }
     return {
       ok: true,
       desktopId: runner.desktopId,
       harnessVersion: harness.version,
-      supportsAttachments: harness.capabilities.includes(
-        "completion_attachments",
-      ),
+      supportsAttachments,
     };
+  }
+
+  if (fallbackWithoutAttachments !== null) {
+    return fallbackWithoutAttachments;
   }
 
   return {
@@ -502,7 +529,11 @@ export const executeLocalConsultCompletion = async ({
 
   const hasAttachments =
     evidence.hasImages || evidence.documentMimeTypes.length > 0;
-  const picked = await pickReadyCompletionDesktop({ deps, target });
+  const picked = await pickReadyCompletionDesktop({
+    deps,
+    target,
+    preferAttachments: hasAttachments,
+  });
   if (isAborted()) {
     await emitAudit(
       CHAT_CONSULT_ERROR_CODE.cancelled,
