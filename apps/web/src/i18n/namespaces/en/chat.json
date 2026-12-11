@@ -394,6 +394,24 @@
     "forkedFromUnavailable": "Created from a chat that is no longer available",
     "forkedThread": "From another chat",
     "forkingThread": "Creating a new chat…",
+    "generatedFiles": {
+      "count": "{count, plural, one {# file created} other {# files created}}",
+      "downloadAll": "Download all",
+      "downloadFailed": "Could not download files",
+      "fileTypes": {
+        "csv": "CSV spreadsheet",
+        "excel": "Spreadsheet",
+        "file": "File",
+        "image": "Image file",
+        "markdown": "Markdown",
+        "pdf": "PDF document",
+        "powerpoint": "Presentation",
+        "text": "Text file",
+        "word": "Word document"
+      },
+      "showLess": "Show fewer",
+      "showMore": "Show {count} more"
+    },
     "generatedView": "Generated view",
     "generatedViewDrill": "Search decisions with court filter {court} and year {year}.",
     "greeting": "What would you like to work on?",

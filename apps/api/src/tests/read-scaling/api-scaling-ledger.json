@@ -2242,6 +2242,13 @@
       }
     },
     {
+      "id": "GET /v1/chat/threads/:threadId/messages/:messageId/files.zip",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored message attachments; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
       "id": "POST /v1/clauses/export",
       "reason": {
         "type": "awaits-write-harness",

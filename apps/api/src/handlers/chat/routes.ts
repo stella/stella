@@ -21,6 +21,7 @@ import getExactIcon from "@/api/handlers/chat/link-icons/get-exact";
 import approveLocalFolder from "@/api/handlers/chat/local-folder-approval";
 import getLocalRunStepContent from "@/api/handlers/chat/local-run-step-content";
 import getLocalRunners from "@/api/handlers/chat/local-runners";
+import downloadMessageFilesZip from "@/api/handlers/chat/messages/files-zip";
 import getMessage from "@/api/handlers/chat/messages/get";
 import getMessages from "@/api/handlers/chat/messages/list";
 import {
@@ -147,6 +148,9 @@ export const chatRoute = routes(
       POST: proposeMessageSpanEdit,
     },
     "/threads/:threadId/messages/:messageId": { GET: getMessage },
+    "/threads/:threadId/messages/:messageId/files.zip": {
+      GET: downloadMessageFilesZip,
+    },
     "/threads/:threadId/messages/:messageId/revisions": {
       POST: acceptMessageRevision,
       GET: getMessageRevisions,

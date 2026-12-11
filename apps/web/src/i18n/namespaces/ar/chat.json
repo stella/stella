@@ -394,6 +394,24 @@
     "forkedFromUnavailable": "تم إنشاؤها من دردشة لم تعد متاحة",
     "forkedThread": "من دردشة أخرى",
     "forkingThread": "جارٍ إنشاء دردشة جديدة…",
+    "generatedFiles": {
+      "count": "{count, plural, zero {لم يتم إنشاء ملفات} one {تم إنشاء ملف واحد} two {تم إنشاء ملفين} few {تم إنشاء # ملفات} many {تم إنشاء # ملفًا} other {تم إنشاء # ملف}}",
+      "downloadAll": "تنزيل الكل",
+      "downloadFailed": "تعذّر تنزيل الملفات",
+      "fileTypes": {
+        "csv": "جدول CSV",
+        "excel": "جدول بيانات",
+        "file": "ملف",
+        "image": "ملف صورة",
+        "markdown": "Markdown",
+        "pdf": "مستند PDF",
+        "powerpoint": "عرض تقديمي",
+        "text": "ملف نصي",
+        "word": "مستند Word"
+      },
+      "showLess": "عرض أقل",
+      "showMore": "عرض {count} إضافية"
+    },
     "generatedView": "عرض مُنشأ",
     "generatedViewDrill": "ابحث عن القرارات باستخدام مرشح المحكمة {court} والسنة {year}.",
     "greeting": "ما الذي تودّ العمل عليه؟",

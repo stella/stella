@@ -64,10 +64,13 @@ export default eslintCompatPlugin({
               return;
             }
             const source = value ? context.sourceCode.getText(value) : "";
-            // An attachment chip's title opens its file and keeps the chip shell.
+            // Attachment chips and generated-file rows open stored chat files
+            // directly rather than external web links.
             if (
-              filename.endsWith("/chat/attachment-chip.tsx") &&
-              source === "{sanitizeHref(open.href)}"
+              (filename.endsWith("/chat/attachment-chip.tsx") &&
+                source === "{sanitizeHref(open.href)}") ||
+              (filename.endsWith("/chat/generated-files-card.tsx") &&
+                source === "{sanitizeHref(contentUrl)}")
             ) {
               return;
             }

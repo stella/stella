@@ -190,6 +190,7 @@ import {
   LocalRunFilesNotSharedNotice,
   LocalRunNotices,
 } from "@/components/chat/context-notice";
+import { GeneratedFilesCard } from "@/components/chat/generated-files-card";
 import { LocalRunLimitReminder } from "@/components/chat/local-run-limit-reminder";
 import { shownLocalRunNotices } from "@/components/chat/local-run-notices.logic";
 import { LocalRunQuestionCard } from "@/components/chat/local-run-question-card";
@@ -3527,16 +3528,35 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
           </AssistantProcessGroup>
         );
       })}
-      <LocalRunNotices
+      <AssistantMessageTrailingParts
         isTurnActive={isTurnActive}
-        metadata={message.metadata}
+        message={message}
+        threadId={threadRef?.threadId}
       />
-      <MessageAttachments parts={message.parts.filter(isChatAttachmentPart)} />
-      <LocalRunFilesNotSharedNotice metadata={message.metadata} />
-      <WebSearchSources parts={message.parts} />
     </>
   );
 };
+
+const AssistantMessageTrailingParts = ({
+  isTurnActive,
+  message,
+  threadId,
+}: {
+  isTurnActive: boolean;
+  message: ChatUIMessage;
+  threadId: string | undefined;
+}) => (
+  <>
+    <LocalRunNotices isTurnActive={isTurnActive} metadata={message.metadata} />
+    <GeneratedFilesCard
+      messageId={message.id}
+      parts={message.parts.filter(isChatAttachmentPart)}
+      threadId={threadId}
+    />
+    <LocalRunFilesNotSharedNotice metadata={message.metadata} />
+    <WebSearchSources parts={message.parts} />
+  </>
+);
 
 /**
  * A step of a run, or a coding agent's subagent with the steps it took. A

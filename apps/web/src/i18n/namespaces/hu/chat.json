@@ -394,6 +394,24 @@
     "forkedFromUnavailable": "Egy már nem elérhető csevegésből létrehozva",
     "forkedThread": "Másik csevegésből",
     "forkingThread": "Új csevegés létrehozása…",
+    "generatedFiles": {
+      "count": "{count, plural, one {# fájl létrehozva} other {# fájl létrehozva}}",
+      "downloadAll": "Összes letöltése",
+      "downloadFailed": "A fájlok letöltése sikertelen",
+      "fileTypes": {
+        "csv": "CSV-táblázat",
+        "excel": "Táblázat",
+        "file": "Fájl",
+        "image": "Képfájl",
+        "markdown": "Markdown",
+        "pdf": "PDF-dokumentum",
+        "powerpoint": "Prezentáció",
+        "text": "Szövegfájl",
+        "word": "Word-dokumentum"
+      },
+      "showLess": "Kevesebb megjelenítése",
+      "showMore": "További {count} megjelenítése"
+    },
     "generatedView": "Létrehozott nézet",
     "generatedViewDrill": "Keress határozatokat a(z) {court} bíróságszűrővel és a(z) {year} évre.",
     "greeting": "Min szeretne dolgozni?",

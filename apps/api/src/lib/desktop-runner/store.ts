@@ -2652,6 +2652,7 @@ export const readRunOutputFile = async (
         id: userFiles.id,
         fileName: userFiles.fileName,
         mimeType: userFiles.mimeType,
+        sizeBytes: userFiles.sizeBytes,
         placeholder: userFiles.placeholder,
         scanWarnings: userFiles.scanWarnings,
       })

@@ -394,6 +394,24 @@
     "forkedFromUnavailable": "Créée à partir d’une conversation qui n’est plus disponible",
     "forkedThread": "Issue d’une autre conversation",
     "forkingThread": "Création d’une nouvelle conversation…",
+    "generatedFiles": {
+      "count": "{count, plural, one {# fichier créé} other {# fichiers créés}}",
+      "downloadAll": "Tout télécharger",
+      "downloadFailed": "Impossible de télécharger les fichiers",
+      "fileTypes": {
+        "csv": "Feuille CSV",
+        "excel": "Feuille de calcul",
+        "file": "Fichier",
+        "image": "Fichier image",
+        "markdown": "Markdown",
+        "pdf": "Document PDF",
+        "powerpoint": "Présentation",
+        "text": "Fichier texte",
+        "word": "Document Word"
+      },
+      "showLess": "Afficher moins",
+      "showMore": "Afficher {count} de plus"
+    },
     "generatedView": "Vue générée",
     "generatedViewDrill": "Recherche les décisions avec le filtre de juridiction {court} pour l’année {year}.",
     "greeting": "Sur quoi souhaitez-vous travailler ?",

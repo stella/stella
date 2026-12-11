@@ -394,6 +394,24 @@
     "forkedFromUnavailable": "Izveidota no tērzēšanas, kas vairs nav pieejama",
     "forkedThread": "No citas tērzēšanas",
     "forkingThread": "Tiek veidota jauna tērzēšana…",
+    "generatedFiles": {
+      "count": "{count, plural, zero {# failu izveidots} one {# fails izveidots} other {# faili izveidoti}}",
+      "downloadAll": "Lejupielādēt visu",
+      "downloadFailed": "Neizdevās lejupielādēt failus",
+      "fileTypes": {
+        "csv": "CSV izklājlapa",
+        "excel": "Izklājlapa",
+        "file": "Fails",
+        "image": "Attēla fails",
+        "markdown": "Markdown",
+        "pdf": "PDF dokuments",
+        "powerpoint": "Prezentācija",
+        "text": "Teksta fails",
+        "word": "Word dokuments"
+      },
+      "showLess": "Rādīt mazāk",
+      "showMore": "Rādīt vēl {count}"
+    },
     "generatedView": "Ģenerēts skats",
     "generatedViewDrill": "Meklē nolēmumus ar tiesas filtru {court} un gadu {year}.",
     "greeting": "Pie kā vēlaties strādāt?",

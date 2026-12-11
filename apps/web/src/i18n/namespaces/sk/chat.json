@@ -394,6 +394,24 @@
     "forkedFromUnavailable": "Vytvorené z chatu, ktorý už nie je dostupný",
     "forkedThread": "Z iného chatu",
     "forkingThread": "Vytvára sa nový chat…",
+    "generatedFiles": {
+      "count": "{count, plural, one {# súbor vytvorený} few {# súbory vytvorené} many {# súboru vytvoreného} other {# súborov vytvorených}}",
+      "downloadAll": "Stiahnuť všetko",
+      "downloadFailed": "Súbory sa nepodarilo stiahnuť",
+      "fileTypes": {
+        "csv": "Tabuľka CSV",
+        "excel": "Tabuľka",
+        "file": "Súbor",
+        "image": "Obrázkový súbor",
+        "markdown": "Markdown",
+        "pdf": "Dokument PDF",
+        "powerpoint": "Prezentácia",
+        "text": "Textový súbor",
+        "word": "Dokument Word"
+      },
+      "showLess": "Zobraziť menej",
+      "showMore": "Zobraziť ďalších {count}"
+    },
     "generatedView": "Vygenerovaný prehľad",
     "generatedViewDrill": "Vyhľadaj rozhodnutia s filtrom súdu {court} a rokom {year}.",
     "greeting": "Na čom chcete pracovať?",

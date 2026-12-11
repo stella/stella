@@ -394,6 +394,24 @@
     "forkedFromUnavailable": "Creado a partir de un chat que ya no está disponible",
     "forkedThread": "De otro chat",
     "forkingThread": "Creando un chat nuevo…",
+    "generatedFiles": {
+      "count": "{count, plural, one {# archivo creado} other {# archivos creados}}",
+      "downloadAll": "Descargar todo",
+      "downloadFailed": "No se pudieron descargar los archivos",
+      "fileTypes": {
+        "csv": "Hoja CSV",
+        "excel": "Hoja de cálculo",
+        "file": "Archivo",
+        "image": "Archivo de imagen",
+        "markdown": "Markdown",
+        "pdf": "Documento PDF",
+        "powerpoint": "Presentación",
+        "text": "Archivo de texto",
+        "word": "Documento de Word"
+      },
+      "showLess": "Mostrar menos",
+      "showMore": "Mostrar {count} más"
+    },
     "generatedView": "Vista generada",
     "generatedViewDrill": "Busca resoluciones con el filtro de tribunal {court} y el año {year}.",
     "greeting": "¿En qué le gustaría trabajar?",
