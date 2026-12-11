@@ -26,61 +26,58 @@ const listEntityLinks = createSafeHandler(
     params: listEntityLinksParamsSchema,
   },
   async function* ({ workspaceId, params, safeDb }) {
-    const entity = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.entities.findFirst({
+    const loaded = yield* Result.await(
+      safeDb(async (tx) => {
+        const entity = await tx.query.entities.findFirst({
           where: {
             id: { eq: params.taskId },
             workspaceId: { eq: workspaceId },
             kind: { eq: "task" },
           },
           columns: { id: true },
-        }),
-      ),
+        });
+        if (!entity) {
+          return null;
+        }
+        const asSource = await tx.query.entityLinks.findMany({
+          where: {
+            workspaceId: { eq: workspaceId },
+            sourceEntityId: { eq: params.taskId },
+          },
+          with: {
+            sourceEntity: {
+              columns: { id: true, name: true, kind: true },
+            },
+            targetEntity: {
+              columns: { id: true, name: true, kind: true },
+            },
+          },
+          limit: LIMITS.taskEntityLinksPerDirectionMax,
+        });
+        const asTarget = await tx.query.entityLinks.findMany({
+          where: {
+            workspaceId: { eq: workspaceId },
+            targetEntityId: { eq: params.taskId },
+          },
+          with: {
+            sourceEntity: {
+              columns: { id: true, name: true, kind: true },
+            },
+            targetEntity: {
+              columns: { id: true, name: true, kind: true },
+            },
+          },
+          limit: LIMITS.taskEntityLinksPerDirectionMax,
+        });
+        return { asSource, asTarget };
+      }),
     );
-    if (!entity) {
+    if (loaded === null) {
       return Result.err(
         new HandlerError({ status: 404, message: "Task not found" }),
       );
     }
-
-    const [asSource, asTarget] = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await Promise.all([
-            tx.query.entityLinks.findMany({
-              where: {
-                workspaceId: { eq: workspaceId },
-                sourceEntityId: { eq: params.taskId },
-              },
-              with: {
-                sourceEntity: {
-                  columns: { id: true, name: true, kind: true },
-                },
-                targetEntity: {
-                  columns: { id: true, name: true, kind: true },
-                },
-              },
-              limit: LIMITS.taskEntityLinksPerDirectionMax,
-            }),
-            tx.query.entityLinks.findMany({
-              where: {
-                workspaceId: { eq: workspaceId },
-                targetEntityId: { eq: params.taskId },
-              },
-              with: {
-                sourceEntity: {
-                  columns: { id: true, name: true, kind: true },
-                },
-                targetEntity: {
-                  columns: { id: true, name: true, kind: true },
-                },
-              },
-              limit: LIMITS.taskEntityLinksPerDirectionMax,
-            }),
-          ]),
-      ),
-    );
+    const { asSource, asTarget } = loaded;
 
     const links = [];
     for (const link of [...asSource, ...asTarget]) {
