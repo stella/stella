@@ -51,7 +51,7 @@
     },
     "packages/agent-engine": {
       // The desktop compiles the harness sidecar from this entry.
-      "entry": ["src/sidecar/main.ts"]
+      "entry": ["src/sidecar/main.ts", "src/**/*.tear.ts"]
     },
     "packages/agent-input": {
       "entry": ["src/**/*.test.ts"]
@@ -73,6 +73,9 @@
     },
     "packages/legal-morphology": {
       "entry": ["src/**/*.test.ts"]
+    },
+    "packages/chat": {
+      "entry": ["src/**/*.tear.ts"]
     },
     "packages/cli": {
       "entry": ["src/**/*.test.ts"]
@@ -108,6 +111,7 @@
         "src/tests/publisher-gate-preload.ts",
         "src/**/*.test.ts",
         "src/**/*.test.tsx",
+        "src/**/*.tear.ts",
         "scripts/**/*.test.ts",
         "evals/**/*.test.ts"
       ]
@@ -187,7 +191,7 @@
       "entry": ["src/**/*.test.ts"]
     },
     "packages/concurrency": {
-      "entry": ["src/**/*.test.ts"]
+      "entry": ["src/**/*.test.ts", "src/**/*.tear.ts"]
     },
     "packages/db-load-gate": {
       "entry": ["src/**/*.test.ts"]

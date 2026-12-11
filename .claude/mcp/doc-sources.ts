@@ -734,6 +734,14 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
   noLlmsTxt,
 ).concat(
   {
+    checkedAt: "2026-12-11T00:00:00.000Z",
+    dependency: "@anomaly/tear",
+    explanation:
+      "https://raw.githubusercontent.com/anomalyco/tear/dev/llms.txt returns 404. Use the book under https://github.com/anomalyco/tear/tree/dev/web/book/src/content/docs and the package's bundled skill directly.",
+    expiresAt: "2027-01-10T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
     checkedAt: "2026-12-07T00:00:00.000Z",
     dependency: "@resvg/resvg-wasm",
     explanation:
