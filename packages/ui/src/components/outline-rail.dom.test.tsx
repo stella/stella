@@ -370,15 +370,15 @@ const renderItems = async (railItems: OutlineItem[]) => {
 
 const OPINION = {
   id: "opinion",
-  label: "Svatoň Jan",
+  label: "Soudce zpravodaj",
   level: 0,
-  portraits: [{ image: null, name: "Svatoň Jan" }],
+  portraits: [{ image: null, name: "Soudce zpravodaj" }],
   title: "Dissenting opinion",
 } satisfies OutlineItem;
 
 const opinionTick = (container: HTMLElement) =>
   container.querySelector<HTMLButtonElement>(
-    '[data-outline-ticks] button[aria-label="Svatoň Jan Dissenting opinion"]',
+    '[data-outline-ticks] button[aria-label="Soudce zpravodaj Dissenting opinion"]',
   );
 
 test("a lone entry with people keeps the rail a lone tick would not", async () => {
@@ -443,7 +443,7 @@ test("a changed person reaches the panel when the items are rebuilt", async () =
   ]);
   try {
     await render([
-      { ...OPINION, portraits: [{ image: null, name: "Novák Petr" }] },
+      { ...OPINION, portraits: [{ image: null, name: "Náhradní Přísedící" }] },
       other,
     ]);
     expect(container.querySelector("nav")?.textContent).toContain("NP");

@@ -24,7 +24,7 @@ const LATIN = "Hello world";
 // A Latin sentence carrying an Arabic quotation.
 const LTR_WITH_ARABIC = 'He said "السلام" today';
 // An Arabic sentence carrying a Latin case citation.
-const RTL_WITH_LATIN = "حكم رقم Smith v Jones لعام";
+const RTL_WITH_LATIN = "حكم رقم Lessor v Lessee لعام";
 // Digits embedded in an Arabic run.
 const RTL_WITH_NUMBERS = "المادة 42 من القانون";
 

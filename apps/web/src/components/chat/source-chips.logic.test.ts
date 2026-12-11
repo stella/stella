@@ -57,9 +57,9 @@ describe("external source extraction from tool output", () => {
       const sources: ExternalSourceEntry[] = [];
       const source = {
         registry,
-        id: "27082440",
-        name: "Alza.cz a.s.",
-        registryUrl: "https://example.org/company/27082440",
+        id: "99000008",
+        name: "Lhotická energetika a.s.",
+        registryUrl: "https://example.org/company/99000008",
       };
       collectExternalSources(
         {
@@ -230,24 +230,24 @@ describe("external source extraction from tool output", () => {
     collectExternalSources(
       {
         address: {
-          textAddress: "Jankovcova 1522/53, Holešovice, 17000 Praha 7",
+          textAddress: "Lipová 12/4, 15000 Lhotice",
         },
         courtFile: {
           court: "Městský soud v Praze",
-          insert: "8573",
+          insert: "4471",
           section: "B",
         },
-        dateEstablished: "2003-08-26",
-        ico: "27082440",
+        dateEstablished: "2011-04-19",
+        ico: "99000008",
         legalForm: "Akciová společnost",
-        name: "Alza.cz a.s.",
-        registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+        name: "Lhotická energetika a.s.",
+        registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=99000008",
         shareCapital: "2 000 000 Kč",
         statutoryBodies: [
           {
             members: [
               {
-                name: "Aleš Zavoral",
+                name: "Radka Holubová",
                 role: "předseda představenstva",
               },
             ],
@@ -260,8 +260,8 @@ describe("external source extraction from tool output", () => {
 
     expect(sources).toHaveLength(1);
     expect(sources.at(0)).toMatchObject({
-      title: "Alza.cz a.s.",
-      url: "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+      title: "Lhotická energetika a.s.",
+      url: "https://ares.gov.cz/ekonomicke-subjekty?ico=99000008",
     });
     expect(sources.at(0)?.text).toBeUndefined();
     expect(sources.at(0)).not.toHaveProperty("data");
@@ -276,43 +276,43 @@ describe("external source extraction from tool output", () => {
         registry: "ares",
         hit: {
           registry: "ares",
-          id: "27082440",
-          name: "Alza.cz a.s.",
+          id: "99000008",
+          name: "Lhotická energetika a.s.",
           legalForm: "Akciová společnost",
           address: {
-            textAddress: "Jankovcova 1522/53, Holešovice, 17000 Praha 7",
+            textAddress: "Lipová 12/4, 15000 Lhotice",
           },
-          registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+          registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=99000008",
           details: {
             registry: "ares",
             company: {
               actingClause:
                 "Za společnost jednají vždy dva členové představenstva společně.",
               address: {
-                textAddress: "Jankovcova 1522/53, Holešovice, 17000 Praha 7",
+                textAddress: "Lipová 12/4, 15000 Lhotice",
               },
               courtFile: {
                 court: "Městský soud v Praze",
-                insert: "8573",
+                insert: "4471",
                 section: "B",
               },
-              czNace: ["47910"],
-              dateEstablished: "2003-08-26",
-              dateRegistered: "2003-08-26",
-              ico: "27082440",
+              czNace: ["35130"],
+              dateEstablished: "2011-04-19",
+              dateRegistered: "2011-04-19",
+              ico: "99000008",
               legalForm: "Akciová společnost",
-              name: "Alza.cz a.s.",
+              name: "Lhotická energetika a.s.",
               registryUrl:
-                "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+                "https://ares.gov.cz/ekonomicke-subjekty?ico=99000008",
               shareCapital: "2 000 000 Kč",
               statutoryBodies: [
                 {
                   members: [
                     {
                       address: "Praha",
-                      name: "Aleš Zavoral",
+                      name: "Radka Holubová",
                       role: "předseda představenstva",
-                      since: "2010-01-01",
+                      since: "2011-04-19",
                     },
                   ],
                   organName: "Představenstvo",
@@ -329,15 +329,15 @@ describe("external source extraction from tool output", () => {
     expect(sources).toHaveLength(2);
     const source = sources.find(
       (item) =>
-        item.url === "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+        item.url === "https://ares.gov.cz/ekonomicke-subjekty?ico=99000008",
     );
     expect(source).toMatchObject({
       businessRegistry: {
-        companyId: "27082440",
+        companyId: "99000008",
         registry: "ares",
       },
       provider: "ares",
-      title: "Alza.cz a.s.",
+      title: "Lhotická energetika a.s.",
     });
     expect(source?.text).toBeUndefined();
     expect(source).not.toHaveProperty("data");
@@ -345,7 +345,7 @@ describe("external source extraction from tool output", () => {
     expect(dedupeExternalSources(sources)).toEqual([
       expect.objectContaining({
         businessRegistry: {
-          companyId: "27082440",
+          companyId: "99000008",
           registry: "ares",
         },
       }),
@@ -357,10 +357,10 @@ describe("external source extraction from tool output", () => {
 
     collectExternalSources(
       {
-        id: "27082440",
-        name: "Alza.cz a.s.",
+        id: "99000008",
+        name: "Lhotická energetika a.s.",
         registry: "unknown-registry",
-        registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=27082440",
+        registryUrl: "https://ares.gov.cz/ekonomicke-subjekty?ico=99000008",
       },
       sources,
     );

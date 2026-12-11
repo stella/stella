@@ -1,9 +1,9 @@
 [
   {
     "name": "missing diacritics and case are restored",
-    "text": "dopis pro pana novaka a dvoracka",
-    "words": ["Nováka", "Dvořáčka"],
-    "expected": "dopis pro pana Nováka a Dvořáčka"
+    "text": "dopis pro pana prvaka a plznacka",
+    "words": ["Prváka", "Plzňáčka"],
+    "expected": "dopis pro pana Prváka a Plzňáčka"
   },
   {
     "name": "a longer word may be a letter off",
@@ -13,21 +13,21 @@
   },
   {
     "name": "a longer word may be a letter off, with diacritics",
-    "text": "klient Hrdlicka",
-    "words": ["Hrdlička"],
-    "expected": "klient Hrdlička"
+    "text": "klient Trubicka",
+    "words": ["Trubička"],
+    "expected": "klient Trubička"
   },
   {
     "name": "a word too far off stays",
-    "text": "Nováková přijde",
-    "words": ["Novák"],
-    "expected": "Nováková přijde"
+    "text": "Prváková přijde",
+    "words": ["Prvák"],
+    "expected": "Prváková přijde"
   },
   {
     "name": "another word too far off stays",
-    "text": "pan Novy",
-    "words": ["Novák"],
-    "expected": "pan Novy"
+    "text": "pan Prvy",
+    "words": ["Prvák"],
+    "expected": "pan Prvy"
   },
   {
     "name": "a short word changes in case",
@@ -49,33 +49,33 @@
   },
   {
     "name": "only whole words change",
-    "text": "dvorackova a dvoracek",
-    "words": ["Dvořák"],
-    "expected": "dvorackova a dvoracek"
+    "text": "plznackova a plznacek",
+    "words": ["Plzňák"],
+    "expected": "plznackova a plznacek"
   },
   {
     "name": "phrases match word for word",
-    "text": "podle smlouvy s Baker Mckenzie včera",
-    "words": ["Baker McKenzie"],
-    "expected": "podle smlouvy s Baker McKenzie včera"
+    "text": "podle smlouvy s Agile Devops včera",
+    "words": ["Agile DevOps"],
+    "expected": "podle smlouvy s Agile DevOps včera"
   },
   {
     "name": "the whole phrase wins over one of its words",
-    "text": "baker mckenzie",
-    "words": ["Baker", "Baker McKenzie"],
-    "expected": "Baker McKenzie"
+    "text": "agile devops",
+    "words": ["Agile", "Agile DevOps"],
+    "expected": "Agile DevOps"
   },
   {
     "name": "punctuation between the words is no phrase",
-    "text": "Baker. Mckenzie",
-    "words": ["Baker McKenzie"],
-    "expected": "Baker. Mckenzie"
+    "text": "Agile. Devops",
+    "words": ["Agile DevOps"],
+    "expected": "Agile. Devops"
   },
   {
     "name": "a word close to two custom words stays",
-    "text": "pan Kovarik",
-    "words": ["Kovářík", "Kovarík"],
-    "expected": "pan Kovarik"
+    "text": "tvůj Kapesnik",
+    "words": ["Kapesník", "Kapésnik"],
+    "expected": "tvůj Kapesnik"
   },
   {
     "name": "a capital at the start of a sentence stays",
@@ -91,21 +91,21 @@
   },
   {
     "name": "punctuation and spacing are kept",
-    "text": "„novak“, (dvorak)!",
-    "words": ["Novák", "Dvořák"],
-    "expected": "„Novák“, (Dvořák)!"
+    "text": "„prvak“, (plznak)!",
+    "words": ["Prvák", "Plzňák"],
+    "expected": "„Prvák“, (Plzňák)!"
   },
   {
     "name": "the right spelling changes nothing",
-    "text": "pan Novák",
-    "words": ["Novák"],
-    "expected": "pan Novák"
+    "text": "pan Prvák",
+    "words": ["Prvák"],
+    "expected": "pan Prvák"
   },
   {
     "name": "no words change nothing",
-    "text": "pan novak",
+    "text": "pan prvak",
     "words": [],
-    "expected": "pan novak"
+    "expected": "pan prvak"
   },
   {
     "name": "a number a digit off stays",
@@ -133,21 +133,21 @@
   },
   {
     "name": "a decomposed accent stays with its word",
-    "text": "pan José",
-    "words": ["José"],
-    "expected": "pan José"
+    "text": "pan Café",
+    "words": ["Café"],
+    "expected": "pan Café"
   },
   {
     "name": "a decomposed accent in lower case",
-    "text": "pan josé",
-    "words": ["José"],
-    "expected": "pan José"
+    "text": "pan café",
+    "words": ["Café"],
+    "expected": "pan Café"
   },
   {
     "name": "a fully decomposed name reads composed",
-    "text": "Dvořák",
-    "words": ["Dvořák"],
-    "expected": "Dvořák"
+    "text": "Plzňák",
+    "words": ["Plzňák"],
+    "expected": "Plzňák"
   },
   {
     "name": "a swap of two letters is one edit",
@@ -157,69 +157,69 @@
   },
   {
     "name": "the same name twice, composed and decomposed, is no tie",
-    "text": "pan dvorak",
-    "words": ["Dvořák", "Dvořák"],
-    "expected": "pan Dvořák"
+    "text": "pan plznak",
+    "words": ["Plzňák", "Plzňák"],
+    "expected": "pan Plzňák"
   },
   {
     "name": "a phrase spelled right keeps its words from other matches",
-    "text": "Baker McKenzie",
-    "words": ["Baker McKenzie", "McKénzie"],
-    "expected": "Baker McKenzie"
+    "text": "Agile DevOps",
+    "words": ["Agile DevOps", "DevÓps"],
+    "expected": "Agile DevOps"
   },
   {
     "name": "a company suffix matches as written",
-    "text": "smlouva s novak s.r.o.",
-    "words": ["Novák s.r.o."],
-    "expected": "smlouva s Novák s.r.o."
+    "text": "smlouva s prvak s.r.o.",
+    "words": ["Prvák s.r.o."],
+    "expected": "smlouva s Prvák s.r.o."
   },
   {
     "name": "a company suffix keeps what follows its full stop",
-    "text": "novak s.r.o., ahoj",
-    "words": ["Novák s.r.o."],
-    "expected": "Novák s.r.o., ahoj"
+    "text": "prvak s.r.o., ahoj",
+    "words": ["Prvák s.r.o."],
+    "expected": "Prvák s.r.o., ahoj"
   },
   {
     "name": "other punctuation is no match",
-    "text": "novak s. r. o.",
-    "words": ["Novák s.r.o."],
-    "expected": "novak s. r. o."
+    "text": "prvak s. r. o.",
+    "words": ["Prvák s.r.o."],
+    "expected": "prvak s. r. o."
   },
   {
     "name": "a name keeps the ending it was spoken with",
-    "text": "dopis pro dvoraka",
-    "words": ["Dvořák"],
-    "expected": "dopis pro Dvořáka"
+    "text": "dopis pro plznaka",
+    "words": ["Plzňák"],
+    "expected": "dopis pro Plzňáka"
   },
   {
     "name": "a dative ending",
-    "text": "zavolej novakovi",
-    "words": ["Novák"],
-    "expected": "zavolej Novákovi"
+    "text": "zavolej prvakovi",
+    "words": ["Prvák"],
+    "expected": "zavolej Prvákovi"
   },
   {
     "name": "an ending already spelled right",
-    "text": "s panem Dvořákem",
-    "words": ["Dvořák"],
-    "expected": "s panem Dvořákem"
+    "text": "s panem Plzňákem",
+    "words": ["Plzňák"],
+    "expected": "s panem Plzňákem"
   },
   {
     "name": "a final vowel gives way to the ending",
-    "text": "od pani hrdlicky",
-    "words": ["Hrdlička"],
-    "expected": "od pani Hrdličky"
+    "text": "od pani trubicky",
+    "words": ["Trubička"],
+    "expected": "od pani Trubičky"
   },
   {
     "name": "a final vowel gives way to an accented ending",
-    "text": "s Hrdlickou",
-    "words": ["Hrdlička"],
-    "expected": "s Hrdličkou"
+    "text": "s Trubickou",
+    "words": ["Trubička"],
+    "expected": "s Trubičkou"
   },
   {
     "name": "the e of -ek drops before an ending",
-    "text": "pro dvoracka",
-    "words": ["Dvořáček"],
-    "expected": "pro Dvořáčka"
+    "text": "pro plznacka",
+    "words": ["Plzňáček"],
+    "expected": "pro Plzňáčka"
   },
   {
     "name": "an adjective takes its endings inside a phrase",
@@ -229,27 +229,27 @@
   },
   {
     "name": "an adjective takes its endings",
-    "text": "pana novotneho",
-    "words": ["Novotný"],
-    "expected": "pana Novotného"
+    "text": "pana ponocneho",
+    "words": ["Ponocný"],
+    "expected": "pana Ponocného"
   },
   {
     "name": "an English possessive keeps its apostrophe",
-    "text": "Mckenzie's view",
-    "words": ["McKenzie"],
-    "expected": "McKenzie's view"
+    "text": "Devops's view",
+    "words": ["DevOps"],
+    "expected": "DevOps's view"
   },
   {
     "name": "a word spelled as a custom word wins over an ending",
-    "text": "pro novaka",
-    "words": ["Novák", "Nováka"],
-    "expected": "pro Nováka"
+    "text": "pro prvaka",
+    "words": ["Prvák", "Prváka"],
+    "expected": "pro Prváka"
   },
   {
     "name": "a name written decomposed takes endings as a composed one",
-    "text": "pana novotneho",
-    "words": ["Novotný"],
-    "expected": "pana Novotného"
+    "text": "pana ponocneho",
+    "words": ["Ponocný"],
+    "expected": "pana Ponocného"
   },
   {
     "name": "a short stem takes no ending",
@@ -259,95 +259,95 @@
   },
   {
     "name": "a misheard form is written as its word",
-    "text": "pan vorzak volal",
+    "text": "pan lznrak volal",
     "words": [
       {
-        "word": "Dvořák",
-        "misheard": ["vorzak"]
+        "word": "Plzňák",
+        "misheard": ["lznrak"]
       }
     ],
-    "expected": "pan Dvořák volal"
+    "expected": "pan Plzňák volal"
   },
   {
     "name": "a misheard form matches in any case and without its diacritics",
-    "text": "Vořzák volal, pak VORZAK",
+    "text": "Lzňrák volal, pak LZNRAK",
     "words": [
       {
-        "word": "Dvořák",
-        "misheard": ["vorzák"]
+        "word": "Plzňák",
+        "misheard": ["lznrák"]
       }
     ],
-    "expected": "Dvořák volal, pak Dvořák"
+    "expected": "Plzňák volal, pak Plzňák"
   },
   {
     "name": "a longer misheard form may be a letter off",
-    "text": "pan vorsak volal",
+    "text": "pan lznsak volal",
     "words": [
       {
-        "word": "Dvořák",
-        "misheard": ["vorzak"]
+        "word": "Plzňák",
+        "misheard": ["lznrak"]
       }
     ],
-    "expected": "pan Dvořák volal"
+    "expected": "pan Plzňák volal"
   },
   {
     "name": "a case ending on a misheard form goes on its word",
-    "text": "s panem vorzakem a vorzakovi",
+    "text": "s panem lznrakem a lznrakovi",
     "words": [
       {
-        "word": "Dvořák",
-        "misheard": ["vorzak"]
+        "word": "Plzňák",
+        "misheard": ["lznrak"]
       }
     ],
-    "expected": "s panem Dvořákem a Dvořákovi"
+    "expected": "s panem Plzňákem a Plzňákovi"
   },
   {
     "name": "a case ending goes on a word that drops its e",
-    "text": "u pana vorzacka",
+    "text": "u pana lznracka",
     "words": [
       {
-        "word": "Dvořáček",
-        "misheard": ["vorzacek"]
+        "word": "Plzňáček",
+        "misheard": ["lznracek"]
       }
     ],
-    "expected": "u pana Dvořáčka"
+    "expected": "u pana Plzňáčka"
   },
   {
     "name": "an English possessive on a misheard form goes on its word",
-    "text": "witcom's office",
+    "text": "holsal's office",
     "words": [
       {
-        "word": "Whitcombe",
-        "misheard": ["witcom"]
+        "word": "Wholesale",
+        "misheard": ["holsal"]
       }
     ],
-    "expected": "Whitcombe's office"
+    "expected": "Wholesale's office"
   },
   {
     "name": "an ending of another declension is not carried",
-    "text": "s herdlicekem",
+    "text": "s terubicekem",
     "words": [
       {
-        "word": "Hrdlička",
-        "misheard": ["herdlicek"]
+        "word": "Trubička",
+        "misheard": ["terubicek"]
       }
     ],
-    "expected": "s herdlicekem"
+    "expected": "s terubicekem"
   },
   {
     "name": "a misheard form may be a phrase, and so may its word",
-    "text": "podle hajik bros včera, na cooper nettis",
+    "text": "podle zamik groz včera, na cooper nettis",
     "words": [
       {
-        "word": "Hájek Brož",
-        "misheard": ["hajik bros"]
+        "word": "Zámek Groš",
+        "misheard": ["zamik groz"]
       },
       {
         "word": "Kubernetes",
         "misheard": ["cooper nettis"]
       }
     ],
-    "expected": "podle Hájek Brož včera, na Kubernetes"
+    "expected": "podle Zámek Groš včera, na Kubernetes"
   },
   {
     "name": "a word ending in a full stop takes the text's own",
@@ -384,56 +384,56 @@
   },
   {
     "name": "a misheard form never matches inside a word",
-    "text": "nevorzakovsky a vorzakovsky",
+    "text": "nelznrakovsky a lznrakovsky",
     "words": [
       {
-        "word": "Dvořák",
-        "misheard": ["vorzak"]
+        "word": "Plzňák",
+        "misheard": ["lznrak"]
       }
     ],
-    "expected": "nevorzakovsky a vorzakovsky"
+    "expected": "nelznrakovsky a lznrakovsky"
   },
   {
     "name": "a custom word as close as a misheard form of another keeps the text",
-    "text": "pan novacek",
+    "text": "pan prvacek",
     "words": [
       {
-        "word": "Novák",
-        "misheard": ["novacek"]
+        "word": "Prvák",
+        "misheard": ["prvacek"]
       },
-      "Nováček"
+      "Prváček"
     ],
-    "expected": "pan Nováček"
+    "expected": "pan Prváček"
   },
   {
     "name": "one misheard form of two words keeps the text",
-    "text": "pan vorzak",
+    "text": "pan lznrak",
     "words": [
       {
-        "word": "Dvořák",
-        "misheard": ["vorzak"]
+        "word": "Plzňák",
+        "misheard": ["lznrak"]
       },
       {
-        "word": "Dvořáček",
-        "misheard": ["vorzak"]
+        "word": "Plzňáček",
+        "misheard": ["lznrak"]
       }
     ],
-    "expected": "pan vorzak"
+    "expected": "pan lznrak"
   },
   {
     "name": "a rewritten form that completes a longer misheard phrase is read again",
-    "text": "vorzak volal",
+    "text": "lznrak volal",
     "words": [
       {
-        "word": "Dvořák",
-        "misheard": ["vorzak"]
+        "word": "Plzňák",
+        "misheard": ["lznrak"]
       },
       {
-        "word": "Dvořák a syn",
-        "misheard": ["dvořák volal"]
+        "word": "Plzňák a syn",
+        "misheard": ["plzňák volal"]
       }
     ],
-    "expected": "Dvořák a syn"
+    "expected": "Plzňák a syn"
   },
   {
     "name": "a word that keeps the e of -ek keeps it where the form did",
@@ -451,7 +451,7 @@
     "text": "s ogarami",
     "words": [
       {
-        "word": "Whitcomb",
+        "word": "Honeycomb",
         "misheard": ["ogar", "ogaram"]
       }
     ],
@@ -550,14 +550,14 @@
   },
   {
     "name": "a form with an ending its word cannot take is no close miss",
-    "text": "s herdliceka",
+    "text": "s terubiceka",
     "words": [
       {
-        "word": "Hrdlička",
-        "misheard": ["herdlicek"]
+        "word": "Trubička",
+        "misheard": ["terubicek"]
       }
     ],
-    "expected": "s herdliceka"
+    "expected": "s terubiceka"
   },
   {
     "name": "a chain of forms that settles on its last rewrite is kept",

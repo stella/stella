@@ -4,7 +4,7 @@ const PADDED_REGON_RE = /^(?<base>\d{9})00000$/u;
 
 /**
  * The KRS API right-pads a nine-digit REGON to fourteen characters
- * ("492707333" arrives as "49270733300000"). That is not a fourteen-digit
+ * ("302518476" arrives as "30251847600000"). That is not a fourteen-digit
  * local-unit REGON, so putting it into a contract states a number that does
  * not exist.
  *

@@ -4,7 +4,7 @@ import { formatOrsrIdentifierSpaced } from "./identifier-format.js";
 
 describe("formatOrsrIdentifierSpaced", () => {
   test.each([
-    ["31322832", "31 322 832"],
+    ["98173529", "98 173 529"],
     ["00151653", "00 151 653"],
     ["36500011", "36 500 011"],
     ["99999999", "99 999 999"],
@@ -17,11 +17,11 @@ describe("formatOrsrIdentifierSpaced", () => {
     "",
     "1234567",
     "123456789",
-    "31 322 832",
-    "SK31322832",
-    "3132283a",
-    " 31322832",
-    "31322832 ",
+    "98 173 529",
+    "SK98173529",
+    "9817352a",
+    " 98173529",
+    "98173529 ",
   ])("leaves %s untouched", (identifier) => {
     expect(formatOrsrIdentifierSpaced(identifier)).toBe(identifier);
   });

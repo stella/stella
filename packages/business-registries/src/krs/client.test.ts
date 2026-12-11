@@ -192,7 +192,7 @@ describe("lookupByKrsNumber (fixture)", () => {
 
     expect(
       await rejectionOf(
-        lookupByKrsNumber("0000006865", { observer: "unobserved" }),
+        lookupByKrsNumber("0001946283", { observer: "unobserved" }),
       ),
     ).toMatchObject({
       name: "KrsAPIError",
@@ -209,11 +209,13 @@ describe("lookupByKrsNumber (fixture)", () => {
 describe("lookupByKrsNumber validation", () => {
   test("rejects shorter inputs (no implicit padding)", async () => {
     expect(
-      await rejectionOf(lookupByKrsNumber("6865", { observer: "unobserved" })),
+      await rejectionOf(
+        lookupByKrsNumber("1946283", { observer: "unobserved" }),
+      ),
     ).toBeInstanceOf(KrsValidationError);
     expect(
       await rejectionOf(
-        lookupByKrsNumber("000006865", { observer: "unobserved" }),
+        lookupByKrsNumber("001946283", { observer: "unobserved" }),
       ),
     ).toBeInstanceOf(KrsValidationError);
   });
@@ -226,7 +228,7 @@ describe("lookupByKrsNumber validation", () => {
     ).toBeInstanceOf(KrsValidationError);
     expect(
       await rejectionOf(
-        lookupByKrsNumber("0000-006865", { observer: "unobserved" }),
+        lookupByKrsNumber("0001-946283", { observer: "unobserved" }),
       ),
     ).toBeInstanceOf(KrsValidationError);
   });
@@ -311,7 +313,7 @@ describe("KRS full detail (ORLEN recorded excerpts, names and identifiers redact
     {
       budget: true,
       status: 200,
-      history: '{"odpis":{"naglowekP":{"numerKRS":"0000006865"}}}',
+      history: '{"odpis":{"naglowekP":{"numerKRS":"0001946283"}}}',
       reason: "invalid-response",
     },
   ])(

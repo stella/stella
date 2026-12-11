@@ -13,7 +13,6 @@
     "aiDraftCodes": "Zadanie {task} · Czynność {activity}",
     "aiDraftConsent": "Do napisania opisu stella AI używa: {inputs}. Wszystko trafia do {provider} wyłącznie w celu napisania propozycji. Nic więcej o Twoim dniu nie opuszcza tego komputera.",
     "aiDraftConsentRequired": "Zezwól ponownie stella AI, aby zaproponować ten opis.",
-    "aiDraftDisclosure": "Propozycje AI to sugestie, które stella tworzy na podstawie sprawdzanego wpisu, Twoich wcześniejszych wpisów w sprawie oraz zasad rozliczeń kancelarii, jeśli je dodała. Sprawdź każdy wpis przed jego utworzeniem.",
     "aiDraftEarlierEntries": "{count, plural, one {Nawiązuje do # wcześniejszego wpisu} few {Nawiązuje do # wcześniejszych wpisów} many {Nawiązuje do # wcześniejszych wpisów} other {Nawiązuje do # wcześniejszego wpisu}}",
     "aiDraftFailed": "stella AI nie zaproponowała tego opisu.",
     "aiDraftFlagSource": "{file}, {section}",

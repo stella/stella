@@ -14,7 +14,7 @@ describe("parseNip", () => {
     // 1·6 + 2·5 + … + 9·7 = 230, and 230 mod 11 = 10: no NIP ends in 10.
     expect(parseNip("1234567890")).toBeNull();
     expect(parseNip("526000124")).toBeNull();
-    expect(parseNip("CZ27082440")).toBeNull();
+    expect(parseNip("CZ99000008")).toBeNull();
     expect(parseNip("")).toBeNull();
   });
 });

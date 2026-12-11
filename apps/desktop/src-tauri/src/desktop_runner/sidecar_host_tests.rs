@@ -97,7 +97,7 @@ impl LocalHarnesses for FakeHarnesses {
 
   fn linked_folder(&self, id: uuid::Uuid) -> Result<PathBuf, LinkedFolderRefusal> {
     match id.to_string().as_str() {
-      LINKED_FOLDER_ID => Ok(self.root.join("member/Smith v Jones")),
+      LINKED_FOLDER_ID => Ok(self.root.join("member/Lease dispute")),
       OFFLINE_FOLDER_ID => Err(LinkedFolderRefusal::Offline),
       _ => Err(LinkedFolderRefusal::Unlinked),
     }
@@ -108,7 +108,7 @@ impl LocalHarnesses for FakeHarnesses {
       return Vec::new();
     }
     serde_json::from_value(json!([
-      { "id": LINKED_FOLDER_ID, "name": "Smith v Jones", "state": "available" },
+      { "id": LINKED_FOLDER_ID, "name": "Lease dispute", "state": "available" },
       { "id": OFFLINE_FOLDER_ID, "name": "Archive", "state": "offline" },
     ]))
     .unwrap()
@@ -623,7 +623,7 @@ fn the_linked_folders_reach_the_api_by_name_and_state_only() {
     assert_eq!(
       serde_json::to_value(host.linked_folders()).unwrap(),
       json!([
-        { "id": LINKED_FOLDER_ID, "name": "Smith v Jones", "state": "available" },
+        { "id": LINKED_FOLDER_ID, "name": "Lease dispute", "state": "available" },
         { "id": OFFLINE_FOLDER_ID, "name": "Archive", "state": "offline" },
       ])
     );
@@ -719,7 +719,7 @@ fn a_run_in_a_linked_folder_works_there_and_keeps_its_cache_and_step_outputs_bes
   let id = run_id();
   // The member's own folder, with their work in it.
   let member = place.fixture.root.join("member");
-  let linked = member.join("Smith v Jones");
+  let linked = member.join("Lease dispute");
   std::fs::create_dir_all(linked.join("drafts")).unwrap();
   std::fs::write(linked.join("drafts/lease.md"), "The first draft.\n").unwrap();
   let before = tree_of(&member);

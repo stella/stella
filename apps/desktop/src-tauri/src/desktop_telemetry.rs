@@ -1335,7 +1335,7 @@ mod tests {
       "undefined is not an object (evaluating 'item.sourceApp.name')"
     );
     assert_eq!(
-      redact_error_message("Cannot read 'Jan Novák' from `notes`"),
+      redact_error_message("Cannot read 'tajná poznámka' from `notes`"),
       r#"Cannot read "…" from "…""#
     );
     assert_eq!(

@@ -13,7 +13,6 @@
     "aiDraftCodes": "Uzdevums {task} · Darbība {activity}",
     "aiDraftConsent": "Apraksta sagatavošanai stella AI izmanto: {inputs}. Tas viss tiek nosūtīts {provider} tikai melnraksta uzrakstīšanai. Nekas cits par jūsu dienu neatstāj šo datoru.",
     "aiDraftConsentRequired": "Lai sagatavotu šo aprakstu, vēlreiz atļaujiet stella AI.",
-    "aiDraftDisclosure": "AI melnraksti ir ieteikumi, ko stella izveido no pārskatāmā ieraksta, jūsu agrākajiem ierakstiem lietā un, ja jūsu organizācija tās ir pievienojusi, tās norēķinu vadlīnijām. Pirms izveides pārskatiet katru ierakstu.",
     "aiDraftEarlierEntries": "{count, plural, zero {Seko # agrākiem ierakstiem} one {Seko # agrākam ierakstam} other {Seko # agrākiem ierakstiem}}",
     "aiDraftFailed": "stella AI nevarēja sagatavot šo aprakstu.",
     "aiDraftFlagSource": "{file}, {section}",

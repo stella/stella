@@ -92,16 +92,16 @@
   {
     "name": "a name keeps its capital mid-sentence",
     "before": "Smlouva s ",
-    "text": "Novákem.",
-    "names": ["Novák"],
-    "expected": { "erase": 0, "text": "Novákem." }
+    "text": "Prvákem.",
+    "names": ["Prvák"],
+    "expected": { "erase": 0, "text": "Prvákem." }
   },
   {
     "name": "a name in another case keeps its capital without diacritics too",
     "before": "Smlouva s ",
-    "text": "Novakem.",
-    "names": ["Novák s.r.o."],
-    "expected": { "erase": 0, "text": "Novakem." }
+    "text": "Prvakem.",
+    "names": ["Prvák s.r.o."],
+    "expected": { "erase": 0, "text": "Prvakem." }
   },
   {
     "name": "a word in capitals keeps them",

@@ -188,14 +188,14 @@ describe("getKanbanGroups", () => {
       [
         {
           value: "user-1",
-          label: "Anna Nováková",
-          image: "https://example.test/anna.jpg",
+          label: "Radka Pešlová",
+          image: "https://example.test/account.jpg",
         },
       ],
       "None",
     );
 
-    expect(groups.at(0)?.image).toBe("https://example.test/anna.jpg");
+    expect(groups.at(0)?.image).toBe("https://example.test/account.jpg");
     expect(groups.at(-1)?.image).toBeUndefined();
   });
 });

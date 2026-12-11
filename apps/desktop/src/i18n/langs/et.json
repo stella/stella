@@ -13,7 +13,6 @@
     "aiDraftCodes": "Ülesanne {task} · Tegevus {activity}",
     "aiDraftConsent": "Selgituse koostamiseks kasutab stella AI: {inputs}. Kõik see läheb {provider} ainult mustandi kirjutamiseks. Muud teie päeva kohta see arvuti ei väljasta.",
     "aiDraftConsentRequired": "Selle selgituse koostamiseks lubage stella AI uuesti.",
-    "aiDraftDisclosure": "AI kavandid on soovitused, mille stella loob ülevaadatavast kandest, teie varasematest kannetest selles toimikus ja teie organisatsiooni arveldusjuhistest, kui need on lisatud. Vaadake iga kanne enne loomist üle.",
     "aiDraftEarlierEntries": "{count, plural, one {Järgib # varasemat kannet} other {Järgib # varasemat kannet}}",
     "aiDraftFailed": "stella AI ei saanud seda selgitust koostada.",
     "aiDraftFlagSource": "{file}, {section}",

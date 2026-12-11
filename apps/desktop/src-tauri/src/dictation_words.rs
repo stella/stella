@@ -503,16 +503,16 @@ mod tests {
     assert_eq!(
       normalize(
         &[
-          misheard("Dvořák", &[" vorzak ", "VORZAK", "", "dvořák", "novák"]),
-          misheard("Novák", &["nowak", "Vorzak"]),
+          misheard("Plzňák", &[" lznrak ", "LZNRAK", "", "plzňák", "prvák"]),
+          misheard("Prvák", &["prwak", "Lznrak"]),
           // A word listed twice keeps its first spelling and both forms.
-          misheard("dvořák", &["dvorschak"]),
+          misheard("plzňák", &["plznschak"]),
         ],
         LIMITS
       ),
       Ok(vec![
-        misheard("Dvořák", &["vorzak", "dvorschak"]),
-        misheard("Novák", &["nowak"]),
+        misheard("Plzňák", &["lznrak", "plznschak"]),
+        misheard("Prvák", &["prwak"]),
       ])
     );
   }
@@ -522,22 +522,22 @@ mod tests {
     let forms = ["a", "b", "c", "d", "e", "f"];
     assert_eq!(forms.len(), max_misheard_forms() + 1);
     assert_eq!(
-      normalize(&[misheard("Dvořák", &forms)], LIMITS),
+      normalize(&[misheard("Plzňák", &forms)], LIMITS),
       Err(TOO_MANY_FORMS)
     );
-    assert!(normalize(&[misheard("Dvořák", &forms[1..])], LIMITS).is_ok());
+    assert!(normalize(&[misheard("Plzňák", &forms[1..])], LIMITS).is_ok());
     assert_eq!(
-      normalize(&[misheard("Dvořák", &["x".repeat(11).as_str()])], LIMITS),
+      normalize(&[misheard("Plzňák", &["x".repeat(11).as_str()])], LIMITS),
       Err(FORM_TOO_LONG)
     );
     assert_eq!(
-      normalize(&[misheard("Dvořák", &["..."])], LIMITS),
+      normalize(&[misheard("Plzňák", &["..."])], LIMITS),
       Err(FORM_WITHOUT_WORD)
     );
     assert!(normalize(&[misheard("Cpp", &["C++"])], LIMITS).is_ok());
     for refused in ["line\nbreak", "tab\there", "a|b"] {
       assert_eq!(
-        normalize(&[misheard("Dvořák", &[refused])], LIMITS),
+        normalize(&[misheard("Plzňák", &[refused])], LIMITS),
         Err(FORM_REFUSED),
         "{refused:?}"
       );
@@ -546,10 +546,10 @@ mod tests {
 
   #[test]
   fn a_list_with_forms_reads_back_as_stored_and_the_words_alone_go_on() {
-    let stored = vec![misheard("Dvořák", &["vorzak"]), misheard("NDA", &[])];
+    let stored = vec![misheard("Plzňák", &["lznrak"]), misheard("NDA", &[])];
     let read = read_back(&serde_json::to_string(&stored).unwrap(), LIMITS);
     assert_eq!(read, stored);
-    assert_eq!(words_of(read), list(&["Dvořák", "NDA"]));
+    assert_eq!(words_of(read), list(&["Plzňák", "NDA"]));
     // A form gives way only to a word the list keeps.
     assert_eq!(
       read_back(
@@ -565,11 +565,11 @@ mod tests {
     // Forms past the limit or refused are left out when read back.
     assert_eq!(
       read_back(
-        r#"[{"word": "Dvořák", "misheard": ["a", "b|c", "d", "e", "f", "g", "h"]}, "NDA"]"#,
+        r#"[{"word": "Plzňák", "misheard": ["a", "b|c", "d", "e", "f", "g", "h"]}, "NDA"]"#,
         LIMITS
       ),
       vec![
-        misheard("Dvořák", &["a", "d", "e", "f", "g"]),
+        misheard("Plzňák", &["a", "d", "e", "f", "g"]),
         misheard("NDA", &[])
       ]
     );
@@ -579,16 +579,16 @@ mod tests {
   fn the_local_model_gets_terms_with_four_letters_or_more() {
     assert_eq!(
       local_vocabulary(&list(&[
-        "ČEZ",
-        "Kovářová",
+        "ČOV",
+        "Pekárna",
         "a.s.",
-        "KPMG",
+        "IBAN",
         "Ing.",
         "22 Cdo",
         "s.r.o.",
-        "Ďurišová & spol."
+        "Ďatel & spol."
       ])),
-      list(&["Kovářová", "KPMG", "Ďurišová & spol."])
+      list(&["Pekárna", "IBAN", "Ďatel & spol."])
     );
   }
 
@@ -692,10 +692,10 @@ mod tests {
   #[test]
   fn the_member_name_is_seeded_once_even_into_a_list_seeded_before() {
     let (root, organization) = seed_files();
-    assert!(seed_once(&organization, "Acme Law", LIMITS).unwrap());
+    assert!(seed_once(&organization, "Lípa Legal", LIMITS).unwrap());
     let member = member_files(&root);
-    assert!(seed_once(&member, " Jan Novák ", LIMITS).unwrap());
-    assert_eq!(stored(&member), list(&["Jan Novák", "Acme Law"]));
+    assert!(seed_once(&member, " Pan Prvák ", LIMITS).unwrap());
+    assert_eq!(stored(&member), list(&["Pan Prvák", "Lípa Legal"]));
     assert_eq!(
       member.seeded.read().as_deref(),
       Some(Seed::MemberName.marker())
@@ -704,11 +704,11 @@ mod tests {
     // The speaker removes it; neither seeding brings it back.
     member
       .words
-      .write(&serde_json::to_string(&list(&["Acme Law"])).unwrap())
+      .write(&serde_json::to_string(&list(&["Lípa Legal"])).unwrap())
       .unwrap();
-    assert!(!seed_once(&member, "Jan Novák", LIMITS).unwrap());
-    assert!(!seed_once(&organization, "Acme Law", LIMITS).unwrap());
-    assert_eq!(stored(&member), list(&["Acme Law"]));
+    assert!(!seed_once(&member, "Pan Prvák", LIMITS).unwrap());
+    assert!(!seed_once(&organization, "Lípa Legal", LIMITS).unwrap());
+    assert_eq!(stored(&member), list(&["Lípa Legal"]));
     std::fs::remove_dir_all(root).unwrap();
   }
 
@@ -728,15 +728,15 @@ mod tests {
   #[test]
   fn the_organization_name_is_seeded_once_and_stays_removed() {
     let (root, files) = seed_files();
-    assert!(seed_once(&files, " Acme Law ", LIMITS).unwrap());
-    assert_eq!(stored(&files), list(&["Acme Law"]));
+    assert!(seed_once(&files, " Lípa Legal ", LIMITS).unwrap());
+    assert_eq!(stored(&files), list(&["Lípa Legal"]));
 
     // The speaker removes it; seeding again leaves it out.
     files
       .words
       .write(&serde_json::to_string(&list(&["NDA"])).unwrap())
       .unwrap();
-    assert!(!seed_once(&files, "Acme Law", LIMITS).unwrap());
+    assert!(!seed_once(&files, "Lípa Legal", LIMITS).unwrap());
     assert_eq!(stored(&files), list(&["NDA"]));
     std::fs::remove_dir_all(root).unwrap();
   }
@@ -746,10 +746,10 @@ mod tests {
     let (root, files) = seed_files();
     files
       .words
-      .write(&serde_json::to_string(&list(&["NDA", "acme law"])).unwrap())
+      .write(&serde_json::to_string(&list(&["NDA", "lípa legal"])).unwrap())
       .unwrap();
-    assert!(!seed_once(&files, "Acme Law", LIMITS).unwrap());
-    assert_eq!(stored(&files), list(&["NDA", "acme law"]));
+    assert!(!seed_once(&files, "Lípa Legal", LIMITS).unwrap());
+    assert_eq!(stored(&files), list(&["NDA", "lípa legal"]));
     std::fs::remove_dir_all(root).unwrap();
 
     assert_eq!(
@@ -796,13 +796,13 @@ mod tests {
     // A list as released versions stored it: plain words.
     assert_eq!(
       read_back(
-        r#"["Novák", "novák", "", "line\nbreak", "a", "b", "c"]"#,
+        r#"["Prvák", "prvák", "", "line\nbreak", "a", "b", "c"]"#,
         LIMITS
       ),
-      entries(&["Novák", "a", "b"])
+      entries(&["Prvák", "a", "b"])
     );
     assert!(read_back("not a list", LIMITS).is_empty());
-    assert!(read_back(r#"{"words": ["Novák"]}"#, LIMITS).is_empty());
+    assert!(read_back(r#"{"words": ["Prvák"]}"#, LIMITS).is_empty());
     assert!(read_back("[1, 2]", LIMITS).is_empty());
   }
 }

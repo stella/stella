@@ -13,7 +13,6 @@
     "aiDraftCodes": "Feladat {task} · Tevékenység {activity}",
     "aiDraftConsent": "Egy leírás megírásához a stella AI ezeket használja: {inputs}. Mindez csak a javaslat megírásához kerül {provider}. A napjáról semmi más nem hagyja el ezt a számítógépet.",
     "aiDraftConsentRequired": "A leírás javaslatához engedélyezze újra a stella AI-t.",
-    "aiDraftDisclosure": "Az AI-javaslatok olyan ajánlások, amelyeket a stella az ellenőrzött bejegyzésből, az ügyben korábban rögzített bejegyzéseiből és – ha a szervezete hozzáadta őket – a számlázási irányelvekből készít. Létrehozás előtt ellenőrizzen minden bejegyzést.",
     "aiDraftEarlierEntries": "{count, plural, one {# korábbi bejegyzést követ} other {# korábbi bejegyzést követ}}",
     "aiDraftFailed": "A stella AI nem tudott leírást javasolni.",
     "aiDraftFlagSource": "{file}, {section}",

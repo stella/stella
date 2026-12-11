@@ -62,7 +62,7 @@ export const editsOf = (span: DictatedSpan, final: string): DictationEdits => {
     return NO_EDITS;
   }
   const after = wordsOf(final);
-  // Compared as written, so a capital inside a word ("McKenzie") counts.
+  // Compared as written, so a capital inside a word ("DevOps") counts.
   const hunks = wordHunks(
     before.map(({ exact }) => exact),
     after.map(({ exact }) => exact),
@@ -219,7 +219,7 @@ const fixAt = (
   return undefined;
 };
 
-/** Whether a fix changes only case, as "Mckenzie" to "McKenzie". */
+/** Whether a fix changes only case, as "Devops" to "DevOps". */
 const caseOnly = (fix: { from: string; to: string }): boolean =>
   phraseKey(fix.from) === phraseKey(fix.to);
 

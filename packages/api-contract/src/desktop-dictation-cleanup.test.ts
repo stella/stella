@@ -384,7 +384,7 @@ test("a recording cleanup request is bounded by code point and carries only know
       previousText: `Ahoj Petře,\n\n${"x".repeat(previousTextLength - 13)}`,
       locale: "cs",
       languages: ["cs"],
-      vocabulary: ["Novák"],
+      vocabulary: ["Prvák"],
     }),
   ).toBe(true);
   for (const body of [
