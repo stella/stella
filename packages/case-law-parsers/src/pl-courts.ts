@@ -2112,7 +2112,7 @@ const joinSaosKioPageLines = (content: string): string => {
 };
 
 const PL_LEXICAL_COMPOUND_HYPHEN_RE =
-  /\p{L}{2,}(?:ck|sk|czn|ln|wn|rn|jn|ow|ńcz|dn|zn|sn)o-$/iu;
+  /\p{L}{2}(?:ck|sk|czn|ln|wn|rn|jn|ow|ńcz|dn|zn|sn)o-$/iu;
 
 const SAOS_REPORTER_MIN_PAGE_LINES = 15;
 
