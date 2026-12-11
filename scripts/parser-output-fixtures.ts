@@ -206,6 +206,16 @@ type FixtureSupplementOptions = {
   supplement: DecisionSupplement;
 };
 
+/**
+ * The modules a fixture run reads from the tree under comparison, loaded
+ * from that tree rather than the harness's own checkout.
+ */
+export const loadFixtureModules = async () => ({
+  ...(await import("../apps/api/src/tests/helpers/case-law-enrolled-fixtures")),
+  ...(await import("../apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/map")),
+  ...(await import("../apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/test-records")),
+});
+
 const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
   const outputs = new Map<string, Map<string, unknown>>();
   const adapterFixtures = path.join(
@@ -213,12 +223,14 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
     INGESTION,
     "adapters/__fixtures__",
   );
-  const { AT_RIS_SOURCES, CASE_LAW_CONFORMANCE_FIXTURES } =
-    await import("../apps/api/src/tests/helpers/case-law-enrolled-fixtures");
-  const { mapCourtListenerRecord } =
-    await import("../apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/map");
-  const { courtListenerRecord, opinionRow, recordedClusters } =
-    await import("../apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/test-records");
+  const {
+    AT_RIS_SOURCES,
+    CASE_LAW_CONFORMANCE_FIXTURES,
+    mapCourtListenerRecord,
+    courtListenerRecord,
+    opinionRow,
+    recordedClusters,
+  } = await loadFixtureModules();
   const addOutput = ({ adapter, fixture, output }: FixtureOutputOptions) => {
     let rows = outputs.get(adapter);
     if (rows === undefined) {

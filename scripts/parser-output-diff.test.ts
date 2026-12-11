@@ -10,6 +10,8 @@ import {
   compareParserOutputs,
   firstDifference,
   formatParserOutputReport,
+  ISOLATED_RUNTIME,
+  runIsolated,
   runWithConcurrency,
 } from "./parser-output-diff";
 
@@ -62,6 +64,34 @@ test("parser workers respect their concurrency bound and preserve result order",
   }
   expect(await results).toEqual([0, 1, 2, 3]);
   expect(peak).toBe(2);
+});
+
+// A marker proof loads these modules at the base and at the head; only a PR
+// that claims a marker runs it, so a module that opens a client at load
+// would otherwise first fail an unrelated later proof.
+test("the fixture harness loads every module it reads in the isolated runtime", async () => {
+  const repository = path.resolve(import.meta.dir, "..");
+  const directory = await mkdtemp(path.join(tmpdir(), "parser-output-load-"));
+  try {
+    const worker = path.join(directory, "worker.ts");
+    const harness = path.join(repository, "scripts/parser-output-fixtures.ts");
+    await Bun.write(
+      worker,
+      `${ISOLATED_RUNTIME}
+const { loadFixtureModules } = await import(${JSON.stringify(harness)});
+await loadFixtureModules();
+`,
+    );
+    // A refused load exits non-zero, which rejects with the refusal; what a
+    // module prints is not part of the check.
+    await runIsolated({
+      tree: repository,
+      worker,
+      args: [repository, "-", String(Date.UTC(2100, 0, 1))],
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("isolated base and working tree parse the same fixture bytes and report the exact changed field", async () => {
