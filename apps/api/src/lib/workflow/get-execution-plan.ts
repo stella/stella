@@ -330,11 +330,14 @@ export const getPropertyExecutionPlan = ({
   properties,
   dependencies,
 }: ExecutionPlanData): Result<ExecutionLevel[], ComputedColumnPlanError> => {
+  const propertyIdsWithDependencies = new Set(
+    dependencies.map(({ propertyId }) => propertyId),
+  );
   const inputlessComputedPropertyIds = properties
     .filter(
       ({ id, tool }) =>
         (tool.type === "ai-model" || tool.type === "playbook-verdict") &&
-        !dependencies.some(({ propertyId }) => propertyId === id),
+        !propertyIdsWithDependencies.has(id),
     )
     .map(({ id }) => id);
   if (inputlessComputedPropertyIds.length > 0) {
