@@ -317,7 +317,7 @@ describe("a jurisdiction with more than one register", () => {
     ]);
 
     const result = await execute(
-      { jurisdiction: "CZ", query: "27082440", registry: "rpo" },
+      { jurisdiction: "CZ", query: "99000008", registry: "rpo" },
       { emitCustomEvent: () => undefined },
     );
 
@@ -351,7 +351,7 @@ describe("a jurisdiction with more than one register", () => {
       call({ jurisdiction: "SK", query: "31333532", registry: "orsr" }),
     );
     const otherJurisdiction = await rejectionOf(
-      call({ jurisdiction: "CZ", query: "27082440" }),
+      call({ jurisdiction: "CZ", query: "99000008" }),
     );
 
     expect(otherRegister).toBeInstanceOf(ChatToolError);
