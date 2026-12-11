@@ -305,15 +305,19 @@ const meansTerms = (
   grammar: DefinitionGrammar,
   functionWords: ReadonlySet<string>,
 ): TermCandidate[] => {
-  const tokens: Token[] = [...text.matchAll(WORD_OR_MARK)].map((match) => ({
-    value: match[0],
-    end: match.index + match[0].length,
-  }));
+  const tokens: Token[] = [];
+  for (const match of text.matchAll(WORD_OR_MARK)) {
+    tokens.push({
+      value: match[0],
+      end: match.index + match[0].length,
+    });
+  }
   const words = (from: number, to: number) =>
     tokens.slice(from, to).map(({ value }) => value);
   const candidates: TermCandidate[] = [];
-  for (const [at, token] of tokens.entries()) {
-    if (token.value.toLowerCase() !== grammar.reflexive) {
+  for (let at = 0; at < tokens.length; at += 1) {
+    const token = tokens[at];
+    if (token?.value.toLowerCase() !== grammar.reflexive) {
       continue;
     }
     const verb = meansVerbAfter(tokens, at, grammar);

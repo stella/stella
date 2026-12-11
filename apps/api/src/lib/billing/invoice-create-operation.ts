@@ -162,7 +162,10 @@ const resolveCreditLines = async (
         inArray(invoiceLines.id, lineIds),
       ),
     );
-  const byId = new Map(originals.map((line) => [line.id, line]));
+  const byId = new Map<string, (typeof originals)[number]>();
+  for (const line of originals) {
+    byId.set(line.id, line);
+  }
   // A line a credit note credits in full, issued or still a draft, takes no
   // further credit of any kind: an amount on top would over-credit the line.
   const credited = await tx

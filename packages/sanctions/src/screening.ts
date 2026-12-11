@@ -548,12 +548,13 @@ const screenNameReadings = ({
 }: ScreenNameReadingsOptions): Result<NameMatches, ScreeningWorkLimitError> => {
   const nameMatches = new Map<number, NameMatch>();
   let truncated = false;
-  const distinctReadings = new Map(
-    readings.map((reading) => [
+  const distinctReadings = new Map<string, (typeof readings)[number]>();
+  for (const reading of readings) {
+    distinctReadings.set(
       `${reading.tokens.map((token) => token.raw).join(" ")}|${reading.adjacent.join(";")}`,
       reading,
-    ]),
-  );
+    );
+  }
   for (const reading of distinctReadings.values()) {
     if (reading.tokens.length === 0) {
       continue;
