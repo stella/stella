@@ -2,7 +2,7 @@ import type { OnlineConstraintValidation } from "../online-ddl";
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export const RAW_PACK_KIND_MIGRATION =
-  "20261210190014_case_law_corpus_raw_pack_member";
+  "20261211040254_case_law_corpus_raw_pack_member";
 
 export const rawPackKindConstraint = {
   tableName: "case_law_corpus_pack_refs",
