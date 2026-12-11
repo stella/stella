@@ -267,6 +267,7 @@ export const TAGGED_FAILURE_REASON = {
   DocumentWriteRefusedError: "tagged_failure",
   DocxArchiveError: "tagged_failure",
   DocxAuthoringError: "tagged_failure",
+  DocxEditRevisionError: "tagged_failure",
   DocxBlockManifestError: "tagged_failure",
   DocxReviewError: "tagged_failure",
   DocxStampError: "tagged_failure",
