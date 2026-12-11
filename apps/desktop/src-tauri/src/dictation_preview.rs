@@ -21,11 +21,14 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, State};
 
-use crate::window_placement::WorkArea;
+use crate::{dictation_audio::SILENT_DBFS, window_placement::WorkArea};
 
 pub const PREVIEW_WINDOW_LABEL: &str = "dictation-preview";
 /// Payload-free: the panel reads the text through the snapshot command.
 const CHANGED_EVENT: &str = "dictation-preview-changed";
+/// Live microphone loudness for the preview visualizer: a single scalar in
+/// dBFS, never transcript text.
+const LEVEL_EVENT: &str = "dictation-preview-level";
 /// The panel's window. The page draws a card that grows with the text from
 /// the edge nearest the status icon; the rest of the window is transparent
 /// and lets clicks through.
@@ -71,6 +74,23 @@ pub enum Anchor {
   #[default]
   Top,
   Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewLevel {
+  /// Instantaneous microphone loudness in dBFS, clamped to `[SILENT_DBFS, 0.0]`.
+  pub loudness: f32,
+}
+
+/// Bounds a raw loudness sample to `[SILENT_DBFS, 0.0]`, treating non-finite
+/// values as digital silence.
+pub fn clamp_loudness(dbfs: f32) -> f32 {
+  if dbfs.is_finite() {
+    dbfs.clamp(SILENT_DBFS, 0.0)
+  } else {
+    SILENT_DBFS
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
@@ -173,6 +193,12 @@ impl Preview {
     }
   }
 
+  /// Whether the panel is showing a live microphone stage that renders
+  /// reactive audio levels.
+  pub fn accepts_level(&self) -> bool {
+    self.visible() && matches!(self.snapshot.stage, Stage::Listening | Stage::Locked)
+  }
+
   pub fn snapshot(&self) -> PreviewSnapshot {
     self.snapshot.clone()
   }
@@ -269,6 +295,31 @@ pub fn showing(app: &AppHandle) -> bool {
   app
     .try_state::<PreviewState>()
     .is_some_and(|state| state.update(|preview| preview.visible()))
+}
+
+/// Whether the panel is currently showing an active listening stage.
+pub fn accepts_level(app: &AppHandle) -> bool {
+  app
+    .try_state::<PreviewState>()
+    .is_some_and(|state| state.update(|preview| preview.accepts_level()))
+}
+
+/// Forwards a bounded loudness reading to the preview window only while it is
+/// visible and actively listening.
+pub fn level(app: &AppHandle, dbfs: f32) {
+  if !accepts_level(app) {
+    return;
+  }
+  crate::logging::best_effort(
+    app.emit_to(
+      PREVIEW_WINDOW_LABEL,
+      LEVEL_EVENT,
+      PreviewLevel {
+        loudness: clamp_loudness(dbfs),
+      },
+    ),
+    "dictation preview level was not sent",
+  );
 }
 
 /// Paces the password-field check between transcription results: every
@@ -649,5 +700,49 @@ mod tests {
     let screen = area(0.0, 0.0, 300.0, 600.0);
     let (origin, _) = placement(area(150.0, 0.0, 20.0, 20.0), screen);
     assert_eq!(origin.x, MARGIN);
+  }
+
+  #[test]
+  fn accepts_level_only_when_visible_and_actively_listening() {
+    let mut preview = Preview::default();
+    assert!(!preview.accepts_level());
+
+    preview.start();
+    assert!(
+      !preview.accepts_level(),
+      "hidden listening panel takes no meter events"
+    );
+
+    preview.text("hello");
+    assert!(preview.accepts_level());
+
+    preview.release();
+    assert!(
+      !preview.accepts_level(),
+      "finishing stage does not take live mic levels"
+    );
+
+    preview.end();
+    assert!(!preview.accepts_level());
+
+    preview.start();
+    preview.lock("fn".to_string());
+    assert!(
+      preview.accepts_level(),
+      "locked panel is visible before text and accepts levels"
+    );
+
+    preview.block();
+    assert!(!preview.accepts_level());
+  }
+
+  #[test]
+  fn clamp_loudness_bounds_extreme_and_non_finite_values() {
+    assert_eq!(clamp_loudness(-42.5), -42.5);
+    assert_eq!(clamp_loudness(12.0), 0.0);
+    assert_eq!(clamp_loudness(-200.0), SILENT_DBFS);
+    assert_eq!(clamp_loudness(f32::NAN), SILENT_DBFS);
+    assert_eq!(clamp_loudness(f32::INFINITY), SILENT_DBFS);
+    assert_eq!(clamp_loudness(f32::NEG_INFINITY), SILENT_DBFS);
   }
 }
