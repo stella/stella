@@ -416,11 +416,24 @@ test("a chunk whose reservations lapse after the lease is halved until it fits, 
 });
 
 test("the shared load governor's stop stops the run before any decision is written", async () => {
+  const lowBalance: Verdict = {
+    kind: "stop",
+    signals: [
+      {
+        indicator: "ebs_balance",
+        kind: "stop",
+        // Below the test config's hard floor, so the hold is a load hold.
+        value: 30,
+        threshold: 40,
+        observedAt: "2026-01-01T00:00:00.000Z",
+        reason: "Minimum byte and IO balance",
+      },
+    ],
+  };
   const held = runOptions({
     governor: {
       ...runOptions().governor,
-      readVerdict: async () =>
-        await Promise.resolve<Verdict>({ kind: "stop", signals: [] }),
+      readVerdict: async () => await Promise.resolve(lowBalance),
     },
   });
   const outcome = await runBulkLoadPart(held);
@@ -430,6 +443,35 @@ test("the shared load governor's stop stops the run before any decision is writt
   });
   expect(await storedDocuments()).toEqual([]);
   expect(await db.select().from(caseLawCorpusUploadIntents)).toEqual([]);
+
+  // Every hold before the stop is logged, with the verdict that placed it:
+  // the first, then each longer backoff, held since the first.
+  const holds = held.logs
+    .filter(({ event }) => event === "case_law.bulk_load.governor_held")
+    .map(({ fields }) => fields);
+  expect(holds.length).toBeGreaterThan(1);
+  expect(holds.map(({ holdCount }) => holdCount)).toEqual(
+    holds.map((_, index) => index + 1),
+  );
+  expect(holds[0]).toMatchObject({ heldMs: 0, holdCause: "load" });
+  for (const [index, hold] of holds.entries()) {
+    expect(hold).toMatchObject({
+      verdict: "stop",
+      signals: lowBalance.signals,
+    });
+    expect(Number(hold["holdMs"])).toBeGreaterThan(0);
+    const previous = holds[index - 1];
+    if (previous !== undefined) {
+      expect(Number(hold["holdMs"])).toBeGreaterThan(
+        Number(previous["holdMs"]),
+      );
+      expect(Number(hold["heldMs"])).toBeGreaterThan(
+        Number(previous["heldMs"]),
+      );
+    }
+  }
+  // The run's own stop line still follows the last hold.
+  expect(held.logs.at(-1)?.event).toBe("case_law.bulk_load.part_stopped");
 });
 
 test("a stopped task ends the governor's hold instead of waiting it out", async () => {
