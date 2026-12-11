@@ -85,6 +85,14 @@ minimumReleaseAgeExcludes = [
   "@stll/text-search-wasm", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
   # serde_json 1.0.157 is taken ahead of the quarantine for the desktop app.
   "cargo:serde_json", # quarantine-expires: 2026-12-12T03:08:15.108Z
+  # @anomaly/tear 0.3.1 is taken ahead of the quarantine for model-based testing.
+  "@anomaly/tear", # quarantine-expires: 2026-12-15T23:16:46.665Z
+  "@anomaly/tear-cli-linux-x64", # quarantine-expires: 2026-12-15T19:45:15.587Z
+  "@anomaly/tear-cli-linux-arm64", # quarantine-expires: 2026-12-15T19:46:21.821Z
+  "@anomaly/tear-cli-darwin-arm64", # quarantine-expires: 2026-12-15T19:45:59.089Z
+  "@anomaly/tear-cli-darwin-x64", # quarantine-expires: 2026-12-15T19:45:34.085Z
+  "@anomaly/tear-cli-win32-x64", # quarantine-expires: 2026-12-15T23:14:45.199Z
+  "@anomaly/tear-cli-win32-arm64", # quarantine-expires: 2026-12-15T23:16:10.491Z
 ]
 
 [fmt]

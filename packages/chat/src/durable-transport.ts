@@ -231,24 +231,30 @@ export const createDurableChatTransport = <TMessages extends UIMessage[]>({
 }: DurableChatTransportOptions<TMessages>) => {
   let reconnectStartedAt: number | undefined;
   let attempt = 0;
-  const resumableFetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const headers = new Headers(init?.headers);
-      const isReplay = init?.method === "GET" || headers.has("Last-Event-ID");
-      if (!isReplay) {
-        reconnectStartedAt = undefined;
-        attempt = 0;
-        return await fetchClient(input, init);
-      }
-      const source = new URL(
-        input instanceof Request ? input.url : String(input),
-      );
-      const runId =
-        source.searchParams.get("runId") ?? headers.get("X-Run-Id") ?? "";
-      onReconnectChange(true);
-      reconnectStartedAt ??= now();
+  const resumableFetch = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => {
+    const headers = new Headers(init?.headers);
+    const isReplay = init?.method === "GET" || headers.has("Last-Event-ID");
+    if (!isReplay) {
+      reconnectStartedAt = undefined;
+      attempt = 0;
+      return await fetchClient(input, init);
+    }
+    const source = new URL(
+      input instanceof Request ? input.url : String(input),
+    );
+    const runId =
+      source.searchParams.get("runId") ?? headers.get("X-Run-Id") ?? "";
+    onReconnectChange(true);
+    reconnectStartedAt ??= now();
+    try {
       while (!init?.signal?.aborted) {
         if (now() - reconnectStartedAt >= RECONNECT_WINDOW_MS) {
+          reconnectStartedAt = undefined;
+          attempt = 0;
+          onReconnectChange(false);
           throw new ChatReconnectError({
             message: "Chat reconnection timed out.",
           });
@@ -350,6 +356,8 @@ export const createDurableChatTransport = <TMessages extends UIMessage[]>({
           result.error.cause instanceof ChatReconnectError &&
           result.error.cause.code !== undefined
         ) {
+          reconnectStartedAt = undefined;
+          attempt = 0;
           onReconnectChange(false);
           onError(result.error.cause);
           // The typed error above owns the user-facing cause. This synthetic
@@ -362,9 +370,14 @@ export const createDurableChatTransport = <TMessages extends UIMessage[]>({
         }
       }
       throw init.signal.reason;
-    },
-    { preconnect: () => undefined },
-  ) satisfies typeof fetch;
+    } catch (error) {
+      reconnectStartedAt = undefined;
+      attempt = 0;
+      onReconnectChange(false);
+      throw error;
+    }
+  };
+  resumableFetch.preconnect = () => undefined;
 
   const persistence = createChatResumePersistence({
     initialMessages,

@@ -102,6 +102,44 @@ test("the list names exactly the uncollected files", () => {
   expect(ledgerFindings([entry, entry], [entry.id])).toHaveLength(1);
 });
 
+test("tear model files require a tear test collector reached from test", () => {
+  const files = [
+    "packages/a/src/cache.tear.ts",
+    "packages/b/src/gov.tear.ts",
+    "packages/c/src/orphan.tear.ts",
+  ];
+  const packages = [
+    {
+      dir: "packages/a",
+      scripts: {
+        test: "bun test src && bun run test:tear",
+        "test:tear": "tear test --seed 20260901 --runs 100",
+      },
+    },
+    {
+      dir: "packages/b",
+      scripts: {
+        test: "bun test src && bun run test:tear",
+        "test:tear": "tear test src/gov.tear.ts --seed 20260901 --runs 100",
+      },
+    },
+    {
+      dir: "packages/c",
+      scripts: {
+        test: "bun test src",
+      },
+    },
+  ];
+  expect(
+    uncollectedTestFiles({
+      files,
+      packages,
+      collectorsFor: (workspace) =>
+        scriptCollectors(workspace, "test", workspace.dir),
+    }),
+  ).toEqual(["packages/c/src/orphan.tear.ts"]);
+});
+
 const LEDGER = "scripts/ungated-workspace-tests-ledger.json";
 
 const git = (root: string, args: readonly string[]): string => {

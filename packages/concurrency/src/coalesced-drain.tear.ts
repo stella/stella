@@ -1,0 +1,199 @@
+import {
+  assert,
+  type Choice,
+  choice,
+  expect,
+  host,
+  test,
+} from "@anomaly/tear/mbt";
+import { TaggedError } from "better-result";
+
+import { createCoalescedDrain } from "./coalesced-drain";
+
+class SimulatedDrainError extends TaggedError("SimulatedDrainError")<{
+  runId: number;
+  message: string;
+}> {}
+
+type ActiveRun = {
+  runId: number;
+  resolve: () => void;
+  reject: (err: SimulatedDrainError) => void;
+};
+
+type TrackedTicket = {
+  ticketId: number;
+  requestedAfterRunCount: number;
+  settled: "pending" | "fulfilled" | "rejected";
+  settledAtRunCount: number | null;
+};
+
+type DrainHarness = {
+  drain: () => { readonly completion: Promise<void> };
+  activeRuns: ActiveRun[];
+  maxConcurrentRuns: number;
+  startedRunCount: number;
+  completedRunCount: number;
+  nextTicketId: number;
+  tickets: TrackedTicket[];
+  settlementFailures: number;
+};
+
+type Act =
+  { op: "request" } | { op: "finishRun"; outcome: "fulfilled" | "rejected" };
+
+type Reply = { op: Act["op"]; ok: boolean };
+
+type Snap = {
+  activeRunCount: number;
+  maxConcurrentRuns: number;
+  startedRunCount: number;
+  completedRunCount: number;
+  settlementFailures: number;
+  tickets: {
+    ticketId: number;
+    requestedAfterRunCount: number;
+    settled: "pending" | "fulfilled" | "rejected";
+    settledAtRunCount: number | null;
+  }[];
+};
+
+const flushMicrotasks = async () => {
+  for (let i = 0; i < 6; i += 1) {
+    await Promise.resolve();
+  }
+};
+
+const drainHost = host<DrainHarness, Act, Reply, Snap>({
+  open: () => {
+    const h: DrainHarness = {
+      drain: () => ({ completion: Promise.resolve() }),
+      activeRuns: [],
+      maxConcurrentRuns: 0,
+      startedRunCount: 0,
+      completedRunCount: 0,
+      nextTicketId: 1,
+      tickets: [],
+      settlementFailures: 0,
+    };
+    h.drain = createCoalescedDrain(
+      async () => {
+        const runId = ++h.startedRunCount;
+        const { promise, resolve, reject } = Promise.withResolvers<undefined>();
+        h.activeRuns.push({
+          runId,
+          resolve: () => resolve(undefined),
+          reject,
+        });
+        if (h.activeRuns.length > h.maxConcurrentRuns) {
+          h.maxConcurrentRuns = h.activeRuns.length;
+        }
+        await promise;
+      },
+      {
+        onSettlementFailure: () => {
+          h.settlementFailures += 1;
+        },
+      },
+    );
+    return h;
+  },
+  act: async (h, a) => {
+    if (a.op === "request") {
+      const ticketId = h.nextTicketId++;
+      const requestedAfterRunCount = h.completedRunCount;
+      const rec: TrackedTicket = {
+        ticketId,
+        requestedAfterRunCount,
+        settled: "pending",
+        settledAtRunCount: null,
+      };
+      h.tickets.push(rec);
+      const ticket = h.drain();
+      const observed = ticket.completion.then(
+        () => {
+          rec.settled = "fulfilled";
+          rec.settledAtRunCount = h.completedRunCount;
+          return undefined;
+        },
+        (error: unknown) => {
+          rec.settled =
+            error instanceof SimulatedDrainError ? "rejected" : "fulfilled";
+          rec.settledAtRunCount = h.completedRunCount;
+          return undefined;
+        },
+      );
+      await flushMicrotasks();
+      await Promise.race([observed, Promise.resolve()]);
+      return { op: "request", ok: true };
+    }
+    const run = h.activeRuns.shift();
+    if (run === undefined) {
+      return { op: "finishRun", ok: false };
+    }
+    h.completedRunCount += 1;
+    if (a.outcome === "fulfilled") {
+      run.resolve();
+    } else {
+      run.reject(
+        new SimulatedDrainError({
+          runId: run.runId,
+          message: `drain-fail:${run.runId}`,
+        }),
+      );
+    }
+    await flushMicrotasks();
+    return { op: "finishRun", ok: true };
+  },
+  observe: (h) => ({
+    activeRunCount: h.activeRuns.length,
+    maxConcurrentRuns: h.maxConcurrentRuns,
+    startedRunCount: h.startedRunCount,
+    completedRunCount: h.completedRunCount,
+    settlementFailures: h.settlementFailures,
+    tickets: h.tickets.map((t) => ({ ...t })),
+  }),
+});
+
+export default test<Act, Record<string, never>, { drain: typeof drainHost }>({
+  id: "coalesced-drain",
+  maxSteps: 16,
+  concurrency: 3,
+  hosts: { drain: drainHost },
+  state: () => ({}),
+  choices(w): Choice<Act>[] {
+    const out: Choice<Act>[] = [choice<Act>({ op: "request" }, 3)];
+    if (w.snapshots.drain.activeRunCount > 0) {
+      out.push(choice<Act>({ op: "finishRun", outcome: "fulfilled" }, 3));
+      out.push(choice<Act>({ op: "finishRun", outcome: "rejected" }, 2));
+    }
+    return out;
+  },
+  act(w, a) {
+    w.hosts.drain.send(a);
+  },
+  check(w) {
+    const snap = w.snapshots.drain;
+    assert(
+      snap.maxConcurrentRuns <= 1,
+      "single-active-run",
+      `saw ${snap.maxConcurrentRuns} concurrent runs`,
+    );
+    expect(snap.settlementFailures, "no-settlement-failures").toEqual(0);
+    if (snap.activeRunCount === 0) {
+      const pendingCount = snap.tickets.filter(
+        (t) => t.settled === "pending",
+      ).length;
+      expect(pendingCount, "no-dangling-tickets-when-idle").toEqual(0);
+    }
+    for (const ticket of snap.tickets) {
+      if (ticket.settledAtRunCount !== null) {
+        assert(
+          ticket.settledAtRunCount > ticket.requestedAfterRunCount,
+          "ticket-waited-for-run",
+          `ticket ${ticket.ticketId} settled at run ${ticket.settledAtRunCount} without running after ${ticket.requestedAfterRunCount}`,
+        );
+      }
+    }
+  },
+});

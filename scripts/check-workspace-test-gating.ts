@@ -43,7 +43,24 @@ const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const UNGATED_LEDGER = "scripts/ungated-workspace-tests-ledger.json";
 
 const WORKSPACE_TEST_FILE = /^(?:apps|packages)\/[^/]+\/.+\.test\.tsx?$/u;
+const WORKSPACE_TEAR_FILE = /^(?:apps|packages)\/[^/]+\/.+\.tear\.tsx?$/u;
 const MAX_SCRIPT_DEPTH = 4;
+
+/** `tear test` options whose value may follow as the next argument. */
+const TEAR_TEST_VALUE_OPTIONS = new Set([
+  "--test",
+  "--runs",
+  "--seed",
+  "--max-steps",
+  "--time",
+  "--schedule",
+  "--concurrency",
+  "--replay",
+  "--record",
+  "--out",
+  "--host",
+  "--masks",
+]);
 
 /** `bun test` options whose value may follow as the next argument. */
 const BUN_TEST_VALUE_OPTIONS = new Set([
@@ -65,9 +82,10 @@ const BUN_TEST_VALUE_OPTIONS = new Set([
   "--timings",
 ]);
 
-/** A test selection: `bun test` arguments, or an explicit file list. */
+/** A test selection: `bun test` arguments, `tear test` arguments, or an explicit file list. */
 type Collector =
   | { readonly type: "bun-test"; readonly args: readonly string[] }
+  | { readonly type: "tear-test"; readonly args: readonly string[] }
   | { readonly type: "files"; readonly files: ReadonlySet<string> };
 
 export type WorkspacePackage = {
@@ -134,6 +152,9 @@ export const scriptCollectors = (
       return runner(packageRoot);
     }
     const words = shellWords(segment);
+    if (words[0] === "tear" && words[1] === "test") {
+      return [{ type: "tear-test", args: words.slice(2) }];
+    }
     if (words[0] !== "bun") {
       return [];
     }
@@ -200,10 +221,57 @@ export const bunTestCollects = (
   );
 };
 
-const collects = (collector: Collector, file: string): boolean =>
-  collector.type === "files"
+/**
+ * Whether `tear test <args>`, run in the package root, collects `file` (a
+ * package-relative `*.tear.ts(x)` path). Without positional arguments, `tear test`
+ * discovers every `*.tear.ts(x)` under the package root; with positional paths,
+ * each selects that file or directory prefix.
+ */
+export const tearTestCollects = (
+  args: readonly string[],
+  file: string,
+): boolean => {
+  if (
+    file
+      .split("/")
+      .some((part) => part.startsWith(".") || part === "node_modules")
+  ) {
+    return false;
+  }
+  const targets: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (arg === "--") {
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      const equals = arg.indexOf("=");
+      const option = equals === -1 ? arg : arg.slice(0, equals);
+      if (equals === -1 && TEAR_TEST_VALUE_OPTIONS.has(option)) {
+        index += 1;
+      }
+      continue;
+    }
+    targets.push(arg.replace(/^\.\//u, "").replace(/\/+$/u, ""));
+  }
+  return (
+    targets.length === 0 ||
+    targets.some((target) => file === target || file.startsWith(`${target}/`))
+  );
+};
+
+const collects = (collector: Collector, file: string): boolean => {
+  const isTear = /\.tear\.tsx?$/u.test(file);
+  if (collector.type === "tear-test") {
+    return isTear && tearTestCollects(collector.args, file);
+  }
+  if (isTear) {
+    return false;
+  }
+  return collector.type === "files"
     ? collector.files.has(file)
     : bunTestCollects(collector.args, file);
+};
 
 /** Every tracked workspace test file no package `test` script collects. */
 export const uncollectedTestFiles = ({
@@ -218,7 +286,10 @@ export const uncollectedTestFiles = ({
   const byDir = new Map(packages.map((pkg) => [pkg.dir, pkg]));
   const collectors = new Map<string, readonly Collector[]>();
   return files
-    .filter((file) => WORKSPACE_TEST_FILE.test(file))
+    .filter(
+      (file) =>
+        WORKSPACE_TEST_FILE.test(file) || WORKSPACE_TEAR_FILE.test(file),
+    )
     .filter((file) => {
       const dir = file.split("/").slice(0, 2).join("/");
       const pkg = byDir.get(dir);

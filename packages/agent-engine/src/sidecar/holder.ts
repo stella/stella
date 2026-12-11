@@ -152,6 +152,7 @@ export class Holder {
   private readonly options: HolderOptions;
   private readonly host: SidecarHost;
   private readonly journals = new Map<string, Journal>();
+  private readonly pending = new Set<Peer>();
   private current: Peer | null = null;
   private mode: SidecarHolderMode = "serving";
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -176,12 +177,21 @@ export class Holder {
 
   /** Start talking to a new connection. */
   accept(connection: HolderConnection): HolderPeer {
+    if (this.exiting) {
+      connection.close();
+      return {
+        line: () => undefined,
+        tooLarge: () => undefined,
+        closed: () => undefined,
+      };
+    }
     const peer: Peer = {
       connection,
       status: "pending",
       attached: new Set(),
       helloTimer: null,
     };
+    this.pending.add(peer);
     peer.helloTimer = setTimeout(() => {
       this.options.log("closed a connection that did not authenticate");
       this.close(peer);
@@ -231,6 +241,9 @@ export class Holder {
         clearTimeout(journal.expiry);
       }
     }
+    for (const peer of [...this.pending]) {
+      this.close(peer);
+    }
     if (this.current !== null) {
       this.close(this.current);
     }
@@ -238,6 +251,10 @@ export class Holder {
   }
 
   private authenticate(peer: Peer, line: string) {
+    if (this.exiting) {
+      this.close(peer);
+      return;
+    }
     const preamble = parseSidecarHelloPreamble(line);
     if (
       preamble === null ||
@@ -282,6 +299,7 @@ export class Holder {
       this.options.log("a new desktop connection replaced the previous one");
       this.close(this.current);
     }
+    this.pending.delete(peer);
     peer.status = "authenticated";
     this.current = peer;
     this.settle();
@@ -305,6 +323,10 @@ export class Holder {
   }
 
   private command(peer: Peer, line: string) {
+    if (this.exiting) {
+      this.close(peer);
+      return;
+    }
     const parsed = parseSidecarHostLine(line);
     if (parsed.type === "rejected") {
       this.write(
@@ -577,6 +599,7 @@ export class Holder {
   }
 
   private closed(peer: Peer) {
+    this.pending.delete(peer);
     if (peer.helloTimer !== null) {
       clearTimeout(peer.helloTimer);
       peer.helloTimer = null;

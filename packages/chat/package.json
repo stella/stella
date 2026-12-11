@@ -46,7 +46,8 @@
     "clean": "git clean -xdf dist .cache .turbo node_modules",
     "build": "bun --bun tsdown",
     "pack:dry-run": "bun pm pack --dry-run",
-    "test": "bun test src",
+    "test": "bun test src && bun run test:tear",
+    "test:tear": "tear test --seed 20260901 --runs 100",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/chat",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/chat",
@@ -67,6 +68,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@anomaly/tear": "catalog:",
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@tiptap/core": "^3.35.0",

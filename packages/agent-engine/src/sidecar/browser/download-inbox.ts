@@ -415,6 +415,75 @@ const createPlanDeliveries = () => {
 const newest = <K, V>(map: Map<K, V>, limit: number): Map<K, V> =>
   new Map([...map].slice(-limit));
 
+/** Tracks in-flight `take` calls per run so `forgetRun` suppresses late writes. */
+const createTakeTracker = () => {
+  const active = new Map<string, Set<{ forgotten: boolean }>>();
+  return {
+    track: (runId: string) => {
+      const token = { forgotten: false };
+      let runTakes = active.get(runId);
+      if (runTakes === undefined) {
+        runTakes = new Set();
+        active.set(runId, runTakes);
+      }
+      runTakes.add(token);
+      return {
+        isForgotten: () => token.forgotten,
+        release: () => {
+          runTakes.delete(token);
+          if (runTakes.size === 0) {
+            active.delete(runId);
+          }
+        },
+      };
+    },
+    forget: (runId: string) => {
+      for (const token of active.get(runId) ?? []) {
+        token.forgotten = true;
+      }
+    },
+    clear: () => {
+      for (const tokens of active.values()) {
+        for (const token of tokens) {
+          token.forgotten = true;
+        }
+      }
+      active.clear();
+    },
+  };
+};
+
+/**
+ * Records what each shown document's save became, by the document's
+ * address. A saved copy stands: a later refusal for the same document
+ * (one more read stopped for the limit, say) never replaces it.
+ */
+const rememberKnown = (
+  known: Map<string, Map<string, BrowserDownloadOutcome>>,
+  runId: string,
+  settled: readonly {
+    outcome: BrowserDownloadOutcome;
+    shownDocument: string | null;
+  }[],
+) => {
+  const record = known.get(runId) ?? new Map<string, BrowserDownloadOutcome>();
+  for (const { outcome, shownDocument } of settled) {
+    if (shownDocument === null) {
+      continue;
+    }
+    const address = browserDocumentAddress(shownDocument);
+    if (
+      outcome.status === "refused" &&
+      record.get(address)?.status === "saved"
+    ) {
+      continue;
+    }
+    record.delete(address);
+    record.set(address, outcome);
+  }
+  known.set(runId, newest(record, MAX_KNOWN_ADDRESSES));
+};
+
 export const createDownloadInbox = ({
   clock = systemInboxClock,
   home,
@@ -425,6 +494,7 @@ export const createDownloadInbox = ({
   const chats = new Map<string, ChatDownloads>();
   /** What each run's documents became, by address: repeated on a later read. */
   const known = new Map<string, Map<string, BrowserDownloadOutcome>>();
+  const takes = createTakeTracker();
   /** Called whenever a chat's report arrives. */
   const listeners = new Set<() => void>();
   const planDeliveries = createPlanDeliveries();
@@ -474,37 +544,6 @@ export const createDownloadInbox = ({
       signal,
       waitMs,
     });
-  };
-
-  /**
-   * Records what each shown document's save became, by the document's
-   * address. A saved copy stands: a later refusal for the same document
-   * (one more read stopped for the limit, say) never replaces it.
-   */
-  const remember = (
-    runId: string,
-    settled: readonly {
-      outcome: BrowserDownloadOutcome;
-      shownDocument: string | null;
-    }[],
-  ) => {
-    const record =
-      known.get(runId) ?? new Map<string, BrowserDownloadOutcome>();
-    for (const { outcome, shownDocument } of settled) {
-      if (shownDocument === null) {
-        continue;
-      }
-      const address = browserDocumentAddress(shownDocument);
-      if (
-        outcome.status === "refused" &&
-        record.get(address)?.status === "saved"
-      ) {
-        continue;
-      }
-      record.delete(address);
-      record.set(address, outcome);
-    }
-    known.set(runId, newest(record, MAX_KNOWN_ADDRESSES));
   };
 
   return {
@@ -577,52 +616,61 @@ export const createDownloadInbox = ({
         waitMs = DOWNLOAD_SETTLE_WAIT_MS,
       }: TakeOptions,
     ): Promise<TakenDownloads> => {
-      const begun = clock.now();
-      await settle(run, since, signal, waitMs);
-      const chat = chatOf(run.threadId);
-      // Off the list at once, so no other result hands them out too; one
-      // that waited for a run starts saving into this run's folder now.
-      const taken = chat.held.filter((entry) => heldFor(entry, run.runId));
-      chat.held = chat.held.filter((entry) => !heldFor(entry, run.runId));
-      const expired = clock.now() - STARTED_DOWNLOAD_TTL_MS;
-      chat.started = new Map(
-        [...chat.started].filter(([, { at }]) => at >= expired),
-      );
-      // Read now, with the held list: a download that settles while this
-      // result waits for the ones it holds is counted as still saving here
-      // and listed by the next result, never lost between the two.
-      const shownDocument =
-        shownAddress === null ? null : browserDocumentAddress(shownAddress);
-      const saving = savingFor(chat, run.runId);
-      const held = taken.map((entry) =>
-        entry.type === "waiting"
-          ? savingEntry(entry, run.runId, receive(entry.download, run, entry))
-          : entry,
-      );
-      // The saves get what is left of this result's bound, and no more; one
-      // still running is held again for a later result.
-      await settledWithin(held, {
-        clock,
-        ms: Math.max(0, waitMs - (clock.now() - begun)),
-        signal,
-      });
-      const unsaved = held.filter((entry) => entry.settled === null);
-      chat.held = [...unsaved, ...chat.held].slice(-MAX_HELD_DOWNLOADS);
-      const shownSaving = showsAny(shownDocument, [...saving, ...unsaved]);
-      const settled = held.flatMap(
-        ({ settled: outcome, shownDocument: shown }) =>
-          outcome === null ? [] : [{ outcome, shownDocument: shown }],
-      );
-      remember(run.runId, settled);
-      return {
-        downloads: settled.map(({ outcome }) => outcome),
-        saving: saving.length + unsaved.length,
-        shownSaving,
-        shown:
-          shownDocument === null
-            ? null
-            : (known.get(run.runId)?.get(shownDocument) ?? null),
-      };
+      const tracked = takes.track(run.runId);
+      try {
+        const begun = clock.now();
+        await settle(run, since, signal, waitMs);
+        const chat = chatOf(run.threadId);
+        // Off the list at once, so no other result hands them out too; one
+        // that waited for a run starts saving into this run's folder now.
+        const taken = chat.held.filter((entry) => heldFor(entry, run.runId));
+        chat.held = chat.held.filter((entry) => !heldFor(entry, run.runId));
+        const expired = clock.now() - STARTED_DOWNLOAD_TTL_MS;
+        chat.started = new Map(
+          [...chat.started].filter(([, { at }]) => at >= expired),
+        );
+        // Read now, with the held list: a download that settles while this
+        // result waits for the ones it holds is counted as still saving here
+        // and listed by the next result, never lost between the two.
+        const shownDocument =
+          shownAddress === null ? null : browserDocumentAddress(shownAddress);
+        const saving = savingFor(chat, run.runId);
+        const held = taken.map((entry) =>
+          entry.type === "waiting"
+            ? savingEntry(entry, run.runId, receive(entry.download, run, entry))
+            : entry,
+        );
+        // The saves get what is left of this result's bound, and no more; one
+        // still running is held again for a later result.
+        await settledWithin(held, {
+          clock,
+          ms: Math.max(0, waitMs - (clock.now() - begun)),
+          signal,
+        });
+        const unsaved = held.filter((entry) => entry.settled === null);
+        if (!tracked.isForgotten()) {
+          chat.held = [...unsaved, ...chat.held].slice(-MAX_HELD_DOWNLOADS);
+        }
+        const shownSaving = showsAny(shownDocument, [...saving, ...unsaved]);
+        const settled = held.flatMap(
+          ({ settled: outcome, shownDocument: shown }) =>
+            outcome === null ? [] : [{ outcome, shownDocument: shown }],
+        );
+        if (!tracked.isForgotten()) {
+          rememberKnown(known, run.runId, settled);
+        }
+        return {
+          downloads: settled.map(({ outcome }) => outcome),
+          saving: saving.length + unsaved.length,
+          shownSaving,
+          shown:
+            shownDocument === null
+              ? null
+              : (known.get(run.runId)?.get(shownDocument) ?? null),
+        };
+      } finally {
+        tracked.release();
+      }
     },
     /**
      * The run ended: what its documents became is forgotten, and what it
@@ -630,6 +678,7 @@ export const createDownloadInbox = ({
      * are relative to that run's folder.
      */
     forgetRun: (runId: string) => {
+      takes.forget(runId);
       known.delete(runId);
       for (const chat of chats.values()) {
         chat.held = chat.held.filter(
@@ -641,6 +690,7 @@ export const createDownloadInbox = ({
       }
     },
     clear: () => {
+      takes.clear();
       chats.clear();
       known.clear();
       listeners.clear();

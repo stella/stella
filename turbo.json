@@ -2609,6 +2609,11 @@
       "inputs": ["$TURBO_DEFAULT$"],
       "cache": false
     },
+    "test:tear": {
+      "dependsOn": [],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "cache": false
+    },
     "clean": {
       "cache": false
     }
