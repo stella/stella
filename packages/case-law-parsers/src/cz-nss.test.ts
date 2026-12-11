@@ -643,6 +643,74 @@ describe("parseNssDecisionHtml", () => {
   });
 
   describe("section headings in Odůvodnění", () => {
+    test("centred italic lettered titles introduce numbered prose", () => {
+      const { documentAst } = parseNssDecisionHtml(
+        baseInput(`<html><body>
+        <p>Odůvodnění:</p>
+        ${bold("I. Podání")}
+        <p style="text-align:center"><span style="font-style:italic">a)</span> <em>Návrh účastníka</em></p>
+        <p>[1] Soud obdržel návrh.</p>
+        <p style="text-align:center"><i>b) Vyjádření</i></p>
+        <p>[2] Soud obdržel vyjádření.</p>
+      </body></html>`),
+      );
+      const subheadings = documentAst.blocks.flatMap((block) =>
+        block.type === "heading" && block.level === 4 ? [block] : [],
+      );
+      expect(subheadings.map(({ plainText }) => plainText)).toEqual([
+        "a) Návrh účastníka",
+        "b) Vyjádření",
+      ]);
+      expect(subheadings.at(0)?.inlines).toContainEqual({
+        type: "italic",
+        children: [{ type: "text", text: "Návrh účastníka" }],
+      });
+    });
+
+    test.each([
+      [
+        "left-aligned emphasis",
+        "<p><i>a) Posouzení věci</i></p>",
+        "[1] Soud rozhodl.",
+      ],
+      [
+        "plain centred text",
+        '<p style="text-align:center">a) Posouzení věci</p>',
+        "[1] Soud rozhodl.",
+      ],
+      [
+        "partly italic prose",
+        '<p style="text-align:center"><i>a)</i> Posouzení věci</p>',
+        "[1] Soud rozhodl.",
+      ],
+      [
+        "a sentence",
+        '<p style="text-align:center"><i>a) Soud rozhodl.</i></p>',
+        "[1] Soud rozhodl.",
+      ],
+      [
+        "text without numbered prose",
+        '<p style="text-align:center"><i>a) Posouzení věci</i></p>',
+        "Soud rozhodl.",
+      ],
+      [
+        "a list item",
+        '<ol type="a"><li style="text-align:center"><i>a) Posouzení věci</i></li></ol>',
+        "[1] Soud rozhodl.",
+      ],
+    ])("keeps %s out of the subsection outline", (_, markup, following) => {
+      const { documentAst } = parseNssDecisionHtml(
+        baseInput(`<html><body>
+        <p>Odůvodnění:</p>${bold("I. Podání")}${markup}<p>${following}</p>
+      </body></html>`),
+      );
+      expect(
+        documentAst.blocks.some(
+          (block) => block.type === "heading" && block.level === 4,
+        ),
+      ).toBe(false);
+    });
+
     test("detects Roman numeral section headings", () => {
       const html = `<html><body>
         <p style="text-align:center">1 As 1/2025</p>

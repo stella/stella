@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NSS",
   "key": "cz-nss",
-  "parserVersion": 45,
+  "parserVersion": 46,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "An in-document link to a point no block carries (a note's link back to its call, a word processor's bookmark) keeps only its words; links have no separate feature storage. PDF text reads letter-spaced type by glyph position: a space glyph drawn over the letter before it, inside an evenly tracked run, separates no words, so a spaced heading reads as one word; the text layer has no separate feature storage. Recompute procedural review links from the publisher's review table on every held detail page and from the stored opening and holding text; document-only legacy raw retains its existing metadata. A running footer or header that counts its pages after its words (`… 2/13`, `… 2 z 13`) is compared without the count, so it is read as one repeated line and leaves the body, and a paragraph the page break crossed joins again; the AST has no separate feature storage. Recompute US reporter citations against the refreshed reporters-db spellings, which add upper-case and newly listed edition forms (`A3d`, `NE2D`, `P3D`)."
+    "reason": "An in-document link to a point no block carries (a note's link back to its call, a word processor's bookmark) keeps only its words; links have no separate feature storage. PDF text reads letter-spaced type by glyph position: a space glyph drawn over the letter before it, inside an evenly tracked run, separates no words, so a spaced heading reads as one word; the text layer has no separate feature storage. Recompute procedural review links from the publisher's review table on every held detail page and from the stored opening and holding text; document-only legacy raw retains its existing metadata. A running footer or header that counts its pages after its words (`… 2/13`, `… 2 z 13`) is compared without the count, so it is read as one repeated line and leaves the body, and a paragraph the page break crossed joins again; the AST has no separate feature storage. Recompute US reporter citations against the refreshed reporters-db spellings, which add upper-case and newly listed edition forms (`A3d`, `NE2D`, `P3D`). Rebuild the outline from stored markup where centred italic lettered titles introduce numbered reasoning; heading levels have no separate feature storage."
   }
 }

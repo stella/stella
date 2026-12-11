@@ -54,7 +54,10 @@ import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { isComment, isTag, isText } from "@stll/html/nodes";
 import type { AnyNode } from "@stll/html/nodes";
-import { labelledHeading } from "@stll/legal-ast/case-law-heading";
+import {
+  isHeadingTitleShape,
+  labelledHeading,
+} from "@stll/legal-ast/case-law-heading";
 import { closedQuotationParagraphStarts } from "@stll/legal-ast/closed-quotation-paragraphs";
 import { opensWithCourtParagraphMarker } from "@stll/legal-ast/court-paragraph-numbers";
 import {
@@ -73,6 +76,7 @@ import type {
   Inline,
   ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
+import { hasInlineChildren } from "@stll/legal-ast/document-ast";
 import { normalizeInlineLine } from "@stll/legal-ast/inline-line";
 import { withAttestedLetterSpacing } from "@stll/legal-ast/letter-spacing";
 import {
@@ -1062,6 +1066,69 @@ const reasoningHeadingLevel = (plainText: string): 3 | 4 | null => {
     : null;
 };
 
+const LETTERED_HEADING_RE = /^\p{Ll}\)\s+(?<title>\p{Lu}[^\n]*)$/u;
+
+const hasOnlyItalicText = (inlines: readonly Inline[]): boolean =>
+  inlines.every((inline) => {
+    if (inline.type === "italic") {
+      return true;
+    }
+    if (inline.type === "text") {
+      return inline.text.trim() === "";
+    }
+    return !hasInlineChildren(inline) || hasOnlyItalicText(inline.children);
+  });
+
+/** The court centres lettered reasoning titles in italics directly above
+ * the numbered prose they introduce. */
+const isItalicSubheading = (
+  chunk: PChunk,
+  content: ChunkContent,
+  next: PChunk | undefined,
+): boolean => {
+  if (
+    chunk.kind !== "paragraph" ||
+    !chunk.centered ||
+    content.plainText.length >= HEADING_MAX_CHARS ||
+    next?.kind !== "paragraph" ||
+    next.footnote !== null ||
+    !opensWithCourtParagraphMarker(next.plainText)
+  ) {
+    return false;
+  }
+  const title = LETTERED_HEADING_RE.exec(content.plainText)?.groups?.["title"];
+  return (
+    title !== undefined &&
+    isHeadingTitleShape(title) &&
+    hasOnlyItalicText(content.inlines)
+  );
+};
+
+const reasoningHeading = ({
+  chunk,
+  content,
+  next,
+  reasoning,
+  quoted,
+}: {
+  chunk: PChunk;
+  content: ChunkContent;
+  next: PChunk | undefined;
+  reasoning: boolean;
+  quoted: boolean;
+}): { level: 3 | 4; role?: "section-heading" } | null => {
+  if (!reasoning) {
+    return null;
+  }
+  const level = reasoningHeadingLevel(content.plainText);
+  if (level !== null) {
+    return { level };
+  }
+  return !quoted && isItalicSubheading(chunk, content, next)
+    ? { level: 4, role: "section-heading" }
+    : null;
+};
+
 const phaseRole = (
   phase: DocumentPhase,
 ): Pick<ParagraphBlock, "role"> | Record<string, never> => {
@@ -1573,14 +1640,20 @@ const classifyChunks = (chunks: readonly PChunk[]): Block[] => {
 
     const reasoning = REASONING_PHASES.has(phase);
 
-    const headingLevel = reasoning ? reasoningHeadingLevel(plainText) : null;
-    if (headingLevel !== null) {
+    const heading = reasoningHeading({
+      chunk,
+      content,
+      next: chunks[chunkIndex + 1],
+      reasoning,
+      quoted: quotedStarts.has(chunkIndex),
+    });
+    if (heading !== null) {
       blockIndex += 1;
       blocks.push({
         id: makeBlockId(),
         anchorId: makeAnchorId("h", blockIndex),
         type: "heading",
-        level: headingLevel,
+        ...heading,
         inlines,
         plainText,
       });
