@@ -544,6 +544,72 @@ test("rechecks pressure on grant and waits outside the lane", async () => {
   expect(sleptAtStop).toBe(true);
 });
 
+test("alternating normal and degraded pressure shrinks the preparation and finishes", async () => {
+  const { governor, chunking } = runOptions();
+  const preparationSizes: number[] = [];
+  let verdictReads = 0;
+  const run = runOptions({
+    governor: {
+      ...governor,
+      readVerdict: async () => {
+        verdictReads += 1;
+        expect(verdictReads).toBeLessThanOrEqual(4 * DECISIONS());
+        return await Promise.resolve(
+          verdictReads % 2 === 1 ? NORMAL : { kind: "degraded", signals: [] },
+        );
+      },
+    },
+    prepare: async (input) => {
+      preparationSizes.push(input.toRecord - input.fromRecord);
+      return await prepareBulkChunk(input);
+    },
+  });
+  expect(await runBulkLoadPart(run)).toMatchObject({ type: "loaded" });
+  expect(preparationSizes.at(0)).toBe(chunking.initial);
+  expect(preparationSizes.at(1)).toBeLessThan(chunking.initial);
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+});
+
+test.each(["before", "after"] as const)(
+  "operator cancellation of the %s counter sample stops the load",
+  async (phase) => {
+    let writes = 0;
+    let cancelNextRead = false;
+    const write: BulkLoadWriteDoor = async (work) => {
+      writes += 1;
+      const result = await opened(work);
+      cancelNextRead = writes === (phase === "before" ? 1 : 2);
+      return result;
+    };
+    const read: ScopedDb = async (work) => {
+      if (cancelNextRead) {
+        cancelNextRead = false;
+        throw Object.assign(
+          new Error("canceling statement due to user request"),
+          {
+            code: "57014",
+          },
+        );
+      }
+      return await scopedDb(work);
+    };
+    const run = runOptions({ read, write });
+    const inserted = phase === "before" ? 0 : run.chunking.initial;
+    expect(await runBulkLoadPart(run)).toMatchObject({
+      type: "stopped",
+      stop: { type: "operator-cancelled", phase, fromRecord: 0 },
+      summary: { inserted },
+    });
+    expect(await storedDocuments()).toHaveLength(inserted);
+    expect(run.tagged).toEqual([]);
+    expect(
+      run.logs.some(
+        ({ event }) => event === "case_law.bulk_load.counter_sample_failed",
+      ),
+    ).toBe(false);
+  },
+);
+
 test("a failed post-commit counter sample preserves progress and reports missing measurements", async () => {
   let calls = 0;
   let failNextRead = false;

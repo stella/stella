@@ -91,6 +91,13 @@ type BulkLoadRunStop =
   | { type: "refused"; refusal: BulkLoadRefusal; message: string }
   /** The shared load governor held the load past its longest hold. */
   | { type: "governor-stopped"; verdict: VerdictKind }
+  /** An operator cancelled the counter query bracketing the chunk. */
+  | {
+      type: "operator-cancelled";
+      phase: "before" | "after";
+      shardId: string;
+      fromRecord: number;
+    }
   /** A chunk at the floor size still overran its lease or its time. */
   | { type: "floor-overran"; shardId: string; fromRecord: number; size: number }
   /** One chunk position was tried `attempts` times without committing. */
@@ -318,6 +325,7 @@ type ChunkAttempt =
       sleepMs: number;
     }
   | { type: "readmit"; sleepMs: number }
+  | { type: "resize"; size: number }
   | { type: "retry"; reason: ChunkRetry }
   | { type: "overran" }
   | { type: "stopped"; stop: BulkLoadRunStop };
@@ -375,19 +383,19 @@ const attemptChunk = async (
             },
           };
         }
-        if (
-          admission.type === "hold" ||
-          toRecord - fromRecord > admission.size
-        ) {
+        if (admission.type === "hold") {
           return {
             type: "not-loaded" as const,
             attempt: {
               type: "readmit" as const,
-              sleepMs:
-                admission.type === "hold"
-                  ? Math.max(0, admission.until - context.governor.clock())
-                  : 0,
+              sleepMs: Math.max(0, admission.until - context.governor.clock()),
             },
+          };
+        }
+        if (toRecord - fromRecord > admission.size) {
+          return {
+            type: "not-loaded" as const,
+            attempt: { type: "resize" as const, size: admission.size },
           };
         }
         const started = performance.now();
@@ -507,6 +515,19 @@ const loadNextChunk = async (
 ): Promise<ChunkOutcome> => {
   const { chunking, governor } = context;
   const fromRecord = initialFrom;
+  const cancelled = (
+    cause: unknown,
+    phase: "before" | "after",
+  ): BulkLoadRunStop | null =>
+    pgCancellation(cause) === "user_request"
+      ? {
+          type: "operator-cancelled",
+          phase,
+          shardId: shard.key.shardId,
+          fromRecord,
+        }
+      : null;
+  let recheckedSize = chunking.initial;
   let attempt = 0;
   for (;;) {
     context.signal?.throwIfAborted();
@@ -517,12 +538,18 @@ const loadNextChunk = async (
         stop: { type: "governor-stopped", verdict: admission.verdict },
       };
     }
-    const size = Math.min(admission.size, context.leaseCap.size);
+    const size = Math.min(admission.size, context.leaseCap.size, recheckedSize);
     const toRecord = Math.min(shard.records.length, fromRecord + size);
     // db-await-in-loop: the write counters are read around each chunk try, to measure it.
     const before = await Result.tryPromise(
       async () => await readWriteCounters(context.read),
     );
+    if (before.isErr()) {
+      const stop = cancelled(before.error.cause, "before");
+      if (stop !== null) {
+        return { type: "stopped", stop };
+      }
+    }
     const tried = await attemptChunk(context, {
       key: shard.key,
       members: shard.members,
@@ -537,12 +564,21 @@ const loadNextChunk = async (
       await sleepUnlessStopped(governor.sleep, tried.sleepMs, context.signal);
       continue;
     }
+    if (tried.type === "resize") {
+      // The next admission may be more permissive. Retain the smaller grant
+      // for this position so each resize strictly reduces the next preparation.
+      recheckedSize = tried.size;
+      continue;
+    }
     const sampled = before.isErr()
       ? Result.err(before.error)
       : await Result.tryPromise(
           async () => await readWriteDelta(context.read, before.value),
         );
-    if (sampled.isErr()) {
+    const stop = sampled.isErr()
+      ? cancelled(sampled.error.cause, "after")
+      : null;
+    if (sampled.isErr() && stop === null) {
       context.log("case_law.bulk_load.counter_sample_failed", {
         shardId: shard.key.shardId,
         fromRecord,
@@ -581,11 +617,17 @@ const loadNextChunk = async (
         tuplesUpdatedPerDecision:
           delta === null ? null : delta.tuplesUpdated / decisions,
       });
+      if (stop !== null) {
+        return { type: "stopped", stop };
+      }
       await sleepUnlessStopped(governor.sleep, tried.sleepMs, context.signal);
       return { type: "advanced", nextRecord: tried.loaded.progress.nextRecord };
     }
     context.chunks.refused();
     context.refusedWrites.push(delta);
+    if (stop !== null) {
+      return { type: "stopped", stop };
+    }
     if (tried.type === "stopped") {
       return tried;
     }
