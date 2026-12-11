@@ -93,6 +93,7 @@ import {
   TEMPLATE_VERSION_COLUMNS,
   TIME_ENTRY_COLUMNS,
 } from "@/api/handlers/data-exports/records";
+import type { ExportProjection } from "@/api/handlers/data-exports/records";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -310,7 +311,48 @@ const readMatterEntities = async (
     await db(
       async (tx) =>
         await tx
-          .select()
+          .select({
+            id: entities.id,
+            kind: entities.kind,
+            listItemType: entities.listItemType,
+            parentId: entities.parentId,
+            name: entities.name,
+            displayName: entities.displayName,
+            createdBy: entities.createdBy,
+            lastEditedBy: entities.lastEditedBy,
+            currentVersionId: entities.currentVersionId,
+            docSequence: entities.docSequence,
+            status: entities.status,
+            priority: entities.priority,
+            dueDate: entities.dueDate,
+            agendaKind: entities.agendaKind,
+            startAt: entities.startAt,
+            endAt: entities.endAt,
+            occurredAt: entities.occurredAt,
+            remindAt: entities.remindAt,
+            allDay: entities.allDay,
+            timeZone: entities.timeZone,
+            location: entities.location,
+            onlineMeetingUrl: entities.onlineMeetingUrl,
+            availability: entities.availability,
+            sensitivity: entities.sensitivity,
+            organizer: entities.organizer,
+            attendees: entities.attendees,
+            recurrence: entities.recurrence,
+            agendaSource: entities.agendaSource,
+            externalSource: entities.externalSource,
+            externalId: entities.externalId,
+            externalICalUid: entities.externalICalUid,
+            readOnly: entities.readOnly,
+            sortOrder: entities.sortOrder,
+            metadata: entities.metadata,
+            createdAt: entities.createdAt,
+            updatedAt: entities.updatedAt,
+          } satisfies ExportProjection<
+            typeof TASK_COLUMNS,
+            typeof entities,
+            "kind" | "currentVersionId" | "docSequence"
+          >)
           .from(entities)
           .where(
             and(
@@ -913,7 +955,21 @@ const readOrganizationRows = async (reader: PagedReader) => {
     cursor: string | null,
   ) =>
     await tx
-      .select()
+      .select({
+        id: clauses.id,
+        categoryId: clauses.categoryId,
+        title: clauses.title,
+        description: clauses.description,
+        usageNotes: clauses.usageNotes,
+        language: clauses.language,
+        body: clauses.body,
+        metadata: clauses.metadata,
+        currentVersion: clauses.currentVersion,
+        createdBy: clauses.createdBy,
+        updatedBy: clauses.updatedBy,
+        createdAt: clauses.createdAt,
+        updatedAt: clauses.updatedAt,
+      } satisfies ExportProjection<typeof CLAUSE_COLUMNS, typeof clauses>)
       .from(clauses)
       .where(
         and(
