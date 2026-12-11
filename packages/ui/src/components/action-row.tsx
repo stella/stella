@@ -29,8 +29,11 @@ export type ActionRowDensity = "compact" | "default";
 
 const ActionRowContext = createContext<ActionRowDensity | null>(null);
 
-/** The ids of the divided groups that start a line of the row, spaced. */
-const LineStartContext = createContext("");
+/**
+ * The ids of the divided groups that start a line of the row, spaced; `null`
+ * until the row is measured, when a divider could still lead a line.
+ */
+const LineStartContext = createContext<string | null>(null);
 
 /**
  * The gap between items, in a row and in each group inside it, kept in a
@@ -79,17 +82,36 @@ const DIVIDER_CLASS = {
     "bg-border pointer-events-none absolute top-1/2 h-5 w-px -translate-y-1/2 start-[calc(var(--action-row-gap)*-0.5_-_0.5px)]",
 } as const satisfies Record<ActionRowDensity, string>;
 
+/** The row's own divided groups, not those of a row nested in it. */
+const dividedGroups = (row: HTMLDivElement) =>
+  [...row.querySelectorAll("[data-ui-row-divided]")].flatMap((group) =>
+    group instanceof HTMLElement && group.closest("[data-ui-row]") === row
+      ? [group]
+      : [],
+  );
+
+/** Whether a mutation only drew or dropped dividers, which move nothing. */
+const onlyDividers = (record: MutationRecord): boolean =>
+  [...record.addedNodes, ...record.removedNodes].every(
+    (node) => node instanceof Element && node.matches("[data-ui-row-divider]"),
+  );
+
 /**
  * The divided groups of `row` whose inline start is the row's: the first on
  * their line, where a divider would lead the line instead of parting two
- * items. Re-read whenever the row or anything in it resizes, which is
- * whenever its lines can break differently.
+ * items. Re-read whenever the row or anything in it resizes or changes,
+ * which is whenever its lines can break differently.
  */
 const observeLineStarts = (
   row: HTMLDivElement,
-  emit: (ids: string) => void,
+  emit: (ids: string | null) => void,
 ): (() => void) => {
   const measure = () => {
+    const groups = dividedGroups(row);
+    if (groups.length === 0) {
+      emit("");
+      return;
+    }
     const rtl = getComputedStyle(row).direction === "rtl";
     const edge = (element: Element) => {
       const box = element.getBoundingClientRect();
@@ -97,14 +119,9 @@ const observeLineStarts = (
     };
     const rowEdge = edge(row);
     emit(
-      [...row.querySelectorAll("[data-ui-row-divided]")]
-        .flatMap((group) =>
-          group instanceof HTMLElement &&
-          group.closest("[data-ui-row]") === row &&
-          Math.abs(edge(group) - rowEdge) < 1
-            ? [group.dataset["uiRowDivided"] ?? ""]
-            : [],
-        )
+      groups
+        .filter((group) => Math.abs(edge(group) - rowEdge) < 1)
+        .map((group) => group.dataset["uiRowDivided"] ?? "")
         .join(" "),
     );
   };
@@ -113,17 +130,27 @@ const observeLineStarts = (
     return () => undefined;
   }
   const resized = new ResizeObserver(measure);
+  // Items resize without resizing the row (a label that changes), and that
+  // can move where its lines break; a row with no divider has none to place.
   const observeAll = () => {
     resized.disconnect();
     resized.observe(row);
+    if (dividedGroups(row).length === 0) {
+      return;
+    }
     for (const child of row.querySelectorAll(
       "[data-ui-row-item], [data-ui-row-group]",
     )) {
-      resized.observe(child);
+      if (child.closest("[data-ui-row]") === row) {
+        resized.observe(child);
+      }
     }
   };
   observeAll();
-  const changed = new MutationObserver(() => {
+  const changed = new MutationObserver((records) => {
+    if (records.every(onlyDividers)) {
+      return;
+    }
     observeAll();
     measure();
   });
@@ -153,13 +180,13 @@ export const useActionRowDensity = (): ActionRowDensity | null =>
 export const actionRowControlClass = (density: ActionRowDensity): string =>
   CONTROL_CLASS[density];
 
-type ActionRowProps = Omit<ComponentProps<"div">, "className"> & {
+type ActionRowProps = Omit<ComponentProps<"div">, "className" | "ref"> & {
   density: ActionRowDensity;
 };
 
 export const ActionRow = ({ density, ...props }: ActionRowProps) => {
   const [row, setRow] = useState<HTMLDivElement | null>(null);
-  const lineStarts = useObservedValue(row, observeLineStarts, [], "");
+  const lineStarts = useObservedValue(row, observeLineStarts, [], null);
   return (
     <ActionRowContext value={density}>
       <LineStartContext value={lineStarts}>
@@ -196,7 +223,11 @@ export const ActionRowGroup = ({
 }: ActionRowGroupProps) => {
   const density = useRowDensity("ActionRowGroup");
   const id = useId();
-  const startsLine = use(LineStartContext).split(" ").includes(id);
+  const lineStarts = use(LineStartContext);
+  const divided =
+    lead === "divider" &&
+    lineStarts !== null &&
+    !lineStarts.split(" ").includes(id);
   return (
     <div
       {...props}
@@ -208,7 +239,7 @@ export const ActionRowGroup = ({
       data-ui-row-divided={lead === "divider" ? id : undefined}
       data-ui-row-group=""
     >
-      {lead === "divider" && !startsLine && (
+      {divided && (
         <span
           aria-hidden="true"
           className={DIVIDER_CLASS[density]}

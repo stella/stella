@@ -261,7 +261,7 @@ export const expectUniformRow = async (
 ): Promise<void> => {
   const tolerancePx = ROW_METRIC_TOLERANCE_PX;
   await waitForStableGeometry(page, row, sampling);
-  const measured = await row.evaluate((root) => {
+  const measured = await row.evaluate((root, lineTolerancePx) => {
     const own = (selector: string) =>
       [...root.querySelectorAll(selector)].filter(
         (element) =>
@@ -347,29 +347,49 @@ export const expectUniformRow = async (
       return rects.filter((rect) => rect.width > 1 && rect.height > 1);
     };
     // A divider is a rule with no glyphs or text: its box is its ink.
-    const dividers = own("[data-ui-row-divider], [data-ui-row-separator]").map(
-      (element) => {
-        const box = element.getBoundingClientRect();
-        return {
-          centre: box.top + box.height / 2,
-          end: box.right,
-          start: box.left,
-        };
-      },
-    );
+    const dividers = own("[data-ui-row-divider]").map((element) => {
+      const box = element.getBoundingClientRect();
+      return {
+        centre: box.top + box.height / 2,
+        end: box.right,
+        start: box.left,
+      };
+    });
     const spaced = own("[data-ui-row-item]").map((element) => {
       const box = element.getBoundingClientRect();
       const rects = ink(element);
       return {
         centre: box.top + box.height / 2,
         end: Math.max(...rects.map((rect) => rect.right)),
-        label: (element.textContent ?? "").trim() || "|",
+        label: element.textContent.trim() || "|",
         painted: rects.length > 0,
         start: Math.min(...rects.map((rect) => rect.left)),
       };
     });
-    return { dividers, items, spaced };
-  });
+    // A divided group draws its divider exactly when an item precedes it
+    // on its line, on its inline-start side.
+    const rtl = getComputedStyle(root).direction === "rtl";
+    const divided = own("[data-ui-row-divided]").map((group) => {
+      const box = group.getBoundingClientRect();
+      const centre = box.top + box.height / 2;
+      const preceded = own("[data-ui-row-item]").some((item) => {
+        if (group.contains(item)) {
+          return false;
+        }
+        const other = item.getBoundingClientRect();
+        return (
+          Math.abs(other.top + other.height / 2 - centre) <= lineTolerancePx &&
+          (rtl ? other.left >= box.right - 1 : other.right <= box.left + 1)
+        );
+      });
+      return {
+        drawn: group.querySelector(":scope > [data-ui-row-divider]") !== null,
+        label: group.textContent.trim(),
+        preceded,
+      };
+    });
+    return { dividers, divided, items, spaced };
+  }, ROW_LINE_TOLERANCE_PX);
   const [first] = measured.items;
   if (first === undefined || measured.items.length < 2) {
     throw new Error("The row must hold at least two items to compare");
@@ -426,6 +446,10 @@ export const expectUniformRow = async (
         ];
   });
   expect(misplaced).toEqual([]);
+  expect(
+    measured.divided.filter((group) => group.drawn !== group.preceded),
+    "a divided group draws its divider exactly when an item precedes it on its line",
+  ).toEqual([]);
   // Gaps are read per line, in visual order, so a wrapped row and a
   // right-to-left one are measured alike.
   const lines = new Map<
