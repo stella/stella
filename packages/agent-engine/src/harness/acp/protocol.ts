@@ -86,7 +86,7 @@ export const ACP_AGENT_NOTIFICATIONS = {
 } as const;
 
 /** Known states reported by `auth/status` and `auth/status_update`. */
-export const ACP_AUTH_STATES = [
+const ACP_AUTH_STATES = [
   "authenticated",
   "unauthenticated",
   "not_required",
