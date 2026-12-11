@@ -650,6 +650,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("count-gated-completion.fixture.ts", [
     "count-gated-completion/count-gated-completion",
   ]),
+  fixtureRuleOverride("no-object-shape-mutation.fixture.ts", [
+    "no-object-shape-mutation/no-object-shape-mutation",
+  ]),
   fixtureRuleOverride("no-adhoc-loader.fixture.tsx", [
     "no-adhoc-loader/no-adhoc-loader",
   ]),
@@ -1708,6 +1711,7 @@ const config = defineConfig({
   rules: {
     "confine-aggregate-lock/confine-aggregate-lock": "error",
     "count-gated-completion/count-gated-completion": "error",
+    "no-object-shape-mutation/no-object-shape-mutation": "error",
     "require-static-timeout-label/require-static-timeout-label": "error",
     "no-raw-sha256/no-raw-sha256": "error",
     // Weak algorithms everywhere; public-key cryptography only in the owners
@@ -2599,6 +2603,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-parser-inline-flatten.ts",
     "./.oxlint-plugins/confine-aggregate-lock.ts",
     "./.oxlint-plugins/count-gated-completion.ts",
+    "./.oxlint-plugins/no-object-shape-mutation.ts",
     "./.oxlint-plugins/no-direct-status-set.ts",
     "./.oxlint-plugins/no-discarded-transition-result.ts",
     "./.oxlint-plugins/queue-worker-error-sink.ts",
