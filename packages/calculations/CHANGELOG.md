@@ -1,5 +1,11 @@
 # @stll/calculations
 
+## 0.1.6
+
+### Patch Changes
+
+- [#10721](https://github.com/stella/stella/pull/10721) [`d1cee25`](https://github.com/stella/stella/commit/d1cee2551b54df8d152fa6804f9bf8e8269fdcd8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Handle blank-coercing scalar text payloads in `pruneIncomplete`, non-finite numeric operands in `evaluateCondition`, negated groups in `conditionIncludesKind`, and safe-integer overflow in money column reductions.
+
 ## 0.1.5
 
 ### Patch Changes

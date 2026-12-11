@@ -1,5 +1,17 @@
 # @stll/cli
 
+## 9.3.0
+
+### Minor Changes
+
+- [#10479](https://github.com/stella/stella/pull/10479) [`692d6aa`](https://github.com/stella/stella/commit/692d6aae88baf29250b4f1806a4d89bb7867757c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `invoices.delete` deletes an issued invoice that may still be removed, given `confirm` and a `reason`, and releases its series number. The new `invoices.corrections.create` corrects a delivered invoice of a VAT payer with a credit note and a linked replacement draft. `invoices.get` returns `removal`, which says which of the two applies or what to do first.
+
+### Patch Changes
+
+- [#10666](https://github.com/stella/stella/pull/10666) [`69d07d7`](https://github.com/stella/stella/commit/69d07d7f759f3ee532dc79a637d0b6667b2c2098) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A `read_statute_provisions` entry with status `uncovered_date` states its `reason`: `no_version_in_force`, or `publisher_window_inconsistent` when the publisher's version dates leave the applicable version undecided.
+
+- [#10670](https://github.com/stella/stella/pull/10670) [`41333a8`](https://github.com/stella/stella/commit/41333a81c2d889dc264c7bab65dffa4930ddbdd8) Thanks [@andreadorizza](https://github.com/andreadorizza)! - `capability sharepoint` gains `links-get`, `links-update`, `links-delete` and `links-sync`: read a document's link to the SharePoint or OneDrive file it was imported from, choose whether it is kept up to date, unlink it, or bring it up to date now. `imports-create` takes `mode`: `snapshot` copies the file once, `synced` keeps the document up to date.
+
 ## 9.2.0
 
 ### Minor Changes
