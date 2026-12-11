@@ -543,7 +543,7 @@ describe("isApprovalPart", () => {
   test("does not treat legacy dynamic tool parts as approval parts", () => {
     const part = {
       approval: { id: "approval-1" },
-      input: { ico: "27082440" },
+      input: { ico: "99000008" },
       providerExecuted: false,
       state: "approval-requested",
       toolCallId: "tool-call-1",
@@ -555,8 +555,8 @@ describe("isApprovalPart", () => {
 
   test("does not treat legacy public ARES output as an approval part", () => {
     const part = {
-      input: { ico: "27082440" },
-      output: { ico: "27082440", name: "Alza.cz a.s." },
+      input: { ico: "99000008" },
+      output: { ico: "99000008", name: "Lhotická energetika a.s." },
       state: "output-available",
       toolCallId: "tool-call-1",
       type: "tool-ares_lookup_company",
