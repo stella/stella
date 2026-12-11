@@ -26,6 +26,7 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorTag } from "@/api/lib/errors/error-tag";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/corpus-pack-refs";
 import {
   openRawSourceWriteWindow,
   RAW_SOURCE_FAMILY,
@@ -204,7 +205,7 @@ await runScriptWithErrorOutput(async () => {
         const changed = await ingestionDb(async (tx) => {
           await setSharedStatementTimeout(tx, STATEMENT_TIMEOUT_MS);
           await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
-          return executedRows(
+          const completed = executedRows(
             await tx.execute(
               completeSkUsRawStatement({
                 sourceId,
@@ -215,6 +216,12 @@ await runScriptWithErrorOutput(async () => {
               }),
             ),
           );
+          // The statement moved the raw pointer off `oldKey`.
+          await recordCorpusPackRefsTx(
+            tx,
+            completed.length === 1 ? [cursor.id] : [],
+          );
+          return completed;
         });
         return changed.length === 1 ? "completed" : "concurrent_write";
       },

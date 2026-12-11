@@ -1,18 +1,7 @@
 import { panic, Result } from "better-result";
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  isNull,
-  lte,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, inArray, lte, notExists, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
-import type { PgColumn } from "drizzle-orm/pg-core";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -40,12 +29,9 @@ import {
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
-import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/corpus-pack-refs";
 import { reclaimCorpusUpload } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
-import { selectCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 const CLEANUP_RETRY_MAX_DELAY_MS = DAY_IN_MS;
@@ -670,101 +656,6 @@ export const releaseCaseLawCorpusUploadIntentsTx = async (
         ),
       ),
     );
-};
-
-/**
- * The decision row's live pointer for each pack member kind. A new member
- * kind does not typecheck until it names the column that keeps it alive.
- * `parsed_source_raw_s3_key` is parse provenance, not a live pointer.
- */
-export const PACK_MEMBER_POINTER = {
-  text: caseLawDecisions.textS3Key,
-  sections: caseLawDecisions.normalizedS3Key,
-  ast: caseLawDecisions.astS3Key,
-  raw: caseLawDecisions.sourceRawS3Key,
-} as const satisfies Record<PackMemberKind, PgColumn>;
-
-/**
- * Record which pack each of these decisions' rows now addresses, every
- * member kind, from the pointers the rows hold in this transaction. Call it
- * in the transaction that writes those pointers, after the write. Two reads,
- * one delete and one insert for any number of decisions.
- *
- * A redacted row and a tombstoned location make no reference: a denied
- * address never gets one back (`writeCorpusTombstonesTx`), and the delete
- * drops one that is still there.
- *
- * Delete-then-insert rather than an upsert: a repoint may move a decision
- * from a pack to standalone objects, and the reference that stops being true
- * has to go with it or it would pin a pack nothing reaches any more.
- */
-export const recordCorpusPackRefsTx = async (
-  tx: Transaction,
-  decisionIds: readonly SafeId<"caseLawDecision">[],
-): Promise<void> => {
-  if (decisionIds.length === 0) {
-    return;
-  }
-  const rows = await tx
-    .select({ decisionId: caseLawDecisions.id, ...PACK_MEMBER_POINTER })
-    .from(caseLawDecisions)
-    .where(
-      and(
-        inArray(caseLawDecisions.id, [...decisionIds]),
-        isNull(caseLawDecisions.redactedAt),
-      ),
-    );
-  const packed = rows.flatMap((row) =>
-    PACK_MEMBER_KINDS.flatMap((kind) => {
-      const storedKey = row[kind];
-      if (storedKey === null) {
-        return [];
-      }
-      const location = parseCorpusLocation(storedKey);
-      return location.type === "packed"
-        ? [
-            {
-              decisionId: row.decisionId,
-              kind,
-              packKey: location.packKey,
-              location: storedKey,
-            },
-          ]
-        : [];
-    }),
-  );
-  const denied =
-    packed.length === 0
-      ? new Set<string>()
-      : await selectCorpusTombstones(
-          tx,
-          packed.map(({ location }) => location),
-        );
-  const refs = packed.filter(({ location }) => !denied.has(location));
-  await tx.delete(caseLawCorpusPackRefs).where(
-    and(
-      inArray(caseLawCorpusPackRefs.decisionId, [...decisionIds]),
-      refs.length === 0
-        ? undefined
-        : sql`(${caseLawCorpusPackRefs.decisionId}, ${caseLawCorpusPackRefs.kind}) NOT IN (${sql.join(
-            refs.map(({ decisionId, kind }) => sql`(${decisionId}, ${kind})`),
-            sql`, `,
-          )})`,
-    ),
-  );
-  if (refs.length === 0) {
-    return;
-  }
-  await tx
-    .insert(caseLawCorpusPackRefs)
-    .values(refs)
-    .onConflictDoUpdate({
-      target: [caseLawCorpusPackRefs.decisionId, caseLawCorpusPackRefs.kind],
-      ...replayWrite(caseLawCorpusPackRefs, {
-        packKey: sql`excluded.pack_key`,
-        location: sql`excluded.location`,
-      }),
-    });
 };
 
 export type CaseLawCorpusUploadApplyResult =

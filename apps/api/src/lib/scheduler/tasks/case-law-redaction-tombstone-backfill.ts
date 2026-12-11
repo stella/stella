@@ -20,6 +20,10 @@ import {
   enqueueStoredCaseLawCorpusKeyCleanupsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
+  packPointersMovedSql,
+  recordMovedCorpusPackRefsTx,
+} from "@/api/lib/legal-search/corpus-pack-refs";
+import {
   lockCaseLawProjectabilitySourcesTx,
   projectCaseLawDecisionsTx,
 } from "@/api/lib/legal-search/corpus-projectability-write";
@@ -198,7 +202,12 @@ export const backfillCaseLawRedactionTombstones: SchedulerTask = async ({
                 isNull(caseLawDecisions.redactedAt),
               ),
             )
-            .returning({ id: caseLawDecisions.id });
+            .returning({
+              id: caseLawDecisions.id,
+              packPointersMoved: packPointersMovedSql,
+            });
+    // A redacted row keeps no pack reference.
+    await recordMovedCorpusPackRefsTx(tx, repaired);
     // The tombstone settles each decision and redacts it, both projection
     // inputs: project every one (as an erasure) in this transaction.
     if (projectionLock !== null) {

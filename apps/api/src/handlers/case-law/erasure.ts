@@ -47,6 +47,10 @@ import {
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  packPointersMovedSql,
+  recordMovedCorpusPackRefsTx,
+} from "@/api/lib/legal-search/corpus-pack-refs";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import {
   caseLawCorpusTombstoneWriter,
@@ -1130,10 +1134,15 @@ const eraseFencedDecision = async ({
         sourceRawPartPresence: null,
       });
       // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
-      await tx
+      const cleared = await tx
         .update(caseLawDecisions)
         .set(objectKeys.set)
-        .where(and(objectKeys.setWhere, eq(caseLawDecisions.id, decisionId)));
+        .where(and(objectKeys.setWhere, eq(caseLawDecisions.id, decisionId)))
+        .returning({
+          id: caseLawDecisions.id,
+          packPointersMoved: packPointersMovedSql,
+        });
+      await recordMovedCorpusPackRefsTx(tx, cleared);
       const identityKeys = replayWrite(caseLawDecisionSourceIdentities, {
         sourceRawS3Key: null,
         sourceRawContentType: null,

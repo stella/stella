@@ -17,6 +17,10 @@ import {
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
+import {
+  packPointersMovedSql,
+  recordMovedCorpusPackRefsTx,
+} from "@/api/lib/legal-search/corpus-pack-refs";
 
 /**
  * The writes of the columns `corpus-projectability.ts` reads, each projected into every active
@@ -96,6 +100,29 @@ const lockRowSourceTx = async (
       };
 };
 
+/** A decision's columns, with the pack references of the pointers it moved. */
+const writeCaseLawCorpusColumnsTx = async (
+  tx: Transaction,
+  input: Extract<WriteProjectedCorpusColumnsInput, { family: "case_law" }>,
+): Promise<{ id: SafeId<"caseLawDecision"> }[]> => {
+  // audit: skip - derived public corpus storage bookkeeping
+  const rows = await tx
+    .update(caseLawDecisions)
+    .set({
+      textS3Key: input.columns.textS3Key,
+      normalizedS3Key: input.columns.normalizedS3Key,
+      astS3Key: input.columns.astS3Key,
+      contentHash: input.columns.contentHash,
+    })
+    .where(and(eq(caseLawDecisions.id, input.id), input.where))
+    .returning({
+      id: caseLawDecisions.id,
+      packPointersMoved: packPointersMovedSql,
+    });
+  await recordMovedCorpusPackRefsTx(tx, rows);
+  return rows.map(({ id }) => ({ id }));
+};
+
 /**
  * Write a row's corpus object pointers or content hash under the caller's
  * compare-and-set, and project the row in the same transaction. Returns
@@ -112,16 +139,7 @@ export const writeProjectedCorpusColumnsTx = async (
   // audit: skip - derived public corpus storage bookkeeping
   const recorded =
     input.family === "case_law"
-      ? await tx
-          .update(caseLawDecisions)
-          .set({
-            textS3Key: input.columns.textS3Key,
-            normalizedS3Key: input.columns.normalizedS3Key,
-            astS3Key: input.columns.astS3Key,
-            contentHash: input.columns.contentHash,
-          })
-          .where(and(eq(caseLawDecisions.id, input.id), input.where))
-          .returning({ id: caseLawDecisions.id })
+      ? await writeCaseLawCorpusColumnsTx(tx, input)
       : await tx
           .update(legislationDocuments)
           .set({

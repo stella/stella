@@ -115,6 +115,10 @@ import type {
   CorpusPackBatchOutcome,
   CorpusTransfer,
 } from "@/api/lib/legal-search/corpus-pack-batch";
+import {
+  packPointersMovedSql,
+  recordMovedCorpusPackRefsTx,
+} from "@/api/lib/legal-search/corpus-pack-refs";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
@@ -1161,9 +1165,15 @@ const writeOwnedPayloadTx = async ({
   id,
   where,
   values,
+  settled,
 }: Omit<OwnedDecisionOptions, "tx"> & {
   tx: CitationGraphTransaction<Transaction>;
   values: PgUpdateSetSource<typeof caseLawDecisions>;
+  /**
+   * Written inside a corpus settlement, which records the row's pack
+   * references itself (`settleReservedCaseLawCorpusUpload`).
+   */
+  settled: boolean;
 }) =>
   (
     await writeDecisionResolution(tx, [id], async (rowTx) => {
@@ -1171,11 +1181,18 @@ const writeOwnedPayloadTx = async ({
       const matched = await lockOwnedDecision({ tx: rowTx, id, where });
       const write = replayWrite(caseLawDecisions, values);
       // audit: skip — queue backfill of public case-law text; no user action
-      const updated = await rowTx
+      const rows = await rowTx
         .update(caseLawDecisions)
         .set(write.set)
         .where(and(eq(caseLawDecisions.id, id), where, write.setWhere))
-        .returning({ id: caseLawDecisions.id });
+        .returning({
+          id: caseLawDecisions.id,
+          packPointersMoved: packPointersMovedSql,
+        });
+      if (!settled) {
+        await recordMovedCorpusPackRefsTx(rowTx, rows);
+      }
+      const updated = rows.map((row) => ({ id: row.id }));
       return {
         value: { matched, updated },
         written: writtenDecisions(updated),
@@ -1245,6 +1262,7 @@ const storeBackfilledDocumentOwned = async ({
     tx: CitationGraphTransaction<Transaction>,
     written: WriteCorpusResult | null,
     projectionLock: ActiveCorpusProjectionSourceLock | null,
+    settled: boolean,
   ): Promise<boolean> => {
     // Under canonical storage the payload this store just wrote to object
     // storage is the one readers get, so persisting it into the columns as
@@ -1272,6 +1290,7 @@ const storeBackfilledDocumentOwned = async ({
       id: decision.id,
       where: ownerPredicate,
       values,
+      settled,
     });
     const applied =
       replayWriteOutcome(updated, matched).status !== "ownership-lost";
@@ -1295,7 +1314,7 @@ const storeBackfilledDocumentOwned = async ({
         family: "case_law",
         entityId: decision.id,
       });
-      return await applyStoredPayload(tx, null, projectionLock);
+      return await applyStoredPayload(tx, null, projectionLock, false);
     });
   } else {
     // One decision, so a batch of one member set: the same path a page of
@@ -1340,7 +1359,7 @@ const storeBackfilledDocumentOwned = async ({
           CitationGraphTransaction<Transaction>
         >({
           apply: async ({ projectionLock, tx, written }) => ({
-            type: (await applyStoredPayload(tx, written, projectionLock))
+            type: (await applyStoredPayload(tx, written, projectionLock, true))
               ? "applied"
               : "superseded",
           }),
@@ -1453,11 +1472,16 @@ const writeDeferredDocumentState = async (
     updatedAt: sql`${caseLawDecisions.updatedAt}`,
   });
   // audit: skip — queue bookkeeping on public case-law rows; no user action
-  return await tx
+  const rows = await tx
     .update(caseLawDecisions)
     .set(write.set)
     .where(and(where, write.setWhere))
-    .returning({ id: caseLawDecisions.id });
+    .returning({
+      id: caseLawDecisions.id,
+      packPointersMoved: packPointersMovedSql,
+    });
+  await recordMovedCorpusPackRefsTx(tx, rows);
+  return rows.map(({ id }) => ({ id }));
 };
 
 /**
@@ -1693,7 +1717,11 @@ const markDocumentUnavailableOwned = async ({
           holdsClaimedSource(decision.sourceHash),
         ),
       )
-      .returning({ id: caseLawDecisions.id });
+      .returning({
+        id: caseLawDecisions.id,
+        packPointersMoved: packPointersMovedSql,
+      });
+    await recordMovedCorpusPackRefsTx(tx, updated);
     if (updated.length > 0 && projectionLock !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionLock,

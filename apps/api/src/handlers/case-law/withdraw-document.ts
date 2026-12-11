@@ -38,6 +38,10 @@ import {
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
+  packPointersMovedSql,
+  recordMovedCorpusPackRefsTx,
+} from "@/api/lib/legal-search/corpus-pack-refs";
+import {
   deleteCorpusDocument,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
@@ -543,10 +547,15 @@ const withdrawDocument = async <Refused>(
       normalizedS3Key: null,
       astS3Key: null,
     });
-    await tx
+    const emptied = await tx
       .update(caseLawDecisions)
       .set(write.set)
-      .where(and(write.setWhere, eq(caseLawDecisions.id, decisionId)));
+      .where(and(write.setWhere, eq(caseLawDecisions.id, decisionId)))
+      .returning({
+        id: caseLawDecisions.id,
+        packPointersMoved: packPointersMovedSql,
+      });
+    await recordMovedCorpusPackRefsTx(tx, emptied);
     // A mirror write already in flight would otherwise settle the payload
     // back onto the row it was just taken off.
     const cancelledIntents = await cancelCaseLawCorpusUploadIntents({

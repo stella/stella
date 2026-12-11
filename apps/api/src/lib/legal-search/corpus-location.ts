@@ -1,4 +1,6 @@
 import { panic } from "better-result";
+import { sql } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 
 /**
  * Where a corpus payload's bytes live.
@@ -78,6 +80,33 @@ export const parseCorpusLocation = (value: string): CorpusLocation => {
     length: parseSafeInteger(length, value),
     sha256,
   };
+};
+
+// The grammar of `PACKED_LOCATION_PATTERN` for a statement that derives pack
+// keys from stored addresses; `corpus-pack-refs.db.test.ts` holds the two to
+// the same answers. The address suffix never contains `@`, so the key ends at
+// the last one; only that short suffix goes through a pattern, and the digest
+// length is a string length, since a whole-address pattern with a 64-fold
+// repetition is what a recording statement would spend its time on.
+const PACKED_LOCATION_SUFFIX_SQL_PATTERN = "^[0-9]+\\+[0-9]+#[0-9a-f]+$";
+const PACKED_LOCATION_DIGEST_LENGTH = 64;
+
+/** The pack key of a stored address in SQL: NULL unless the address is packed. */
+export const packedLocationPackKeySql = (
+  location: SQLWrapper,
+): SQL<string | null> => {
+  const prefix = PACKED_LOCATION_PREFIX.length;
+  // 1-based distance of the last `@` and `#` from the end; 0 when absent.
+  const lastAt = sql`strpos(reverse(${location}), '@')`;
+  const lastHash = sql`strpos(reverse(${location}), '#')`;
+  return sql<string | null>`CASE
+    WHEN starts_with(${location}, ${PACKED_LOCATION_PREFIX}::text)
+      AND ${lastAt} > 0
+      AND length(${location}) - ${lastAt} > ${prefix}::int
+      AND right(${location}, ${lastAt} - 1) ~ ${PACKED_LOCATION_SUFFIX_SQL_PATTERN}::text
+      AND ${lastHash} - 1 = ${PACKED_LOCATION_DIGEST_LENGTH}::int
+    THEN substr(${location}, ${prefix + 1}::int, length(${location}) - ${lastAt} - ${prefix}::int)
+  END`;
 };
 
 export const formatCorpusLocation = (location: CorpusLocation): string => {

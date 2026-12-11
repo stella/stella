@@ -88,6 +88,10 @@ import {
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  packPointersMovedSql,
+  recordMovedCorpusPackRefsTx,
+} from "@/api/lib/legal-search/corpus-pack-refs";
 import { releaseWithdrawalHoldsAtTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
@@ -360,11 +364,11 @@ const refreshDecisionRowTx = async (
   // A stale date basis takes the same path as an update that matched no row.
   const updated = staleDatePolicyBasis
     ? []
-    : await tx
-        .update(caseLawDecisions)
-        .set(set)
-        .where(where)
-        .returning({ id: caseLawDecisions.id });
+    : await tx.update(caseLawDecisions).set(set).where(where).returning({
+        id: caseLawDecisions.id,
+        packPointersMoved: packPointersMovedSql,
+      });
+  await recordMovedCorpusPackRefsTx(tx, updated);
 
   await releaseEndedWithdrawalHolds(tx, {
     updated: updated.length > 0,
@@ -426,7 +430,7 @@ const refreshDecisionRowTx = async (
       });
     }
     if (payloadState.differs) {
-      await tx
+      const written = await tx
         .update(caseLawDecisions)
         .set({ ...payloadColumns, updatedAt: new Date() })
         .where(
@@ -434,7 +438,12 @@ const refreshDecisionRowTx = async (
             eq(caseLawDecisions.id, existing.id),
             eq(caseLawDecisions.sourceId, sourceId),
           ),
-        );
+        )
+        .returning({
+          id: caseLawDecisions.id,
+          packPointersMoved: packPointersMovedSql,
+        });
+      await recordMovedCorpusPackRefsTx(tx, written);
     }
   }
 

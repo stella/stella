@@ -10,10 +10,10 @@ import {
 } from "@/api/db/schema";
 import {
   corpusUploadCleanupDelayMs,
-  PACK_MEMBER_POINTER,
   planCorpusUploadIntentCleanup,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
+import { PACK_MEMBER_POINTER } from "@/api/lib/legal-search/corpus-pack-refs";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
 const source = readFileSync(

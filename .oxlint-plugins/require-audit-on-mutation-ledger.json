@@ -1062,14 +1062,6 @@
     "reason": "Shared public corpus or index maintenance with no tenant actor."
   },
   {
-    "id": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts::recordCorpusPackRefsTx",
-    "writes": {
-      "delete:caseLawCorpusPackRefs": 1,
-      "insert:caseLawCorpusPackRefs": 1
-    },
-    "reason": "Shared public corpus or index maintenance with no tenant actor."
-  },
-  {
     "id": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts::reserveCaseLawCorpusUploadIntents.try",
     "writes": {
       "insert:caseLawCorpusUploadIntents": 2,

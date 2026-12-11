@@ -18,6 +18,10 @@ import {
   rawSweepSettleAfter,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import {
+  packPointersMovedSql,
+  recordMovedCorpusPackRefsTx,
+} from "@/api/lib/legal-search/corpus-pack-refs";
+import {
   classifyCaseLawRawKey,
   copyRawObject,
   homeRawPayloadObjects,
@@ -441,13 +445,18 @@ const movePayload = async ({
       return false;
     }
     // audit: skip — storage-layout maintenance; the row's content is unchanged
-    await tx
+    const repointed = await tx
       .update(caseLawDecisions)
       .set({
         sourceRawS3Key: writtenKey,
         updatedAt: sql`${caseLawDecisions.updatedAt}`,
       })
-      .where(eq(caseLawDecisions.id, row.id));
+      .where(eq(caseLawDecisions.id, row.id))
+      .returning({
+        id: caseLawDecisions.id,
+        packPointersMoved: packPointersMovedSql,
+      });
+    await recordMovedCorpusPackRefsTx(tx, repointed);
     return true;
   });
   return {
