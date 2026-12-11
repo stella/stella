@@ -26,6 +26,7 @@
     "@stll/api-contract": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/locales": "workspace:*",
+    "@stll/png-encode": "workspace:*",
     "better-result": "catalog:",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",

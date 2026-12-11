@@ -233,6 +233,9 @@
     "packages/parameter-store": {
       "entry": ["src/read-parameter.ts", "src/**/*.test.ts"]
     },
+    "packages/png-encode": {
+      "entry": ["src/**/*.test.ts"]
+    },
     "packages/portable-path": {
       "entry": ["src/**/*.test.ts"]
     },

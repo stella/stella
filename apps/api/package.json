@@ -191,6 +191,7 @@
     "@stll/money": "workspace:*",
     "@stll/parameter-store": "workspace:*",
     "@stll/permissions": "workspace:*",
+    "@stll/png-encode": "workspace:*",
     "@stll/portable-path": "workspace:*",
     "@stll/pst-reader": "workspace:*",
     "@stll/recording-wasm": "workspace:*",
