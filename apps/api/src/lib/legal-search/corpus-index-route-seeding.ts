@@ -68,7 +68,7 @@ import type { Transaction } from "@/api/db/types";
 import {
   lockCorpusIndexGenerationSeedingPass,
   lockCorpusIndexGenerationShared,
-} from "@/api/lib/db/aggregate-lock";
+} from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {

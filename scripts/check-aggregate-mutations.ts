@@ -42,6 +42,10 @@ type Identifier = Extract<Node, { type: "Identifier" }>;
 const ROOT = path.resolve(import.meta.dir, "..");
 const API = "apps/api/src/";
 const REGISTRY = `${API}lib/db/aggregate-lock.ts`;
+const AGGREGATE_LOCK_MODULES = new Set([
+  REGISTRY,
+  `${API}lib/db/aggregate-lock/corpus-projection.ts`,
+]);
 const REGISTRY_DIRECTORY = `${API}lib/db/aggregate-lock-entries`;
 const OWNER = `${API}lib/db/aggregate-mutation-declaration.ts`;
 const API_HANDLERS = `${API}lib/api-handlers.ts`;
@@ -1592,7 +1596,7 @@ const calleeImplementation = ({
   if (
     binding?.kind !== "import" ||
     binding.module === undefined ||
-    binding.module === REGISTRY ||
+    AGGREGATE_LOCK_MODULES.has(binding.module) ||
     !binding.module.startsWith(root)
   ) {
     return undefined;
