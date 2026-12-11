@@ -14,6 +14,7 @@ import type {
 import type { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
 
 /** Emitted when a supplement's judgment could not be rebuilt to compose it. */
 export const SUPPLEMENT_JUDGMENT_UNREADABLE =
@@ -98,6 +99,11 @@ export type ProcessSupplementResult =
         | (typeof SUPPLEMENT_RETRY_REASON)[keyof typeof SUPPLEMENT_RETRY_REASON];
     };
 
+export type SupplementStoredRawReader = (
+  key: string,
+  owner: CaseLawPayloadOwner,
+) => ReturnType<StoredRawResultReader>;
+
 export type ProcessSupplementOptions = {
   supplement: DecisionSupplement;
   sourceId: SafeId<"caseLawSource">;
@@ -112,7 +118,7 @@ export type ProcessSupplementOptions = {
   nextObservationOrder: () => Promise<bigint>;
   /** Rebuilds the judgment from its stored payload: the adapter's replay. */
   reparseStoredRaw: NonNullable<SourceAdapter["reparseStoredRaw"]>;
-  readStoredRaw?: StoredRawResultReader | undefined;
+  readStoredRaw?: SupplementStoredRawReader | undefined;
   corpus?: CaseLawCorpusDependencies;
   polarityRules?: RuleCache | undefined;
   /** Test seam; production absorbs through the corpus stores. */

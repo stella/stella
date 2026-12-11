@@ -430,7 +430,9 @@ describe.skipIf(!runEngineTests)(
           await measurePage(1);
         const { page, statements: manyStatementCount } = await measurePage(10);
         expect(one.hits).toHaveLength(1);
-        expect([...SERVED_IDS]).toContain(one.hits.at(0)?.decisionId);
+        const firstHit =
+          one.hits.at(0) ?? panic("Expected the served decision");
+        expect([...SERVED_IDS]).toContain(firstHit.decisionId);
         expect(page.hits.length).toBeGreaterThan(one.hits.length);
         // The candidate probe and page hydration each run one batched SELECT
         // and one SET LOCAL ROLE.
