@@ -14,7 +14,7 @@
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-erasure-store.ts",
     "from": "fc7a78e79582dd193e555240a3cbf722a620ae81d4f1e9e3303b3642bb16a41b",
-    "to": "5d75c629558314a30d892898dfb567ba90e5c066fc4f7beefa339164bbd34133",
+    "to": "cb8e6c697a6261486881e5c8730f6dde2bd35dc01f8593721d5743863dc1de40",
     "reason": "The row lock is unchanged; the erasure revisions read moved into its own builder and compares the intent status through the append-producing literal owner."
   },
   {

@@ -131,10 +131,12 @@ export const corpusProjectionErasureRevisionsQuery = (
     family,
     generation,
     entityIds,
+    limit,
   }: {
     family: CorpusFamily;
     generation: string;
     entityIds: readonly string[];
+    limit: number;
   },
 ) =>
   tx
@@ -173,7 +175,7 @@ export const corpusProjectionErasureRevisionsQuery = (
       ),
     )
     .orderBy(asc(corpusIndexProjectionIntents.id))
-    .limit(CORPUS_PROJECTION_ERASURE_MAX_REVISIONS)
+    .limit(limit)
     .for("update", { of: corpusIndexProjectionIntents });
 
 /**
@@ -232,6 +234,7 @@ export const advanceCorpusProjectionErasuresTx = async <
     family,
     generation,
     entityIds,
+    limit: CORPUS_PROJECTION_ERASURE_MAX_REVISIONS,
   });
 
   const transitionAt = testNow ?? sql<Date>`clock_timestamp()`;

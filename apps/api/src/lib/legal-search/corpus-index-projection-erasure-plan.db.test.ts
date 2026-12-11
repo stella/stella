@@ -573,6 +573,7 @@ test("the erasure revisions read stays on a history-free partial index under a g
             family: "case_law",
             generation: ERASING,
             entityIds,
+            limit: 1000,
           }).getSQL(),
         ),
     ),

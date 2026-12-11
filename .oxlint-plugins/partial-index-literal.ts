@@ -35,7 +35,9 @@ import {
 } from "@oxlint/plugins";
 import { panic } from "better-result";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
+  filenameForContext,
   getCalleeName,
   isAstNode,
   isIdentifier,
@@ -204,6 +206,15 @@ export default eslintCompatPlugin({
             const table = tableOf(first.object, new Set());
             const column = first.property.name;
             if (table === null || configured.get(table)?.has(column) !== true) {
+              return;
+            }
+            if (
+              !guardEnforcesLine({
+                guard: "partial-index-literal",
+                file: filenameForContext(context),
+                line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+              })
+            ) {
               return;
             }
             context.report({

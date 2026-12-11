@@ -833,13 +833,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-erasure-store.ts",
-    "function": "module/advanceCorpusProjectionErasuresTx",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/lib/legal-search/legislation-window-gap.ts",
     "function": "module/selectInconsistentWindowVersions",
     "kind": "constant-limit",
