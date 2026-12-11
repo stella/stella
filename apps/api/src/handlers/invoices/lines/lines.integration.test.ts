@@ -1417,7 +1417,7 @@ describe("invoice lines", () => {
       organizationId: ids.orgA,
       legalName: "Kancelaria Wisła",
       ...ISSUABLE_SELLER_PARTICULARS,
-      vatId: "PL5260001246",
+      vatId: "PL3607739190",
       vatPayer: true,
       country: "PL",
       defaultCurrency: "PLN",

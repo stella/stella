@@ -337,7 +337,7 @@ describe("invoice transition integration", () => {
       organizationId: ids.orgA,
       legalName: "PL seller",
       ...ISSUABLE_SELLER_PARTICULARS,
-      vatId: "PL5260001246",
+      vatId: "PL3607739190",
       vatPayer: true,
       country: "PL",
       defaultCurrency: "EUR",
@@ -505,7 +505,7 @@ describe("invoice transition integration", () => {
         // A Polish seller is identified by a valid NIP.
         vatId:
           sample.country === "PL"
-            ? "PL5260001246"
+            ? "PL3607739190"
             : `${sample.country}12345678`,
         vatPayer: true,
         country: sample.country,
@@ -692,7 +692,7 @@ describe("invoice transition integration", () => {
         organizationId: ids.orgA,
         legalName: "Kancelaria Wisła",
         ...ISSUABLE_SELLER_PARTICULARS,
-        vatId: "PL5260001246",
+        vatId: "PL3607739190",
         vatPayer: vatTreatment !== "not_vat_payer",
         country: "PL",
         defaultCurrency: "PLN",

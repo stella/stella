@@ -22,7 +22,7 @@ test("returns verified KRS candidates through desktop web name search", async ()
           lookup: async (id) => ({
             registry: "krs",
             id,
-            name: "ORLEN SPÓŁKA AKCYJNA",
+            name: "BIELAWSKA PETROCHEMIA SPÓŁKA AKCYJNA",
             legalForm: null,
             address: null,
             registryUrl: `https://example.invalid/krs/${id}`,
@@ -36,7 +36,7 @@ test("returns verified KRS candidates through desktop web name search", async ()
                 results: [
                   {
                     id: "edge-result",
-                    title: "ORLEN KRS 0000028860",
+                    title: "BIELAWSKA PETROCHEMIA KRS 0001946305",
                     snippet: "Official company record",
                     url: "https://example.invalid/result",
                     source: "fixture",
@@ -54,7 +54,7 @@ test("returns verified KRS candidates through desktop web name search", async ()
         }),
       },
     },
-    { registry: "krs", query: "orlen" },
+    { registry: "krs", query: "bielawska" },
   );
 
   expect(result.isOk()).toBe(true);
@@ -62,7 +62,10 @@ test("returns verified KRS candidates through desktop web name search", async ()
     throw result.error;
   }
   expect(result.value.results).toEqual([
-    expect.objectContaining({ id: "0000028860", name: "ORLEN SPÓŁKA AKCYJNA" }),
+    expect.objectContaining({
+      id: "0001946305",
+      name: "BIELAWSKA PETROCHEMIA SPÓŁKA AKCYJNA",
+    }),
   ]);
 });
 

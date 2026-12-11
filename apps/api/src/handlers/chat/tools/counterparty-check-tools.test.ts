@@ -41,7 +41,7 @@ const UNAVAILABLE = {
   status: "unavailable",
   kind: "cz-insolvency",
   source: CZ_INSOLVENCY_SOURCE,
-  subject: { type: "company-id", value: "45274649" },
+  subject: { type: "company-id", value: "99487535" },
   checkedAt: "2026-09-26T14:00:00Z",
   reason: "timeout",
   detail: null,
@@ -52,7 +52,7 @@ describe("counterparty_check chat tool", () => {
     const execute = executeWith(async () => Result.ok(UNAVAILABLE));
     const result = await execute({
       check: "cz-insolvency",
-      subject: { type: "company-id", company_id: "45274649" },
+      subject: { type: "company-id", company_id: "99487535" },
     });
     expect(result).toEqual(UNAVAILABLE);
   });
@@ -106,7 +106,7 @@ describe("counterparty_check chat tool", () => {
     const unavailable: SanctionsCheckResult = {
       kind: "sanctions",
       status: "unavailable",
-      subject: { type: "company-id", value: "26863154", country: "CZ" },
+      subject: { type: "company-id", value: "99300516", country: "CZ" },
       checkedAt: "2026-09-29T08:00:00.000Z",
       cutoff: 0.8,
       lists: [
@@ -182,11 +182,11 @@ describe("counterparty_check chat tool", () => {
     });
     await call({
       type: "company-id",
-      company_id: "35757442",
+      company_id: "98901923",
       country: "Slovakia",
     });
-    await call({ type: "company-id", company_id: "35757442", country: "sk" });
-    await call({ type: "company-id", company_id: "26863154" });
+    await call({ type: "company-id", company_id: "98901923", country: "sk" });
+    await call({ type: "company-id", company_id: "99300516" });
     expect(subjects).toEqual([
       {
         type: "person",
@@ -195,9 +195,9 @@ describe("counterparty_check chat tool", () => {
         dateOfBirth: { precision: "year", year: 1960 },
         nationalityCodes: ["RU", "SK"],
       },
-      { type: "company-id", value: "35757442", country: "SK" },
-      { type: "company-id", value: "35757442", country: "SK" },
-      { type: "company-id", value: "26863154", country: "CZ" },
+      { type: "company-id", value: "98901923", country: "SK" },
+      { type: "company-id", value: "98901923", country: "SK" },
+      { type: "company-id", value: "99300516", country: "CZ" },
     ]);
   });
 
@@ -239,7 +239,7 @@ describe("counterparty_check chat tool", () => {
     const execute = executeWith(async () => panic("Nothing may be checked"));
     const failure = await execute({
       check: "sanctions",
-      subject: { type: "company-id", company_id: "26863154", country: "PL" },
+      subject: { type: "company-id", company_id: "99300516", country: "PL" },
     }).then(
       () => panic("Expected the tool to fail"),
       (error: unknown) => error,
@@ -251,7 +251,7 @@ describe("counterparty_check chat tool", () => {
     const execute = executeWith(async () => panic("Nothing may be checked"));
     const failure = await execute({
       check: "sanctions",
-      subject: { type: "tax-id", tax_id: "CZ45274649" },
+      subject: { type: "tax-id", tax_id: "CZ99487535" },
     }).then(
       () => panic("Expected the tool to fail"),
       (error: unknown) => error,

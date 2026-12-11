@@ -183,7 +183,7 @@ describe("sanctions check", () => {
       async ({ handler }) => ({
         type: "lookup",
         registry: handler.slug,
-        hit: aresHit("26863154", "Správa pohledávek OKD, a.s."),
+        hit: aresHit("99300516", "Doubravská správa pohledávek, a.s."),
       }),
     );
     const screen = mock<typeof screenSanctionsSubject>(async () =>
@@ -191,20 +191,20 @@ describe("sanctions check", () => {
     );
     const observer = { onRequest: () => undefined, onError: () => undefined };
     const result = await runSanctionsCheck({
-      subject: { type: "company-id", value: " 26863154 ", country: "CZ" },
+      subject: { type: "company-id", value: " 99300516 ", country: "CZ" },
       dependencies: { ...dependencies({ executeLookup, screen }), observer },
     });
 
     expect(executeLookup.mock.calls.at(0)?.at(0)).toMatchObject({
       handler: { slug: "ares" },
-      query: "26863154",
+      query: "99300516",
     });
     expect(executeLookup.mock.calls.at(0)?.at(0)?.observer).toBe(observer);
     expect(screen.mock.calls.at(0)?.at(0)).toMatchObject({
       subject: {
         type: "organization",
-        name: "Správa pohledávek OKD, a.s.",
-        identifiers: ["26863154"],
+        name: "Doubravská správa pohledávek, a.s.",
+        identifiers: ["99300516"],
       },
       practiceJurisdictions: ["CZ"],
     });
@@ -214,10 +214,10 @@ describe("sanctions check", () => {
       status: "clear",
       subject: {
         type: "organization",
-        name: "Správa pohledávek OKD, a.s.",
+        name: "Doubravská správa pohledávek, a.s.",
         resolvedFrom: {
           type: "company-id",
-          value: "26863154",
+          value: "99300516",
           country: "CZ",
           registry: "ares",
         },
@@ -310,7 +310,7 @@ describe("sanctions check", () => {
       async ({ handler }) => ({
         type: "lookup",
         registry: handler.slug,
-        hit: aresHit("26863154", name),
+        hit: aresHit("99300516", name),
       }),
     );
     const screen = mock<typeof screenSanctionsSubject>(async () =>
@@ -322,7 +322,7 @@ describe("sanctions check", () => {
       ),
     );
     const result = await runSanctionsCheck({
-      subject: { type: "company-id", value: "26863154", country: "CZ" },
+      subject: { type: "company-id", value: "99300516", country: "CZ" },
       dependencies: dependencies({ executeLookup, screen }),
     });
     expect(screen.mock.calls.at(0)?.at(0)).toMatchObject({
@@ -342,13 +342,13 @@ describe("sanctions check", () => {
         type: "lookup",
         registry: handler.slug,
         hit: {
-          ...aresHit("35757442", "Slovak Example s.r.o."),
+          ...aresHit("98901923", "Záhorská montáž, s.r.o."),
           registry: "rpo",
         },
       }),
     );
     await runSanctionsCheck({
-      subject: { type: "company-id", value: "35757442", country: "SK" },
+      subject: { type: "company-id", value: "98901923", country: "SK" },
       dependencies: dependencies({ executeLookup }),
     });
     expect(executeLookup.mock.calls.at(0)?.at(0)).toMatchObject({
@@ -362,7 +362,7 @@ describe("sanctions check", () => {
         type: "lookup",
         registry: handler.slug,
         hit: {
-          ...aresHit("0000028860", "ORLEN SPÓŁKA AKCYJNA"),
+          ...aresHit("0001946305", "BIELAWSKA PETROCHEMIA SPÓŁKA AKCYJNA"),
           registry: "krs",
         },
       }),
@@ -371,7 +371,7 @@ describe("sanctions check", () => {
       Result.ok(CLEAR_SCREENING),
     );
     const result = await runSanctionsCheck({
-      subject: { type: "company-id", value: "00000 28860", country: "PL" },
+      subject: { type: "company-id", value: "00019 46305", country: "PL" },
       dependencies: dependencies({ executeLookup, screen }),
     });
     expect(executeLookup.mock.calls.at(0)?.at(0)).toMatchObject({
@@ -379,14 +379,14 @@ describe("sanctions check", () => {
     });
     expect(screen.mock.calls.at(0)?.at(0)?.subject).toEqual({
       type: "organization",
-      name: "ORLEN SPÓŁKA AKCYJNA",
-      identifiers: ["0000028860"],
+      name: "BIELAWSKA PETROCHEMIA SPÓŁKA AKCYJNA",
+      identifiers: ["0001946305"],
     });
     expect(result.unwrap().coverageNote).toContain("MSWiA and GIIF");
     expect(result.unwrap().subject).toMatchObject({
       resolvedFrom: {
         type: "company-id",
-        value: "0000028860",
+        value: "0001946305",
         country: "PL",
         registry: "krs",
       },
@@ -402,7 +402,7 @@ describe("sanctions check", () => {
       }),
     );
     const result = await runSanctionsCheck({
-      subject: { type: "company-id", value: "0000028860", country: "PL" },
+      subject: { type: "company-id", value: "0001946305", country: "PL" },
       dependencies: dependencies({ executeLookup }),
     });
     expect(result.unwrap()).toMatchObject({
@@ -438,7 +438,7 @@ describe("sanctions check", () => {
         Result.ok(CLEAR_SCREENING),
       );
       const result = await runSanctionsCheck({
-        subject: { type: "company-id", value: "26863154", country: "CZ" },
+        subject: { type: "company-id", value: "99300516", country: "CZ" },
         dependencies: dependencies({ executeLookup: answer, screen }),
       });
       const check = result.unwrap();
@@ -446,7 +446,7 @@ describe("sanctions check", () => {
       expect(check.status).toBe("unavailable");
       expect(check.subject).toEqual({
         type: "company-id",
-        value: "26863154",
+        value: "99300516",
         country: "CZ",
       });
       expect(check.lists.map((list) => list.source).toSorted()).toEqual(
@@ -498,7 +498,7 @@ describe("sanctions check", () => {
     "reports the lists unavailable when the register is $name",
     async ({ status }) => {
       const result = await runSanctionsCheck({
-        subject: { type: "company-id", value: "26863154", country: "CZ" },
+        subject: { type: "company-id", value: "99300516", country: "CZ" },
         dependencies: dependencies({
           executeLookup: async () =>
             new HandlerError({
@@ -525,7 +525,7 @@ describe("sanctions check", () => {
     });
     try {
       const result = await runSanctionsCheck({
-        subject: { type: "company-id", value: "26863154", country: "CZ" },
+        subject: { type: "company-id", value: "99300516", country: "CZ" },
         dependencies: dependencies({}),
       });
       const check = result.unwrap();
@@ -585,14 +585,14 @@ describe("sanctions check", () => {
     await runSanctionsCheck({
       subject: {
         type: "organization",
-        name: "Acme Trading",
+        name: "Brejcha Trading",
         companyId: "123 45 678",
       },
       dependencies: dependencies({ screen }),
     });
     expect(screen.mock.calls.at(0)?.at(0)?.subject).toEqual({
       type: "organization",
-      name: "Acme Trading",
+      name: "Brejcha Trading",
       identifiers: ["123 45 678"],
     });
   });
@@ -607,7 +607,7 @@ describe("counterparty check subject routing", () => {
       observer: "unobserved",
       permit,
       check: "sanctions",
-      subject: { type: "tax-id", value: "CZ45274649" },
+      subject: { type: "tax-id", value: "CZ99487535" },
       runCheck: neverRunCheck,
       sanctions,
     });
@@ -634,7 +634,7 @@ describe("counterparty check subject routing", () => {
       name: "a Slovak company ID",
       subject: {
         type: "company-id" as const,
-        value: "35757442",
+        value: "98901923",
         country: "SK" as const,
       },
       message: "The cz-insolvency check covers Czech companies only",
@@ -643,7 +643,7 @@ describe("counterparty check subject routing", () => {
       name: "an organization named without its ID",
       subject: {
         type: "organization" as const,
-        name: "Acme Trading",
+        name: "Brejcha Trading",
         companyId: null,
       },
       message: "The cz-insolvency check does not take an organization by name",
@@ -654,8 +654,8 @@ describe("counterparty check subject routing", () => {
       name: "an organization named with a registration number",
       subject: {
         type: "organization" as const,
-        name: "Slovak Example s.r.o.",
-        companyId: "35757442",
+        name: "Záhorská montáž, s.r.o.",
+        companyId: "98901923",
       },
       message: "The cz-insolvency check does not take an organization by name",
     },
