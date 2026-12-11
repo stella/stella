@@ -279,6 +279,7 @@
     "./decision-reporter-grammar": "./src/decision-reporter-grammar.ts",
     "./cz-ns-collection-citation": "./src/cz-ns-collection-citation.ts",
     "./user-file-url": "./src/user-file-url.ts",
+    "./storage-link": "./src/storage-link.ts",
     "./signals": "./src/signals.ts",
     "./spot": "./src/spot.ts",
     "./sse-heartbeat": "./src/sse-heartbeat.ts",
