@@ -31,6 +31,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/file-delivery/**/*.ts",
   "apps/api/src/lib/templates/library-usage/**/*.ts",
   "packages/registry-protocols/src/**/*.ts",
+  "packages/png-encode/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
   "apps/api/src/lib/data-sources/**/*.ts",

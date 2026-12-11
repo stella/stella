@@ -17,7 +17,6 @@ import {
 } from "@stll/ui/dialog";
 import { useObjectUrl } from "@stll/ui/effects-dom";
 import { XIcon } from "@stll/ui/icons";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
 import { StoredFileLink } from "@/components/chat/attachment-chip";
@@ -50,6 +49,7 @@ const ImagePreviewTrigger = ({
           className,
           fullSrc !== undefined ? "cursor-zoom-in" : "cursor-default",
         )}
+        focusRing="inside"
         onClick={() => {
           if (fullSrc !== undefined) {
             setOpen(true);
@@ -146,29 +146,23 @@ const ThumbnailCardTrigger = ({
       );
     case "link":
       return (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <StoredFileLink
-                aria-label={filename}
-                className={cn(
-                  CARD_TRIGGER_CLASS,
-                  "focus-visible:outline-ring rounded-xl focus-visible:outline-2",
-                )}
-                open={open}
-              />
-            }
-          >
-            {children}
-          </TooltipTrigger>
-          <TooltipPopup>{tooltip}</TooltipPopup>
-        </Tooltip>
+        <Button
+          aria-label={filename}
+          className={CARD_TRIGGER_CLASS}
+          focusRing="inside"
+          render={<StoredFileLink open={open} />}
+          tooltip={tooltip}
+          variant="plain"
+        >
+          {children}
+        </Button>
       );
     case "action":
       return (
         <Button
           aria-label={filename}
           className={CARD_TRIGGER_CLASS}
+          focusRing="inside"
           onClick={open.onClick}
           tooltip={tooltip}
           variant="plain"
@@ -181,6 +175,7 @@ const ThumbnailCardTrigger = ({
         <Button
           aria-label={filename}
           className={cn(CARD_TRIGGER_CLASS, "cursor-default")}
+          focusRing="inside"
           tooltip={tooltip}
           variant="plain"
         >
@@ -275,8 +270,9 @@ export const ChatThumbnailCard = ({
       </ThumbnailCardTrigger>
       {!isImage && label !== undefined && visibleThumbnailSrc !== undefined && (
         <Badge
-          className="bg-background/90 border-border/80 pointer-events-none absolute start-1 bottom-1 border shadow-xs"
+          className="pointer-events-none absolute start-1 bottom-1"
           size="xs"
+          tone="media"
         >
           {label}
         </Badge>

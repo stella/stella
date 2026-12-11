@@ -1662,7 +1662,7 @@ describe("chat thread messages", () => {
       );
       expect(html).toContain("data:image/png;base64,AAAA");
       expect(html).toMatch(
-        /<a aria-label="Nájemní smlouva.pdf"[^>]*href="[^"]*\/v1\/user-files\/file_lease\/content"[^>]*target="_blank"/u,
+        /<a [^>]*aria-label="Nájemní smlouva.pdf"[^>]*href="[^"]*\/v1\/user-files\/file_lease\/content"[^>]*target="_blank"/u,
       );
       expect(html).toContain(">PDF</span>");
       expect(html).not.toContain('data-chip-kind="file"');
