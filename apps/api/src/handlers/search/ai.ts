@@ -707,9 +707,10 @@ const resolveSummaryCitations = ({
   contexts: readonly SearchResultContext[];
   citations: readonly { number: number; reason: string }[];
 }): SearchSummaryCitation[] => {
-  const contextByNumber = new Map(
-    contexts.map((context) => [context.number, context]),
-  );
+  const contextByNumber = new Map<number, SearchResultContext>();
+  for (const context of contexts) {
+    contextByNumber.set(context.number, context);
+  }
   const resolved: SearchSummaryCitation[] = [];
   const seen = new Set<number>();
 
@@ -1119,9 +1120,10 @@ const buildChatSummaryText = ({
   summary: string;
   title: string;
 }): string => {
-  const contextByNumber = new Map(
-    contexts.map((context) => [context.number, context]),
-  );
+  const contextByNumber = new Map<number, SearchResultContext>();
+  for (const context of contexts) {
+    contextByNumber.set(context.number, context);
+  }
   const sourceLines = citations.map((citation) => {
     const label = `[${citation.number}] ${citation.title}`;
     const linked = citation.href ? `[${label}](${citation.href})` : label;

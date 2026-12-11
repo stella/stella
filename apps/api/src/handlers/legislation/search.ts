@@ -1162,9 +1162,13 @@ const pgSearch = async (
     };
   });
 
-  const representativeByWork = new Map(
-    read.representatives.map((row) => [legislationWorkRefKey(row), row]),
-  );
+  const representativeByWork = new Map<
+    string,
+    (typeof read.representatives)[number]
+  >();
+  for (const row of read.representatives) {
+    representativeByWork.set(legislationWorkRefKey(row), row);
+  }
   const lastRow = read.pageRows.at(-1);
   const nextCursor =
     read.hasMore && lastRow

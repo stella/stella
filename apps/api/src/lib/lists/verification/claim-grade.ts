@@ -391,6 +391,28 @@ const decideBatch = async ({
   );
 };
 
+const indexGradeFacts = <T extends { factEntityId: string }>(
+  facts: readonly T[],
+) => {
+  const factIdByPromptId = new Map<string, T["factEntityId"]>();
+  const promptIdByFactId = new Map<T["factEntityId"], string>();
+  const factsByEntityId = new Map<
+    T["factEntityId"],
+    { promptId: string; fact: T }
+  >();
+  for (let index = 0; index < facts.length; index += 1) {
+    const fact = facts[index];
+    if (fact === undefined) {
+      continue;
+    }
+    const promptId = `F${String(index + 1)}`;
+    factIdByPromptId.set(promptId, fact.factEntityId);
+    promptIdByFactId.set(fact.factEntityId, promptId);
+    factsByEntityId.set(fact.factEntityId, { promptId, fact });
+  }
+  return { factIdByPromptId, promptIdByFactId, factsByEntityId };
+};
+
 /** A grade per claim key, or how many claims no answer could be held to. */
 export const gradeClaims = async ({
   claims,
@@ -429,18 +451,8 @@ export const gradeClaims = async ({
     });
   }
 
-  const factIdByPromptId = new Map(
-    facts.map((fact, index) => [`F${String(index + 1)}`, fact.factEntityId]),
-  );
-  const promptIdByFactId = new Map(
-    [...factIdByPromptId].map(([promptId, factId]) => [factId, promptId]),
-  );
-  const factsByEntityId = new Map(
-    facts.map((fact, index) => [
-      fact.factEntityId,
-      { promptId: `F${String(index + 1)}`, fact },
-    ]),
-  );
+  const { factIdByPromptId, promptIdByFactId, factsByEntityId } =
+    indexGradeFacts(facts);
   const factsPart = `Facts:\n${facts
     .map((fact, index) => factLine(`F${String(index + 1)}`, fact))
     .join("\n")}`;
