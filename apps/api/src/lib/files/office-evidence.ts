@@ -593,8 +593,8 @@ const createClaimedOfficeEvidence = async ({
           eq(officeFileEvidence.claimToken, claimToken),
         ),
       )
-      .returning(evidenceRowSelection);
-    return updated.at(0) ?? null;
+      .returning({ id: officeFileEvidence.id });
+    return updated.length === 1;
   });
   if (Result.isError(persistResult)) {
     return Result.ok(
@@ -605,8 +605,9 @@ const createClaimedOfficeEvidence = async ({
       }),
     );
   }
-  return persistResult.value
-    ? await decodeEvidenceRow(persistResult.value, organizationId)
+  return persistResult.value &&
+    extractionValue.status === OFFICE_EVIDENCE_STATUS.available
+    ? Result.ok(extractionValue.payload)
     : Result.ok(null);
 };
 
