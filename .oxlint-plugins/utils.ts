@@ -919,20 +919,20 @@ const firstInvokedArgument = (call: AstNode): unknown => {
   const callee = unwrapExpression(call.callee);
   if (callee?.type === "MemberExpression") {
     const receiver = args.at(0);
-    switch (memberPropertyName(callee)) {
-      case "call":
-        return isAstNode(receiver) && receiver.type === "SpreadElement"
-          ? undefined
-          : args.at(1);
-      case "apply": {
-        const applied = unwrapExpression(args.at(1));
-        return isAstNode(receiver) &&
-          receiver.type !== "SpreadElement" &&
-          applied?.type === "ArrayExpression" &&
-          Array.isArray(applied.elements)
-          ? applied.elements.at(0)
-          : undefined;
-      }
+    const method = memberPropertyName(callee);
+    if (method === "call") {
+      return isAstNode(receiver) && receiver.type === "SpreadElement"
+        ? undefined
+        : args.at(1);
+    }
+    if (method === "apply") {
+      const applied = unwrapExpression(args.at(1));
+      return isAstNode(receiver) &&
+        receiver.type !== "SpreadElement" &&
+        applied?.type === "ArrayExpression" &&
+        Array.isArray(applied.elements)
+        ? applied.elements.at(0)
+        : undefined;
     }
   }
   return args.at(0);
