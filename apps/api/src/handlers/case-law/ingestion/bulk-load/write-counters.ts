@@ -15,7 +15,9 @@ import { executedRows } from "@/api/lib/db/executed-rows";
  * long-lived database's WAL position stays exact; only the small deltas do.
  * Tuple counters are flushed by each backend at its transaction's end, at
  * most about once a second, so a chunk's tuples can land in the next
- * chunk's delta; the run's totals are exact.
+ * chunk's delta. The run's tuple totals and their committed/refused split
+ * estimate writes seen in the sampled intervals; flushes outside them may
+ * be missed.
  */
 type WriteCounters = {
   walLsn: string;

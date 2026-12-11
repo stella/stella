@@ -11,6 +11,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import {
   addS3ObjectTag,
   configureS3ForTesting,
+  listS3ObjectKeys,
   readBucketObjectBoundedIfPresent,
   resetS3ForTesting,
 } from "@/api/lib/s3";
@@ -85,6 +86,31 @@ const withStore = async (
 
 const bucket = "versioned-bucket";
 const key = "extract/part-00001/manifest.json";
+
+test("refuses a truncated listing without a token and accepts a complete empty listing", async () => {
+  await withStore(
+    ({ query }) => ({
+      status: 200,
+      body:
+        query["prefix"] === "partial/"
+          ? "<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>partial/a</Key></Contents></ListBucketResult>"
+          : "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+    }),
+    async () => {
+      const list = async (prefix: string) =>
+        await listS3ObjectKeys({
+          bucket,
+          prefix,
+          maxKeys: 2,
+          signal: new AbortController().signal,
+        });
+      expect(await rejectionOf(list("partial/"))).toMatchObject({
+        message: "Truncated S3 listing for partial/ has no continuation token",
+      });
+      expect(await list("empty/")).toEqual([]);
+    },
+  );
+});
 
 describe("versioned object reads", () => {
   test("a pinned version is read by its id, and a version the store no longer has reads as absent", async () => {

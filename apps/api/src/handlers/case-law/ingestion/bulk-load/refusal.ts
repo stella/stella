@@ -3,7 +3,8 @@ import { TaggedError } from "better-result";
 /**
  * Why a bulk load stopped before writing what it was about to write. Each
  * names what an operator corrects, or waits for, before running it again;
- * nothing of the refused step committed.
+ * a refused chunk commits neither decisions nor checkpoint progress. Staging
+ * can leave uploaded packs and reservations for the cleanup process.
  */
 export type BulkLoadRefusal =
   /** The part's claim or shards do not make a loadable part (or shard). */
@@ -42,4 +43,5 @@ export type BulkLoadRefusal =
 export class BulkLoadRefusedError extends TaggedError("BulkLoadRefusedError")<{
   message: string;
   refusal: BulkLoadRefusal;
+  packFailures?: readonly unknown[];
 }> {}

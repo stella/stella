@@ -121,11 +121,18 @@ export const readBulkLoadPart = async ({
   extract,
   part,
   readExtractManifest,
+  readFinalization,
 }: {
   objects: BulkPartObjects;
   outputPrefix: string;
   extract: string;
   part: string;
+  /** Apply may recover verified manifests that its own tagging made eligible for expiry. */
+  readFinalization?: (
+    runId: string,
+  ) => Promise<
+    ReadonlyMap<string, { manifest: unknown; manifestSha256: string }>
+  >;
   /**
    * The extract part's manifest at the version the claim pins, or null when
    * that version is gone: the shards' records must add up to its clusters,
@@ -165,7 +172,8 @@ export const readBulkLoadPart = async ({
   const partShard = new RegExp(`^${part}-[0-9]+$`, "u");
   const shardName = new RegExp(`^${part}-[0-9]{${SHARD_ORDINAL_DIGITS}}$`, "u");
   // Only this part's shards are listed, not the whole run's.
-  const shardIds = (await objects.list(`${prefix}${part}-`))
+  const finalization = await readFinalization?.(claim.value.runId);
+  const listed = (await objects.list(`${prefix}${part}-`))
     .flatMap((key) => {
       const relative = key.slice(prefix.length);
       const [shardId, file, ...rest] = relative.split("/");
@@ -178,12 +186,16 @@ export const readBulkLoadPart = async ({
         : [];
     })
     .toSorted();
+  const shardIds = [
+    ...new Set([...listed, ...(finalization?.keys() ?? [])]),
+  ].toSorted();
   const misnamed = shardIds.find((shardId) => !shardName.test(shardId));
   if (misnamed !== undefined) {
     return refused(
       `Shard ${misnamed} of part ${extract}/${part} is not numbered with ${SHARD_ORDINAL_DIGITS} digits`,
     );
   }
+  const listedShards = new Set(listed);
   const shards: AdmittedBulkShard[] = [];
   for (const shardId of shardIds) {
     const key = bulkShardFileKey(
@@ -192,8 +204,22 @@ export const readBulkLoadPart = async ({
       shardId,
       BULK_SHARD_FILES.MANIFEST,
     );
-    const bytes = await objects.read(key);
+    const bytes = listedShards.has(shardId) ? await objects.read(key) : null;
     if (bytes === null) {
+      const inventory = finalization?.get(shardId);
+      const manifest = v.safeParse(BULK_SHARD_MANIFEST, inventory?.manifest);
+      if (
+        inventory !== undefined &&
+        manifest.success &&
+        manifest.output.shardId === shardId
+      ) {
+        shards.push({
+          shardId,
+          manifest: manifest.output,
+          manifestSha256: inventory.manifestSha256,
+        });
+        continue;
+      }
       return refused(`Shard ${shardId}'s manifest went away while it was read`);
     }
     const manifest = parseManifest(bytes);
@@ -340,13 +366,17 @@ const missingOrdinalsNote = (
   if (size === 0) {
     return "";
   }
-  const missing = Array.from(
-    { length: Math.max(0, Math.ceil(expected / size) - shards.length) },
-    (_, index) => shards.length + index,
-  );
-  return missing.length === 0
-    ? ""
-    : `; missing shard ordinals ${missing.join(", ")}`;
+  const firstMissing = shards.length;
+  const lastMissing =
+    Math.min(BULK_PART_SHARDS_MAX, Math.ceil(expected / size)) - 1;
+  if (lastMissing < firstMissing) {
+    return "";
+  }
+  const ordinals =
+    firstMissing === lastMissing
+      ? String(firstMissing)
+      : `${firstMissing}–${lastMissing}`;
+  return `; missing shard ordinals ${ordinals}`;
 };
 
 /** A shard's records, every file checked against the manifest the part admitted. */

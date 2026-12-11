@@ -1498,6 +1498,7 @@ type ListS3ObjectKeysOptions = {
   /** Ceiling on the keys returned; one more than it signals overflow. */
   maxKeys: number;
   signal: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
 };
 
 /**
@@ -1510,6 +1511,7 @@ export const listS3ObjectKeys = async ({
   prefix,
   maxKeys,
   signal,
+  s3Policy,
 }: ListS3ObjectKeysOptions): Promise<string[]> =>
   // The accumulator lives inside the operation: a credential retry replays the
   // whole walk, and a list carried in from the failed attempt would report
@@ -1539,14 +1541,22 @@ export const listS3ObjectKeys = async ({
           }
         }
       }
-      const next = page.IsTruncated ? page.NextContinuationToken : undefined;
-      if (next === undefined || keys.length > maxKeys) {
+      if (page.IsTruncated !== true) {
+        return keys;
+      }
+      const next = page.NextContinuationToken;
+      if (!next) {
+        throw new S3ObjectReadError({
+          message: `Truncated S3 listing for ${prefix} has no continuation token`,
+        });
+      }
+      if (keys.length > maxKeys) {
         return keys;
       }
       return await collectFrom(next);
     };
     return await collectFrom(undefined);
-  });
+  }, s3Policy);
 
 type ListS3ObjectPageOptions = {
   prefix: string;
@@ -1672,11 +1682,13 @@ export const addS3ObjectTag = async ({
   key,
   tag,
   signal,
+  s3Policy,
 }: {
   bucket: string;
   key: string;
   tag: { Key: string; Value: string };
   signal: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions;
 }): Promise<void> =>
   await documentsCredentials.run(async () => {
     const client = getAbortableS3();
@@ -1697,7 +1709,7 @@ export const addS3ObjectTag = async ({
       }),
       { abortSignal: signal },
     );
-  });
+  }, s3Policy);
 
 // The signed URL is consumed by the very next statement, so it only has to
 // outlive one read.

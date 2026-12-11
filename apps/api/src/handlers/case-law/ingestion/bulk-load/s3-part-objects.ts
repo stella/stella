@@ -69,8 +69,19 @@ export const s3BulkPartObjects = ({
   ) => Promise<Uint8Array | null>;
   tagLoaded: (keys: readonly string[]) => Promise<void>;
 } => {
-  const within = (operation: keyof typeof BULK_OBJECT_DEADLINE_MS) =>
-    AbortSignal.any([signal, AbortSignal.timeout(deadlinesMs[operation])]);
+  const within = (operation: keyof typeof BULK_OBJECT_DEADLINE_MS) => {
+    const operationSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(deadlinesMs[operation]),
+    ]);
+    return {
+      signal: operationSignal,
+      s3Policy: {
+        mode: "maintenance-strict" as const,
+        signal: operationSignal,
+      },
+    };
+  };
   return {
     objects: {
       read: async (key) =>
@@ -78,14 +89,14 @@ export const s3BulkPartObjects = ({
           bucket,
           key,
           maxBytes: BULK_OBJECT_MAX_BYTES,
-          signal: within("read"),
+          ...within("read"),
         }),
       list: async (prefix) => {
         const keys = await listS3ObjectKeys({
           bucket,
           prefix,
           maxKeys: BULK_LISTING_KEYS_MAX,
-          signal: within("list"),
+          ...within("list"),
         });
         return keys.length > BULK_LISTING_KEYS_MAX
           ? panic(`${prefix} holds more than ${BULK_LISTING_KEYS_MAX} objects`)
@@ -98,7 +109,7 @@ export const s3BulkPartObjects = ({
         key: `${extractPrefix}${part}/manifest.json`,
         versionId: manifestVersionId,
         maxBytes: BULK_OBJECT_MAX_BYTES,
-        signal: within("read"),
+        ...within("read"),
       }),
     // A shard has a handful of objects: tagged side by side.
     tagLoaded: async (keys) => {
@@ -109,7 +120,7 @@ export const s3BulkPartObjects = ({
               bucket,
               key,
               tag: BULK_LOAD_LOADED_TAG,
-              signal: within("tag"),
+              ...within("tag"),
             }),
         ),
       );

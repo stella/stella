@@ -107,33 +107,41 @@ export const createChunkGovernor = ({
   let lastDurationMs: number | null = null;
   /** The state a run admission earned; it lasts once its chunk commits. */
   let admitted: BatchState | null = null;
+  const recheck = async () => {
+    const verdict = await governor.readVerdict();
+    const decision = nextBatch({
+      state,
+      verdict,
+      lastDurationMs,
+      config,
+      clock,
+    });
+    if (decision.action === "run") {
+      admitted = decision.state;
+      return {
+        type: "run" as const,
+        size: decision.size,
+        sleepMs: decision.sleepMs,
+      };
+    }
+    admitted = null;
+    state = decision.state;
+    const heldSince = state.heldSince ?? clock();
+    return isHeldTooLong(state, clock(), config)
+      ? { type: "stopped" as const, verdict: verdict.kind, heldSince }
+      : { type: "hold" as const, until: decision.holdUntil };
+  };
   return {
+    recheck,
     admit: async (): Promise<ChunkAdmission> => {
       for (;;) {
-        const verdict = await governor.readVerdict();
-        const decision = nextBatch({
-          state,
-          verdict,
-          lastDurationMs,
-          config,
-          clock,
-        });
-        if (decision.action === "run") {
-          admitted = decision.state;
-          return {
-            type: "run",
-            size: decision.size,
-            sleepMs: decision.sleepMs,
-          };
-        }
-        state = decision.state;
-        const heldSince = state.heldSince ?? clock();
-        if (isHeldTooLong(state, clock(), config)) {
-          return { type: "stopped", verdict: verdict.kind, heldSince };
+        const admission = await recheck();
+        if (admission.type !== "hold") {
+          return admission;
         }
         await sleepUnlessStopped(
           sleep,
-          Math.max(0, decision.holdUntil - clock()),
+          Math.max(0, admission.until - clock()),
           signal,
         );
       }

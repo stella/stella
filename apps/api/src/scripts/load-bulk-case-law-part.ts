@@ -124,6 +124,7 @@ await runScriptWithErrorOutput(async () => {
     objects: s3.objects,
     tagLoaded: s3.tagLoaded,
     readExtractManifest: s3.readExtractManifest,
+    outputBucket: bucket,
     outputPrefix,
     extract,
     part,
@@ -141,7 +142,8 @@ await runScriptWithErrorOutput(async () => {
         laneWaitMs: LANE_WAIT_MS,
         // A chunk that outlives its upload lease is aborted, and halved.
         workTimeoutMs: CORPUS_UPLOAD_INTENT_LEASE_MS,
-        work: async ({ ingestionDb }) => await work(ingestionDb),
+        work: async ({ ingestionDb }, signal) =>
+          await work(ingestionDb, signal),
       });
       return ran.status === "ran"
         ? { type: "ran", value: ran.value }

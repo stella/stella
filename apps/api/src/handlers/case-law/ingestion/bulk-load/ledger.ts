@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
@@ -49,6 +49,7 @@ const progressColumns = {
   excepted: caseLawBulkLoadShards.excepted,
   loadedAt: caseLawBulkLoadShards.loadedAt,
   objectsMarkedAt: caseLawBulkLoadShards.objectsMarkedAt,
+  finalization: caseLawBulkLoadShards.finalization,
   manifestSha256: caseLawBulkLoadShards.manifestSha256,
   extract: caseLawBulkLoadShards.extract,
   part: caseLawBulkLoadShards.part,
@@ -299,6 +300,39 @@ export const recordBulkLoadChunkTx = async (
 };
 
 /**
+ * Pin the verified manifest before any of this shard's objects can expire.
+ * Two loaders at different locations cannot both acquire the same shard.
+ */
+export const reserveBulkLoadShardFinalizationTx = async (
+  tx: Transaction,
+  key: BulkLoadShardKey,
+  { location, shard }: { location: string; shard: AdmittedBulkShard },
+): Promise<boolean> => {
+  const shards = caseLawBulkLoadShards;
+  // audit: skip — bulk load progress bookkeeping for public case-law data
+  const reserved = await tx
+    .update(shards)
+    .set({
+      finalization: { location, manifest: shard.manifest },
+      objectsMarkedAt: sql`CASE WHEN ${shards.finalization} IS NOT NULL THEN ${shards.objectsMarkedAt} END`,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        shardWhere(key),
+        isNotNull(shards.loadedAt),
+        eq(shards.manifestSha256, shard.manifestSha256),
+        or(
+          isNull(shards.finalization),
+          sql`${shards.finalization}->>'location' = ${location}`,
+        ),
+      ),
+    )
+    .returning({ shardId: shards.shardId });
+  return reserved.length === 1;
+};
+
+/**
  * Record that a loaded shard's objects carry the loaded tag, so their expiry
  * may take them. Only a shard whose every decision committed may be marked
  * (`case_law_bulk_load_shards_marked`); marking again keeps the first time.
@@ -365,6 +399,7 @@ export const readBulkLoadPartProgress = async (
         // The digest of the manifest the shard was opened from, for a caller
         // that skips a loaded shard only while its manifest is unchanged.
         manifestSha256: row.manifestSha256,
+        finalization: row.finalization,
         ...progressOf(row),
       }));
 };

@@ -431,7 +431,7 @@ test("a chunk whose counts or exception lines do not tile its lines is refused b
         async (tx) => await recordBulkLoadChunkTx(tx, { key, ...options }),
       ),
     ]);
-    return settled.at(0)?.status;
+    return settled.at(0);
   };
   expect({
     miscounted: await attempt({
@@ -462,10 +462,15 @@ test("a chunk whose counts or exception lines do not tile its lines is refused b
       exceptions: [],
     }),
   }).toEqual({
-    miscounted: "rejected",
-    outside: "rejected",
-    twice: "rejected",
-    empty: "rejected",
+    miscounted: expect.objectContaining({ status: "rejected" }),
+    outside: expect.objectContaining({ status: "rejected" }),
+    twice: expect.objectContaining({
+      status: "rejected",
+      reason: expect.objectContaining({
+        message: expect.stringContaining("names an exception line twice"),
+      }),
+    }),
+    empty: expect.objectContaining({ status: "rejected" }),
   });
   expect((await open()).unwrap("reopens").nextRecord).toBe(0);
 });

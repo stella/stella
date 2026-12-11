@@ -162,6 +162,14 @@ test("a part that lost its last shard is refused with the ordinals it lacks, tho
   );
 });
 
+test("a large extract record deficit is reported as one range", async () => {
+  const extractClusters = 3_000_000;
+  const short = await writeTestPart({ shards, extractClusters });
+  expect(await refusalOf(short.store, short.extractManifest)).toBe(
+    `Part ${TEST_EXTRACT}/${TEST_PART}'s shards hold ${RECORDS()} records of the ${extractClusters} clusters its extract part holds; missing shard ordinals 3–99999`,
+  );
+});
+
 test("the record count is read only from the extract part manifest the claim pins, and must match it exactly", async () => {
   const { store } = await writeTestPart({ shards });
   // Another manifest than the pinned one, though it counts the same.

@@ -213,6 +213,49 @@ describe("resolveS3Credentials", () => {
     }
     expect(requests).toBe(1);
   });
+
+  test("bulk store operations abort credential refresh before the SDK request", async () => {
+    const { stdout, stderr, exit } = await runInFreshS3Module(
+      `
+        const { s3BulkPartObjects } = await import("./src/handlers/case-law/ingestion/bulk-load/s3-part-objects.ts");
+        const originalFetch = globalThis.fetch;
+        const outcomes = [];
+        for (const kind of ["read", "manifest", "list", "tag"]) {
+          const run = new AbortController();
+          const failure = new DOMException("fixture stop", "AbortError");
+          let canceledRefresh = false;
+          globalThis.fetch = Object.assign(async (_url, init) => {
+            run.abort(failure);
+            canceledRefresh = init?.signal?.reason === failure;
+            init?.signal?.throwIfAborted();
+            return new Response(JSON.stringify({
+              AccessKeyId: "fixture-id", SecretAccessKey: "fixture-secret", Token: "fixture-token"
+            }));
+          }, { preconnect: originalFetch.preconnect });
+          const store = s3BulkPartObjects({ bucket: "fixture", extractPrefix: "extract/", signal: run.signal });
+          const operation = {
+            read: () => store.objects.read("shard"),
+            manifest: () => store.readExtractManifest({ part: "part", manifestVersionId: "version" }),
+            list: () => store.objects.list("prefix/"),
+            tag: () => store.tagLoaded(["shard"]),
+          }[kind];
+          try {
+            await operation();
+            outcomes.push([kind, false]);
+          } catch (error) {
+            outcomes.push([kind, canceledRefresh && error === failure]);
+          }
+        }
+        console.log(JSON.stringify(outcomes));
+      `,
+      "aws-runtime",
+    );
+    expect({ stdout: stdout.trim(), stderr, exit }).toEqual({
+      stdout: '[["read",true],["manifest",true],["list",true],["tag",true]]',
+      stderr: "",
+      exit: 0,
+    });
+  });
   test("treats a lazily built fallback client as stale", async () => {
     // A client another test refreshed would be fresh: the module's state is
     // the test's own only in a process of its own.

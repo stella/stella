@@ -21,6 +21,7 @@ import {
   markBulkLoadShardObjectsTx,
   openBulkLoadShardTx,
   readBulkLoadPartProgress,
+  reserveBulkLoadShardFinalizationTx,
 } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import {
   type AdmittedBulkPart,
@@ -49,8 +50,9 @@ import { SETTLED_DECISION_CHUNK_MAX } from "@/api/handlers/case-law/ingestion/pi
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
+import { errorTag } from "@/api/lib/errors/error-tag";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
-import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { isPgError, PG_ERROR, pgCancellation } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
@@ -60,7 +62,7 @@ import { isRecord } from "@/api/lib/type-guards";
  * held past the door's wait.
  */
 export type BulkLoadWriteDoor = <T>(
-  work: (scopedDb: ScopedDb) => Promise<T>,
+  work: (scopedDb: ScopedDb, laneSignal: AbortSignal) => Promise<T>,
 ) => Promise<{ type: "ran"; value: T } | { type: "busy" }>;
 
 /** How chunks are sized and retried. */
@@ -108,7 +110,8 @@ type ChunkRetry =
   | "lane-busy";
 
 /** One committed chunk's numbers, as the load logs them. */
-type ChunkMeasure = WriteDelta & {
+type ChunkMeasure = {
+  delta: WriteDelta | null;
   decisions: number;
   inserted: number;
   chunkMs: number;
@@ -120,9 +123,9 @@ type BulkLoadRunSummary = {
   decisions: number;
   inserted: number;
   excepted: number;
-  walBytes: number;
-  tuplesInserted: number;
-  tuplesUpdated: number;
+  walBytes: number | null;
+  tuplesInserted: number | null;
+  tuplesUpdated: number | null;
   walBytesPerDecision: number | null;
   tuplesInsertedPerDecision: number | null;
   tuplesUpdatedPerDecision: number | null;
@@ -132,9 +135,9 @@ type BulkLoadRunSummary = {
   gateHoldMsP95: number | null;
   /** Tries refused before they committed, and what they wrote all the same. */
   refusedTries: number;
-  refusedWalBytes: number;
-  refusedTuplesInserted: number;
-  refusedTuplesUpdated: number;
+  refusedWalBytes: number | null;
+  refusedTuplesInserted: number | null;
+  refusedTuplesUpdated: number | null;
   shardsMarked: number;
 };
 
@@ -154,6 +157,7 @@ export type BulkLoadRunOptions = {
   readExtractManifest: (
     input: BulkPartClaim["input"],
   ) => Promise<Uint8Array | null>;
+  outputBucket: string;
   outputPrefix: string;
   extract: string;
   part: string;
@@ -200,11 +204,14 @@ const chunkFailureOf = (error: unknown): "gate-busy" | "overran" | null => {
   if (isPgError(error, PG_ERROR.LOCK_NOT_AVAILABLE)) {
     return "gate-busy";
   }
+  const cancellation = pgCancellation(error);
   if (
-    isPgError(error, PG_ERROR.QUERY_CANCELED) ||
-    causes(error).some(
-      (cause) => cause instanceof DOMException && cause.name === "TimeoutError",
-    )
+    cancellation === "statement_timeout" ||
+    (cancellation === undefined &&
+      causes(error).some(
+        (cause) =>
+          cause instanceof DOMException && cause.name === "TimeoutError",
+      ))
   ) {
     return "overran";
   }
@@ -237,16 +244,29 @@ const summaryOf = (
   { measures, refusedWrites }: Pick<RunContext, "measures" | "refusedWrites">,
   shardsMarked: number,
 ): BulkLoadRunSummary => {
-  const refused = (pick: (delta: WriteDelta) => number) =>
-    refusedWrites.reduce((total, delta) => total + pick(delta), 0);
+  const totalOf = (
+    deltas: readonly (WriteDelta | null)[],
+    key: keyof WriteDelta,
+  ) => {
+    let total = 0;
+    for (const delta of deltas) {
+      if (delta === null) {
+        return null;
+      }
+      total += delta[key];
+    }
+    return total;
+  };
+  const refused = (key: keyof WriteDelta) => totalOf(refusedWrites, key);
+  const deltas = measures.map(({ delta }) => delta);
   const sum = (pick: (measure: ChunkMeasure) => number) =>
     measures.reduce((total, measure) => total + pick(measure), 0);
   const decisions = sum(({ decisions: count }) => count);
-  const perDecision = (total: number) =>
-    decisions === 0 ? null : total / decisions;
-  const walBytes = sum(({ walBytes: bytes }) => bytes);
-  const tuplesInserted = sum(({ tuplesInserted: count }) => count);
-  const tuplesUpdated = sum(({ tuplesUpdated: count }) => count);
+  const perDecision = (total: number | null) =>
+    decisions === 0 || total === null ? null : total / decisions;
+  const walBytes = totalOf(deltas, "walBytes");
+  const tuplesInserted = totalOf(deltas, "tuplesInserted");
+  const tuplesUpdated = totalOf(deltas, "tuplesUpdated");
   const chunkMs = measures.map(({ chunkMs: ms }) => ms);
   const gateHoldMs = measures.map(({ gateHoldMs: ms }) => ms);
   const inserted = sum(({ inserted: count }) => count);
@@ -266,9 +286,9 @@ const summaryOf = (
     gateHoldMsP50: percentile(gateHoldMs, 0.5),
     gateHoldMsP95: percentile(gateHoldMs, 0.95),
     refusedTries: refusedWrites.length,
-    refusedWalBytes: refused(({ walBytes: bytes }) => bytes),
-    refusedTuplesInserted: refused(({ tuplesInserted: count }) => count),
-    refusedTuplesUpdated: refused(({ tuplesUpdated: count }) => count),
+    refusedWalBytes: refused("walBytes"),
+    refusedTuplesInserted: refused("tuplesInserted"),
+    refusedTuplesUpdated: refused("tuplesUpdated"),
     shardsMarked,
   };
 };
@@ -282,7 +302,7 @@ type RunContext = BulkLoadRunOptions & {
   leaseCap: { size: number };
   measures: ChunkMeasure[];
   /** What each refused try wrote before it was refused. */
-  refusedWrites: WriteDelta[];
+  refusedWrites: (WriteDelta | null)[];
 };
 
 /** Where the shard's ledger stands after a chunk, or why the load stopped. */
@@ -291,7 +311,13 @@ type ChunkOutcome =
   | { type: "stopped"; stop: BulkLoadRunStop };
 
 type ChunkAttempt =
-  | { type: "committed"; loaded: LoadedBulkChunk; chunkMs: number }
+  | {
+      type: "committed";
+      loaded: LoadedBulkChunk;
+      chunkMs: number;
+      sleepMs: number;
+    }
+  | { type: "readmit"; sleepMs: number }
   | { type: "retry"; reason: ChunkRetry }
   | { type: "overran" }
   | { type: "stopped"; stop: BulkLoadRunStop };
@@ -331,49 +357,116 @@ const attemptChunk = async (
   if (prepared.isErr()) {
     return { type: "stopped", stop: refusedStop(prepared.error) };
   }
-  const started = performance.now();
   const ran = await Result.tryPromise({
     try: async () =>
-      await context.write(
-        async (scopedDb) =>
-          await loadBulkChunk({
-            scopedDb,
-            putPacks: context.putPacks,
-            key,
-            adapterKey: context.adapterKey,
-            jurisdiction: context.jurisdiction,
-            chunk: prepared.value,
-            mode: context.mode,
-            ...(context.signal === undefined ? {} : { signal: context.signal }),
-          }),
-      ),
+      await context.write(async (scopedDb, signal) => {
+        signal.throwIfAborted();
+        const admission = await context.chunks.recheck();
+        signal.throwIfAborted();
+        if (admission.type === "stopped") {
+          return {
+            type: "not-loaded" as const,
+            attempt: {
+              type: "stopped" as const,
+              stop: {
+                type: "governor-stopped" as const,
+                verdict: admission.verdict,
+              },
+            },
+          };
+        }
+        if (
+          admission.type === "hold" ||
+          toRecord - fromRecord > admission.size
+        ) {
+          return {
+            type: "not-loaded" as const,
+            attempt: {
+              type: "readmit" as const,
+              sleepMs:
+                admission.type === "hold"
+                  ? Math.max(0, admission.until - context.governor.clock())
+                  : 0,
+            },
+          };
+        }
+        const started = performance.now();
+        const load = await Result.tryPromise({
+          try: async () =>
+            await loadBulkChunk({
+              scopedDb,
+              putPacks: context.putPacks,
+              key,
+              adapterKey: context.adapterKey,
+              jurisdiction: context.jurisdiction,
+              chunk: prepared.value,
+              mode: context.mode,
+              signal,
+            }),
+          catch: (cause: unknown) => cause,
+        });
+        if (load.isErr()) {
+          signal.throwIfAborted();
+          return { type: "failed" as const, cause: load.error };
+        }
+        const loaded = load.value;
+        if (loaded.isErr()) {
+          signal.throwIfAborted();
+        }
+        return {
+          type: "loaded" as const,
+          loaded,
+          chunkMs: performance.now() - started,
+          sleepMs: admission.sleepMs,
+        };
+      }),
     catch: (cause: unknown) => cause,
   });
-  const chunkMs = performance.now() - started;
-  if (ran.isErr()) {
-    const failure = chunkFailureOf(ran.error);
+  const failureOf = (cause: unknown): ChunkAttempt => {
+    context.signal?.throwIfAborted();
+    const failure = chunkFailureOf(cause);
     if (failure === null) {
       // Neither a busy graph nor an overrun: stop loudly; a rerun resumes
       // from the ledger.
-      return panic("A bulk load chunk failed", ran.error);
+      return panic("A bulk load chunk failed", cause);
     }
     return failure === "overran"
       ? { type: "overran" }
       : { type: "retry", reason: failure };
+  };
+  if (ran.isErr()) {
+    return failureOf(ran.error);
   }
   if (ran.value.type === "busy") {
     return { type: "retry", reason: "lane-busy" };
   }
-  const loaded = ran.value.value;
+  const granted = ran.value.value;
+  if (granted.type === "failed") {
+    return failureOf(granted.cause);
+  }
+  if (granted.type === "not-loaded") {
+    return granted.attempt;
+  }
+  const { loaded, chunkMs, sleepMs } = granted;
   if (loaded.isOk()) {
-    return { type: "committed", loaded: loaded.value, chunkMs };
+    return { type: "committed", loaded: loaded.value, chunkMs, sleepMs };
   }
   const { refusal } = loaded.error;
   switch (refusal.type) {
-    case "payloads-unstaged":
-      return chunkMs >= context.chunking.leaseBudgetMs
+    case "payloads-unstaged": {
+      const failures = loaded.error.packFailures ?? [];
+      const cancelled = failures.find((cause) => {
+        const cancellation = pgCancellation(cause);
+        return cancellation === "user_request" || cancellation === "unknown";
+      });
+      if (cancelled !== undefined) {
+        return panic("A bulk load chunk was cancelled", cancelled);
+      }
+      return chunkMs >= context.chunking.leaseBudgetMs ||
+        failures.some((cause) => chunkFailureOf(cause) === "overran")
         ? { type: "overran" }
         : { type: "retry", reason: refusal.type };
+    }
     case "identity-raced":
     case "ledger-moved":
       return { type: "retry", reason: refusal.type };
@@ -427,7 +520,9 @@ const loadNextChunk = async (
     const size = Math.min(admission.size, context.leaseCap.size);
     const toRecord = Math.min(shard.records.length, fromRecord + size);
     // db-await-in-loop: the write counters are read around each chunk try, to measure it.
-    const before = await readWriteCounters(context.read);
+    const before = await Result.tryPromise(
+      async () => await readWriteCounters(context.read),
+    );
     const tried = await attemptChunk(context, {
       key: shard.key,
       members: shard.members,
@@ -438,12 +533,34 @@ const loadNextChunk = async (
     // A refused try writes too (its upload reservations, at least): its
     // writes count toward the run's, apart from the committed chunks'.
     // db-await-in-loop: the write counters are read again after every try.
-    const delta = await readWriteDelta(context.read, before);
+    if (tried.type === "readmit") {
+      await sleepUnlessStopped(governor.sleep, tried.sleepMs, context.signal);
+      continue;
+    }
+    const sampled = before.isErr()
+      ? Result.err(before.error)
+      : await Result.tryPromise(
+          async () => await readWriteDelta(context.read, before.value),
+        );
+    if (sampled.isErr()) {
+      context.log("case_law.bulk_load.counter_sample_failed", {
+        shardId: shard.key.shardId,
+        fromRecord,
+        phase: before.isErr() ? "before" : "after",
+        errorType: errorTag(sampled.error.cause),
+      });
+    }
+    const delta = sampled.unwrapOr(null);
+    const counters = delta ?? {
+      walBytes: null,
+      tuplesInserted: null,
+      tuplesUpdated: null,
+    };
     if (tried.type === "committed") {
       context.chunks.committed(tried.loaded.timings.gateHoldMs);
       const decisions = toRecord - fromRecord;
       context.measures.push({
-        ...delta,
+        delta,
         decisions,
         inserted: tried.loaded.inserted,
         chunkMs: tried.chunkMs,
@@ -457,16 +574,14 @@ const loadNextChunk = async (
         excepted: tried.loaded.exceptions.length,
         chunkMs: Math.round(tried.chunkMs),
         ...tried.loaded.timings,
-        ...delta,
-        walBytesPerDecision: delta.walBytes / decisions,
-        tuplesInsertedPerDecision: delta.tuplesInserted / decisions,
-        tuplesUpdatedPerDecision: delta.tuplesUpdated / decisions,
+        ...counters,
+        walBytesPerDecision: delta === null ? null : delta.walBytes / decisions,
+        tuplesInsertedPerDecision:
+          delta === null ? null : delta.tuplesInserted / decisions,
+        tuplesUpdatedPerDecision:
+          delta === null ? null : delta.tuplesUpdated / decisions,
       });
-      await sleepUnlessStopped(
-        governor.sleep,
-        admission.sleepMs,
-        context.signal,
-      );
+      await sleepUnlessStopped(governor.sleep, tried.sleepMs, context.signal);
       return { type: "advanced", nextRecord: tried.loaded.progress.nextRecord };
     }
     context.chunks.refused();
@@ -492,7 +607,7 @@ const loadNextChunk = async (
         fromRecord,
         size,
         nextSize: context.leaseCap.size,
-        ...delta,
+        ...counters,
       });
       continue;
     }
@@ -503,19 +618,8 @@ const loadNextChunk = async (
       size,
       attempt,
       reason: tried.reason,
-      ...delta,
+      ...counters,
     });
-    if (attempt >= chunking.attempts) {
-      return {
-        type: "stopped",
-        stop: {
-          type: "attempts-exhausted",
-          shardId: shard.key.shardId,
-          fromRecord,
-          last: tried.reason,
-        },
-      };
-    }
     if (tried.reason === "ledger-moved") {
       // Another load moved the shard: resume from where its ledger stands.
       // db-await-in-loop: read again only after another load moved the ledger, within the bounded tries.
@@ -534,6 +638,17 @@ const loadNextChunk = async (
       if (moved !== undefined && moved.nextRecord !== fromRecord) {
         return { type: "advanced", nextRecord: moved.nextRecord };
       }
+    }
+    if (attempt >= chunking.attempts) {
+      return {
+        type: "stopped",
+        stop: {
+          type: "attempts-exhausted",
+          shardId: shard.key.shardId,
+          fromRecord,
+          last: tried.reason,
+        },
+      };
     }
     await sleepUnlessStopped(
       governor.sleep,
@@ -637,72 +752,123 @@ const loadShard = async (
   return null;
 };
 
-/**
- * Tag the objects of every shard of the part, run once every shard of it
- * loaded, and record each shard as marked: the expiry of the transform's
- * output takes only what the ledger holds loaded. Tagged before the mark, so
- * a shard marked in the ledger always carries its tags; a shard the ledger
- * does not hold loaded is never tagged.
- */
-const tagLoadedPart = async (context: RunContext): Promise<number> => {
-  const { admitted } = context;
-  const progress = await context.read(
+type PartProgress = Awaited<ReturnType<typeof readBulkLoadPartProgress>>;
+
+const readPartProgress = async (options: BulkLoadRunOptions, runId: string) =>
+  await options.read(
     async (tx) =>
       await readBulkLoadPartProgress(tx, {
-        sourceId: context.sourceId,
-        runId: admitted.claim.runId,
-        extract: admitted.extract,
-        part: admitted.part,
+        sourceId: options.sourceId,
+        runId,
+        extract: options.extract,
+        part: options.part,
       }),
   );
+
+const ledgerMismatch = (message: string): BulkLoadRunStop => ({
+  type: "refused",
+  refusal: { type: "ledger-mismatch" },
+  message,
+});
+
+const checkPartProgress = (
+  admitted: AdmittedBulkPart,
+  progress: PartProgress,
+  location: string,
+): BulkLoadRunStop | null => {
+  const shards = new Map(
+    admitted.shards.map((shard) => [shard.shardId, shard]),
+  );
+  for (const row of progress) {
+    const shard = shards.get(row.shardId);
+    if (shard?.manifestSha256 !== row.manifestSha256) {
+      return ledgerMismatch(
+        `Shard ${row.shardId} has a different manifest in the ledger`,
+      );
+    }
+    if (row.finalization !== null && row.finalization.location !== location) {
+      return ledgerMismatch(
+        `Shard ${row.shardId} is being finalized at a different output location`,
+      );
+    }
+  }
+  return null;
+};
+
+const tagLoadedShard = async (
+  context: RunContext,
+  shard: AdmittedBulkShard,
+  location: string,
+): Promise<BulkLoadRunStop | null> => {
+  const key = {
+    sourceId: context.sourceId,
+    runId: context.admitted.claim.runId,
+    shardId: shard.shardId,
+  };
+  const reserved = await throughDoor(context, shard, (scopedDb) =>
+    scopedDb((tx) =>
+      reserveBulkLoadShardFinalizationTx(tx, key, { location, shard }),
+    ),
+  );
+  if (reserved.type === "stopped") {
+    return reserved.stop;
+  }
+  if (!reserved.value) {
+    return ledgerMismatch(
+      `Shard ${shard.shardId} could not reserve finalization at this output location`,
+    );
+  }
+  const keys = await context.objects.list(
+    bulkShardFileKey(context.outputPrefix, key.runId, key.shardId, ""),
+  );
+  await context.tagLoaded(keys);
+  const recorded = await throughDoor(context, shard, (scopedDb) =>
+    scopedDb((tx) => markBulkLoadShardObjectsTx(tx, key)),
+  );
+  if (recorded.type === "stopped") {
+    return recorded.stop;
+  }
+  if (!recorded.value) {
+    return panic(`Shard ${shard.shardId} was loaded but its mark failed`);
+  }
+  context.log("case_law.bulk_load.shard_marked", {
+    shardId: shard.shardId,
+    objects: keys.length,
+  });
+  return null;
+};
+
+/** Tag only after all decisions commit, then checkpoint each shard's tags. */
+const tagLoadedPart = async (context: RunContext, location: string) => {
+  const { admitted } = context;
+  const progress = await readPartProgress(context, admitted.claim.runId);
+  const mismatch = checkPartProgress(admitted, progress, location);
+  if (mismatch !== null) {
+    return { marked: 0, stop: mismatch };
+  }
   const byShard = new Map(progress.map((row) => [row.shardId, row]));
   const unloaded = admitted.shards.find(
     ({ shardId }) => byShard.get(shardId)?.loaded !== true,
   );
   if (unloaded !== undefined) {
-    // Every shard loaded before the part is tagged; expiry must never take
-    // objects of a shard still loading.
     return panic(
       `Shard ${unloaded.shardId} is not loaded, so its part is not tagged`,
     );
   }
   let marked = 0;
   for (const shard of admitted.shards) {
-    if (byShard.get(shard.shardId)?.objectsMarked === true) {
+    const row = byShard.get(shard.shardId);
+    if (row?.objectsMarked === true && row.finalization !== null) {
       continue;
     }
-    const keys = await context.objects.list(
-      bulkShardFileKey(
-        context.outputPrefix,
-        admitted.claim.runId,
-        shard.shardId,
-        "",
-      ),
-    );
-    await context.tagLoaded(keys);
-    const recorded = await throughDoor(
-      context,
-      shard,
-      async (scopedDb) =>
-        await scopedDb(
-          async (tx) =>
-            await markBulkLoadShardObjectsTx(tx, {
-              sourceId: context.sourceId,
-              runId: admitted.claim.runId,
-              shardId: shard.shardId,
-            }),
-        ),
-    );
-    if (recorded.type === "stopped" || !recorded.value) {
-      return panic(`Shard ${shard.shardId} was loaded but its mark failed`);
+    // db-await-in-loop: checkpoint the expiry tags of each shard before proceeding to the next.
+    const stop = await tagLoadedShard(context, shard, location);
+    if (stop !== null) {
+      return { marked, stop };
     }
     marked += 1;
-    context.log("case_law.bulk_load.shard_marked", {
-      shardId: shard.shardId,
-      objects: keys.length,
-    });
   }
-  return marked;
+  return { marked, stop: null };
 };
 
 /**
@@ -739,12 +905,29 @@ export const runBulkLoadPart = async (
     stop,
     summary: emptySummary(),
   });
+  const location = JSON.stringify([options.outputBucket, options.outputPrefix]);
+  let progress: PartProgress = [];
   const admitted = await readBulkLoadPart({
     objects: options.objects,
     outputPrefix: options.outputPrefix,
     extract: options.extract,
     part: options.part,
     readExtractManifest: options.readExtractManifest,
+    readFinalization: async (runId) => {
+      progress = await readPartProgress(options, runId);
+      return new Map(
+        progress.flatMap(({ shardId, loaded, finalization, manifestSha256 }) =>
+          !options.dryRun && loaded && finalization?.location === location
+            ? [
+                [
+                  shardId,
+                  { manifest: finalization.manifest, manifestSha256 },
+                ] as const,
+              ]
+            : [],
+        ),
+      );
+    },
   });
   if (admitted.isErr()) {
     return stopped(refusedStop(admitted.error));
@@ -756,15 +939,10 @@ export const runBulkLoadPart = async (
       message: `Part ${options.extract}/${options.part} holds ${admitted.value.sourceKey} decisions, not ${options.adapterKey} ones`,
     });
   }
-  const progress = await options.read(
-    async (tx) =>
-      await readBulkLoadPartProgress(tx, {
-        sourceId: options.sourceId,
-        runId: admitted.value.claim.runId,
-        extract: options.extract,
-        part: options.part,
-      }),
-  );
+  const mismatch = checkPartProgress(admitted.value, progress, location);
+  if (mismatch !== null) {
+    return stopped(mismatch);
+  }
   const admission = await admitBulkLoad({
     transact: options.read,
     sourceId: options.sourceId,
@@ -817,8 +995,7 @@ export const runBulkLoadPart = async (
   );
   for (const shard of admitted.value.shards) {
     // A shard the ledger holds loaded from this very manifest is not read
-    // again: a resumed run starts at the first shard still loading. One whose
-    // manifest changed goes on to its ledger check, which refuses it.
+    // again: a resumed run starts at the first shard still loading.
     if (loadedManifests.get(shard.shardId) === shard.manifestSha256) {
       continue;
     }
@@ -830,7 +1007,15 @@ export const runBulkLoadPart = async (
       return { type: "stopped", stop, summary };
     }
   }
-  const summary = summaryOf(context, await tagLoadedPart(context));
+  const finalization = await tagLoadedPart(context, location);
+  const summary = summaryOf(context, finalization.marked);
+  if (finalization.stop !== null) {
+    options.log("case_law.bulk_load.part_stopped", {
+      ...finalization.stop,
+      ...summary,
+    });
+    return { type: "stopped", stop: finalization.stop, summary };
+  }
   options.log("case_law.bulk_load.part_loaded", {
     extract: options.extract,
     part: options.part,
