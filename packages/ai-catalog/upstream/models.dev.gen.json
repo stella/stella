@@ -11273,7 +11273,7 @@
       },
       "amazon/ergo-1.0:tee": {
         "cost": {
-          "cache_read": 0.029453,
+          "cache_read": 0.025628,
           "input": 0.765,
           "output": 2.385
         },
@@ -12539,8 +12539,8 @@
       "deepseek/deepseek-v4-pro": {
         "cost": {
           "cache_read": 0.22,
-          "input": 0.58488,
-          "output": 1.5286
+          "input": 0.54263,
+          "output": 1.558
         },
         "limit": {
           "output": 393216
@@ -12567,9 +12567,9 @@
       },
       "deepseek/deepseek-v4-pro-0813": {
         "cost": {
-          "cache_read": 0.13,
-          "input": 0.1294,
-          "output": 4.4
+          "cache_read": 0.3,
+          "input": 0.55,
+          "output": 2
         },
         "limit": {
           "output": 393216
@@ -13721,9 +13721,9 @@
       },
       "google/gemma-4-26b-a4b-it": {
         "cost": {
-          "cache_read": 0.0125,
-          "input": 0.04455,
-          "output": 0.16335
+          "cache_read": 0.009225,
+          "input": 0.032878,
+          "output": 0.120553
         },
         "limit": {
           "output": 32768
@@ -13772,8 +13772,8 @@
       },
       "google/gemma-4-26b-a4b-it:tee": {
         "cost": {
-          "cache_read": 0.013446,
-          "input": 0.0498,
+          "cache_read": 0.011691,
+          "input": 0.0433,
           "output": 0.159
         },
         "limit": {
@@ -13798,12 +13798,11 @@
       },
       "google/gemma-4-31b-it": {
         "cost": {
-          "cache_read": 0.1,
-          "input": 0.1,
-          "output": 0.34
+          "input": 0.2,
+          "output": 0.4
         },
         "limit": {
-          "output": 65024
+          "output": 16384
         },
         "modalities": {
           "input": [
@@ -13849,8 +13848,8 @@
       },
       "google/gemma-4-31b-it:tee": {
         "cost": {
-          "cache_read": 0.065136,
-          "input": 0.1104,
+          "cache_read": 0.05664,
+          "input": 0.096,
           "output": 0.296
         },
         "limit": {
@@ -14053,7 +14052,7 @@
             "type": "toggle"
           }
         ],
-        "release_date": "2026-11-25",
+        "release_date": "2026-11-24",
         "temperature": true,
         "tool_call": true
       },
@@ -17842,39 +17841,6 @@
         "temperature": true,
         "tool_call": true
       },
-      "particle-ai/particle-1:free": {
-        "cost": {
-          "input": 0,
-          "output": 0
-        },
-        "limit": {
-          "output": 131072
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ]
-        },
-        "reasoning": true,
-        "reasoning_options": [
-          {
-            "type": "effort",
-            "values": [
-              "none",
-              "minimal",
-              "low",
-              "medium",
-              "high",
-              "xhigh",
-              "max"
-            ]
-          }
-        ],
-        "release_date": "2026-10-28",
-        "temperature": true,
-        "tool_call": true
-      },
       "perceptron/perceptron-mk1": {
         "cost": {
           "input": 0.15,
@@ -18394,12 +18360,11 @@
       },
       "qwen/qwen3-next-80b-a3b-instruct": {
         "cost": {
-          "cache_read": 0.07,
-          "input": 0.1,
+          "input": 0.09,
           "output": 1.1
         },
         "limit": {
-          "output": 32768
+          "output": 16384
         },
         "modalities": {
           "input": [
@@ -18524,7 +18489,7 @@
         "cost": {
           "cache_read": 0.018,
           "input": 0.18,
-          "output": 1.725
+          "output": 1.5
         },
         "limit": {
           "output": 65536
@@ -18574,12 +18539,12 @@
       },
       "qwen/qwen3.5-397b-a17b": {
         "cost": {
-          "cache_read": 0.3,
-          "input": 0.5,
-          "output": 3.6
+          "cache_read": 0.22,
+          "input": 0.45,
+          "output": 3
         },
         "limit": {
-          "output": 65536
+          "output": 81920
         },
         "modalities": {
           "input": [
@@ -18600,9 +18565,9 @@
       },
       "qwen/qwen3.5-9b": {
         "cost": {
-          "cache_read": 0.073,
-          "input": 0.081,
-          "output": 0.119
+          "cache_read": 0.075,
+          "input": 0.083,
+          "output": 0.122
         },
         "limit": {
           "output": 40960
@@ -19078,7 +19043,7 @@
         "cost": {
           "cache_read": 0.01632,
           "input": 0.034,
-          "output": 1.44
+          "output": 1.25
         },
         "limit": {
           "output": 65536
@@ -19777,7 +19742,7 @@
           "output": 2.7
         },
         "limit": {
-          "output": 65536
+          "output": 64000
         },
         "modalities": {
           "input": [
@@ -19888,9 +19853,9 @@
       },
       "tencent/hy4": {
         "cost": {
-          "cache_read": 0.042,
-          "input": 0.834,
-          "output": 2.501
+          "cache_read": 0.021,
+          "input": 0.417,
+          "output": 1.2505
         },
         "limit": {
           "output": 65536
@@ -20903,7 +20868,7 @@
             "type": "toggle"
           }
         ],
-        "release_date": "2026-03-16",
+        "release_date": "2026-03-15",
         "temperature": true,
         "tool_call": true
       },
@@ -20980,7 +20945,7 @@
             ]
           }
         ],
-        "release_date": "2026-06-13",
+        "release_date": "2026-06-16",
         "temperature": true,
         "tool_call": true
       },
@@ -21219,7 +21184,7 @@
             "type": "toggle"
           }
         ],
-        "release_date": "2026-04-01",
+        "release_date": "2026-04-02",
         "temperature": true,
         "tool_call": true
       },
@@ -21436,9 +21401,9 @@
       },
       "~deepseek/deepseek-pro-latest": {
         "cost": {
-          "cache_read": 0.13,
-          "input": 0.1294,
-          "output": 4.4
+          "cache_read": 0.00441,
+          "input": 0.1386,
+          "output": 0.4158
         },
         "limit": {
           "output": 393216
@@ -21695,9 +21660,9 @@
       },
       "~moonshotai/kimi-latest": {
         "cost": {
-          "cache_read": 0.14,
-          "input": 0.1453,
-          "output": 12.2894
+          "cache_read": 0.182,
+          "input": 0.192,
+          "output": 15.9
         },
         "limit": {
           "output": 943718
@@ -21729,7 +21694,7 @@
         "cost": {
           "cache_read": 0.2,
           "input": 0.2403,
-          "output": 8.1523
+          "output": 24.46
         },
         "limit": {
           "output": 943718
