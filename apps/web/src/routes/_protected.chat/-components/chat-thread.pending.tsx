@@ -39,8 +39,8 @@ export const CHAT_THREAD_TRANSCRIPT_CLASS = cn(
 export const CHAT_THREAD_MOVE_TO_SIDE_CLASS = "hidden md:inline-flex";
 
 /**
- * The label of a labelled header button ("share", "new chat"): read aloud on
- * narrow screens, shown on wide.
+ * The label of the labelled "new chat" header button: read aloud on narrow
+ * screens, shown on wide.
  */
 export const CHAT_THREAD_NEW_CHAT_LABEL_CLASS = "sr-only md:not-sr-only";
 
@@ -161,11 +161,8 @@ const ChatThreadHeaderActionsPending = () => (
     <ButtonFace size="icon-sm" variant="ghost">
       <HistoryIcon className="size-4" />
     </ButtonFace>
-    <ButtonFace size="sm" variant="ghost">
-      <UsersIcon />
-      <span className={CHAT_THREAD_NEW_CHAT_LABEL_CLASS}>
-        <PendingText barClassName="w-10" id="chat.share.action" />
-      </span>
+    <ButtonFace size="icon-sm" variant="ghost">
+      <UsersIcon className="size-4" />
     </ButtonFace>
     <ButtonFace size="sm" variant="ghost">
       <NewChatIcon />

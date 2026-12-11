@@ -7,6 +7,7 @@ import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
 import { DialogTrigger } from "@stll/ui/dialog";
 import { UsersIcon } from "@stll/ui/icons";
+import { cn } from "@stll/ui/utils";
 
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatThreadShareDialog } from "@/features/chat/thread-shares/chat-thread-share-dialog";
@@ -19,8 +20,6 @@ type ChatThreadShareButtonProps = {
   access: ChatThreadAccess;
   threadExists: boolean;
   threadRef: ChatThreadRef;
-  /** Hides the label where the header is narrow, as its other buttons do. */
-  labelClassName?: string | undefined;
 };
 
 /**
@@ -31,7 +30,6 @@ export const ChatThreadShareButton = ({
   access,
   threadExists,
   threadRef,
-  labelClassName,
 }: ChatThreadShareButtonProps) => {
   const t = useTranslations();
   const [open, setOpen] = useState(false);
@@ -50,6 +48,7 @@ export const ChatThreadShareButton = ({
       entry satisfies never;
       return panic("Unhandled thread share entry");
   }
+  const isShared = entry === THREAD_SHARE_ENTRY.shared;
   return (
     <ChatThreadShareDialog
       onOpenChange={setOpen}
@@ -59,15 +58,23 @@ export const ChatThreadShareButton = ({
       <DialogTrigger
         render={
           <Button
+            aria-label={label}
+            className="relative"
             data-thread-share={entry}
-            size="sm"
-            tooltip={t("chat.share.title")}
+            size="icon-sm"
+            tooltip={label}
             variant="ghost"
           />
         }
       >
-        <UsersIcon />
-        <span className={labelClassName}>{label}</span>
+        <UsersIcon className={cn("size-4", isShared && "text-primary")} />
+        {isShared && (
+          <span
+            aria-hidden="true"
+            className="bg-primary absolute end-1 top-1 size-1.5 rounded-full"
+            data-thread-share-indicator=""
+          />
+        )}
       </DialogTrigger>
     </ChatThreadShareDialog>
   );

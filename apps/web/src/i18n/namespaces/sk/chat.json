@@ -434,15 +434,17 @@
     "loadEarlierMessagesError": "Staršie správy sa nepodarilo načítať",
     "loadingEarlierMessages": "Načítavajú sa staršie správy…",
     "localFilesUndo": {
+      "checking": "Kontrola zmien v priečinku",
       "computer": {
         "failed": "Vrátenie zmien sa vo vašom počítači nedokončilo. Niektoré súbory už mohli byť zmenené, preto skontrolujte priečinok chatu.",
         "folderBusy": "Tento priečinok vo vašom počítači práve používa iný beh. Skúste to znova, keď skončí.",
         "noCheckpoint": "Váš počítač nemá uloženú kópiu súborov spred tohto kroku, takže sa nič nevrátilo.",
         "updateForEarlier": "Aktualizujte stella desktop, aby ste mohli vracať zmeny zo skorších správ."
       },
+      "confirmCount": "{count, plural, one {Od tejto správy sa v priečinku zmenil # súbor. Vrátiť ho?} few {Od tejto správy sa v priečinku zmenili # súbory. Vrátiť ich?} many {Od tejto správy sa v priečinku zmenilo # súboru. Vrátiť ich?} other {Od tejto správy sa v priečinku zmenilo # súborov. Vrátiť ich?}}",
+      "confirmUnknown": "Súbory v priečinku sa od tejto správy mohli zmeniť. Vrátiť ich?",
       "conversationRestarts": "Agent začne odznova z textu tohto chatu, pretože odpoveď pred touto správou sa nedokončila.",
       "expired": "Váš počítač neodpovedal včas. Skúste to znova.",
-      "option": "Vrátiť aj zmeny súborov od tejto správy",
       "optionHint": "Vrátia sa aj zmeny, ktoré ste v priečinku urobili sami.",
       "pending": "Vracanie zmien súborov vo vašom počítači",
       "refused": {
@@ -454,7 +456,9 @@
         "severalFolders": "Neskoršie správy bežali na inom počítači alebo v inom priečinku.",
         "threadBusy": "Tento chat ešte pracuje. Skúste to znova, keď skončí."
       },
-      "restored": "Zmeny súborov vrátené"
+      "restored": "Zmeny súborov vrátené",
+      "sendAndRevert": "Odoslať a vrátiť súbory",
+      "sendKeepFiles": "Odoslať, ponechať súbory"
     },
     "localRun": {
       "backgroundTasks": "{count, plural, one {Na pozadí beží # úloha} few {Na pozadí bežia # úlohy} many {Na pozadí beží # úlohy} other {Na pozadí beží # úloh}}",

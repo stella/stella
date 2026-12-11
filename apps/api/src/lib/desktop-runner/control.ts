@@ -48,6 +48,10 @@ import {
   type RunAnswerMessage,
   sealRunAnswer,
 } from "@/api/lib/desktop-runner/sealed-answers";
+import type {
+  FolderDiffAnswer,
+  FolderDiffRequest,
+} from "@/api/lib/desktop-runner/session";
 import {
   copyStepContents,
   isStepRunOpen,
@@ -279,12 +283,21 @@ const MAX_CANDIDATE_RUNNERS = 10;
  */
 const FOLDER_RESTORE_WAIT_MS = 2 * 60_000;
 
+/** How long `readFolderRestore({ includeDiff: true })` waits for the computer. */
+const FOLDER_DIFF_TIMEOUT_MS = 5000;
+
+type RequestFolderDiff = (
+  sessionId: string,
+  request: FolderDiffRequest,
+) => Promise<FolderDiffAnswer | null>;
+
 type ControlOptions = {
   db: DesktopRunnerDb;
   doorbell: DesktopRunnerDoorbell;
   now?: () => Date;
   timing?: Partial<DesktopRunnerTiming>;
   limits?: Partial<DesktopRunnerLimits>;
+  requestFolderDiff?: RequestFolderDiff | undefined;
 };
 
 /** What every control operation reads from. */
@@ -294,6 +307,7 @@ type ControlDeps = {
   readonly now: () => Date;
   readonly timing: DesktopRunnerTiming;
   readonly limits: DesktopRunnerLimits;
+  readonly requestFolderDiff?: RequestFolderDiff | undefined;
 };
 
 const toDatabaseError = (cause: unknown) =>
@@ -1059,12 +1073,82 @@ const requestReads = (db: DesktopRunnerDb) => ({
  * computer, queue commands for a run, read what the run produced. Commands are
  * stored before the doorbell rings, so a lost ring only delays them.
  */
+type ReadFolderRestoreOptions = MessageRestoreOptions & {
+  includeDiff?: boolean | undefined;
+  signal?: AbortSignal | undefined;
+};
+
+const readFolderRestoreWithDiff = async (
+  deps: ControlDeps,
+  { includeDiff = false, signal, ...options }: ReadFolderRestoreOptions,
+): Promise<Result<MessageFolderRestore | null, DatabaseError>> => {
+  const read = await Result.tryPromise({
+    try: async () =>
+      await readMessageFolderRestore(deps.db, {
+        ...options,
+        now: deps.now(),
+        seenSince: seenSince(deps),
+      }),
+    catch: toDatabaseError,
+  });
+  if (read.isErr() || read.value === null || !includeDiff) {
+    return read;
+  }
+  const value = read.value;
+  if (value.files.type !== "available" || value.diffTarget === null) {
+    return Result.ok(value);
+  }
+  const answer =
+    deps.requestFolderDiff === undefined
+      ? null
+      : await deps.requestFolderDiff(value.diffTarget.sessionId, {
+          requestId: Bun.randomUUIDv7(),
+          folderId: value.diffTarget.folderId,
+          linkedFolderId: value.diffTarget.linkedFolderId,
+          runId: value.diffTarget.runId,
+          timeoutMs: FOLDER_DIFF_TIMEOUT_MS,
+          signal,
+        });
+  if (answer === null) {
+    return Result.ok({
+      ...value,
+      files: { type: "available", changedFileCount: null },
+    });
+  }
+  switch (answer.outcome) {
+    case "ok":
+      return Result.ok({
+        ...value,
+        files: {
+          type: "available",
+          changedFileCount: answer.changedFileCount,
+        },
+      });
+    case "no_checkpoint":
+      return Result.ok({
+        ...value,
+        files: { type: "unavailable", reason: "no_checkpoint" },
+      });
+    case "folder_busy":
+    case "failed":
+    case "unsupported":
+      return Result.ok({
+        ...value,
+        files: { type: "available", changedFileCount: null },
+      });
+    default:
+      answer satisfies never;
+      return panic("Unknown folder diff outcome");
+  }
+};
+
 export const createDesktopRunnerControl = ({
   db,
   doorbell,
   now = () => new Date(),
   timing,
   limits,
+  requestFolderDiff,
 }: ControlOptions) => {
   const deps: ControlDeps = {
     db,
@@ -1072,6 +1156,7 @@ export const createDesktopRunnerControl = ({
     now,
     timing: { ...DESKTOP_RUNNER_TIMING, ...timing },
     limits: { ...DESKTOP_RUNNER_LIMITS, ...limits },
+    requestFolderDiff,
   };
   return {
     pickDesktop: async (options: PickDesktopOptions) =>
@@ -1285,20 +1370,12 @@ export const createDesktopRunnerControl = ({
       await requestRestore(deps, options),
     /**
      * What an edit from the message does on the computer, and its undo;
-     * `null` for a message that is not the member's.
+     * `null` for a message that is not the member's. When `includeDiff` is
+     * true and files are available, asks the computer for a count-only diff
+     * (no file names, paths, or sizes).
      */
-    readFolderRestore: async (
-      options: MessageRestoreOptions,
-    ): Promise<Result<MessageFolderRestore | null, DatabaseError>> =>
-      await Result.tryPromise({
-        try: async () =>
-          await readMessageFolderRestore(db, {
-            ...options,
-            now: deps.now(),
-            seenSince: seenSince(deps),
-          }),
-        catch: toDatabaseError,
-      }),
+    readFolderRestore: async (options: ReadFolderRestoreOptions) =>
+      await readFolderRestoreWithDiff(deps, options),
     /** Record how far a chat turn read the run; it only moves forward. */
     recordChatReadSeq: async (
       options: Parameters<typeof recordChatReadSeq>[1],

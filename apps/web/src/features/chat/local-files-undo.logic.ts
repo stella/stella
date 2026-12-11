@@ -59,12 +59,12 @@ export type LocalFilesUndoProblem = Exclude<
   { type: "restored" } | { type: "abandoned" }
 >;
 
-type LocalFilesUndoProblemKey =
+export type LocalFilesUndoProblemKey =
   | (typeof COMPUTER_REASON_KEYS)[ChatLocalFilesUndoComputerRefusal]
   | (typeof REFUSAL_KEYS)[ChatLocalFilesUndoRefusal]
   | "chat.localFilesUndo.expired";
 
-const problemKey = (
+export const localFilesUndoProblemKey = (
   problem: LocalFilesUndoProblem,
 ): LocalFilesUndoProblemKey => {
   switch (problem.type) {
@@ -82,28 +82,6 @@ const problemKey = (
   }
 };
 
-/**
- * The edit form's file choice:
- * - `hidden`: nothing to offer (a cloud chat, or the read has not arrived);
- * - `offered`: the box, with the problem the form's last undo ran into;
- * - `unavailable`: the box shown disabled, with why;
- * - `pending`: an undo is on its way, which a send waits for;
- * - `restored`: the changes are undone, so a send sends only the edit.
- */
-export type EditLocalFilesChoice =
-  | { type: "hidden" }
-  | {
-      type: "offered";
-      checked: boolean;
-      problemKey: LocalFilesUndoProblemKey | null;
-    }
-  | {
-      type: "unavailable";
-      reasonKey: (typeof REFUSAL_KEYS)[ChatLocalFilesUndoRefusal];
-    }
-  | { type: "pending" }
-  | { type: "restored" };
-
 /** States the computer may still answer: counted, and not yet settled. */
 const SETTLED_STATES: ReadonlySet<ChatLocalFilesUndoState> = new Set(
   CHAT_LOCAL_FILES_UNDO_SETTLED_STATES,
@@ -115,44 +93,33 @@ const PENDING_STATES: ReadonlySet<ChatLocalFilesUndoState> = new Set(
 );
 
 /**
- * What the edit form offers, from the server's read (`undefined` until it
- * arrives or while it fails), whether the member checked the box, and the
- * problem the form's last undo ran into. An undo asked before shows as it
- * stands; one that ended without restoring is offered again.
+ * What clicking Send does with local files, given the latest read:
+ * - `send`: submit immediately (cloud chat, already undone, or unavailable);
+ * - `wait_pending_undo`: an undo is already in flight on the computer;
+ * - `check_diff`: files can be undone; run the count-only diff check first.
  */
-export const editLocalFilesChoice = ({
-  read,
-  checked,
-  problem,
-}: {
-  read: ChatLocalFilesUndoRead | undefined;
-  checked: boolean;
-  problem: LocalFilesUndoProblem | null;
-}): EditLocalFilesChoice => {
+export type EditSubmitAction =
+  { type: "send" } | { type: "wait_pending_undo" } | { type: "check_diff" };
+
+export const editSubmitAction = (
+  read: ChatLocalFilesUndoRead | undefined,
+): EditSubmitAction => {
   if (read === undefined) {
-    return { type: "hidden" };
+    return { type: "send" };
   }
   const state = read.undo?.state;
   if (state === "restored") {
-    return { type: "restored" };
+    return { type: "send" };
   }
   if (state !== undefined && PENDING_STATES.has(state)) {
-    return { type: "pending" };
+    return { type: "wait_pending_undo" };
   }
   switch (read.files.type) {
     case "none":
-      return { type: "hidden" };
     case "unavailable":
-      return {
-        type: "unavailable",
-        reasonKey: REFUSAL_KEYS[read.files.reason],
-      };
+      return { type: "send" };
     case "available":
-      return {
-        type: "offered",
-        checked,
-        problemKey: problem === null ? null : problemKey(problem),
-      };
+      return { type: "check_diff" };
     default:
       read.files satisfies never;
       return panic("Unhandled local files undo files");
@@ -160,12 +127,39 @@ export const editLocalFilesChoice = ({
 };
 
 /**
- * Whether sending the edit undoes the files first: when the member checked
- * the box, and when an undo is already on its way (the computer refuses a
- * turn in a folder it is restoring).
+ * What the edit form does after receiving a count-only diff read:
+ * - `send`: submit immediately (0 changed files, already restored, or no longer available);
+ * - `confirm`: show the inline revert prompt with the count (or `null` if unknown).
  */
-export const editUndoesFilesFirst = (choice: EditLocalFilesChoice): boolean =>
-  choice.type === "pending" || (choice.type === "offered" && choice.checked);
+export type EditDiffDecision =
+  { type: "send" } | { type: "confirm"; changedFileCount: number | null };
+
+export const editDiffDecision = (
+  read: ChatLocalFilesUndoRead,
+): EditDiffDecision => {
+  if (read.undo?.state === "restored") {
+    return { type: "send" };
+  }
+  switch (read.files.type) {
+    case "none":
+    case "unavailable":
+      return { type: "send" };
+    case "available": {
+      const count = read.files.changedFileCount;
+      if (count === 0) {
+        return { type: "send" };
+      }
+      return {
+        type: "confirm",
+        changedFileCount:
+          count !== undefined && count !== null && count > 0 ? count : null,
+      };
+    }
+    default:
+      read.files satisfies never;
+      return panic("Unhandled local files undo files");
+  }
+};
 
 /** Whether the agent starts over from the chat's text after the edit. */
 export const editRestartsConversation = (

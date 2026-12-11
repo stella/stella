@@ -134,6 +134,25 @@ export const DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES = [
 export type DesktopRunnerFolderRestoreOutcome =
   (typeof DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES)[number];
 
+/**
+ * How a count-only folder diff ended on the computer: `ok` with the count of
+ * changed files (count only: no file names, paths, or sizes), no checkpoint for
+ * the run, a run using the folder, or a failure comparing the folder.
+ */
+export const DESKTOP_RUNNER_FOLDER_DIFF_REFUSALS = [
+  "no_checkpoint",
+  "folder_busy",
+  "failed",
+] as const;
+export type DesktopRunnerFolderDiffRefusal =
+  (typeof DESKTOP_RUNNER_FOLDER_DIFF_REFUSALS)[number];
+export const DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES = [
+  "ok",
+  ...DESKTOP_RUNNER_FOLDER_DIFF_REFUSALS,
+] as const;
+export type DesktopRunnerFolderDiffOutcome =
+  (typeof DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES)[number];
+
 export const DESKTOP_RUNNER_HARNESS_STATE = {
   ready: "ready",
   needsLogin: "needs_login",

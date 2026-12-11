@@ -1,8 +1,8 @@
 {
   "vocabulary": {
     "protocol": {
-      "current": 6,
-      "minimum": 5
+      "current": 7,
+      "minimum": 6
     },
     "maxFrameBytes": 4194304,
     "runLimits": {
@@ -168,6 +168,7 @@
       "run.approval_request",
       "run.finished",
       "folder.restored",
+      "folder.diffed",
       "linked_folders.status",
       "run.background",
       "run.session_lost"
@@ -185,7 +186,8 @@
       "run.cancel",
       "run.token",
       "ack",
-      "folder.restore"
+      "folder.restore",
+      "folder.diff"
     ],
     "answerLimits": {
       "maxQuestions": 32,
@@ -207,6 +209,7 @@
       "folder_busy",
       "failed"
     ],
+    "folderDiffOutcomes": ["ok", "no_checkpoint", "folder_busy", "failed"],
     "sessionLossReasons": ["session_not_saved"]
   },
   "valid": {
@@ -225,7 +228,7 @@
             "state": "offline"
           }
         ],
-        "protocol": 5,
+        "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -286,7 +289,7 @@
       {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 5,
+        "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.61-beta.1",
         "harnesses": [
@@ -314,7 +317,7 @@
       {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 5,
+        "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [],
@@ -631,6 +634,27 @@
         "outcome": "failed"
       },
       {
+        "type": "folder.diffed",
+        "requestId": "0192f3a0-6b1c-7d2e-8f30-0000000000f2",
+        "outcome": "ok",
+        "changedFileCount": 3
+      },
+      {
+        "type": "folder.diffed",
+        "requestId": "0192f3a0-6b1c-7d2e-8f30-0000000000f2",
+        "outcome": "no_checkpoint"
+      },
+      {
+        "type": "folder.diffed",
+        "requestId": "0192f3a0-6b1c-7d2e-8f30-0000000000f2",
+        "outcome": "folder_busy"
+      },
+      {
+        "type": "folder.diffed",
+        "requestId": "0192f3a0-6b1c-7d2e-8f30-0000000000f2",
+        "outcome": "failed"
+      },
+      {
         "type": "run.background",
         "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
         "count": 2
@@ -649,7 +673,7 @@
     "server": [
       {
         "type": "welcome",
-        "protocol": 5,
+        "protocol": 6,
         "resume": [
           {
             "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
@@ -663,7 +687,7 @@
       },
       {
         "type": "welcome",
-        "protocol": 5,
+        "protocol": 6,
         "resume": []
       },
       {
@@ -1030,6 +1054,13 @@
         "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000a1",
         "linkedFolderId": "0192f3a0-6b1c-7d2e-8f30-0000000000d1",
         "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001"
+      },
+      {
+        "type": "folder.diff",
+        "requestId": "0192f3a0-6b1c-7d2e-8f30-0000000000f2",
+        "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000a1",
+        "linkedFolderId": "0192f3a0-6b1c-7d2e-8f30-0000000000d1",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001"
       }
     ]
   },
@@ -1039,7 +1070,7 @@
       "direction": "desktop",
       "input": {
         "type": "hello",
-        "protocol": 5,
+        "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -1079,7 +1110,7 @@
       "parsed": {
         "type": "hello",
         "linkedFolders": [],
-        "protocol": 5,
+        "protocol": 6,
         "appVersion": "0.9.60",
         "sidecarVersion": "0.9.60",
         "harnesses": [
@@ -1406,7 +1437,7 @@
         "reason": "invalid",
         "message": {
           "type": "hello",
-          "protocol": 5,
+          "protocol": 6,
           "appVersion": "0.9.60",
           "sidecarVersion": "0.9.61-beta.1",
           "harnesses": [

@@ -10,6 +10,7 @@ import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
   DESKTOP_RUNNER_APPROVAL_KINDS,
   DESKTOP_RUNNER_APPROVAL_MODES,
+  DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
   DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   DESKTOP_RUNNER_MODEL_INPUT_LIMITS,
@@ -76,7 +77,7 @@ import {
  * `protocol.fixtures.json` holds valid and rejected examples of every message;
  * the desktop's serde types round-trip the same file.
  */
-export const SIDECAR_PROTOCOL = 11;
+export const SIDECAR_PROTOCOL = 12;
 
 /** How a run's turn continues the chat's native session (`run.start`). */
 export const SIDECAR_RUN_SESSION = {
@@ -119,6 +120,7 @@ export const SIDECAR_HOST_MESSAGE = {
   resume: "resume",
   harnessProcessGranted: "harness.process_granted",
   folderRestore: "folder.restore",
+  folderDiff: "folder.diff",
   drain: "drain",
   shutdown: "shutdown",
 } as const;
@@ -131,6 +133,7 @@ export const SIDECAR_MESSAGE = {
   runApprovalRequest: "run.approval_request",
   runFinished: "run.finished",
   folderRestored: "folder.restored",
+  folderDiffed: "folder.diffed",
   backgroundTasks: "background.tasks",
   runSessionLost: "run.session_lost",
   rejected: "rejected",
@@ -173,6 +176,14 @@ export const SIDECAR_RESTORE_OUTCOMES = [
   "failed",
 ] as const;
 export type SidecarRestoreOutcome = (typeof SIDECAR_RESTORE_OUTCOMES)[number];
+
+/**
+ * How a count-only folder diff ended: `ok` with the changed file count (count
+ * only: no file names, paths, or sizes), no checkpoint for the run, a run
+ * using the folder, or a failure comparing the folder.
+ */
+export const SIDECAR_DIFF_OUTCOMES = DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES;
+export type SidecarDiffOutcome = (typeof SIDECAR_DIFF_OUTCOMES)[number];
 
 /** Whether a holder takes new runs or only finishes the ones it holds. */
 export const SIDECAR_HOLDER_MODES = ["serving", "draining"] as const;
@@ -561,6 +572,16 @@ export const sidecarHostMessageSchema = v.variant("type", [
     workspaceDir: absolutePathSchema,
     runId: runIdSchema,
   }),
+  /**
+   * Count how many files in the run's folder changed since its checkpoint.
+   * Count only: no file names, paths, or sizes leave the sidecar.
+   */
+  v.object({
+    type: v.literal(SIDECAR_HOST_MESSAGE.folderDiff),
+    requestId: requestIdSchema,
+    workspaceDir: absolutePathSchema,
+    runId: runIdSchema,
+  }),
   /** Take no new runs; exit once every held run is finished and acked. */
   v.object({ type: v.literal(SIDECAR_HOST_MESSAGE.drain) }),
   /** Stop every run and exit. */
@@ -584,6 +605,10 @@ export type SidecarRunInput = Extract<
 export type SidecarFolderRestore = Extract<
   SidecarHostMessage,
   { type: "folder.restore" }
+>;
+export type SidecarFolderDiff = Extract<
+  SidecarHostMessage,
+  { type: "folder.diff" }
 >;
 
 const probeOutcomeSchema = v.variant("type", [
@@ -706,6 +731,27 @@ export const sidecarMessageSchema = v.variant("type", [
     requestId: requestIdSchema,
     outcome: v.picklist(SIDECAR_RESTORE_OUTCOMES),
   }),
+  /** The answer to `folder.diff`: count only, no file names, paths, or sizes. */
+  v.pipe(
+    v.object({
+      type: v.literal(SIDECAR_MESSAGE.folderDiffed),
+      requestId: requestIdSchema,
+      outcome: v.picklist(SIDECAR_DIFF_OUTCOMES),
+      changedFileCount: v.optional(
+        v.pipe(
+          v.number(),
+          v.integer(),
+          v.minValue(0),
+          v.maxValue(4_294_967_295),
+        ),
+      ),
+    }),
+    v.check(
+      ({ outcome, changedFileCount }) =>
+        (outcome === "ok") === (changedFileCount !== undefined),
+      "changedFileCount is present if and only if outcome is ok",
+    ),
+  ),
   /**
    * The background tasks of the harness process `runId`'s completed turn
    * kept for the chat's next turn; 0 once there are none.

@@ -533,6 +533,13 @@ export type MessageFolderRestore = {
   readonly conversation: ChatLocalFilesUndoConversation;
   /** The restore of the checkpoint the undo would restore; `null` when none was asked for. */
   readonly restore: FolderRestoreView | null;
+  /** Present when `files.type === "available"`: where to send a count-only `folder.diff`. */
+  readonly diffTarget: {
+    readonly sessionId: string;
+    readonly folderId: string;
+    readonly linkedFolderId: string | null;
+    readonly runId: string;
+  } | null;
 };
 
 type ReadOptions = MessageOptions & { now: Date; seenSince: Date };
@@ -556,7 +563,12 @@ export const readMessageFolderRestore = async (
   const assessed = await assessUndo(db, { ...options, turn });
   switch (assessed.type) {
     case "none":
-      return { files: { type: "none" }, conversation, restore: null };
+      return {
+        files: { type: "none" },
+        conversation,
+        restore: null,
+        diffTarget: null,
+      };
     case "refused": {
       // An undo asked before still answers for itself: one that restored
       // the folder stays done while the computer is away.
@@ -568,6 +580,7 @@ export const readMessageFolderRestore = async (
         files: { type: "unavailable", reason: assessed.reason },
         conversation,
         restore: restore === null ? null : viewOf(restore, options.now),
+        diffTarget: null,
       };
     }
     case "ready": {
@@ -579,6 +592,12 @@ export const readMessageFolderRestore = async (
         files: { type: "available" },
         conversation,
         restore: restore === null ? null : viewOf(restore, options.now),
+        diffTarget: {
+          sessionId: assessed.online.sessionId,
+          folderId: options.threadId,
+          linkedFolderId: assessed.target.linkedFolderId,
+          runId: assessed.target.runId,
+        },
       };
     }
     default:

@@ -47,20 +47,22 @@ use tokio::sync::{Notify, mpsc, watch};
 use uuid::Uuid;
 
 use super::harness::{
-  EmitError, FolderAnswer, Forwarded, HarnessHost, HarnessReports, JournaledRun,
+  EmitError, FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports, JournaledRun,
   NotForwarded, RunOutput, RunSink,
 };
 use super::journal::SharedJournal;
 use super::run_folders;
 use crate::harness_sidecar::{
-  self, BackgroundTasks, HarnessLaunchSettings, HarnessProbe, HarnessProcess,
-  HarnessSidecar, KeptReport, RestoreOutcome, ResumeError, SidecarCompletionStart,
-  SidecarDelivery, SidecarFolderRestore, SidecarRunOutput, SidecarRunSession,
-  SidecarRunStart, SidecarSettings, SkillFolderRef,
+  self, BackgroundTasks, DiffOutcome, HarnessLaunchSettings, HarnessProbe,
+  HarnessProcess, HarnessSidecar, KeptReport, RestoreOutcome, ResumeError,
+  SidecarCompletionStart, SidecarDelivery, SidecarFolderDiff,
+  SidecarFolderRestore, SidecarRunOutput, SidecarRunSession, SidecarRunStart,
+  SidecarSettings, SkillFolderRef,
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
-  ApprovalMode, CompletionRunStart, FolderRestore, FolderRestoreOutcome, Harness,
+  ApprovalMode, CompletionRunStart, FolderDiff, FolderDiffOutcome, FolderRestore,
+  FolderRestoreOutcome, Harness,
   HarnessCapability, HarnessReport, HarnessUnavailableReason, JsonObject,
   LinkedFolderReport, MAX_FRAME_BYTES, MissingHarness, NetworkPolicy, RejectReason,
   RunAnswer, RunApproval, RunInput, RunOutcome, RunSiteGrants, RunStart,
@@ -1570,6 +1572,68 @@ impl HarnessHost for SidecarHarnessHost {
       tracing::info!(target: LOG_TARGET, outcome = outcome.wire_name(), "a folder restore ended");
       answer.send(outcome);
     });
+  }
+
+  fn diff_folder(&self, diff: FolderDiff, answer: FolderDiffAnswer) {
+    let folder_id = diff.folder_id.uuid();
+    let in_use = locked(&self.shared.runs)
+      .values()
+      .any(|run| run.folder_id == Some(folder_id))
+      || locked(&self.shared.folders).contains(&folder_id);
+    if in_use {
+      answer.send(FolderDiffOutcome::FolderBusy, None);
+      return;
+    }
+    let Some(sidecar) = self.shared.sidecar() else {
+      answer.send(FolderDiffOutcome::Failed, None);
+      return;
+    };
+    let shared = Arc::clone(&self.shared);
+    let linked_folder_id = diff.linked_folder_id;
+    tokio::spawn(async move {
+      let workspace = match linked_folder_id {
+        None => shared.workspace(folder_id),
+        Some(id) => {
+          let harnesses = Arc::clone(&shared.harnesses);
+          let looked = tokio::task::spawn_blocking(move || {
+            linked_folder_within(LINKED_FOLDER_BUDGET, harnesses, id.uuid())
+          })
+          .await;
+          let Ok(Ok(folder)) = looked else {
+            answer.send(FolderDiffOutcome::Failed, None);
+            return;
+          };
+          folder
+        }
+      };
+      let diffed = sidecar
+        .diff_folder(SidecarFolderDiff {
+          request_id: Uuid::new_v4().to_string(),
+          workspace_dir: workspace.to_string_lossy().into_owned(),
+          run_id: diff.run_id,
+        })
+        .await;
+      match diffed {
+        Ok(result) => {
+          let outcome = folder_diff_outcome(result.outcome);
+          answer.send(outcome, result.changed_file_count);
+        }
+        Err(error) => {
+          tracing::warn!(target: LOG_TARGET, ?error, "a folder diff got no answer");
+          answer.send(FolderDiffOutcome::Failed, None);
+        }
+      }
+    });
+  }
+}
+
+/// The holder's diff answer in the runner protocol's words.
+const fn folder_diff_outcome(outcome: DiffOutcome) -> FolderDiffOutcome {
+  match outcome {
+    DiffOutcome::Ok => FolderDiffOutcome::Ok,
+    DiffOutcome::NoCheckpoint => FolderDiffOutcome::NoCheckpoint,
+    DiffOutcome::FolderBusy => FolderDiffOutcome::FolderBusy,
+    DiffOutcome::Failed => FolderDiffOutcome::Failed,
   }
 }
 

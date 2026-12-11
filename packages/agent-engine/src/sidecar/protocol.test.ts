@@ -6,6 +6,7 @@ import {
   parseSidecarHelloPreamble,
   parseSidecarHostLine,
   SIDECAR_CHECKPOINT_STORE_SUFFIX,
+  SIDECAR_DIFF_OUTCOMES,
   SIDECAR_HOLDER_MODES,
   SIDECAR_HOST_MESSAGE,
   SIDECAR_MAX_HELD_RUNS,
@@ -38,6 +39,7 @@ describe("sidecar protocol fixtures", () => {
       probeFailures: [...SIDECAR_PROBE_FAILURES],
       holderModes: [...SIDECAR_HOLDER_MODES],
       restoreOutcomes: [...SIDECAR_RESTORE_OUTCOMES],
+      diffOutcomes: [...SIDECAR_DIFF_OUTCOMES],
       checkpointStoreSuffix: SIDECAR_CHECKPOINT_STORE_SUFFIX,
     });
   });
