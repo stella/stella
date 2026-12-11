@@ -533,6 +533,9 @@ export type MessageFolderRestore = {
   readonly conversation: ChatLocalFilesUndoConversation;
   /** The restore of the checkpoint the undo would restore; `null` when none was asked for. */
   readonly restore: FolderRestoreView | null;
+};
+
+type MessageFolderRestoreAssessment = MessageFolderRestore & {
   /** Present when `files.type === "available"`: where to send a count-only `folder.diff`. */
   readonly diffTarget: {
     readonly sessionId: string;
@@ -551,7 +554,7 @@ type ReadOptions = MessageOptions & { now: Date; seenSince: Date };
 export const readMessageFolderRestore = async (
   db: Pick<DesktopRunnerDb, "select">,
   options: ReadOptions,
-): Promise<MessageFolderRestore | null> => {
+): Promise<MessageFolderRestoreAssessment | null> => {
   const turn = await readMessageTurn(db, options);
   if (turn === null) {
     return null;

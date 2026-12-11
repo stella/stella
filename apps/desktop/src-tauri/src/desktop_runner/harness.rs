@@ -9,11 +9,11 @@ use tokio::sync::watch;
 
 use super::journal::{Recorded, SharedJournal};
 use crate::runner_protocol::{
-  ApprovalKind, CompletionRunStart, DesktopMessage, FolderDiff,
-  FolderDiffOutcome, FolderDiffed, FolderRestore, FolderRestoreOutcome,
-  FolderRestored, Harness, HarnessReport, JsonObject, LinkedFolderReport,
-  MissingHarness, RejectReason, RunAnswer, RunApproval, RunInput, RunOutcome,
-  RunSiteGrants, RunStart, RunTokenRefresh, SessionLossReason,
+  ApprovalKind, CompletionRunStart, DesktopMessage, FolderDiff, FolderDiffOutcome,
+  FolderDiffed, FolderRestore, FolderRestoreOutcome, FolderRestored, Harness,
+  HarnessReport, JsonObject, LinkedFolderReport, MissingHarness, RejectReason,
+  RunAnswer, RunApproval, RunInput, RunOutcome, RunSiteGrants, RunStart,
+  RunTokenRefresh, SessionLossReason,
 };
 
 /// A run command the host could not take (its harness holder is busy or

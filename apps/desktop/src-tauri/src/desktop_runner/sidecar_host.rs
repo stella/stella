@@ -47,26 +47,25 @@ use tokio::sync::{Notify, mpsc, watch};
 use uuid::Uuid;
 
 use super::harness::{
-  EmitError, FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports, JournaledRun,
-  NotForwarded, RunOutput, RunSink,
+  EmitError, FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports,
+  JournaledRun, NotForwarded, RunOutput, RunSink,
 };
 use super::journal::SharedJournal;
 use super::run_folders;
 use crate::harness_sidecar::{
   self, BackgroundTasks, DiffOutcome, HarnessLaunchSettings, HarnessProbe,
   HarnessProcess, HarnessSidecar, KeptReport, RestoreOutcome, ResumeError,
-  SidecarCompletionStart, SidecarDelivery, SidecarFolderDiff,
-  SidecarFolderRestore, SidecarRunOutput, SidecarRunSession, SidecarRunStart,
-  SidecarSettings, SkillFolderRef,
+  SidecarCompletionStart, SidecarDelivery, SidecarFolderDiff, SidecarFolderRestore,
+  SidecarRunOutput, SidecarRunSession, SidecarRunStart, SidecarSettings,
+  SkillFolderRef,
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
   ApprovalMode, CompletionRunStart, FolderDiff, FolderDiffOutcome, FolderRestore,
-  FolderRestoreOutcome, Harness,
-  HarnessCapability, HarnessReport, HarnessUnavailableReason, JsonObject,
-  LinkedFolderReport, MAX_FRAME_BYTES, MissingHarness, NetworkPolicy, RejectReason,
-  RunAnswer, RunApproval, RunInput, RunOutcome, RunSiteGrants, RunStart,
-  RunTokenRefresh, UnavailableHarness,
+  FolderRestoreOutcome, Harness, HarnessCapability, HarnessReport,
+  HarnessUnavailableReason, JsonObject, LinkedFolderReport, MAX_FRAME_BYTES,
+  MissingHarness, NetworkPolicy, RejectReason, RunAnswer, RunApproval, RunInput,
+  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh, UnavailableHarness,
 };
 
 const LOG_TARGET: &str = "desktop_runner::host";

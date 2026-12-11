@@ -27,7 +27,8 @@ use tokio_tungstenite::{
 use uuid::Uuid;
 
 use super::harness::{
-  FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports, JournaledRun, RunSink,
+  FolderAnswer, FolderDiffAnswer, Forwarded, HarnessHost, HarnessReports, JournaledRun,
+  RunSink,
 };
 use super::journal::{
   Change, Decision, Journal, RunRecord, SharedJournal, run_of, seq_of,
@@ -960,10 +961,8 @@ impl Runner {
         Ok(())
       }
       ServerMessage::FolderDiff(diff) => {
-        let answer = FolderDiffAnswer::new(
-          diff.request_id.clone(),
-          Arc::clone(&self.journal),
-        );
+        let answer =
+          FolderDiffAnswer::new(diff.request_id.clone(), Arc::clone(&self.journal));
         self.host.diff_folder(diff, answer);
         Ok(())
       }

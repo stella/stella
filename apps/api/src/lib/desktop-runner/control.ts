@@ -1091,34 +1091,37 @@ const readFolderRestoreWithDiff = async (
       }),
     catch: toDatabaseError,
   });
-  if (read.isErr() || read.value === null || !includeDiff) {
+  if (read.isErr()) {
     return read;
   }
-  const value = read.value;
-  if (value.files.type !== "available" || value.diffTarget === null) {
-    return Result.ok(value);
+  if (read.value === null) {
+    return Result.ok(null);
+  }
+  const { diffTarget, ...base } = read.value;
+  if (!includeDiff || base.files.type !== "available" || diffTarget === null) {
+    return Result.ok(base);
   }
   const answer =
     deps.requestFolderDiff === undefined
       ? null
-      : await deps.requestFolderDiff(value.diffTarget.sessionId, {
+      : await deps.requestFolderDiff(diffTarget.sessionId, {
           requestId: Bun.randomUUIDv7(),
-          folderId: value.diffTarget.folderId,
-          linkedFolderId: value.diffTarget.linkedFolderId,
-          runId: value.diffTarget.runId,
+          folderId: diffTarget.folderId,
+          linkedFolderId: diffTarget.linkedFolderId,
+          runId: diffTarget.runId,
           timeoutMs: FOLDER_DIFF_TIMEOUT_MS,
           signal,
         });
   if (answer === null) {
     return Result.ok({
-      ...value,
+      ...base,
       files: { type: "available", changedFileCount: null },
     });
   }
   switch (answer.outcome) {
     case "ok":
       return Result.ok({
-        ...value,
+        ...base,
         files: {
           type: "available",
           changedFileCount: answer.changedFileCount,
@@ -1126,14 +1129,14 @@ const readFolderRestoreWithDiff = async (
       });
     case "no_checkpoint":
       return Result.ok({
-        ...value,
+        ...base,
         files: { type: "unavailable", reason: "no_checkpoint" },
       });
     case "folder_busy":
     case "failed":
     case "unsupported":
       return Result.ok({
-        ...value,
+        ...base,
         files: { type: "available", changedFileCount: null },
       });
     default:

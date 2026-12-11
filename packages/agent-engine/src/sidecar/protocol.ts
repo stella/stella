@@ -183,7 +183,6 @@ export type SidecarRestoreOutcome = (typeof SIDECAR_RESTORE_OUTCOMES)[number];
  * using the folder, or a failure comparing the folder.
  */
 export const SIDECAR_DIFF_OUTCOMES = DESKTOP_RUNNER_FOLDER_DIFF_OUTCOMES;
-export type SidecarDiffOutcome = (typeof SIDECAR_DIFF_OUTCOMES)[number];
 
 /** Whether a holder takes new runs or only finishes the ones it holds. */
 export const SIDECAR_HOLDER_MODES = ["serving", "draining"] as const;

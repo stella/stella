@@ -150,6 +150,7 @@ true satisfies Same<
     | "run.token"
     | "ack"
     | "folder.restore"
+    | "folder.diff"
   >
 >;
 export type DesktopRunnerCommandKind =
