@@ -90,28 +90,31 @@ test("a matter file thumbnail loads from its API URL at once, watching nothing a
       super.observe(target);
     }
   };
-  const view = render(
-    <QueryClientProvider client={client}>
-      <FileThumbnail
-        alt="scan.png"
-        fallbackIcon={<svg />}
-        fieldId="field_scan"
-        hasThumbnail
-        workspaceId="matter_lease"
-      />
-    </QueryClientProvider>,
-  );
+  try {
+    const view = render(
+      <QueryClientProvider client={client}>
+        <FileThumbnail
+          alt="scan.png"
+          fallbackIcon={<svg />}
+          fieldId="field_scan"
+          hasThumbnail
+          workspaceId="matter_lease"
+        />
+      </QueryClientProvider>,
+    );
 
-  const image = view.getByAltText("scan.png");
-  expect(image.getAttribute("src")).toBe(
-    `${APP_ORIGIN}/api/v1/files/matter_lease/thumbnail/field_scan`,
-  );
-  expect(image.getAttribute("loading")).toBe("lazy");
-  expect(asked).toEqual([]);
-  // The image's own lazy loading defers it; no box is watched.
-  expect(observed).toEqual([]);
-  globalThis.IntersectionObserver = originalObserver;
-  client.clear();
+    const image = view.getByAltText("scan.png");
+    expect(image.getAttribute("src")).toBe(
+      `${APP_ORIGIN}/api/v1/files/matter_lease/thumbnail/field_scan`,
+    );
+    expect(image.getAttribute("loading")).toBe("lazy");
+    expect(asked).toEqual([]);
+    // The image's own lazy loading defers it; no box is watched.
+    expect(observed).toEqual([]);
+    client.clear();
+  } finally {
+    globalThis.IntersectionObserver = originalObserver;
+  }
 });
 
 test("an API image that fails to load is unavailable, and no link is asked for", () => {
@@ -161,17 +164,20 @@ test("a lazily loaded API image watches no box when it needs no link", () => {
       super.observe(target);
     }
   };
-  const client = new QueryClient();
-  const view = render(
-    <QueryClientProvider client={client}>
-      <LazyProbe />
-    </QueryClientProvider>,
-  );
+  try {
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <LazyProbe />
+      </QueryClientProvider>,
+    );
 
-  expect(view.getByAltText("lazy").getAttribute("src")).toBe(
-    `${APP_ORIGIN}/api/v1/user-files/file_lease/thumbnail`,
-  );
-  expect(observed).toEqual([]);
-  globalThis.IntersectionObserver = originalObserver;
-  client.clear();
+    expect(view.getByAltText("lazy").getAttribute("src")).toBe(
+      `${APP_ORIGIN}/api/v1/user-files/file_lease/thumbnail`,
+    );
+    expect(observed).toEqual([]);
+    client.clear();
+  } finally {
+    globalThis.IntersectionObserver = originalObserver;
+  }
 });
