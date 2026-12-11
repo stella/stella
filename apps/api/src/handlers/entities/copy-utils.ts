@@ -629,6 +629,41 @@ export const rollbackS3Copies = async (
 
 export const resolveEntityName = resolveSiblingNameForInsert;
 
+type FolderSubtreeWhereOptions = {
+  sourceWorkspaceId: SafeId<"workspace">;
+  sourceEntityId: SafeId<"entity">;
+};
+
+/**
+ * Relational `where` predicate restricting an entity read to `sourceEntityId`
+ * and its same-workspace descendants via a cycle-safe recursive CTE (`UNION`).
+ */
+export const folderSubtreeWhere = ({
+  sourceWorkspaceId,
+  sourceEntityId,
+}: FolderSubtreeWhereOptions) => ({
+  workspaceId: { eq: sourceWorkspaceId },
+  RAW: (entity: typeof entities) => sql`
+    ${entity.id} IN (
+      WITH RECURSIVE subtree(id) AS (
+        SELECT ${entities.id}
+        FROM ${entities}
+        WHERE ${entities.workspaceId} = ${sourceWorkspaceId}
+          AND ${entities.id} = ${sourceEntityId}
+
+        UNION
+
+        SELECT child.id
+        FROM ${entities} AS child
+        INNER JOIN subtree AS parent
+          ON child.parent_id = parent.id
+        WHERE child.workspace_id = ${sourceWorkspaceId}
+      )
+      SELECT id FROM subtree
+    )
+  `,
+});
+
 export const getFolderSubtree = <
   TEntity extends Pick<EntitySnapshot, "id" | "parentId">,
 >(
@@ -1135,14 +1170,15 @@ const validateMoveSourceRows = async ({
   ) {
     // Workspace locks exclude inserts; source entity locks exclude moving a
     // child out, and the folder-parent locks exclude moving a child in.
-    const workspaceEntities = await tx.query.entities.findMany({
-      where: { workspaceId: { eq: sourceWorkspaceId } },
-      columns: ENTITY_SNAPSHOT_COLUMNS,
-      limit: LIMITS.entitiesCount,
+    const currentFolderRows = await tx.query.entities.findMany({
+      where: folderSubtreeWhere({ sourceWorkspaceId, sourceEntityId }),
+      columns: { id: true, parentId: true },
+      limit: sourceIds.length + 1,
     });
-    const currentSubtree = getFolderSubtree(workspaceEntities, sourceEntityId);
+    const currentSubtree = getFolderSubtree(currentFolderRows, sourceEntityId);
     const expectedIds = new Set(sourceIds);
     membershipMatches =
+      currentFolderRows.length === expectedIds.size &&
       currentSubtree !== null &&
       currentSubtree.length === expectedIds.size &&
       currentSubtree.every(({ id }) => expectedIds.has(id));
