@@ -520,7 +520,7 @@ const MATTER_MENTIONS_RULE =
  * Cloud turns only: the stamp that verifies the quote and mints the passage
  * link (`document-passage-citations.ts`) runs on stella's own stream.
  */
-export const DOCUMENT_PASSAGE_CITATIONS_RULE = `DOCUMENT PASSAGES: When you quote or rely on specific wording of a matter document you read this turn, put its exact words in that document's link as a title: [short phrase](${CHAT_ENTITY_REF_PREFIX}ent_N "exact words from the document"). The title is one unbroken run of about 5-30 words copied character for character from the read text (no ellipsis, no paraphrase, no double quotes inside); clicking the link opens the document with that passage highlighted. A title the document does not contain renders as plain text. Write the link text in the user's language.`;
+export const DOCUMENT_PASSAGE_CITATIONS_RULE = `DOCUMENT PASSAGES: Quote a matter document read this turn as [phrase](${CHAT_ENTITY_REF_PREFIX}ent_N "exact words from the document"), the title being 5-30 contiguous words copied verbatim, without ellipsis or inner double quotes; an inexact title renders as plain text.`;
 
 const DECISION_CITATIONS_RULE = `DECISION CITATIONS: When you name a case-law decision that a stella case-law tool returned this turn, link it with the decisionId the tool gave: [court and docket](${CHAT_DECISION_HREF_TEMPLATE}), copying decisionId verbatim. Prefer the decisionId link for an in-app decision citation; when a URL is needed, use the returned primary url. The source_url is only a secondary publisher source. A statement about what courts hold, require, or usually do is a claim about decisions: cite at least one returned decision that supports it, or say that the corpus returned none and present the statement as unsupported.`;
 

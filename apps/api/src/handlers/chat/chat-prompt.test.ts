@@ -1031,12 +1031,11 @@ describe("chat prompt builders", () => {
     expect(DOCUMENT_PASSAGE_CITATIONS_RULE).toContain(
       '(#stella-entity-ref=ent_N "exact words from the document")',
     );
-    expect(DOCUMENT_PASSAGE_CITATIONS_RULE).toContain("user's language");
     expect(cloud.split(DOCUMENT_PASSAGE_CITATIONS_RULE)).toHaveLength(2);
     // A local run's stream has no document stamp to verify the quote.
     expect(local).not.toContain("DOCUMENT PASSAGES:");
     // One short rule: the cost every cloud turn pays for it.
-    expect(DOCUMENT_PASSAGE_CITATIONS_RULE.length).toBeLessThan(700);
+    expect(DOCUMENT_PASSAGE_CITATIONS_RULE.length).toBeLessThan(300);
   });
 
   test("a turn on the member's computer gets no cloud tool or setting sentence, and says its web search is its own", () => {
