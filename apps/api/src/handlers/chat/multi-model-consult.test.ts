@@ -9,7 +9,10 @@ import {
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
 } from "@stll/api-contract/chat-consult";
-import { UNTRUSTED_CONTENT_OPEN } from "@stll/api-contract/untrusted-content-fence";
+import {
+  UNTRUSTED_CONTENT_CLOSE,
+  UNTRUSTED_CONTENT_OPEN,
+} from "@stll/api-contract/untrusted-content-fence";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -255,8 +258,12 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
       },
     ]);
 
-    expect(prompt).toContain(UNTRUSTED_CONTENT_OPEN);
-    expect(prompt).toContain("Clause 4.2 excludes indirect losses.");
+    const openIndex = prompt.indexOf(UNTRUSTED_CONTENT_OPEN);
+    const answerIndex = prompt.indexOf("Clause 4.2 excludes indirect losses.");
+    const closeIndex = prompt.indexOf(UNTRUSTED_CONTENT_CLOSE, openIndex);
+    expect(openIndex).toBeGreaterThanOrEqual(0);
+    expect(answerIndex).toBeGreaterThan(openIndex);
+    expect(closeIndex).toBeGreaterThan(answerIndex);
     expect(prompt).toContain("Unavailable participants:");
     expect(prompt).toContain("openai:gpt-6-astra");
     expect(prompt).toContain("timeout");

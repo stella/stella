@@ -2768,17 +2768,28 @@ export const createSendMessage = (
           }),
         );
       }
-      if (
-        resume !== undefined &&
-        new Set(resume.map(({ interruptId }) => interruptId)).size !==
+      if (resume !== undefined) {
+        if (
+          new Set(resume.map(({ interruptId }) => interruptId)).size !==
           resume.length
-      ) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "AG-UI interrupt resume contains duplicate ids",
-          }),
-        );
+        ) {
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "AG-UI interrupt resume contains duplicate ids",
+            }),
+          );
+        }
+        if (requestedBody.consult !== undefined) {
+          return Result.err(
+            new HandlerError({
+              status: 422,
+              code: "consult_invalid_request",
+              message:
+                "Multi-model consult cannot be combined with a tool approval or interrupt continuation.",
+            }),
+          );
+        }
       }
       const externalMcpNullUnionStrategy = "json-schema";
 

@@ -68,7 +68,7 @@ export class ChatConsultPlanError extends TaggedError("ChatConsultPlanError")<{
 
 // Bidirectional compile-time check so `@stll/api-contract/chat-consult` and
 // `@stll/ai-catalog` cannot silently drift apart.
-export type ConsultProvidersMatchCatalogCheck =
+type ConsultProvidersMatchCatalogCheck =
   readonly ChatConsultCloudProvider[] extends readonly OrganizationAIProvider[]
     ? readonly OrganizationAIProvider[] extends readonly ChatConsultCloudProvider[]
       ? true
@@ -84,10 +84,12 @@ const CONSULT_MAX_HISTORY_MESSAGES = 20;
 
 const isConsultCloudProvider = (
   provider: AIProvider,
-): provider is ChatConsultCloudProvider =>
+): provider is ConsultProvidersMatchCatalogCheck extends true
+  ? ChatConsultCloudProvider
+  : never =>
   CHAT_CONSULT_CLOUD_PROVIDERS.some((candidate) => candidate === provider);
 
-export type ResolvedConsultCloudWorker = {
+type ResolvedConsultCloudWorker = {
   id: string;
   target: ChatConsultCloudTarget;
   encodedModelId: string;
@@ -466,10 +468,15 @@ export const buildConsultEvidenceSnapshot = (
     const joined = textChunks.join("\n").trim();
     const parts: ChatMessage["parts"] = [];
     if (joined.length > 0 && remainingChars > 0) {
-      const clipped =
-        joined.length > remainingChars
-          ? `${joined.slice(0, remainingChars)}\n[truncated]`
-          : joined;
+      const truncationMarker = "\n[truncated]";
+      let clipped: string;
+      if (joined.length <= remainingChars) {
+        clipped = joined;
+      } else if (remainingChars > truncationMarker.length) {
+        clipped = `${joined.slice(0, remainingChars - truncationMarker.length)}${truncationMarker}`;
+      } else {
+        clipped = joined.slice(0, remainingChars);
+      }
       remainingChars -= clipped.length;
       parts.push({ type: "text", content: clipped });
     }
@@ -676,19 +683,29 @@ const runSingleConsultWorker = async ({
 
   const timeoutController = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    timeoutController.abort();
-  }, workerTimeoutMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutOutcome = new Promise<SubagentOutcome>((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      timeoutController.abort();
+      resolve({
+        outcome: "failed",
+        error: "The model timed out before completing a response.",
+      });
+    }, workerTimeoutMs);
+  });
 
   const workerSignal = AbortSignal.any([abortSignal, timeoutController.signal]);
 
   try {
-    const result = await executeWorker({
-      worker,
-      evidence,
-      abortSignal: workerSignal,
-    });
+    const result = await Promise.race([
+      executeWorker({
+        worker,
+        evidence,
+        abortSignal: workerSignal,
+      }),
+      timeoutOutcome,
+    ]);
 
     if (result.outcome === "completed") {
       const actualProvider = isConsultCloudProvider(worker.model.provider)
@@ -917,7 +934,7 @@ export const runConsultWorkers = async function* ({
   };
 };
 
-export const buildConsultTerminalSnapshotChunk = ({
+const buildConsultTerminalSnapshotChunk = ({
   messageId,
   snapshot,
   status,
@@ -973,69 +990,82 @@ export const withConsultTerminalSnapshot = async function* ({
 }): AsyncGenerator<PublicStreamChunk> {
   let emittedTerminal = false;
   let sawError = false;
+  let sawAssistantText = false;
 
-  for await (const chunk of stream) {
-    if (chunk.type === EventType.RUN_ERROR) {
-      sawError = true;
-      if (!emittedTerminal) {
-        emittedTerminal = true;
-        yield buildConsultTerminalSnapshotChunk({
-          messageId,
-          snapshot,
-          status: abortSignal.aborted
-            ? CHAT_CONSULT_STATUS.cancelled
-            : CHAT_CONSULT_STATUS.failed,
-          actualProvider,
-          actualModelId,
-        });
-      }
-      yield chunk;
-      continue;
+  const terminalStatus = ():
+    | typeof CHAT_CONSULT_STATUS.cancelled
+    | typeof CHAT_CONSULT_STATUS.failed
+    | typeof CHAT_CONSULT_STATUS.completed => {
+    if (abortSignal.aborted) {
+      return CHAT_CONSULT_STATUS.cancelled;
     }
-    if (chunk.type === EventType.RUN_FINISHED) {
-      if (!emittedTerminal) {
-        emittedTerminal = true;
-        let status:
-          | typeof CHAT_CONSULT_STATUS.cancelled
-          | typeof CHAT_CONSULT_STATUS.failed
-          | typeof CHAT_CONSULT_STATUS.completed;
-        if (abortSignal.aborted) {
-          status = CHAT_CONSULT_STATUS.cancelled;
-        } else if (sawError) {
-          status = CHAT_CONSULT_STATUS.failed;
-        } else {
-          status = CHAT_CONSULT_STATUS.completed;
+    if (sawError || !sawAssistantText) {
+      return CHAT_CONSULT_STATUS.failed;
+    }
+    return CHAT_CONSULT_STATUS.completed;
+  };
+
+  try {
+    for await (const chunk of stream) {
+      if (
+        chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
+        chunk.delta.trim().length > 0
+      ) {
+        sawAssistantText = true;
+      }
+      if (chunk.type === EventType.RUN_ERROR) {
+        sawError = true;
+        if (!emittedTerminal) {
+          emittedTerminal = true;
+          yield buildConsultTerminalSnapshotChunk({
+            messageId,
+            snapshot,
+            status: abortSignal.aborted
+              ? CHAT_CONSULT_STATUS.cancelled
+              : CHAT_CONSULT_STATUS.failed,
+            actualProvider,
+            actualModelId,
+          });
         }
-        yield buildConsultTerminalSnapshotChunk({
-          messageId,
-          snapshot,
-          status,
-          actualProvider,
-          actualModelId,
-        });
+        yield chunk;
+        continue;
+      }
+      if (chunk.type === EventType.RUN_FINISHED) {
+        if (!emittedTerminal) {
+          emittedTerminal = true;
+          yield buildConsultTerminalSnapshotChunk({
+            messageId,
+            snapshot,
+            status: terminalStatus(),
+            actualProvider,
+            actualModelId,
+          });
+        }
+        yield chunk;
+        continue;
       }
       yield chunk;
-      continue;
     }
-    yield chunk;
+  } catch (error) {
+    if (!emittedTerminal) {
+      yield buildConsultTerminalSnapshotChunk({
+        messageId,
+        snapshot,
+        status: abortSignal.aborted
+          ? CHAT_CONSULT_STATUS.cancelled
+          : CHAT_CONSULT_STATUS.failed,
+        actualProvider,
+        actualModelId,
+      });
+    }
+    throw error;
   }
 
   if (!emittedTerminal) {
-    let status:
-      | typeof CHAT_CONSULT_STATUS.cancelled
-      | typeof CHAT_CONSULT_STATUS.failed
-      | typeof CHAT_CONSULT_STATUS.completed;
-    if (abortSignal.aborted) {
-      status = CHAT_CONSULT_STATUS.cancelled;
-    } else if (sawError) {
-      status = CHAT_CONSULT_STATUS.failed;
-    } else {
-      status = CHAT_CONSULT_STATUS.completed;
-    }
     yield buildConsultTerminalSnapshotChunk({
       messageId,
       snapshot,
-      status,
+      status: terminalStatus(),
       actualProvider,
       actualModelId,
     });

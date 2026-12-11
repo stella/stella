@@ -94,7 +94,6 @@ import {
   PaperclipIcon,
   RotateCcwIcon,
 } from "@stll/ui/icons";
-import { Loader } from "@stll/ui/loader";
 import { StatusMark } from "@stll/ui/status-mark";
 import { SwapText } from "@stll/ui/swap-text";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -221,9 +220,11 @@ import { RequestSecretCard } from "@/components/chat/request-secret-card";
 import { collectSourceChipEntries } from "@/components/chat/source-chips.logic";
 import {
   SpawnSubagentsCard,
+  SubagentsCallStatusIndicator,
   SubagentsCardHeader,
   SubagentsCardShell,
 } from "@/components/chat/spawn-subagents-card";
+import { SPAWN_SUBAGENTS_CALL_STATUS } from "@/components/chat/spawn-subagents-card.logic";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import {
   PendingToolApprovalCard,
@@ -2766,21 +2767,26 @@ const renderConsultStatusIcon = (
     status === CHAT_CONSULT_STATUS.running ||
     status === CHAT_CONSULT_STATUS.synthesizing
   ) {
-    return <Loader size={14} />;
+    return (
+      <SubagentsCallStatusIndicator
+        status={SPAWN_SUBAGENTS_CALL_STATUS.running}
+      />
+    );
   }
   if (
     status === CHAT_CONSULT_STATUS.failed ||
     status === CHAT_CONSULT_STATUS.cancelled
   ) {
     return (
-      <CircleDashedIcon
-        aria-hidden="true"
-        className="text-destructive size-3.5"
+      <SubagentsCallStatusIndicator
+        status={SPAWN_SUBAGENTS_CALL_STATUS.failed}
       />
     );
   }
   return (
-    <CheckIcon aria-hidden="true" className="text-muted-foreground size-3.5" />
+    <SubagentsCallStatusIndicator
+      status={SPAWN_SUBAGENTS_CALL_STATUS.completed}
+    />
   );
 };
 
@@ -2791,7 +2797,11 @@ const renderConsultWorkerStatusIcon = (
     | typeof CHAT_CONSULT_WORKER_STATUS.error,
 ) => {
   if (status === CHAT_CONSULT_WORKER_STATUS.working) {
-    return <Loader size={14} />;
+    return (
+      <SubagentsCallStatusIndicator
+        status={SPAWN_SUBAGENTS_CALL_STATUS.running}
+      />
+    );
   }
   if (status === CHAT_CONSULT_WORKER_STATUS.done) {
     return (

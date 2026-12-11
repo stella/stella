@@ -703,6 +703,63 @@ export const observeChatOutputStages = async function* ({
   }
 };
 
+const resolveOptionalConsultPlan = async ({
+  consult,
+  localRun,
+  sandboxRun,
+  thirdPartyBoundary,
+  modelAdmission,
+  orgAIConfig,
+  managedAIResidency,
+  organizationId,
+  primaryModel,
+  safeDb,
+}: {
+  consult: ChatConsultRequest | undefined;
+  localRun: unknown;
+  sandboxRun: unknown;
+  thirdPartyBoundary: ChatThirdPartyBoundary;
+  modelAdmission: ModelDispatchAdmission;
+  orgAIConfig: OrgAIConfig | null;
+  managedAIResidency: ManagedAIResidency;
+  organizationId: SafeId<"organization">;
+  primaryModel: ResolvedTanStackTextModel;
+  safeDb: SafeDb;
+}): Promise<
+  | { type: "ok"; plan: ChatConsultPlan | undefined }
+  | { type: "refused"; response: ChatTurnFailureResponse }
+> => {
+  if (consult === undefined) {
+    return { type: "ok", plan: undefined };
+  }
+  const planResult = await resolveChatConsultPlan({
+    consult,
+    isLocalRunRequested: localRun !== undefined || sandboxRun !== undefined,
+    thirdPartyBoundary,
+    admission: modelAdmission,
+    orgAIConfig,
+    managedAIResidency,
+    modelTier: modelAdmission.modelTier,
+    organizationId,
+    primaryModel,
+    safeDb,
+  });
+  if (Result.isError(planResult)) {
+    return {
+      type: "refused",
+      response: new ChatTurnFailureResponse({
+        failureCode: "unsupported-input",
+        payload: {
+          code: planResult.error.code,
+          message: planResult.error.message,
+        },
+        status: planResult.error.status >= 500 ? 500 : 422,
+      }),
+    };
+  }
+  return { type: "ok", plan: planResult.value };
+};
+
 export const streamChat = async ({
   visualOrigin,
   devModelId,
@@ -976,35 +1033,22 @@ export const streamChat = async ({
     };
   }
 
-  let consultPlan: ChatConsultPlan | undefined;
-  if (consult !== undefined) {
-    const planResult = await resolveChatConsultPlan({
-      consult,
-      isLocalRunRequested: localRun !== undefined,
-      thirdPartyBoundary,
-      admission: modelAdmission,
-      orgAIConfig,
-      managedAIResidency,
-      modelTier: modelAdmission.modelTier,
-      organizationId,
-      primaryModel,
-      safeDb,
-    });
-    if (Result.isError(planResult)) {
-      return {
-        type: "refused",
-        response: new ChatTurnFailureResponse({
-          failureCode: "unsupported-input",
-          payload: {
-            code: planResult.error.code,
-            message: planResult.error.message,
-          },
-          status: planResult.error.status >= 500 ? 500 : 422,
-        }),
-      };
-    }
-    consultPlan = planResult.value;
+  const consultPlanOutcome = await resolveOptionalConsultPlan({
+    consult,
+    localRun,
+    sandboxRun,
+    thirdPartyBoundary,
+    modelAdmission,
+    orgAIConfig,
+    managedAIResidency,
+    organizationId,
+    primaryModel,
+    safeDb,
+  });
+  if (consultPlanOutcome.type === "refused") {
+    return consultPlanOutcome;
   }
+  const consultPlan = consultPlanOutcome.plan;
 
   const fallbackOutcome =
     turnModelSelection.fallbackPolicy === "automatic"
@@ -2118,42 +2162,155 @@ const browseWebSubagents = ({
         },
       };
 
-const runChatAttempts = async function* ({
+const runConsultChatAttempt = async function* ({
   abortController,
   abortSignal,
-  handOverSignal,
-  devModelId,
+  consultPlan,
+  managedAIResidency,
+  modelAdmission,
   onAttemptStarted,
   onContextNotice,
   onModelDispatched,
-  externalMcpToolSource,
-  fallbackModel,
-  organizationId,
-  modelAdmission,
   orgAIConfig,
-  managedAIResidency,
-  primaryModel,
+  organizationId,
+  parentRunId,
   promptCacheKey,
   promptCachingEnabled,
-  runMode,
-  sandboxRun,
-  localRun,
-  consultPlan,
-  chatTurnId,
-  usageLane,
   runId,
-  parentRunId,
-  resume,
-  browse,
   safeDb,
   surfaces,
   thirdPartyBoundary,
   threadId,
   toolCallIds,
   turnBudget,
+  usageLane,
   userId,
   workspaceId,
-}: RunChatAttemptsProps): AsyncIterable<PublicStreamChunk> {
+}: RunChatAttemptsProps & {
+  consultPlan: ChatConsultPlan;
+}): AsyncIterable<PublicStreamChunk> {
+  const workerStream = runConsultWorkers({
+    plan: consultPlan,
+    runId,
+    history: surfaces.messages,
+    abortSignal: abortController.signal,
+    executeWorker: createDefaultCloudConsultWorkerExecutor({
+      admission: modelAdmission,
+      organizationId,
+      orgAIConfig,
+      managedAIResidency,
+      tenantWorkspaceIds: surfaces.tenantWorkspaceIds,
+      thirdPartyBoundary,
+      safeDb,
+      userId,
+      workspaceId,
+      sessionId: threadId,
+      traceId: runId,
+    }),
+  });
+  let next = await workerStream.next();
+  while (!next.done) {
+    yield next.value;
+    next = await workerStream.next();
+  }
+  const consultOutcome = next.value;
+  if (consultOutcome.outcome !== "ready_to_synthesize") {
+    return;
+  }
+
+  const synthesisState = createChatAttemptState();
+  onModelDispatched(consultOutcome.synthesizer.model);
+  onAttemptStarted();
+  yield* withConsultTerminalSnapshot({
+    stream: runChatAttempt({
+      abortController,
+      abortSignal,
+      compactionFeature: "chat.step_compaction",
+      externalMcpToolSource: undefined,
+      onHistoryTrimmed: onContextNotice,
+      feature: "chat.stream",
+      model: consultOutcome.synthesizer.model,
+      modelId: consultOutcome.synthesizer.encodedModelId,
+      organizationId,
+      modelAdmission,
+      orgAIConfig,
+      managedAIResidency,
+      promptCacheKey,
+      promptCachingEnabled,
+      runId,
+      parentRunId,
+      resume: undefined,
+      browse: undefined,
+      task: "chat",
+      safeDb,
+      sandboxRun: undefined,
+      usageLane,
+      state: synthesisState,
+      surfaces: {
+        ...surfaces,
+        system: guardModelSystemPrompt({
+          system: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+          workspaceIds: surfaces.tenantWorkspaceIds,
+        }),
+        tools: guardModelToolSchemas({
+          tools: [],
+          workspaceIds: surfaces.tenantWorkspaceIds,
+        }),
+      },
+      thirdPartyBoundary,
+      threadId,
+      toolCallIds,
+      turnBudget,
+      userId,
+      workspaceId,
+    }),
+    messageId: consultOutcome.messageId,
+    snapshot: consultOutcome.snapshot,
+    actualProvider: consultOutcome.synthesizer.model.provider,
+    actualModelId: consultOutcome.synthesizer.model.modelId,
+    abortSignal: abortController.signal,
+  });
+};
+
+const runChatAttempts = async function* (
+  props: RunChatAttemptsProps,
+): AsyncIterable<PublicStreamChunk> {
+  const {
+    abortController,
+    abortSignal,
+    handOverSignal,
+    devModelId,
+    onAttemptStarted,
+    onContextNotice,
+    onModelDispatched,
+    externalMcpToolSource,
+    fallbackModel,
+    organizationId,
+    modelAdmission,
+    orgAIConfig,
+    managedAIResidency,
+    primaryModel,
+    promptCacheKey,
+    promptCachingEnabled,
+    runMode,
+    sandboxRun,
+    localRun,
+    consultPlan,
+    chatTurnId,
+    usageLane,
+    runId,
+    parentRunId,
+    resume,
+    browse,
+    safeDb,
+    surfaces,
+    thirdPartyBoundary,
+    threadId,
+    toolCallIds,
+    turnBudget,
+    userId,
+    workspaceId,
+  } = props;
   if (localRun !== undefined) {
     // The harness on the member's computer answers the turn with the prompt
     // and history the model would have received. No model is dispatched, so
@@ -2177,87 +2334,7 @@ const runChatAttempts = async function* ({
     return;
   }
   if (consultPlan !== undefined) {
-    const workerStream = runConsultWorkers({
-      plan: consultPlan,
-      runId,
-      history: surfaces.messages,
-      abortSignal: abortController.signal,
-      executeWorker: createDefaultCloudConsultWorkerExecutor({
-        admission: modelAdmission,
-        organizationId,
-        orgAIConfig,
-        managedAIResidency,
-        tenantWorkspaceIds: surfaces.tenantWorkspaceIds,
-        thirdPartyBoundary,
-        safeDb,
-        userId,
-        workspaceId,
-        sessionId: threadId,
-        traceId: runId,
-      }),
-    });
-    let next = await workerStream.next();
-    while (!next.done) {
-      yield next.value;
-      next = await workerStream.next();
-    }
-    const consultOutcome = next.value;
-    if (consultOutcome.outcome !== "ready_to_synthesize") {
-      return;
-    }
-
-    const synthesisState = createChatAttemptState();
-    onModelDispatched(consultOutcome.synthesizer.model);
-    onAttemptStarted();
-    yield* withConsultTerminalSnapshot({
-      stream: runChatAttempt({
-        abortController,
-        abortSignal,
-        compactionFeature: "chat.step_compaction",
-        externalMcpToolSource: undefined,
-        onHistoryTrimmed: onContextNotice,
-        feature: "chat.stream",
-        model: consultOutcome.synthesizer.model,
-        modelId: consultOutcome.synthesizer.encodedModelId,
-        organizationId,
-        modelAdmission,
-        orgAIConfig,
-        managedAIResidency,
-        promptCacheKey,
-        promptCachingEnabled,
-        runId,
-        parentRunId,
-        resume: undefined,
-        browse: undefined,
-        task: "chat",
-        safeDb,
-        sandboxRun: undefined,
-        usageLane,
-        state: synthesisState,
-        surfaces: {
-          ...surfaces,
-          system: guardModelSystemPrompt({
-            system: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
-            workspaceIds: surfaces.tenantWorkspaceIds,
-          }),
-          tools: guardModelToolSchemas({
-            tools: [],
-            workspaceIds: surfaces.tenantWorkspaceIds,
-          }),
-        },
-        thirdPartyBoundary,
-        threadId,
-        toolCallIds,
-        turnBudget,
-        userId,
-        workspaceId,
-      }),
-      messageId: consultOutcome.messageId,
-      snapshot: consultOutcome.snapshot,
-      actualProvider: consultOutcome.synthesizer.model.provider,
-      actualModelId: consultOutcome.synthesizer.model.modelId,
-      abortSignal: abortController.signal,
-    });
+    yield* runConsultChatAttempt({ ...props, consultPlan });
     return;
   }
   const primaryState = createChatAttemptState();
