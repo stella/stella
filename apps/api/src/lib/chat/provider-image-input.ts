@@ -130,7 +130,7 @@ const prepareBedrockImage = async (
             ...part,
             source: {
               type: "data",
-              value: Buffer.from(bytes).toBase64(),
+              value: bytes.toBase64(),
               mimeType: "image/webp",
             },
           } satisfies ImagePart);

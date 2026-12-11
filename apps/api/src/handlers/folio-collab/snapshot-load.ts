@@ -46,7 +46,7 @@ const readSeedDocxBase64 = async (
   const seed = await readFolioCollabSeedDocx(room, generation);
   switch (seed.status) {
     case "read":
-      return Result.ok(Buffer.from(seed.docx).toBase64());
+      return Result.ok(seed.docx.toBase64());
     case "generationChanged":
       return Result.err(
         new HandlerError({

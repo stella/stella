@@ -417,7 +417,7 @@ export const generateWorkflowData = async ({
         type: "document",
         source: {
           type: "data",
-          value: Buffer.from(file.content).toBase64(),
+          value: file.content.toBase64(),
           mimeType: file.mimeType,
         },
       });

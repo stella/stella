@@ -527,7 +527,7 @@ const parseEmlMessage = async (
           attachment.mimeType,
           attachment.filename,
         ),
-        dataBase64: Buffer.from(bytes).toBase64(),
+        dataBase64: bytes.toBase64(),
       });
     }
   }
@@ -699,7 +699,7 @@ const nestedAttachmentCharset = (
       .filter(
         (entry) =>
           entry.fileName === fileName &&
-          Buffer.from(entry.bytes).equals(Buffer.from(bytes)),
+          Buffer.compare(entry.bytes, bytes) === 0,
       )
       .map(({ charset }) => charset),
   );
@@ -842,7 +842,7 @@ const parseMsg = (fileBuffer: ArrayBuffer): ParsedEmail => {
         attachment.mimeType,
         attachment.fileName,
       ),
-      dataBase64: Buffer.from(attachment.bytes).toBase64(),
+      dataBase64: attachment.bytes.toBase64(),
     });
   }
 
@@ -915,7 +915,7 @@ const tnefToParsedEmail = (message: TnefMessage): ParsedEmail => {
           attachment.mimeType,
           attachment.fileName,
         ),
-        dataBase64: Buffer.from(attachment.bytes).toBase64(),
+        dataBase64: attachment.bytes.toBase64(),
       });
     }
   }

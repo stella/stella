@@ -209,8 +209,7 @@ export const rfc5322Date = (date: Date): string => {
 
 const CRLF = "\r\n";
 
-const base64 = (bytes: Uint8Array): string =>
-  Buffer.from(bytes).toString("base64");
+const base64 = (bytes: Uint8Array): string => bytes.toBase64();
 
 /** Base64 in lines of 76 characters (RFC 2045). */
 const base64Lines = (bytes: Uint8Array): string =>
