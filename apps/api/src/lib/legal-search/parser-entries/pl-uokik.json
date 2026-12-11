@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_UOKIK",
   "key": "pl-uokik",
-  "parserVersion": 43,
+  "parserVersion": 44,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "The decision number, which numbers one decision and no case file, is the decision's primary reference typed as an authority reference number, and its identifiers and citations of it are typed the same way; identifiers and the primary reference type have no separate feature storage. PDF text reads letter-spaced type by glyph position: a space glyph drawn over the letter before it, inside an evenly tracked run, separates no words, so a spaced heading reads as one word; the text layer has no separate feature storage. Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. A running footer or header that counts its pages after its words (`… 2/13`, `… 2 z 13`) is compared without the count, so it is read as one repeated line and leaves the body, and a paragraph the page break crossed joins again; the AST has no separate feature storage."
+    "reason": "The decision number, which numbers one decision and no case file, is the decision's primary reference typed as an authority reference number, and its identifiers and citations of it are typed the same way; identifiers and the primary reference type have no separate feature storage. PDF text reads letter-spaced type by glyph position: a space glyph drawn over the letter before it, inside an evenly tracked run, separates no words, so a spaced heading reads as one word; the text layer has no separate feature storage. Retain the publisher's excluded fields in the stored record instead of naming them as exclusions. Re-derive stored citations with rule kinds, polarity evidence windows and cited parts; the canonical AST and publisher metadata do not change. A running footer or header that counts its pages after its words (`\u2026 2/13`, `\u2026 2 z 13`) is compared without the count, so it is read as one repeated line and leaves the body, and a paragraph the page break crossed joins again; the AST has no separate feature storage."
   }
 }

@@ -689,6 +689,28 @@ describe("parsePlDecisionContent", () => {
     expect(fulltext).toContain("Tabela:\n1\nPierwszy\n2\nDrugi\n3\nTrzeci");
   });
 
+  test("retains bare sequential numbers without page-layout evidence and preserves lexical compound hyphens", () => {
+    const input = baseInput(
+      [
+        "Wyrok",
+        "",
+        "Uzasadnienie",
+        "Sprawa samorządu adwokacko-",
+        "radcowskiego.",
+        "Tabela:",
+        "2",
+        "Drugi",
+        "3",
+        "Trzeci",
+        "========================================",
+      ].join("\n"),
+    );
+    const { fulltext } = parsePlCommonCourtDecision(input, "pl-courts");
+
+    expect(fulltext).toContain("adwokacko-radcowskiego.");
+    expect(fulltext).toContain("Tabela:\n2\nDrugi\n3\nTrzeci");
+  });
+
   test("normalizes tab-heavy legacy plaintext into stable blocks", () => {
     const content = [
       "Wyrok",

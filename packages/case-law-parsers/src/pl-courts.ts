@@ -2111,13 +2111,48 @@ const joinSaosKioPageLines = (content: string): string => {
   return text;
 };
 
+const PL_LEXICAL_COMPOUND_HYPHEN_RE =
+  /\p{L}{2,}(?:ck|sk|czn|ln|wn|rn|jn|ow|ńcz|dn|zn|sn)o-$/iu;
+
+const SAOS_REPORTER_MIN_PAGE_LINES = 15;
+
+const hasReporterPageLayoutEvidence = (
+  lines: readonly string[],
+  pageIndices: readonly number[],
+): boolean => {
+  for (const [position, index] of pageIndices.entries()) {
+    const previous = lines.at(index - 1) ?? "";
+    const next = lines.at(index + 1) ?? "";
+    if (/\p{L}-$/u.test(previous) && /^\p{Ll}/u.test(next)) {
+      return true;
+    }
+    if (
+      previous.length > 0 &&
+      !/[.!?:]$/u.test(previous) &&
+      /^\p{Ll}/u.test(next)
+    ) {
+      return true;
+    }
+    const prior = position > 0 ? pageIndices.at(position - 1) : undefined;
+    if (prior !== undefined && index - prior >= SAOS_REPORTER_MIN_PAGE_LINES) {
+      return true;
+    }
+  }
+  return false;
+};
+
 const saosReporterText = (content: string): string => {
   let page = 2;
   const lines = content.replace(SAOS_REPORTER_RULE_RE, "").split("\n");
-  const pageLabels = lines.filter((line) => /^\d+$/u.test(line));
+  const pageIndices = lines.flatMap((line, index) =>
+    /^\d+$/u.test(line) ? [index] : [],
+  );
   const hasPageLabels =
-    pageLabels.length > 1 &&
-    pageLabels.every((line, index) => line === String(index + 2));
+    pageIndices.length > 1 &&
+    pageIndices.every(
+      (lineIndex, position) => lines.at(lineIndex) === String(position + 2),
+    ) &&
+    hasReporterPageLayoutEvidence(lines, pageIndices);
   const joined: string[] = [];
   let previous = "";
   for (const [index, line] of lines.entries()) {
@@ -2130,7 +2165,9 @@ const saosReporterText = (content: string): string => {
       continue;
     }
     if (/\p{L}-$/u.test(previous) && /^\p{Ll}/u.test(line)) {
-      previous = previous.slice(0, -1) + line;
+      previous = PL_LEXICAL_COMPOUND_HYPHEN_RE.test(previous)
+        ? previous + line
+        : previous.slice(0, -1) + line;
       continue;
     }
     joined.push(previous);
