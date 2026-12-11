@@ -2748,13 +2748,18 @@ mod tests {
     assert!(!ends_capture(cpal::ErrorKind::DeviceChanged));
   }
 
+  fn fake_clock_origin() -> Instant {
+    // kit-allow: synthetic Instant anchor for deterministic injected-clock tests
+    Instant::now()
+  }
+
   #[test]
   fn bridge_reopens_transient_bluetooth_restart_within_500_ms() {
     for kind in [
       cpal::ErrorKind::StreamInvalidated,
       cpal::ErrorKind::DeviceNotAvailable,
     ] {
-      let clock = std::cell::Cell::new(Instant::now());
+      let clock = std::cell::Cell::new(fake_clock_origin());
       let mut attempts = 0usize;
       let mut waited = Duration::ZERO;
       let outcome = bridge_stream(
@@ -2782,7 +2787,7 @@ mod tests {
 
   #[test]
   fn bridge_counts_probe_work_toward_500_ms_monotonic_budget() {
-    let start = Instant::now();
+    let start = fake_clock_origin();
     let clock = std::cell::Cell::new(start);
     let mut attempts = 0usize;
     let outcome: BridgeOutcome<()> = bridge_stream(
@@ -2811,7 +2816,7 @@ mod tests {
 
   #[test]
   fn bridge_marks_lost_once_500_ms_budget_elapses_or_error_is_fatal() {
-    let clock = std::cell::Cell::new(Instant::now());
+    let clock = std::cell::Cell::new(fake_clock_origin());
     let mut waited = Duration::ZERO;
     let outcome: BridgeOutcome<()> = bridge_stream(
       cpal::ErrorKind::StreamInvalidated,
@@ -2836,7 +2841,7 @@ mod tests {
       0,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
-      Instant::now,
+      || clock.get(),
       |_deadline| {
         attempts += 1;
         Some(())
@@ -2852,7 +2857,7 @@ mod tests {
       MAX_STREAM_REOPENS,
       STREAM_REOPEN_BUDGET,
       STREAM_REOPEN_POLL,
-      Instant::now,
+      || clock.get(),
       |_deadline| Some(()),
       |_| false,
     );
@@ -2861,7 +2866,7 @@ mod tests {
 
   #[test]
   fn bridge_exits_early_when_recording_stops_during_reopen() {
-    let clock = std::cell::Cell::new(Instant::now());
+    let clock = std::cell::Cell::new(fake_clock_origin());
     let mut polls = 0usize;
     let outcome: BridgeOutcome<()> = bridge_stream(
       cpal::ErrorKind::DeviceNotAvailable,
