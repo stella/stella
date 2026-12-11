@@ -85,7 +85,10 @@ import type {
   ParagraphContent as FolioParagraphContent,
 } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
-import { caseLawSectionHeading } from "@stll/legal-ast/case-law-heading";
+import {
+  caseLawSectionHeading,
+  isHeadingTitleShape,
+} from "@stll/legal-ast/case-law-heading";
 import {
   CZ_JUDGE_NAME_RE,
   czechAuthorityHeadRoles,
@@ -777,6 +780,88 @@ const czUohsHeadings = (
   });
 };
 
+const REASONING_TITLE_MAX_CHARS = 180;
+
+type RepeatedReasoningTitle = {
+  sections: Set<number>;
+  indices: number[];
+  hasFullyBoldOccurrence: boolean;
+};
+
+/** The Office repeats the appeal's subheadings when answering each point.
+ * That correspondence distinguishes them from standalone bold headings
+ * and from emphasis within a numbered paragraph. */
+const repeatedReasoningSubheadings = (
+  blocks: readonly Block[],
+  paragraphs: readonly (readonly PdfRun[])[],
+): Block[] => {
+  const byTitle = new Map<string, RepeatedReasoningTitle>();
+  let section: number | undefined;
+  for (const [index, block] of blocks.entries()) {
+    if (block.type === "heading" && block.level <= 3) {
+      section = block.level === 3 ? index : undefined;
+      continue;
+    }
+    if (
+      section === undefined ||
+      block.type !== "paragraph" ||
+      block.number !== undefined ||
+      block.role !== undefined ||
+      block.note !== undefined ||
+      block.plainText.length > REASONING_TITLE_MAX_CHARS ||
+      !/\p{L}\p{M}*\p{L}/u.test(block.plainText) ||
+      !isHeadingTitleShape(block.plainText)
+    ) {
+      continue;
+    }
+    const previous = blocks[index - 1];
+    const next = blocks[index + 1];
+    if (
+      previous?.type !== "paragraph" ||
+      previous.number === undefined ||
+      next?.type !== "paragraph" ||
+      next.number !== previous.number + 1
+    ) {
+      continue;
+    }
+    const runs = paragraphs[index]?.filter(({ text }) => text.trim() !== "");
+    if (runs === undefined || !runs.some(({ bold }) => bold)) {
+      continue;
+    }
+    const title = byTitle.get(block.plainText) ?? {
+      sections: new Set<number>(),
+      indices: [],
+      hasFullyBoldOccurrence: false,
+    };
+    title.sections.add(section);
+    title.indices.push(index);
+    title.hasFullyBoldOccurrence ||= runs.every(({ bold }) => bold);
+    byTitle.set(block.plainText, title);
+  }
+
+  const subheadings = new Set(
+    [...byTitle.values()].flatMap(
+      ({ sections, indices, hasFullyBoldOccurrence }) =>
+        sections.size > 1 && hasFullyBoldOccurrence ? indices : [],
+    ),
+  );
+  return blocks.map((block, index): Block => {
+    if (block.type !== "paragraph" || !subheadings.has(index)) {
+      return block;
+    }
+    const { id, anchorId, inlines, plainText } = block;
+    return {
+      id,
+      anchorId,
+      inlines,
+      plainText,
+      type: "heading",
+      level: 4,
+      role: "section-heading",
+    };
+  });
+};
+
 export const czUohsDocumentAst = ({
   paragraphs,
   notes,
@@ -853,11 +938,14 @@ export const czUohsDocumentAst = ({
       keywords: [],
       statutes: [],
     },
-    blocks: courtParagraphNumbers(blocks, {
-      parser: ADAPTER_KEYS.CZ_UOHS,
-      caseNumber,
-      url: sourceUrl,
-    }),
+    blocks: repeatedReasoningSubheadings(
+      courtParagraphNumbers(blocks, {
+        parser: ADAPTER_KEYS.CZ_UOHS,
+        caseNumber,
+        url: sourceUrl,
+      }),
+      paragraphs,
+    ),
   };
 };
 
