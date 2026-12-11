@@ -1034,7 +1034,17 @@ export const withConsultTerminalSnapshot = async function* ({
           actualModelId,
         });
       }
-      throw step.error;
+      yield {
+        type: EventType.RUN_ERROR,
+        code: abortSignal.aborted
+          ? CHAT_CONSULT_ERROR_CODE.cancelled
+          : CHAT_CONSULT_ERROR_CODE.providerError,
+        message: abortSignal.aborted
+          ? "Cancelled."
+          : "Synthesis stream terminated unexpectedly.",
+        timestamp: Temporal.Now.instant().epochMilliseconds,
+      };
+      return;
     }
     if (step.value.done) {
       break;
