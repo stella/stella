@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} mudelit",
       "activeLocalCount": "{count} kohalikku",
+      "allowLocalTools": "Luba failide ja kausta lugemine",
+      "attachedFilesOnly": "Ainult manustatud failid",
       "cloudSection": "Pilvemudelid",
       "combineModels": "Kombineeri mudeleid",
       "disabledAnonymized": "Mudelite kombineerimine ei ole anonüümses režiimis saadaval",

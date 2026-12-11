@@ -6,6 +6,7 @@ import {
   CHAT_CONSULT_ACTIVITY_TYPE,
   CHAT_CONSULT_CLOUD_PROVIDERS,
   CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_LOCAL_MODE,
   CHAT_CONSULT_MAX_ANSWER_CHARS,
   CHAT_CONSULT_STATUS,
   CHAT_CONSULT_WORKER_STATUS,
@@ -13,6 +14,7 @@ import {
   type ChatConsultCloudProvider,
   type ChatConsultCloudTarget,
   type ChatConsultErrorCode,
+  type ChatConsultLocalMode,
   type ChatConsultLocalTarget,
   type ChatConsultRequest,
   type ChatConsultSynthesizerRecord,
@@ -50,6 +52,7 @@ import { assertUsageAvailable } from "@/api/lib/usage/usage-ledger";
 
 import {
   executeLocalConsultCompletion,
+  executeLocalConsultToolSubagent,
   type LocalConsultDeps,
 } from "./multi-model-consult-local";
 import { runSubagent, type RunSubagentResult } from "./subagent-runner";
@@ -129,6 +132,8 @@ type ResolvedConsultSynthesizer =
 export type ChatConsultPlan = {
   workers: readonly ResolvedConsultWorker[];
   synthesizer: ResolvedConsultSynthesizer;
+  localMode?: ChatConsultLocalMode | undefined;
+  linkedFolderId?: string | undefined;
 };
 
 export type ResolveChatConsultPlanOptions = {
@@ -556,6 +561,19 @@ export const resolveChatConsultPlan = async ({
     return synthesizerResult;
   }
   const synthesizer = synthesizerResult.value;
+  if (
+    consult.localMode === CHAT_CONSULT_LOCAL_MODE.tools &&
+    synthesizer.kind === "cloud"
+  ) {
+    return Result.err(
+      new ChatConsultPlanError({
+        message:
+          "Local tool subagents require a local synthesizer so local folder contents are not sent to a cloud model.",
+        status: 400,
+        code: "consult_provider_unsupported",
+      }),
+    );
+  }
 
   const usageResult = await preflightConsultUsage({
     resolvedWorkers,
@@ -575,6 +593,12 @@ export const resolveChatConsultPlan = async ({
   return Result.ok({
     workers: resolvedWorkers,
     synthesizer,
+    ...(consult.localMode === undefined
+      ? {}
+      : { localMode: consult.localMode }),
+    ...(consult.linkedFolderId === undefined
+      ? {}
+      : { linkedFolderId: consult.linkedFolderId }),
   });
 };
 
@@ -835,6 +859,8 @@ type RunSingleConsultWorkerOptions = {
   workerTimeoutMs: number;
   executeWorker: ExecuteCloudConsultWorkerFn;
   localDeps?: LocalConsultDeps | undefined;
+  localMode?: ChatConsultLocalMode | undefined;
+  linkedFolderId?: string | undefined;
 };
 
 const runSingleConsultWorker = async ({
@@ -844,6 +870,8 @@ const runSingleConsultWorker = async ({
   workerTimeoutMs,
   executeWorker,
   localDeps,
+  localMode,
+  linkedFolderId,
 }: RunSingleConsultWorkerOptions): Promise<ChatConsultWorkerRecord> => {
   if (worker.kind === "local") {
     if (localDeps === undefined) {
@@ -855,15 +883,26 @@ const runSingleConsultWorker = async ({
         message: "Local desktop runner control is unavailable.",
       };
     }
-    const localResult = await executeLocalConsultCompletion({
-      deps: localDeps,
-      role: "worker",
-      target: worker.target,
-      instructions: WORKER_SYSTEM_SAFE,
-      evidence,
-      abortSignal,
-      timeoutMs: workerTimeoutMs,
-    });
+    const localResult =
+      localMode === CHAT_CONSULT_LOCAL_MODE.tools
+        ? await executeLocalConsultToolSubagent({
+            deps: localDeps,
+            target: worker.target,
+            instructions: WORKER_SYSTEM_SAFE,
+            evidence,
+            linkedFolderId,
+            abortSignal,
+            timeoutMs: workerTimeoutMs,
+          })
+        : await executeLocalConsultCompletion({
+            deps: localDeps,
+            role: "worker",
+            target: worker.target,
+            instructions: WORKER_SYSTEM_SAFE,
+            evidence,
+            abortSignal,
+            timeoutMs: workerTimeoutMs,
+          });
     if (localResult.outcome === "completed") {
       return {
         id: worker.id,
@@ -1090,14 +1129,31 @@ export const runConsultWorkers = async function* ({
     });
 
   const pending = plan.workers.map(async (worker, index) => {
-    const record = await runSingleConsultWorker({
-      worker,
-      evidence,
-      abortSignal,
-      workerTimeoutMs,
-      executeWorker,
-      localDeps,
+    const settled = await Result.tryPromise({
+      try: async () =>
+        await runSingleConsultWorker({
+          worker,
+          evidence,
+          abortSignal,
+          workerTimeoutMs,
+          executeWorker,
+          localDeps,
+          localMode: plan.localMode,
+          linkedFolderId: plan.linkedFolderId,
+        }),
+      catch: (): ChatConsultWorkerRecord => ({
+        id: worker.id,
+        target: worker.target,
+        status: CHAT_CONSULT_WORKER_STATUS.error,
+        errorCode: abortSignal.aborted
+          ? CHAT_CONSULT_ERROR_CODE.cancelled
+          : CHAT_CONSULT_ERROR_CODE.providerError,
+        message: abortSignal.aborted
+          ? "Cancelled."
+          : "The worker failed unexpectedly.",
+      }),
     });
+    const record = Result.isOk(settled) ? settled.value : settled.error;
     queue.push({ index, record });
     const wake = notify;
     notify = null;

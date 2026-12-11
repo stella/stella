@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} models",
       "activeLocalCount": "{count} local",
+      "allowLocalTools": "Allow reading files & folder",
+      "attachedFilesOnly": "Attached files only",
       "cloudSection": "Cloud models",
       "combineModels": "Combine models",
       "disabledAnonymized": "Combining models is unavailable in anonymized mode",

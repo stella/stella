@@ -180,6 +180,7 @@ import type {
   LocalRunAppIssuer,
 } from "@/api/handlers/chat/local-run-chunks";
 import {
+  LOCAL_RUN_MCP_MODE,
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
 } from "@/api/handlers/chat/local-run-plan";
@@ -427,6 +428,7 @@ import { previewVisual } from "@/api/lib/visual-preview";
 import { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
+import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
@@ -4101,6 +4103,18 @@ export const createSendMessage = (
                               safeDb,
                               session.activeOrganizationId,
                             ),
+                          toolRun: {
+                            mcp: {
+                              serverName: "stella",
+                              url: getMcpResourceUrl(LOCAL_RUN_MCP_MODE),
+                            },
+                            workspaceIds: accessibleWorkspaceIds,
+                            readNetworkPolicy: async () =>
+                              await readLocalRunNetworkPolicy(
+                                safeDb,
+                                session.activeOrganizationId,
+                              ),
+                          },
                           recordAudit: async (record) => {
                             const auditResult = await safeDb(async (tx) => {
                               await recordAuditEvent(tx, {

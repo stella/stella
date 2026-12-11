@@ -42,6 +42,7 @@ const CONSULT_ERROR_LABEL_KEY = {
   [CHAT_CONSULT_ERROR_CODE.desktopUnavailable]:
     "chat.consult.error.desktopUnavailable",
   [CHAT_CONSULT_ERROR_CODE.desktopBusy]: "chat.consult.error.desktopBusy",
+  [CHAT_CONSULT_ERROR_CODE.harnessLimited]: "chat.consult.error.desktopBusy",
   [CHAT_CONSULT_ERROR_CODE.unsupportedAttachment]:
     "chat.consult.error.unsupportedAttachment",
   [CHAT_CONSULT_ERROR_CODE.entitlementDenied]: "common.failed",

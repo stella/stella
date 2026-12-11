@@ -1746,6 +1746,8 @@
   "chat.connectConnector.waiting": "Finish signing in in the window that opened.",
   "chat.consult.activeCount": "{count} models",
   "chat.consult.activeLocalCount": "{count} local",
+  "chat.consult.allowLocalTools": "Allow reading files & folder",
+  "chat.consult.attachedFilesOnly": "Attached files only",
   "chat.consult.cloudSection": "Cloud models",
   "chat.consult.combineModels": "Combine models",
   "chat.consult.disabledAnonymized": "Combining models is unavailable in anonymized mode",

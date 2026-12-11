@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} modeliai",
       "activeLocalCount": "{count} vietiniai",
+      "allowLocalTools": "Leisti skaityti failus ir aplanką",
+      "attachedFilesOnly": "Tik prisegti failai",
       "cloudSection": "Debesijos modeliai",
       "combineModels": "Sujungti modelius",
       "disabledAnonymized": "Modelių sujungimas nepasiekiamas anonimizuotu režimu",
