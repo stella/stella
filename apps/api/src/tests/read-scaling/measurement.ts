@@ -1,5 +1,10 @@
 import { panic } from "better-result";
 
+type ScalingAbsoluteBudget = {
+  maxStatements?: number | undefined;
+  maxTransactionRoundTrips?: number | undefined;
+};
+
 type ReadScalingMeasurement = {
   statements: number;
   transactionRoundTrips: number;
@@ -10,12 +15,51 @@ type ReadScalingMeasurement = {
 type ReadScalingComparison = {
   small: ReadScalingMeasurement;
   large: ReadScalingMeasurement;
+  budget?: ScalingAbsoluteBudget | undefined;
+};
+
+const pushAbsoluteBudgetViolations = ({
+  small,
+  large,
+  budget,
+  violations,
+}: {
+  small: Pick<ReadScalingMeasurement, "statements" | "transactionRoundTrips">;
+  large: Pick<ReadScalingMeasurement, "statements" | "transactionRoundTrips">;
+  budget: ScalingAbsoluteBudget | undefined;
+  violations: string[];
+}) => {
+  if (budget === undefined) {
+    return;
+  }
+  const peakStatements = Math.max(small.statements, large.statements);
+  if (
+    budget.maxStatements !== undefined &&
+    peakStatements > budget.maxStatements
+  ) {
+    violations.push(
+      `statements budget exceeded: ${peakStatements} > ${budget.maxStatements}`,
+    );
+  }
+  const peakTransactions = Math.max(
+    small.transactionRoundTrips,
+    large.transactionRoundTrips,
+  );
+  if (
+    budget.maxTransactionRoundTrips !== undefined &&
+    peakTransactions > budget.maxTransactionRoundTrips
+  ) {
+    violations.push(
+      `transaction round trips budget exceeded: ${peakTransactions} > ${budget.maxTransactionRoundTrips}`,
+    );
+  }
 };
 
 /** A fixed page pays the same database round trips as its population grows. */
 export const readScalingViolations = ({
   small,
   large,
+  budget,
 }: ReadScalingComparison) => {
   for (const measurement of [small, large]) {
     if (
@@ -48,6 +92,7 @@ export const readScalingViolations = ({
       `bytes per row: ${smallBytesPerRow} -> ${largeBytesPerRow}`,
     );
   }
+  pushAbsoluteBudgetViolations({ small, large, budget, violations });
   return violations;
 };
 
@@ -60,12 +105,14 @@ type WriteScalingMeasurement = {
 type WriteScalingComparison = {
   small: WriteScalingMeasurement;
   large: WriteScalingMeasurement;
+  budget?: ScalingAbsoluteBudget | undefined;
 };
 
 /** A write pays the same database round trips however much its scope holds. */
 export const writeScalingViolations = ({
   small,
   large,
+  budget,
 }: WriteScalingComparison) => {
   for (const measurement of [small, large]) {
     if (
@@ -95,5 +142,6 @@ export const writeScalingViolations = ({
       `response bytes: ${small.responseBytes} -> ${large.responseBytes}`,
     );
   }
+  pushAbsoluteBudgetViolations({ small, large, budget, violations });
   return violations;
 };
