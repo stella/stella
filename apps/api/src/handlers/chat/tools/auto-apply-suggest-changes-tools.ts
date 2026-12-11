@@ -122,6 +122,59 @@ const REVISION_CHECK_FAILED_SINK = failureSink({
   expected: [],
 });
 
+type CheckEditedDocxOptions = {
+  source: Parameters<typeof checkDocxEditRevisions>[0]["source"];
+  edited: Parameters<typeof checkDocxEditRevisions>[0]["output"];
+  actingAuthor: string | null;
+  representation: DocxEditRepresentation;
+  checkRevisions: typeof checkDocxEditRevisions;
+};
+
+/**
+ * Refuses an edited DOCX that is not a valid document or breaks a
+ * tracked-change invariant against its source, before anything is written.
+ */
+const checkEditedDocx = async ({
+  source,
+  edited,
+  actingAuthor,
+  representation,
+  checkRevisions,
+}: CheckEditedDocxOptions): Promise<Result<void, ChatToolError>> => {
+  const validation = await validateDocxBuffer(edited);
+  if (!validation.valid) {
+    return Result.err(
+      new ChatToolError({
+        kind: "invalid-input",
+        message: `The edited document failed validation: ${validation.error}`,
+      }),
+    );
+  }
+  const revisionCheck = await checkRevisions({
+    source,
+    output: edited,
+    actingAuthor,
+  });
+  if (Result.isError(revisionCheck)) {
+    const { error, location } = revisionCheck.error;
+    observeFailure(error, {
+      sink: REVISION_CHECK_FAILED_SINK,
+      ctx: { tool: SUGGEST_CHANGES_TOOL_NAME, mode: representation },
+    });
+    return Result.err(
+      new ChatToolError({
+        kind: REVISION_FAILURE_TOOL_ERROR_KIND[error.reason],
+        message:
+          location === null
+            ? error.message
+            : `${error.message} Location: ${location}.`,
+        cause: error,
+      }),
+    );
+  }
+  return Result.ok();
+};
+
 const operationIdSchema = v.strictObject({ id: v.string() });
 
 const skippedOperationSchema = v.strictObject({
@@ -477,40 +530,15 @@ export const createAutoApplySuggestChangesTools = ({
         }
 
         const edited = await reviewer.toBuffer();
-        const validation = await validateDocxBuffer(edited);
-        if (!validation.valid) {
-          return Result.err(
-            new ChatToolError({
-              kind: "invalid-input",
-              message: `The edited document failed validation: ${validation.error}`,
-            }),
-          );
-        }
-
-        const revisionCheck = await checkRevisions({
+        const checked = await checkEditedDocx({
           source: loaded.scanned.bytes,
-          output: edited,
+          edited,
           actingAuthor: authorName,
+          representation: docxEditRepresentation,
+          checkRevisions,
         });
-        if (Result.isError(revisionCheck)) {
-          const { error, location } = revisionCheck.error;
-          observeFailure(error, {
-            sink: REVISION_CHECK_FAILED_SINK,
-            ctx: {
-              tool: SUGGEST_CHANGES_TOOL_NAME,
-              mode: docxEditRepresentation,
-            },
-          });
-          return Result.err(
-            new ChatToolError({
-              kind: REVISION_FAILURE_TOOL_ERROR_KIND[error.reason],
-              message:
-                location === null
-                  ? error.message
-                  : `${error.message} Location: ${location}.`,
-              cause: error,
-            }),
-          );
+        if (Result.isError(checked)) {
+          return Result.err(checked.error);
         }
 
         const scannedResult = await scan({
