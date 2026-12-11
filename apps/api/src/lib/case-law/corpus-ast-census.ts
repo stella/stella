@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as v from "valibot";
 
@@ -8,6 +8,7 @@ import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-numb
 import { extractCourtParagraphNumbers } from "@stll/legal-ast/court-paragraph-numbers";
 import {
   type Block,
+  hasUsableAst,
   persistedDocumentAstSchema,
 } from "@stll/legal-ast/document-ast";
 import { emptyAstSchema } from "@stll/legal-ast/document-types";
@@ -20,9 +21,15 @@ import {
   type AdmittedPayloadReaders,
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawPayload,
+  readAdmittedCaseLawSizedAst,
 } from "@/api/lib/case-law/payload-read-admission";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
+import {
+  caseLawNoteCallProjectionChanges,
+  ChunkBudgetError,
+} from "@/api/lib/corpus-index/chunking";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import { CORPUS_TRANSFER_MAX_BYTES } from "@/api/lib/legal-search/corpus-storage";
 import {
   corpusTombstoneReaderForTx,
@@ -34,6 +41,7 @@ import {
   type CourtParagraphReader,
 } from "@/api/lib/legal-search/processed-field-inventory";
 import { LIMITS } from "@/api/lib/limits";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { withTimeout } from "@/api/lib/with-timeout";
 
 const CENSUS_BATCH_SIZE = 50;
@@ -280,4 +288,152 @@ export const corpusAstCensus = async ({
     after = last.id;
     await pause();
   }
+};
+
+export const CORPUS_NOTE_CALL_REFRESH_PAGE_SIZE = 32;
+
+type CorpusNoteCallRefreshCandidate = {
+  decisionId: string;
+  expectedEpoch: string;
+  expectedContentHash: string;
+};
+
+type CorpusNoteCallRefreshSelection =
+  | { type: "page"; after: string | undefined; source: string | undefined }
+  | { type: "plan"; candidates: readonly CorpusNoteCallRefreshCandidate[] };
+
+export const readCorpusNoteCallRefreshCandidates = async (
+  ingestionDb: CaseLawIngestionHandle,
+  {
+    signal,
+    selection,
+  }: {
+    signal: AbortSignal;
+    selection: CorpusNoteCallRefreshSelection;
+  },
+) => {
+  const decisions = publishedCaseLawDecisions;
+  const rows = await ingestionDb(async (tx) => {
+    await setSharedStatementTimeout(tx, CENSUS_STATEMENT_TIMEOUT_MS);
+    return await tx
+      .select({
+        id: decisions.id,
+        astS3Key: whileDecisionTextShownSql(
+          decisions,
+          sql<string>`${decisions.astS3Key}`,
+        ),
+        contentHash: decisions.contentHash,
+        epoch: decisions.projectionEpoch,
+        jurisdiction: decisions.country,
+        source: caseLawSources.descriptor,
+      })
+      .from(decisions)
+      .innerJoin(caseLawSources, eq(decisions.sourceId, caseLawSources.id))
+      .where(
+        and(
+          isNotNull(decisions.astS3Key),
+          isNotNull(decisions.textS3Key),
+          isNotNull(decisions.contentHash),
+          selection.type === "page"
+            ? and(
+                selection.after === undefined
+                  ? undefined
+                  : gt(
+                      decisions.id,
+                      brandPersistedCaseLawDecisionId(selection.after),
+                    ),
+                selection.source === undefined
+                  ? undefined
+                  : eq(caseLawSources.adapterKey, selection.source),
+              )
+            : inArray(
+                decisions.id,
+                selection.candidates.map(({ decisionId }) =>
+                  brandPersistedCaseLawDecisionId(decisionId),
+                ),
+              ),
+        ),
+      )
+      .orderBy(asc(decisions.id))
+      .limit(CORPUS_NOTE_CALL_REFRESH_PAGE_SIZE);
+  });
+  const expected =
+    selection.type === "plan"
+      ? new Map(
+          selection.candidates.map((candidate) => [
+            candidate.decisionId,
+            candidate,
+          ]),
+        )
+      : null;
+  const page = rows.flatMap(
+    ({ id, astS3Key, contentHash, epoch, jurisdiction, source }) => {
+      if (
+        astS3Key === null ||
+        contentHash === null ||
+        !isRedistributable(source)
+      ) {
+        return [];
+      }
+      const candidate = {
+        decisionId: id,
+        expectedEpoch: epoch.toString(),
+        expectedContentHash: contentHash,
+      };
+      const previous = expected?.get(id);
+      return expected === null ||
+        (previous?.expectedEpoch === candidate.expectedEpoch &&
+          previous.expectedContentHash === contentHash)
+        ? [{ candidate, astS3Key, jurisdiction }]
+        : [];
+    },
+  );
+  const readTombstones = await prefetchCorpusTombstones(
+    page.map(({ astS3Key }) => astS3Key),
+    censusTombstoneReader(ingestionDb),
+  );
+  const candidates: CorpusNoteCallRefreshCandidate[] = [];
+  const unavailable: {
+    decisionId: string;
+    reason: "chunk-budget" | "unreadable";
+  }[] = [];
+  for (const { candidate, astS3Key, jurisdiction } of page) {
+    signal.throwIfAborted();
+    const changed = await Result.tryPromise(async () => {
+      const { ast } = await readAdmittedCaseLawSizedAst(
+        caseLawPayloadOwnerFromSelection({
+          decisionId: candidate.decisionId,
+          generation: astS3Key,
+        }),
+        astS3Key,
+        {
+          signal,
+          readTombstones,
+          report: { documentId: candidate.decisionId, jurisdiction },
+        },
+      );
+      return hasUsableAst(ast) && caseLawNoteCallProjectionChanges(ast);
+    });
+    signal.throwIfAborted();
+    if (changed.isErr()) {
+      unavailable.push({
+        decisionId: candidate.decisionId,
+        reason:
+          changed.error.cause instanceof ChunkBudgetError
+            ? "chunk-budget"
+            : "unreadable",
+      });
+    } else if (changed.value) {
+      candidates.push(candidate);
+    }
+  }
+  return {
+    scanned: rows.length,
+    nextAfter:
+      rows.length === CORPUS_NOTE_CALL_REFRESH_PAGE_SIZE
+        ? (rows.at(-1)?.id ?? null)
+        : null,
+    candidates,
+    unavailable,
+  };
 };

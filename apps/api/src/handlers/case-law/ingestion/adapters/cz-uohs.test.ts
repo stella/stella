@@ -55,8 +55,11 @@ import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeli
 import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
+import { chunkDocument } from "@/api/lib/corpus-index/chunking";
 import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
+import { locateDecisionBlocks } from "@/api/mcp/case-law-decision-outline";
+import { toPlainCorpusText } from "@/api/mcp/tool-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -300,6 +303,35 @@ describe("ÚOHS JSON-LD", () => {
       ast.blocks.flatMap((block) =>
         block.type === "paragraph" && block.note !== undefined ? [block] : [],
       );
+
+    test("corpus text keeps linked note labels separate from printed dates", async () => {
+      const ast = await read("cz-uohs-2015-S0569.pdf");
+      const datePair = /10\. 3\. 2016\S* a 29\. 4\. 2016\S*/u;
+      const served =
+        toPlainCorpusText({ blocks: ast.blocks, fulltext: null }) ?? "";
+      const stored = ast.blocks.map(({ plainText }) => plainText).join("\n\n");
+      const compat = toPlainCorpusText({
+        blocks: ast.blocks,
+        fulltext: stored,
+      });
+      const indexed = chunkDocument({ ast, fallbackText: "" })
+        .map((chunk) => chunk.text)
+        .join("\n\n");
+      for (const projection of [served, compat, indexed]) {
+        expect(projection?.match(datePair)?.[0]).toBe(
+          "10. 3. 2016[5] a 29. 4. 2016[6]",
+        );
+      }
+      const located = locateDecisionBlocks(ast.blocks, served).find(
+        ({ text }) => datePair.test(text),
+      );
+      expect(located?.anchorId).toBe(
+        ast.blocks.find(({ plainText }) => datePair.test(plainText))?.anchorId,
+      );
+      expect(located && served.slice(located.start, located.end)).toBe(
+        located?.text,
+      );
+    });
 
     test.each([
       [

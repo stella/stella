@@ -9,7 +9,6 @@ import {
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import type { MorphologyLanguage } from "@stll/legal-morphology/stem";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
-import { normalizeNumericIndices } from "@stll/text-normalize";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { PROVISION_KEYS_MAX_COUNT } from "@/api/lib/case-law/provision-keys";
@@ -20,6 +19,7 @@ import {
   publisherSummaryOf,
 } from "@/api/lib/case-law/publisher-summary";
 import {
+  caseLawIndexedPassageText,
   ChunkBudgetError,
   chunkDocument,
   chunkLegislationDocument,
@@ -524,7 +524,7 @@ export const buildCaseLawProjection = ({
   const documents: CaseLawProjectionDocument[] = [];
   for (const chunk of chunks) {
     // Source-supplied plain text and fallback text can bypass inline projection.
-    const text = normalizeNumericIndices(chunk.text);
+    const text = caseLawIndexedPassageText(chunk.text);
     const textStem =
       stemmed === null ? null : stemCorpusText(text, stemmed.language);
     decisionTerms.add(text, textStem);
