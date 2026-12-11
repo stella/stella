@@ -473,7 +473,9 @@ export const executeLocalConsultCompletion = async ({
     });
   };
 
-  if (abortSignal.aborted) {
+  const isAborted = () => abortSignal.aborted;
+
+  if (isAborted()) {
     await emitAudit(CHAT_CONSULT_ERROR_CODE.cancelled, null, null);
     return {
       outcome: "failed",
@@ -494,7 +496,7 @@ export const executeLocalConsultCompletion = async ({
   }
 
   const picked = await pickReadyCompletionDesktop({ deps, target });
-  if (abortSignal.aborted) {
+  if (isAborted()) {
     await emitAudit(
       CHAT_CONSULT_ERROR_CODE.cancelled,
       picked.ok ? picked.desktopId : null,
