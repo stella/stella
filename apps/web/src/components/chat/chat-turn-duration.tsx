@@ -4,6 +4,7 @@ import {
   getChatTurnDurationMs,
   getChatTurnDurationUnits,
 } from "@stll/api-contract/chat-turn-duration";
+import { ActionRowMeta } from "@stll/ui/action-row";
 
 import type { ChatMessage } from "@/components/chat/chat-ui-tools-types";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -60,12 +61,10 @@ const TimedChatTurnDuration = ({ timing }: TimedChatTurnDurationProps) => {
     }),
   ];
   return (
-    <p
-      className="text-muted-foreground text-xs tabular-nums"
-      data-chat-turn-duration
-      data-chat-copy-exclude
-    >
-      {t("chat.workedFor", { duration: units.join(" ") })}
-    </p>
+    <ActionRowMeta data-chat-turn-duration data-chat-copy-exclude>
+      <span className="tabular-nums">
+        {t("chat.workedFor", { duration: units.join(" ") })}
+      </span>
+    </ActionRowMeta>
   );
 };

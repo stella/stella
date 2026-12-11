@@ -11,6 +11,8 @@
 import {
   expect,
   expectGeometry,
+  expectHierarchy,
+  ROW_VIEWPORTS,
   stableBoundingBox,
   test,
 } from "../helpers/stable-geometry";
@@ -117,3 +119,30 @@ test("the question is a bubble that hugs its text at the end of the column", asy
     );
   }
 });
+
+for (const viewport of ROW_VIEWPORTS) {
+  test.describe(`at ${String(viewport.width)}px`, () => {
+    test.use({ viewport });
+
+    test(`what follows an answer never reads larger than it at both transcript densities`, async ({
+      page,
+    }) => {
+      await page.goto("/dev?visual=chat-follow-ups", {
+        waitUntil: "domcontentloaded",
+      });
+      for (const density of ["default", "compact"] as const) {
+        const transcript = page.locator(`[data-chat-density="${density}"]`);
+        const body = transcript.locator(".is-assistant p");
+        await expect(body.first()).toBeVisible();
+        await expectHierarchy(page, {
+          primary: body,
+          secondary: [
+            transcript.locator("[data-chat-follow-ups] h3 > *"),
+            transcript.locator("[data-chat-follow-ups] li button"),
+            transcript.locator("[data-chat-answer-footer] [data-ui-row-item]"),
+          ],
+        });
+      }
+    });
+  });
+}

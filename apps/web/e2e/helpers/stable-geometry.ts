@@ -224,3 +224,291 @@ export const captureLandmarks = async (
       ),
     landmarks,
   );
+
+/** Widths every row and hierarchy invariant holds at: a phone and a desktop. */
+export const ROW_VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 1280, height: 900 },
+] as const;
+
+type UniformRowOptions = {
+  /** How the row is sampled until stable; `driver-polls` under a paused
+   *  page clock. */
+  sampling?: "animation-frames" | "driver-polls";
+};
+
+/** Metric drift allowed between items (font size, line height, height). */
+const ROW_METRIC_TOLERANCE_PX = 1;
+/** Drift allowed between visible gaps: text ink is measured, not boxes. */
+const ROW_GAP_TOLERANCE_PX = 2;
+/** How far a divider's centre may sit from its line's items' centre. */
+const ROW_LINE_TOLERANCE_PX = 4;
+
+/**
+ * An `ActionRow` (`[data-ui-row]`, `@stll/ui/action-row`) sets every item it
+ * holds alike: each item (`[data-ui-row-item]`) has the same font size, line
+ * height, glyph box and height, and the visible gaps on one line are equal;
+ * a divider sits centred between two items, never first or last on a line.
+ * A visible gap runs between the ink of neighbours (an item's shown glyphs
+ * and text, a divider's rule), not their boxes, so reserved or uneven inner
+ * space reads as the uneven gap it looks like. Items of a nested row are that
+ * row's to check.
+ */
+export const expectUniformRow = async (
+  page: Page,
+  row: Locator,
+  { sampling = "animation-frames" }: UniformRowOptions = {},
+): Promise<void> => {
+  const tolerancePx = ROW_METRIC_TOLERANCE_PX;
+  await waitForStableGeometry(page, row, sampling);
+  const measured = await row.evaluate((root, lineTolerancePx) => {
+    const own = (selector: string) =>
+      [...root.querySelectorAll(selector)].filter(
+        (element) =>
+          element.parentElement?.closest("[data-ui-row]") === root &&
+          element.getBoundingClientRect().width > 0,
+      );
+    const items = own("[data-ui-row-item]").map((element) => {
+      const style = getComputedStyle(element);
+      // Every glyph, a hidden swap glyph (Copy's check) included.
+      const glyphs = [...element.querySelectorAll("svg")].map((glyph) => {
+        const glyphStyle = getComputedStyle(glyph);
+        return {
+          height: Number.parseFloat(glyphStyle.height),
+          width: Number.parseFloat(glyphStyle.width),
+        };
+      });
+      return {
+        fontSize: Number.parseFloat(style.fontSize),
+        glyphs,
+        height: element.getBoundingClientRect().height,
+        lineHeight: Number.parseFloat(style.lineHeight),
+      };
+    });
+    // Shown within the item: no faded swap glyph or label, no visually
+    // hidden announcement (clipped to a pixel).
+    const shown = (element: Element, item: Element) => {
+      for (
+        let current: Element | null = element;
+        current !== null && current !== item.parentElement;
+        current = current.parentElement
+      ) {
+        const style = getComputedStyle(current);
+        const box = current.getBoundingClientRect();
+        if (
+          style.display === "none" ||
+          style.visibility === "hidden" ||
+          style.visibility === "collapse" ||
+          Number.parseFloat(style.opacity) === 0 ||
+          box.width <= 1 ||
+          box.height <= 1
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const ink = (item: Element) => {
+      const rects: DOMRect[] = [];
+      const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (
+          (node.textContent ?? "").trim() === "" ||
+          parent === null ||
+          !shown(parent, item)
+        ) {
+          continue;
+        }
+        // The words only: whitespace around them paints nothing.
+        const text = node.textContent ?? "";
+        const range = document.createRange();
+        range.setStart(node, text.length - text.trimStart().length);
+        range.setEnd(node, text.trimEnd().length);
+        rects.push(...range.getClientRects());
+      }
+      for (const glyph of item.querySelectorAll("svg")) {
+        if (shown(glyph, item)) {
+          rects.push(glyph.getBoundingClientRect());
+        }
+      }
+      // A drawn border (an outline button) is ink too.
+      const style = getComputedStyle(item);
+      const border = (width: string, color: string) =>
+        Number.parseFloat(width) > 0 &&
+        color !== "transparent" &&
+        !/^rgba\(.*,\s*0\)$/u.test(color);
+      if (
+        border(style.borderLeftWidth, style.borderLeftColor) ||
+        border(style.borderRightWidth, style.borderRightColor)
+      ) {
+        rects.push(item.getBoundingClientRect());
+      }
+      return rects.filter((rect) => rect.width > 1 && rect.height > 1);
+    };
+    // A divider is a rule with no glyphs or text: its box is its ink.
+    const dividers = own("[data-ui-row-divider]").map((element) => {
+      const box = element.getBoundingClientRect();
+      return {
+        centre: box.top + box.height / 2,
+        end: box.right,
+        start: box.left,
+      };
+    });
+    const spaced = own("[data-ui-row-item]").map((element) => {
+      const box = element.getBoundingClientRect();
+      const rects = ink(element);
+      return {
+        centre: box.top + box.height / 2,
+        end: Math.max(...rects.map((rect) => rect.right)),
+        label: element.textContent.trim() || "|",
+        painted: rects.length > 0,
+        start: Math.min(...rects.map((rect) => rect.left)),
+      };
+    });
+    // A divided group draws its divider exactly when an item precedes it
+    // on its line, on its inline-start side.
+    const rtl = getComputedStyle(root).direction === "rtl";
+    const divided = own("[data-ui-row-divided]").map((group) => {
+      const box = group.getBoundingClientRect();
+      const centre = box.top + box.height / 2;
+      const preceded = own("[data-ui-row-item]").some((item) => {
+        if (group.contains(item)) {
+          return false;
+        }
+        const other = item.getBoundingClientRect();
+        return (
+          Math.abs(other.top + other.height / 2 - centre) <= lineTolerancePx &&
+          (rtl ? other.left >= box.right - 1 : other.right <= box.left + 1)
+        );
+      });
+      return {
+        drawn: group.querySelector(":scope > [data-ui-row-divider]") !== null,
+        label: group.textContent.trim(),
+        preceded,
+      };
+    });
+    return { dividers, divided, items, spaced };
+  }, ROW_LINE_TOLERANCE_PX);
+  const [first] = measured.items;
+  if (first === undefined || measured.items.length < 2) {
+    throw new Error("The row must hold at least two items to compare");
+  }
+  // An item that paints nothing has no visible edge to measure a gap from.
+  expect(
+    measured.spaced.filter((box) => !box.painted).map((box) => box.label),
+  ).toEqual([]);
+  for (const item of measured.items) {
+    expect(Math.abs(item.fontSize - first.fontSize)).toBeLessThanOrEqual(
+      tolerancePx,
+    );
+    expect(Math.abs(item.lineHeight - first.lineHeight)).toBeLessThanOrEqual(
+      tolerancePx,
+    );
+    expect(Math.abs(item.height - first.height)).toBeLessThanOrEqual(
+      tolerancePx,
+    );
+  }
+  const glyphs = measured.items.flatMap((item) => item.glyphs);
+  for (const glyph of glyphs) {
+    expect(
+      Math.abs(glyph.width - (glyphs.at(0)?.width ?? 0)),
+    ).toBeLessThanOrEqual(tolerancePx);
+    expect(
+      Math.abs(glyph.height - (glyphs.at(0)?.height ?? 0)),
+    ).toBeLessThanOrEqual(tolerancePx);
+  }
+  // A divider stands between two items on its line, centred in their gap: a
+  // wrapped row never starts or ends a line with one.
+  const misplaced = measured.dividers.flatMap((divider) => {
+    const line = measured.spaced.filter(
+      (box) => Math.abs(box.centre - divider.centre) <= ROW_LINE_TOLERANCE_PX,
+    );
+    const before = line
+      .filter((box) => box.end <= divider.start + tolerancePx)
+      .toSorted((a, b) => b.end - a.end)
+      .at(0);
+    const after = line
+      .filter((box) => box.start >= divider.end - tolerancePx)
+      .toSorted((a, b) => a.start - b.start)
+      .at(0);
+    if (before === undefined || after === undefined) {
+      return [
+        `a divider at x=${String(Math.round(divider.start))} sits at an edge of its line`,
+      ];
+    }
+    const lead = divider.start - before.end;
+    const trail = after.start - divider.end;
+    return Math.abs(lead - trail) <= ROW_GAP_TOLERANCE_PX
+      ? []
+      : [
+          `a divider between ${before.label} and ${after.label} is off centre: ${lead.toFixed(1)} / ${trail.toFixed(1)}`,
+        ];
+  });
+  expect(misplaced).toEqual([]);
+  expect(
+    measured.divided.filter((group) => group.drawn !== group.preceded),
+    "a divided group draws its divider exactly when an item precedes it on its line",
+  ).toEqual([]);
+  // Gaps are read per line, in visual order, so a wrapped row and a
+  // right-to-left one are measured alike.
+  const lines = new Map<
+    number,
+    { start: number; end: number; label: string }[]
+  >();
+  for (const box of measured.spaced) {
+    const line = [...lines.keys()].find(
+      (centre) => Math.abs(centre - box.centre) <= tolerancePx,
+    );
+    const key = line ?? box.centre;
+    lines.set(key, [...(lines.get(key) ?? []), box]);
+  }
+  const gaps = [...lines.values()].flatMap((boxes) => {
+    const ordered = boxes.toSorted((a, b) => a.start - b.start);
+    return ordered.slice(1).map((box, index) => {
+      const before = ordered.at(index);
+      return {
+        between: `${before?.label ?? ""} | ${box.label}`,
+        px: Math.round((box.start - (before?.end ?? box.start)) * 10) / 10,
+      };
+    });
+  });
+  expect(gaps.length).toBeGreaterThan(0);
+  const widths = gaps.map((gap) => gap.px);
+  expect(
+    Math.min(...widths) > 0 &&
+      Math.max(...widths) - Math.min(...widths) <= ROW_GAP_TOLERANCE_PX,
+    `visible gaps differ: ${JSON.stringify(gaps)}`,
+  ).toBe(true);
+};
+
+/**
+ * Secondary text reads a step below the primary text it follows: every
+ * element each `secondary` locator matches (each must match at least one) has
+ * a smaller font size than the first element `primary` matches.
+ */
+export const expectHierarchy = async (
+  page: Page,
+  { primary, secondary }: { primary: Locator; secondary: readonly Locator[] },
+): Promise<void> => {
+  await waitForStableGeometry(page, [
+    primary.first(),
+    ...secondary.map((locator) => locator.first()),
+  ]);
+  const primarySize = await primary
+    .first()
+    .evaluate((element) =>
+      Number.parseFloat(getComputedStyle(element).fontSize),
+    );
+  for (const locator of secondary) {
+    const sizes = await locator.evaluateAll((elements) =>
+      elements.map((element) =>
+        Number.parseFloat(getComputedStyle(element).fontSize),
+      ),
+    );
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const size of sizes) {
+      expect(size).toBeLessThan(primarySize);
+    }
+  }
+};

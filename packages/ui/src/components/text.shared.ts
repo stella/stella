@@ -17,6 +17,9 @@ export const TEXT_VARIANT_CLASS_NAMES = {
   /** A list row's name. */
   rowTitle: "text-base",
   caption: "text-sm text-muted-foreground",
+  /** A quiet label over or beside content: the size of a small control's
+   *  label (`xs` buttons, an `ActionRow`'s compact controls). */
+  meta: "text-xs text-muted-foreground",
   /** A notice that something failed. */
   error: "text-sm text-destructive-foreground",
   label: "text-sm",
@@ -47,6 +50,7 @@ export const TEXT_VARIANT_FACES = {
   body: sans("regular"),
   rowTitle: sans("medium"),
   caption: sans("regular"),
+  meta: sans("medium"),
   error: sans("regular"),
   label: sans("medium"),
   button: sans("medium"),

@@ -54,6 +54,7 @@ const { createStatutePath, createStatuteRouteParams } =
 const { createCaseLawDecisionPath, createCaseLawDecisionRouteParams } =
   await import("@stll/api-contract/case-law-decision-route");
 const { SourceChips } = await import("@/features/chat/source-chips");
+const { ActionRow } = await import("@stll/ui/action-row");
 const { StreamdownMentionLink } = await import("./streamdown-mention-link");
 const { LegalCitationLink } = await import("./legal-citation-link");
 const { DecisionMainViewAction } =
@@ -383,23 +384,25 @@ for (const { kind, path } of citations) {
         const view = await renderChat(
           <>
             <section aria-label="Sources">
-              <SourceChips
-                messageId="message"
-                parts={[
-                  {
-                    type: "tool-call",
-                    id: "legal-search",
-                    name: "execute_typescript",
-                    state: "complete",
-                    arguments: "{}",
-                    output: {
-                      title,
-                      url: held ? internal : null,
-                      sourceUrl: publisher,
+              <ActionRow density="default">
+                <SourceChips
+                  messageId="message"
+                  parts={[
+                    {
+                      type: "tool-call",
+                      id: "legal-search",
+                      name: "execute_typescript",
+                      state: "complete",
+                      arguments: "{}",
+                      output: {
+                        title,
+                        url: held ? internal : null,
+                        sourceUrl: publisher,
+                      },
                     },
-                  },
-                ]}
-              />
+                  ]}
+                />
+              </ActionRow>
             </section>
             <section aria-label="Answer">
               <StreamdownMentionLink href={publisher} interactive={interactive}>
@@ -456,27 +459,29 @@ test("held decision tray and answer share a compact annotation without moving th
   const view = await renderChat(
     <>
       <section aria-label="Sources">
-        <SourceChips
-          messageId="message"
-          parts={[
-            {
-              type: "tool-call",
-              id: "decision-search",
-              name: "execute_typescript",
-              state: "complete",
-              arguments: "{}",
-              output: {
-                title: quotedPassage,
-                url: internal,
-                sourceUrl: publisher,
-                caseLawDecision: {
-                  decisionId: documentId,
-                  caseNumber: fullDecision.caseNumber,
+        <ActionRow density="default">
+          <SourceChips
+            messageId="message"
+            parts={[
+              {
+                type: "tool-call",
+                id: "decision-search",
+                name: "execute_typescript",
+                state: "complete",
+                arguments: "{}",
+                output: {
+                  title: quotedPassage,
+                  url: internal,
+                  sourceUrl: publisher,
+                  caseLawDecision: {
+                    decisionId: documentId,
+                    caseNumber: fullDecision.caseNumber,
+                  },
                 },
               },
-            },
-          ]}
-        />
+            ]}
+          />
+        </ActionRow>
       </section>
       <section aria-label="Answer">
         <StreamdownMentionLink href={publisher} interactive>
@@ -761,19 +766,21 @@ test("a long external source title stays inside its truncated tray chip", async 
   const title = "Publisher".repeat(12);
   const href = "https://publisher.example.test/long-title";
   const view = await renderChat(
-    <SourceChips
-      messageId="long-external"
-      parts={[
-        {
-          type: "tool-call",
-          name: "execute_typescript",
-          id: "long-external-source",
-          state: "complete",
-          arguments: "{}",
-          output: { url: href, title },
-        },
-      ]}
-    />,
+    <ActionRow density="default">
+      <SourceChips
+        messageId="long-external"
+        parts={[
+          {
+            type: "tool-call",
+            name: "execute_typescript",
+            id: "long-external-source",
+            state: "complete",
+            arguments: "{}",
+            output: { url: href, title },
+          },
+        ]}
+      />
+    </ActionRow>,
   );
   await openConsultedSources(view);
   await waitFor(() => {
@@ -796,23 +803,25 @@ test("a relative held primary is one chip in the tray and the passive answer", a
   const label = "Relative provision";
   const view = await renderChat(
     <>
-      <SourceChips
-        messageId="relative"
-        parts={[
-          {
-            type: "tool-call",
-            name: "execute_typescript",
-            id: "relative-source",
-            state: "complete",
-            arguments: "{}",
-            output: {
-              url: href,
-              source_url: publisher,
-              title: label,
+      <ActionRow density="default">
+        <SourceChips
+          messageId="relative"
+          parts={[
+            {
+              type: "tool-call",
+              name: "execute_typescript",
+              id: "relative-source",
+              state: "complete",
+              arguments: "{}",
+              output: {
+                url: href,
+                source_url: publisher,
+                title: label,
+              },
             },
-          },
-        ]}
-      />
+          ]}
+        />
+      </ActionRow>
       <StreamdownMentionLink href={href} interactive={false}>
         {label}
       </StreamdownMentionLink>

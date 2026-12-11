@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import { chatLocalRunReroutedModel } from "@stll/api-contract/chat-run-target";
+import { ActionRowMeta } from "@stll/ui/action-row";
 
 import type { ChatMessage } from "@/components/chat/chat-ui-tools-types";
 
@@ -19,12 +20,8 @@ export const ChatRanOnModel = ({
     return null;
   }
   return (
-    <p
-      className="text-muted-foreground text-xs"
-      data-chat-ran-on-model
-      data-chat-copy-exclude
-    >
+    <ActionRowMeta data-chat-ran-on-model data-chat-copy-exclude>
       {t("chat.ranOnModel", { model })}
-    </p>
+    </ActionRowMeta>
   );
 };
