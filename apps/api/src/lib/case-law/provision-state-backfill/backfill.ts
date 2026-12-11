@@ -3,7 +3,8 @@
  * The reserved session remains the transaction boundary for each unit.
  */
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
   PROVISION_EXTRACTION_ADMISSION_REVISION,
@@ -15,7 +16,10 @@ import {
   caseLawProvisionAdmission,
   caseLawProvisionExtractionScopes,
 } from "@/api/db/schema";
+import { createSafeId } from "@/api/lib/branded-types";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
 
 import { PROVISION_CITATION_CHECK_STEP } from "./citation-checks";
@@ -263,6 +267,18 @@ const cursorStep = (
 
 type ScopeTransition = ScopeKey & { action: "activate" | "retire" };
 
+const auditDialect = new PgDialect();
+
+const provisionAuditConnection = (connection: ProvisionBackfillSession) => ({
+  execute: async (statement: SQL) => {
+    const { sql: text, params } = auditDialect.sqlToQuery(statement);
+    if (!params.every((param: unknown) => typeof param === "string")) {
+      return panic("Provision admission audit expected text parameters");
+    }
+    return await connection.query(text, params);
+  },
+});
+
 const transitionScopes = async (
   connection: ProvisionBackfillSession,
   transitions: readonly ScopeTransition[],
@@ -303,10 +319,21 @@ const transitionScopes = async (
       INSERT INTO case_law_provision_scope_transitions (country, language, generation, action)
       SELECT country, language, generation,
         CASE WHEN status = 'active' THEN 'activate' ELSE 'retire' END FROM changed
+      RETURNING 1
     `,
     },
   });
-  await statement.execute({ kind: "session", connection });
+  const changedScopes = executedRows(
+    await statement.execute({ kind: "session", connection }),
+  ).length;
+  await recordSystemAudit(
+    provisionAuditConnection(connection),
+    "system:case-law-provision-admission",
+    {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { changedScopes, appliedRevisions: 0 },
+    },
+  );
 };
 
 /** The admission revision the scopes were last reconciled to, if any. */
@@ -394,8 +421,19 @@ const scopeSeedStep = (admission: Admission): ProvisionBackfillStep => ({
             target: [caseLawProvisionAdmission.key],
           },
           predicate: sql`true`,
+          result: { kind: "rows", columns: sql`1` },
         });
-        await statement.execute({ kind: "session", connection });
+        const appliedRevisions = executedRows(
+          await statement.execute({ kind: "session", connection }),
+        ).length;
+        await recordSystemAudit(
+          provisionAuditConnection(connection),
+          "system:case-law-provision-admission",
+          {
+            subject: createSafeId<"systemScriptRun">(),
+            counts: { changedScopes: 0, appliedRevisions },
+          },
+        );
         return;
       }
       // Retirements first, then activations.

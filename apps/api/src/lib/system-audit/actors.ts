@@ -104,6 +104,8 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-reconciliation-rollover": ["reserved", "removed"],
   "system:case-law-publisher-refusal": ["updatedSources"],
   "system:case-law-parked-retry-deferral": ["deferredItems"],
+  "system:case-law-reconciliation-listing-write": ["writtenItems"],
+  "system:case-law-provision-admission": ["changedScopes", "appliedRevisions"],
   "system:case-law-canary-presence": ["stampedDecisions"],
   "system:case-law-citation-reopen": ["reopenedCitations"],
   "system:case-law-citation-host-reopen-drain": [
@@ -125,6 +127,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "scannedPages",
   ],
   "system:case-law-evidence-retry-accounting": ["initialized", "updated"],
+  "system:case-law-retained-evidence-transition": ["updated", "superseded"],
   "system:case-law-background-replay": [
     "attempted",
     "applied",

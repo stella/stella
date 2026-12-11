@@ -40,7 +40,7 @@ import {
 } from "@/api/lib/audit-log.constants";
 import { revokeInvoiceLinksAfterTransition } from "@/api/lib/billing/invoice-send-revocation";
 import type { InvoiceTransitionEffectContext } from "@/api/lib/billing/invoice-send-revocation";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   EVIDENCE_RETRY_HOLD_REASON,
   EVIDENCE_RETRY_STATE,
@@ -53,6 +53,7 @@ import {
   type NonLibraryTable,
   nonLibraryTableSql,
 } from "@/api/lib/library/last-editor";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
 
 const TRANSITION_INSERT_BATCH_SIZE = 128;
@@ -1268,28 +1269,38 @@ export const transitionRetainedEvidenceObservation = async ({
     AND ${evidence.recordIdentity} = ${observation.recordIdentity}
     AND ${evidence.observationOrder} < ${observation.observationOrder}`;
   // The writer holds the record lock across admission and both transitions.
-  await replayRawWrite({
-    table: evidence,
-    values,
-    predicate: sql`${priorObservations}
+  const updated = executedRows(
+    await replayRawWrite({
+      table: evidence,
+      values,
+      predicate: sql`${priorObservations}
       AND ${evidence.payloadHash} = ${observation.payloadHash}
       AND ${evidence.errorType} = ${observation.errorType}`,
-    operation: { kind: "update" },
-  }).execute({ kind: "drizzle", connection: tx });
+      operation: { kind: "update" },
+      result: { kind: "rows", columns: sql`1` },
+    }).execute({ kind: "drizzle", connection: tx }),
+  ).length;
 
   // Preserve typed exhaustion for history while invalidating older claims.
-  await replayRawWrite({
-    table: evidence,
-    values: {
-      retryState: EVIDENCE_RETRY_STATE.HELD,
-      retryAt: null,
-      retryClaimOrder: null,
-      retryHoldReason: sql`CASE WHEN ${evidence.retryHoldReason} = ${EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED}
+  const superseded = executedRows(
+    await replayRawWrite({
+      table: evidence,
+      values: {
+        retryState: EVIDENCE_RETRY_STATE.HELD,
+        retryAt: null,
+        retryClaimOrder: null,
+        retryHoldReason: sql`CASE WHEN ${evidence.retryHoldReason} = ${EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED}
         THEN ${evidence.retryHoldReason} ELSE ${EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED} END`,
-    },
-    predicate: priorObservations,
-    operation: { kind: "update" },
-  }).execute({ kind: "drizzle", connection: tx });
+      },
+      predicate: priorObservations,
+      operation: { kind: "update" },
+      result: { kind: "rows", columns: sql`1` },
+    }).execute({ kind: "drizzle", connection: tx }),
+  ).length;
+  await recordSystemAudit(tx, "system:case-law-retained-evidence-transition", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { updated, superseded },
+  });
 };
 
 type RetainedEvidenceFencedWrite = Omit<
@@ -1318,6 +1329,10 @@ const writeRetainedEvidenceWithFence = async ({
   if (changed.length > 1) {
     return panic("A retained evidence transition changed several observations");
   }
+  await recordSystemAudit(tx, "system:case-law-retained-evidence-transition", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { updated: changed.length, superseded: 0 },
+  });
   return changed.length === 1;
 };
 

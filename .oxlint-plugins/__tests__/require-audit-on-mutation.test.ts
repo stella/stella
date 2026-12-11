@@ -37,6 +37,39 @@ test("the fixture reports every declared mutation diagnostic", async () => {
   ).toEqual(expected);
 });
 
+test("replay executions use their resolved table and verb as the budget target", async () => {
+  const replay = [
+    'import * as replay from "@/api/lib/case-law/replay-write";',
+    'import { caseLawReconciliationItems as items } from "@/api/db/schema";',
+    "export const refresh = (executor: unknown, suppliedTable: unknown) => {",
+    '  const statement = replay.replayRawWrite({ table: items, operation: { kind: "update" } });',
+    "  const alias = statement;",
+    '  alias["execute"](executor);',
+    '  replay.replayRawWrite({ table: suppliedTable, operation: { kind: "update" } }).execute(executor);',
+    "  const { execute: run } = statement;",
+    "  run(executor);",
+    "  const execute = statement.execute;",
+    "  execute(executor);",
+    "  const unrelated = { execute: (_executor: unknown) => undefined };",
+    "  const fake = unrelated.execute;",
+    "  fake(executor);",
+    "};",
+  ].join("\n");
+  expect(
+    await lintSingleRule(RULE, replay, {
+      sourcePath: SOURCE_PATH,
+      ruleOptionsForRoot: (root: string) => ({
+        root,
+        budgets: {
+          [`${SOURCE_PATH}::refresh`]: {
+            "update:caseLawReconciliationItems": 3,
+          },
+        },
+      }),
+    }),
+  ).toEqual([7]);
+});
+
 // Three owners: `saveRow` writes twice to `rows` inside an anonymous
 // transaction callback, `clearRows` deletes once, and two `try` callbacks in
 // different functions each write once.

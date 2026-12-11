@@ -328,6 +328,17 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
 );
 
 test("page retry marks share the lease fence and keep a held row immediately due", async () => {
+  const listingAudits = async () =>
+    await db
+      .select({ counts: systemAuditRuns.counts })
+      .from(systemAuditRuns)
+      .where(
+        eq(
+          systemAuditRuns.actor,
+          "system:case-law-reconciliation-listing-write",
+        ),
+      );
+  const before = (await listingAudits()).length;
   const sourceId = await seedSource();
   const now = new Date("2026-08-11T09:00:00.000Z");
   const input = {
@@ -357,6 +368,7 @@ test("page retry marks share the lease fence and keep a held row immediately due
       leaseToken: createSafeId<"caseLawSourceIngestionLease">(),
     }),
   ).toBe(false);
+  expect(await listingAudits()).toHaveLength(before);
   expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
     parked: 0,
     terminal: 0,
@@ -367,6 +379,9 @@ test("page retry marks share the lease fence and keep a held row immediately due
       leaseToken: LEASE_TOKEN,
     }),
   ).toBe(true);
+  const recorded = await listingAudits();
+  expect(recorded).toHaveLength(before + 1);
+  expect(recorded).toContainEqual({ counts: { writtenItems: 2 } });
   const [ordinary, held] = await Promise.all([
     readRow(sourceId, DOCUMENT_KEY),
     readRow(sourceId, DOCKET_KEY),
