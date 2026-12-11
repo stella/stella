@@ -12,6 +12,7 @@ export const createInspectorCommandSlice = (
   pendingBlockScroll: null,
   blockScrollSeq: 0,
   pendingPdfPageScroll: null,
+  pdfPassage: null,
   pendingDocxEditTabId: null,
   pendingFileChatDraft: null,
 
@@ -87,11 +88,24 @@ export const createInspectorCommandSlice = (
   requestPdfPageScroll: ({ tabId, pageNumber }) =>
     set((state) => {
       state.pendingPdfPageScroll = { tabId, pageNumber };
+      // A page citation replaces the passage highlighted in the same file.
+      if (state.pdfPassage?.tabId === tabId) {
+        state.pdfPassage = null;
+      }
     }),
 
   clearPendingPdfPageScroll: () =>
     set((state) => {
       state.pendingPdfPageScroll = null;
+    }),
+
+  requestPdfPassage: ({ tabId, text }) =>
+    set((state) => {
+      state.pdfPassage = {
+        tabId,
+        text,
+        seq: (state.pdfPassage?.seq ?? 0) + 1,
+      };
     }),
 
   clearCommandsForMissingTabs: (tabIds) =>
@@ -119,6 +133,9 @@ export const createInspectorCommandSlice = (
         !tabIds.has(state.pendingPdfPageScroll.tabId)
       ) {
         state.pendingPdfPageScroll = null;
+      }
+      if (state.pdfPassage !== null && !tabIds.has(state.pdfPassage.tabId)) {
+        state.pdfPassage = null;
       }
       if (
         state.desktopOpenAttention !== null &&

@@ -59,6 +59,7 @@ import {
   buildWorkspacePromptText,
   chatSafePromptText,
   chatVolatilePromptSection,
+  DOCUMENT_PASSAGE_CITATIONS_RULE,
   extractTitle,
   formatAnnotationsForPrompt,
   NO_MATTER_SCOPE_SECTION,
@@ -1006,6 +1007,36 @@ describe("chat prompt builders", () => {
       expect(baseline.fullPrompt).not.toContain("ORGANIZATION INSTRUCTIONS:");
       expect(build(" \n\t").fullPrompt).toBe(baseline.fullPrompt);
     }
+  });
+
+  test("a cloud turn quotes document passages in the link title, a turn on the member's computer is not asked to", () => {
+    const toolAvailability = {
+      docxEditMode: null,
+      templateAuthoring: false,
+      webResearch: false,
+      folioAgentDocTools: false,
+      subagents: false,
+    } as const;
+    const cloud = buildGlobalPromptParts({
+      toolAvailability,
+      userContext: null,
+    }).fullPrompt;
+    const local = buildGlobalPromptParts({
+      promptTarget: { type: "local_run", webSearch: "unasked", skillTools: [] },
+      toolAvailability,
+      userContext: null,
+    }).fullPrompt;
+
+    // The link the stamp reads: the document's own ref and a quoted title.
+    expect(DOCUMENT_PASSAGE_CITATIONS_RULE).toContain(
+      '(#stella-entity-ref=ent_N "exact words from the document")',
+    );
+    expect(DOCUMENT_PASSAGE_CITATIONS_RULE).toContain("user's language");
+    expect(cloud.split(DOCUMENT_PASSAGE_CITATIONS_RULE)).toHaveLength(2);
+    // A local run's stream has no document stamp to verify the quote.
+    expect(local).not.toContain("DOCUMENT PASSAGES:");
+    // One short rule: the cost every cloud turn pays for it.
+    expect(DOCUMENT_PASSAGE_CITATIONS_RULE.length).toBeLessThan(700);
   });
 
   test("a turn on the member's computer gets no cloud tool or setting sentence, and says its web search is its own", () => {

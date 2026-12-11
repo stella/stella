@@ -8,7 +8,10 @@
 import { panic } from "better-result";
 import type { Href } from "expo-router";
 
-import { parseCanonicalChatSourceCitationHref } from "@stll/api-contract";
+import {
+  type ChatSourceCitationTarget,
+  parseCanonicalChatSourceCitationHref,
+} from "@stll/api-contract";
 import { isCaseLawDecisionId } from "@stll/api-contract/case-law-decision-route";
 import {
   entityDisplayLabel,
@@ -71,7 +74,7 @@ export const chatTextReference = (
       name: null,
       matterId: citation.workspaceId,
       entityId: citation.entityId,
-      mimeType: citation.type === "docx-folio" ? DOCX_MIME : PDF_MIME,
+      mimeType: sourceCitationMimeType(citation),
     };
   }
   const parsed = referenceFromHref(href, label, {
@@ -83,6 +86,21 @@ export const chatTextReference = (
   return parsed.type === "unresolved"
     ? "unresolved"
     : toTextReference(parsed.reference);
+};
+
+const sourceCitationMimeType = (
+  citation: ChatSourceCitationTarget,
+): typeof DOCX_MIME | typeof PDF_MIME => {
+  switch (citation.type) {
+    case "docx-folio":
+      return DOCX_MIME;
+    case "pdf-bates":
+    case "pdf-passage":
+      return PDF_MIME;
+    default:
+      citation satisfies never;
+      return panic(`Unhandled source citation: ${String(citation)}`);
+  }
 };
 
 const toTextReference = (reference: ChatReference): ChatTextReference => {

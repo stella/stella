@@ -360,6 +360,7 @@
     "dictationFinish": "Diktat beenden",
     "dictationSilent": "Es wurde keine Sprache erkannt.",
     "dictationTranscribing": "Wird transkribiert…",
+    "documentPassageCitation": "Dokument an der zitierten Stelle öffnen",
     "editMessage": "Nachricht bearbeiten",
     "editMessageAiUnavailable": "Es ist kein KI-Modell verfügbar, daher wurde die Bearbeitung nicht gesendet. Prüfen Sie die KI-Einstellungen der Organisation.",
     "editMessageInput": "Bearbeitete Nachricht",

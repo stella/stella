@@ -360,6 +360,7 @@
     "dictationFinish": "Concluir ditado",
     "dictationSilent": "Nenhuma fala foi ouvida.",
     "dictationTranscribing": "Transcrevendo…",
+    "documentPassageCitation": "Abrir o documento no trecho citado",
     "editMessage": "Editar mensagem",
     "editMessageAiUnavailable": "Nenhum modelo de IA está disponível, então a edição não foi enviada. Verifique as configurações de IA da organização.",
     "editMessageInput": "Mensagem editada",

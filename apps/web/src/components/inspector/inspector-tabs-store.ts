@@ -6,6 +6,7 @@ import {
   initializeInspectorTabBroadcast as initializeBroadcast,
 } from "@/components/inspector/inspector-broadcast";
 import type { InspectorBroadcastScope } from "@/components/inspector/inspector-broadcast";
+import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
 import {
   buildSkillResourceTabId,
@@ -48,6 +49,17 @@ const closeTabsOutsideResolvedRoutes = ({
 };
 closeTabsOutsideResolvedRoutes(resolvedRouteIdsStore.getState());
 resolvedRouteIdsStore.subscribe(closeTabsOutsideResolvedRoutes);
+
+// A command addressed to a tab goes with the tab, whether it closed here or
+// in another window: a highlight kept for a closed file would come back when
+// the file is opened again.
+useInspectorTabsStore.subscribe((state, previousState) => {
+  if (state.tabs !== previousState.tabs) {
+    useInspectorCommandStore
+      .getState()
+      .clearCommandsForMissingTabs(new Set(state.tabs.map((tab) => tab.id)));
+  }
+});
 
 export const initializeInspectorTabBroadcast = (
   scope: InspectorBroadcastScope,

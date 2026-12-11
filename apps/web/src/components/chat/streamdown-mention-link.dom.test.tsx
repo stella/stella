@@ -14,7 +14,8 @@ const { QueryClient, QueryClientProvider } =
 const { act, cleanup, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { isFolioBlockId } = await import("@stll/folio-react");
-const { toChatSourceCitationHref } = await import("@stll/api-contract");
+const { CHAT_DOCUMENT_PASSAGE_MAX_CHARS, toChatSourceCitationHref } =
+  await import("@stll/api-contract");
 const { toSafeId } = await import("@/lib/safe-id");
 const { DocumentIcon } = await import("@/components/document-icon");
 const { documentFormat } = await import("@stll/api-contract/document-format");
@@ -55,12 +56,18 @@ const pdfTarget = {
   bates: "ABC000123",
   pageNumber: 4,
 } satisfies ChatSourceCitationTarget;
+const pdfPassageTarget = {
+  ...identity,
+  type: "pdf-passage",
+  text: "Nájemné činí 15 000 Kč měsíčně",
+} satisfies ChatSourceCitationTarget;
 
 // One fixture per target kind: a kind added to the contract fails to
 // typecheck here until it gets a fixture (and a mapping in the logic file).
 const TARGETS = {
   "docx-folio": docxTarget,
   "pdf-bates": pdfTarget,
+  "pdf-passage": pdfPassageTarget,
 } satisfies {
   [K in ChatSourceCitationTarget["type"]]: Extract<
     ChatSourceCitationTarget,
@@ -117,7 +124,11 @@ describe("inline citation chips draw the cited file's type", () => {
           documentFormat(sourceCitationMimeType(target.type)).kind,
         ]),
       ),
-    ).toEqual({ "docx-folio": "word", "pdf-bates": "pdf" });
+    ).toEqual({
+      "docx-folio": "word",
+      "pdf-bates": "pdf",
+      "pdf-passage": "pdf",
+    });
   });
 
   test("a docx citation draws the shared Word glyph", () => {
@@ -163,6 +174,43 @@ describe("inline citation chips draw the cited file's type", () => {
     expect(
       view.container.querySelector("svg")?.getAttribute("aria-hidden"),
     ).toBe("true");
+  });
+});
+
+describe("a document passage citation", () => {
+  test("renders a PDF chip that says on hover it opens the passage", async () => {
+    const view = renderChip(toChatSourceCitationHref(pdfPassageTarget));
+    const chip = view.container.querySelector("button");
+
+    expect(chip?.textContent).toBe(CHIP_LABEL);
+    expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME));
+    // One hint trigger: a second one on the label inside would take the
+    // hover over the label, and the chip's own tooltip would never open.
+    expect(chip?.dataset["baseUiTooltipTrigger"]).toBeDefined();
+    expect(chip?.querySelector("[data-base-ui-tooltip-trigger]")).toBeNull();
+    await act(async () => {
+      chip?.focus();
+      await Promise.resolve();
+    });
+    expect(
+      await view.findByText(messages.chat.documentPassageCitation),
+    ).toBeTruthy();
+  });
+
+  test("a quote the server could not verify renders as plain text", () => {
+    const view = renderChip("#stella-unresolved-ref");
+
+    expect(view.container.innerHTML).toBe(`<p><span>${CHIP_LABEL}</span></p>`);
+  });
+
+  test("a passage href past the quote bound is no citation", () => {
+    const quote = "a".repeat(CHAT_DOCUMENT_PASSAGE_MAX_CHARS + 1);
+    const view = renderChip(
+      `#stella-source=pdf-passage:${identity.workspaceId}:${identity.entityId}:${identity.entityVersionId}:${identity.fieldId}:${quote}`,
+    );
+
+    expect(view.container.querySelector("button")).toBeNull();
+    expect(view.container.textContent).toBe(CHIP_LABEL);
   });
 });
 

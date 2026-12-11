@@ -360,6 +360,7 @@
     "dictationFinish": "Baigti diktuoti",
     "dictationSilent": "Kalbos negirdėti.",
     "dictationTranscribing": "Transkribuojama…",
+    "documentPassageCitation": "Atidaryti dokumentą cituotoje vietoje",
     "editMessage": "Redaguoti žinutę",
     "editMessageAiUnavailable": "Nėra prieinamo DI modelio, todėl pataisymas nebuvo išsiųstas. Patikrinkite organizacijos DI nustatymus.",
     "editMessageInput": "Redaguota žinutė",

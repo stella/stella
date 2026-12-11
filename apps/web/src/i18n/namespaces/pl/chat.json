@@ -360,6 +360,7 @@
     "dictationFinish": "Zakończ dyktowanie",
     "dictationSilent": "Nie usłyszano mowy.",
     "dictationTranscribing": "Transkrypcja…",
+    "documentPassageCitation": "Otwórz dokument w cytowanym miejscu",
     "editMessage": "Edytuj wiadomość",
     "editMessageAiUnavailable": "Żaden model AI nie jest dostępny, więc edycja nie została wysłana. Sprawdź ustawienia AI organizacji.",
     "editMessageInput": "Edytowana wiadomość",

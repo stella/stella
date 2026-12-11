@@ -360,6 +360,7 @@
     "dictationFinish": "Lõpeta dikteerimine",
     "dictationSilent": "Kõnet ei kuuldud.",
     "dictationTranscribing": "Transkribeerin…",
+    "documentPassageCitation": "Ava dokument tsiteeritud kohast",
     "editMessage": "Muuda sõnumit",
     "editMessageAiUnavailable": "Ükski tehisintellekti mudel pole saadaval, seega muudatust ei saadetud. Kontrollige organisatsiooni tehisintellekti seadeid.",
     "editMessageInput": "Muudetud sõnum",

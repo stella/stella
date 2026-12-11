@@ -20,6 +20,7 @@ const createDeps = (opened = true) => ({
   ),
   requestBlockScroll: mock(() => undefined),
   requestPdfPageScroll: mock(() => undefined),
+  requestPdfPassage: mock(() => undefined),
 });
 
 describe("source-bound chat citation navigation", () => {
@@ -39,6 +40,25 @@ describe("source-bound chat citation navigation", () => {
       tabId: identity.fieldId,
       pageNumber: 9,
     });
+    expect(deps.requestBlockScroll).not.toHaveBeenCalled();
+  });
+
+  test("highlights a quoted PDF passage in the cited field after opening it", async () => {
+    const deps = createDeps();
+    const target = {
+      ...identity,
+      type: "pdf-passage" as const,
+      text: "Nájemné činí 15 000 Kč měsíčně",
+    };
+
+    await activateSourceCitation({ deps, target });
+
+    expect(deps.openSource).toHaveBeenCalledWith(target, expect.any(Function));
+    expect(deps.requestPdfPassage).toHaveBeenCalledWith({
+      tabId: identity.fieldId,
+      text: target.text,
+    });
+    expect(deps.requestPdfPageScroll).not.toHaveBeenCalled();
     expect(deps.requestBlockScroll).not.toHaveBeenCalled();
   });
 

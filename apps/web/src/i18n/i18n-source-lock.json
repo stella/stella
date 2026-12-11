@@ -1791,6 +1791,7 @@
   "chat.dictationFinish": "Done dictating",
   "chat.dictationSilent": "No speech was heard.",
   "chat.dictationTranscribing": "Transcribing…",
+  "chat.documentPassageCitation": "Open the document at the quoted passage",
   "chat.editMessage": "Edit message",
   "chat.editMessageAiUnavailable": "No AI model is available, so the edit was not sent. Check the organization's AI settings.",
   "chat.editMessageInput": "Edited message",

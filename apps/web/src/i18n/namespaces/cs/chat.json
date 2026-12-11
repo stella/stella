@@ -360,6 +360,7 @@
     "dictationFinish": "Dokončit diktování",
     "dictationSilent": "Nebyla zachycena žádná řeč.",
     "dictationTranscribing": "Přepisuji…",
+    "documentPassageCitation": "Otevřít dokument na citovaném místě",
     "editMessage": "Upravit zprávu",
     "editMessageAiUnavailable": "Není dostupný žádný model AI, takže úprava nebyla odeslána. Zkontrolujte nastavení AI organizace.",
     "editMessageInput": "Upravená zpráva",
