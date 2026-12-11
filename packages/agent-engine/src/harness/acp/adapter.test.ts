@@ -333,6 +333,48 @@ describe("ACP adapter over a stdio agent", () => {
     });
   });
 
+  test("probe uses auth/status when advertised and skips session/new when unauthenticated", async () => {
+    const harness = harnessFor("probe_auth_status_signed_out");
+    const probed = await harness.adapter.probe();
+    expect(Result.isOk(probed) && probed.value.auth).toEqual({
+      type: "signed_out",
+    });
+    expect(harness.received().map(({ method }) => method)).toEqual([
+      "initialize",
+      "auth/status",
+    ]);
+  });
+
+  test("probe continues to session/new when auth/status reports authenticated", async () => {
+    const harness = harnessFor("probe_auth_status_signed_in");
+    const probed = await harness.adapter.probe();
+    expect(Result.isOk(probed) && probed.value).toMatchObject({
+      version: FAKE_ACP_VERSION,
+      auth: { type: "signed_in", method: "agent", plan: null },
+    });
+    expect(Result.isOk(probed) ? probed.value.models.length : 0).toBe(2);
+    expect(harness.received().map(({ method }) => method)).toEqual([
+      "initialize",
+      "auth/status",
+      "session/new",
+    ]);
+  });
+
+  test("probe falls back to session/new when auth/status answers method not found", async () => {
+    const harness = harnessFor("probe_auth_status_method_not_found");
+    const probed = await harness.adapter.probe();
+    expect(Result.isOk(probed) && probed.value.auth).toEqual({
+      type: "signed_in",
+      method: "agent",
+      plan: null,
+    });
+    expect(harness.received().map(({ method }) => method)).toEqual([
+      "initialize",
+      "auth/status",
+      "session/new",
+    ]);
+  });
+
   describe("the member's Antigravity CLI says itself whether it is signed in", () => {
     /** The CLI's definition, minus what reaches outside the test. */
     const agyCli = (scenario: "agy_signed_in" | "agy_signed_out") =>

@@ -226,6 +226,25 @@ describe("Codex turn failures", () => {
     ).toContain("Codex cannot reach chatgpt.com");
   });
 
+  test("a gateway spend limit is a usage limit that preserves its guidance without a plan reset", () => {
+    const message =
+      "Your organization has reached its gateway spend limit. Contact your administrator to raise the limit.";
+    expect(
+      classifyTurnFailure({
+        error: {
+          message,
+          codexErrorInfo: "gatewaySpendLimitExceeded",
+        },
+        rateLimits: exhaustedUntil(1_793_196_000),
+        now: NOW,
+      }),
+    ).toEqual({
+      type: "usage_limit",
+      message,
+      resetsAt: null,
+    });
+  });
+
   test("recognizes encrypted history rejection as a recoverable provider error", () => {
     const failure = classifyTurnFailure({
       error: {

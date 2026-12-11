@@ -1777,6 +1777,7 @@ describe("Codex adapter over a stdio app-server", () => {
         "image_input",
         "steer",
         "fork",
+        "completion",
       ],
       approvalModes: ["ask", "auto", "full_auto"],
       // The plan's main window is at 40 %.
@@ -1804,7 +1805,7 @@ describe("Codex adapter over a stdio app-server", () => {
       }
       return probed.value;
     };
-    const older = await capabilitiesOf("probe");
+    const older = await capabilitiesOf("probe_pre_completion_release");
     expect(older.version).not.toBe(FAKE_COMPLETION_VERSION);
     expect(older.capabilities).not.toContain("completion");
     const verified = await capabilitiesOf("probe_completion_release");
