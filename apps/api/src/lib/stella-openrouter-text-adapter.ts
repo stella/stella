@@ -268,8 +268,10 @@ const withManagedProviderErrors = async function* (
       continue;
     }
     const error = managedProviderUnavailable("openrouter");
-    const event = { ...chunk };
-    delete event.rawEvent;
+    const sanitizedChunk: Omit<typeof chunk, "rawEvent"> & {
+      rawEvent?: unknown;
+    } = chunk;
+    const { rawEvent: _rawEvent, ...event } = sanitizedChunk;
     yield {
       ...event,
       message: error.message,

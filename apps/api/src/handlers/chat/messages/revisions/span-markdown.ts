@@ -82,10 +82,12 @@ const projectOutsideStructure = ({
   // Keep every parser-owned semantic attribute (including task-list state,
   // code language and link titles). Leaf values are covered by the splice;
   // positions and children have their own projections.
-  const semantics = { ...node };
-  delete semantics.position;
-  delete semantics.children;
-  delete semantics.value;
+  const {
+    position: _position,
+    children: _children,
+    value: _value,
+    ...semantics
+  } = node;
   return [{ ...semantics, position, children }];
 };
 
