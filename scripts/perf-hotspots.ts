@@ -26,8 +26,11 @@
 //   bun scripts/perf-hotspots.ts          ranked text report
 //   bun scripts/perf-hotspots.ts --json   same ranking as JSON
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { parseSync } from "oxc-parser";
+
+import { repoRelativePath } from "@stll/portable-path";
 
 const SCRIPTS_DIR = import.meta.dir;
 const REPO_ROOT = path.resolve(SCRIPTS_DIR, "..");
@@ -36,6 +39,8 @@ const NETWORK_BASELINE_REL = "apps/web/e2e/network-baseline.json";
 const NETWORK_BASELINE_PATH = path.resolve(REPO_ROOT, NETWORK_BASELINE_REL);
 const BUNDLE_BASELINE_REL = "scripts/bundle-baseline.json";
 const BUNDLE_BASELINE_PATH = path.resolve(SCRIPTS_DIR, "bundle-baseline.json");
+const API_HANDLERS_REL = "apps/api/src/handlers";
+const API_HANDLERS_DIR = path.resolve(REPO_ROOT, API_HANDLERS_REL);
 
 // How many rows each ranked section prints.
 const LIMIT = 10;
@@ -149,11 +154,180 @@ const bundleHotspots = (
   return rows.slice(0, limit);
 };
 
+type MultiSafeDbHotspot = {
+  file: string;
+  handler: string;
+  safeDbCalls: number;
+};
+
+const isAstRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const isAstFunction = (node: Record<string, unknown>): boolean =>
+  node["type"] === "FunctionExpression" ||
+  node["type"] === "ArrowFunctionExpression" ||
+  node["type"] === "FunctionDeclaration";
+
+const isSafeHandlerWrapper = (node: Record<string, unknown>): boolean => {
+  if (node["type"] !== "CallExpression") {
+    return false;
+  }
+  const callee = node["callee"];
+  if (!isAstRecord(callee) || callee["type"] !== "Identifier") {
+    return false;
+  }
+  const name = callee["name"];
+  return name === "createSafeHandler" || name === "createSafeRootHandler";
+};
+
+const countSafeDbCalls = (root: unknown): number => {
+  let count = 0;
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        visit(item);
+      }
+      return;
+    }
+    if (!isAstRecord(node)) {
+      return;
+    }
+    if (node["type"] === "CallExpression") {
+      const callee = node["callee"];
+      if (
+        isAstRecord(callee) &&
+        callee["type"] === "Identifier" &&
+        callee["name"] === "safeDb"
+      ) {
+        count += 1;
+      }
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "start" || key === "end" || key === "type") {
+        continue;
+      }
+      visit(value);
+    }
+  };
+  visit(root);
+  return count;
+};
+
+const collectHandlerFiles = (dir: string): string[] => {
+  const files: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const full = path.join(dir, name);
+    const stat = statSync(full);
+    if (stat.isDirectory()) {
+      if (name !== "tests") {
+        files.push(...collectHandlerFiles(full));
+      }
+      continue;
+    }
+    if (
+      name.endsWith(".ts") &&
+      !name.endsWith(".test.ts") &&
+      !name.endsWith(".spec.ts")
+    ) {
+      files.push(full);
+    }
+  }
+  return files;
+};
+
+const scanFileMultiSafeDb = (
+  absPath: string,
+  relPath: string,
+): MultiSafeDbHotspot[] => {
+  const source = readFileSync(absPath, "utf-8");
+  // Fast prefilter: only parse files with at least two `safeDb(` tokens.
+  const first = source.indexOf("safeDb(");
+  if (first === -1 || !source.includes("safeDb(", first + 7)) {
+    return [];
+  }
+  const parsed = parseSync(relPath, source);
+  const found: MultiSafeDbHotspot[] = [];
+  const inspect = (
+    node: unknown,
+    nameHint: string,
+    insideHandler: boolean,
+  ): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        inspect(item, nameHint, insideHandler);
+      }
+      return;
+    }
+    if (!isAstRecord(node)) {
+      return;
+    }
+    if (node["type"] === "VariableDeclarator") {
+      const id = node["id"];
+      const nextName =
+        isAstRecord(id) &&
+        id["type"] === "Identifier" &&
+        typeof id["name"] === "string"
+          ? id["name"]
+          : nameHint;
+      inspect(node["init"], nextName, insideHandler);
+      return;
+    }
+    if (!insideHandler && isSafeHandlerWrapper(node)) {
+      const args = node["arguments"];
+      if (Array.isArray(args)) {
+        const fn = args.find((arg) => isAstRecord(arg) && isAstFunction(arg));
+        if (fn !== undefined) {
+          const calls = countSafeDbCalls(fn);
+          if (calls >= 2) {
+            found.push({
+              file: relPath,
+              handler: nameHint || "<anonymous>",
+              safeDbCalls: calls,
+            });
+          }
+          return;
+        }
+      }
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "start" || key === "end" || key === "type") {
+        continue;
+      }
+      inspect(value, nameHint, insideHandler);
+    }
+  };
+  inspect(parsed.program.body, "", false);
+  return found;
+};
+
+const compareOrdinal = (left: string, right: string): number => {
+  if (left < right) {
+    return -1;
+  }
+  return left > right ? 1 : 0;
+};
+
+const multiSafeDbHotspots = (limit: number): MultiSafeDbHotspot[] => {
+  const rows: MultiSafeDbHotspot[] = [];
+  for (const absPath of collectHandlerFiles(API_HANDLERS_DIR)) {
+    const relPath = repoRelativePath(REPO_ROOT, absPath);
+    rows.push(...scanFileMultiSafeDb(absPath, relPath));
+  }
+  rows.sort(
+    (a, b) =>
+      b.safeDbCalls - a.safeDbCalls ||
+      compareOrdinal(a.file, b.file) ||
+      compareOrdinal(a.handler, b.handler),
+  );
+  return rows.slice(0, limit);
+};
+
 type Hotspots = {
   dbQueries: DbQueryHotspot[];
   waterfallDepth: RouteDepth[];
   requestCounts: RouteRequestTotal[];
   bundleGroups: BundleGroupSize[];
+  multiSafeDbHandlers: MultiSafeDbHotspot[];
 };
 
 const computeHotspots = (
@@ -164,6 +338,7 @@ const computeHotspots = (
   waterfallDepth: depthHotspots(network, LIMIT),
   requestCounts: requestCountHotspots(network, LIMIT),
   bundleGroups: bundleHotspots(bundle, LIMIT),
+  multiSafeDbHandlers: multiSafeDbHotspots(LIMIT),
 });
 
 // --- Formatting -------------------------------------------------------------
@@ -213,6 +388,15 @@ const printReport = (hotspots: Hotspots): void => {
   for (const [index, row] of hotspots.bundleGroups.entries()) {
     console.log(
       `   ${rank(index)} ${kib(row.bytes).padStart(10)}  ${row.group}`,
+    );
+  }
+
+  console.log(
+    `\n5) top ${LIMIT} handlers opening multiple safeDb() transactions (${API_HANDLERS_REL})`,
+  );
+  for (const [index, row] of hotspots.multiSafeDbHandlers.entries()) {
+    console.log(
+      `   ${rank(index)} ${`${row.safeDbCalls} safeDb()`.padEnd(12)} ${row.file} (${row.handler})`,
     );
   }
 };
