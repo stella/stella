@@ -66,8 +66,8 @@ const CONTROL_CLASS = {
  * from the next item's.
  */
 const META_CLASS = {
-  compact: "h-6 px-2",
-  default: "h-7 px-2",
+  compact: "min-h-6 px-2",
+  default: "min-h-7 px-2",
 } as const satisfies Record<ActionRowDensity, string>;
 
 /**
@@ -291,7 +291,7 @@ export const ActionRowMeta = (
       {...props}
       {...ROW_ITEM_ATTRIBUTE}
       className={cn(
-        "text-muted-foreground inline-flex shrink-0 items-center",
+        "text-muted-foreground inline-flex max-w-full min-w-0 flex-wrap items-center",
         META_CLASS[density],
       )}
     />

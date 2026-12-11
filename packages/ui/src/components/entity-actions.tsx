@@ -353,6 +353,7 @@ export const EntityActionsButton = ({
             disabled={disabledReason !== undefined}
             disabledReason={disabledReason}
             size={rowDensity === null ? "icon-xs" : "xs"}
+            tooltip={rowDensity === null ? undefined : context.label}
             variant="muted"
           >
             <EllipsisIcon aria-hidden="true" className="size-3.5" />
