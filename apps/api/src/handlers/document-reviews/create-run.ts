@@ -143,32 +143,37 @@ const createDocumentReviewRun = createSafeHandler(
     // passage must be one the caller's own transaction can read now; a
     // passage from a matter they cannot open is refused, not graded blind.
     const pinnedPassageIds = referencePassageIds(positions);
-    const readablePassageIds = yield* Result.await(
-      safeDb(
-        async (tx) => await readableReferencePassageIds(tx, pinnedPassageIds),
-      ),
-    );
-    if (pinnedPassageIds.some((id) => !readablePassageIds.has(id))) {
-      return Result.err(
-        new HandlerError({
-          status: 403,
-          message: "A position quotes a reference passage you cannot read.",
-        }),
-      );
-    }
-
     const target = { ...body.target, workspaceId };
     const entityIds = [
       target.entityId,
       ...body.references.map((reference) => reference.entityId),
     ];
-    // References may come from other matters. The membership-scoped
-    // transaction only returns rows from matters the caller can read, and the
-    // selection then holds each row to the matter its reference named, so an
-    // inaccessible or misattributed document resolves to "not found".
-    const entities = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.entities.findMany({
+    const { playbookId } = body;
+
+    // Combine all preflight reads (passage visibility, target + reference
+    // entities, reference workspace names, and optional playbook definition)
+    // into one scoped transaction.
+    const preflight = yield* Result.await(
+      safeDb(async (tx) => {
+        const readablePassageIds = await readableReferencePassageIds(
+          tx,
+          pinnedPassageIds,
+        );
+        if (pinnedPassageIds.some((id) => !readablePassageIds.has(id))) {
+          return {
+            status: "error" as const,
+            error: new HandlerError({
+              status: 403,
+              message: "A position quotes a reference passage you cannot read.",
+            }),
+          };
+        }
+
+        // References may come from other matters. The membership-scoped
+        // transaction only returns rows from matters the caller can read, and
+        // the selection then holds each row to the matter its reference named,
+        // so an inaccessible or misattributed document resolves to "not found".
+        const entities = await tx.query.entities.findMany({
           where: { id: { in: [...new Set(entityIds)] } },
           columns: { id: true, name: true, workspaceId: true },
           limit: body.references.length + 1,
@@ -178,35 +183,98 @@ const createDocumentReviewRun = createSafeHandler(
               with: { fields: { columns: { id: true, content: true } } },
             },
           },
-        }),
-      ),
+        });
+
+        const selection = resolveReviewSelection({
+          target,
+          references: body.references,
+          entities,
+        });
+        if (Result.isError(selection)) {
+          return { status: "error" as const, error: selection.error };
+        }
+
+        const referenceWorkspaceIds = [
+          ...new Set(
+            selection.value.references.map(
+              (reference) => reference.workspaceId,
+            ),
+          ),
+        ];
+        const referenceWorkspaces =
+          referenceWorkspaceIds.length === 0
+            ? []
+            : await tx.query.workspaces.findMany({
+                where: { id: { in: referenceWorkspaceIds } },
+                columns: { id: true, name: true },
+                limit: referenceWorkspaceIds.length,
+              });
+
+        // The named playbook only supplies provenance: which definition these
+        // positions belong to, and whether it was approved. What is graded is
+        // the confirmed list in the request, which the reviewer may have edited
+        // or extended with reference-derived positions.
+        if (playbookId === null) {
+          return {
+            status: "ok" as const,
+            entities,
+            selection: selection.value,
+            referenceWorkspaces,
+            loadedPlaybook: null,
+          };
+        }
+
+        // The config's blanket entity:update grant covers a review whose
+        // positions were confirmed for this run alone; naming a playbook
+        // additionally requires playbook:apply, mirrored here the way
+        // playbooks/run.ts's config permission and the MCP run_playbook
+        // tool's in-handler check both require it, since a request may leave
+        // playbookId null and the top-level gate cannot demand it
+        // unconditionally.
+        if (!hasMemberPermission(memberRole, { playbook: ["apply"] })) {
+          return {
+            status: "error" as const,
+            error: new HandlerError({ status: 403, message: "Forbidden" }),
+          };
+        }
+        // RLS scopes both reads to the caller's organization.
+        const definition = await tx.query.playbookDefinitions.findFirst({
+          where: { id: { eq: playbookId } },
+          columns: { id: true, name: true, positions: true, scope: true },
+        });
+        if (!definition) {
+          return {
+            status: "error" as const,
+            error: new HandlerError({
+              status: 404,
+              message: "Playbook not found",
+            }),
+          };
+        }
+
+        return {
+          status: "ok" as const,
+          entities,
+          selection: selection.value,
+          referenceWorkspaces,
+          loadedPlaybook: {
+            definition,
+            latestApprovedVersion: await loadLatestApprovedVersion({
+              tx,
+              organizationId,
+              playbookDefinitionId: playbookId,
+            }),
+          },
+        };
+      }),
     );
 
-    const selection = resolveReviewSelection({
-      target,
-      references: body.references,
-      entities,
-    });
-    if (Result.isError(selection)) {
-      return Result.err(selection.error);
+    if (preflight.status === "error") {
+      return Result.err(preflight.error);
     }
 
-    const referenceWorkspaceIds = [
-      ...new Set(
-        selection.value.references.map((reference) => reference.workspaceId),
-      ),
-    ];
-    const referenceWorkspaces = yield* Result.await(
-      safeDb(async (tx) =>
-        referenceWorkspaceIds.length === 0
-          ? []
-          : await tx.query.workspaces.findMany({
-              where: { id: { in: referenceWorkspaceIds } },
-              columns: { id: true, name: true },
-              limit: referenceWorkspaceIds.length,
-            }),
-      ),
-    );
+    const { entities, referenceWorkspaces, loadedPlaybook } = preflight;
+    const selection = Result.ok(preflight.selection);
     const workspaceNameById = new Map(
       referenceWorkspaces.map((workspace) => [workspace.id, workspace.name]),
     );
@@ -233,53 +301,11 @@ const createDocumentReviewRun = createSafeHandler(
       });
     }
 
-    // The named playbook only supplies provenance: which definition these
-    // positions belong to, and whether it was approved. What is graded is the
-    // confirmed list in the request, which the reviewer may have edited or
-    // extended with reference-derived positions.
-    const { playbookId } = body;
     let playbook: PinnedPlaybook;
-    if (playbookId === null) {
+    if (loadedPlaybook === null) {
       playbook = ephemeralPin(positions);
     } else {
-      // The config's blanket entity:update grant covers a review whose
-      // positions were confirmed for this run alone; naming a playbook
-      // additionally requires playbook:apply, mirrored here the way
-      // playbooks/run.ts's config permission and the MCP run_playbook tool's
-      // in-handler check both require it, since a request may leave
-      // playbookId null and the top-level gate cannot demand it
-      // unconditionally.
-      if (!hasMemberPermission(memberRole, { playbook: ["apply"] })) {
-        return Result.err(
-          new HandlerError({ status: 403, message: "Forbidden" }),
-        );
-      }
-      const loaded = yield* Result.await(
-        safeDb(async (tx) => {
-          // RLS scopes both reads to the caller's organization.
-          const definition = await tx.query.playbookDefinitions.findFirst({
-            where: { id: { eq: playbookId } },
-            columns: { id: true, name: true, positions: true, scope: true },
-          });
-          if (!definition) {
-            return null;
-          }
-          return {
-            definition,
-            latestApprovedVersion: await loadLatestApprovedVersion({
-              tx,
-              organizationId,
-              playbookDefinitionId: playbookId,
-            }),
-          };
-        }),
-      );
-      if (loaded === null) {
-        return Result.err(
-          new HandlerError({ status: 404, message: "Playbook not found" }),
-        );
-      }
-      const pin = resolvePlaybookPin(loaded);
+      const pin = resolvePlaybookPin(loadedPlaybook);
       playbook = {
         definitionId: pin.definitionId,
         versionId: pin.versionId,

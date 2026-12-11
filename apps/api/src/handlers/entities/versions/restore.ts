@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
@@ -7,7 +7,6 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import {
   cellMetadata,
   entities,
-  entityVersions,
   fields,
   justifications,
   workspaces,
@@ -61,74 +60,16 @@ export default createSafeHandler(
   async function* ({ safeDb, workspaceId, params, user, recordAuditEvent }) {
     const userId = user.id;
 
-    // Verify the version belongs to this entity in this workspace
-    const version = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.entityVersions.findFirst({
-          where: {
-            id: { eq: params.versionId },
-            entityId: { eq: params.entityId },
-            workspaceId: { eq: workspaceId },
-            deletedAt: { isNull: true },
-          },
-          columns: { id: true, versionNumber: true },
-          with: {
-            fields: { columns: { id: true, ...CARRIED_FIELD_COLUMNS } },
-          },
-        }),
-      ),
-    );
-
-    if (!version) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Version not found" }),
-      );
-    }
-
     const nextVersionId = createSafeId<"entityVersion">();
 
-    // Get entity info for stamp
-    const entity = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.entities.findFirst({
-          where: {
-            id: { eq: params.entityId },
-            workspaceId: { eq: workspaceId },
-          },
-          columns: {
-            docSequence: true,
-            readOnly: true,
-            currentVersionId: true,
-          },
-        }),
-      ),
-    );
-    if (entity?.readOnly) {
-      return Result.err(
-        new HandlerError({ status: 409, message: "Entity is read-only" }),
-      );
-    }
-    const previousCurrentVersionId = entity?.currentVersionId ?? null;
-
-    const workspace = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaces.findFirst({
-          where: { id: { eq: workspaceId } },
-          columns: { reference: true },
-        }),
-      ),
-    );
-
-    // Create a new version (copy-to-top) with all fields from the source version
+    // Verify source version + entity state and create the new version
+    // (copy-to-top) in one transaction under the entity row lock.
     const restoreOutcome = yield* Result.await(
       safeDb(async (tx) => {
         // Serialize with delete-version (which tombstones under the same entity
-        // FOR UPDATE) and re-verify the source version is still live before
-        // cloning its content into a new version. The pre-read liveness check
-        // above races: a delete committing between it and this mutation could
-        // tombstone the source mid-restore, and resurrecting a withdrawn
-        // version's content would defeat the withdrawal. Rechecking under the
-        // lock makes the delete and the restore run one at a time.
+        // FOR UPDATE) before reading the source version so a concurrent delete
+        // cannot tombstone the source mid-restore and resurrect withdrawn
+        // content.
         await tx
           .select({ id: entities.id })
           .from(entities)
@@ -139,21 +80,43 @@ export default createSafeHandler(
             ),
           )
           .for("update");
-        const sourceLive = await tx
-          .select({ id: entityVersions.id })
-          .from(entityVersions)
-          .where(
-            and(
-              eq(entityVersions.id, params.versionId),
-              eq(entityVersions.entityId, params.entityId),
-              eq(entityVersions.workspaceId, workspaceId),
-              isNull(entityVersions.deletedAt),
-            ),
-          )
-          .limit(1);
-        if (sourceLive.length === 0) {
-          return { restored: false as const };
+
+        const version = await tx.query.entityVersions.findFirst({
+          where: {
+            id: { eq: params.versionId },
+            entityId: { eq: params.entityId },
+            workspaceId: { eq: workspaceId },
+            deletedAt: { isNull: true },
+          },
+          columns: { id: true, versionNumber: true },
+          with: {
+            fields: { columns: { id: true, ...CARRIED_FIELD_COLUMNS } },
+          },
+        });
+        if (!version) {
+          return { status: "not-found" as const };
         }
+
+        const entity = await tx.query.entities.findFirst({
+          where: {
+            id: { eq: params.entityId },
+            workspaceId: { eq: workspaceId },
+          },
+          columns: {
+            docSequence: true,
+            readOnly: true,
+            currentVersionId: true,
+          },
+        });
+        if (entity?.readOnly) {
+          return { status: "read-only" as const };
+        }
+        const previousCurrentVersionId = entity?.currentVersionId ?? null;
+
+        const workspace = await tx.query.workspaces.findFirst({
+          where: { id: { eq: workspaceId } },
+          columns: { reference: true },
+        });
 
         // Allocate from MAX over all versions (incl. tombstoned) under the
         // entity lock, not source/current + 1, and inside the mutation tx so
@@ -258,13 +221,21 @@ export default createSafeHandler(
           },
         ]);
 
-        return { restored: true as const, versionNumber: nextVersionNumber };
+        return {
+          status: "restored" as const,
+          versionNumber: nextVersionNumber,
+        };
       }),
     );
 
-    if (!restoreOutcome.restored) {
+    if (restoreOutcome.status === "not-found") {
       return Result.err(
         new HandlerError({ status: 404, message: "Version not found" }),
+      );
+    }
+    if (restoreOutcome.status === "read-only") {
+      return Result.err(
+        new HandlerError({ status: 409, message: "Entity is read-only" }),
       );
     }
 
