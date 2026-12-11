@@ -2971,7 +2971,7 @@ export const installPgliteCorpusChangeLog = async (
 
 const CORPUS_PROJECTION_INTENT_RETENTION_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261211184610_corpus_index_projection_intent_retention",
+  "20261211221707_corpus_index_projection_intent_retention",
   "migration.sql",
 );
 

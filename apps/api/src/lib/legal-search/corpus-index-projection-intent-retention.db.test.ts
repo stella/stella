@@ -268,7 +268,7 @@ const migrationStatements = (name: string): string[] =>
  */
 const installDeleteGuards = async (tx: Transaction) => {
   const guard = migrationStatements(
-    "20261211184610_corpus_index_projection_intent_retention",
+    "20261211221707_corpus_index_projection_intent_retention",
   ).filter((statement) =>
     statement.includes(
       'CREATE OR REPLACE FUNCTION public."guard_corpus_index_projection_history_delete"',
