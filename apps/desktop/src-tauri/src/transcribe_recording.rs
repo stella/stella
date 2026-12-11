@@ -895,6 +895,35 @@ struct Ready {
   samples: Vec<f32>,
 }
 
+/// Positional metadata of a piece, kept even if transcribing its audio fails.
+#[derive(Debug, Clone, Copy)]
+struct PieceMeta {
+  index: usize,
+  start_ms: u64,
+  end_ms: u64,
+  pause_before_ms: u64,
+  speech: bool,
+}
+
+impl PieceMeta {
+  const fn of(piece: &Ready) -> Self {
+    Self {
+      index: piece.index,
+      start_ms: piece.start_ms,
+      end_ms: piece.end_ms,
+      pause_before_ms: piece.pause_before_ms,
+      speech: piece.speech,
+    }
+  }
+}
+
+/// Whether a cloud transcription error applies only to one piece or stops the
+/// whole recording (such as cloud being turned off or the account changing).
+enum CloudError {
+  Piece(Failure),
+  Fatal(Failure),
+}
+
 async fn transcribe(
   app: &AppHandle,
   path: PathBuf,
@@ -918,8 +947,12 @@ async fn transcribe(
         .map(|item| async move {
           match item {
             Decoded::Piece(piece) => {
-              let text = cloud_text(app, &piece, model, plan).await;
-              Decoded::piece_text(piece, text)
+              let meta = PieceMeta::of(&piece);
+              match cloud_text(app, &piece, model, plan).await {
+                Ok(text) => Step::from_piece(meta, Ok(text)),
+                Err(CloudError::Piece(failure)) => Step::from_piece(meta, Err(failure)),
+                Err(CloudError::Fatal(failure)) => Step::Fatal(failure),
+              }
             }
             other => Step::Other(other),
           }
@@ -938,10 +971,11 @@ async fn transcribe(
           async move {
             match item {
               Decoded::Piece(piece) => {
+                let meta = PieceMeta::of(&piece);
                 let language = plan.language;
                 let vocabulary = Arc::clone(&plan.vocabulary);
                 let result = tauri::async_runtime::spawn_blocking(move || {
-                  let text = local_text(
+                  local_text(
                     &worker,
                     &workers,
                     &model,
@@ -951,13 +985,12 @@ async fn transcribe(
                       vocabulary: &vocabulary,
                     },
                     piece.speech,
-                  );
-                  (piece, text)
+                  )
                 })
                 .await;
                 match result {
-                  Ok((piece, text)) => Decoded::piece_text(piece, text),
-                  Err(_join) => Step::Failed(Failure::Local),
+                  Ok(text) => Step::from_piece(meta, text),
+                  Err(_join) => Step::from_piece(meta, Err(Failure::Local)),
                 }
               }
               other => Step::Other(other),
@@ -972,62 +1005,139 @@ async fn transcribe(
 
 /// A piece's outcome, or what else the decoder said.
 enum Step {
-  Text(PieceText),
-  Failed(Failure),
+  Text { piece: PieceText, speech: bool },
+  PieceFailed { meta: PieceMeta, failure: Failure },
+  Fatal(Failure),
   Other(Decoded),
 }
 
-impl Decoded {
-  fn piece_text(piece: Ready, text: Result<String, Failure>) -> Step {
+impl Step {
+  fn from_piece(meta: PieceMeta, text: Result<String, Failure>) -> Self {
     match text {
-      Ok(text) => Step::Text(PieceText {
-        job: 0,
-        index: piece.index,
-        start_ms: piece.start_ms,
-        end_ms: piece.end_ms,
-        pause_before_ms: piece.pause_before_ms,
-        text,
-      }),
-      Err(failure) => Step::Failed(failure),
+      Ok(text) => Self::Text {
+        piece: PieceText {
+          job: 0,
+          index: meta.index,
+          start_ms: meta.start_ms,
+          end_ms: meta.end_ms,
+          pause_before_ms: meta.pause_before_ms,
+          text,
+        },
+        speech: meta.speech,
+      },
+      Err(failure) => Self::PieceFailed { meta, failure },
     }
   }
 }
 
-/// Hands each piece's text to the window in order until the recording
-/// ends or a piece fails.
+fn format_span_timestamp(ms: u64) -> String {
+  let total_seconds = ms / 1_000;
+  let hours = total_seconds / 3_600;
+  let minutes = (total_seconds % 3_600) / 60;
+  let seconds = total_seconds % 60;
+  if hours > 0 {
+    format!("{hours}:{minutes:02}:{seconds:02}")
+  } else {
+    format!("{minutes:02}:{seconds:02}")
+  }
+}
+
+/// Explicit marker emitted in place of a chunk whose transcription failed, so
+/// an incomplete transcript is never mistaken for a complete verbatim record.
+fn format_omitted_span(start_ms: u64, end_ms: u64) -> String {
+  format!(
+    "[inaudible / transcription failed {}-{}]",
+    format_span_timestamp(start_ms),
+    format_span_timestamp(end_ms)
+  )
+}
+
+/// Hands each piece's text to the window in order. A single piece failure
+/// emits an omitted-span marker and continues so successfully transcribed
+/// chunks are preserved; if every speech piece fails, the recording still
+/// fails.
 async fn deliver(
   app: &AppHandle,
   job: u64,
   account: &str,
   steps: impl futures_util::Stream<Item = Step>,
 ) -> Result<u64, Failure> {
+  deliver_with(
+    job,
+    steps,
+    |text| {
+      // The speaker's learned fixes and misheard forms, as dictation
+      // applies them, so a recording spells their words the way they
+      // write them.
+      crate::dictation_spelling::rewrite_misheard(
+        &crate::dictation_learned::apply_for(account, &text),
+        &crate::dictation_words::custom_words_for(account),
+      )
+    },
+    |piece| {
+      crate::logging::best_effort(
+        app.emit_to(TRANSCRIBE_WINDOW_LABEL, PIECE_EVENT, &piece),
+        "transcribed piece was not delivered",
+      );
+      if app
+        .state::<TranscribeState>()
+        .update(|inner| inner.progressed(job, piece.end_ms))
+      {
+        crate::activity::refresh_tray(app);
+      }
+    },
+  )
+  .await
+}
+
+async fn deliver_with(
+  job: u64,
+  steps: impl futures_util::Stream<Item = Step>,
+  mut format_text: impl FnMut(String) -> String,
+  mut emit: impl FnMut(PieceText),
+) -> Result<u64, Failure> {
   futures_util::pin_mut!(steps);
+  let mut succeeded_speech_pieces = 0usize;
+  let mut first_piece_failure: Option<Failure> = None;
   while let Some(step) = steps.next().await {
     match step {
-      Step::Text(mut text) => {
-        text.job = job;
-        // The speaker's learned fixes and misheard forms, as dictation
-        // applies them, so a recording spells their words the way they
-        // write them.
-        text.text = crate::dictation_spelling::rewrite_misheard(
-          &crate::dictation_learned::apply_for(account, &text.text),
-          &crate::dictation_words::custom_words_for(account),
-        );
-        crate::logging::best_effort(
-          app.emit_to(TRANSCRIBE_WINDOW_LABEL, PIECE_EVENT, &text),
-          "transcribed piece was not delivered",
-        );
-        if app
-          .state::<TranscribeState>()
-          .update(|inner| inner.progressed(job, text.end_ms))
-        {
-          crate::activity::refresh_tray(app);
+      Step::Text { mut piece, speech } => {
+        piece.job = job;
+        piece.text = format_text(piece.text);
+        if speech {
+          succeeded_speech_pieces += 1;
         }
+        emit(piece);
       }
-      Step::Failed(failure) | Step::Other(Decoded::Failed(failure)) => {
+      Step::PieceFailed { meta, failure } => {
+        tracing::warn!(
+          index = meta.index,
+          start_ms = meta.start_ms,
+          end_ms = meta.end_ms,
+          ?failure,
+          "recording chunk transcription failed; marking omitted span"
+        );
+        first_piece_failure.get_or_insert(failure);
+        emit(PieceText {
+          job,
+          index: meta.index,
+          start_ms: meta.start_ms,
+          end_ms: meta.end_ms,
+          pause_before_ms: meta.pause_before_ms,
+          text: format_omitted_span(meta.start_ms, meta.end_ms),
+        });
+      }
+      Step::Fatal(failure) | Step::Other(Decoded::Failed(failure)) => {
         return Err(failure);
       }
-      Step::Other(Decoded::End { duration_ms }) => return Ok(duration_ms),
+      Step::Other(Decoded::End { duration_ms }) => {
+        if let Some(failure) = first_piece_failure
+          && succeeded_speech_pieces == 0
+        {
+          return Err(failure);
+        }
+        return Ok(duration_ms);
+      }
       Step::Other(Decoded::Piece(_)) => {}
     }
   }
@@ -1035,8 +1145,8 @@ async fn deliver(
   Err(Failure::Unreadable)
 }
 
-/// One piece through stella AI, tried again once before the recording
-/// fails. A piece without speech is not sent. Both attempts name the piece
+/// One piece through stella AI, tried again once before that piece is marked
+/// failed. A piece without speech is not sent. Both attempts name the piece
 /// the same way, so stella counts it once. Once the dictation account is
 /// another than the one the recording started for, no piece is sent and
 /// the recording fails, keeping the text so far.
@@ -1045,7 +1155,7 @@ async fn cloud_text(
   piece: &Ready,
   model: &RecordingModel,
   plan: &Plan,
-) -> Result<String, Failure> {
+) -> Result<String, CloudError> {
   if !piece.speech {
     return Ok(String::new());
   }
@@ -1054,7 +1164,7 @@ async fn cloud_text(
   for attempt in 0..2 {
     // Read before every request: stella AI may have been turned off.
     if !dictation::cloud_available(app) {
-      return Err(Failure::Cloud);
+      return Err(CloudError::Fatal(Failure::Cloud));
     }
     match dictation_cloud::transcribe_recording_piece(
       app,
@@ -1072,14 +1182,14 @@ async fn cloud_text(
       Ok(text) => return Ok(text.trim().to_string()),
       Err(dictation_cloud::PieceFailure::AccountChanged) => {
         tracing::info!("the dictation account changed during a recording");
-        return Err(Failure::Cloud);
+        return Err(CloudError::Fatal(Failure::Cloud));
       }
       Err(dictation_cloud::PieceFailure::Failed(error)) => {
         tracing::info!(%error, attempt, "a recording piece was not transcribed");
       }
     }
   }
-  Err(Failure::Cloud)
+  Err(CloudError::Piece(Failure::Cloud))
 }
 
 /// Decodes on its own thread, handing pieces on as they are cut. Ends when
@@ -1126,6 +1236,14 @@ fn decode(
     let more = match source.read(&mut block) {
       Ok(more) => more,
       Err(_error) => {
+        // Salvage any audio already decoded into the cutter before reporting
+        // the truncated or unreadable tail.
+        if decoded > 0
+          && let Some(piece) = cutter.finish()
+          && !hand_on(piece, &mut previous_trailing_ms)
+        {
+          return;
+        }
         send(Decoded::Failed(Failure::Unreadable));
         return;
       }
@@ -1766,5 +1884,107 @@ mod tests {
       .unwrap(),
       serde_json::json!({ "outcome": "failed", "job": 2, "failure": "tooLong" })
     );
+  }
+
+  fn meta(index: usize, start_ms: u64, end_ms: u64, speech: bool) -> PieceMeta {
+    PieceMeta {
+      index,
+      start_ms,
+      end_ms,
+      pause_before_ms: 0,
+      speech,
+    }
+  }
+
+  #[test]
+  fn omitted_span_marker_formats_minutes_and_hours() {
+    assert_eq!(
+      format_omitted_span(0, 30_000),
+      "[inaudible / transcription failed 00:00-00:30]"
+    );
+    assert_eq!(
+      format_omitted_span(65_000, 95_000),
+      "[inaudible / transcription failed 01:05-01:35]"
+    );
+    assert_eq!(
+      format_omitted_span(3_725_000, 3_755_000),
+      "[inaudible / transcription failed 1:02:05-1:02:35]"
+    );
+  }
+
+  #[test]
+  fn partial_transcript_preserves_succeeded_chunks_and_marks_failed_span() {
+    let steps = vec![
+      Step::from_piece(meta(0, 0, 30_000, true), Ok("Opening remarks.".to_string())),
+      Step::from_piece(meta(1, 30_000, 60_000, true), Err(Failure::Cloud)),
+      Step::from_piece(
+        meta(2, 60_000, 90_000, true),
+        Ok("Closing remarks.".to_string()),
+      ),
+      Step::Other(Decoded::End {
+        duration_ms: 90_000,
+      }),
+    ];
+    let mut emitted = Vec::new();
+    let result = tauri::async_runtime::block_on(deliver_with(
+      9,
+      futures_util::stream::iter(steps),
+      |text| format!("REWRITTEN:{text}"),
+      |piece| emitted.push(piece),
+    ));
+    assert_eq!(result, Ok(90_000));
+    assert_eq!(emitted.len(), 3);
+    assert_eq!(emitted[0].job, 9);
+    assert_eq!(emitted[0].text, "REWRITTEN:Opening remarks.");
+    // The omitted-span marker is emitted verbatim without spelling rewrites.
+    assert_eq!(
+      emitted[1].text,
+      "[inaudible / transcription failed 00:30-01:00]"
+    );
+    assert_eq!(emitted[1].start_ms, 30_000);
+    assert_eq!(emitted[1].end_ms, 60_000);
+    assert_eq!(emitted[2].text, "REWRITTEN:Closing remarks.");
+  }
+
+  #[test]
+  fn recording_still_fails_when_every_speech_chunk_fails() {
+    let steps = vec![
+      Step::from_piece(meta(0, 0, 20_000, false), Ok(String::new())),
+      Step::from_piece(meta(1, 20_000, 50_000, true), Err(Failure::Local)),
+      Step::from_piece(meta(2, 50_000, 80_000, true), Err(Failure::Cloud)),
+      Step::Other(Decoded::End {
+        duration_ms: 80_000,
+      }),
+    ];
+    let mut emitted = Vec::new();
+    let result = tauri::async_runtime::block_on(deliver_with(
+      4,
+      futures_util::stream::iter(steps),
+      |text| text,
+      |piece| emitted.push(piece),
+    ));
+    assert_eq!(result, Err(Failure::Local));
+  }
+
+  #[test]
+  fn fatal_failure_stops_immediately_while_keeping_earlier_emitted_chunks() {
+    let steps = vec![
+      Step::from_piece(meta(0, 0, 30_000, true), Ok("First chunk.".to_string())),
+      Step::Fatal(Failure::Cloud),
+      Step::from_piece(meta(1, 30_000, 60_000, true), Ok("Unreached.".to_string())),
+      Step::Other(Decoded::End {
+        duration_ms: 60_000,
+      }),
+    ];
+    let mut emitted = Vec::new();
+    let result = tauri::async_runtime::block_on(deliver_with(
+      5,
+      futures_util::stream::iter(steps),
+      |text| text,
+      |piece| emitted.push(piece),
+    ));
+    assert_eq!(result, Err(Failure::Cloud));
+    assert_eq!(emitted.len(), 1);
+    assert_eq!(emitted[0].text, "First chunk.");
   }
 }

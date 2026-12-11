@@ -62,6 +62,100 @@ const FIRST_UPLOAD_MILLIS: usize = 3_000;
 /// fewer requests than one per this much recording, the first one aside,
 /// so pausing often never spends more than fifteen requests a minute.
 const PAUSE_UPLOAD_EVERY_MILLIS: u128 = 4_000;
+/// Maximum total 16 kHz audio retained across a dictation for repairing `?`
+/// seams on finish, bounding memory on long dictations.
+const MAX_SEAM_AUDIO_SAMPLES: usize = 60 * MODEL_SAMPLE_RATE as usize;
+/// Maximum 16 kHz audio combined into a single seam re-decode clip.
+const MAX_SEAM_WINDOW_SAMPLES: usize = 30 * MODEL_SAMPLE_RATE as usize;
+
+/// Stock closing phrases speech models invent on quiet or near-silent audio.
+/// Applied only to pieces admitted solely via `Speech::Gated` (never
+/// `Speech::Sustained`), after case and punctuation normalization.
+const SILENCE_HALLUCINATIONS: &[&str] = &[
+  "thank you",
+  "thank you very much",
+  "thank you so much",
+  "thanks",
+  "thanks for watching",
+  "thank you for watching",
+  "thanks for listening",
+  "thank you for listening",
+  "okay",
+  "ok",
+  "bye",
+  "bye bye",
+  "goodbye",
+  "see you",
+  "see you next time",
+  "you",
+  "please subscribe",
+  "subscribe",
+];
+
+/// Normalizes a transcript for whole-utterance hallucination matching:
+/// lowercases alphanumerics and collapses punctuation and whitespace to
+/// single spaces.
+fn normalize_utterance(text: &str) -> String {
+  let mut out = String::with_capacity(text.len());
+  let mut in_space = true;
+  for character in text.chars() {
+    if character.is_alphanumeric() {
+      for lower in character.to_lowercase() {
+        out.push(lower);
+      }
+      in_space = false;
+    } else if !in_space {
+      out.push(' ');
+      in_space = true;
+    }
+  }
+  if out.ends_with(' ') {
+    out.pop();
+  }
+  out
+}
+
+/// Whether `text` is a stock whole-utterance silence hallucination (or only
+/// punctuation/whitespace).
+pub(crate) fn is_silence_hallucination(text: &str) -> bool {
+  let normalized = normalize_utterance(text);
+  normalized.is_empty() || SILENCE_HALLUCINATIONS.contains(&normalized.as_str())
+}
+
+/// Whether a chunk's transcript ends with `?` or full-width `？`.
+pub(crate) fn ends_with_question(text: &str) -> bool {
+  let trimmed = text.trim_end();
+  trimmed.ends_with('?') || trimmed.ends_with('？')
+}
+
+/// Finds adjacent seam windows starting at a non-final chunk ending in `?`
+/// or `？` and extending through the next non-`?` chunk (or the final chunk
+/// when a trailing run of `?` chunks has at least two chunks).
+pub(crate) fn question_seam_windows(entries: &[(usize, &str)]) -> Vec<Vec<usize>> {
+  let mut windows = Vec::new();
+  let mut cursor = 0;
+  while cursor < entries.len() {
+    if !ends_with_question(entries[cursor].1) {
+      cursor += 1;
+      continue;
+    }
+    if cursor + 1 >= entries.len() {
+      break;
+    }
+    let mut window = vec![entries[cursor].0];
+    cursor += 1;
+    while cursor < entries.len() {
+      window.push(entries[cursor].0);
+      let continues = ends_with_question(entries[cursor].1);
+      cursor += 1;
+      if !continues {
+        break;
+      }
+    }
+    windows.push(window);
+  }
+  windows
+}
 
 /// What turns one stretch of 16 kHz audio into text, or `None` when it
 /// cannot.
@@ -95,6 +189,35 @@ impl Transcripts {
       .collect::<Vec<_>>()
       .join(" ")
   }
+
+  fn non_empty_entries(&self) -> Vec<(usize, &str)> {
+    self
+      .0
+      .iter()
+      .filter(|(_, text)| !text.is_empty())
+      .map(|(&index, text)| (index, text.as_str()))
+      .collect()
+  }
+
+  fn last_non_empty_ends_with_question(&self) -> bool {
+    self
+      .0
+      .values()
+      .rev()
+      .find(|text| !text.is_empty())
+      .is_some_and(|text| ends_with_question(text))
+  }
+
+  /// Replaces the chunks in `window` with a single re-decoded transcript.
+  fn splice_window(&mut self, window: &[usize], text: &str) {
+    let Some((&first, rest)) = window.split_first() else {
+      return;
+    };
+    self.0.insert(first, text.trim().to_string());
+    for index in rest {
+      self.0.remove(index);
+    }
+  }
 }
 
 /// What one dictation's transcription did, for the local log: counts and
@@ -111,6 +234,22 @@ pub struct Tally {
   pub speech: Duration,
 }
 
+/// Audio queued for the next stella AI request.
+struct Waiting {
+  index: usize,
+  samples: Vec<f32>,
+  /// True only when every stretch in `samples` was admitted solely via
+  /// `Speech::Gated` and did not meet `Speech::Sustained`.
+  gated_only: bool,
+}
+
+/// Audio stella AI already answered, kept while local fallback is possible.
+struct Kept {
+  index: usize,
+  samples: Vec<f32>,
+  gated_only: bool,
+}
+
 /// One dictation's transcription, stretch by stretch.
 pub struct Transcription<T> {
   transcriber: T,
@@ -120,10 +259,14 @@ pub struct Transcription<T> {
   texts: Transcripts,
   /// Stretches not yet sent to stella AI, as one piece of audio at the place
   /// of the first.
-  waiting: Option<(usize, Vec<f32>)>,
+  waiting: Option<Waiting>,
   /// Audio stella AI answered, kept while this computer may still have to
   /// transcribe the whole dictation.
-  kept: Vec<(usize, Vec<f32>)>,
+  kept: Vec<Kept>,
+  /// Bounded raw audio spans retained for chunks participating in a `?` seam
+  /// until finish.
+  seam_audio: BTreeMap<usize, Vec<f32>>,
+  seam_audio_samples: usize,
   failure: Option<Failure>,
   tally: Tally,
   /// 16 kHz samples of speech taken, for the tally.
@@ -148,6 +291,8 @@ impl<T: Transcribe> Transcription<T> {
       texts: Transcripts::default(),
       waiting: None,
       kept: Vec::new(),
+      seam_audio: BTreeMap::new(),
+      seam_audio_samples: 0,
       failure: None,
       tally: Tally::default(),
       speech_samples: 0,
@@ -195,14 +340,25 @@ impl<T: Transcribe> Transcription<T> {
     if !self.wants_audio() || !holds_speech(&samples, speech) {
       return;
     }
+    let gated_only =
+      speech == Speech::Gated && !holds_speech(&samples, Speech::Sustained);
     self.tally.stretches += 1;
     self.speech_samples += samples.len();
     match self.attempt {
       Attempt::Cloud => match self.waiting.as_mut() {
-        Some((_, waiting)) => waiting.extend_from_slice(&samples),
-        None => self.waiting = Some((index, samples)),
+        Some(waiting) => {
+          waiting.samples.extend_from_slice(&samples);
+          waiting.gated_only &= gated_only;
+        }
+        None => {
+          self.waiting = Some(Waiting {
+            index,
+            samples,
+            gated_only,
+          });
+        }
       },
-      Attempt::Local => self.local(index, &samples),
+      Attempt::Local => self.local(index, &samples, gated_only),
     }
   }
 
@@ -219,7 +375,7 @@ impl<T: Transcribe> Transcription<T> {
     if self
       .waiting
       .as_ref()
-      .is_some_and(|(_, waiting)| waiting.len() >= due)
+      .is_some_and(|waiting| waiting.samples.len() >= due)
     {
       self.upload();
     }
@@ -227,25 +383,33 @@ impl<T: Transcribe> Transcription<T> {
 
   /// Sends stella AI every stretch that waits, as one piece of audio.
   fn upload(&mut self) {
-    let Some((index, samples)) = self.waiting.take() else {
+    let Some(Waiting {
+      index,
+      samples,
+      gated_only,
+    }) = self.waiting.take()
+    else {
       return;
     };
     self.tally.requests += 1;
     match self.transcriber.cloud(&samples) {
       Some(text) => {
-        self.texts.insert(index, &text);
+        self.record_chunk(index, &samples, &text, gated_only);
         if self.local_installed {
-          self.kept.push((index, samples));
+          self.kept.push(Kept {
+            index,
+            samples,
+            gated_only,
+          });
         }
-        self.refresh_preview();
       }
-      None => self.fall_back(index, samples),
+      None => self.fall_back(index, samples, gated_only),
     }
   }
 
   /// stella AI failed: this computer transcribes the whole dictation, the
   /// audio already answered included, or the dictation fails.
-  fn fall_back(&mut self, index: usize, samples: Vec<f32>) {
+  fn fall_back(&mut self, index: usize, samples: Vec<f32>, gated_only: bool) {
     if !self.local_installed {
       self.fail();
       return;
@@ -253,23 +417,100 @@ impl<T: Transcribe> Transcription<T> {
     self.attempt = Attempt::Local;
     self.tally.fell_back = true;
     self.texts = Transcripts::default();
+    self.seam_audio.clear();
+    self.seam_audio_samples = 0;
     let kept = std::mem::take(&mut self.kept);
-    for (kept_index, kept_samples) in kept.into_iter().chain([(index, samples)]) {
-      self.local(kept_index, &kept_samples);
+    for piece in kept.into_iter().chain([Kept {
+      index,
+      samples,
+      gated_only,
+    }]) {
+      self.local(piece.index, &piece.samples, piece.gated_only);
       if !self.wants_audio() {
         return;
       }
     }
   }
 
-  fn local(&mut self, index: usize, samples: &[f32]) {
+  fn local(&mut self, index: usize, samples: &[f32], gated_only: bool) {
     match self.transcriber.local(samples) {
       Some(text) => {
-        self.texts.insert(index, &text);
-        self.refresh_preview();
+        self.record_chunk(index, samples, &text, gated_only);
       }
       None => self.fail(),
     }
+  }
+
+  fn record_chunk(
+    &mut self,
+    index: usize,
+    samples: &[f32],
+    text: &str,
+    gated_only: bool,
+  ) {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || (gated_only && is_silence_hallucination(trimmed)) {
+      return;
+    }
+    let follows_question = self.texts.last_non_empty_ends_with_question();
+    let ends_question = ends_with_question(trimmed);
+    self.texts.insert(index, trimmed);
+    if (ends_question || follows_question)
+      && self.seam_audio_samples.saturating_add(samples.len()) <= MAX_SEAM_AUDIO_SAMPLES
+    {
+      self.seam_audio_samples += samples.len();
+      self.seam_audio.insert(index, samples.to_vec());
+    }
+    self.refresh_preview();
+  }
+
+  /// Re-decodes any adjacent seam window where a non-final chunk ended in `?`
+  /// or `？`, splicing the corrected text in place of the split chunks.
+  fn repair_question_seams(&mut self) {
+    let windows = question_seam_windows(&self.texts.non_empty_entries());
+    if windows.is_empty() {
+      self.seam_audio.clear();
+      self.seam_audio_samples = 0;
+      return;
+    }
+    for window in windows {
+      let mut total = 0usize;
+      let mut complete = true;
+      for &index in &window {
+        match self.seam_audio.get(&index) {
+          Some(span) => total = total.saturating_add(span.len()),
+          None => {
+            complete = false;
+            break;
+          }
+        }
+      }
+      if !complete || total == 0 || total > MAX_SEAM_WINDOW_SAMPLES {
+        continue;
+      }
+      let mut clip = Vec::with_capacity(total);
+      for &index in &window {
+        if let Some(span) = self.seam_audio.get(&index) {
+          clip.extend_from_slice(span);
+        }
+      }
+      let repaired = match self.attempt {
+        Attempt::Cloud => {
+          self.tally.requests += 1;
+          self.transcriber.cloud(&clip)
+        }
+        Attempt::Local => self.transcriber.local(&clip),
+      };
+      if let Some(text) = repaired {
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+          self.texts.splice_window(&window, trimmed);
+        }
+      }
+    }
+    self.seam_audio.clear();
+    self.seam_audio_samples = 0;
+    self.refresh_preview();
   }
 
   /// Hands the preview the text so far when it changed. A fallback starts
@@ -291,13 +532,15 @@ impl<T: Transcribe> Transcription<T> {
     self.texts = Transcripts::default();
     self.waiting = None;
     self.kept = Vec::new();
+    self.seam_audio.clear();
+    self.seam_audio_samples = 0;
     self.refresh_preview();
   }
 
   /// Audio still held for a possible fallback.
   #[cfg(test)]
   fn kept_samples(&self) -> usize {
-    self.kept.iter().map(|(_, samples)| samples.len()).sum()
+    self.kept.iter().map(|kept| kept.samples.len()).sum()
   }
 
   /// [`Self::finish_tallied`] without the tally.
@@ -312,6 +555,9 @@ impl<T: Transcribe> Transcription<T> {
   /// what the transcription did.
   pub fn finish_tallied(mut self) -> (Result<String, Failure>, T, Tally) {
     self.upload();
+    if self.failure.is_none() {
+      self.repair_question_seams();
+    }
     let result = match self.failure {
       Some(failure) => Err(failure),
       None => Ok(self.texts.joined()),
@@ -334,6 +580,8 @@ impl<T: Transcribe> Transcription<T> {
   /// and so is what the preview shows.
   pub fn discard(mut self) -> T {
     self.texts = Transcripts::default();
+    self.seam_audio.clear();
+    self.seam_audio_samples = 0;
     self.refresh_preview();
     self.transcriber
   }
@@ -1296,5 +1544,240 @@ mod tests {
         record(crate::dictation_audio::soft_last_word, Destination::Cloud);
       assert!(fake.cloud_lengths[0] < word.cloud_lengths[0]);
     }
+  }
+
+  /// Soft audio admitted only by `Speech::Gated` (fails `Speech::Sustained`),
+  /// tagged with `name` in its first sample so `Fake` can answer by name.
+  fn gated_only_audio(name: usize) -> Vec<f32> {
+    let mut samples = crate::dictation_audio::soft_last_word(MODEL_SAMPLE_RATE);
+    assert!(!holds_speech(&samples, Speech::Sustained));
+    assert!(holds_speech(&samples, Speech::Gated));
+    samples[0] = name as f32 / 100.0;
+    samples
+  }
+
+  #[test]
+  fn silence_hallucination_matcher_normalizes_case_and_punctuation() {
+    for phrase in [
+      "Thank you.",
+      "Thank you",
+      "THANK YOU!",
+      "  thank you... ",
+      "Okay.",
+      "Okay",
+      "OK.",
+      "Thanks for watching.",
+      "Thanks, for watching!",
+      "Bye.",
+      "Bye",
+      "Bye-bye.",
+      "Goodbye.",
+      "...",
+    ] {
+      assert!(is_silence_hallucination(phrase), "expected match: {phrase}");
+    }
+    for real in [
+      "Thank you for sending the contract.",
+      "Okay let's proceed with clause four.",
+      "Schedule the hearing.",
+      "Bye is not what we agreed.",
+    ] {
+      assert!(!is_silence_hallucination(real), "unexpected match: {real}");
+    }
+  }
+
+  #[test]
+  fn gated_only_silence_hallucinations_are_dropped_while_sustained_speech_stays() {
+    let fake = saying(vec![
+      (1, "Please review section four."),
+      (2, "Thank you."),
+      (3, "Thanks for watching!"),
+      (4, "Bye."),
+    ]);
+    let mut transcription = Transcription::new(fake, Destination::Local, true);
+    transcription.add(0, stretch(1), Speech::Sustained);
+    // Quiet gated-only release tails with stock hallucinations are discarded.
+    transcription.add(1, gated_only_audio(2), Speech::Gated);
+    transcription.add(2, gated_only_audio(3), Speech::Gated);
+    transcription.add(3, gated_only_audio(4), Speech::Gated);
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("Please review section four.".to_string()));
+
+    // Sustained speech saying "Thank you." is never dropped, even if passed
+    // with `Speech::Gated` or `Speech::Sustained`.
+    for speech_mode in [Speech::Sustained, Speech::Gated] {
+      let mut transcription =
+        Transcription::new(saying(vec![(1, "Thank you.")]), Destination::Local, true);
+      transcription.add(0, stretch(1), speech_mode);
+      let (result, _) = transcription.finish();
+      assert_eq!(result, Ok("Thank you.".to_string()), "{speech_mode:?}");
+    }
+
+    // Real soft words admitted via `Speech::Gated` are still preserved.
+    let mut transcription = Transcription::new(
+      saying(vec![(1, "Draft the motion."), (2, "Tomorrow.")]),
+      Destination::Local,
+      true,
+    );
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.add(1, gated_only_audio(2), Speech::Gated);
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("Draft the motion. Tomorrow.".to_string()));
+  }
+
+  #[test]
+  fn cloud_drops_hallucinated_gated_only_tail_after_earlier_upload() {
+    let fake = saying(vec![(1, "First sentence."), (2, "Thank you.")]);
+    let mut transcription = Transcription::new(fake, Destination::Cloud, true);
+    transcription.add(0, long(1), Speech::Sustained);
+    transcription.upload_due();
+    transcription.add(1, gated_only_audio(2), Speech::Gated);
+    let (result, fake) = transcription.finish();
+    assert_eq!(result, Ok("First sentence.".to_string()));
+    assert_eq!(fake.cloud_calls, vec![1, 2]);
+  }
+
+  #[test]
+  fn question_seam_windows_detect_non_final_questions_and_skip_final_ones() {
+    assert!(question_seam_windows(&[]).is_empty());
+    assert!(question_seam_windows(&[(0, "Only a question?")]).is_empty());
+    assert!(question_seam_windows(&[(0, "First."), (1, "Final?")]).is_empty());
+    assert_eq!(
+      question_seam_windows(&[(0, "Clause four?"), (1, "applies here.")]),
+      vec![vec![0, 1]]
+    );
+    assert_eq!(
+      question_seam_windows(&[(0, "Clause four？"), (1, "applies here.")]),
+      vec![vec![0, 1]]
+    );
+    assert_eq!(
+      question_seam_windows(&[
+        (0, "Start."),
+        (1, "Wait?"),
+        (2, "maybe?"),
+        (3, "yes."),
+        (4, "Done?"),
+      ]),
+      vec![vec![1, 2, 3]]
+    );
+    assert_eq!(
+      question_seam_windows(&[(0, "A?"), (1, "b."), (2, "C？"), (3, "d."),]),
+      vec![vec![0, 1], vec![2, 3]]
+    );
+  }
+
+  /// Answers a scripted sequence of transcripts and records the length of each
+  /// audio clip passed to local or cloud transcription.
+  struct Scripted {
+    replies: std::collections::VecDeque<Option<String>>,
+    local_lengths: Vec<usize>,
+    cloud_lengths: Vec<usize>,
+  }
+
+  impl Scripted {
+    fn new(replies: impl IntoIterator<Item = Option<&'static str>>) -> Self {
+      Self {
+        replies: replies
+          .into_iter()
+          .map(|reply| reply.map(str::to_string))
+          .collect(),
+        local_lengths: Vec::new(),
+        cloud_lengths: Vec::new(),
+      }
+    }
+  }
+
+  impl Transcribe for Scripted {
+    fn cloud(&mut self, samples: &[f32]) -> Option<String> {
+      self.cloud_lengths.push(samples.len());
+      self.replies.pop_front().flatten()
+    }
+
+    fn local(&mut self, samples: &[f32]) -> Option<String> {
+      self.local_lengths.push(samples.len());
+      self.replies.pop_front().flatten()
+    }
+  }
+
+  #[test]
+  fn question_seam_redecodes_adjacent_window_and_splices_locally() {
+    let scripted = Scripted::new([
+      Some("Intro."),
+      Some("If the tenant pays?"),
+      Some("before Friday."),
+      Some("Closing."),
+      // Re-decoded seam for chunks 1 + 2.
+      Some("If the tenant pays before Friday."),
+    ]);
+    let mut transcription = Transcription::new(scripted, Destination::Local, true);
+    transcription.add(0, speech(1, SECOND), Speech::Sustained);
+    transcription.add(1, speech(2, 2 * SECOND), Speech::Sustained);
+    transcription.add(2, speech(3, SECOND), Speech::Sustained);
+    transcription.add(3, speech(4, SECOND), Speech::Sustained);
+    let (result, scripted) = transcription.finish();
+    assert_eq!(
+      result,
+      Ok("Intro. If the tenant pays before Friday. Closing.".to_string())
+    );
+    // 4 initial stretches + 1 seam re-decode carrying chunks 1 and 2 together.
+    assert_eq!(
+      scripted.local_lengths,
+      vec![SECOND, 2 * SECOND, SECOND, SECOND, 3 * SECOND]
+    );
+  }
+
+  #[test]
+  fn question_seam_redecodes_for_cloud_and_skips_when_no_seam_exists() {
+    // Cloud with a non-final full-width `？` seam re-decodes once at finish.
+    let scripted = Scripted::new([
+      Some("Clause two？"),
+      Some("remains binding."),
+      Some("Clause two remains binding."),
+    ]);
+    let mut transcription = Transcription::new(scripted, Destination::Cloud, true);
+    transcription.add(0, long(1), Speech::Sustained);
+    transcription.upload_due();
+    transcription.add(1, long(2), Speech::Sustained);
+    let (result, scripted, tally) = transcription.finish_tallied();
+    assert_eq!(result, Ok("Clause two remains binding.".to_string()));
+    assert_eq!(scripted.cloud_lengths, vec![UPLOAD, UPLOAD, 2 * UPLOAD]);
+    assert_eq!(tally.requests, 3);
+
+    // Cloud with only a final `?` makes no redundant seam request.
+    let scripted = Scripted::new([Some("First part."), Some("Is that clear?")]);
+    let mut transcription = Transcription::new(scripted, Destination::Cloud, true);
+    transcription.add(0, long(1), Speech::Sustained);
+    transcription.upload_due();
+    transcription.add(1, long(2), Speech::Sustained);
+    let (result, scripted, tally) = transcription.finish_tallied();
+    assert_eq!(result, Ok("First part. Is that clear?".to_string()));
+    assert_eq!(scripted.cloud_lengths, vec![UPLOAD, UPLOAD]);
+    assert_eq!(tally.requests, 2);
+  }
+
+  #[test]
+  fn failed_seam_redecode_keeps_original_chunk_texts() {
+    let scripted = Scripted::new([Some("Are we ready?"), Some("to sign today."), None]);
+    let mut transcription = Transcription::new(scripted, Destination::Local, true);
+    transcription.add(0, stretch(1), Speech::Sustained);
+    transcription.add(1, stretch(2), Speech::Sustained);
+    let (result, _) = transcription.finish();
+    assert_eq!(result, Ok("Are we ready? to sign today.".to_string()));
+  }
+
+  #[test]
+  fn seam_audio_retention_respects_window_memory_bound() {
+    let oversized = MAX_SEAM_WINDOW_SAMPLES / 2 + SECOND;
+    let scripted = Scripted::new([
+      Some("Long first part?"),
+      Some("long second part."),
+      Some("should not be used"),
+    ]);
+    let mut transcription = Transcription::new(scripted, Destination::Local, true);
+    transcription.add(0, speech(1, oversized), Speech::Sustained);
+    transcription.add(1, speech(2, oversized), Speech::Sustained);
+    let (result, scripted) = transcription.finish();
+    assert_eq!(result, Ok("Long first part? long second part.".to_string()));
+    assert_eq!(scripted.local_lengths.len(), 2);
   }
 }

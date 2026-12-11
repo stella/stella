@@ -1477,11 +1477,34 @@ fn take_frames(tape: &mut Tape, channels: usize) -> Vec<f32> {
   tape.samples.drain(..whole).collect()
 }
 
+/// Signals delivered to the capture thread while a dictation records.
+enum CaptureSignal {
+  /// Recording stopped: close the active stream and exit.
+  Stop,
+  /// The active stream reported a potentially transient error (such as a
+  /// Bluetooth headset switching from A2DP to HFP call mode). Tagged with the
+  /// stream's generation so stale callbacks from a replaced stream are ignored.
+  StreamError {
+    generation: u64,
+    kind: cpal::ErrorKind,
+  },
+}
+
+/// Sends [`CaptureSignal::Stop`] when dropped so the capture thread always
+/// wakes immediately whether `Recorder::finish` or `Drop` ends recording.
+struct StopOnDrop(Sender<CaptureSignal>);
+
+impl Drop for StopOnDrop {
+  fn drop(&mut self) {
+    let _ = self.0.send(CaptureSignal::Stop);
+  }
+}
+
 /// The audio stream is tied to the thread that built it, so a thread holds it
 /// for exactly as long as the key is down, while the dictation thread takes
 /// its audio as it arrives.
 pub(crate) struct Recorder {
-  stop: Sender<()>,
+  stop: StopOnDrop,
   thread: JoinHandle<()>,
   tape: Shared,
   pub(crate) channels: usize,
@@ -1509,11 +1532,20 @@ impl Recorder {
   }
 
   fn start_inner(choice: Option<Choice>, meter: Option<AppHandle>) -> Option<Self> {
-    let (stop, stopped) = mpsc::channel();
+    let (signals_tx, signals_rx) = mpsc::channel();
+    let capture_signals = signals_tx.clone();
     let (ready, started) = mpsc::channel();
     let thread = thread::Builder::new()
       .name("dictation-capture".to_string())
-      .spawn(move || capture(choice.as_ref(), meter.as_ref(), &ready, &stopped))
+      .spawn(move || {
+        capture(
+          choice.as_ref(),
+          meter.as_ref(),
+          &ready,
+          capture_signals,
+          &signals_rx,
+        )
+      })
       .ok()?;
     let Opened {
       tape,
@@ -1524,7 +1556,7 @@ impl Recorder {
       missing,
     } = started.recv().ok().flatten()?;
     Some(Self {
-      stop,
+      stop: StopOnDrop(signals_tx),
       thread,
       tape,
       channels,
@@ -1597,13 +1629,87 @@ struct Opened {
   missing: Option<String>,
 }
 
+/// How long capture attempts to reopen a microphone after a transient stream
+/// invalidation or disconnect (such as a Bluetooth headset switching from
+/// A2DP playback to HFP call mode) before marking the tape lost.
+const STREAM_REOPEN_BUDGET: Duration = Duration::from_millis(500);
+/// Pause between reopen attempts while bridging a transient stream error.
+const STREAM_REOPEN_POLL: Duration = Duration::from_millis(50);
+/// Maximum transient stream reopens bridged within one recording.
+const MAX_STREAM_REOPENS: usize = 3;
+
+/// Outcome of attempting to bridge a stream error within [`STREAM_REOPEN_BUDGET`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BridgeOutcome<S> {
+  /// A new stream opened within the budget and writes into the same tape.
+  Reopened(S),
+  /// Recording stopped before the stream came back.
+  Stopped,
+  /// The error was fatal, the reopen cap was reached, or the budget elapsed.
+  Lost,
+}
+
+/// Pure bounded-reopen state machine: attempts to reopen a stream after a
+/// recoverable error for up to `budget`, waking early if recording stops.
+fn bridge_stream<S>(
+  kind: cpal::ErrorKind,
+  reopens_so_far: usize,
+  budget: Duration,
+  poll: Duration,
+  mut try_open: impl FnMut() -> Option<S>,
+  mut wait_for_stop: impl FnMut(Duration) -> bool,
+) -> BridgeOutcome<S> {
+  if !may_recover(kind) || reopens_so_far >= MAX_STREAM_REOPENS {
+    return BridgeOutcome::Lost;
+  }
+  let mut elapsed = Duration::ZERO;
+  loop {
+    if let Some(stream) = try_open() {
+      return BridgeOutcome::Reopened(stream);
+    }
+    if elapsed >= budget {
+      return BridgeOutcome::Lost;
+    }
+    let step = poll
+      .min(budget.saturating_sub(elapsed))
+      .max(Duration::from_millis(1));
+    if wait_for_stop(step) {
+      return BridgeOutcome::Stopped;
+    }
+    elapsed = elapsed.saturating_add(step);
+  }
+}
+
+/// Waits up to `wait` for a stop signal, ignoring stale stream-error signals
+/// queued while reopening.
+fn wait_for_stop(signals: &Receiver<CaptureSignal>, wait: Duration) -> bool {
+  let deadline = Instant::now() + wait;
+  loop {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+      return false;
+    }
+    match signals.recv_timeout(remaining) {
+      Ok(CaptureSignal::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+        return true;
+      }
+      Ok(CaptureSignal::StreamError { .. }) => {}
+      Err(mpsc::RecvTimeoutError::Timeout) => return false,
+    }
+  }
+}
+
 fn capture(
   choice: Option<&Choice>,
   meter: Option<&AppHandle>,
   ready: &Sender<Option<Opened>>,
-  stopped: &Receiver<()>,
+  signals_tx: Sender<CaptureSignal>,
+  signals_rx: &Receiver<CaptureSignal>,
 ) {
-  let opened = open_stream(choice, meter.is_some());
+  let metered = meter.is_some();
+  let mut generation = 0_u64;
+  let mut reopens = 0_usize;
+  let opened = open_stream(choice, metered, &signals_tx, generation);
   let handed = opened.as_ref().map(|(_, opened)| Opened {
     tape: Arc::clone(&opened.tape),
     channels: opened.channels,
@@ -1618,22 +1724,85 @@ fn capture(
   let Some((stream, opened)) = opened else {
     return;
   };
-  // Ends when `Recorder::finish` drops the sender, or the recorder is gone.
-  if let Some(app) = meter {
-    while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(METER_INTERVAL) {
-      // Always drain the peak so hidden intervals do not leave stale readings,
-      // and drop the audio lock before emitting over IPC.
-      let dbfs = lock(&opened.tape).take_level();
-      if dictation_preview::accepts_level(app)
-        && let Some(dbfs) = dbfs
-      {
-        dictation_preview::level(app, dbfs);
+  let mut active_stream = Some(stream);
+  loop {
+    let next = match meter {
+      Some(app) => match signals_rx.recv_timeout(METER_INTERVAL) {
+        Ok(signal) => Some(signal),
+        Err(RecvTimeoutError::Timeout) => {
+          // Always drain the peak so hidden intervals do not leave stale
+          // readings, and drop the audio lock before emitting over IPC.
+          let dbfs = lock(&opened.tape).take_level();
+          if dictation_preview::accepts_level(app)
+            && let Some(dbfs) = dbfs
+          {
+            dictation_preview::level(app, dbfs);
+          }
+          continue;
+        }
+        Err(RecvTimeoutError::Disconnected) => None,
+      },
+      None => signals_rx.recv().ok(),
+    };
+    let Some(signal) = next else {
+      break;
+    };
+    match signal {
+      CaptureSignal::Stop => break,
+      CaptureSignal::StreamError {
+        generation: errored_gen,
+        kind,
+      } => {
+        if errored_gen != generation {
+          continue;
+        }
+        // Drop the invalidated stream before trying to reopen the device.
+        active_stream = None;
+        let next_generation = generation + 1;
+        let outcome = bridge_stream(
+          kind,
+          reopens,
+          STREAM_REOPEN_BUDGET,
+          STREAM_REOPEN_POLL,
+          || {
+            reopen_stream_into_tape(
+              choice,
+              &opened.tape,
+              opened.channels,
+              opened.rate,
+              opened.limit,
+              metered,
+              &signals_tx,
+              next_generation,
+            )
+          },
+          |wait| wait_for_stop(signals_rx, wait),
+        );
+        match outcome {
+          BridgeOutcome::Reopened(reopened) => {
+            generation = next_generation;
+            reopens += 1;
+            tracing::info!(
+              reopens,
+              ?kind,
+              "dictation microphone stream recovered after transient error"
+            );
+            active_stream = Some(reopened);
+          }
+          BridgeOutcome::Stopped => break,
+          BridgeOutcome::Lost => {
+            tracing::warn!(
+              ?kind,
+              "dictation microphone stream did not recover within 500 ms"
+            );
+            lock(&opened.tape).lost = true;
+            break;
+          }
+        }
       }
     }
-  } else {
-    while stopped.recv().is_ok() {}
   }
-  drop(stream);
+  drop(active_stream);
 }
 
 /// An input device as Settings lists it; `None` without a stable id.
@@ -1799,6 +1968,8 @@ fn pick_device(choice: Option<&Choice>) -> Option<(cpal::Device, Option<String>)
 fn open_stream(
   choice: Option<&Choice>,
   metered: bool,
+  signals: &Sender<CaptureSignal>,
+  generation: u64,
 ) -> Option<(cpal::Stream, Opened)> {
   let (device, missing) = pick_device(choice)?;
   let key = device.id().ok().map(|id| id.to_string());
@@ -1826,7 +1997,8 @@ fn open_stream(
     candidates,
     probe,
     |format| {
-      let (stream, mut opened) = open_in(&device, format, metered)?;
+      let (stream, mut opened) =
+        open_in(&device, format, metered, signals, generation)?;
       opened.device.clone_from(&name);
       opened.missing.clone_from(&missing);
       Some((stream, opened))
@@ -1849,32 +2021,65 @@ fn open_stream(
   Some(settled.stream)
 }
 
+/// Reopens `choice` into the existing `tape` after a transient stream error,
+/// adapting sample rate or channel count if the device switched profile (for
+/// example Bluetooth A2DP to HFP call mode).
+#[allow(clippy::too_many_arguments)]
+fn reopen_stream_into_tape(
+  choice: Option<&Choice>,
+  tape: &Shared,
+  target_channels: usize,
+  target_rate: u32,
+  limit: usize,
+  metered: bool,
+  signals: &Sender<CaptureSignal>,
+  generation: u64,
+) -> Option<cpal::Stream> {
+  let (device, _) = pick_device(choice)?;
+  let key = device.id().ok().map(|id| id.to_string());
+  let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
+  let system = device.default_input_config().ok();
+  let candidates =
+    Candidates::new(Platform::CURRENT, remembered, system.as_ref(), || {
+      device
+        .supported_input_configs()
+        .map(Iterator::collect)
+        .unwrap_or_default()
+    });
+  for candidate in candidates {
+    if let Some(stream) = open_into_tape(
+      &device,
+      candidate.format,
+      tape,
+      target_channels,
+      target_rate,
+      limit,
+      metered,
+      signals,
+      generation,
+    ) {
+      return Some(stream);
+    }
+  }
+  None
+}
+
 /// A playing stream on `device` in `format`, recording onto a tape of its
 /// own.
 fn open_in(
   device: &cpal::Device,
   format: Format,
   metered: bool,
+  signals: &Sender<CaptureSignal>,
+  generation: u64,
 ) -> Option<(cpal::Stream, Opened)> {
   let channels = usize::from(format.channels);
   let rate = format.rate;
   let limit = MAX_RECORDING_SECONDS * rate as usize * channels;
   let tape = Shared::default();
-  let stream_config = cpal::StreamConfig {
-    channels: format.channels,
-    sample_rate: rate,
-    buffer_size: cpal::BufferSize::Default,
-  };
-  let stream = match format.sample {
-    Sample::F32 => build::<f32>(device, &stream_config, &tape, limit, metered),
-    Sample::I32 => build::<i32>(device, &stream_config, &tape, limit, metered),
-    Sample::I16 => build::<i16>(device, &stream_config, &tape, limit, metered),
-    Sample::U16 => build::<u16>(device, &stream_config, &tape, limit, metered),
-  }?;
-  if let Err(error) = stream.play() {
-    tracing::warn!(%error, "dictation microphone stream did not start");
-    return None;
-  }
+  let stream = open_into_tape(
+    device, format, &tape, channels, rate, limit, metered, signals, generation,
+  )?;
   Some((
     stream,
     Opened {
@@ -1886,6 +2091,47 @@ fn open_in(
       missing: None,
     },
   ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_into_tape(
+  device: &cpal::Device,
+  format: Format,
+  tape: &Shared,
+  target_channels: usize,
+  target_rate: u32,
+  limit: usize,
+  metered: bool,
+  signals: &Sender<CaptureSignal>,
+  generation: u64,
+) -> Option<cpal::Stream> {
+  let stream_config = cpal::StreamConfig {
+    channels: format.channels,
+    sample_rate: format.rate,
+    buffer_size: cpal::BufferSize::Default,
+  };
+  let target = TapeTarget {
+    tape: Arc::clone(tape),
+    source_channels: usize::from(format.channels),
+    source_rate: format.rate,
+    target_channels,
+    target_rate,
+    limit,
+    metered,
+    signals: signals.clone(),
+    generation,
+  };
+  let stream = match format.sample {
+    Sample::F32 => build::<f32>(device, &stream_config, target),
+    Sample::I32 => build::<i32>(device, &stream_config, target),
+    Sample::I16 => build::<i16>(device, &stream_config, target),
+    Sample::U16 => build::<u16>(device, &stream_config, target),
+  }?;
+  if let Err(error) = stream.play() {
+    tracing::warn!(%error, "dictation microphone stream did not start");
+    return None;
+  }
+  Some(stream)
 }
 
 /// What the first second of a fresh stream delivered, listened to until it
@@ -1911,6 +2157,16 @@ fn listen(opened: &Opened) -> Heard {
   }
 }
 
+/// Whether a stream error may be a transient device restart (such as a
+/// Bluetooth headset switching from A2DP playback to HFP call mode) worth
+/// bridging within [`STREAM_REOPEN_BUDGET`].
+const fn may_recover(kind: cpal::ErrorKind) -> bool {
+  matches!(
+    kind,
+    cpal::ErrorKind::StreamInvalidated | cpal::ErrorKind::DeviceNotAvailable
+  )
+}
+
 /// Whether a stream error means no more audio comes, rather than a glitch
 /// or a reroute the stream survives.
 const fn ends_capture(kind: cpal::ErrorKind) -> bool {
@@ -1922,19 +2178,72 @@ const fn ends_capture(kind: cpal::ErrorKind) -> bool {
   )
 }
 
+/// Adapts interleaved audio from a reopened stream to the tape's original
+/// sample rate and channel count so capture bridges cleanly across a
+/// Bluetooth profile switch (for example 48 kHz A2DP to 16 kHz HFP).
+fn adapt_reopened_samples(
+  samples: &[f32],
+  source_channels: usize,
+  source_rate: u32,
+  target_channels: usize,
+  target_rate: u32,
+) -> Vec<f32> {
+  if source_channels == target_channels && source_rate == target_rate {
+    return samples.to_vec();
+  }
+  let mono = to_mono(samples, source_channels);
+  let resampled = if source_rate == target_rate {
+    mono
+  } else {
+    crate::dictation_audio::resample(&mono, source_rate, target_rate)
+  };
+  if target_channels <= 1 {
+    return resampled;
+  }
+  let mut interleaved = Vec::with_capacity(resampled.len() * target_channels);
+  for sample in resampled {
+    for _ in 0..target_channels {
+      interleaved.push(sample);
+    }
+  }
+  interleaved
+}
+
+struct TapeTarget {
+  tape: Shared,
+  source_channels: usize,
+  source_rate: u32,
+  target_channels: usize,
+  target_rate: u32,
+  limit: usize,
+  metered: bool,
+  signals: Sender<CaptureSignal>,
+  generation: u64,
+}
+
 fn build<T>(
   device: &cpal::Device,
   config: &cpal::StreamConfig,
-  tape: &Shared,
-  limit: usize,
-  metered: bool,
+  target: TapeTarget,
 ) -> Option<cpal::Stream>
 where
   T: SizedSample,
   f32: FromSample<T>,
 {
-  let sink = Arc::clone(tape);
-  let failed = Arc::clone(tape);
+  let TapeTarget {
+    tape,
+    source_channels,
+    source_rate,
+    target_channels,
+    target_rate,
+    limit,
+    metered,
+    signals,
+    generation,
+  } = target;
+  let sink = Arc::clone(&tape);
+  let failed = tape;
+  let needs_adapt = source_channels != target_channels || source_rate != target_rate;
   device
     .build_input_stream(
       *config,
@@ -1942,21 +2251,47 @@ where
         let mut tape = lock(&sink);
         // The limit counts everything recorded, taken or not.
         let room = limit.saturating_sub(tape.taken + tape.samples.len());
+        if room == 0 {
+          return;
+        }
         let start = tape.samples.len();
-        tape.samples.extend(
-          data
+        if needs_adapt {
+          let raw = data
             .iter()
-            .take(room)
-            .map(|sample| sample.to_sample::<f32>()),
-        );
+            .map(|sample| sample.to_sample::<f32>())
+            .collect::<Vec<_>>();
+          let adapted = adapt_reopened_samples(
+            &raw,
+            source_channels,
+            source_rate,
+            target_channels,
+            target_rate,
+          );
+          tape.samples.extend(adapted.into_iter().take(room));
+        } else {
+          tape.samples.extend(
+            data
+              .iter()
+              .take(room)
+              .map(|sample| sample.to_sample::<f32>()),
+          );
+        }
         if metered && tape.samples.len() > start {
           let dbfs = level_dbfs(&tape.samples[start..]);
           tape.push_level(dbfs);
         }
       },
       move |error: cpal::Error| {
+        let kind = error.kind();
         tracing::warn!(%error, "dictation audio stream failed");
-        if ends_capture(error.kind()) {
+        if may_recover(kind) {
+          if signals
+            .send(CaptureSignal::StreamError { generation, kind })
+            .is_err()
+          {
+            lock(&failed).lost = true;
+          }
+        } else if ends_capture(kind) {
           lock(&failed).lost = true;
         }
       },
@@ -2316,5 +2651,110 @@ mod tests {
     assert!(ends_capture(cpal::ErrorKind::StreamInvalidated));
     assert!(!ends_capture(cpal::ErrorKind::Xrun));
     assert!(!ends_capture(cpal::ErrorKind::DeviceChanged));
+  }
+
+  #[test]
+  fn bridge_reopens_transient_bluetooth_restart_within_500_ms() {
+    for kind in [
+      cpal::ErrorKind::StreamInvalidated,
+      cpal::ErrorKind::DeviceNotAvailable,
+    ] {
+      let mut attempts = 0usize;
+      let mut waited = Duration::ZERO;
+      let outcome = bridge_stream(
+        kind,
+        0,
+        STREAM_REOPEN_BUDGET,
+        STREAM_REOPEN_POLL,
+        || {
+          attempts += 1;
+          // Device comes back on the 5th attempt (~200 ms into the 500 ms budget).
+          (attempts == 5).then_some("reopened-stream")
+        },
+        |step| {
+          waited += step;
+          false
+        },
+      );
+      assert_eq!(outcome, BridgeOutcome::Reopened("reopened-stream"));
+      assert_eq!(attempts, 5);
+      assert_eq!(waited, Duration::from_millis(200));
+    }
+  }
+
+  #[test]
+  fn bridge_marks_lost_once_500_ms_budget_elapses_or_error_is_fatal() {
+    let mut waited = Duration::ZERO;
+    let outcome: BridgeOutcome<()> = bridge_stream(
+      cpal::ErrorKind::StreamInvalidated,
+      0,
+      STREAM_REOPEN_BUDGET,
+      STREAM_REOPEN_POLL,
+      || None,
+      |step| {
+        waited += step;
+        false
+      },
+    );
+    assert_eq!(outcome, BridgeOutcome::Lost);
+    assert_eq!(waited, STREAM_REOPEN_BUDGET);
+
+    // Non-recoverable errors fail immediately without waiting.
+    let mut attempts = 0usize;
+    let outcome: BridgeOutcome<()> = bridge_stream(
+      cpal::ErrorKind::HostUnavailable,
+      0,
+      STREAM_REOPEN_BUDGET,
+      STREAM_REOPEN_POLL,
+      || {
+        attempts += 1;
+        Some(())
+      },
+      |_| panic!("fatal error must not wait"),
+    );
+    assert_eq!(outcome, BridgeOutcome::Lost);
+    assert_eq!(attempts, 0);
+
+    // Reopen cap stops flapping devices from looping forever.
+    let outcome: BridgeOutcome<()> = bridge_stream(
+      cpal::ErrorKind::DeviceNotAvailable,
+      MAX_STREAM_REOPENS,
+      STREAM_REOPEN_BUDGET,
+      STREAM_REOPEN_POLL,
+      || Some(()),
+      |_| false,
+    );
+    assert_eq!(outcome, BridgeOutcome::Lost);
+  }
+
+  #[test]
+  fn bridge_exits_early_when_recording_stops_during_reopen() {
+    let mut polls = 0usize;
+    let outcome: BridgeOutcome<()> = bridge_stream(
+      cpal::ErrorKind::DeviceNotAvailable,
+      0,
+      STREAM_REOPEN_BUDGET,
+      STREAM_REOPEN_POLL,
+      || None,
+      |_| {
+        polls += 1;
+        polls == 2
+      },
+    );
+    assert_eq!(outcome, BridgeOutcome::Stopped);
+    assert_eq!(polls, 2);
+  }
+
+  #[test]
+  fn reopened_hfp_samples_adapt_to_original_tape_rate_and_channels() {
+    // Same format passes through untouched.
+    assert_eq!(
+      adapt_reopened_samples(&[0.25, -0.25], 2, 48_000, 2, 48_000),
+      vec![0.25, -0.25]
+    );
+    // 16 kHz mono HFP reopened into a 48 kHz stereo tape expands cleanly.
+    let hfp = vec![0.5_f32; 160];
+    let adapted = adapt_reopened_samples(&hfp, 1, 16_000, 2, 48_000);
+    assert_eq!(adapted.len(), 160 * 3 * 2);
   }
 }
