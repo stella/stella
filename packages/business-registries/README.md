@@ -64,7 +64,7 @@ import { runEntityCheck } from "@stll/business-registries/entity-checks";
 
 const result = await runEntityCheck({
   kind: "cz-insolvency",
-  subject: { type: "company-id", value: "26863154" },
+  subject: { type: "company-id", value: "99300516" },
 });
 ```
 

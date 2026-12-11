@@ -683,7 +683,7 @@ const CZECH_DAMAGES_QUERY = "náhrada škody";
 const STATUTE_ANCHOR = "par_1729";
 const STATUTE_SECOND_ANCHOR = "par_2079";
 /** A Czech IČO, the way a counterparty's record carries it. */
-const SANCTIONS_COMPANY_ID = "26863154";
+const SANCTIONS_COMPANY_ID = "99300516";
 
 const TASKS: readonly Task[] = [
   {

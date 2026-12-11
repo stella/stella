@@ -95,7 +95,7 @@ const polishRecord = (
     buyer: {
       name: "Zielona Łąka S.A.",
       vatId: "725-001-85-13",
-      registrationNumber: "0000654321",
+      registrationNumber: "0001963308",
       addressLine1: "ul. Piotrkowska 100",
       city: "Łódź",
       postalCode: "90-004",

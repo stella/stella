@@ -44,11 +44,11 @@ describe("invoice country profiles", () => {
 
   test("selects Poland from the address country or VAT ID prefix", () => {
     expect(invoiceCountryOf({ country: "PL", vatId: null })).toBe("PL");
-    expect(invoiceCountryOf({ country: null, vatId: "PL5260001246" })).toBe(
+    expect(invoiceCountryOf({ country: null, vatId: "PL3607739190" })).toBe(
       "PL",
     );
     expect(
-      invoiceCountryOf({ country: "Austria", vatId: "PL5260001246" }),
+      invoiceCountryOf({ country: "Austria", vatId: "PL3607739190" }),
     ).toBe("EU");
   });
 

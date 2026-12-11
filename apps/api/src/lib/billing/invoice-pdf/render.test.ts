@@ -472,7 +472,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         seller: {
           ...options.seller,
           legalName: "Kancelaria Nowak i Wspólnicy sp.k.",
-          vatId: "PL 526-000-12-46",
+          vatId: "PL 360-773-91-90",
           iban: "PL61 1090 1014 0000 0712 1981 2874",
         },
       } satisfies RenderInvoicePdfOptions;
@@ -481,7 +481,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         errorCorrection: "L",
         scheme: "zbp",
         payload:
-          "5260001246|PL|61109010140000071219812874|055555|Kancelaria Nowak i W|2026-001|||",
+          "3607739190|PL|61109010140000071219812874|055555|Kancelaria Nowak i W|2026-001|||",
       });
       // In euro: the ZBP code carries domestic transfers only, so the account
       // takes the SEPA code.
@@ -497,7 +497,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       });
       // No NIP on the seller profile, or a foreign VAT ID on a firm that banks
       // in Poland: no code, and the PDF still renders.
-      for (const vatId of [null, "CZ99000008", "PL 526-000-12-47"]) {
+      for (const vatId of [null, "CZ99000008", "PL 360-773-91-91"]) {
         const seller = { ...polish.seller, vatId };
         expect(buildInvoicePaymentPayload({ ...polish, seller })).toBeNull();
       }
@@ -639,8 +639,8 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         seller: {
           ...options.seller,
           country: "PL",
-          taxId: "5260001246",
-          vatId: "PL5260001246",
+          taxId: "3607739190",
+          vatId: "PL3607739190",
         },
         invoice: {
           ...options.invoice,
@@ -672,7 +672,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
           ...options.seller,
           country: "PL",
           taxId: null,
-          vatId: "PL5260001246",
+          vatId: "PL3607739190",
         },
         invoice: {
           ...options.invoice,
@@ -712,7 +712,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
           ...options.seller,
           country: "PL",
           taxId: null,
-          vatId: "PL5260001246",
+          vatId: "PL3607739190",
         },
         invoice: {
           ...options.invoice,
