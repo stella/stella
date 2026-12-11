@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
+import { type Column, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -19,11 +19,62 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
+/** The lifecycle vocabularies are snake_case words; nothing else is inlined. */
+const LIFECYCLE_LITERAL = /^[a-z][a-z_]*$/u;
+
 const sqlLiteralValues = (values: readonly string[]) =>
   sql.join(
-    values.map((value) => sql.raw(`'${value}'`)),
+    values.map((value) =>
+      LIFECYCLE_LITERAL.test(value)
+        ? sql.raw(`'${value}'`)
+        : panic(`Not a lifecycle literal: ${JSON.stringify(value)}`),
+    ),
     sql.raw(","),
   );
+
+/** A projection lifecycle column, typed by the vocabulary it stores. */
+type LifecycleColumn<Value extends string> = Column & {
+  readonly _: { readonly data: Value };
+};
+
+/*
+ * Comparisons of the projection tables' lifecycle columns, with the compared
+ * values written into the statement as literals. Partial indexes of these
+ * tables are keyed on these columns' values (the revision census, cleanup,
+ * settlement, proof and append-epoch indexes; the pending, erasure and
+ * census indexes of states). A generic plan can match such an index only
+ * when the query's own predicate names the same constants; a bound value
+ * stays a parameter there, and the read falls back to an index that holds
+ * the whole revision history. The `partial-index-literal` lint routes every
+ * comparison of these columns here. The values are code constants of each
+ * column's closed vocabulary, never input.
+ */
+
+export const lifecycleIs = <Value extends string>(
+  column: LifecycleColumn<Value>,
+  value: NoInfer<Value>,
+): SQL => sql`${column} = ${sqlLiteralValues([value])}`;
+
+export const lifecycleIsNot = <Value extends string>(
+  column: LifecycleColumn<Value>,
+  value: NoInfer<Value>,
+): SQL => sql`${column} <> ${sqlLiteralValues([value])}`;
+
+export const lifecycleIn = <Value extends string>(
+  column: LifecycleColumn<Value>,
+  values: readonly NoInfer<Value>[],
+): SQL =>
+  values.length === 0
+    ? sql`false`
+    : sql`${column} IN (${sqlLiteralValues(values)})`;
+
+export const lifecycleNotIn = <Value extends string>(
+  column: LifecycleColumn<Value>,
+  values: readonly NoInfer<Value>[],
+): SQL =>
+  values.length === 0
+    ? sql`true`
+    : sql`${column} NOT IN (${sqlLiteralValues(values)})`;
 
 type CorpusProjectionWorkColumns = {
   workStatus: SQLWrapper;

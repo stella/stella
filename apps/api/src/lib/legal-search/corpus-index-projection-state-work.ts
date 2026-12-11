@@ -25,7 +25,10 @@ import {
   corpusProjectionQuarantineMessage,
 } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
 import { logCorpusProjectionQuarantined } from "@/api/lib/legal-search/corpus-index-projection-quarantine-log";
-import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import {
+  corpusIndexProjectionIsBlocked,
+  lifecycleIs,
+} from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 /** PostgreSQL's clock, read once for every row a statement stamps. */
@@ -171,7 +174,7 @@ export const moveCorpusProjectionStatesWorkTx = async (
                   ),
                 ),
               ),
-              eq(states.desiredAction, "upsert"),
+              lifecycleIs(states.desiredAction, "upsert"),
               sql`NOT (${corpusIndexProjectionIsBlocked(states.workStatus)} AND ${states.lastFailureKind} IS NOT DISTINCT FROM 'canonical_invalid')`,
             ),
       ),

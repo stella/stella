@@ -35,6 +35,8 @@ import {
   corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
   type CorpusProjectionAppendGateOptions,
+  lifecycleIn,
+  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 
 import { type ExecuteTransaction, withAggregateLock } from "../aggregate-lock";
@@ -120,8 +122,8 @@ const appendWalkReaches = (retrieval: CorpusRevisionRetrieval): SQL => {
  */
 const appendWalkTakes = (retrieval: CorpusRevisionRetrieval) =>
   and(
-    eq(corpusIndexProjectionStates.desiredAction, "upsert"),
-    inArray(corpusIndexProjectionStates.workStatus, [
+    lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
+    lifecycleIn(corpusIndexProjectionStates.workStatus, [
       "eligible",
       "retry_scheduled",
       "repair_scheduled",
@@ -777,7 +779,7 @@ export const lockPendingCorpusProjectionCleanups = async (
     .where(
       and(
         inArray(corpusIndexProjectionIntents.id, [...intentIds]),
-        eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_pending"),
         corpusIndexProjectionCleanupIsDue({
           cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
           leaseExpiresAt: corpusIndexProjectionIntents.leaseExpiresAt,

@@ -109,6 +109,8 @@ import {
   corpusIndexProjectionAppendIsUnblocked,
   corpusIndexProjectionNeedsWork,
   corpusIndexProjectionProducesAppend,
+  lifecycleIn,
+  lifecycleIs,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import {
   moveCorpusProjectionStatesWorkTx,
@@ -517,7 +519,7 @@ export const readCorpusProjectionRouteBacklogTx = async (
              ))::int AS intent_gate_rejected
       FROM (
         SELECT ${state.entityId} AS entity_id,
-               (${eq(state.desiredAction, "upsert")} AND ${reaches}) AS gate_candidate
+               (${lifecycleIs(state.desiredAction, "upsert")} AND ${reaches}) AS gate_candidate
         FROM ${state}
         INNER JOIN ${registered} ON ${and(eq(state.family, registered.family), eq(state.generation, registered.generation))}
         WHERE ${and(
@@ -622,7 +624,7 @@ export const startCorpusProjectionAppendTx = async (
     .where(
       and(
         eq(corpusIndexProjectionIntents.id, intentId),
-        eq(corpusIndexProjectionIntents.status, "reserved"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),
       ),
     )
@@ -655,7 +657,7 @@ export const startCorpusProjectionAppendTx = async (
     .where(
       and(
         eq(corpusIndexProjectionIntents.id, intentId),
-        eq(corpusIndexProjectionIntents.status, "reserved"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),
       ),
     )
@@ -683,7 +685,7 @@ export const startCorpusProjectionAppendTx = async (
     .where(
       and(
         eq(corpusIndexProjectionIntents.id, intentId),
-        eq(corpusIndexProjectionIntents.status, "reserved"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),
         sql`${corpusIndexProjectionIntents.leaseExpiresAt} >= ${leaseFloor}::timestamptz`,
         attestedAtAppendStart(unattestedIndexIds),
@@ -717,7 +719,7 @@ export const startCorpusProjectionAppendTx = async (
     .where(
       and(
         eq(corpusIndexProjectionIntents.id, intentId),
-        eq(corpusIndexProjectionIntents.status, "reserved"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),
         // A live lease too short for the request stays reserved for the
         // caller to hand back, as in a batch start.
@@ -1188,7 +1190,7 @@ export const readCorpusProjectionOfflineRequestCapsTx = async (
           // A withdrawal whose delivery said nothing about its documents (a
           // refusal, a crash, a failure outside the indexer) halves nothing.
           and(
-            eq(corpusIndexProjectionIntents.status, "withdrawn"),
+            lifecycleIs(corpusIndexProjectionIntents.status, "withdrawn"),
             inArray(corpusIndexProjectionIntents.appendFault, [
               "documents",
               "killed",
@@ -1203,7 +1205,7 @@ export const readCorpusProjectionOfflineRequestCapsTx = async (
             // Retired, never applied: an applied revision a later exact
             // repair cleaned up was delivered in full and halves nothing.
             isNull(corpusIndexProjectionIntents.appliedAt),
-            inArray(corpusIndexProjectionIntents.status, [
+            lifecycleIn(corpusIndexProjectionIntents.status, [
               "cleanup_pending",
               "cleanup_started",
               "cleanup_committed",
@@ -1383,7 +1385,7 @@ const startAppendBatchTx = async (
         exactLeases,
         eq(corpusIndexProjectionIntents.family, first.family),
         eq(corpusIndexProjectionIntents.generation, first.generation),
-        eq(corpusIndexProjectionIntents.status, "reserved"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         sql`${corpusIndexProjectionIntents.leaseExpiresAt} > ${transitionAt}::timestamptz`,
         coversRun,
         attestedAtAppendStart(unattestedIndexIds),
@@ -1437,7 +1439,7 @@ const startAppendBatchTx = async (
         exactLeases,
         eq(corpusIndexProjectionIntents.family, first.family),
         eq(corpusIndexProjectionIntents.generation, first.generation),
-        eq(corpusIndexProjectionIntents.status, "reserved"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         or(
           coversRun,
           sql`${corpusIndexProjectionIntents.leaseExpiresAt} <= ${transitionAt}::timestamptz`,
@@ -1488,7 +1490,10 @@ const readLeftReservedLeasesTx = async (
         })
         .from(corpusIndexProjectionIntents)
         .where(
-          and(exactLeases, eq(corpusIndexProjectionIntents.status, "reserved")),
+          and(
+            exactLeases,
+            lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
+          ),
         )
         .limit(count)
     ).flatMap(({ id, leaseExpiresAt }) =>
@@ -1552,7 +1557,7 @@ export const startCorpusProjectionMultipartAppendTx = async (
       and(
         eq(corpusIndexProjectionIntents.id, lease.intentId),
         eq(corpusIndexProjectionIntents.leaseToken, lease.leaseToken),
-        eq(corpusIndexProjectionIntents.status, "append_started"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "append_started"),
       ),
     );
   return "started";
@@ -1598,7 +1603,7 @@ export const continueCorpusProjectionAppendPartTx = async (
       and(
         eq(corpusIndexProjectionIntents.id, lease.intentId),
         eq(corpusIndexProjectionIntents.leaseToken, lease.leaseToken),
-        eq(corpusIndexProjectionIntents.status, "append_started"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "append_started"),
         sql`${corpusIndexProjectionIntents.leaseExpiresAt} > ${transitionAt}::timestamptz`,
         sql`EXISTS (
           SELECT 1 FROM ${corpusIndexProjectionStates} state
@@ -1674,7 +1679,7 @@ const lockProjectionFailureRowsTx = async (
     .where(
       and(
         eq(corpusIndexProjectionIntents.id, intentId),
-        eq(corpusIndexProjectionIntents.status, status),
+        lifecycleIs(corpusIndexProjectionIntents.status, status),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),
       ),
     )
@@ -1843,7 +1848,7 @@ export const abandonCorpusProjectionAppendTx = async (
     .where(
       and(
         eq(corpusIndexProjectionIntents.id, intentId),
-        eq(corpusIndexProjectionIntents.status, "append_started"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "append_started"),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),
       ),
     )
@@ -1973,7 +1978,7 @@ export const abandonCorpusProjectionAppendTx = async (
         eq(corpusIndexProjectionStates.family, intent.family),
         eq(corpusIndexProjectionStates.generation, intent.generation),
         eq(corpusIndexProjectionStates.entityId, intent.entityId),
-        eq(corpusIndexProjectionStates.desiredAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
         eq(corpusIndexProjectionStates.desiredEpoch, intent.epoch),
         eq(corpusIndexProjectionStates.desiredFingerprint, intent.fingerprint),
         eq(corpusIndexProjectionStates.desiredIndexId, intent.indexId),
@@ -2393,7 +2398,7 @@ export const recordAcceptedCorpusProjectionAppendsTx = async (
             corpusIndexProjectionIntents.id,
             written.map(({ intentId }) => intentId),
           ),
-          eq(corpusIndexProjectionIntents.status, "append_started"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "append_started"),
         ),
       )
       .returning({ id: corpusIndexProjectionIntents.id });
@@ -3000,7 +3005,7 @@ type ProvableScope<Family extends CorpusFamily> =
  * tried: the rows `corpus_index_projection_intents_unknown_ingest_idx` holds.
  */
 const unknownIngestRevision = and(
-  eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+  lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_pending"),
   eq(corpusIndexProjectionIntents.appendDelivery, "ingest_api"),
   isNull(corpusIndexProjectionIntents.appendCommittedAt),
   eq(corpusIndexProjectionIntents.cleanupAttempts, 0),
@@ -3486,7 +3491,7 @@ const provableCorpusProjectionAppends = <Family extends CorpusFamily>(
     scopedEntityIds === null
       ? undefined
       : inArray(corpusIndexProjectionIntents.entityId, scopedEntityIds),
-    eq(corpusIndexProjectionIntents.status, "append_committed"),
+    lifecycleIs(corpusIndexProjectionIntents.status, "append_committed"),
     or(
       sql`${corpusIndexProjectionIntents.appendPublishBarrierAt} <= ${now}::timestamptz`,
       through === null
@@ -3609,7 +3614,7 @@ export const corpusProjectionCommittedOnIndexQuery = (
         entityIds === null
           ? undefined
           : inArray(corpusIndexProjectionIntents.entityId, [...entityIds]),
-        eq(corpusIndexProjectionIntents.status, "append_committed"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "append_committed"),
       ),
     )
     .limit(1);
@@ -3635,7 +3640,7 @@ export const corpusProjectionNextCommittedIndexQuery = (
       and(
         eq(corpusIndexProjectionIntents.family, family),
         eq(corpusIndexProjectionIntents.generation, generation),
-        eq(corpusIndexProjectionIntents.status, "append_committed"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "append_committed"),
         after === null
           ? undefined
           : gt(corpusIndexProjectionIntents.indexId, after),
@@ -3694,7 +3699,7 @@ export const readCommittedCorpusProjectionIndexIdsTx = async <
           eq(corpusIndexProjectionIntents.family, scope.family),
           eq(corpusIndexProjectionIntents.generation, scope.generation),
           inArray(corpusIndexProjectionIntents.entityId, entityIds),
-          eq(corpusIndexProjectionIntents.status, "append_committed"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "append_committed"),
         ),
       )
       .orderBy(asc(corpusIndexProjectionIntents.indexId))
@@ -3828,7 +3833,7 @@ export const readCommittedCorpusProjectionRevisionsTx = async (
         eq(corpusIndexProjectionIntents.family, family),
         eq(corpusIndexProjectionIntents.generation, generation),
         eq(corpusIndexProjectionIntents.indexId, indexId),
-        eq(corpusIndexProjectionIntents.status, "append_committed"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "append_committed"),
       ),
     )
     .orderBy(asc(corpusIndexProjectionIntents.id))
@@ -3988,13 +3993,13 @@ const writeCorpusProjectionProofTransitionsTx = async (
             corpusIndexProjectionIntents.id,
             transitions.map(({ intent }) => intent.id),
           ),
-          eq(corpusIndexProjectionIntents.status, "append_committed"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "append_committed"),
         ),
         retired.length === 0
           ? undefined
           : and(
               inArray(corpusIndexProjectionIntents.id, retired),
-              eq(corpusIndexProjectionIntents.status, APPLIED_STATUS),
+              lifecycleIs(corpusIndexProjectionIntents.status, APPLIED_STATUS),
             ),
       ),
     )
@@ -4043,7 +4048,7 @@ const writeCorpusProjectionProofTransitionsTx = async (
             corpusIndexProjectionStates.entityId,
             corpusIndexProjectionIntents.entityId,
           ),
-          eq(corpusIndexProjectionStates.desiredAction, "upsert"),
+          lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
           eq(
             corpusIndexProjectionStates.desiredEpoch,
             corpusIndexProjectionIntents.epoch,
@@ -4469,7 +4474,7 @@ export const settleCorpusProjectionReservationsTx = async (
     })
     .where(
       and(
-        eq(corpusIndexProjectionIntents.status, "reserved"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         sql`(${corpusIndexProjectionIntents.id}, ${corpusIndexProjectionIntents.leaseToken}) IN (${leased})`,
       ),
     )
@@ -4639,7 +4644,7 @@ export const classifyCorpusProjectionReservationFailureTx = async (
     .where(
       and(
         eq(corpusIndexProjectionIntents.id, intentId),
-        eq(corpusIndexProjectionIntents.status, "reserved"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),
       ),
     )
@@ -4735,7 +4740,7 @@ export const classifyCorpusProjectionReservationFailureTx = async (
         eq(corpusIndexProjectionStates.family, intent.family),
         eq(corpusIndexProjectionStates.generation, intent.generation),
         eq(corpusIndexProjectionStates.entityId, intent.entityId),
-        eq(corpusIndexProjectionStates.desiredAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
         eq(corpusIndexProjectionStates.desiredEpoch, intent.epoch),
         eq(corpusIndexProjectionStates.desiredFingerprint, intent.fingerprint),
         eq(corpusIndexProjectionStates.desiredIndexId, intent.indexId),

@@ -92,7 +92,11 @@ import {
   settleRejectedCorpusProjectionMaterials,
   validateCorpusProjectionPayloadPolicy,
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
-import { corpusIndexProjectionAppendRequestIsFull } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import {
+  corpusIndexProjectionAppendRequestIsFull,
+  lifecycleIn,
+  lifecycleIs,
+} from "@/api/lib/legal-search/corpus-index-projection-sql";
 import {
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_APPEND_RETRY_CAP_MS,
@@ -1163,7 +1167,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
       eq(corpusIndexProjectionIntents.family, family),
       eq(corpusIndexProjectionIntents.generation, generation),
       eq(corpusIndexProjectionIntents.indexId, indexId),
-      inArray(corpusIndexProjectionIntents.status, [
+      lifecycleIn(corpusIndexProjectionIntents.status, [
         "append_started",
         "append_committed",
       ]),
@@ -1334,7 +1338,10 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
               eq(corpusIndexProjectionStates.family, family),
               eq(corpusIndexProjectionStates.generation, generation),
               eq(corpusIndexProjectionStates.desiredIndexId, indexId),
-              eq(corpusIndexProjectionStates.workStatus, "retry_scheduled"),
+              lifecycleIs(
+                corpusIndexProjectionStates.workStatus,
+                "retry_scheduled",
+              ),
               corpusIndexProjectionAppendRequestIsFull(
                 corpusIndexProjectionStates,
               ),

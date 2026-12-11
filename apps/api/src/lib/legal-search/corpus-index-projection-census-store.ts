@@ -29,7 +29,10 @@ import {
   corpusProjectionAppendIsPublished,
   corpusProjectionRetiredRevisionRunnableAt,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
-import { corpusIndexProjectionIsBlocked } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import {
+  corpusIndexProjectionIsBlocked,
+  lifecycleIs,
+} from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { logger } from "@/api/lib/observability/logger";
 import { brandValidatedCorpusIndexProjectionIntentId } from "@/api/lib/safe-id-boundaries";
@@ -159,10 +162,10 @@ export const readAppliedCorpusProjectionCensusPageTx = async (
       and(
         eq(corpusIndexProjectionStates.family, options.family),
         eq(corpusIndexProjectionStates.generation, options.generation),
-        eq(corpusIndexProjectionStates.appliedAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.appliedAction, "upsert"),
         eq(corpusIndexProjectionStates.appliedIndexId, options.indexId),
         isNotNull(corpusIndexProjectionStates.appliedRevision),
-        eq(corpusIndexProjectionIntents.status, "applied"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "applied"),
         corpusProjectionAppendIsPublished(manifest),
         options.after === null
           ? undefined
@@ -217,10 +220,10 @@ export const revalidateAppliedCorpusProjectionCensusTx = async (
       and(
         eq(corpusIndexProjectionStates.family, options.family),
         eq(corpusIndexProjectionStates.generation, options.generation),
-        eq(corpusIndexProjectionStates.appliedAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.appliedAction, "upsert"),
         eq(corpusIndexProjectionStates.appliedIndexId, options.indexId),
         inArray(corpusIndexProjectionIntents.id, options.revisions),
-        eq(corpusIndexProjectionIntents.status, "applied"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "applied"),
       ),
     )
     .orderBy(asc(corpusIndexProjectionStates.entityId))
@@ -275,10 +278,10 @@ export const repairAppliedCorpusProjectionDriftTx = async (
       and(
         eq(corpusIndexProjectionStates.family, options.family),
         eq(corpusIndexProjectionStates.generation, options.generation),
-        eq(corpusIndexProjectionStates.appliedAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.appliedAction, "upsert"),
         eq(corpusIndexProjectionStates.appliedIndexId, options.indexId),
         inArray(corpusIndexProjectionIntents.id, options.revisions),
-        eq(corpusIndexProjectionIntents.status, "applied"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "applied"),
       ),
     )
     .orderBy(asc(corpusIndexProjectionStates.entityId))
@@ -326,7 +329,7 @@ export const repairAppliedCorpusProjectionDriftTx = async (
     .where(
       and(
         inArray(corpusIndexProjectionIntents.id, revisions),
-        eq(corpusIndexProjectionIntents.status, "applied"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "applied"),
       ),
     )
     .returning({ id: corpusIndexProjectionIntents.id });
@@ -483,7 +486,7 @@ export const countStalledCleanupCorpusProjectionTx = async (
         and(
           eq(intents.family, family),
           eq(intents.generation, generation),
-          eq(intents.status, "cleanup_stalled"),
+          lifecycleIs(intents.status, "cleanup_stalled"),
         ),
       ),
     1,
@@ -630,7 +633,7 @@ export const readSettledCorpusProjectionCensusPageTx = async (
           eq(corpusIndexProjectionIntents.family, options.family),
           eq(corpusIndexProjectionIntents.generation, options.generation),
           eq(corpusIndexProjectionIntents.indexId, options.indexId),
-          eq(corpusIndexProjectionIntents.status, status),
+          lifecycleIs(corpusIndexProjectionIntents.status, status),
           afterRevision === null
             ? undefined
             : gt(corpusIndexProjectionIntents.id, afterRevision),

@@ -1,0 +1,32 @@
+[
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-census-store.ts",
+    "from": "790849d977dce42115e942969e4dbf33bd591e59448cf05c496d0644c2389f53",
+    "to": "4860926585eb870d1fd321044a8a0c1a3f47ab3e1a9bc1e9396ea3126e3e9f0c",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value."
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-cleanup-store.ts",
+    "from": "efef00567e4c093cb6e5d3895368e9d87c42e321cd91f20413c9bda0f7f5243e",
+    "to": "5cda588765d8e14770d23dd4ba4eb258358cb0205e0da9db9b1595826765b2dd",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value."
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-erasure-store.ts",
+    "from": "fc7a78e79582dd193e555240a3cbf722a620ae81d4f1e9e3303b3642bb16a41b",
+    "to": "5d75c629558314a30d892898dfb567ba90e5c066fc4f7beefa339164bbd34133",
+    "reason": "The row lock is unchanged; the erasure revisions read moved into its own builder and compares the intent status through the append-producing literal owner."
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
+    "from": "193cc3b04f2363197bff28d3208fc0154f52150ee7cc81449c4358e8e65a8856",
+    "to": "a0bf7097b65a57a76efcae3ff313eb475ce94c78b685e80b00777ad322f44753",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value."
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
+    "from": "a5f1da4e0e5be9323536dc7100dcb456dd2752cbb86dd76af106a1d6a411ddd2",
+    "to": "4a9743fc72ceb929b9dcae232415bbb0702af7b5106153f209b3bdbaec893309",
+    "reason": "The row lock is unchanged; its filter compares the projection lifecycle column through a literal helper instead of a bound value."
+  }
+]

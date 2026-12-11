@@ -39,6 +39,7 @@ import {
   lockCorpusIndexProjectionFlipTx,
   lockCorpusIndexProjectionWriterTx,
 } from "@/api/lib/legal-search/corpus-index-projection-revision";
+import { lifecycleIs } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 // The one reading of which generations a canonical writer owes a projection,
@@ -692,7 +693,7 @@ export const readCorpusIndexStaleHeldCopiesTx = async (
         and(
           eq(states.family, "case_law"),
           eq(states.generation, generation),
-          eq(states.desiredAction, "upsert"),
+          lifecycleIs(states.desiredAction, "upsert"),
           eq(caseLawDecisions.country, jurisdiction),
           gt(caseLawDecisions.projectionEpoch, states.desiredEpoch),
         ),

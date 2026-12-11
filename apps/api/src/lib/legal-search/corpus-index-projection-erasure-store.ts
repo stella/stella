@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   corpusIndexGenerations,
@@ -9,7 +9,6 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
-import { CORPUS_INDEX_APPEND_PRODUCING_INTENT_STATUSES } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   lockRegisteredCorpusProjectionManifestForMutation,
   retireReplacedQueryOnlyCopiesTx,
@@ -26,6 +25,10 @@ import {
 import {
   corpusIndexProjectionErasureIsPending,
   corpusIndexProjectionIntentIsOutstanding,
+  corpusIndexProjectionProducesAppend,
+  lifecycleIn,
+  lifecycleIs,
+  lifecycleIsNot,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
@@ -113,6 +116,67 @@ export const corpusProjectionErasureClaimQuery = (
     });
 
 /**
+ * The revisions a claimed erasure fences: every append-producing revision of
+ * the claimed entities up to their desired epoch. Exported so the plan guard
+ * explains the exact statement the erasure cycle issues.
+ *
+ * The status test is the append-epoch index's own predicate, written as
+ * literals (`corpusIndexProjectionProducesAppend`): a bound status list leaves
+ * a generic plan nothing to prove that partial index from, and the read falls
+ * back to the entity index, which holds every revision an entity ever had.
+ */
+export const corpusProjectionErasureRevisionsQuery = (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    entityIds,
+  }: {
+    family: CorpusFamily;
+    generation: string;
+    entityIds: readonly string[];
+  },
+) =>
+  tx
+    .select({
+      id: corpusIndexProjectionIntents.id,
+      status: corpusIndexProjectionIntents.status,
+      appendStartedAt: corpusIndexProjectionIntents.appendStartedAt,
+    })
+    .from(corpusIndexProjectionIntents)
+    .innerJoin(
+      corpusIndexProjectionStates,
+      and(
+        eq(
+          corpusIndexProjectionStates.family,
+          corpusIndexProjectionIntents.family,
+        ),
+        eq(
+          corpusIndexProjectionStates.generation,
+          corpusIndexProjectionIntents.generation,
+        ),
+        eq(
+          corpusIndexProjectionStates.entityId,
+          corpusIndexProjectionIntents.entityId,
+        ),
+      ),
+    )
+    .where(
+      and(
+        eq(corpusIndexProjectionIntents.family, family),
+        eq(corpusIndexProjectionIntents.generation, generation),
+        inArray(corpusIndexProjectionIntents.entityId, entityIds),
+        sql`${corpusIndexProjectionIntents.epoch} <= ${corpusIndexProjectionStates.desiredEpoch}`,
+        corpusIndexProjectionProducesAppend(
+          corpusIndexProjectionIntents.status,
+        ),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionIntents.id))
+    .limit(CORPUS_PROJECTION_ERASURE_MAX_REVISIONS)
+    .for("update", { of: corpusIndexProjectionIntents });
+
+/**
  * Fence every pre-erasure append, then mark erasure applied only after each
  * exact revision is terminal. Engine I/O happens in the separate cleanup
  * phase; this transaction only advances durable state.
@@ -164,45 +228,11 @@ export const advanceCorpusProjectionErasuresTx = async <
     };
   }
   const entityIds = states.map(({ entityId }) => entityId);
-  const intents = await tx
-    .select({
-      id: corpusIndexProjectionIntents.id,
-      status: corpusIndexProjectionIntents.status,
-      appendStartedAt: corpusIndexProjectionIntents.appendStartedAt,
-    })
-    .from(corpusIndexProjectionIntents)
-    .innerJoin(
-      corpusIndexProjectionStates,
-      and(
-        eq(
-          corpusIndexProjectionStates.family,
-          corpusIndexProjectionIntents.family,
-        ),
-        eq(
-          corpusIndexProjectionStates.generation,
-          corpusIndexProjectionIntents.generation,
-        ),
-        eq(
-          corpusIndexProjectionStates.entityId,
-          corpusIndexProjectionIntents.entityId,
-        ),
-      ),
-    )
-    .where(
-      and(
-        eq(corpusIndexProjectionIntents.family, family),
-        eq(corpusIndexProjectionIntents.generation, generation),
-        inArray(corpusIndexProjectionIntents.entityId, entityIds),
-        sql`${corpusIndexProjectionIntents.epoch} <= ${corpusIndexProjectionStates.desiredEpoch}`,
-        inArray(
-          corpusIndexProjectionIntents.status,
-          CORPUS_INDEX_APPEND_PRODUCING_INTENT_STATUSES,
-        ),
-      ),
-    )
-    .orderBy(asc(corpusIndexProjectionIntents.id))
-    .limit(CORPUS_PROJECTION_ERASURE_MAX_REVISIONS)
-    .for("update", { of: corpusIndexProjectionIntents });
+  const intents = await corpusProjectionErasureRevisionsQuery(tx, {
+    family,
+    generation,
+    entityIds,
+  });
 
   const transitionAt = testNow ?? sql<Date>`clock_timestamp()`;
 
@@ -238,7 +268,7 @@ export const advanceCorpusProjectionErasuresTx = async <
             corpusIndexProjectionIntents.id,
             reserved.map(({ id }) => id),
           ),
-          eq(corpusIndexProjectionIntents.status, "reserved"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         ),
       );
   }
@@ -283,7 +313,7 @@ export const advanceCorpusProjectionErasuresTx = async <
             corpusIndexProjectionIntents.id,
             unknownAppends.map(({ id }) => id),
           ),
-          eq(corpusIndexProjectionIntents.status, "append_started"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "append_started"),
         ),
       );
   }
@@ -308,7 +338,7 @@ export const advanceCorpusProjectionErasuresTx = async <
             corpusIndexProjectionIntents.id,
             knownAppends.map(({ id }) => id),
           ),
-          inArray(corpusIndexProjectionIntents.status, [
+          lifecycleIn(corpusIndexProjectionIntents.status, [
             "append_committed",
             "applied",
           ]),
@@ -340,8 +370,8 @@ export const advanceCorpusProjectionErasuresTx = async <
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.generation, generation),
         inArray(corpusIndexProjectionStates.entityId, entityIds),
-        eq(corpusIndexProjectionStates.desiredAction, "erase"),
-        eq(corpusIndexProjectionStates.appliedAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.desiredAction, "erase"),
+        lifecycleIs(corpusIndexProjectionStates.appliedAction, "upsert"),
         sql`EXISTS (
           SELECT 1
           FROM ${corpusIndexProjectionIntents} named
@@ -367,7 +397,7 @@ export const advanceCorpusProjectionErasuresTx = async <
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.generation, generation),
         inArray(corpusIndexProjectionStates.entityId, entityIds),
-        eq(corpusIndexProjectionStates.desiredAction, "erase"),
+        lifecycleIs(corpusIndexProjectionStates.desiredAction, "erase"),
         sql`NOT EXISTS (
           SELECT 1
           FROM ${corpusIndexProjectionIntents} outstanding
@@ -414,7 +444,7 @@ export const corpusProjectionRemovalIsPendingTx = async (
           inArray(corpusIndexProjectionStates.generation, generations),
           inArray(corpusIndexProjectionStates.entityId, decisionIds),
           or(
-            ne(corpusIndexProjectionStates.desiredAction, "erase"),
+            lifecycleIsNot(corpusIndexProjectionStates.desiredAction, "erase"),
             corpusIndexProjectionErasureIsPending(corpusIndexProjectionStates),
           ),
         ),

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -16,7 +17,10 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { corpusProjectionErasureClaimQuery } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
+import {
+  corpusProjectionErasureClaimQuery,
+  corpusProjectionErasureRevisionsQuery,
+} from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { isRecord } from "@/api/lib/type-guards";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import {
@@ -503,3 +507,115 @@ test("the erasure claim writes its desired action as a literal", async () => {
   expect(text).toContain("'erase'");
   expect(params).not.toContain("erase");
 });
+
+/** Retired revisions each owed entity carries outside the producing statuses. */
+const HISTORY = 200;
+/** The claimed batch the revisions read fences: one call's entities. */
+const FENCED = 96;
+
+const sqlLiteral = (value: unknown): string => {
+  if (typeof value === "string") {
+    return `'${value.replaceAll("'", "''")}'`;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return panic(`Unexpected probe parameter: ${String(value)}`);
+};
+
+// timeout: seeds and vacuums tens of thousands of rows in PGlite, with no signal to await.
+test("the erasure revisions read stays on a history-free partial index under a generic plan", async () => {
+  await seedGeneration(ERASING, PENDING_ERASURES);
+  const firstOwed = APPEND_ENTITIES + APPLIED_ERASURES + 1;
+  // Every owed entity: one applied revision the erasure must fence, behind a
+  // history of retired revisions it must never read, about as deep as a hot
+  // production entity's.
+  await db.execute(
+    sql.raw(`
+    INSERT INTO corpus_index_projection_intents
+      (id, family, generation, entity_id, epoch, fingerprint, index_id, status,
+       expected_document_count, append_started_at, append_committed_at,
+       applied_at, created_at, updated_at)
+    SELECT
+      ('00000000-0000-4000-9000-' || lpad(to_hex(i), 12, '0'))::uuid,
+      'case_law', '${ERASING}', ${entity("i")}, 1, lpad(to_hex(i), 64, '0'),
+      '${INDEX_ID}', 'applied', 3, '2026-08-01'::timestamptz,
+      '2026-08-01'::timestamptz, '2026-08-01'::timestamptz,
+      '2026-08-01'::timestamptz, '2026-08-01'::timestamptz
+    FROM generate_series(${firstOwed}, ${firstOwed + PENDING_ERASURES - 1}) AS i
+  `),
+  );
+  await db.execute(
+    sql.raw(`
+    INSERT INTO corpus_index_projection_intents
+      (id, family, generation, entity_id, epoch, fingerprint, index_id, status,
+       cancelled_at, created_at, updated_at)
+    SELECT
+      ('00000000-0000-4000-a' || lpad(to_hex(h), 3, '0') || '-' || lpad(to_hex(i), 12, '0'))::uuid,
+      'case_law', '${ERASING}', ${entity("i")}, 1, lpad(to_hex(i), 64, 'e'),
+      '${INDEX_ID}', 'cancelled', '2026-07-01'::timestamptz,
+      '2026-07-01'::timestamptz, '2026-07-01'::timestamptz
+    FROM generate_series(${firstOwed}, ${firstOwed + PENDING_ERASURES - 1}) AS i,
+      generate_series(1, ${HISTORY}) AS h
+  `),
+  );
+  await db.execute(sql.raw("VACUUM ANALYZE corpus_index_projection_intents"));
+  const entityIds = Array.from({ length: FENCED }, (_, index) => {
+    const hex = (firstOwed + index).toString(16).padStart(12, "0");
+    return `00000000-0000-4000-8000-${hex}`;
+  });
+
+  const { params, sql: text } = new PgDialect().sqlToQuery(
+    await transactionScopedDb(db)(
+      async (tx) =>
+        await Promise.resolve(
+          corpusProjectionErasureRevisionsQuery(tx, {
+            family: "case_law",
+            generation: ERASING,
+            entityIds,
+          }).getSQL(),
+        ),
+    ),
+  );
+  // The statuses are the index's own literals, not parameters.
+  expect(text).toContain(
+    "IN ('reserved','append_started','append_committed','applied')",
+  );
+  expect(params).not.toContain("applied");
+
+  // A pooled prepared statement may run its generic plan, chosen once
+  // without the parameters' values: that plan must still prove a partial
+  // index that leaves the history out and read the fenced revisions alone.
+  await client.exec("BEGIN");
+  try {
+    await client.exec("SET LOCAL plan_cache_mode = force_generic_plan");
+    await client.exec(`PREPARE erasure_revisions AS ${text}`);
+    const plan = planLines(
+      await client.query(
+        `EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) EXECUTE erasure_revisions(${params.map(sqlLiteral).join(", ")})`,
+      ),
+    ).join("\n");
+    // Either partial index keyed by entity that leaves the retired history
+    // out serves the read; the planner picks between them by size.
+    expect(plan).toMatch(
+      /Index Scan (?:using|on) corpus_index_projection_intents_(?:append_epoch_uidx|outstanding_idx)\b/u,
+    );
+    expect(plan).not.toContain("corpus_index_projection_intents_entity_idx");
+    expect(plan).not.toContain("corpus_index_projection_intents_identity_uidx");
+    expect(plan).not.toContain("Seq Scan on corpus_index_projection_intents");
+    const fenced = Number(
+      /^Limit .*rows=(\d+)/mu.exec(plan)?.[1] ?? Number.NaN,
+    );
+    expect(fenced).toBe(FENCED);
+    // Pages read stay with the fenced revisions, not the history behind them:
+    // the history alone spans more pages than this.
+    const topBuffers = /^\s*Buffers: shared hit=(\d+)(?: read=(\d+))?/mu.exec(
+      plan,
+    );
+    const buffers =
+      Number(topBuffers?.[1] ?? Number.NaN) + Number(topBuffers?.[2] ?? 0);
+    expect(buffers).toBeLessThan(FENCED * 8);
+  } finally {
+    await client.exec("ROLLBACK");
+  }
+}, 600_000);
