@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -382,6 +383,7 @@ const importClosure = (
   root = path.resolve(import.meta.dir, ".."),
   packages = new Map<string, string | null>(),
 ) => {
+  const canonicalRoot = realpathSync(root);
   const seen = new Set<string>();
   const pending = [entry];
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
@@ -421,9 +423,9 @@ const importClosure = (
       }
       const resolved = Bun.resolveSync(
         specifier,
-        path.join(root, path.dirname(file)),
+        path.join(canonicalRoot, path.dirname(file)),
       );
-      pending.push(repoRelativePath(root, resolved));
+      pending.push(repoRelativePath(canonicalRoot, resolved));
     }
   }
   return [...seen].toSorted();
@@ -988,9 +990,16 @@ describe("changed-file autofix boundary", () => {
     expect(restrictionStep).toBeGreaterThan(fixStep);
     expect(pushStep).toBeGreaterThan(restrictionStep);
     expect(preflightStep).toBeLessThan(installStep);
+    const linkStep = job.indexOf("- name: Link catalog fixer dependencies");
+    const catalogStep = job.indexOf(
+      "- name: Fix stella prepositions in changed catalogs",
+    );
+    expect(linkStep).toBeGreaterThan(installStep);
+    expect(catalogStep).toBeGreaterThan(linkStep);
     for (const name of [
       "Install dependencies",
       "Prepare environment",
+      "Link catalog fixer dependencies",
       "Fix stella prepositions in changed catalogs",
       "Fix changed files",
       "Restrict autofix changes",
