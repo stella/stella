@@ -35,9 +35,9 @@ const config = {
 const listMcpConnectors = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, memberRole }) {
-    const connectors = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const { connectors, settings } = yield* Result.await(
+      safeDb(async (tx) => {
+        const loadedConnectors = await tx
           .select({
             id: mcpConnectors.id,
             slug: mcpConnectors.slug,
@@ -86,13 +86,9 @@ const listMcpConnectors = createSafeRootHandler(
             ),
           )
           .orderBy(desc(mcpConnectors.isCurated), mcpConnectors.displayName)
-          .limit(LIMITS.mcpConnectorsPageSizeMax),
-      ),
-    );
+          .limit(LIMITS.mcpConnectorsPageSizeMax);
 
-    const settings = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.organizationSettings.findFirst({
+        const loadedSettings = await tx.query.organizationSettings.findFirst({
           where: {
             organizationId: { eq: session.activeOrganizationId },
           },
@@ -100,8 +96,9 @@ const listMcpConnectors = createSafeRootHandler(
             practiceJurisdictions: true,
             nativeToolOverrides: true,
           },
-        }),
-      ),
+        });
+        return { connectors: loadedConnectors, settings: loadedSettings };
+      }),
     );
     const practiceJurisdictions = arrayOrEmpty(settings?.practiceJurisdictions);
     const nativeToolOverrides = settings?.nativeToolOverrides ?? {};

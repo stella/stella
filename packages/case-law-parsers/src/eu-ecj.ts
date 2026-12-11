@@ -964,6 +964,103 @@ const isContentsTable = (
   );
 };
 
+/** Leading printed paragraph number in a CURIA `C01PointnumeroteAltN` paragraph. */
+const CURIA_LEADING_NUMBER_RE = /^\s*\d+[\s\u00a0]+/u;
+
+type CuriaParagraphOptions = {
+  builder: BlockBuilder;
+  $el: cheerio.Cheerio<AnyNode>;
+  classes: readonly string[];
+  inlines: Inline[];
+  plainText: string;
+};
+
+/**
+ * Handle CURIA HTML CSS classes (`C04Titre*`, `C75Debutdesmotifs`, `C19Centre`,
+ * `C08Dispositif`, `C77Signatures*`, `C01PointnumeroteAltN`). Returns true when
+ * the element was emitted.
+ */
+const visitCuriaClassedParagraph = ({
+  builder,
+  $el,
+  classes,
+  inlines,
+  plainText,
+}: CuriaParagraphOptions): boolean => {
+  const lowerClasses = classes.map((name) => name.toLowerCase());
+  const curiaHeadingMatch = lowerClasses
+    .map((name) => /^c04titre(?<depth>\d+)$/u.exec(name))
+    .find((match) => match !== null);
+  if (
+    curiaHeadingMatch !== undefined ||
+    lowerClasses.includes("c75debutdesmotifs")
+  ) {
+    builder.zone = "body";
+    const depth = curiaHeadingMatch?.groups?.["depth"];
+    pushHeading(builder, {
+      level: toHeadingLevel(
+        depth === undefined ? 2 : parseIntegerToken(depth).unwrapOr(2),
+      ),
+      role: "section-heading",
+      inlines,
+      plainText,
+    });
+    return true;
+  }
+  if (
+    lowerClasses.includes("c19centre") &&
+    builder.zone === "header" &&
+    builder.blocks.length === 0
+  ) {
+    pushHeading(builder, {
+      level: 1,
+      role: "decision-title",
+      inlines,
+      plainText,
+    });
+    return true;
+  }
+  if (lowerClasses.includes("c08dispositif")) {
+    builder.zone = "operative";
+    pushParagraph(builder, { ...roleOf("operative"), inlines, plainText });
+    return true;
+  }
+  if (
+    lowerClasses.includes("c77signatures") ||
+    lowerClasses.includes("c77signaturesalinea")
+  ) {
+    pushParagraph(builder, {
+      ...roleOf(builder.zone, true),
+      inlines,
+      plainText,
+    });
+    return true;
+  }
+  if (!lowerClasses.includes("c01pointnumerotealtn")) {
+    return false;
+  }
+  builder.zone = "body";
+  const anchorName = $el.find("a[name]").first().attr("name") ?? "";
+  const curiaPoint = POINT_ID.exec(anchorName)?.groups?.["number"];
+  if (curiaPoint !== undefined) {
+    const pointNum = parseIntegerToken(curiaPoint).unwrapOr(0);
+    const { line } = stripInlineLinePrefix(
+      normalizeInlineLine(inlines),
+      CURIA_LEADING_NUMBER_RE,
+    );
+    if (pointNum > 0 && line.inlines.length > 0 && line.plainText.length > 0) {
+      pushParagraph(builder, {
+        number: pointNum,
+        inlines: line.inlines,
+        plainText: line.plainText,
+      });
+      return true;
+    }
+  }
+  pushParagraph(builder, { inlines, plainText });
+  return true;
+};
+
 type VisitChildOptions = {
   $: cheerio.CheerioAPI;
   builder: BlockBuilder;
@@ -1113,6 +1210,40 @@ const visitChild = ({
     return;
   }
 
+  if (
+    visitCuriaClassedParagraph({ builder, $el, classes, inlines, plainText })
+  ) {
+    return;
+  }
+
+  emitRemainingParagraph({
+    builder,
+    $el,
+    tag,
+    classes,
+    inlines,
+    plainText,
+    index,
+  });
+};
+
+const emitRemainingParagraph = ({
+  builder,
+  $el,
+  tag,
+  classes,
+  inlines,
+  plainText,
+  index,
+}: {
+  builder: BlockBuilder;
+  $el: cheerio.Cheerio<AnyNode>;
+  tag: string | undefined;
+  classes: readonly string[];
+  inlines: Inline[];
+  plainText: string;
+  index: number;
+}): void => {
   if (builder.layout === "legacy" && tag === "p") {
     visitLegacyParagraph(builder, inlines, index);
     return;
@@ -1764,11 +1895,15 @@ const visitTable = (
       : undefined;
 
     if (pointNumber === undefined) {
-      // Unanchored markers ("–", "(22)", "1.") belong to the text: they
-      // number a quoted recital or an operative-part item.
-      visitCell($, builder, $(contentCell), {
-        marker: textOf($(markerCell)),
-      });
+      if (textOf($(contentCell)) === "") {
+        visitCell($, builder, $(markerCell), undefined);
+      } else {
+        // Unanchored markers ("–", "(22)", "1.") belong to the text: they
+        // number a quoted recital or an operative-part item.
+        visitCell($, builder, $(contentCell), {
+          marker: textOf($(markerCell)),
+        });
+      }
     } else {
       builder.zone = builder.zone === "header" ? "body" : builder.zone;
       visitCell($, builder, $(contentCell), {
@@ -1970,7 +2105,9 @@ const isSignature = (
     .addBack()
     .toArray()
     .some((el) =>
-      classListOf($(el)).some((name) =>
-        name.startsWith(SIGNATURE_CLASS_PREFIX),
+      classListOf($(el)).some(
+        (name) =>
+          name.startsWith(SIGNATURE_CLASS_PREFIX) ||
+          name.toLowerCase().startsWith("c77signat"),
       ),
     );

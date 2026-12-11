@@ -305,6 +305,28 @@
       "tokenRequired": "Konektor {connector} vyžaduje přístupový token. Přidejte ho na stránce nástrojů a pak ověřte připojení.",
       "waiting": "Dokončete přihlášení v okně, které se otevřelo."
     },
+    "consult": {
+      "activeCount": "{count} modely",
+      "activeLocalCount": "{count} lokální",
+      "cloudSection": "Cloudové modely",
+      "combineModels": "Kombinovat modely",
+      "disabledAnonymized": "Kombinování modelů není v anonymizovaném režimu dostupné",
+      "error": {
+        "cancelled": "Zrušeno",
+        "desktopBusy": "Počítač je zaneprázdněn",
+        "desktopUnavailable": "Počítač offline",
+        "timeout": "Vypršel čas",
+        "unsupportedAttachment": "Přílohy nejsou podporovány"
+      },
+      "localBadge": "Lokální",
+      "localOnlyReady": "Běží lokálně na vašem počítači (bez cloudových modelů)",
+      "localSection": "Na vašem počítači",
+      "noLocalModels": "Pro kombinaci lokálních modelů připojte aplikaci stella desktop.",
+      "oneShotHint": "Jednorázově pro další zprávu",
+      "readyCount": "Pro tuto zprávu zkombinuje {count} modely",
+      "selectRangeHint": "Vyberte {min}–{max} modely",
+      "title": "Kombinované modely"
+    },
     "contextMeter": {
       "attachments": "Připojené dokumenty",
       "autoCompact": "Při 100 % stella automaticky shrne starší zprávy, aby uvolnila místo.",

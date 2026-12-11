@@ -238,14 +238,23 @@ const compareBirthDates = (
   if (query === undefined || listed.length === 0) {
     return "not-compared";
   }
-  const outcomes = new Set(listed.map((date) => birthDateMatch(query, date)));
-  if (outcomes.has("exact")) {
-    return "exact";
+  let hasApproximate = false;
+  let hasNotCompared = false;
+  for (const date of listed) {
+    const outcome = birthDateMatch(query, date);
+    if (outcome === "exact") {
+      return "exact";
+    }
+    if (outcome === "approximate") {
+      hasApproximate = true;
+    } else if (outcome === "not-compared") {
+      hasNotCompared = true;
+    }
   }
-  if (outcomes.has("approximate")) {
+  if (hasApproximate) {
     return "approximate";
   }
-  return outcomes.has("not-compared") ? "not-compared" : "mismatch";
+  return hasNotCompared ? "not-compared" : "mismatch";
 };
 
 export type ScreeningQuery = {

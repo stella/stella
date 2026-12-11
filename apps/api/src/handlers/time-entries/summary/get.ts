@@ -80,9 +80,9 @@ const readTimeEntrySummary = createSafeHandler(
       // Keep the viewer's aggregate independent from workspace_members. Firm
       // admins and owners can have workspace access through organization
       // permissions without a row in this matter's member list.
-      const [viewerSummary] = yield* Result.await(
-        safeDb((tx) =>
-          tx
+      const { viewerSummary, rows } = yield* Result.await(
+        safeDb(async (tx) => {
+          const [loadedViewerSummary] = await tx
             .select({
               totalTeamMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}), 0)::int`,
               viewerTotalMinutes: sql<number>`coalesce(sum(${timeEntries.durationMinutes}) filter (where ${timeEntries.userId} = ${currentUser.id}), 0)::int`,
@@ -95,13 +95,9 @@ const readTimeEntrySummary = createSafeHandler(
                 gte(timeEntries.dateWorked, query.dateFrom),
                 lte(timeEntries.dateWorked, query.dateTo),
               ),
-            ),
-        ),
-      );
+            );
 
-      const rows = yield* Result.await(
-        safeDb((tx) =>
-          tx
+          const loadedRows = await tx
             .select({
               userId: workspaceMembers.userId,
               name: user.name,
@@ -138,8 +134,10 @@ const readTimeEntrySummary = createSafeHandler(
               timeEntries.dateWorked,
             )
             .orderBy(user.name, workspaceMembers.userId, timeEntries.dateWorked)
-            .limit(MAX_TEAM_SUMMARY_ROWS),
-        ),
+            .limit(MAX_TEAM_SUMMARY_ROWS);
+
+          return { viewerSummary: loadedViewerSummary, rows: loadedRows };
+        }),
       );
 
       const membersById = new Map<

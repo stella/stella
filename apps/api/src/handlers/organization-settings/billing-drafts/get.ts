@@ -78,35 +78,32 @@ const readBillingDraftConfiguration = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, query }) {
     const organizationId = session.activeOrganizationId;
-    const settings = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.organizationSettings.findFirst({
+    const clientId = query.clientId;
+    const [orgResult, filesResult] = await Promise.all([
+      safeDb(async (tx) => {
+        const settings = await tx.query.organizationSettings.findFirst({
           where: { organizationId: { eq: organizationId } },
           columns: { aiBillingDraftsMode: true, updatedAt: true },
-        }),
-      ),
-    );
-    const files = yield* Result.await(
-      loadBillingGuidelines({
-        safeDb,
-        organizationId,
-        clientIds: query.clientId ? [query.clientId] : [],
-      }),
-    );
-    const clientId = query.clientId;
-    const client = clientId
-      ? yield* Result.await(
-          safeDb((tx) =>
-            tx.query.contacts.findFirst({
+        });
+        const client = clientId
+          ? await tx.query.contacts.findFirst({
               where: {
                 id: { eq: clientId },
                 organizationId: { eq: organizationId },
               },
               columns: { timeBillingFormat: true },
-            }),
-          ),
-        )
-      : undefined;
+            })
+          : undefined;
+        return { settings, client };
+      }),
+      loadBillingGuidelines({
+        safeDb,
+        organizationId,
+        clientIds: clientId ? [clientId] : [],
+      }),
+    ]);
+    const { settings, client } = yield* orgResult;
+    const files = yield* filesResult;
     if (query.clientId !== undefined && client === undefined) {
       return Result.err(
         new HandlerError({ status: 404, message: "Client not found" }),

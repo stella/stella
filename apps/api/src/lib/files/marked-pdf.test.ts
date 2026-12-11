@@ -278,7 +278,7 @@ describe("a downloaded PDF with the reader's marks", () => {
     const marked = await markedBytes(source, [comment]);
 
     const [annotation] = await pageOneAnnotations(marked.bytes);
-    expect(annotation?.type).toBe("Underline");
+    expect(annotation?.type).toBe("Highlight");
     expect(annotation?.contents).toBe("Check against clause 7.");
     expect(annotation?.color).toEqual(pdfMarkColor("sky"));
   });

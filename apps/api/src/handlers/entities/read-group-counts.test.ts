@@ -33,15 +33,29 @@ const createContext = ({
     route: "/v1/entities/:workspaceId/group-counts" satisfies ApiRoutePath,
   });
 
-// Single-select property path issues three safeDb calls in order: the property
-// type lookup (must be a select type), the grouped value counts (LATERAL
-// unnest/scalar union), then the uncategorized NOT EXISTS count. Queue the
-// results in that order so the test fails loudly if the call order changes.
-const createSafeDb = (results: unknown[]): GroupCountsCtx["safeDb"] =>
-  asTestRaw<GroupCountsCtx["safeDb"]>(async () => {
-    const result = results.shift() ?? [];
-    return Result.ok(result);
-  });
+// Single-select property path runs one safeDb transaction issuing three queries
+// in order: the property type lookup (must be a select type), the grouped value
+// counts (LATERAL unnest/scalar union), then the uncategorized NOT EXISTS count.
+// Queue the results in that order so the test fails loudly if the order changes.
+const createSafeDb = (results: unknown[]): GroupCountsCtx["safeDb"] => {
+  const createQuery = (): unknown => {
+    const query = Object.assign(Promise.resolve(results.shift() ?? []), {
+      from: (): unknown => query,
+      where: (): unknown => query,
+      groupBy: (): unknown => query,
+      limit: (): unknown => query,
+    });
+    return query;
+  };
+  const fakeTx = {
+    select: () => createQuery(),
+    execute: async () => results.shift() ?? [],
+  };
+  return asTestRaw<GroupCountsCtx["safeDb"]>(
+    async (operation: (tx: typeof fakeTx) => Promise<unknown>) =>
+      Result.ok(await operation(fakeTx)),
+  );
+};
 
 describe("readGroupCounts", () => {
   test("single-select property: two values plus a non-zero uncategorized bucket", async () => {

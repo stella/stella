@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   buildBoldRanges,
   buildFontStyleRanges,
+  normalizeSpanText,
 } from "@stll/case-law-parsers/libpdf-utils";
 
 test("keeps the entire line when span spacing differs or a prefix is unmatched", () => {
@@ -64,4 +65,12 @@ test("font style ranges retain independent bold and italic runs without changing
     { start: 4, end: 8, bold: true },
     { start: 8, end: 9, bold: false },
   ]);
+});
+
+test("normalizeSpanText maps Symbol and Wingdings PUA bullet codepoints to Unicode", () => {
+  expect(normalizeSpanText("\uF0B7 první bod")).toBe("• první bod");
+  expect(normalizeSpanText("\uF0A7 druhý bod")).toBe("▪ druhý bod");
+  expect(normalizeSpanText("• běžná odrážka a české znaky ěščřžýáíé")).toBe(
+    "• běžná odrážka a české znaky ěščřžýáíé",
+  );
 });

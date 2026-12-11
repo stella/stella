@@ -292,38 +292,34 @@ const readTimeEntries = createSafeHandler(
       }
     }
 
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const { page, usersResult } = yield* Result.await(
+      safeDb(async (tx) => {
+        const rows = await tx
           .select({ ...timeEntryReadColumns, ...timeEntryContextColumns })
           .from(timeEntries)
           .where(and(...conditions))
           .orderBy(asc(timeEntries.dateWorked), asc(timeEntries.id))
-          .limit(limit + 1),
-      ),
+          .limit(limit + 1);
+
+        const loadedPage = createCursorPage({
+          rows,
+          limit,
+          cursorForItem: (item) =>
+            encodePaginationCursor([item.dateWorked, item.id]),
+        });
+
+        // Batch-fetch user names in the same scoped transaction.
+        const userIds = timekeeperIdsOf(loadedPage.items);
+        const loadedUsers =
+          userIds.size > 0
+            ? await selectTimekeeperNames(tx, {
+                organizationId: session.activeOrganizationId,
+                userIds,
+              })
+            : [];
+        return { page: loadedPage, usersResult: loadedUsers };
+      }),
     );
-
-    const page = createCursorPage({
-      rows,
-      limit,
-      cursorForItem: (item) =>
-        encodePaginationCursor([item.dateWorked, item.id]),
-    });
-
-    // Batch-fetch user names
-    const userIds = timekeeperIdsOf(page.items);
-    const usersResult =
-      userIds.size > 0
-        ? yield* Result.await(
-            safeDb(
-              async (tx) =>
-                await selectTimekeeperNames(tx, {
-                  organizationId: session.activeOrganizationId,
-                  userIds,
-                }),
-            ),
-          )
-        : [];
 
     const userMap = new Map(usersResult.map((u) => [u.id, u.name]));
 

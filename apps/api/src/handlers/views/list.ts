@@ -92,38 +92,31 @@ const readViews = createSafeHandler(
       userId: user.id,
     });
     const lang = extractLangFromRequest(request);
-    const storedViews = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const { views, properties } = yield* Result.await(
+      safeDb(async (tx) => {
+        const storedViews = await tx
           .select()
           .from(workspaceViews)
           .where(eq(workspaceViews.workspaceId, workspaceId))
           .orderBy(workspaceViews.position)
-          .limit(LIMITS.viewsCount),
-      ),
+          .limit(LIMITS.viewsCount);
+        // Unavailable layouts retain only identity and do not need property cleanup.
+        const loadedProperties = storedViews.some((view) =>
+          isAvtLayoutVisible(view.layout, avtAccessStatus),
+        )
+          ? await tx.query.properties.findMany({
+              where: { workspaceId: { eq: workspaceId } },
+              columns: { id: true },
+              limit: LIMITS.propertiesCount,
+            })
+          : [];
+        return { views: storedViews, properties: loadedProperties };
+      }),
     );
-
-    // Clients reconcile an absent identity as a deletion; retain unavailable rows.
-    const views = storedViews;
 
     if (views.length === 0) {
       return Result.ok([]);
     }
-
-    // Unavailable layouts retain only identity and do not need property cleanup.
-    const properties = views.some((view) =>
-      isAvtLayoutVisible(view.layout, avtAccessStatus),
-    )
-      ? yield* Result.await(
-          safeDb((tx) =>
-            tx.query.properties.findMany({
-              where: { workspaceId: { eq: workspaceId } },
-              columns: { id: true },
-              limit: LIMITS.propertiesCount,
-            }),
-          ),
-        )
-      : [];
 
     const propertyIds = properties.map((p) => p.id);
 

@@ -253,7 +253,7 @@ export const withInferredCzechSignatureRoles = (
  * line (`ROZHODNUTÍ:`) after `vydává … toto`.
  */
 const RULED_TAIL_RE = /(?:^|[\s,])rozhodl[ao]?\s?:$/iu;
-const DECISION_WORD_LEAD_IN = "ROZHODNUTÍ:";
+const DECISION_WORD_LEAD_INS = new Set(["ROZHODNUTÍ:", "USNESENÍ:", "PŘÍKAZ:"]);
 
 /** Whether a line is the lead-in the operative part follows. */
 export const isCzechRulingLeadIn = (text: string): boolean => {
@@ -262,7 +262,7 @@ export const isCzechRulingLeadIn = (text: string): boolean => {
     isCzechTaktoLine(line) ||
     CZ_TAKTO_TAIL_RE.test(line) ||
     RULED_TAIL_RE.test(line) ||
-    compactUpper(line) === DECISION_WORD_LEAD_IN
+    DECISION_WORD_LEAD_INS.has(compactUpper(line))
   );
 };
 
