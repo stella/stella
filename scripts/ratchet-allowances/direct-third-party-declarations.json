@@ -1,5 +1,5 @@
 {
   "metric": "direct-third-party-declarations",
-  "delta": 4,
-  "reason": "Declare @anomaly/tear per enrolled workspace package for Tear model-based testing"
+  "delta": 1,
+  "reason": "@stll/png-encode is a new workspace package; it declares bun-types for its own typecheck, like every package the new-package scaffold creates."
 }
