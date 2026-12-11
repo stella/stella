@@ -60,77 +60,35 @@ export const createEntityLinkHandler = async function* ({
     );
   }
 
-  const [sourceEntity, targetEntity] = yield* Result.await(
-    safeDb(
-      async (tx) =>
-        await Promise.all([
-          tx.query.entities.findFirst({
-            where: {
-              id: { eq: sourceEntityId },
-              workspaceId: { eq: workspaceId },
-            },
-            columns: { id: true, kind: true, readOnly: true },
-          }),
-          tx.query.entities.findFirst({
-            where: {
-              id: { eq: targetEntityId },
-              workspaceId: { eq: workspaceId },
-            },
-            columns: { id: true, kind: true, readOnly: true },
-          }),
-        ]),
-    ),
-  );
-
-  if (!sourceEntity || !targetEntity) {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        message: "One or both entities not found in this workspace",
-      }),
-    );
-  }
-
-  if (sourceEntity.kind !== "task" && targetEntity.kind !== "task") {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "At least one entity must be a task",
-      }),
-    );
-  }
-  if (
-    (sourceEntity.kind === "task" && sourceEntity.readOnly) ||
-    (targetEntity.kind === "task" && targetEntity.readOnly)
-  ) {
-    return Result.err(
-      new HandlerError({ status: 409, message: "Task is read-only" }),
-    );
-  }
-
-  const inverseLink = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.entityLinks.findFirst({
-        where: {
-          workspaceId: { eq: workspaceId },
-          sourceEntityId: { eq: targetEntityId },
-          targetEntityId: { eq: sourceEntityId },
-        },
-        columns: { id: true },
-      }),
-    ),
-  );
-  if (inverseLink) {
-    return Result.err(
-      new HandlerError({
-        status: 409,
-        message: "A link between these entities already exists",
-      }),
-    );
-  }
-
-  const inserted = yield* Result.await(
+  const outcome = yield* Result.await(
     safeDb(async (tx) => {
+      const foundEntities = await tx.query.entities.findMany({
+        where: {
+          id: { in: [sourceEntityId, targetEntityId] },
+          workspaceId: { eq: workspaceId },
+        },
+        columns: { id: true, kind: true, readOnly: true },
+        limit: 2,
+      });
+      const sourceEntity = foundEntities.find((e) => e.id === sourceEntityId);
+      const targetEntity = foundEntities.find((e) => e.id === targetEntityId);
+
+      if (!sourceEntity || !targetEntity) {
+        return { status: "not-found" as const };
+      }
+      if (sourceEntity.kind !== "task" && targetEntity.kind !== "task") {
+        return { status: "no-task" as const };
+      }
+      if (
+        (sourceEntity.kind === "task" && sourceEntity.readOnly) ||
+        (targetEntity.kind === "task" && targetEntity.readOnly)
+      ) {
+        return { status: "read-only" as const };
+      }
+
+      // `entity_links_pair_uidx` enforces uniqueness over unordered
+      // `(LEAST(source, target), GREATEST(source, target))`, so both direct
+      // and inverse duplicates conflict here atomically without a separate read.
       const rows = await tx
         .insert(entityLinks)
         .values({
@@ -142,28 +100,51 @@ export const createEntityLinkHandler = async function* ({
         .onConflictDoNothing()
         .returning({ id: entityLinks.id });
 
-      if (rows.length > 0) {
-        const taskEntityId =
-          sourceEntity.kind === "task" ? sourceEntityId : targetEntityId;
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-          resourceId: taskEntityId,
-          metadata: {
-            kind: "task",
-            change: TASK_LINK_AUDIT_CHANGE.ADDED,
-            linkType,
-            sourceEntityId,
-            targetEntityId,
-          },
-        });
+      if (rows.length === 0) {
+        return { status: "duplicate" as const };
       }
 
-      return rows;
+      const taskEntityId =
+        sourceEntity.kind === "task" ? sourceEntityId : targetEntityId;
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+        resourceId: taskEntityId,
+        metadata: {
+          kind: "task",
+          change: TASK_LINK_AUDIT_CHANGE.ADDED,
+          linkType,
+          sourceEntityId,
+          targetEntityId,
+        },
+      });
+
+      return { status: "created" as const };
     }),
   );
 
-  if (inserted.length === 0) {
+  if (outcome.status === "not-found") {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        message: "One or both entities not found in this workspace",
+      }),
+    );
+  }
+  if (outcome.status === "no-task") {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        message: "At least one entity must be a task",
+      }),
+    );
+  }
+  if (outcome.status === "read-only") {
+    return Result.err(
+      new HandlerError({ status: 409, message: "Task is read-only" }),
+    );
+  }
+  if (outcome.status === "duplicate") {
     return Result.err(
       new HandlerError({
         status: 409,

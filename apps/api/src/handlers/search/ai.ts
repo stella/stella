@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -1190,30 +1190,152 @@ const buildSearchResultContexts = async ({
   accessibleWorkspaceIds,
   scopedDb,
 }: BuildSearchResultContextsOptions): Promise<SearchResultContext[]> => {
+  const citableHits = hits.filter(isCitableSearchHit);
+  if (citableHits.length === 0) {
+    return [];
+  }
+
+  const accessibleSet = new Set(accessibleWorkspaceIds);
+  const contactIds = new Set<SafeId<"contact">>();
+  const matterWorkspaceIds = new Set<SafeId<"workspace">>();
+  const entityWorkspaceIds = new Set<SafeId<"workspace">>();
+  const entityIds = new Set<SafeId<"entity">>();
+
+  for (const hit of citableHits) {
+    if (hit.type === "contact") {
+      contactIds.add(brandPersistedContactId(hit.contactId));
+      continue;
+    }
+    const hitWorkspaceId = brandPersistedWorkspaceId(hit.workspaceId);
+    if (!accessibleSet.has(hitWorkspaceId)) {
+      continue;
+    }
+    if (hit.type === "matter") {
+      matterWorkspaceIds.add(hitWorkspaceId);
+    } else {
+      entityWorkspaceIds.add(hitWorkspaceId);
+      entityIds.add(brandPersistedEntityId(hit.entityId));
+    }
+  }
+
+  const contactIdList = [...contactIds];
+  const matterWorkspaceIdList = [...matterWorkspaceIds];
+  const entityWorkspaceIdList = [...entityWorkspaceIds];
+  const entityIdList = [...entityIds];
+
+  const [contactRows, matterRows, entityRows] =
+    contactIdList.length === 0 &&
+    matterWorkspaceIdList.length === 0 &&
+    entityIdList.length === 0
+      ? [[], [], []]
+      : await scopedDb(async (tx) => {
+          const [contacts, matters, entities] = await Promise.all([
+            contactIdList.length === 0
+              ? []
+              : tx
+                  .select({
+                    contactId: contactSearchDocuments.contactId,
+                    searchableText: contactSearchDocuments.searchableText,
+                  })
+                  .from(contactSearchDocuments)
+                  .where(
+                    and(
+                      eq(contactSearchDocuments.organizationId, organizationId),
+                      inArray(contactSearchDocuments.contactId, contactIdList),
+                    ),
+                  )
+                  .limit(contactIdList.length),
+            matterWorkspaceIdList.length === 0
+              ? []
+              : tx
+                  .select({
+                    workspaceId: workspaceSearchDocuments.workspaceId,
+                    searchableText: workspaceSearchDocuments.searchableText,
+                  })
+                  .from(workspaceSearchDocuments)
+                  .where(
+                    and(
+                      eq(
+                        workspaceSearchDocuments.organizationId,
+                        organizationId,
+                      ),
+                      inArray(
+                        workspaceSearchDocuments.workspaceId,
+                        matterWorkspaceIdList,
+                      ),
+                    ),
+                  )
+                  .limit(matterWorkspaceIdList.length),
+            entityIdList.length === 0
+              ? []
+              : tx
+                  .select({
+                    workspaceId: searchDocuments.workspaceId,
+                    entityId: searchDocuments.entityId,
+                    searchableText: searchDocuments.searchableText,
+                  })
+                  .from(searchDocuments)
+                  .where(
+                    and(
+                      eq(searchDocuments.organizationId, organizationId),
+                      inArray(
+                        searchDocuments.workspaceId,
+                        entityWorkspaceIdList,
+                      ),
+                      inArray(searchDocuments.entityId, entityIdList),
+                    ),
+                  )
+                  .limit(entityIdList.length),
+          ]);
+          return [contacts, matters, entities] as const;
+        });
+
+  const contactTextById = new Map(
+    contactRows.map((row) => [
+      row.contactId,
+      compactContent(row.searchableText),
+    ]),
+  );
+  const matterTextById = new Map(
+    matterRows.map((row) => [
+      row.workspaceId,
+      compactContent(row.searchableText),
+    ]),
+  );
+  const entityTextByKey = new Map(
+    entityRows.map((row) => [
+      `${row.workspaceId}:${row.entityId}`,
+      compactContent(row.searchableText),
+    ]),
+  );
+
   const contexts: SearchResultContext[] = [];
   let remainingChars = SEARCH_CONTEXT_TOTAL_CHARS;
   let contextNumber = 0;
 
-  for (const hit of hits) {
+  for (const hit of citableHits) {
     if (remainingChars <= 0) {
       break;
     }
 
-    // The total citation policy excludes non-citable kinds and narrows the
-    // remaining work to hit variants with an explicit source disposition.
-    if (!isCitableSearchHit(hit)) {
-      continue;
+    let content = "";
+    if (hit.type === "contact") {
+      content =
+        contactTextById.get(brandPersistedContactId(hit.contactId)) ?? "";
+    } else {
+      const hitWorkspaceId = brandPersistedWorkspaceId(hit.workspaceId);
+      if (accessibleSet.has(hitWorkspaceId)) {
+        content =
+          hit.type === "matter"
+            ? (matterTextById.get(hitWorkspaceId) ?? "")
+            : (entityTextByKey.get(
+                `${hitWorkspaceId}:${brandPersistedEntityId(hit.entityId)}`,
+              ) ?? "");
+      }
     }
 
-    // db-await-in-loop: the content budget spent per hit decides the next read; the schema caps hits at five
-    const content = await loadSearchHitContent({
-      hit,
-      organizationId,
-      accessibleWorkspaceIds,
-      scopedDb,
-    });
     const clipped = truncate(
-      compactContent(content),
+      content,
       Math.min(remainingChars, SEARCH_CONTEXT_CHARS_PER_RESULT),
     );
     if (!clipped) {
@@ -1234,73 +1356,4 @@ const buildSearchResultContexts = async ({
   }
 
   return contexts;
-};
-
-type LoadSearchHitContentOptions = {
-  hit: CitableSearchHit;
-  organizationId: SafeId<"organization">;
-  accessibleWorkspaceIds: SafeId<"workspace">[];
-  scopedDb: ScopedDb;
-};
-
-const loadSearchHitContent = async ({
-  hit,
-  organizationId,
-  accessibleWorkspaceIds,
-  scopedDb,
-}: LoadSearchHitContentOptions): Promise<string> => {
-  if (hit.type === "contact") {
-    const rows = await scopedDb((tx) =>
-      tx
-        .select({ searchableText: contactSearchDocuments.searchableText })
-        .from(contactSearchDocuments)
-        .where(
-          and(
-            eq(contactSearchDocuments.organizationId, organizationId),
-            eq(
-              contactSearchDocuments.contactId,
-              brandPersistedContactId(hit.contactId),
-            ),
-          ),
-        )
-        .limit(1),
-    );
-    return compactContent(rows.at(0)?.searchableText);
-  }
-
-  const hitWorkspaceId = brandPersistedWorkspaceId(hit.workspaceId);
-  if (!accessibleWorkspaceIds.includes(hitWorkspaceId)) {
-    return "";
-  }
-
-  if (hit.type === "matter") {
-    const rows = await scopedDb((tx) =>
-      tx
-        .select({ searchableText: workspaceSearchDocuments.searchableText })
-        .from(workspaceSearchDocuments)
-        .where(
-          and(
-            eq(workspaceSearchDocuments.organizationId, organizationId),
-            eq(workspaceSearchDocuments.workspaceId, hitWorkspaceId),
-          ),
-        )
-        .limit(1),
-    );
-    return compactContent(rows.at(0)?.searchableText);
-  }
-
-  const rows = await scopedDb((tx) =>
-    tx
-      .select({ searchableText: searchDocuments.searchableText })
-      .from(searchDocuments)
-      .where(
-        and(
-          eq(searchDocuments.organizationId, organizationId),
-          eq(searchDocuments.workspaceId, hitWorkspaceId),
-          eq(searchDocuments.entityId, brandPersistedEntityId(hit.entityId)),
-        ),
-      )
-      .limit(1),
-  );
-  return compactContent(rows.at(0)?.searchableText);
 };

@@ -19,10 +19,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ArtefactProvenanceDecodeError } from "@/api/lib/chat/artefact-provenance";
 import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
-import {
-  clearRootDbMocks,
-  rootDbSelectMock,
-} from "@/api/tests/helpers/mock-root-db";
+import { clearRootDbMocks } from "@/api/tests/helpers/mock-root-db";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const searchGlobalMock = mock();
@@ -44,6 +41,21 @@ const emptySearchSummaryFilters = () => ({
 });
 
 const noopAuditRecorder = mock(async () => {});
+
+const selectSearchDocumentsMock = (
+  rows: readonly {
+    workspaceId: SafeId<"workspace">;
+    entityId: SafeId<"entity">;
+    searchableText: string;
+  }[],
+) =>
+  mock(() => ({
+    from: mock(() => ({
+      where: mock(() => ({
+        limit: mock(async () => await Promise.resolve([...rows])),
+      })),
+    })),
+  }));
 
 const entitySearchIdentity = (entityId: string) => {
   const resource = resourceRef({
@@ -122,7 +134,13 @@ describe("search summary chat", () => {
           insertedValues.push(values);
         }),
       })),
-      select: rootDbSelectMock,
+      select: selectSearchDocumentsMock([
+        {
+          workspaceId,
+          entityId: toSafeId<"entity">("entity_1"),
+          searchableText: "Document content",
+        },
+      ]),
     };
     const { safeDb, scopedDb } = createScopedDbMock(tx);
 
@@ -208,7 +226,13 @@ describe("search summary chat", () => {
       insert: mock((_table: unknown) => ({
         values: mock(async (_values: unknown) => {}),
       })),
-      select: rootDbSelectMock,
+      select: selectSearchDocumentsMock([
+        {
+          workspaceId,
+          entityId: toSafeId<"entity">("entity_1"),
+          searchableText: "Document content",
+        },
+      ]),
     };
     const { safeDb, scopedDb } = createScopedDbMock(tx);
 
@@ -279,7 +303,13 @@ describe("search summary chat", () => {
           insertedValues.push(values);
         }),
       })),
-      select: rootDbSelectMock,
+      select: selectSearchDocumentsMock([
+        {
+          workspaceId,
+          entityId: toSafeId<"entity">("entity_1"),
+          searchableText: "Document content",
+        },
+      ]),
     };
     const { safeDb, scopedDb } = createScopedDbMock(tx);
 
@@ -357,7 +387,18 @@ describe("search summary chat", () => {
     const tx = {
       query: { workspaces: {} },
       insert: insertMock,
-      select: rootDbSelectMock,
+      select: selectSearchDocumentsMock([
+        {
+          workspaceId: firstWorkspaceId,
+          entityId: toSafeId<"entity">("entity_1"),
+          searchableText: "Document content",
+        },
+        {
+          workspaceId: secondWorkspaceId,
+          entityId: toSafeId<"entity">("entity_2"),
+          searchableText: "Document content",
+        },
+      ]),
     };
     const { safeDb, scopedDb } = createScopedDbMock(tx);
 
@@ -453,7 +494,13 @@ describe("search summary chat", () => {
           insertedValues.push(values);
         }),
       })),
-      select: rootDbSelectMock,
+      select: selectSearchDocumentsMock([
+        {
+          workspaceId,
+          entityId: toSafeId<"entity">("entity_1"),
+          searchableText: "Document content",
+        },
+      ]),
     };
     const { safeDb, scopedDb } = createScopedDbMock(tx);
 
