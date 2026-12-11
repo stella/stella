@@ -271,7 +271,11 @@ const ChatDraftPdfAttachment = ({
             label: t("common.remove"),
             onRemove: () => onRemove(item.id),
           }}
-          thumbnailSrc={current.type === "rendered" ? current.src : undefined}
+          thumbnail={
+            current.type === "rendered"
+              ? { type: "url", url: current.src }
+              : undefined
+          }
         />
       );
     default:

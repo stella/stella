@@ -1581,7 +1581,10 @@ describe("chat thread messages", () => {
     expect(html).toContain("Open in editor");
   });
 
-  test("uses generated thumbnail URLs for image attachments with placeholders", () => {
+  // The test API is on another origin than the page: a sent picture draws
+  // its blur until the browser has the storage link, never the API URL an
+  // image request would send without the session cookie.
+  test("an image attachment with a generated thumbnail holds its blur until its link arrives", () => {
     const imagePart = {
       type: "image",
       source: {
@@ -1615,12 +1618,12 @@ describe("chat thread messages", () => {
       />,
     );
 
-    expect(html).toContain("/v1/user-files/file_test123/thumbnail");
-    expect(html).toContain("background-image");
-    expect(html).toContain("data:image/png;base64,AAAA");
-    expect(html).toContain('aria-label="Preview: evidence.png"');
+    expect(html).toMatch(
+      /<span aria-label="evidence.png"[^>]*role="img"[^>]*background-image:url\(&quot;data:image\/png;base64,AAAA&quot;\)/u,
+    );
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("/v1/user-files/file_test123");
     expect(html).not.toContain('target="_blank"');
-    expect(html).not.toContain('href="/v1/user-files/file_test123/content"');
   });
 
   describe("a sent PDF", () => {
@@ -1648,7 +1651,7 @@ describe("chat thread messages", () => {
         />,
       );
 
-    test("with a generated first page shows it on a card that opens the file", () => {
+    test("with a generated first page shows its blur on a card that opens the file", () => {
       const html = renderSent(
         pdfPart({
           filename: "Nájemní smlouva.pdf",
@@ -1657,14 +1660,13 @@ describe("chat thread messages", () => {
       );
 
       expect(html).toContain('data-attachment-thumbnail-card="pdf"');
-      expect(html).toMatch(
-        /<img alt="Nájemní smlouva.pdf"[^>]*src="[^"]*\/v1\/user-files\/file_lease\/thumbnail"/u,
-      );
+      expect(html).not.toContain("<img");
+      expect(html).not.toContain("/v1/user-files/file_lease/thumbnail");
       expect(html).toContain("data:image/png;base64,AAAA");
+      // Opening it is a top-level navigation, which carries the cookie.
       expect(html).toMatch(
         /<a [^>]*aria-label="Nájemní smlouva.pdf"[^>]*href="[^"]*\/v1\/user-files\/file_lease\/content"[^>]*target="_blank"/u,
       );
-      expect(html).toContain(">PDF</span>");
       expect(html).not.toContain('data-chip-kind="file"');
     });
 

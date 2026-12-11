@@ -1,0 +1,316 @@
+import { useState } from "react";
+
+import {
+  queryOptions,
+  skipToken,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { panic } from "better-result";
+import * as v from "valibot";
+
+import {
+  LINK_DELIVERY,
+  storageLinkSchema,
+} from "@stll/api-contract/storage-link";
+import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
+import { Temporal } from "@stll/time";
+import { useIntersecting } from "@stll/ui/effects-dom";
+
+import { api } from "@/lib/api";
+import { browserApiOrigin } from "@/lib/api-origins";
+import type { BrowserApiOrigin } from "@/lib/api-origins";
+import { apiUrl } from "@/lib/api-url";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { queryView } from "@/lib/query-view.logic";
+import { toSafeId } from "@/lib/safe-id";
+import { useQueryViewError } from "@/lib/use-query-view";
+
+/** Which of a chat file's renditions: the file, or the preview made of it. */
+export const USER_FILE_RENDITION = {
+  content: "content",
+  thumbnail: "thumbnail",
+} as const;
+
+type UserFileRendition =
+  (typeof USER_FILE_RENDITION)[keyof typeof USER_FILE_RENDITION];
+
+/**
+ * Stored bytes the API serves behind the session cookie by a redirect to a
+ * short-lived storage link, and answers as that link on `?delivery=link`.
+ */
+export type ApiFile =
+  | { type: "user_file"; fileId: string; rendition: UserFileRendition }
+  | { type: "matter_file_thumbnail"; workspaceId: string; fieldId: string };
+
+/**
+ * The API URL of a file. It carries the session cookie only on a top-level
+ * navigation (a link the user opens) or from a page on the API's own origin;
+ * an element on another origin loads it through `useMediaSource`.
+ */
+export const apiFileUrl = (file: ApiFile): string => {
+  switch (file.type) {
+    case "user_file":
+      return apiUrl(
+        `/user-files/${encodeURIComponent(file.fileId)}/${file.rendition}`,
+      );
+    case "matter_file_thumbnail":
+      return apiUrl(
+        `/files/${encodeURIComponent(file.workspaceId)}/thumbnail/${encodeURIComponent(file.fieldId)}`,
+      );
+    default:
+      file satisfies never;
+      return panic("Unhandled API file");
+  }
+};
+
+/** The chat file a `stella://file::` URL names, or null for any other URL. */
+export const userFileOf = (
+  url: string,
+  rendition: UserFileRendition,
+): ApiFile | null => {
+  const fileId = userFileIdFromUrl(url);
+  return fileId === null ? null : { type: "user_file", fileId, rendition };
+};
+
+/** Where an image, audio or video element loads from. */
+export type MediaSource =
+  | { type: "api_file"; file: ApiFile }
+  /** A `data:` or `blob:` URL the page holds, or a public URL. */
+  | { type: "url"; url: string };
+
+type MediaLoad =
+  { type: "direct"; url: string } | { type: "storage_link"; file: ApiFile };
+
+/**
+ * How an element loads a source. An element's own request is a no-cors
+ * request, which the page's `credentialless` embedder policy sends without
+ * cookies to another origin: an API on another origin than the page would
+ * refuse it. There the element loads the storage link the API answers to a
+ * credentialed request instead. On the page's own origin the cookie travels
+ * and the element loads the API URL itself, with no extra request.
+ */
+export const mediaLoadFor = (
+  source: MediaSource,
+  origin: BrowserApiOrigin,
+): MediaLoad => {
+  switch (source.type) {
+    case "url":
+      return { type: "direct", url: source.url };
+    case "api_file":
+      switch (origin) {
+        case "same-origin":
+          return { type: "direct", url: apiFileUrl(source.file) };
+        case "cross-origin":
+          return { type: "storage_link", file: source.file };
+        default:
+          origin satisfies never;
+          return panic("Unhandled browser API origin");
+      }
+    default:
+      source satisfies never;
+      return panic("Unhandled media source");
+  }
+};
+
+/**
+ * A link is reused until this long before storage stops honouring it, so an
+ * element given it just before then still has time to load.
+ */
+const LINK_MARGIN_MS = 60_000;
+
+/**
+ * The longest a link is reused, timed on this device's clock from when it
+ * arrived: well inside storage's 15-minute signing window, so a clock behind
+ * the server's cannot keep reusing a link that has already run out.
+ */
+const LINK_LOCAL_LIFETIME_MS = 10 * 60_000;
+
+/** How long a link that arrived at `receivedAt` (epoch ms) may be reused. */
+export const storageLinkFreshMs = ({
+  expiresAt,
+  receivedAt,
+}: {
+  expiresAt: string;
+  receivedAt: number;
+}): number =>
+  Math.max(
+    0,
+    Math.min(
+      Temporal.Instant.from(expiresAt).epochMilliseconds -
+        LINK_MARGIN_MS -
+        receivedAt,
+      LINK_LOCAL_LIFETIME_MS,
+    ),
+  );
+
+const requestStorageLink = async (file: ApiFile, signal: AbortSignal) => {
+  const query = { delivery: LINK_DELIVERY.link };
+  switch (file.type) {
+    case "user_file": {
+      const route = api["user-files"]({
+        fileId: toSafeId<"userFile">(file.fileId),
+      });
+      switch (file.rendition) {
+        case USER_FILE_RENDITION.content:
+          return unwrapApiResponse(
+            await route.content.get({ query, fetch: { signal } }),
+          );
+        case USER_FILE_RENDITION.thumbnail:
+          return unwrapApiResponse(
+            await route.thumbnail.get({ query, fetch: { signal } }),
+          );
+        default:
+          file.rendition satisfies never;
+          return panic("Unhandled user file rendition");
+      }
+    }
+    case "matter_file_thumbnail":
+      return unwrapApiResponse(
+        await api
+          .files({ workspaceId: toSafeId<"workspace">(file.workspaceId) })
+          .thumbnail({ fieldId: toSafeId<"field">(file.fieldId) })
+          .get({ query, fetch: { signal } }),
+      );
+    default:
+      file satisfies never;
+      return panic("Unhandled API file");
+  }
+};
+
+const STORAGE_LINK_KEY = "storage-link";
+
+/**
+ * A file's storage link, kept per API URL while it may be reused. A page
+ * that already shows the image needs no new link, so nothing refetches it
+ * on focus or reconnect; the next element to ask for a stale one does.
+ */
+export const storageLinkOptions = ({
+  file,
+  now,
+}: {
+  file: ApiFile | undefined;
+  /** Epoch milliseconds, read when a link arrives. */
+  now: () => number;
+}) =>
+  queryOptions({
+    queryKey: [STORAGE_LINK_KEY, file === undefined ? null : apiFileUrl(file)],
+    queryFn:
+      file === undefined
+        ? skipToken
+        : async ({ signal }) => {
+            const link = v.parse(
+              storageLinkSchema,
+              await requestStorageLink(file, signal),
+            );
+            return {
+              url: link.url,
+              freshMs: storageLinkFreshMs({
+                expiresAt: link.expiresAt,
+                receivedAt: now(),
+              }),
+            };
+          },
+    staleTime: (query) => query.state.data?.freshMs ?? 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+/** When an element asks for its source's bytes. */
+export type MediaLoading =
+  | { type: "eager" }
+  /**
+   * Once `element` nears the viewport. It is the box the media is drawn in,
+   * the same node in every state: a box replaced while the link loads or
+   * after a failure would close the gate and ask again.
+   */
+  | { type: "lazy"; element: Element | null };
+
+export const EAGER_MEDIA_LOADING = { type: "eager" } as const;
+
+/**
+ * What an element shows: nothing yet (a storage link is on its way), the
+ * source to load, or nothing because there is none or it failed to load.
+ */
+export type MediaView =
+  | { status: "pending" }
+  | { status: "ready"; src: string; onError: () => void }
+  | { status: "unavailable" };
+
+const LAZY_ROOT_MARGIN = "200px";
+
+/**
+ * The one way an element gets an API file's bytes: on a cross-origin API it
+ * loads the file's storage link, on the page's own origin the API URL. A
+ * source that fails to load is shown as unavailable until it changes, and
+ * its link is no longer reused, so the next element to show it asks again.
+ */
+export const useMediaSource = (
+  source: MediaSource | undefined,
+  loading: MediaLoading,
+): MediaView => {
+  const queryClient = useQueryClient();
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const near = useIntersecting(
+    loading.type === "lazy" ? loading.element : null,
+    { once: true, rootMargin: LAZY_ROOT_MARGIN },
+  );
+  const load =
+    source === undefined ? undefined : mediaLoadFor(source, browserApiOrigin());
+  const linkOptions = storageLinkOptions({
+    file:
+      load?.type === "storage_link" && (loading.type === "eager" || near)
+        ? load.file
+        : undefined,
+    now: () => Temporal.Now.instant().epochMilliseconds,
+  });
+  const link = useQuery(linkOptions);
+  const linkView = queryView(link);
+  useQueryViewError(linkView, "useMediaSource:storageLink");
+
+  if (load === undefined) {
+    return { status: "unavailable" };
+  }
+  const ready = (src: string, onError: () => void): MediaView =>
+    src === failedSrc
+      ? { status: "unavailable" }
+      : { status: "ready", src, onError };
+  switch (load.type) {
+    case "direct":
+      return ready(load.url, () => setFailedSrc(load.url));
+    case "storage_link": {
+      switch (linkView.type) {
+        case "pending":
+          return { status: "pending" };
+        case "error":
+        case "empty":
+          return { status: "unavailable" };
+        case "items":
+          break;
+        default:
+          linkView satisfies never;
+          return panic("Unhandled storage link view");
+      }
+      if (linkView.refetchError !== undefined) {
+        return { status: "unavailable" };
+      }
+      // A link past its reuse window, or dropped after a failure, is being
+      // asked for again: wait for the new one rather than try the old.
+      if (link.isStale && link.isFetching) {
+        return { status: "pending" };
+      }
+      const { url } = linkView.items;
+      return ready(url, () => {
+        setFailedSrc(url);
+        queryClient
+          .getQueryCache()
+          .find({ queryKey: linkOptions.queryKey, exact: true })
+          ?.invalidate();
+      });
+    }
+    default:
+      load satisfies never;
+      return panic("Unhandled media load");
+  }
+};

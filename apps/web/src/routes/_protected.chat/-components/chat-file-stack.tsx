@@ -14,7 +14,7 @@ import { useReferenceActivation } from "@/components/references/reference-chip";
 import Tooltip from "@/components/tooltip";
 import { EntityIcon } from "@/components/workspaces/entity-kind-icon";
 import type { ChatThreadAttachedFiles } from "@/features/chat/queries";
-import { userFileContentUrl } from "@/lib/user-files";
+import { apiFileUrl, USER_FILE_RENDITION } from "@/lib/files/api-file-source";
 
 import { layoutFileStack } from "./chat-file-stack.logic";
 import type { FileStackLayout } from "./chat-file-stack.logic";
@@ -206,7 +206,13 @@ const ThreadFileRow = ({
       return (
         <a
           className={ROW_CLASS}
-          href={sanitizeHref(userFileContentUrl(file.id))}
+          href={sanitizeHref(
+            apiFileUrl({
+              type: "user_file",
+              fileId: file.id,
+              rendition: USER_FILE_RENDITION.content,
+            }),
+          )}
           onClick={onOpen}
           rel="noreferrer"
           target="_blank"

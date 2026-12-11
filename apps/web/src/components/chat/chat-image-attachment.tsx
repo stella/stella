@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -16,18 +16,57 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useObjectUrl } from "@stll/ui/effects-dom";
-import { XIcon } from "@stll/ui/icons";
+import { ImageIcon, XIcon } from "@stll/ui/icons";
+import { Loader } from "@stll/ui/loader";
 import { cn } from "@stll/ui/utils";
 
 import { StoredFileLink } from "@/components/chat/attachment-chip";
 import type { AttachmentChipOpen } from "@/components/chat/attachment-chip";
 import { DocumentIcon } from "@/components/document-icon";
+import {
+  EAGER_MEDIA_LOADING,
+  useMediaSource,
+} from "@/lib/files/api-file-source";
+import type { MediaSource, MediaView } from "@/lib/files/api-file-source";
+
+/** The full picture in the open preview; its bytes load only once it opens. */
+const PreviewImage = ({
+  alt,
+  source,
+}: {
+  alt: string;
+  source: MediaSource;
+}) => {
+  const t = useTranslations();
+  const view = useMediaSource(source, EAGER_MEDIA_LOADING);
+  switch (view.status) {
+    case "pending":
+      return <Loader label={t("common.loading")} />;
+    case "ready":
+      return (
+        <img
+          alt={alt}
+          className="max-h-[min(70dvh,48rem)] w-full object-contain"
+          decoding="async"
+          onError={view.onError}
+          src={view.src}
+        />
+      );
+    case "unavailable":
+      return (
+        <ImageIcon aria-label={alt} className="text-muted-foreground size-6" />
+      );
+    default:
+      view satisfies never;
+      return panic("Unhandled preview image view");
+  }
+};
 
 type ImagePreviewTriggerProps = {
   alt: string;
   children: ReactNode;
   className: string;
-  fullSrc: string | undefined;
+  full: MediaSource | undefined;
   tooltip?: ReactNode | undefined;
 };
 
@@ -35,7 +74,7 @@ const ImagePreviewTrigger = ({
   alt,
   children,
   className,
-  fullSrc,
+  full,
   tooltip,
 }: ImagePreviewTriggerProps) => {
   const t = useTranslations();
@@ -47,11 +86,11 @@ const ImagePreviewTrigger = ({
         aria-label={`${t("common.preview")}: ${alt}`}
         className={cn(
           className,
-          fullSrc !== undefined ? "cursor-zoom-in" : "cursor-default",
+          full !== undefined ? "cursor-zoom-in" : "cursor-default",
         )}
         focusRing="inside"
         onClick={() => {
-          if (fullSrc !== undefined) {
+          if (full !== undefined) {
             setOpen(true);
           }
         }}
@@ -60,7 +99,7 @@ const ImagePreviewTrigger = ({
       >
         {children}
       </Button>
-      {fullSrc !== undefined && (
+      {full !== undefined && (
         <Dialog onOpenChange={setOpen} open={open}>
           <DialogPopup
             className="max-w-4xl"
@@ -68,12 +107,7 @@ const ImagePreviewTrigger = ({
           >
             <DialogTitle className="sr-only">{alt}</DialogTitle>
             <DialogPanel className="flex justify-center p-2">
-              <img
-                alt={alt}
-                className="max-h-[min(70dvh,48rem)] w-full object-contain"
-                decoding="async"
-                src={fullSrc}
-              />
+              <PreviewImage alt={alt} source={full} />
             </DialogPanel>
           </DialogPopup>
         </Dialog>
@@ -84,29 +118,63 @@ const ImagePreviewTrigger = ({
 
 type ChatImageAttachmentProps = {
   alt: string;
-  fullSrc: string;
-  thumbnailSrc: string;
+  full: MediaSource;
+  mimeType: string;
+  thumbnail: MediaSource;
   thumbnailStyle?: React.CSSProperties | undefined;
 };
 
+const CHAT_IMAGE_SIZE_PX = 128;
+const CHAT_IMAGE_CLASS = "border-border/80 max-h-32 rounded-xl border";
+
 export const ChatImageAttachment = ({
   alt,
-  fullSrc,
-  thumbnailSrc,
+  full,
+  mimeType,
+  thumbnail,
   thumbnailStyle,
-}: ChatImageAttachmentProps) => (
-  <ImagePreviewTrigger alt={alt} className="overflow-hidden" fullSrc={fullSrc}>
-    <img
-      alt={alt}
-      className="border-border/80 max-h-32 rounded-xl border object-cover"
-      decoding="async"
-      height={128}
-      src={thumbnailSrc}
-      style={thumbnailStyle}
-      width={128}
-    />
-  </ImagePreviewTrigger>
-);
+}: ChatImageAttachmentProps) => {
+  const view = useMediaSource(thumbnail, EAGER_MEDIA_LOADING);
+  switch (view.status) {
+    case "ready":
+      return (
+        <ImagePreviewTrigger alt={alt} className="overflow-hidden" full={full}>
+          <img
+            alt={alt}
+            className={cn(CHAT_IMAGE_CLASS, "object-cover")}
+            decoding="async"
+            height={CHAT_IMAGE_SIZE_PX}
+            onError={view.onError}
+            src={view.src}
+            style={thumbnailStyle}
+            width={CHAT_IMAGE_SIZE_PX}
+          />
+        </ImagePreviewTrigger>
+      );
+    // The box keeps the picture's size while its link is on its way, with
+    // the blur drawn in it; without a picture it shows the file's icon.
+    case "pending":
+    case "unavailable":
+      return (
+        <span
+          aria-label={alt}
+          className={cn(
+            CHAT_IMAGE_CLASS,
+            "text-muted-foreground flex size-32 items-center justify-center",
+          )}
+          role="img"
+          style={view.status === "pending" ? thumbnailStyle : undefined}
+        >
+          {view.status === "unavailable" && (
+            <DocumentIcon className="size-5" mimeType={mimeType} />
+          )}
+        </span>
+      );
+    default:
+      view satisfies never;
+      return panic("Unhandled chat image view");
+  }
+};
 
 /** The card's edge; a preview drawn for it is this wide in CSS pixels. */
 export const THUMBNAIL_CARD_SIZE_PX = 80;
@@ -116,7 +184,7 @@ export const THUMBNAIL_CARD_SIZE_PX = 80;
  * the file as its chip would.
  */
 type ThumbnailCardOpen =
-  { type: "image_preview"; fullSrc: string | undefined } | AttachmentChipOpen;
+  { type: "image_preview"; full: MediaSource | undefined } | AttachmentChipOpen;
 
 const CARD_TRIGGER_CLASS = "block size-full overflow-hidden";
 
@@ -138,7 +206,7 @@ const ThumbnailCardTrigger = ({
         <ImagePreviewTrigger
           alt={filename}
           className={CARD_TRIGGER_CLASS}
-          fullSrc={open.fullSrc}
+          full={open.full}
           tooltip={tooltip}
         >
           {children}
@@ -188,12 +256,61 @@ const ThumbnailCardTrigger = ({
   }
 };
 
+type ThumbnailCardPictureProps = {
+  blurStyle: CSSProperties | undefined;
+  filename: string;
+  isImage: boolean;
+  mimeType: string;
+  view: MediaView;
+};
+
+const ThumbnailCardPicture = ({
+  blurStyle,
+  filename,
+  isImage,
+  mimeType,
+  view,
+}: ThumbnailCardPictureProps) => {
+  switch (view.status) {
+    case "ready":
+      return (
+        <img
+          alt={filename}
+          className={cn(
+            "size-full object-cover",
+            isImage ? "object-center" : "object-top",
+          )}
+          decoding="async"
+          height={THUMBNAIL_CARD_SIZE_PX}
+          onError={view.onError}
+          src={view.src}
+          style={blurStyle}
+          width={THUMBNAIL_CARD_SIZE_PX}
+        />
+      );
+    // The blur holds the picture's place while its link is on its way.
+    case "pending":
+      return <span className="block size-full" style={blurStyle} />;
+    case "unavailable":
+      return (
+        <span className="flex size-full items-center justify-center">
+          <DocumentIcon className="size-5" mimeType={mimeType} />
+        </span>
+      );
+    default:
+      view satisfies never;
+      return panic("Unhandled thumbnail card view");
+  }
+};
+
 type ChatThumbnailCardProps = {
   filename: string;
   mimeType: string;
   open: ThumbnailCardOpen;
   /** A blur of the thumbnail, drawn behind it while it loads. */
   placeholder?: string | undefined;
+  /** The picture of the file; without one the card shows the file's icon. */
+  thumbnail: MediaSource | undefined;
   /** What the card says of its file, such as that part was not scanned. */
   notice?: ReactNode;
   remove?:
@@ -202,7 +319,6 @@ type ChatThumbnailCardProps = {
         onRemove: () => void;
       }
     | undefined;
-  thumbnailSrc: string | undefined;
 };
 
 /**
@@ -217,21 +333,25 @@ export const ChatThumbnailCard = ({
   placeholder,
   notice,
   remove,
-  thumbnailSrc,
+  thumbnail,
 }: ChatThumbnailCardProps) => {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const view = useMediaSource(thumbnail, EAGER_MEDIA_LOADING);
   const { kind, label } = documentFormat(mimeType, filename);
   const blur = thumbnailPlaceholderOf(placeholder);
   const isImage = kind === "image";
+  const blurStyle =
+    blur === null
+      ? undefined
+      : {
+          backgroundImage: `url("${blur}")`,
+          backgroundPosition: isImage ? "center" : "top",
+          backgroundSize: "cover",
+        };
 
-  const visibleThumbnailSrc =
-    thumbnailSrc !== undefined && failedSrc !== thumbnailSrc
-      ? thumbnailSrc
-      : undefined;
   // An image previews in place only once its picture shows.
   const triggerOpen: ThumbnailCardOpen =
-    open.type === "image_preview" && visibleThumbnailSrc === undefined
-      ? { type: "image_preview", fullSrc: undefined }
+    open.type === "image_preview" && view.status !== "ready"
+      ? { type: "image_preview", full: undefined }
       : open;
 
   return (
@@ -240,35 +360,15 @@ export const ChatThumbnailCard = ({
       data-attachment-thumbnail-card={kind}
     >
       <ThumbnailCardTrigger filename={filename} open={triggerOpen}>
-        {visibleThumbnailSrc !== undefined ? (
-          <img
-            alt={filename}
-            className={cn(
-              "size-full object-cover",
-              isImage ? "object-center" : "object-top",
-            )}
-            decoding="async"
-            height={THUMBNAIL_CARD_SIZE_PX}
-            onError={() => setFailedSrc(visibleThumbnailSrc)}
-            src={visibleThumbnailSrc}
-            style={
-              blur === null
-                ? undefined
-                : {
-                    backgroundImage: `url("${blur}")`,
-                    backgroundPosition: isImage ? "center" : "top",
-                    backgroundSize: "cover",
-                  }
-            }
-            width={THUMBNAIL_CARD_SIZE_PX}
-          />
-        ) : (
-          <span className="flex size-full items-center justify-center">
-            <DocumentIcon className="size-5" mimeType={mimeType} />
-          </span>
-        )}
+        <ThumbnailCardPicture
+          blurStyle={blurStyle}
+          filename={filename}
+          isImage={isImage}
+          mimeType={mimeType}
+          view={view}
+        />
       </ThumbnailCardTrigger>
-      {!isImage && label !== undefined && visibleThumbnailSrc !== undefined && (
+      {!isImage && label !== undefined && view.status === "ready" && (
         <Badge
           className="pointer-events-none absolute start-1 bottom-1"
           size="xs"
@@ -311,14 +411,16 @@ export const ChatDraftImageAttachment = ({
 }: ChatDraftImageAttachmentProps) => {
   const t = useTranslations();
   const previewSrc = useObjectUrl(file);
+  const preview: MediaSource | undefined =
+    previewSrc === undefined ? undefined : { type: "url", url: previewSrc };
 
   return (
     <ChatThumbnailCard
       filename={filename}
       mimeType={mimeType}
-      open={{ type: "image_preview", fullSrc: previewSrc }}
+      open={{ type: "image_preview", full: preview }}
       remove={{ label: t("common.remove"), onRemove }}
-      thumbnailSrc={previewSrc}
+      thumbnail={preview}
     />
   );
 };

@@ -71,6 +71,19 @@ describe("document content security policy", () => {
     }
   });
 
+  test("loads stored images and media from the documents bucket", () => {
+    const directives = buildContentSecurityPolicy(NONCE, environment).split(
+      "; ",
+    );
+    for (const name of ["img-src", "media-src"]) {
+      expect(
+        directives
+          .find((directive) => directive.startsWith(`${name} `))
+          ?.split(" "),
+      ).toContain("https://documents.s3.eu-west-1.amazonaws.com");
+    }
+  });
+
   test("frames every sandbox the app embeds, each origin once", () => {
     const frameDirective = buildContentSecurityPolicy(NONCE, environment)
       .split("; ")

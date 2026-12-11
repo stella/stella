@@ -95,7 +95,10 @@ export const buildContentSecurityPolicy = (
     `connect-src ${[...new Set(connectSources)].join(" ")}`,
     "worker-src 'self' blob:",
     `frame-src 'self' blob: ${sandboxOrigins.join(" ")}`,
-    "media-src 'self' blob: data:",
+    // A stored file the page shows loads from its storage link (an API on
+    // another origin answers the link, `useMediaSource`); same-origin, the
+    // API redirects there.
+    `media-src 'self' blob: data: ${documentOrigin}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

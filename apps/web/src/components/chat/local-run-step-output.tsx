@@ -34,10 +34,16 @@ import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import {
+  EAGER_MEDIA_LOADING,
+  useMediaSource,
+  USER_FILE_RENDITION,
+  userFileOf,
+} from "@/lib/files/api-file-source";
+import type { ApiFile } from "@/lib/files/api-file-source";
 import { queryView } from "@/lib/query-view.logic";
 import { type SafeId, toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { getUserFileContentUrl } from "@/lib/user-files";
 
 const DIFF_TONE_CLASS = {
   file: "text-foreground font-medium",
@@ -77,6 +83,30 @@ const DiffText = ({ text }: { text: string }) => {
       {rest !== "" && <span className="block">{rest}</span>}
     </>
   );
+};
+
+/** The image a step viewed, as the run stored it. */
+const StoredStepImage = ({ file, name }: { file: ApiFile; name: string }) => {
+  const t = useTranslations();
+  const view = useMediaSource({ type: "api_file", file }, EAGER_MEDIA_LOADING);
+  switch (view.status) {
+    case "pending":
+      return <Note pending>{t("common.loading")}</Note>;
+    case "ready":
+      return (
+        <img
+          alt={name}
+          className="border-border/50 max-h-96 max-w-full rounded-sm border object-contain"
+          onError={view.onError}
+          src={view.src}
+        />
+      );
+    case "unavailable":
+      return <Note>{t("common.loadFailed")}</Note>;
+    default:
+      view satisfies never;
+      return panic("Unhandled step image view");
+  }
 };
 
 const TEXT_KIND_LABEL_KEYS = {
@@ -286,15 +316,11 @@ const LocalRunStepContent = ({
   const { content } = output;
   switch (content.state) {
     case CHAT_LOCAL_RUN_STEP_CONTENT_STATE.stored: {
-      const src = getUserFileContentUrl(content.file.url);
-      return src === null ? (
+      const file = userFileOf(content.file.url, USER_FILE_RENDITION.content);
+      return file === null ? (
         panic("A stored step image names no file")
       ) : (
-        <img
-          alt={name}
-          className="border-border/50 max-h-96 max-w-full rounded-sm border object-contain"
-          src={src}
-        />
+        <StoredStepImage file={file} name={name} />
       );
     }
     case CHAT_LOCAL_RUN_STEP_CONTENT_STATE.arriving:

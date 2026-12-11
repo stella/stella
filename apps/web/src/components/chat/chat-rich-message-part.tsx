@@ -51,9 +51,15 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
+import {
+  EAGER_MEDIA_LOADING,
+  useMediaSource,
+  USER_FILE_RENDITION,
+  userFileOf,
+} from "@/lib/files/api-file-source";
+import type { MediaSource } from "@/lib/files/api-file-source";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
-import { getUserFileContentUrl } from "@/lib/user-files";
 import { useResourceQuery } from "@/lib/workspace-realtime";
 
 export type RichChatPart = Extract<
@@ -91,7 +97,9 @@ const LazyGeneratedVisual = lazy(async () => {
 export const isRichChatPart = (part: ChatPart): part is RichChatPart =>
   part.type === "audio" || part.type === "video" || part.type === "ui-resource";
 
-export const toRenderableMediaSource = (part: MediaChatPart): string | null => {
+export const toRenderableMediaSource = (
+  part: MediaChatPart,
+): MediaSource | null => {
   const mimePrefix = `${part.type}/`;
   const { source } = part;
   const { mimeType } = source;
@@ -113,7 +121,7 @@ export const toRenderableMediaSource = (part: MediaChatPart): string | null => {
       ) {
         return null;
       }
-      return `data:${mimeType};base64,${source.value}`;
+      return { type: "url", url: `data:${mimeType};base64,${source.value}` };
     case "url": {
       if (mimeType && !mimeType.startsWith(mimePrefix)) {
         return null;
@@ -121,16 +129,16 @@ export const toRenderableMediaSource = (part: MediaChatPart): string | null => {
       if (source.value.length > CHAT_RICH_PART_LIMITS.mediaUrlMaxChars) {
         return null;
       }
-      const storedFileUrl = getUserFileContentUrl(source.value);
-      if (storedFileUrl) {
-        return storedFileUrl;
+      const storedFile = userFileOf(source.value, USER_FILE_RENDITION.content);
+      if (storedFile !== null) {
+        return { type: "api_file", file: storedFile };
       }
       if (!URL.canParse(source.value)) {
         return null;
       }
       const { protocol } = new URL(source.value);
       return protocol === "http:" || protocol === "https:"
-        ? source.value
+        ? { type: "url", url: source.value }
         : null;
     }
     // A provider file handle has no browser URL.
@@ -375,10 +383,32 @@ const McpAppFrame = ({
 };
 
 const MediaPart = ({ part }: { part: MediaChatPart }) => {
-  const t = useTranslations();
   const source = toRenderableMediaSource(part);
   if (!source) {
     return <RichContentRefused refusal="media-source" />;
+  }
+  return <MediaPlayer part={part} source={source} />;
+};
+
+const MediaPlayer = ({
+  part,
+  source,
+}: {
+  part: MediaChatPart;
+  source: MediaSource;
+}) => {
+  const t = useTranslations();
+  const view = useMediaSource(source, EAGER_MEDIA_LOADING);
+  switch (view.status) {
+    case "pending":
+      return <RichContentStatus loading />;
+    case "unavailable":
+      return <RichContentStatus />;
+    case "ready":
+      break;
+    default:
+      view satisfies never;
+      return panic("Unhandled media view");
   }
   const mimeType = part.source.mimeType;
   if (part.type === "audio") {
@@ -386,8 +416,9 @@ const MediaPart = ({ part }: { part: MediaChatPart }) => {
       "aria-label": t("chat.audioContent"),
       className: "w-full max-w-xl",
       controls: true,
+      onError: view.onError,
       preload: "none",
-      src: source,
+      src: view.src,
     });
   }
   return createElement(
@@ -399,7 +430,8 @@ const MediaPart = ({ part }: { part: MediaChatPart }) => {
       preload: "none",
     },
     createElement("source", {
-      src: source,
+      onError: view.onError,
+      src: view.src,
       ...(mimeType ? { type: mimeType } : {}),
     }),
   );
