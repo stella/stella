@@ -22,12 +22,13 @@ export const DocumentMarkPageLayer = ({ pageId }: { pageId: string }) => {
     return null;
   }
   const pageNumber = surface.pageNumberOf(pageId);
-  return pageNumber === null ? null : (
+  const marks =
+    pageNumber === null ? undefined : surface.marksByPage.get(pageNumber);
+  return marks === undefined ? null : (
     <DocumentMarkBoxes
-      activeId={surface.activeId}
-      hoveredId={surface.hoveredId}
-      marks={surface.marks}
-      pageNumber={pageNumber}
+      active={surface.active}
+      hovered={surface.hovered}
+      marks={marks}
       viewport={viewport}
     />
   );
