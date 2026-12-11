@@ -619,6 +619,7 @@
       "sharepointFileTooLarge": "هذا الملف كبير جدًا بحيث لا يمكن استيراده.",
       "sharepointInvalidCursor": "تغيّرت القائمة أثناء التصفح. افتح المجلد مرة أخرى.",
       "sharepointLinkChanged": "تغيّر ربط هذا المستند بملفه للتو. حاول مرة أخرى.",
+      "sharepointNoFileContent": "لا يحتوي هذا المستند على ملف لحفظه في SharePoint أو OneDrive. أضف ملفًا إليه ثم حاول مرة أخرى.",
       "sharepointNotAFile": "يمكن استيراد الملفات فقط، وليس المجلدات أو دفاتر الملاحظات.",
       "sharepointNotConnected": "اربط حساب Microsoft الخاص بك لاستخدام SharePoint وOneDrive.",
       "sharepointNotFound": "هذا الموقع أو المكتبة أو الملف لم يعد موجودًا أو غير مشارك معك.",

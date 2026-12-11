@@ -619,6 +619,7 @@
       "sharepointFileTooLarge": "Šis failas per didelis importuoti.",
       "sharepointInvalidCursor": "Sąrašas pasikeitė naršant. Atidarykite aplanką iš naujo.",
       "sharepointLinkChanged": "Šio dokumento susiejimas su failu ką tik pasikeitė. Bandykite dar kartą.",
+      "sharepointNoFileContent": "Šiame dokumente nėra failo, kurį būtų galima įrašyti į SharePoint arba OneDrive. Pridėkite failą ir bandykite dar kartą.",
       "sharepointNotAFile": "Galima importuoti tik failus, o ne aplankus ar užrašų knygeles.",
       "sharepointNotConnected": "Norėdami naudoti SharePoint ir OneDrive, prijunkite savo Microsoft paskyrą.",
       "sharepointNotFound": "Šios svetainės, bibliotekos ar failo nebėra arba jis su jumis nebendrinamas.",

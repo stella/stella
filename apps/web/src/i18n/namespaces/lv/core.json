@@ -619,6 +619,7 @@
       "sharepointFileTooLarge": "Šis fails ir pārāk liels, lai to importētu.",
       "sharepointInvalidCursor": "Saraksts pārlūkošanas laikā mainījās. Atveriet mapi vēlreiz.",
       "sharepointLinkChanged": "Šī dokumenta saite ar failu tikko mainījās. Mēģiniet vēlreiz.",
+      "sharepointNoFileContent": "Šajā dokumentā nav faila, ko saglabāt pakalpojumā SharePoint vai OneDrive. Pievienojiet tam failu un mēģiniet vēlreiz.",
       "sharepointNotAFile": "Importēt var tikai failus, nevis mapes vai piezīmju grāmatiņas.",
       "sharepointNotConnected": "Lai izmantotu SharePoint un OneDrive, pievienojiet savu Microsoft kontu.",
       "sharepointNotFound": "Šīs vietnes, bibliotēkas vai faila vairs nav, vai arī tas netiek koplietots ar jums.",

@@ -30,6 +30,7 @@ import { createTestState } from "@stll/test-state";
 
 import {
   entities,
+  fields,
   organizationSettings,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
   sharepointConnections,
@@ -548,6 +549,22 @@ describe("pushing a document to its file", () => {
     expect((await storedLink(entityId)).status).toBe(
       SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
     );
+  });
+
+  test("a document whose current version holds no file is refused before any Graph call", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await testDb.delete(fields).where(eq(fields.entityVersionId, versionId));
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.status).toBe(409);
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.noFileContent,
+    });
+    expect(graph.requests).toEqual([]);
+    expect(await attemptsOf(entityId)).toEqual([]);
   });
 
   test("a pushed document whose file then moved on is not reported in sync", async () => {

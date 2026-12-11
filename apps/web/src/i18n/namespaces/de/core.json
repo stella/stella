@@ -619,6 +619,7 @@
       "sharepointFileTooLarge": "Diese Datei ist zu groß für den Import.",
       "sharepointInvalidCursor": "Die Liste hat sich während des Durchsuchens geändert. Öffnen Sie den Ordner erneut.",
       "sharepointLinkChanged": "Die Verknüpfung dieses Dokuments mit seiner Datei wurde gerade geändert. Versuchen Sie es erneut.",
+      "sharepointNoFileContent": "Dieses Dokument enthält keine Datei, die in SharePoint oder OneDrive gespeichert werden kann. Fügen Sie eine Datei hinzu und versuchen Sie es erneut.",
       "sharepointNotAFile": "Es können nur Dateien importiert werden, keine Ordner oder Notizbücher.",
       "sharepointNotConnected": "Verbinden Sie Ihr Microsoft-Konto, um SharePoint und OneDrive zu verwenden.",
       "sharepointNotFound": "Diese Website, Bibliothek oder Datei existiert nicht mehr oder ist nicht für Sie freigegeben.",

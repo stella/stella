@@ -3654,6 +3654,7 @@
   "errors.apiCodes.sharepointFileTooLarge": "This file is too large to import.",
   "errors.apiCodes.sharepointInvalidCursor": "The list changed while you were browsing. Open the folder again.",
   "errors.apiCodes.sharepointLinkChanged": "This document's link to its file just changed. Try again.",
+  "errors.apiCodes.sharepointNoFileContent": "This document has no file to save to SharePoint or OneDrive. Add a file to it, then try again.",
   "errors.apiCodes.sharepointNotAFile": "Only files can be imported, not folders or notebooks.",
   "errors.apiCodes.sharepointNotConnected": "Connect your Microsoft account to use SharePoint and OneDrive.",
   "errors.apiCodes.sharepointNotFound": "This site, library or file no longer exists or is not shared with you.",

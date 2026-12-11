@@ -619,6 +619,7 @@
       "sharepointFileTooLarge": "See fail on importimiseks liiga suur.",
       "sharepointInvalidCursor": "Loend muutus sirvimise ajal. Avage kaust uuesti.",
       "sharepointLinkChanged": "Selle dokumendi seos failiga muutus just. Proovige uuesti.",
+      "sharepointNoFileContent": "Selles dokumendis pole faili, mida SharePointi või OneDrive'i salvestada. Lisage sellele fail ja proovige uuesti.",
       "sharepointNotAFile": "Importida saab ainult faile, mitte kaustu ega märkmikke.",
       "sharepointNotConnected": "SharePointi ja OneDrive'i kasutamiseks ühendage oma Microsofti konto.",
       "sharepointNotFound": "See sait, teek või fail ei ole enam olemas või seda ei ole teiega jagatud.",

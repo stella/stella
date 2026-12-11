@@ -35,6 +35,8 @@ export const SHAREPOINT_REFUSAL_CODE = {
   notLinked: "sharepoint_not_linked",
   /** Only a document kept up to date with its file (a synced link) is written back to it. */
   notSynced: "sharepoint_not_synced",
+  /** The document's current version holds no file, or an empty one: nothing to write. */
+  noFileContent: "sharepoint_no_file_content",
   /** The linked file was deleted in SharePoint, or the caller can no longer see it. */
   remoteDeleted: "sharepoint_remote_deleted",
   /** The link changed while the request ran; read it and send it again. */

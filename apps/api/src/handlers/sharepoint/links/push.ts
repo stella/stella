@@ -118,6 +118,20 @@ const readCurrentFile = async (
   return versionId === null ? null : { versionId, fieldId };
 };
 
+/**
+ * A version without a file, or with an empty one, holds nothing an upload
+ * can carry: the file cell of a linked document can be cleared after its
+ * import.
+ */
+const nothingToPushError = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.noFileContent,
+    message:
+      "The document's current version holds no file content to write to SharePoint",
+    hint: "Save a file to the document, then push it.",
+  });
+
 const pushSharepointLink = createSafeHandler(
   config,
   async function* ({
@@ -180,8 +194,7 @@ const pushSharepointLink = createSafeHandler(
       ),
     );
     if (current === null) {
-      // A linked document is an imported file; every version holds one.
-      return panic("A linked document has no current file");
+      return Result.err(nothingToPushError());
     }
     const { versionId, fieldId } = current;
     const file = yield* Result.await(
@@ -199,6 +212,9 @@ const pushSharepointLink = createSafeHandler(
     const scanned = yield* Result.await(
       readEntityVersionFile(file, organizationId, request.signal),
     );
+    if (scanned.bytes.byteLength === 0) {
+      return Result.err(nothingToPushError());
+    }
     const outcome = yield* Result.await(
       withSharepointGraph({
         capability: "files.readwrite",
