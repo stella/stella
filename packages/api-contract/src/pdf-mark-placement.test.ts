@@ -37,7 +37,7 @@ const EPSILON = 1e-6;
 describe("readPdfPageGlyphText", () => {
   test("an upright glyph box reaches below the baseline; no box shrinks", () => {
     assertProperty(
-      "pdf glyph boxes span the nominal band when upright and never shrink",
+      "an upright glyph box reaches below the baseline; no box shrinks",
       fc.property(glyph, (char) => {
         const [box] = readPdfPageGlyphText({
           lines: [{ spans: [{ chars: [char] }] }],
