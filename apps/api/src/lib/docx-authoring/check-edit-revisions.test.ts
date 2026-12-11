@@ -44,7 +44,7 @@ const moveFrom = (by: RevisionStamp, content: string) =>
 const moveTo = (by: RevisionStamp, content: string) =>
   `<w:moveTo ${stamp(by)}>${content}</w:moveTo>`;
 const paragraph = (content: string) => `<w:p>${content}</w:p>`;
-const markRevision = (kind: "ins" | "del", by: RevisionStamp) =>
+const markRevision = (kind: "ins" | "del" | "moveFrom", by: RevisionStamp) =>
   `<w:${kind} ${stamp(by)}/>`;
 const paragraphWithMark = (marks: string, content: string) =>
   `<w:p><w:pPr><w:rPr>${marks}</w:rPr></w:pPr>${content}</w:p>`;
@@ -217,29 +217,73 @@ describe("checkDocxEditRevisions", () => {
     );
   });
 
-  test("refuses acting-author text in a paragraph whose mark another author deleted", async () => {
-    const source =
-      paragraphWithMark(markRevision("del", other(1)), run("Clause one.")) +
-      paragraph(run("Clause two."));
-    await expectFailure(
-      source,
-      paragraphWithMark(
-        markRevision("del", other(1)),
-        run("Clause one.") + ins(acting(2), run(" Added sentence.")),
-      ) + paragraph(run("Clause two.")),
-      DOCX_EDIT_REVISION_FAILURES.insertionBeforeForeignMarkRemoval,
-    );
-  });
-
-  test("passes acting-author text in that paragraph when the edit also revises its mark", async () => {
+  test("passes acting-author text in a paragraph whose mark alone another author deleted", async () => {
     const source =
       paragraphWithMark(markRevision("del", other(1)), run("Clause one.")) +
       paragraph(run("Clause two."));
     await expectPass(
       source,
       paragraphWithMark(
-        markRevision("ins", acting(3)) + markRevision("del", other(1)),
+        markRevision("del", other(1)),
         run("Clause one.") + ins(acting(2), run(" Added sentence.")),
+      ) + paragraph(run("Clause two.")),
+    );
+  });
+
+  test("refuses acting-author text in a paragraph another author deleted in full", async () => {
+    const deleted =
+      paragraphWithMark(
+        markRevision("del", other(1)),
+        del(other(2), deletedRun("Clause one.")),
+      ) + paragraph(run("Clause two."));
+    await expectFailure(
+      deleted,
+      paragraphWithMark(
+        markRevision("del", other(1)),
+        del(other(2), deletedRun("Clause one.")) +
+          ins(acting(3), run(" Added sentence.")),
+      ) + paragraph(run("Clause two.")),
+      DOCX_EDIT_REVISION_FAILURES.insertionInForeignDeletedParagraph,
+    );
+    const moved =
+      paragraphWithMark(
+        markRevision("moveFrom", other(1)),
+        moveFrom(other(2), run("Clause one.")),
+      ) + paragraph(run("Clause two."));
+    await expectFailure(
+      moved,
+      paragraphWithMark(
+        markRevision("moveFrom", other(1)),
+        moveFrom(other(2), run("Clause one.")) +
+          ins(acting(3), run(" Added sentence.")),
+      ) + paragraph(run("Clause two.")),
+      DOCX_EDIT_REVISION_FAILURES.insertionInForeignDeletedParagraph,
+    );
+    const empty =
+      paragraphWithMark(markRevision("del", other(1)), "") +
+      paragraph(run("Clause two."));
+    await expectFailure(
+      empty,
+      paragraphWithMark(
+        markRevision("del", other(1)),
+        ins(acting(3), run("Added sentence.")),
+      ) + paragraph(run("Clause two.")),
+      DOCX_EDIT_REVISION_FAILURES.insertionInForeignDeletedParagraph,
+    );
+  });
+
+  test("passes acting-author text in a fully deleted paragraph when the edit also revises its mark", async () => {
+    const source =
+      paragraphWithMark(
+        markRevision("del", other(1)),
+        del(other(2), deletedRun("Clause one.")),
+      ) + paragraph(run("Clause two."));
+    await expectPass(
+      source,
+      paragraphWithMark(
+        markRevision("ins", acting(4)) + markRevision("del", other(1)),
+        del(other(2), deletedRun("Clause one.")) +
+          ins(acting(3), run(" Added sentence.")),
       ) + paragraph(run("Clause two.")),
     );
   });

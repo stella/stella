@@ -27,10 +27,10 @@ export const DOCX_EDIT_REVISION_FAILURES = {
   /** New acting-author text sits inside another author's pending removal. */
   insertionInForeignRemoval: "insertion-in-foreign-removal",
   /**
-   * New acting-author text sits in a paragraph whose mark another author
-   * removed, so accepting that removal joins it to the next paragraph.
+   * New acting-author text sits in a paragraph another author deleted in
+   * full, so it survives that deletion and joins the next paragraph.
    */
-  insertionBeforeForeignMarkRemoval: "insertion-before-foreign-mark-removal",
+  insertionInForeignDeletedParagraph: "insertion-in-foreign-deleted-paragraph",
   /** The tracked changes of either document could not be read. */
   unreadableDocument: "unreadable-document",
 } as const;
@@ -47,11 +47,11 @@ const FAILURE_MESSAGES = {
     "The edit was not saved: it placed new text inside text another author " +
     "has deleted or moved away, where it would vanish once that change is " +
     "accepted. Edit text outside the other author's pending deletion.",
-  [DOCX_EDIT_REVISION_FAILURES.insertionBeforeForeignMarkRemoval]:
-    "The edit was not saved: it added text to a paragraph whose paragraph " +
-    "break another author has deleted, so the text would run into the next " +
-    "paragraph once that change is accepted. Edit a different paragraph, or " +
-    "ask the user to accept or reject that change first.",
+  [DOCX_EDIT_REVISION_FAILURES.insertionInForeignDeletedParagraph]:
+    "The edit was not saved: it added text to a paragraph another author " +
+    "has deleted entirely, so the text would run into the next paragraph " +
+    "once that deletion is accepted. Edit a different paragraph, or ask the " +
+    "user to accept or reject that deletion first.",
   [DOCX_EDIT_REVISION_FAILURES.unreadableDocument]:
     "The edit was not saved: the tracked changes of the document could not " +
     "be read to verify it. The document is unchanged.",
@@ -127,8 +127,8 @@ type RevisionProfile = {
   foreign: Tally;
   /** Acting-author insertions nested in another author's removal. */
   insertedInForeignRemoval: Tally;
-  /** Acting-author insertions in a paragraph whose mark another removed. */
-  insertedBeforeForeignMarkRemoval: Tally;
+  /** Acting-author insertions in a paragraph another author deleted in full. */
+  insertedInForeignDeletedParagraph: Tally;
 };
 
 const tally = (counts: Tally, key: string, unit: string) => {
@@ -158,7 +158,14 @@ type Frame =
   | { role: "text"; name: string }
   | { role: "skipped"; name: string };
 
-type ParagraphState = { foreignMarkRemoval: boolean; actingMark: boolean };
+type ParagraphState = {
+  foreignMarkRemoval: boolean;
+  actingMark: boolean;
+  /** Any content outside acting insertions and other authors' removals. */
+  keepsContent: boolean;
+  /** Acting-insertion units, tallied at close if the paragraph is deleted. */
+  actingInsertions: { key: string; unit: string }[];
+};
 type RunState = { formatting: Revision | null };
 
 const attribute = (tag: SaxesTagNS, local: string): string => {
@@ -218,6 +225,7 @@ const readStoryPart = ({
         ? openRevisions
         : [...openRevisions, formatting];
     let actingInsertion: Revision | null = null;
+    let foreignRemoval = false;
     for (const revision of chain) {
       if (revision.acting) {
         if (INSERTION_KINDS.has(revision.kind)) {
@@ -225,9 +233,14 @@ const readStoryPart = ({
         }
       } else {
         tally(profile.foreign, revision.key, unit);
+        foreignRemoval ||= REMOVAL_KINDS.has(revision.kind);
       }
     }
+    const paragraph = paragraphs.at(-1);
     if (actingInsertion === null) {
+      if (paragraph && !foreignRemoval) {
+        paragraph.keepsContent = true;
+      }
       return;
     }
     for (const revision of chain) {
@@ -239,14 +252,7 @@ const readStoryPart = ({
         );
       }
     }
-    const paragraph = paragraphs.at(-1);
-    if (paragraph?.foreignMarkRemoval === true && !paragraph.actingMark) {
-      tally(
-        profile.insertedBeforeForeignMarkRemoval,
-        actingInsertion.key,
-        unit,
-      );
-    }
+    paragraph?.actingInsertions.push({ key: actingInsertion.key, unit });
   };
 
   const open = (tag: SaxesTagNS): Frame => {
@@ -266,7 +272,12 @@ const readStoryPart = ({
     const name = tag.local;
     const grandparent = frames.at(-2)?.name ?? "";
     if (name === "p") {
-      paragraphs.push({ foreignMarkRemoval: false, actingMark: false });
+      paragraphs.push({
+        foreignMarkRemoval: false,
+        actingMark: false,
+        keepsContent: false,
+        actingInsertions: [],
+      });
       return { role: "paragraph", name };
     }
     if (name === "r") {
@@ -286,6 +297,11 @@ const readStoryPart = ({
             paragraph.actingMark = true;
           }
         } else {
+          // Matched by count per group, not by paragraph: a split gives the
+          // half that keeps the mark a new paraId, so paragraph identity
+          // would refuse ordinary splits. The cost: one edit that resolves
+          // such a mark revision and fabricates an identically stamped one
+          // elsewhere goes unnoticed.
           tally(profile.foreign, revision.key, PARAGRAPH_MARK_UNIT);
           if (paragraph && REMOVAL_KINDS.has(revision.kind)) {
             paragraph.foreignMarkRemoval = true;
@@ -333,7 +349,16 @@ const readStoryPart = ({
         return;
       }
       case "paragraph": {
-        paragraphs.pop();
+        const paragraph = paragraphs.pop();
+        if (
+          paragraph?.foreignMarkRemoval === true &&
+          !paragraph.actingMark &&
+          !paragraph.keepsContent
+        ) {
+          for (const { key, unit } of paragraph.actingInsertions) {
+            tally(profile.insertedInForeignDeletedParagraph, key, unit);
+          }
+        }
         return;
       }
       case "run": {
@@ -392,7 +417,7 @@ const readRevisionProfile = async (
   const profile: RevisionProfile = {
     foreign: new Map(),
     insertedInForeignRemoval: new Map(),
-    insertedBeforeForeignMarkRemoval: new Map(),
+    insertedInForeignDeletedParagraph: new Map(),
   };
   const parts = await Result.tryPromise({
     try: async () => {
@@ -441,9 +466,12 @@ type CheckDocxEditRevisionsInput = {
  *    (`w:rPrChange`) are groups like any other.
  * 2. No new acting-author insertion sits inside another author's `w:del` or
  *    `w:moveFrom`.
- * 3. No new acting-author insertion sits in a paragraph whose mark carries
- *    another author's removal, unless the acting author also revised that
- *    mark.
+ * 3. No new acting-author insertion sits in a paragraph another author
+ *    deleted in full: its mark carries another author's removal and all its
+ *    other content (if any) sits inside other authors' `w:del` or
+ *    `w:moveFrom`, unless the acting author also revised that mark. A
+ *    deleted mark alone means the paragraphs are meant to merge, so editing
+ *    its text is fine.
  *
  * "New" means not already present in the source under the same groups, so
  * an earlier session's revisions never fail a later edit.
@@ -478,13 +506,13 @@ export const checkDocxEditRevisions = async ({
   }
   if (
     exceeds(
-      after.insertedBeforeForeignMarkRemoval,
-      before.insertedBeforeForeignMarkRemoval,
+      after.insertedInForeignDeletedParagraph,
+      before.insertedInForeignDeletedParagraph,
     )
   ) {
     return Result.err(
       revisionError(
-        DOCX_EDIT_REVISION_FAILURES.insertionBeforeForeignMarkRemoval,
+        DOCX_EDIT_REVISION_FAILURES.insertionInForeignDeletedParagraph,
       ),
     );
   }

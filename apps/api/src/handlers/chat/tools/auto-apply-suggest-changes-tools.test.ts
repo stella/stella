@@ -29,6 +29,7 @@ import type { CreateAutoApplySuggestChangesToolsProps } from "@/api/handlers/cha
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
+import { checkDocxEditRevisions } from "@/api/lib/docx-authoring/check-edit-revisions";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer as createEntityVersionFromBufferWithDependencies } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { CreateEntityVersionFromBufferDependencies } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
@@ -888,11 +889,19 @@ describe("createAutoApplySuggestChangesTools", () => {
       return block;
     };
 
-    const executeEdit = async (
-      find: string,
-      replace: string,
-      prefix: string,
-    ) => {
+    type ExecuteEditOptions = {
+      find: string;
+      replace: string;
+      prefix: string;
+      revisionCheck?: CreateAutoApplySuggestChangesToolsProps["checkDocxEditRevisions"];
+    };
+
+    const executeEdit = async ({
+      find,
+      replace,
+      prefix,
+      revisionCheck,
+    }: ExecuteEditOptions) => {
       const { tx, insertedTables } = buildTx({ preferredName: "Alice Author" });
       const { safeDb } = createScopedDbMock(tx);
       const source = await seedReviewedDocx();
@@ -905,6 +914,9 @@ describe("createAutoApplySuggestChangesTools", () => {
         recordAuditEvent: async () => undefined,
         docxEditRepresentation: "tracked-changes",
         expectedCurrentVersionId: entityVersionId,
+        ...(revisionCheck === undefined
+          ? {}
+          : { checkDocxEditRevisions: revisionCheck }),
       });
       const execute = tools[SUGGEST_CHANGES_TOOL_NAME].execute;
       if (!execute) {
@@ -928,11 +940,11 @@ describe("createAutoApplySuggestChangesTools", () => {
     };
 
     test("writes an edit inside the other author's insertion and keeps that insertion", async () => {
-      const { outcome } = await executeEdit(
-        "agreed rent",
-        "fixed rent",
-        "The lessee",
-      );
+      const { outcome } = await executeEdit({
+        find: "agreed rent",
+        replace: "fixed rent",
+        prefix: "The lessee",
+      });
 
       expect(Result.isOk(outcome) ? outcome.value.success : outcome.error).toBe(
         true,
@@ -945,17 +957,37 @@ describe("createAutoApplySuggestChangesTools", () => {
       );
     });
 
-    test("refuses an edit to a paragraph whose mark the other author deleted and writes nothing", async () => {
-      const { outcome, insertedTables } = await executeEdit(
-        "terminate",
-        "end",
-        "Either party",
+    test("writes an edit to a paragraph whose mark alone the other author deleted", async () => {
+      const { outcome } = await executeEdit({
+        find: "terminate",
+        replace: "end",
+        prefix: "Either party",
+      });
+
+      expect(Result.isOk(outcome) ? outcome.value.success : outcome.error).toBe(
+        true,
       );
+      expect(requestKeys("PUT")).toHaveLength(1);
+    });
+
+    test("refuses an edit whose revisions fail the tracked-change check and writes nothing", async () => {
+      // Checking against another author makes the edit's own revisions read
+      // as revisions attributed to someone else.
+      const { outcome, insertedTables } = await executeEdit({
+        find: "monthly",
+        replace: "weekly",
+        prefix: "The lessee",
+        revisionCheck: async (input) =>
+          await checkDocxEditRevisions({
+            ...input,
+            actingAuthor: "Bob Counsel",
+          }),
+      });
 
       expect(Result.isError(outcome) ? outcome.error : null).toMatchObject({
         _tag: "ChatToolError",
-        kind: "invalid-input",
-        message: expect.stringContaining("run into the next paragraph"),
+        kind: "server-defect",
+        message: expect.stringContaining("another author"),
       });
       expect(requestKeys("PUT")).toEqual([]);
       expect(insertedTables).toEqual([]);

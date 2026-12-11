@@ -112,7 +112,7 @@ const SUGGEST_CHANGES_AUTHOR_NAME_REQUIRED_CODE = "author_name_required";
 const REVISION_FAILURE_TOOL_ERROR_KIND = {
   [DOCX_EDIT_REVISION_FAILURES.foreignRevisionChanged]: "server-defect",
   [DOCX_EDIT_REVISION_FAILURES.insertionInForeignRemoval]: "invalid-input",
-  [DOCX_EDIT_REVISION_FAILURES.insertionBeforeForeignMarkRemoval]:
+  [DOCX_EDIT_REVISION_FAILURES.insertionInForeignDeletedParagraph]:
     "invalid-input",
   [DOCX_EDIT_REVISION_FAILURES.unreadableDocument]: "server-defect",
 } as const satisfies Record<DocxEditRevisionFailure, ChatToolErrorKind>;
@@ -313,6 +313,7 @@ export type CreateAutoApplySuggestChangesToolsProps = {
   createEntityVersionFromBuffer?: typeof createEntityVersionFromBuffer;
   getScanWarnings?: typeof getScanWarnings;
   scanFile?: typeof scanFile;
+  checkDocxEditRevisions?: typeof checkDocxEditRevisions;
 };
 
 /**
@@ -351,6 +352,7 @@ export const createAutoApplySuggestChangesTools = ({
   createEntityVersionFromBuffer: createVersion = createEntityVersionFromBuffer,
   getScanWarnings: getWarnings = getScanWarnings,
   scanFile: scan = scanFile,
+  checkDocxEditRevisions: checkRevisions = checkDocxEditRevisions,
 }: CreateAutoApplySuggestChangesToolsProps) => {
   const suggestChanges = buildAutoApplyOptions(expectedCurrentVersionId);
   const toolOptions: FolioAgentToolOptions = { suggestChanges };
@@ -480,7 +482,7 @@ export const createAutoApplySuggestChangesTools = ({
           );
         }
 
-        const revisionCheck = await checkDocxEditRevisions({
+        const revisionCheck = await checkRevisions({
           source: loaded.scanned.bytes,
           output: edited,
           actingAuthor: authorName ?? "",

@@ -39,6 +39,9 @@ const PARAGRAPHS = {
     "<w:r><w:t>Either party may terminate this agreement</w:t></w:r></w:p>",
   afterMarkDeletion:
     "<w:p><w:r><w:t>by written notice to the other party.</w:t></w:r></w:p>",
+  fullDeletion:
+    `<w:p><w:pPr><w:rPr><w:del w:id="10" ${OTHER}/></w:rPr></w:pPr>` +
+    `<w:del w:id="11" ${OTHER}><w:r><w:delText>The deposit is forfeited on late payment.</w:delText></w:r></w:del></w:p>`,
   moveSource:
     `<w:p><w:moveFromRangeStart w:id="4" w:name="move1" ${SECOND_OTHER}/>` +
     `<w:moveFrom w:id="5" ${SECOND_OTHER}><w:r><w:t>Disputes go to the courts of Brno.</w:t></w:r></w:moveFrom>` +
@@ -132,10 +135,12 @@ const checkEdit = async (
 };
 
 describe("checkDocxEditRevisions on engine output", () => {
-  test("fixture exposes every paragraph the edits target", () => {
+  test("fixture exposes every paragraph with visible text as an edit target", () => {
+    // Paragraphs another author deleted in full have no visible text, so the
+    // engine offers no block inside them to edit.
     expect(TARGETS.map((entry) => entry.paragraph).toSorted()).toEqual(
       FIXTURE_PARAGRAPHS.flatMap(({ name }) =>
-        name === "moveSource" ? [] : [name],
+        name === "moveSource" || name === "fullDeletion" ? [] : [name],
       ).toSorted(),
     );
   });
@@ -196,10 +201,7 @@ describe("checkDocxEditRevisions on engine output", () => {
     });
   }
 
-  test("refuses tracked text the engine adds to a paragraph whose mark another author deleted", async () => {
-    // The engine applies this edit and leaves the other author's pending mark
-    // deletion in place, so accepting that deletion would run the new text
-    // into the following paragraph.
+  test("passes a tracked edit in a paragraph whose mark alone another author deleted", async () => {
     const result = await checkEdit(
       [
         {
@@ -211,10 +213,7 @@ describe("checkDocxEditRevisions on engine output", () => {
       ],
       "tracked-changes",
     );
-    expect(result).toEqual({
-      applied: 1,
-      outcome: DOCX_EDIT_REVISION_FAILURES.insertionBeforeForeignMarkRemoval,
-    });
+    expect(result).toEqual({ applied: 1, outcome: "passed" });
   });
 
   test("refuses engine output whose new revisions are re-labelled to another author", async () => {
@@ -265,15 +264,9 @@ describe("checkDocxEditRevisions on engine output", () => {
       "„in writing“",
       "zwölf Monate",
     ] as const;
-    // Text-adding edits inside the paragraph whose mark another author
-    // deleted are refused by design (see the test above), so they are not
-    // generated here.
-    const textTargets = TARGETS.filter(
-      (entry) => entry.paragraph !== "markDeletion",
-    );
     const replaceInBlock = fc
       .record({
-        entry: fc.constantFrom(...textTargets),
+        entry: fc.constantFrom(...TARGETS),
         wordIndex: fc.nat(),
         replace: fc.constantFrom(...VOCABULARY),
       })
@@ -288,7 +281,7 @@ describe("checkDocxEditRevisions on engine output", () => {
       });
     const replaceBlock = fc
       .record({
-        entry: fc.constantFrom(...textTargets),
+        entry: fc.constantFrom(...TARGETS),
         text: fc.constantFrom(...VOCABULARY),
       })
       .map(({ entry, text }) => ({
@@ -312,7 +305,7 @@ describe("checkDocxEditRevisions on engine output", () => {
       .map((entry) => ({ type: "deleteBlock", blockId: entry.blockId }));
     const moveBlock = fc
       .record({
-        from: fc.constantFrom(...textTargets),
+        from: fc.constantFrom(...TARGETS),
         to: fc.constantFrom(...TARGETS),
       })
       .filter(({ from, to }) => from.blockId !== to.blockId)
