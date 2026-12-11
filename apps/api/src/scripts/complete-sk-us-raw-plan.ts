@@ -14,12 +14,15 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
+import type { Transaction } from "@/api/db/types";
 import type { SkUsListingFetchOutcome } from "@/api/handlers/case-law/ingestion/adapters/sk-us";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   pgTimestampCursorBoundary,
   pgTimestampCursorValue,
 } from "@/api/lib/db-pagination";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 
 export type SkUsRawCursor = {
   createdAt: string;
@@ -54,7 +57,7 @@ type CompleteSkUsRawOptions = {
 };
 
 /** A concurrent publisher observation wins; the repair never changes its hash. */
-export const completeSkUsRawStatement = ({
+const completeSkUsRawStatement = ({
   sourceId,
   id,
   oldKey,
@@ -70,6 +73,20 @@ export const completeSkUsRawStatement = ({
     AND text_withdrawn_at IS NULL
   RETURNING id
 `;
+
+export const completeSkUsRawTx = async (
+  tx: Transaction,
+  options: CompleteSkUsRawOptions,
+) => {
+  const updated = executedRows(
+    await tx.execute(completeSkUsRawStatement(options)),
+  );
+  // The compare-and-set proves which key the successful update replaced.
+  if (updated.length === 1 && options.oldKey !== options.newKey) {
+    await recordCorpusPackRefsTx(tx, [options.id]);
+  }
+  return updated;
+};
 
 export const SK_US_RAW_OUTCOMES = [
   "already_complete",

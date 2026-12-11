@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -8,16 +8,18 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/ingestion-types";
 import { assertProperty } from "@stll/property-testing";
 
-import { caseLawSources } from "@/api/db/schema";
+import { caseLawCorpusPackRefs, caseLawSources } from "@/api/db/schema";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { isRecord } from "@/api/lib/type-guards";
 import {
-  completeSkUsRawStatement,
+  completeSkUsRawTx,
   selectSkUsRawPageStatement,
 } from "@/api/scripts/complete-sk-us-raw-plan";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const MULTIPART_CONTENT_TYPE = SOURCE_RAW_ENVELOPE_CONTENT_TYPE;
@@ -34,6 +36,11 @@ beforeAll(async () => {
 afterAll(async () => {
   await client.close();
 });
+
+const completeRaw = async (options: Parameters<typeof completeSkUsRawTx>[1]) =>
+  await transactionScopedDb(db)(
+    async (tx) => await completeSkUsRawTx(tx, options),
+  );
 
 const createSource = async () => {
   const sourceId = createSafeId<"caseLawSource">();
@@ -275,6 +282,47 @@ test("source page selection uses the covering index without a table scan", async
   expect(plan).not.toContain("Sort");
 });
 
+test("completing a packed raw observation releases its pack reference", async () => {
+  const sourceId = await createSource();
+  const id = createSafeId<"caseLawDecision">();
+  const packKey = "case-law/packs/sk-us.stlpack";
+  const oldKey = formatCorpusLocation({
+    type: "packed",
+    packKey,
+    offset: 0,
+    length: 10,
+    sha256: "b".repeat(64),
+  });
+  await insertDecision({
+    sourceId,
+    id,
+    createdAt: "2026-03-01 12:00:00+00",
+    rawKey: oldKey,
+    contentType: "application/pdf",
+  });
+  await db.insert(caseLawCorpusPackRefs).values({
+    decisionId: id,
+    kind: "raw",
+    packKey,
+    location: oldKey,
+  });
+  const refs = async () =>
+    await db
+      .select()
+      .from(caseLawCorpusPackRefs)
+      .where(eq(caseLawCorpusPackRefs.decisionId, id));
+  expect(await refs()).toHaveLength(1);
+  const updated = await completeRaw({
+    sourceId,
+    id,
+    oldKey,
+    oldContentType: "application/pdf",
+    newKey: `case-law/raw/completed/${id}`,
+  });
+  expect(updated).toHaveLength(1);
+  expect(await refs()).toEqual([]);
+});
+
 test("a raw pointer completion changes only the pointer and content type", async () => {
   const sourceId = await createSource();
   const id = createSafeId<"caseLawDecision">();
@@ -294,17 +342,13 @@ test("a raw pointer completion changes only the pointer and content type", async
       FROM case_law_decisions d WHERE id = ${id}::uuid
     `),
   );
-  const updatedRows = executedRows(
-    await db.execute(
-      completeSkUsRawStatement({
-        sourceId,
-        id,
-        oldKey,
-        newKey,
-        oldContentType: "application/pdf",
-      }),
-    ),
-  );
+  const updatedRows = await completeRaw({
+    sourceId,
+    id,
+    oldKey,
+    newKey,
+    oldContentType: "application/pdf",
+  });
   expect(updatedRows).toHaveLength(1);
   const afterRows = executedRows(
     await db.execute(sql`
@@ -343,17 +387,13 @@ test("a compare-and-set skips a pointer changed by a concurrent writer", async (
     UPDATE case_law_decisions SET source_raw_s3_key = ${writerKey}
     WHERE id = ${id}::uuid
   `);
-  const staleWrite = executedRows(
-    await db.execute(
-      completeSkUsRawStatement({
-        sourceId,
-        id,
-        oldKey,
-        newKey: `case-law/raw/completed/${id}`,
-        oldContentType: "application/pdf",
-      }),
-    ),
-  );
+  const staleWrite = await completeRaw({
+    sourceId,
+    id,
+    oldKey,
+    newKey: `case-law/raw/completed/${id}`,
+    oldContentType: "application/pdf",
+  });
   expect(staleWrite).toHaveLength(0);
 
   const winner = executedRows(
@@ -393,17 +433,13 @@ test("raw pointer completion compares nullable content types under an unchanged 
           WHERE id = ${id}::uuid
         `),
       );
-      const updated = executedRows(
-        await db.execute(
-          completeSkUsRawStatement({
-            sourceId,
-            id,
-            oldKey,
-            newKey,
-            oldContentType,
-          }),
-        ),
-      );
+      const updated = await completeRaw({
+        sourceId,
+        id,
+        oldKey,
+        newKey,
+        oldContentType,
+      });
       const unchanged = currentContentType === oldContentType;
       expect(updated).toHaveLength(unchanged ? 1 : 0);
       const after = executedRows(
@@ -448,17 +484,13 @@ test("a compare-and-set skips a redacted decision", async () => {
     UPDATE case_law_decisions SET redacted_at = now() WHERE id = ${id}::uuid
   `);
 
-  const rows = executedRows(
-    await db.execute(
-      completeSkUsRawStatement({
-        sourceId,
-        id,
-        oldKey,
-        newKey: `case-law/raw/completed/${id}`,
-        oldContentType: "application/pdf",
-      }),
-    ),
-  );
+  const rows = await completeRaw({
+    sourceId,
+    id,
+    oldKey,
+    newKey: `case-law/raw/completed/${id}`,
+    oldContentType: "application/pdf",
+  });
   expect(rows).toHaveLength(0);
 });
 
@@ -480,17 +512,13 @@ test("a compare-and-set cannot cross to another source", async () => {
     contentType: "application/pdf",
   });
 
-  const rows = executedRows(
-    await db.execute(
-      completeSkUsRawStatement({
-        sourceId: otherSourceId,
-        id,
-        oldKey,
-        newKey: `case-law/raw/completed/${id}`,
-        oldContentType: "application/pdf",
-      }),
-    ),
-  );
+  const rows = await completeRaw({
+    sourceId: otherSourceId,
+    id,
+    oldKey,
+    newKey: `case-law/raw/completed/${id}`,
+    oldContentType: "application/pdf",
+  });
   expect(rows).toHaveLength(0);
 });
 
@@ -505,15 +533,13 @@ test("an unchanged publisher observation skips after multipart completion", asyn
     rawKey: oldKey,
     contentType: "application/pdf",
   });
-  await db.execute(
-    completeSkUsRawStatement({
-      sourceId,
-      id,
-      oldKey,
-      newKey: `case-law/raw/completed/${id}`,
-      oldContentType: "application/pdf",
-    }),
-  );
+  await completeRaw({
+    sourceId,
+    id,
+    oldKey,
+    newKey: `case-law/raw/completed/${id}`,
+    oldContentType: "application/pdf",
+  });
 
   expect(
     shouldSkipRefresh({
