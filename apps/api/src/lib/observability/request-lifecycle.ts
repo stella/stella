@@ -400,8 +400,5 @@ export const requestCompletion: Middleware = async (ctx, inner) => {
     });
   }
 
-  if (!isLocalDevOpen() && shouldLogRequest(ctx.path)) {
-    await flushAnalytics(ctx.route);
-  }
   return response;
 };
