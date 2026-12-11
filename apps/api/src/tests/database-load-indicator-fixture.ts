@@ -9,7 +9,7 @@ import { withScratchDatabase } from "@/api/tests/scratch-database";
 /** Every migration that defines the indicator function, oldest first. */
 const INDICATOR_MIGRATIONS = [
   "20261003123600_database_load_indicators",
-  "20261211175730_database_load_indicators_vacuum_age",
+  "20261211212201_database_load_indicators_vacuum_age",
 ] as const;
 
 /**
