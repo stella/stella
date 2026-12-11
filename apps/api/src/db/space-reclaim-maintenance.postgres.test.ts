@@ -1,0 +1,540 @@
+import { panic, Result } from "better-result";
+import type { SQL } from "bun";
+import { describe, expect, test } from "bun:test";
+
+import { compareCodeUnit } from "@stll/collation";
+import { waitForExternalState } from "@stll/property-testing/external-state";
+import { createTestClock } from "@stll/test-kit";
+
+import { readOnlineIndexConfig } from "../env-online-index";
+import { holdCaseLawBulkLoadRun } from "../lib/db/aggregate-lock";
+import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
+import { isPgError, PG_ERROR } from "../lib/pg-error";
+import { withGatedTestClients } from "../tests/gated-test-database";
+import type { OnlineIndexGateOptions } from "./online-index-gate";
+import {
+  openOnlineIndexObserver,
+  openOnlineRepairConnection,
+} from "./online-index-observer";
+import type { OnlineMigrationConnection } from "./online-migration-connection";
+import { runSelectedOnlineMaintenance } from "./online-migrations";
+import {
+  estimateRebuiltIndexBytes,
+  requiredFreeBytes,
+  SPACE_RECLAIM_INDEXES,
+} from "./space-reclaim-maintenance";
+
+const runPostgresMaintenanceTests =
+  process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const UNIT = "space-reclaim";
+const PLENTY = Number.MAX_SAFE_INTEGER;
+const testClock = createTestClock();
+
+/** Marks a running load on a reserved test session, as the loader does. */
+const holdLoadRun = async (session: SQL) => {
+  await holdCaseLawBulkLoadRun({
+    query: async (query, params = []) =>
+      await session.unsafe<unknown[]>(query, [...params]),
+  });
+};
+// A table both the declared list and the fixture writer touch, small enough
+// to rebuild in the test database.
+const LEFTOVER_TARGET =
+  SPACE_RECLAIM_INDEXES.find(
+    ({ name }) => name === "corpus_index_projection_states_pkey",
+  ) ?? panic("The declared list names the projection states key");
+
+const oids = async (client: SQL) =>
+  Object.fromEntries(
+    (
+      await client<{ name: string; oid: number }[]>`
+        SELECT c.relname AS name, c.oid::bigint::float8 AS oid
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public'
+           AND c.relname = ANY(${SPACE_RECLAIM_INDEXES.map(({ name }) => name)})`
+    ).map(({ name, oid }) => [name, oid]),
+  );
+
+const artifacts = async (client: SQL) =>
+  await client<{ name: string; valid: boolean }[]>`
+    SELECT c.relname AS name, i.indisvalid AS valid
+      FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public' AND c.relname ~ '_cc(new|old)[0-9]*$'`;
+
+const receipt = async (client: SQL) =>
+  (
+    await client<{ cursor: string }[]>`
+      SELECT cursor FROM public.database_backfill_states WHERE name = ${UNIT}`
+  ).at(0)?.cursor;
+
+/**
+ * Leaves the invalid copy a cancelled `REINDEX INDEX CONCURRENTLY` commits:
+ * a writer's open transaction holds the build at its wait, and the build is
+ * cancelled there.
+ */
+const leaveRebuildLeftover = async (owner: SQL, openClient: () => SQL) => {
+  const writer = await openClient().reserve();
+  const builder = await openClient().reserve();
+  try {
+    await writer`BEGIN`;
+    await writer.unsafe(
+      `LOCK TABLE public.${LEFTOVER_TARGET.tableName} IN ROW EXCLUSIVE MODE`,
+    );
+    const pid =
+      (await builder<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`).at(0)
+        ?.pid ?? panic("Missing reindex backend PID");
+    const reindex = Result.tryPromise({
+      try: async () => {
+        await builder.unsafe(
+          `REINDEX INDEX CONCURRENTLY public.${LEFTOVER_TARGET.name}`,
+        );
+      },
+      catch: (cause: unknown) => cause,
+    });
+    try {
+      await waitForExternalState({
+        description: "PostgreSQL committed an invalid rebuild leftover",
+        read: async () =>
+          (await artifacts(owner)).some(
+            ({ name, valid }) =>
+              name.startsWith(`${LEFTOVER_TARGET.name}_ccnew`) && !valid,
+          ) || undefined,
+      });
+      expect(
+        (
+          await owner<
+            { cancelled: boolean }[]
+          >`SELECT pg_cancel_backend(${pid}) AS cancelled`
+        ).at(0)?.cancelled,
+      ).toBe(true);
+      const result = await reindex;
+      expect(
+        result.isErr() && isPgError(result.error, PG_ERROR.QUERY_CANCELED),
+      ).toBe(true);
+    } finally {
+      await writer`ROLLBACK`;
+      await reindex;
+    }
+  } finally {
+    await builder.release();
+    await writer.release();
+  }
+};
+
+type RunChecks = {
+  freeStorage?: () => RdsFreeStorageReading;
+  ebs?: OnlineIndexGateOptions["ebs"];
+  beforeReindex?: (
+    statement: string,
+    connection: OnlineMigrationConnection,
+  ) => Promise<void>;
+  /** Answers each rebuild as done without running it. */
+  dropRebuilds?: boolean;
+};
+
+const withFixture = async (
+  work: (fixture: {
+    owner: SQL;
+    openClient: () => SQL;
+    run: (
+      checks?: RunChecks,
+    ) => ReturnType<typeof runSelectedOnlineMaintenance>;
+  }) => Promise<void>,
+) => {
+  const url = process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+  const baseConfig = readOnlineIndexConfig();
+  const config = {
+    ...baseConfig,
+    health: { ...baseConfig.health, busyWindows: [] },
+    parallelWorkers: 0,
+    longHolderMs: 60_000,
+    idleHolderMs: 60_000,
+  };
+  await withGatedTestClients(url, async ({ openClient }) => {
+    const owner = openClient().sql;
+    await owner`DELETE FROM public.database_backfill_states WHERE name = ${UNIT}`;
+    await work({
+      owner,
+      openClient: () => openClient().sql,
+      run: async (checks) =>
+        await runSelectedOnlineMaintenance(
+          UNIT,
+          {
+            reserve: async () => {
+              const connection = await openOnlineRepairConnection(url);
+              return {
+                ...connection,
+                execute: async (statement, params) => {
+                  if (statement.startsWith("REINDEX INDEX CONCURRENTLY ")) {
+                    await checks?.beforeReindex?.(statement, connection);
+                    if (checks?.dropRebuilds === true) {
+                      return;
+                    }
+                  }
+                  await connection.execute(statement, params);
+                },
+              };
+            },
+          },
+          {
+            indexGate: {
+              ebs: checks?.ebs ?? { type: "disabled" },
+              config,
+              ...(checks?.ebs === undefined
+                ? {}
+                : { clock: () => testClock.now() }),
+            },
+            readFreeStorage: async () =>
+              checks?.freeStorage?.() ?? {
+                type: "available",
+                freeBytes: PLENTY,
+              },
+            reserveObserver: async () => await openOnlineIndexObserver(url),
+          },
+        ),
+    });
+  });
+};
+
+test("the free-space floor covers the rebuilt index twice, the WAL reserve and the floor", () => {
+  const gib = 1024 ** 3;
+  expect(
+    requiredFreeBytes({ rebuiltBytes: 10 * gib, walReserveBytes: 16 * gib }),
+  ).toBe(56 * gib);
+  expect(requiredFreeBytes({ rebuiltBytes: 0, walReserveBytes: 0 })).toBe(
+    20 * gib,
+  );
+});
+
+test("a rebuilt btree estimate packs aligned entries into fillfactor pages", () => {
+  // 8 KiB pages at fillfactor 90 hold (8192 - 40) * 0.9 = 7336 usable bytes.
+  // A bigint key aligns to 8 + 8 + 4 = 20 bytes per entry: 366 per page.
+  expect(
+    estimateRebuiltIndexBytes({
+      tuples: 366_000,
+      blockSize: 8192,
+      fillfactor: 90,
+      dataWidth: 8,
+      hasNulls: false,
+    }),
+  ).toBe(1001 * 8192);
+  // A null bitmap and an odd width both round up to the next 8 bytes.
+  expect(
+    estimateRebuiltIndexBytes({
+      tuples: 1000,
+      blockSize: 8192,
+      fillfactor: 100,
+      dataWidth: 13,
+      hasNulls: true,
+    }),
+  ).toBe(
+    (1 + Math.ceil(1000 / Math.floor((8192 - 40) / (16 + 16 + 4)))) * 8192,
+  );
+});
+
+describe.skipIf(!runPostgresMaintenanceTests)(
+  "space reclaim maintenance (PostgreSQL)",
+  () => {
+    test("every declared index exists in the migrated schema exactly as declared", async () => {
+      await withFixture(async ({ owner }) => {
+        const rows = await owner<
+          { name: string; table: string; unique: boolean; body: string }[]
+        >`
+          SELECT c.relname AS name, t.relname AS table, i.indisunique AS unique,
+                 substring(pg_get_indexdef(c.oid) FROM ' (ON .*)$') AS body
+            FROM pg_index i
+            JOIN pg_class c ON c.oid = i.indexrelid
+            JOIN pg_class t ON t.oid = i.indrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public'
+             AND c.relname = ANY(${SPACE_RECLAIM_INDEXES.map(({ name }) => name)})
+           ORDER BY c.relname`;
+        expect(rows).toEqual(
+          SPACE_RECLAIM_INDEXES.map((index) => ({
+            name: index.name,
+            table: index.tableName,
+            unique: index.isUnique,
+            body: index.definitionBody,
+          })).toSorted((left, right) => compareCodeUnit(left.name, right.name)),
+        );
+      });
+    });
+
+    test("rebuilds every declared index once, without a lock or statement deadline, and records each", async () => {
+      await withFixture(async ({ owner, run }) => {
+        const before = await oids(owner);
+        const settings: { lock: string; statement: string }[] = [];
+        expect(
+          await run({
+            beforeReindex: async (_statement, connection) => {
+              const row = (
+                await connection.query(
+                  "SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement",
+                )
+              ).at(0);
+              settings.push(row as { lock: string; statement: string });
+            },
+          }),
+        ).toMatchObject({ type: "done" });
+        expect(settings).toHaveLength(SPACE_RECLAIM_INDEXES.length);
+        expect(
+          new Set(settings.map((s) => `${s.lock}/${s.statement}`)),
+        ).toEqual(new Set(["0/0"]));
+        const after = await oids(owner);
+        for (const { name } of SPACE_RECLAIM_INDEXES) {
+          expect(after[name]).toBeDefined();
+          expect(after[name]).not.toBe(before[name]);
+        }
+        const saved = JSON.parse(
+          (await receipt(owner)) ?? panic("Missing receipt"),
+        ) as {
+          indexes: Record<
+            string,
+            { initialOid: number; afterBytes: number | null }
+          >;
+        };
+        for (const { name } of SPACE_RECLAIM_INDEXES) {
+          expect(saved.indexes[name]?.initialOid).toBe(before[name]);
+          expect(saved.indexes[name]?.afterBytes).toBeGreaterThan(0);
+        }
+        expect(await artifacts(owner)).toEqual([]);
+        // A rerun finds every receipt complete and rebuilds nothing.
+        expect(await run()).toMatchObject({ type: "done" });
+        expect(await oids(owner)).toEqual(after);
+      });
+    });
+
+    test("an index rebuilt before its receipt was saved is recorded, not built again", async () => {
+      await withFixture(async ({ owner, run }) => {
+        expect(await run()).toMatchObject({ type: "done" });
+        const after = await oids(owner);
+        const lost = SPACE_RECLAIM_INDEXES.at(1) ?? panic("Short list");
+        // The run stopped between the rebuild and the receipt write.
+        await owner`UPDATE public.database_backfill_states
+          SET cursor = jsonb_set(cursor::jsonb, ${`{indexes,${lost.name},afterBytes}`}::text[], 'null')::text
+          WHERE name = ${UNIT}`;
+        let rebuilds = 0;
+        expect(
+          await run({
+            beforeReindex: async () => {
+              rebuilds += 1;
+            },
+          }),
+        ).toMatchObject({ type: "done" });
+        expect(rebuilds).toBe(0);
+        expect(await oids(owner)).toEqual(after);
+        const saved = JSON.parse(
+          (await receipt(owner)) ?? panic("Missing receipt"),
+        ) as { indexes: Record<string, { afterBytes: number | null }> };
+        expect(saved.indexes[lost.name]?.afterBytes).toBeGreaterThan(0);
+      });
+    });
+
+    test("too little free space defers before any rebuild and changes no index", async () => {
+      await withFixture(async ({ owner, run }) => {
+        const before = await oids(owner);
+        const gib = 1024 ** 3;
+        expect(
+          await run({
+            freeStorage: () => ({ type: "available", freeBytes: 20 * gib }),
+          }),
+        ).toMatchObject({
+          type: "deferred-busy",
+          step: "free-storage",
+          reason: "insufficient-storage",
+          completed: ["baseline"],
+        });
+        expect(
+          await run({
+            freeStorage: () => ({
+              type: "unavailable",
+              reason: "no-datapoint",
+            }),
+          }),
+        ).toMatchObject({ type: "deferred-busy", step: "free-storage" });
+        expect(await oids(owner)).toEqual(before);
+      });
+    });
+
+    test("a deferred run resumes where it stopped and rebuilds no index twice", async () => {
+      await withFixture(async ({ owner, run }) => {
+        const before = await oids(owner);
+        let readings = 0;
+        const first = await run({
+          freeStorage: () => {
+            readings += 1;
+            return { type: "available", freeBytes: readings <= 3 ? PLENTY : 0 };
+          },
+        });
+        expect(first).toMatchObject({
+          type: "deferred-busy",
+          step: "free-storage",
+        });
+        const middle = await oids(owner);
+        const rebuiltFirst = SPACE_RECLAIM_INDEXES.slice(0, 3).map(
+          ({ name }) => name,
+        );
+        for (const { name } of SPACE_RECLAIM_INDEXES) {
+          expect(middle[name] !== before[name]).toBe(
+            rebuiltFirst.includes(name),
+          );
+        }
+        // The next run starts at the fourth index: its report names only
+        // the steps it did itself.
+        readings = 0;
+        expect(
+          await run({
+            freeStorage: () => {
+              readings += 1;
+              return {
+                type: "available",
+                freeBytes: readings <= 2 ? PLENTY : 0,
+              };
+            },
+          }),
+        ).toMatchObject({
+          type: "deferred-busy",
+          step: "free-storage",
+          completed: [
+            "baseline",
+            ...SPACE_RECLAIM_INDEXES.slice(3, 5).map(({ name }) => name),
+          ],
+        });
+        expect(await run()).toMatchObject({ type: "done" });
+        const after = await oids(owner);
+        for (const name of rebuiltFirst) {
+          expect(after[name]).toBe(middle[name]);
+        }
+        for (const { name } of SPACE_RECLAIM_INDEXES.slice(3)) {
+          expect(after[name]).not.toBe(before[name]);
+        }
+      });
+    });
+
+    test("a running bulk load defers the unit, before the first rebuild and between two", async () => {
+      await withFixture(async ({ owner, openClient, run }) => {
+        const before = await oids(owner);
+        const loader = await openClient().reserve();
+        try {
+          await holdLoadRun(loader);
+          expect(await run()).toMatchObject({
+            type: "deferred-busy",
+            step: "loader-idle",
+            reason: "bulk-load-running",
+            completed: ["baseline"],
+          });
+          expect(await oids(owner)).toEqual(before);
+        } finally {
+          // A pooled session keeps its advisory lock until told otherwise.
+          await loader`SELECT pg_advisory_unlock_all()`;
+          await loader.release();
+        }
+        // A load that starts during the first rebuild stops the unit at the next.
+        const lateLoader = await openClient().reserve();
+        try {
+          let rebuilds = 0;
+          expect(
+            await run({
+              beforeReindex: async () => {
+                rebuilds += 1;
+                if (rebuilds === 1) {
+                  await holdLoadRun(lateLoader);
+                }
+              },
+            }),
+          ).toMatchObject({
+            type: "deferred-busy",
+            step: "loader-idle",
+            reason: "bulk-load-running",
+          });
+          expect(rebuilds).toBe(1);
+          const after = await oids(owner);
+          const first = SPACE_RECLAIM_INDEXES.at(0) ?? panic("Empty list");
+          expect(after[first.name]).not.toBe(before[first.name]);
+          for (const { name } of SPACE_RECLAIM_INDEXES.slice(1)) {
+            expect(after[name]).toBe(before[name]);
+          }
+        } finally {
+          await lateLoader`SELECT pg_advisory_unlock_all()`;
+          await lateLoader.release();
+        }
+      });
+    });
+
+    test("the shared gate holds the unit at an unhealthy start", async () => {
+      await withFixture(async ({ owner, run }) => {
+        const before = await oids(owner);
+        expect(
+          await run({
+            ebs: {
+              type: "reader",
+              read: async () => ({
+                indicator: "ebs_balance",
+                kind: "stop",
+                value: 1,
+                threshold: 40,
+                observedAt: new Date(testClock.now()).toISOString(),
+                reason: "injected low balance",
+              }),
+            },
+          }),
+        ).toMatchObject({ type: "deferred-busy" });
+        expect(await oids(owner)).toEqual(before);
+      });
+    });
+
+    test("an interrupted rebuild's leftover is dropped before the index is built again", async () => {
+      await withFixture(async ({ owner, openClient, run }) => {
+        await leaveRebuildLeftover(owner, openClient);
+        const before = await oids(owner);
+        expect((await artifacts(owner)).length).toBeGreaterThan(0);
+        expect(await run()).toMatchObject({ type: "done" });
+        expect(await artifacts(owner)).toEqual([]);
+        expect((await oids(owner))[LEFTOVER_TARGET.name]).not.toBe(
+          before[LEFTOVER_TARGET.name],
+        );
+      });
+    });
+
+    test("a leftover beside an index already rebuilt is dropped, and the index is recorded without a second build", async () => {
+      await withFixture(async ({ owner, openClient, run }) => {
+        expect(await run()).toMatchObject({ type: "done" });
+        const after = await oids(owner);
+        // The run stopped after the swap and before the receipt write, and an
+        // earlier attempt left an invalid copy behind.
+        await owner`UPDATE public.database_backfill_states
+          SET cursor = jsonb_set(cursor::jsonb, ${`{indexes,${LEFTOVER_TARGET.name},afterBytes}`}::text[], 'null')::text
+          WHERE name = ${UNIT}`;
+        await leaveRebuildLeftover(owner, openClient);
+        let rebuilds = 0;
+        expect(
+          await run({
+            beforeReindex: async () => {
+              rebuilds += 1;
+            },
+          }),
+        ).toMatchObject({ type: "done" });
+        expect(rebuilds).toBe(0);
+        expect(await artifacts(owner)).toEqual([]);
+        expect(await oids(owner)).toEqual(after);
+      });
+    });
+
+    test("a rebuild that leaves the original index in place fails verification and records nothing", async () => {
+      await withFixture(async ({ owner, run }) => {
+        const before = await oids(owner);
+        const first = SPACE_RECLAIM_INDEXES.at(0) ?? panic("Empty list");
+        expect(await run({ dropRebuilds: true })).toMatchObject({
+          type: "failed-step",
+          step: "verify",
+        });
+        expect(await oids(owner)).toEqual(before);
+        const saved = JSON.parse(
+          (await receipt(owner)) ?? panic("Missing receipt"),
+        ) as { indexes: Record<string, { afterBytes: number | null }> };
+        expect(saved.indexes[first.name]?.afterBytes).toBeNull();
+      });
+    });
+  },
+);

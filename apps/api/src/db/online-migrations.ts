@@ -215,6 +215,10 @@ const ONLINE_MAINTENANCE_UNITS: readonly OnlineMaintenanceUnit[] =
     entry.type === "maintenance" ? entry.values : [],
   );
 
+/** The maintenance units an operator may select by name. */
+export const ONLINE_MAINTENANCE_UNIT_NAMES: readonly string[] =
+  ONLINE_MAINTENANCE_UNITS.map(({ name }) => name);
+
 /**
  * Every constraint a registered repair validates through the table gate. The
  * entity feature gate's checks are validated on each relation of a graph the
@@ -717,6 +721,7 @@ export const runSelectedOnlineMaintenance = async (
               tables,
               index,
               rebuild,
+              bounded: unit.rebuildBudget === "bounded",
             }),
           hasIndexArtifacts: async (index) =>
             (await readReindexArtifacts(connection, index)).length > 0,
@@ -2067,11 +2072,13 @@ const runOnlineMaintenanceReindex = async ({
   tables,
   index,
   rebuild,
+  bounded,
 }: {
   connection: OnlineMigrationConnection;
   tables: OnlineTableGate;
   index: RequiredMigrationIndex;
   rebuild: boolean;
+  bounded: boolean;
 }): Promise<OnlineMigrationOutcome> => {
   const run = async (work: (session: GatedTableSession) => Promise<void>) => {
     const statementTimeout = await readStatementTimeout(connection);
@@ -2080,7 +2087,7 @@ const runOnlineMaintenanceReindex = async ({
       return await tables.run({
         target: index,
         kind: "index_repair",
-        boundedMaintenance: true,
+        boundedMaintenance: bounded,
         work: async (session) => {
           const state = await readIndexState(session, index);
           if (state.type !== "present" || !state.isValid || !state.isReady) {

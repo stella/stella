@@ -85,6 +85,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
+import { CASE_LAW_BULK_LOAD_RUN } from "@/api/lib/case-law/bulk-load-run-lock";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -129,6 +130,17 @@ export const tryShareCorpusSchemaLaneForMaintenance = async (
       )
     ).at(0),
   ).granted;
+
+/** A bulk load marks its run, shared, on a session it keeps for the whole run
+ * (see `CASE_LAW_BULK_LOAD_RUN`). The caller closes the connection to release it. */
+export const holdCaseLawBulkLoadRun = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+) => {
+  await connection.query(
+    "SELECT pg_advisory_lock_shared(hashtext($1), hashtext($2))",
+    [CASE_LAW_BULK_LOAD_RUN.domain, CASE_LAW_BULK_LOAD_RUN.lane],
+  );
+};
 
 /** Projection append, generation changes and fenced pruning use this key.
  * This lock ends with the caller’s bounded transaction. */

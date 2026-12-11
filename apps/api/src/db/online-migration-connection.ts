@@ -146,6 +146,15 @@ export type OnlineRepair = {
 };
 
 export type OnlineMaintenanceUnit = Omit<OnlineRepair, "repair"> & {
+  /**
+   * How long one rebuild may run. `bounded` cancels it at the maintenance
+   * wall-clock budget and waits at most a quarter second for each lock, so it
+   * suits a small index on a table whose writers it can pause. `unbounded`
+   * lets a rebuild of a large table run to completion and wait for writers'
+   * open transactions; the gate still cancels it on disk health and on a
+   * snapshot wait past its watchdog.
+   */
+  rebuildBudget: "bounded" | "unbounded";
   repair: (
     connection: OnlineMigrationConnection,
     operations: {
