@@ -520,4 +520,118 @@ describe("local-only multi-model consult", () => {
     }
     expect(cancelled).toHaveLength(1);
   });
+
+  test("plans 100% local consult with zero cloud providers and undefined primaryModel", async () => {
+    const planResult = await resolveChatConsultPlan({
+      consult: {
+        workers: [
+          { kind: "local", harness: "antigravity", modelId: "gemini-3-pro" },
+          { kind: "local", harness: "codex", modelId: "gpt-5.4" },
+        ],
+      },
+      isLocalRunRequested: false,
+      thirdPartyBoundary: RAW_BOUNDARY,
+      admission: testModelAdmission(ORG_ID),
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      modelTier: MANAGED_MODEL_TIER.standard,
+      organizationId: ORG_ID,
+      primaryModel: undefined,
+      safeDb: passthroughSafeDb,
+      localAgentsEnabled: true,
+      readDesktopAIActionPolicy: async () => Result.ok("on"),
+      assertUsageAvailable: async () => Result.ok(undefined),
+    });
+
+    expect(Result.isOk(planResult)).toBe(true);
+    if (Result.isOk(planResult)) {
+      expect(planResult.value.synthesizer.kind).toBe("local");
+      expect(planResult.value.workers.map((w) => w.kind)).toEqual([
+        "local",
+        "local",
+      ]);
+    }
+  });
+
+  test("forwards audited attachments to harnesses reporting completion_attachments", async () => {
+    const forwardedCounts: number[] = [];
+    const baseDeps = makeLocalDeps({
+      harnesses: ["claude-code"],
+      answersByHarness: { "claude-code": "Read the attached image." },
+    });
+    const localDeps: LocalConsultDeps = {
+      ...baseDeps,
+      attachments: [
+        {
+          fileId: toSafeId<"userFile">("00000000-0000-4000-8000-000000000099"),
+          fileName: "exhibit.png",
+          storageKey: "uploads/exhibit.png",
+          mimeType: "image/png",
+          byteSize: 128,
+        },
+      ],
+      control: {
+        ...baseDeps.control,
+        readMemberRunners: async () =>
+          Result.ok(
+            asTestRaw<
+              Awaited<
+                ReturnType<LocalConsultDeps["control"]["readMemberRunners"]>
+              > extends Result<infer T, unknown>
+                ? T
+                : never
+            >([
+              {
+                desktopId: DESKTOP_ID,
+                connected: true,
+                harnesses: [
+                  {
+                    id: "claude-code",
+                    state: "ready",
+                    version: "2.1.0",
+                    capabilities: ["completion", "completion_attachments"],
+                    models: [{ id: "claude-sonnet-4-6" }],
+                  },
+                ],
+              },
+            ]),
+          ),
+        startCompletionRun: async (input) => {
+          forwardedCounts.push(input.attachments?.length ?? 0);
+          return await baseDeps.control.startCompletionRun(input);
+        },
+      },
+    };
+
+    const historyWithImage: ChatMessage[] = [
+      {
+        id: "m-img",
+        role: "user",
+        parts: [
+          { type: "text", content: "Inspect this exhibit." },
+          {
+            type: "image",
+            source: { type: "data", value: "abc", mimeType: "image/png" },
+          },
+        ],
+      },
+    ];
+
+    const result = await executeLocalConsultCompletion({
+      deps: localDeps,
+      role: "worker",
+      target: {
+        kind: "local",
+        harness: "claude-code",
+        modelId: "claude-sonnet-4-6",
+      },
+      instructions: "Review",
+      evidence: buildConsultEvidenceSnapshot(historyWithImage),
+      abortSignal: new AbortController().signal,
+      timeoutMs: 5000,
+    });
+
+    expect(result.outcome).toBe("completed");
+    expect(forwardedCounts).toEqual([1]);
+  });
 });

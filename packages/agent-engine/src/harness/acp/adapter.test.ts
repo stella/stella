@@ -256,7 +256,13 @@ describe("ACP adapter over a stdio agent", () => {
           inputModalities: ["text", "image"],
         },
       ],
-      capabilities: ["approvals", "interrupt", "resume", "image_input"],
+      capabilities: [
+        "approvals",
+        "completion",
+        "interrupt",
+        "resume",
+        "image_input",
+      ],
       approvalModes: ["ask", "auto"],
       usageLimit: null,
     });
@@ -1195,5 +1201,38 @@ describe("ACP adapter over a stdio agent", () => {
     expect(Result.isError(started) && started.error.reason).toBe(
       "start_rejected",
     );
+  });
+
+  test("startCompletion opens a tool-free session and completes with answer text", async () => {
+    const harness = harnessFor("blank_lines");
+    const startCompletion = harness.adapter.startCompletion;
+    expect(startCompletion).toBeDefined();
+    if (startCompletion === undefined) {
+      return;
+    }
+    const started = await startCompletion({
+      runId: "run-acp-completion-1",
+      workspaceDir: harness.workspaceDir,
+      model: FAKE_ACP_MODEL,
+      reasoningEffort: null,
+      instructions: "Answer concisely.",
+      transcript: [{ role: "user", content: "Summarize the clause." }],
+      inputFiles: [],
+      outputSchema: null,
+    });
+    expect(Result.isOk(started)).toBe(true);
+    if (Result.isError(started)) {
+      return;
+    }
+    const events: unknown[] = [];
+    for await (const event of started.value.events) {
+      events.push(event);
+    }
+    await started.value.dispose();
+    const newSessionReq = harness
+      .received()
+      .find(({ method }) => method === "session/new");
+    expect(newSessionReq?.params).toMatchObject({ mcpServers: [] });
+    expect(events.at(-1)).toMatchObject({ type: "turn.completed" });
   });
 });

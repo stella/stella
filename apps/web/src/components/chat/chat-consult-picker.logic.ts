@@ -35,14 +35,16 @@ export type ConsultCloudCandidate = {
 export type ConsultModelCandidate =
   ConsultLocalCandidate | ConsultCloudCandidate;
 
-const LOCAL_HARNESS_PROVIDER = {
+export const LOCAL_HARNESS_PROVIDER = {
   codex: "openai",
   "claude-code": "anthropic",
+  antigravity: "google",
 } as const satisfies Record<ChatConsultLocalHarness, ProviderValue>;
 
 export const LOCAL_HARNESS_DISPLAY_NAME = {
   codex: "Codex",
   "claude-code": "Claude Code",
+  antigravity: "Antigravity",
 } as const satisfies Record<ChatConsultLocalHarness, string>;
 
 const isConsultLocalHarness = (id: string): id is ChatConsultLocalHarness =>

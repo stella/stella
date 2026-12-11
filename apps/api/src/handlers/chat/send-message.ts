@@ -18,6 +18,10 @@ import {
 import { isHarnessChatToolCall } from "@stll/api-contract/chat";
 import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
 import type { ConnectableMcpConnectorCatalog } from "@stll/api-contract/chat-connector";
+import {
+  hasLocalConsultTargets,
+  isAllLocalConsultRequest,
+} from "@stll/api-contract/chat-consult";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
@@ -2700,6 +2704,26 @@ const localRunForTurn = (
 ): LocalChatRun | undefined =>
   localRun?.withAttachments(attachments).withResourceOrigin(origin);
 
+const requireCloudChatAvailableUnlessAllLocalConsult = ({
+  consult,
+  configStatus,
+  orgConfig,
+}: {
+  consult: ChatSendRequestBody["consult"];
+  configStatus: Parameters<
+    typeof requireTanStackAIAvailableForTask
+  >[0]["configStatus"];
+  orgConfig: OrgAIConfig | null;
+}) =>
+  isAllLocalConsultRequest(consult)
+    ? Result.ok(undefined)
+    : requireTanStackAIAvailableForTask({
+        dataClass: "customer",
+        configStatus,
+        orgConfig,
+        task: "chat",
+      });
+
 const validateConsultTurn = ({
   consult,
   messageRole,
@@ -2775,11 +2799,10 @@ export const createSendMessage = (
         );
       }
 
-      yield* requireTanStackAIAvailableForTask({
-        dataClass: "customer",
+      yield* requireCloudChatAvailableUnlessAllLocalConsult({
+        consult: requestedBody.consult,
         configStatus: orgAIConfigStatus,
         orgConfig: orgAIConfig,
-        task: "chat",
       });
 
       if (hasAgUiEnvelopeCorrelationMismatch(transportBody)) {
@@ -3648,6 +3671,9 @@ export const createSendMessage = (
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
           copiesFilesToComputer: turnCopiesFiles(localRun, body.sendMode),
+          readsLocalConsultAttachments:
+            hasLocalConsultTargets(body.consult) &&
+            body.sendMode !== CHAT_SEND_MODE.anonymized,
           promptTarget: promptTarget.value,
           recordAuditEvent,
           featureAccessSnapshot,
@@ -4031,6 +4057,7 @@ export const createSendMessage = (
                     : {
                         consult: body.consult,
                         consultLocal: {
+                          attachments: chatContext.localRunAttachments,
                           localAgentsEnabled:
                             validationThreadState.writeAccess.runTargets !==
                               "cloud_only" &&
@@ -4267,6 +4294,7 @@ type PrepareChatContextProps = {
   caseLawDb?: SendMessageDependencies["caseLawDb"];
   legislationDb?: SendMessageDependencies["legislationDb"];
   copiesFilesToComputer: boolean;
+  readsLocalConsultAttachments?: boolean;
   promptTarget: ChatPromptTarget;
   recordAuditEvent: AuditRecorder;
   featureAccessSnapshot: FeatureAccessSnapshot;
@@ -4374,6 +4402,7 @@ const prepareChatContext = async ({
   caseLawDb,
   legislationDb,
   copiesFilesToComputer,
+  readsLocalConsultAttachments = false,
   promptTarget,
   recordAuditEvent,
   featureAccessSnapshot,
@@ -4470,17 +4499,18 @@ const prepareChatContext = async ({
             })
           : error,
       );
-    const localRunAttachments = copiesFilesToComputer
-      ? yield* Result.await(
-          auditedLocalRunAttachments({
-            messages: messageWindow,
-            recordAuditEvent,
-            safeDb,
-            userId,
-            workspaceId,
-          }),
-        )
-      : [];
+    const localRunAttachments =
+      copiesFilesToComputer || readsLocalConsultAttachments
+        ? yield* Result.await(
+            auditedLocalRunAttachments({
+              messages: messageWindow,
+              recordAuditEvent,
+              safeDb,
+              userId,
+              workspaceId,
+            }),
+          )
+        : [];
 
     const messagesWithActiveFileFallback = yield* Result.await(
       attachActiveFileFallbackWhenExtractionIsEmpty({

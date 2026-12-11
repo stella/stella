@@ -32,7 +32,10 @@ import {
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
-import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import {
+  type ChatConsultRequest,
+  isAllLocalConsultRequest,
+} from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -470,9 +473,10 @@ type StreamChatProps = {
   localRun?: LocalChatRun | undefined;
   /** One-shot multi-model consult request; never persisted on the thread. */
   consult?: ChatConsultRequest | undefined;
-  /** Org policy and audit hooks for local harness consult participants. */
+  /** Org policy, attachments, and audit hooks for local harness consult participants. */
   consultLocal?:
     | {
+        attachments?: readonly LocalRunAttachment[] | undefined;
         localAgentsEnabled: boolean;
         readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
         recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
@@ -745,7 +749,7 @@ const resolveOptionalConsultPlan = async ({
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
   organizationId: SafeId<"organization">;
-  primaryModel: ResolvedTanStackTextModel;
+  primaryModel: ResolvedTanStackTextModel | undefined;
   safeDb: SafeDb;
 }): Promise<
   | { type: "ok"; plan: ChatConsultPlan | undefined }
@@ -932,44 +936,47 @@ export const streamChat = async ({
     canServe: (modelId) =>
       Result.isOk(validateTanStackDevModelOverride(modelId, orgAIConfig)),
   });
+  const isAllLocalConsult = isAllLocalConsultRequest(consult);
   // The turn's request opens before its model resolves, so a model that
-  // fails to resolve still ends it. A local turn dispatches no model of its
-  // own, so it records none.
-  const primaryModel = await resolveRunModel({
-    abortSignal: undefined,
-    generation: undefined,
-    analytics:
-      localRun === undefined
-        ? createChatAttemptAnalytics({
-            feature: "chat.stream",
-            modelTask: "chat",
-            modelTier: modelAdmission.modelTier,
+  // fails to resolve still ends it. A local turn or 100% local consult
+  // dispatches no cloud model of its own, so it resolves and records none.
+  const primaryModel = isAllLocalConsult
+    ? undefined
+    : await resolveRunModel({
+        abortSignal: undefined,
+        generation: undefined,
+        analytics:
+          localRun === undefined
+            ? createChatAttemptAnalytics({
+                feature: "chat.stream",
+                modelTask: "chat",
+                modelTier: modelAdmission.modelTier,
+                organizationId,
+                orgAIConfig,
+                safeDb,
+                // The model this request resolves; it reports no usage.
+                selectedModelId: turnModelSelection.modelId,
+                usageLane,
+                threadId,
+                userId,
+                workspaceId,
+              })
+            : undefined,
+        resolve: async () =>
+          await resolveTanStackTextModel({
+            userId: modelAdmission.userId,
+            dataClass: "customer",
+            modelId: turnModelSelection.modelId,
             organizationId,
+            admission: modelAdmission,
             orgAIConfig,
-            safeDb,
-            // The model this request resolves; it reports no usage.
-            selectedModelId: turnModelSelection.modelId,
-            usageLane,
-            threadId,
-            userId,
-            workspaceId,
-          })
-        : undefined,
-    resolve: async () =>
-      await resolveTanStackTextModel({
-        userId: modelAdmission.userId,
-        dataClass: "customer",
-        modelId: turnModelSelection.modelId,
-        organizationId,
-        admission: modelAdmission,
-        orgAIConfig,
-        managedAIResidency,
-        reasoningEffort: turnModelSelection.reasoningEffort,
-        task: "chat",
-      }),
-  });
-  // A local turn dispatches no model; the computer's harness answers it.
-  if (localRun === undefined) {
+            managedAIResidency,
+            reasoningEffort: turnModelSelection.reasoningEffort,
+            task: "chat",
+          }),
+      });
+  // A local turn or all-local consult dispatches no cloud model.
+  if (localRun === undefined && primaryModel !== undefined) {
     run.attributeProvider(primaryModel.provider);
   }
 
@@ -1011,7 +1018,11 @@ export const streamChat = async ({
     chatTurnRejectsStreamingTools({ model, toolCount: modelTools.length });
 
   // The cloud model's input limits do not bind a harness on the computer.
-  if (localRun === undefined && modelRejectsImages(primaryModel)) {
+  if (
+    localRun === undefined &&
+    primaryModel !== undefined &&
+    modelRejectsImages(primaryModel)
+  ) {
     return {
       type: "refused",
       response: new ChatTurnFailureResponse({
@@ -1025,7 +1036,11 @@ export const streamChat = async ({
     };
   }
 
-  if (localRun === undefined && modelRejectsAnyDocument(primaryModel)) {
+  if (
+    localRun === undefined &&
+    primaryModel !== undefined &&
+    modelRejectsAnyDocument(primaryModel)
+  ) {
     // A plain 422, NOT a third-party-boundary refusal: that code is the sole
     // trigger for the "send without anonymization" retry, which cannot fix a
     // model that simply cannot read the attachment's format.
@@ -1043,7 +1058,11 @@ export const streamChat = async ({
     };
   }
 
-  if (localRun === undefined && modelRejectsStreamingTools(primaryModel)) {
+  if (
+    localRun === undefined &&
+    primaryModel !== undefined &&
+    modelRejectsStreamingTools(primaryModel)
+  ) {
     return {
       type: "refused",
       response: new ChatTurnFailureResponse({
@@ -1077,7 +1096,8 @@ export const streamChat = async ({
   const consultPlan = consultPlanOutcome.plan;
 
   const fallbackOutcome =
-    turnModelSelection.fallbackPolicy === "automatic"
+    turnModelSelection.fallbackPolicy === "automatic" &&
+    primaryModel !== undefined
       ? await resolveFallbackTextModel({
           organizationId,
           modelAdmission,
@@ -1117,13 +1137,16 @@ export const streamChat = async ({
         : rawMessages.find(({ id }) => id === owningAssistantMessageId),
   });
 
-  let servedTurnModel: ChatTurnModel = {
-    provider: primaryModel.provider,
-    model: primaryModel.modelId,
-    ...(turnModelSelection.reasoningEffort === undefined
-      ? {}
-      : { reasoningEffort: turnModelSelection.reasoningEffort }),
-  };
+  let servedTurnModel: ChatTurnModel | undefined =
+    primaryModel === undefined
+      ? undefined
+      : {
+          provider: primaryModel.provider,
+          model: primaryModel.modelId,
+          ...(turnModelSelection.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: turnModelSelection.reasoningEffort }),
+        };
   const attemptsOver = (history: readonly ChatMessage[]) =>
     runChatAttempts({
       abortController: run.control.providerAbortController,
@@ -1157,6 +1180,7 @@ export const streamChat = async ({
       sandboxRun,
       localRun,
       consultPlan,
+      consultLocalAttachments: consultLocal?.attachments,
       consultLocalAudit: consultLocal?.recordAudit,
       chatTurnId: run.execution.id,
       usageLane,
@@ -1185,33 +1209,35 @@ export const streamChat = async ({
       workspaceId,
     });
   // A draft `create-document` returned is checked on the turn's own model
-  // before the model answers. Cloud turns only: a computer's harness and a
-  // sandbox run on their own models, which this turn does not dispatch.
-  const checksDrafts = localRun === undefined && !sandboxRun;
-  const checkDrafts = createDraftVerifierGenerate({
-    model: primaryModel,
-    admission: modelAdmission,
-    analytics: createChatAttemptAnalytics({
-      feature: DRAFT_VERIFICATION_FEATURE,
-      modelTask: "chat",
-      modelTier: modelAdmission.modelTier,
-      organizationId,
-      orgAIConfig,
-      safeDb,
-      selectedModelId: turnModelSelection.modelId,
-      usageLane,
-      threadId,
-      userId,
-      workspaceId,
-    }),
-    turnBudget: turnBudget.childMiddleware,
-    caching: resolveCaching({
-      promptCachingEnabled,
-      task: "chat",
-      scopeKey: null,
-    }),
-    tenantWorkspaceIds,
-  });
+  // before the model answers. Cloud turns only: a computer's harness, a
+  // sandbox, and an all-local consult run on their own models.
+  const checkDrafts =
+    localRun === undefined && !sandboxRun && primaryModel !== undefined
+      ? createDraftVerifierGenerate({
+          model: primaryModel,
+          admission: modelAdmission,
+          analytics: createChatAttemptAnalytics({
+            feature: DRAFT_VERIFICATION_FEATURE,
+            modelTask: "chat",
+            modelTier: modelAdmission.modelTier,
+            organizationId,
+            orgAIConfig,
+            safeDb,
+            selectedModelId: turnModelSelection.modelId,
+            usageLane,
+            threadId,
+            userId,
+            workspaceId,
+          }),
+          turnBudget: turnBudget.childMiddleware,
+          caching: resolveCaching({
+            promptCachingEnabled,
+            task: "chat",
+            scopeKey: null,
+          }),
+          tenantWorkspaceIds,
+        })
+      : null;
   const stream = (async function* (): AsyncIterable<PublicStreamChunk> {
     // Production starts before the check: once a metered call has run, the
     // continuation can no longer return to its untouched checkpoint.
@@ -1222,14 +1248,15 @@ export const streamChat = async ({
     if (committed !== null) {
       yield committed;
     }
-    const checked = checksDrafts
-      ? await settleDraftVerification({
-          messages: providerMessageList,
-          owningAssistantMessageId,
-          generate: checkDrafts,
-          turnSignal: run.control.providerAbortController.signal,
-        })
-      : { messages: providerMessageList, resultChunk: null };
+    const checked =
+      checkDrafts !== null
+        ? await settleDraftVerification({
+            messages: providerMessageList,
+            owningAssistantMessageId,
+            generate: checkDrafts,
+            turnSignal: run.control.providerAbortController.signal,
+          })
+        : { messages: providerMessageList, resultChunk: null };
     if (checked.resultChunk !== null) {
       yield checked.resultChunk;
     }
@@ -1260,7 +1287,9 @@ export const streamChat = async ({
     // answered by its local harness, not by a cloud model: it names no cloud
     // turn model and its reasoning no cloud provenance.
     stampAnswer: (message) =>
-      localRun === undefined && consultPlan?.synthesizer.kind !== "local"
+      localRun === undefined &&
+      consultPlan?.synthesizer.kind !== "local" &&
+      servedTurnModel !== undefined
         ? stampReasoningProvenance({
             message: {
               ...message,
@@ -2053,13 +2082,14 @@ type RunChatAttemptsProps = {
   modelAdmission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
-  primaryModel: ResolvedTanStackTextModel;
+  primaryModel: ResolvedTanStackTextModel | undefined;
   promptCacheKey: string;
   promptCachingEnabled: boolean;
   runMode: ChatRunMode | undefined;
   sandboxRun: StellaSandboxRunInput | undefined;
   localRun: LocalChatRun | undefined;
   consultPlan: ChatConsultPlan | undefined;
+  consultLocalAttachments: readonly LocalRunAttachment[] | undefined;
   consultLocalAudit:
     ((record: LocalConsultAuditRecord) => Promise<void> | void) | undefined;
   /** The turn this attempt produces for. */
@@ -2206,6 +2236,7 @@ const runConsultChatAttempt = async function* ({
   parentRunId,
   promptCacheKey,
   promptCachingEnabled,
+  consultLocalAttachments,
   consultLocalAudit,
   runId,
   safeDb,
@@ -2226,6 +2257,9 @@ const runConsultChatAttempt = async function* ({
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
         owner: { organizationId, userId },
+        ...(consultLocalAttachments === undefined
+          ? {}
+          : { attachments: consultLocalAttachments }),
         ...(consultLocalAudit === undefined
           ? {}
           : { recordAudit: consultLocalAudit }),
@@ -2404,6 +2438,9 @@ const runChatAttempts = async function* (
   if (consultPlan !== undefined) {
     yield* runConsultChatAttempt({ ...props, consultPlan });
     return;
+  }
+  if (primaryModel === undefined) {
+    panic("Cloud chat attempt requires a resolved primary model");
   }
   const primaryState = createChatAttemptState();
   // The caller resolves an explicit agent sandbox before persisting the

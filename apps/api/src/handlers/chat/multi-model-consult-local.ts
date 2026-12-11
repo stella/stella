@@ -11,7 +11,10 @@ import {
 import { Temporal } from "@stll/time";
 
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
-import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
+import type {
+  DesktopRunnerControl,
+  LocalRunAttachment,
+} from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import {
@@ -67,6 +70,8 @@ export type LocalConsultDeps = {
   >;
   runBell: Pick<DesktopRunnerRunBell, "listen">;
   owner: RunOwner;
+  /** Audited attachments forwarded to harnesses that report `completion_attachments`. */
+  attachments?: readonly LocalRunAttachment[] | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
   now?: () => number;
   pollMs?: number;
@@ -134,9 +139,11 @@ const readStoredCompletionEvents = async (
 
 export const createDefaultLocalConsultDeps = ({
   owner,
+  attachments,
   recordAudit,
 }: {
   owner: RunOwner;
+  attachments?: readonly LocalRunAttachment[] | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
 }): LocalConsultDeps => {
   const { control, runBell } = getDesktopRunnerControl();
@@ -144,6 +151,7 @@ export const createDefaultLocalConsultDeps = ({
     control,
     runBell,
     owner,
+    ...(attachments === undefined ? {} : { attachments }),
     ...(recordAudit === undefined ? {} : { recordAudit }),
   };
 };
@@ -155,7 +163,12 @@ const pickReadyCompletionDesktop = async ({
   deps: LocalConsultDeps;
   target: ChatConsultLocalTarget;
 }): Promise<
-  | { ok: true; desktopId: string; harnessVersion: string }
+  | {
+      ok: true;
+      desktopId: string;
+      harnessVersion: string;
+      supportsAttachments: boolean;
+    }
   | { ok: false; message: string }
 > => {
   const runnersResult = await deps.control.readMemberRunners({
@@ -197,6 +210,9 @@ const pickReadyCompletionDesktop = async ({
       ok: true,
       desktopId: runner.desktopId,
       harnessVersion: harness.version,
+      supportsAttachments: harness.capabilities.includes(
+        "completion_attachments",
+      ),
     };
   }
 
@@ -484,17 +500,8 @@ export const executeLocalConsultCompletion = async ({
     };
   }
 
-  // Local consult completions do not send signed file attachments in v2;
-  // refuse explicitly rather than silently dropping attachments.
-  if (evidence.hasImages || evidence.documentMimeTypes.length > 0) {
-    await emitAudit(CHAT_CONSULT_ERROR_CODE.unsupportedAttachment, null, null);
-    return {
-      outcome: "failed",
-      errorCode: CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
-      message: `Local ${target.harness} consult does not support image or document attachments.`,
-    };
-  }
-
+  const hasAttachments =
+    evidence.hasImages || evidence.documentMimeTypes.length > 0;
   const picked = await pickReadyCompletionDesktop({ deps, target });
   if (isAborted()) {
     await emitAudit(
@@ -518,6 +525,26 @@ export const executeLocalConsultCompletion = async ({
     };
   }
 
+  // Forward audited attachments only to harnesses that advertise
+  // `completion_attachments`; refuse explicitly otherwise so attachments are
+  // never silently dropped.
+  if (
+    hasAttachments &&
+    (!picked.supportsAttachments || (deps.attachments?.length ?? 0) === 0)
+  ) {
+    await emitAudit(
+      CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
+      picked.desktopId,
+      null,
+    );
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.unsupportedAttachment,
+      message: `Local ${target.harness} consult does not support image or document attachments.`,
+      desktopId: picked.desktopId,
+    };
+  }
+
   const started = await deps.control.startCompletionRun({
     owner: deps.owner,
     desktopId: picked.desktopId,
@@ -527,6 +554,9 @@ export const executeLocalConsultCompletion = async ({
     reasoningEffort: null,
     instructions,
     messages: toCompletionMessages(evidence),
+    ...(hasAttachments && deps.attachments !== undefined
+      ? { attachments: deps.attachments }
+      : {}),
     maxOpenCompletions: MAX_OPEN_CONSULT_COMPLETIONS_PER_MEMBER,
   });
 

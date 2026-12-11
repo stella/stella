@@ -25,10 +25,14 @@ export type ChatConsultCloudProvider =
   (typeof CHAT_CONSULT_CLOUD_PROVIDERS)[number];
 
 /**
- * Local harnesses that truthfully support tool-free, network-closed
- * completions (`startCompletion`).
+ * Local harnesses that truthfully support tool-free completions
+ * (`startCompletion`).
  */
-export const CHAT_CONSULT_LOCAL_HARNESSES = ["codex", "claude-code"] as const;
+export const CHAT_CONSULT_LOCAL_HARNESSES = [
+  "codex",
+  "claude-code",
+  "antigravity",
+] as const;
 export type ChatConsultLocalHarness =
   (typeof CHAT_CONSULT_LOCAL_HARNESSES)[number];
 
@@ -202,3 +206,23 @@ export const parseChatConsultActivityContent = (
   const parsed = v.safeParse(chatConsultActivityContentSchema, content);
   return parsed.success ? parsed.output : null;
 };
+
+/**
+ * True when every consult participant (and any explicit synthesizer) targets a
+ * local harness, so the turn needs no cloud model or cloud provider config.
+ */
+export const isAllLocalConsultRequest = (
+  consult: ChatConsultRequest | undefined,
+): boolean =>
+  consult !== undefined &&
+  consult.workers.length > 0 &&
+  consult.workers.every((worker) => worker.kind === "local") &&
+  (consult.synthesizer === undefined || consult.synthesizer.kind === "local");
+
+/** True when at least one consult worker or synthesizer targets a local harness. */
+export const hasLocalConsultTargets = (
+  consult: ChatConsultRequest | undefined,
+): boolean =>
+  consult !== undefined &&
+  (consult.workers.some((worker) => worker.kind === "local") ||
+    consult.synthesizer?.kind === "local");
