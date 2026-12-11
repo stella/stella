@@ -151,6 +151,6 @@ test("lists shared authorization status in one connector query", async () => {
     ["bearer", "not_required"],
   ]);
   expect(connectorListExecutions).toBe(1);
-  expect(databaseOperations).toBe(2);
+  expect(databaseOperations).toBe(1);
   expect(settingsQueries).toBe(1);
 });
