@@ -13,10 +13,8 @@ describe("validateIco", () => {
   test("accepts known-valid Slovak IČOs", () => {
     // Synthetic, registered to no one
     expect(validateIco("98004310")).toBe(true);
-    // VOLKSWAGEN SLOVAKIA, a.s.
-    expect(validateIco("35757442")).toBe(true);
-    // Slovak Telekom, a.s.
-    expect(validateIco("35763469")).toBe(true);
+    expect(validateIco("98901923")).toBe(true);
+    expect(validateIco("98595580")).toBe(true);
   });
 
   test("rejects wrong-length / non-digit inputs", () => {

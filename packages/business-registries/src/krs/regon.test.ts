@@ -7,11 +7,11 @@ import { normalizeRegon } from "./regon.js";
 describe("normalizeRegon", () => {
   test.each([
     ["30251847600000", "302518476"],
-    ["01206414300000", "012064143"],
-    ["14133403900000", "141334039"],
+    ["30972671700000", "309726717"],
+    ["30075351700000", "300753517"],
     // Padding whose fourteen-digit form satisfies the check digit anyway: the
     // checksum cannot decide this, the all-zero unit segment does.
-    ["35052737700000", "350527377"],
+    ["30785496000000", "307854960"],
   ])("unpads the KRS-padded REGON %s", (padded, base) => {
     expect(normalizeRegon(padded)).toBe(base);
     expect(validateRegon(base).valid).toBe(true);
@@ -20,7 +20,7 @@ describe("normalizeRegon", () => {
 
   test.each([
     // Already nine digits.
-    "381131103",
+    "307032560",
     // Fourteen digits carrying a real local-unit segment.
     "30251847612345",
     "30251847600017",
