@@ -63,6 +63,7 @@ rejectUnknownFlags({
     "target-gate-hold-ms",
   ],
   usage: USAGE,
+  positionals: "reject",
 });
 const apply = readApplyFlag(USAGE);
 const bucket = requiredFlagValue({ name: "bucket", usage: USAGE });
@@ -149,7 +150,14 @@ await runScriptWithErrorOutput(async () => {
         ? { type: "ran", value: ran.value }
         : { type: "busy" };
     },
-    putPacks: putCorpusPacks,
+    putPacks: async (options) =>
+      await putCorpusPacks({
+        ...options,
+        s3Policy: {
+          mode: "maintenance-strict",
+          signal: options.signal ?? stop.signal,
+        },
+      }),
     prepare: prepareBulkChunk,
     readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
     governor: {

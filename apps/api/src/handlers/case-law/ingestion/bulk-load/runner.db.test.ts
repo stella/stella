@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { compareCodeUnit } from "@stll/collation";
+import { TimeoutError } from "@stll/concurrency/with-timeout";
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -287,6 +288,17 @@ test("finalization resumes after expiry and refuses a different output location"
     { loaded: true, marked: false },
   ]);
 
+  const held = await runBulkLoadPart(
+    runOptions({
+      write: async () => await Promise.resolve({ type: "busy" }),
+    }),
+  );
+  expect(held.type === "stopped" ? held.stop : held.type).toEqual({
+    type: "bookkeeping-lane-busy",
+    phase: "finalization",
+    shardId: `${TEST_PART}-00001`,
+  });
+
   const otherPrefix = "other-output/";
   const copied = mapObjects(
     new Map(
@@ -311,7 +323,17 @@ test("finalization resumes after expiry and refuses a different output location"
   const remaining = new Map(
     [...part.objects].filter(([key]) => !key.includes(firstShard)),
   );
-  const resumed = runOptions({ objects: mapObjects(remaining) });
+  let storageReads = 0;
+  const resumed = runOptions({
+    objects: mapObjects(remaining),
+    readFreeStorage: async () => {
+      storageReads += 1;
+      return await Promise.resolve({
+        type: "unavailable",
+        reason: "request-failed",
+      });
+    },
+  });
   expect(await runBulkLoadPart(resumed)).toMatchObject({
     type: "loaded",
     summary: { inserted: 0, shardsMarked: 1 },
@@ -319,6 +341,7 @@ test("finalization resumes after expiry and refuses a different output location"
   expect(resumed.tagged.toSorted()).toEqual(
     [...remaining.keys()].filter((key) => key.includes("/shards/")).toSorted(),
   );
+  expect(storageReads).toBe(0);
   expect(await ledger()).toMatchObject([
     { loaded: true, marked: true },
     { loaded: true, marked: true },
@@ -488,10 +511,9 @@ test("a busy maintenance lane is waited out a bounded number of times, then stop
   });
   const outcome = await runBulkLoadPart(held);
   expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
-    type: "attempts-exhausted",
+    type: "bookkeeping-lane-busy",
+    phase: "shard-open",
     shardId: `${TEST_PART}-00000`,
-    fromRecord: 0,
-    last: "lane-busy",
   });
 });
 
@@ -642,23 +664,65 @@ test("a failed post-commit counter sample preserves progress and reports missing
   );
 });
 
-test("an operator cancellation does not start another chunk", async () => {
+test.each(["chunk", "staging"] as const)(
+  "an operator cancellation in %s stops without retrying",
+  async (phase) => {
+    let calls = 0;
+    const cancelled = Object.assign(
+      new Error("canceling statement due to user request"),
+      { code: "57014" },
+    );
+    const write: BulkLoadWriteDoor = async (work) => {
+      calls += 1;
+      if (calls === 2 && phase === "chunk") {
+        throw cancelled;
+      }
+      return await opened(work);
+    };
+    const putPacks: typeof putCorpusPacks = async () =>
+      await Promise.resolve(
+        Result.err(
+          new CorpusPackError({
+            message: "Pack staging was cancelled",
+            cause: cancelled,
+          }),
+        ),
+      );
+    const outcome = await runBulkLoadPart(runOptions({ write, putPacks }));
+    expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
+      type: "operator-cancelled",
+      phase,
+      shardId: `${TEST_PART}-00000`,
+      fromRecord: 0,
+    });
+    expect(calls).toBe(2);
+    expect(await storedDocuments()).toEqual([]);
+  },
+);
+
+test("a lane deadline after commit keeps the chunk committed", async () => {
   let calls = 0;
-  const cancelled = Object.assign(
-    new Error("canceling statement due to user request"),
-    { code: "57014" },
-  );
   const write: BulkLoadWriteDoor = async (work) => {
     calls += 1;
-    if (calls === 2) {
-      throw cancelled;
+    if (calls !== 2) {
+      return await opened(work);
     }
-    return await opened(work);
+    const deadline = new AbortController();
+    const value = await work(scopedDb, deadline.signal);
+    deadline.abort(new DOMException("Lane work timed out", "TimeoutError"));
+    deadline.signal.throwIfAborted();
+    return { type: "ran", value };
   };
-  expect(
-    await rejectionOf(runBulkLoadPart(runOptions({ write }))),
-  ).toHaveProperty("cause", cancelled);
-  expect(calls).toBe(2);
+  const { chunking } = runOptions();
+  const run = runOptions({
+    write,
+    chunking: { ...chunking, initial: 1, floor: 1 },
+  });
+  expect(await runBulkLoadPart(run)).toMatchObject({
+    type: "loaded",
+    summary: { inserted: DECISIONS(), refusedTries: 0 },
+  });
+  expect(await storedDocuments()).toEqual(plannedDocuments());
 });
 
 test("the lane deadline reaches pack staging and halves the chunk", async () => {
@@ -719,7 +783,7 @@ test("a chunk the graph stayed locked for is tried again as it is, and one that 
   // The first write opens the shard; the next two are its first chunk's tries.
   const failing: BulkLoadWriteDoor = async (work) => {
     call += 1;
-    if (call === 2) {
+    if (call === 2 || call === 4) {
       throw lockTimeout;
     }
     if (call === 3) {
@@ -732,7 +796,11 @@ test("a chunk the graph stayed locked for is tried again as it is, and one that 
     }
     return await opened(work);
   };
-  const run = runOptions({ write: failing });
+  const { chunking } = runOptions();
+  const run = runOptions({
+    write: failing,
+    chunking: { ...chunking, attempts: 2 },
+  });
   expect((await runBulkLoadPart(run)).type).toBe("loaded");
   expect(await storedDocuments()).toEqual(plannedDocuments());
   const actions: Record<
@@ -743,6 +811,7 @@ test("a chunk the graph stayed locked for is tried again as it is, and one that 
       "retried",
       fields["reason"],
       fields["size"],
+      fields["attempt"],
     ],
     "case_law.bulk_load.chunk_halved": (fields) => [
       "halved",
@@ -756,12 +825,18 @@ test("a chunk the graph stayed locked for is tried again as it is, and one that 
       return action === undefined ? [] : [action(fields)];
     }),
   ).toEqual([
-    ["retried", "gate-busy", 3],
+    ["retried", "gate-busy", 3, 1],
     ["halved", 3, 1],
+    ["retried", "gate-busy", 1, 1],
   ]);
 });
 
-test("a staging failure with a statement timeout halves the chunk", async () => {
+test.each([
+  Object.assign(new Error("canceling statement due to statement timeout"), {
+    code: "57014",
+  }),
+  new TimeoutError({ message: "Corpus probe timed out", label: "corpus-HEAD" }),
+])("a staging failure with %s halves the chunk", async (cause) => {
   let uploads = 0;
   const putPacks: typeof putCorpusPacks = async () => {
     uploads += 1;
@@ -770,10 +845,7 @@ test("a staging failure with a statement timeout halves the chunk", async () => 
         ? Result.err(
             new CorpusPackError({
               message: "Pack staging failed",
-              cause: Object.assign(
-                new Error("canceling statement due to statement timeout"),
-                { code: "57014" },
-              ),
+              cause,
             }),
           )
         : Result.ok(undefined),
