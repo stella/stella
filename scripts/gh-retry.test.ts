@@ -95,6 +95,7 @@ type ScenarioOptions = {
   existingAsset?: boolean;
   expireWatchdog?: boolean;
   watchdogStartup?: "normal" | "interrupted";
+  env?: Record<string, string>;
 };
 const scenario = async ({
   args = ["api", "repos/example/project"],
@@ -103,6 +104,7 @@ const scenario = async ({
   existingAsset = false,
   expireWatchdog = false,
   watchdogStartup = "normal",
+  env = {},
 }: ScenarioOptions) => {
   const directory = await mkdtemp(path.join(tmpdir(), "gh-retry-test-"));
   await writeFile(path.join(directory, "gh"), FAKE_GH);
@@ -136,6 +138,7 @@ const scenario = async ({
         FAKE_WATCHDOG_STARTUP: watchdogStartup,
         FAKE_EXPIRE_WATCHDOG: expireWatchdog ? "1" : "0",
         FAKE_RESPONSES: JSON.stringify(responses),
+        ...env,
       },
       stdin: "pipe",
       stdout: "pipe",
@@ -506,6 +509,76 @@ test("HTTP writes and GraphQL mutations stay single-shot", async () => {
     expect(result.exit).toBe(1);
     expect(result.calls).toHaveLength(1);
     expect(result.sleeps).toEqual([]);
+  }
+});
+
+// A draft created earlier in the run can briefly fail to resolve by its tag:
+// the tag lookup answers 404 for every draft and the fallback query can fail.
+test("a release stated to exist recovers from not-found with bounded waits", async () => {
+  const notFound = { exit: 1, http: 404, error: "release not found" };
+  const exists = { GH_RETRY_RELEASE_EXISTS: "1" };
+  for (const args of [
+    ["release", "view", "v1"],
+    ["release", "upload", "v1", "asset.txt", "--clobber"],
+  ]) {
+    const recovered = await scenario({
+      args,
+      env: exists,
+      responses: [notFound, notFound, success],
+    });
+    expect(recovered.exit).toBe(0);
+    expect(recovered.calls).toHaveLength(3);
+    expect(recovered.sleeps).toEqual([10, 20]);
+
+    const exhausted = await scenario({
+      args,
+      env: exists,
+      responses: [notFound],
+    });
+    expect(exhausted.exit).toBe(1);
+    expect(exhausted.calls).toHaveLength(5);
+    expect(exhausted.sleeps).toEqual([10, 20, 30, 40]);
+    expect(exhausted.stderr).toContain("release not found yet, attempt 5/5");
+
+    // Without the statement, not-found is an answer.
+    const unstated = await scenario({ args, responses: [notFound, success] });
+    expect(unstated.exit).toBe(1);
+    expect(unstated.calls).toHaveLength(1);
+  }
+  // The draft lookup's 404 followed by a failed fallback query, in one attempt.
+  const fallbackFailed = await scenario({
+    args: ["release", "view", "v1"],
+    env: exists,
+    responses: [{ exit: 1, http: 404, error: "< HTTP/2.0 504" }, success],
+  });
+  expect(fallbackFailed.exit).toBe(0);
+  expect(fallbackFailed.calls).toHaveLength(2);
+  // Another refusal, or a wait past the budget, is still an answer.
+  for (const response of [
+    { exit: 1, http: 403, error: "release not found" },
+    { exit: 1, http: 429, after: 3600 },
+  ]) {
+    const refused = await scenario({
+      args: ["release", "view", "v1"],
+      env: exists,
+      responses: [response, success],
+    });
+    expect(refused.exit).toBe(1);
+    expect(refused.calls).toHaveLength(1);
+    expect(refused.sleeps).toEqual([]);
+  }
+  // Writes other than a clobber upload stay single-shot either way.
+  for (const args of [
+    ["release", "create", "v1"],
+    ["release", "upload", "v1", "asset.txt"],
+  ]) {
+    const written = await scenario({
+      args,
+      env: exists,
+      responses: [notFound, success],
+    });
+    expect(written.exit).toBe(1);
+    expect(written.calls).toHaveLength(1);
   }
 });
 

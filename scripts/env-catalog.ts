@@ -1737,6 +1737,9 @@ export const TOOLING_ENV_KEYS = new Set([
   "GH_RETRY_SCRIPT",
   // gh-dispatch-workflow.sh reads gh-retry.sh's final HTTP status from here.
   "GH_RETRY_STATUS_FILE",
+  // Release steps state that the release they look up was created earlier
+  // in the run, so gh-retry.sh waits out a not-found.
+  "GH_RETRY_RELEASE_EXISTS",
   // gh-dispatch-workflow.sh bounds for watching an unconfirmed dispatch.
   "GH_DISPATCH_SETTLE_SECONDS",
   "GH_DISPATCH_POLL_SECONDS",
