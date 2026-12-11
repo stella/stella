@@ -4568,7 +4568,7 @@
         "originalLength": 99612,
         "astLength": 99478,
         "retainedPct": 99.9,
-        "blockCount": 174,
+        "blockCount": 171,
         "missingWords": ["sbnu", "změna"],
         "boundaryWhitespaceWords": [],
         "blockTypeCounts": {
@@ -4578,7 +4578,7 @@
           "paragraph": 76,
           "paragraph-closing": 7,
           "paragraph-signature": 2,
-          "paragraph-dissent": 69
+          "paragraph-dissent": 66
         },
         "tinyBlocks": 0,
         "hugeBlocks": 0,
@@ -4599,19 +4599,27 @@
       "issues": [],
       "stats": {
         "originalLength": 99612,
-        "astLength": 99305,
-        "retainedPct": 99.7,
-        "blockCount": 173,
-        "missingWords": ["sbnu", "změna", "pořádkem"],
+        "astLength": 99097,
+        "retainedPct": 99.5,
+        "blockCount": 170,
+        "missingWords": [
+          "sbnu",
+          "změna",
+          "souboru",
+          "nepřiměřené",
+          "společné",
+          "vyvolalo",
+          "odvrácení"
+        ],
         "boundaryWhitespaceWords": [],
         "blockTypeCounts": {
           "heading": 16,
           "paragraph-intro": 1,
           "paragraph-holding": 3,
-          "paragraph": 75,
+          "paragraph": 76,
           "paragraph-closing": 7,
           "paragraph-signature": 2,
-          "paragraph-dissent": 69
+          "paragraph-dissent": 65
         },
         "tinyBlocks": 0,
         "hugeBlocks": 0,
@@ -4638,19 +4646,19 @@
       ],
       "stats": {
         "originalLength": 99612,
-        "astLength": 99651,
-        "retainedPct": 100,
-        "blockCount": 175,
+        "astLength": 99859,
+        "retainedPct": 100.2,
+        "blockCount": 172,
         "missingWords": ["sbnu", "změna"],
         "boundaryWhitespaceWords": [],
         "blockTypeCounts": {
           "heading": 16,
           "paragraph-intro": 1,
           "paragraph-holding": 3,
-          "paragraph": 77,
+          "paragraph": 76,
           "paragraph-closing": 7,
           "paragraph-signature": 2,
-          "paragraph-dissent": 69
+          "paragraph-dissent": 67
         },
         "tinyBlocks": 0,
         "hugeBlocks": 0,
@@ -4673,7 +4681,7 @@
         "originalLength": 99612,
         "astLength": 99477,
         "retainedPct": 99.9,
-        "blockCount": 174,
+        "blockCount": 171,
         "missingWords": ["sbnu", "změna"],
         "boundaryWhitespaceWords": [],
         "blockTypeCounts": {
@@ -4683,7 +4691,7 @@
           "paragraph": 76,
           "paragraph-closing": 7,
           "paragraph-signature": 2,
-          "paragraph-dissent": 69
+          "paragraph-dissent": 66
         },
         "tinyBlocks": 0,
         "hugeBlocks": 0,
@@ -4706,7 +4714,7 @@
         "originalLength": 99612,
         "astLength": 99478,
         "retainedPct": 99.9,
-        "blockCount": 174,
+        "blockCount": 171,
         "missingWords": ["sbnu", "změna"],
         "boundaryWhitespaceWords": [],
         "blockTypeCounts": {
@@ -4716,7 +4724,7 @@
           "paragraph": 76,
           "paragraph-closing": 7,
           "paragraph-signature": 2,
-          "paragraph-dissent": 69
+          "paragraph-dissent": 66
         },
         "tinyBlocks": 0,
         "hugeBlocks": 0,

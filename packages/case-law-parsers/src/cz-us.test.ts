@@ -1482,7 +1482,7 @@ describe("CZ printed lines read as paragraphs", () => {
       },
     });
     assertProperty(
-      "cz-us dissent title is bounded by the typescript run",
+      "an opinion title takes only an indented continuation before its own blank line",
       fc.property(fc.integer({ min: 1, max: 30 }), (indent) => {
         const opening = body(title, 0, 0);
         const continuation = body("nálezu", 0, indent);
