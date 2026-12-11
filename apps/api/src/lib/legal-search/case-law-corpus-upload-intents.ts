@@ -1,5 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray, lte, notExists, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  lte,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import type { PgColumn } from "drizzle-orm/pg-core";
@@ -35,6 +45,7 @@ import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
 import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
 import { reclaimCorpusUpload } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
+import { selectCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 const CLEANUP_RETRY_MAX_DELAY_MS = DAY_IN_MS;
@@ -676,8 +687,12 @@ export const PACK_MEMBER_POINTER = {
 /**
  * Record which pack each of these decisions' rows now addresses, every
  * member kind, from the pointers the rows hold in this transaction. Call it
- * in the transaction that writes those pointers, after the write. One read,
+ * in the transaction that writes those pointers, after the write. Two reads,
  * one delete and one insert for any number of decisions.
+ *
+ * A redacted row and a tombstoned location make no reference: a denied
+ * address never gets one back (`writeCorpusTombstonesTx`), and the delete
+ * drops one that is still there.
  *
  * Delete-then-insert rather than an upsert: a repoint may move a decision
  * from a pack to standalone objects, and the reference that stops being true
@@ -693,8 +708,13 @@ export const recordCorpusPackRefsTx = async (
   const rows = await tx
     .select({ decisionId: caseLawDecisions.id, ...PACK_MEMBER_POINTER })
     .from(caseLawDecisions)
-    .where(inArray(caseLawDecisions.id, [...decisionIds]));
-  const refs = rows.flatMap((row) =>
+    .where(
+      and(
+        inArray(caseLawDecisions.id, [...decisionIds]),
+        isNull(caseLawDecisions.redactedAt),
+      ),
+    );
+  const packed = rows.flatMap((row) =>
     PACK_MEMBER_KINDS.flatMap((kind) => {
       const storedKey = row[kind];
       if (storedKey === null) {
@@ -713,6 +733,14 @@ export const recordCorpusPackRefsTx = async (
         : [];
     }),
   );
+  const denied =
+    packed.length === 0
+      ? new Set<string>()
+      : await selectCorpusTombstones(
+          tx,
+          packed.map(({ location }) => location),
+        );
+  const refs = packed.filter(({ location }) => !denied.has(location));
   await tx.delete(caseLawCorpusPackRefs).where(
     and(
       inArray(caseLawCorpusPackRefs.decisionId, [...decisionIds]),

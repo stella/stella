@@ -13,6 +13,7 @@ import {
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
   caseLawCorpusPackRefs,
+  caseLawCorpusTombstones,
   caseLawCorpusUploadIntents,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -49,6 +50,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   reconcileCaseLawCorpusUploadIntents,
+  recordCorpusPackRefsTx,
   settleReservedCaseLawCorpusUpload,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
@@ -56,7 +58,11 @@ import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatchEntry } from "@/api/lib/legal-search/corpus-pack-batch";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
-import { selectCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  CORPUS_TOMBSTONE_REASON,
+  selectCorpusTombstones,
+  writeCaseLawRedactionTombstonesTx,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -133,6 +139,7 @@ beforeEach(async () => {
   await db.delete(caseLawBulkLoadShards).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
   await db.delete(caseLawCorpusPackRefs).where(sql`true`);
+  await db.delete(caseLawCorpusTombstones).where(sql`true`);
   await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
   await db.delete(caseLawDecisionSourceIdentities).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
@@ -498,6 +505,57 @@ test("a raw envelope keeps its pack alive after its decision's payloads move to 
   } finally {
     store.stop();
   }
+});
+
+test("a denied address gets no pack reference back, while the row's other packed pointers keep theirs", async () => {
+  const chunk = await prepared(0, 2);
+  (await load(chunk)).unwrap("the chunk loads");
+  const [erased, stale] = chunk.decisions.map(({ decisionId }) => decisionId);
+  const erasedId = erased ?? expect.unreachable();
+  const staleId = stale ?? expect.unreachable();
+  const rawOf = async (decisionId: SafeId<"caseLawDecision">) =>
+    (
+      await db
+        .select({ address: caseLawDecisions.sourceRawS3Key })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, decisionId))
+    ).at(0)?.address ?? expect.unreachable();
+  const erasedRaw = await rawOf(erasedId);
+  const staleRaw = await rawOf(staleId);
+  const kindsOf = async (decisionId: SafeId<"caseLawDecision">) =>
+    (await packRefsOf([decisionId])).map(({ kind }) => kind);
+  expect(await kindsOf(erasedId)).toEqual(["ast", "raw", "sections", "text"]);
+
+  await scopedDb(async (tx) => {
+    // Denied through the erasure writer, which drops the reference with it.
+    await writeCaseLawRedactionTombstonesTx(tx, {
+      decisionId: erasedId,
+      addresses: [erasedRaw],
+    });
+    // Denied with its reference still standing.
+    const location = parseCorpusLocation(staleRaw);
+    await tx.insert(caseLawCorpusTombstones).values({
+      location: staleRaw,
+      packKey:
+        location.type === "packed" ? location.packKey : expect.unreachable(),
+      decisionId: staleId,
+      reason: CORPUS_TOMBSTONE_REASON.REDACTION,
+    });
+  });
+  expect(await kindsOf(erasedId)).toEqual(["ast", "sections", "text"]);
+  expect(await kindsOf(staleId)).toEqual(["ast", "raw", "sections", "text"]);
+
+  // A later write of either row records its references again.
+  await scopedDb(
+    async (tx) => await recordCorpusPackRefsTx(tx, [erasedId, staleId]),
+  );
+  expect(await kindsOf(erasedId)).toEqual(["ast", "sections", "text"]);
+  expect(await kindsOf(staleId)).toEqual(["ast", "sections", "text"]);
+  expect(
+    (await packRefsOf([erasedId, staleId])).filter(({ location }) =>
+      [erasedRaw, staleRaw].includes(location),
+    ),
+  ).toEqual([]);
 });
 
 test("a record whose members hash otherwise than it states, or whose loose fields the online write cannot store, refuses its chunk", async () => {
