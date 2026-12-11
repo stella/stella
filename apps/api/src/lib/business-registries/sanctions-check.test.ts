@@ -607,7 +607,7 @@ describe("counterparty check subject routing", () => {
       observer: "unobserved",
       permit,
       check: "sanctions",
-      subject: { type: "tax-id", value: "CZ99487535" },
+      subject: { type: "tax-id", value: "CZ89644255" },
       runCheck: neverRunCheck,
       sanctions,
     });

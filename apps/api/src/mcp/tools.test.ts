@@ -2341,8 +2341,8 @@ describe("OpenAI-compatible MCP tools", () => {
         source: CZ_VAT_RELIABILITY_SOURCE,
         subject: {
           type: "tax-id",
-          value: "CZ99240483",
-          derivedFrom: { type: "company-id", value: "99240483" },
+          value: "CZ89277562",
+          derivedFrom: { type: "company-id", value: "89277562" },
         },
         checkedAt: "2026-09-26T14:00:00Z",
         sourceDataAsOf: null,
@@ -2695,7 +2695,7 @@ describe("OpenAI-compatible MCP tools", () => {
           async () => panic("The lists must not be screened"),
           {
             type: "tax-id",
-            tax_id: "CZ99487535",
+            tax_id: "CZ89644255",
           },
         );
         const error = validationEnvelope(result);

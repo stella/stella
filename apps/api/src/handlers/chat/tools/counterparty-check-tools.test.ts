@@ -41,7 +41,7 @@ const UNAVAILABLE = {
   status: "unavailable",
   kind: "cz-insolvency",
   source: CZ_INSOLVENCY_SOURCE,
-  subject: { type: "company-id", value: "99487535" },
+  subject: { type: "company-id", value: "89644255" },
   checkedAt: "2026-09-26T14:00:00Z",
   reason: "timeout",
   detail: null,
@@ -52,7 +52,7 @@ describe("counterparty_check chat tool", () => {
     const execute = executeWith(async () => Result.ok(UNAVAILABLE));
     const result = await execute({
       check: "cz-insolvency",
-      subject: { type: "company-id", company_id: "99487535" },
+      subject: { type: "company-id", company_id: "89644255" },
     });
     expect(result).toEqual(UNAVAILABLE);
   });
@@ -251,7 +251,7 @@ describe("counterparty_check chat tool", () => {
     const execute = executeWith(async () => panic("Nothing may be checked"));
     const failure = await execute({
       check: "sanctions",
-      subject: { type: "tax-id", tax_id: "CZ99487535" },
+      subject: { type: "tax-id", tax_id: "CZ89644255" },
     }).then(
       () => panic("Expected the tool to fail"),
       (error: unknown) => error,
