@@ -96,7 +96,7 @@ export const PULL_OUTCOME = {
 export type PullOutcome =
   | { type: typeof PULL_OUTCOME.pulled; versionNumber: number }
   | { type: typeof PULL_OUTCOME.inSync }
-  | { type: typeof PULL_OUTCOME.deferred }
+  | { type: typeof PULL_OUTCOME.deferred; downloaded: boolean }
   | { type: typeof PULL_OUTCOME.superseded }
   | {
       type: typeof PULL_OUTCOME.refused;
@@ -105,7 +105,14 @@ export type PullOutcome =
     }
   | { type: typeof PULL_OUTCOME.retry; error: HandlerError };
 
-const DEFERRED = { type: PULL_OUTCOME.deferred } as const;
+const DEFERRED_BEFORE_DOWNLOAD = {
+  type: PULL_OUTCOME.deferred,
+  downloaded: false,
+} as const;
+const DEFERRED_AFTER_DOWNLOAD = {
+  type: PULL_OUTCOME.deferred,
+  downloaded: true,
+} as const;
 const SUPERSEDED = { type: PULL_OUTCOME.superseded } as const;
 
 /** What a pull may replace, as the document stands before any Graph call. */
@@ -369,7 +376,7 @@ const storeRefusalOutcome = async (
     case "entity-read-only":
     case "workspace-not-active":
     case "entity-not-found":
-      return Result.ok(DEFERRED);
+      return Result.ok(DEFERRED_AFTER_DOWNLOAD);
     case "current-version-not-found":
     case "source-version-not-found":
       return Result.ok(retry);
@@ -377,6 +384,32 @@ const storeRefusalOutcome = async (
       code satisfies never;
       return panic("Unhandled document version refusal");
   }
+};
+
+const downloadFailureOutcome = async (
+  error: SharepointGraphError,
+  refuseWith: RefuseWith,
+): Promise<Result<PullOutcome, SharepointGraphError | SafeDbError>> => {
+  if (error.code === SHAREPOINT_REFUSAL_CODE.fileTooLarge) {
+    return await refuseWith(SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge, error);
+  }
+  return endsSharepointBatch(error)
+    ? Result.err(error)
+    : Result.ok({ type: PULL_OUTCOME.retry, error });
+};
+
+const inspectFailureOutcome = async (
+  error: HandlerError,
+  refuseWith: RefuseWith,
+): Promise<Result<PullOutcome, SharepointGraphError | SafeDbError>> => {
+  // A rejected or unreadable file stays so; a failed scan may pass next time.
+  if (error.code === DRIVE_ITEM_REJECTION.rejected) {
+    return await refuseWith(SHAREPOINT_FILE_LINK_FAILURE.fileRejected, error);
+  }
+  if (error.code === DRIVE_ITEM_REJECTION.unreadable) {
+    return await refuseWith(SHAREPOINT_FILE_LINK_FAILURE.fileUnreadable, error);
+  }
+  return Result.ok({ type: PULL_OUTCOME.retry, error });
 };
 
 /** The version's transaction was rolled back: the link moved meanwhile. */
@@ -387,6 +420,8 @@ type PullLinkOptions = {
   link: PullableLink;
   writer: PullWriter;
   now: Date;
+  retryAfterMaxMs?: number | undefined;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -398,6 +433,8 @@ export const pullLink = async ({
   link,
   writer,
   now,
+  retryAfterMaxMs,
+  signal,
 }: PullLinkOptions): Promise<
   Result<PullOutcome, SharepointGraphError | SafeDbError>
 > => {
@@ -411,12 +448,17 @@ export const pullLink = async ({
   if (Result.isError(target)) {
     return Result.err(target.error);
   }
-  if (target.value.type === "held") {
-    return Result.ok(DEFERRED);
+  if (target.value.type === "held" || signal?.aborted) {
+    return Result.ok(DEFERRED_BEFORE_DOWNLOAD);
   }
 
   const ref = { driveId: link.driveId, itemId: link.itemId };
-  const item = await getSharepointDriveItem({ accessToken, ...ref });
+  const item = await getSharepointDriveItem({
+    accessToken,
+    ...ref,
+    retryAfterMaxMs,
+    signal,
+  });
   if (Result.isError(item)) {
     return endsSharepointBatch(item.error)
       ? Result.err(item.error)
@@ -468,16 +510,18 @@ export const pullLink = async ({
       }),
     );
   }
-
   const bytes = await downloadSharepointFile({
     accessToken,
     ...ref,
     maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+    retryAfterMaxMs,
+    signal,
   });
   if (Result.isError(bytes)) {
-    return endsSharepointBatch(bytes.error)
-      ? Result.err(bytes.error)
-      : Result.ok({ type: PULL_OUTCOME.retry, error: bytes.error });
+    return await downloadFailureOutcome(bytes.error, refuseWith);
+  }
+  if (signal?.aborted) {
+    return Result.ok(DEFERRED_AFTER_DOWNLOAD);
   }
   // Hash before the scan takes ownership of the buffer.
   const contentHash = sha256Hex(bytes.value);
@@ -501,20 +545,10 @@ export const pullLink = async ({
     item: item.value,
   });
   if (Result.isError(inspected)) {
-    // A rejected or unreadable file stays so; a failed scan may pass next time.
-    if (inspected.error.code === DRIVE_ITEM_REJECTION.rejected) {
-      return await refuseWith(
-        SHAREPOINT_FILE_LINK_FAILURE.fileRejected,
-        inspected.error,
-      );
-    }
-    if (inspected.error.code === DRIVE_ITEM_REJECTION.unreadable) {
-      return await refuseWith(
-        SHAREPOINT_FILE_LINK_FAILURE.fileUnreadable,
-        inspected.error,
-      );
-    }
-    return Result.ok({ type: PULL_OUTCOME.retry, error: inspected.error });
+    return await inspectFailureOutcome(inspected.error, refuseWith);
+  }
+  if (signal?.aborted) {
+    return Result.ok(DEFERRED_AFTER_DOWNLOAD);
   }
 
   const source = {

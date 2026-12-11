@@ -4,10 +4,10 @@ import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
 const TABLE_NAME = "sharepoint_file_links";
-const INTRODUCED_BY = "20261210041307_sharepoint_file_link_pull";
+const INTRODUCED_BY = "20261211090622_sharepoint_file_link_pull";
 
 /**
- * The checks migration 20261210041307_sharepoint_file_link_pull adds NOT
+ * The checks migration 20261211090622_sharepoint_file_link_pull adds NOT
  * VALID: the failure-code check, and the two status checks it replaces under
  * their names to admit `pull_failed`. No existing row carries a failure code
  * or that status, so validation has no data work.

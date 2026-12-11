@@ -60,10 +60,11 @@ const requestBody = v.strictObject({
     v.pipe(
       v.picklist(Object.values(SHAREPOINT_FILE_LINK_MODE)),
       v.description(
-        "synced keeps each document up to date with its SharePoint file, " +
-          "checked in the background with the caller's Microsoft account; " +
-          "snapshot (the default) copies the file once and leaves files " +
-          "already kept up to date as they are",
+        "synced keeps each document up to date with its SharePoint file; " +
+          "the caller becomes keeper only when the link has no current keeper " +
+          "with matter access (use sharepoint.links.update with keptBy caller " +
+          "to take over); snapshot (the default) copies the file once and " +
+          "leaves files already kept up to date as they are",
       ),
     ),
     SHAREPOINT_FILE_LINK_MODE.snapshot,

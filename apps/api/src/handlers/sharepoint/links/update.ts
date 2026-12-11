@@ -34,6 +34,7 @@ import {
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { grantedCapabilities } from "@/api/lib/auth/microsoft365/capabilities";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -198,6 +199,15 @@ const reconnectFirst = () =>
     hint: "Reconnect your Microsoft account in the SharePoint settings, then send this again.",
   });
 
+const fileReadConsentRequired = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+    message:
+      "Keeping a file up to date needs file-read access on your Microsoft account",
+    hint: "Grant file-read access to your Microsoft account in SharePoint settings, then send this again.",
+  });
+
 /** Why the member's Microsoft account cannot read files now, if it cannot. */
 const connectionRefusal = async (
   tx: Transaction,
@@ -207,7 +217,10 @@ const connectionRefusal = async (
   }: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
 ): Promise<HandlerError | null> => {
   const rows = await tx
-    .select({ status: sharepointConnections.status })
+    .select({
+      status: sharepointConnections.status,
+      scope: sharepointConnections.scope,
+    })
     .from(sharepointConnections)
     .where(
       and(
@@ -222,6 +235,12 @@ const connectionRefusal = async (
   }
   switch (connection.status) {
     case "connected":
+      if (
+        connection.scope === null ||
+        !grantedCapabilities(connection.scope).includes("files.read")
+      ) {
+        return fileReadConsentRequired();
+      }
       return null;
     case "reconnect_required":
       return reconnectFirst();
@@ -266,13 +285,21 @@ const updateSharepointLink = createSafeHandler(
         if (link === null) {
           return NOT_LINKED;
         }
+        let mutated = false;
         switch (body.mode) {
           case SHAREPOINT_FILE_LINK_MODE.snapshot:
-            if (
-              link.mode !== SHAREPOINT_FILE_LINK_MODE.snapshot &&
-              !(await makeSnapshot({ tx, link, workspaceId, recordAuditEvent }))
-            ) {
-              return LINK_CHANGED;
+            if (link.mode !== SHAREPOINT_FILE_LINK_MODE.snapshot) {
+              if (
+                !(await makeSnapshot({
+                  tx,
+                  link,
+                  workspaceId,
+                  recordAuditEvent,
+                }))
+              ) {
+                return LINK_CHANGED;
+              }
+              mutated = true;
             }
             break;
           case SHAREPOINT_FILE_LINK_MODE.synced: {
@@ -308,13 +335,21 @@ const updateSharepointLink = createSafeHandler(
             ) {
               return LINK_CHANGED;
             }
+            mutated = true;
             break;
           }
           default:
             body satisfies never;
             return panic("Unhandled SharePoint link mode");
         }
-        return await readDocumentLink(tx, { workspaceId, entityId });
+        const after = await readDocumentLink(tx, { workspaceId, entityId });
+        if (after === null) {
+          return NOT_LINKED;
+        }
+        if (!mutated && after.generation !== link.generation) {
+          return LINK_CHANGED;
+        }
+        return after;
       }),
     );
     if (updated === NOT_LINKED || updated === null) {

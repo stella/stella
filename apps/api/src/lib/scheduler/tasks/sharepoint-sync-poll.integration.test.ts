@@ -797,10 +797,22 @@ describe.each([429, 503])("throttling the pull with %d", (status) => {
 
     await runPoll(graph.fetch, at(0));
 
+    const resumeAt = new Date(at(0).getTime() + 900_000);
+    expect(await resumeAtOf(ids.userA1)).toEqual(resumeAt);
     expect(await readLink(linkId)).toMatchObject({
       status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
-      nextCheckAt: new Date(at(0).getTime() + 900_000),
+      nextCheckAt: at(1),
     });
+
+    graph.refuseContent(DRIVE_ID, "01LEASE", null);
+    const requestsBeforeHold = graph.requests.length;
+    await runPoll(graph.fetch, at(1));
+    expect(graph.requests).toHaveLength(requestsBeforeHold);
+
+    await runPoll(graph.fetch, resumeAt);
+    expect((await readLink(linkId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.inSync,
+    );
   });
 
   test("without Retry-After the file is pulled at the next interval", async () => {
@@ -1626,68 +1638,74 @@ describe("any run of SharePoint changes", () => {
           run += 1;
           const itemId = `01CYCLE${String(run)}`;
           const linkId = await seedLink({ itemId });
-          const drive = createFakeGraph();
-          let item: ModelItem = {
-            state: "present",
-            ...TAGS.original,
-            oversized: false,
-          };
-          for (const [index, change] of changes.entries()) {
-            item = applyChange(item, change, index);
-            putModelItem(drive, itemId, item);
+          const { entityId } = await readLink(linkId);
+          try {
+            const drive = createFakeGraph();
+            let item: ModelItem = {
+              state: "present",
+              ...TAGS.original,
+              oversized: false,
+            };
+            for (const [index, change] of changes.entries()) {
+              item = applyChange(item, change, index);
+              putModelItem(drive, itemId, item);
 
-            // db-await-in-loop: each check depends on the link the last one left
-            await runPoll(drive.fetch, at(2 * index));
-            const checked = await settledLink(linkId);
-            switch (item.state) {
-              case "deleted":
-                expect(checked.status).toBe(
-                  SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
-                );
-                break;
-              case "denied":
-                expect(checked.status).toBe(
-                  SHAREPOINT_FILE_LINK_STATUS.accessLost,
-                );
-                break;
-              case "present":
-                if (item.oversized) {
-                  expect(checked).toMatchObject({
-                    status: SHAREPOINT_FILE_LINK_STATUS.pullFailed,
-                    failureCode: SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
-                  });
-                } else {
-                  const { entityId } = await readLink(linkId);
-                  expect(checked).toMatchObject({
-                    status: SHAREPOINT_FILE_LINK_STATUS.inSync,
-                    remoteCtag: item.cTag,
-                    remoteContentHash: sha256Hex(fakeGraphBytes(item.cTag)),
-                    syncedVersionId: (await currentFile(entityId)).versionId,
-                  });
-                }
-                break;
-              default:
-                item.state satisfies never;
-                panic("Unhandled item state");
+              // db-await-in-loop: each check depends on the link the last one left
+              await runPoll(drive.fetch, at(2 * index));
+              const checked = await settledLink(linkId);
+              switch (item.state) {
+                case "deleted":
+                  expect(checked.status).toBe(
+                    SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
+                  );
+                  break;
+                case "denied":
+                  expect(checked.status).toBe(
+                    SHAREPOINT_FILE_LINK_STATUS.accessLost,
+                  );
+                  break;
+                case "present":
+                  if (item.oversized) {
+                    expect(checked).toMatchObject({
+                      status: SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+                      failureCode: SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
+                    });
+                  } else {
+                    expect(checked).toMatchObject({
+                      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+                      remoteCtag: item.cTag,
+                      remoteContentHash: sha256Hex(fakeGraphBytes(item.cTag)),
+                      syncedVersionId: (await currentFile(entityId)).versionId,
+                    });
+                  }
+                  break;
+                default:
+                  item.state satisfies never;
+                  panic("Unhandled item state");
+              }
+
+              // db-await-in-loop: the replay must follow the check it repeats
+              expect(
+                await runPoll(drive.fetch, at(2 * index + 1)),
+              ).toMatchObject({
+                claimed: 1,
+                written: 0,
+                pullsStarted: 0,
+              });
+              expect(await settledLink(linkId)).toEqual(checked);
             }
 
-            // db-await-in-loop: the replay must follow the check it repeats
-            expect(await runPoll(drive.fetch, at(2 * index + 1))).toMatchObject(
-              { claimed: 1, written: 0, pullsStarted: 0 },
-            );
-            expect(await settledLink(linkId)).toEqual(checked);
+            for (const [from, to] of await statusEvents(entityId)) {
+              expect(lifecycleEdges).toContain(
+                `${String(from)} -> ${String(to)}`,
+              );
+            }
+          } finally {
+            await testDb
+              .delete(sharepointFileLinks)
+              .where(eq(sharepointFileLinks.id, linkId));
+            await testDb.delete(entities).where(eq(entities.id, entityId));
           }
-
-          const { entityId } = await readLink(linkId);
-          for (const [from, to] of await statusEvents(entityId)) {
-            expect(lifecycleEdges).toContain(
-              `${String(from)} -> ${String(to)}`,
-            );
-          }
-          await testDb
-            .delete(sharepointFileLinks)
-            .where(eq(sharepointFileLinks.id, linkId));
-          await testDb.delete(entities).where(eq(entities.id, entityId));
         },
       ),
       { numRuns: 12 },

@@ -17,6 +17,7 @@ import type { PermissionInput } from "@stll/permissions";
 import { sharepointFileLinks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
+import { BACKGROUND_RETRY_AFTER_MAX_MS } from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
   knownEtagOf,
@@ -532,7 +533,6 @@ type PullRead =
 const readAheadLinks = async (
   actor: LinkCheckActor,
   linkIds: readonly SafeId<"sharepointFileLink">[],
-  limit: number,
 ): Promise<PullRead> =>
   await actor.inputDb(async (tx): Promise<PullRead> => {
     const permitted = await hasCurrentActiveWorkspaceMemberPermission({
@@ -564,8 +564,7 @@ const readAheadLinks = async (
             SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
           ),
         ),
-      )
-      .limit(limit);
+      );
     return permitted
       ? { type: "held", links }
       : { type: "access-lost", linkIds: links.map(({ id }) => id) };
@@ -610,7 +609,7 @@ const pullAheadLinks = async ({
   if (pullBudget <= 0) {
     return DONE;
   }
-  const read = await readAheadLinks(actor, linkIds, pullBudget);
+  const read = await readAheadLinks(actor, linkIds);
   if (read.type === "access-lost") {
     tally.paused += read.linkIds.length;
     for (const linkId of read.linkIds) {
@@ -660,23 +659,35 @@ const pullAheadLinks = async ({
     }),
     signal,
   };
+  let groupPullsStarted = 0;
   for (const [position, link] of read.links.entries()) {
-    if (signal.aborted) {
+    if (signal.aborted || groupPullsStarted >= pullBudget) {
       break;
     }
-    tally.pullsStarted += 1;
     // Each pull takes the connection's token as it stands then, so a batch
     // that outlasts one token never presents it expired.
     const outcome = await Result.tryPromise(
-      // db-await-in-loop: one download at a time bounds memory to one file and stops at the first throttling answer
       async () =>
+        // db-await-in-loop: one download at a time bounds memory to one file and stops at the first throttling answer
         await withSharepointGraph({
           ...session,
           call: async (accessToken) =>
-            await pullLink({ accessToken, link, writer, now }),
+            await pullLink({
+              accessToken,
+              link,
+              writer,
+              now,
+              retryAfterMaxMs: BACKGROUND_RETRY_AFTER_MAX_MS,
+              signal,
+            }),
         }),
     );
+    if (signal.aborted) {
+      break;
+    }
     if (Result.isError(outcome)) {
+      groupPullsStarted += 1;
+      tally.pullsStarted += 1;
       tally.failed += 1;
       markPullMissed(results, link.id, "failed");
       observeFailure(outcome.error, {
@@ -686,6 +697,8 @@ const pullAheadLinks = async ({
       continue;
     }
     if (Result.isError(outcome.value)) {
+      groupPullsStarted += 1;
+      tally.pullsStarted += 1;
       const { error } = outcome.value;
       if (!HandlerError.is(error)) {
         tally.failed += 1;
@@ -720,6 +733,13 @@ const pullAheadLinks = async ({
         });
       }
       return DONE;
+    }
+    if (
+      outcome.value.value.type !== PULL_OUTCOME.deferred ||
+      outcome.value.value.downloaded
+    ) {
+      groupPullsStarted += 1;
+      tally.pullsStarted += 1;
     }
     if (countPull(tally, outcome.value.value, link.entityId)) {
       markPullMissed(results, link.id, "failed");

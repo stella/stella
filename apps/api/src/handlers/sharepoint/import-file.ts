@@ -13,7 +13,7 @@
  * the copied version was deleted, and is a no-op otherwise. The ETag is
  * provenance only: it also changes on a rename or a metadata edit.
  */
-import { panic, Result } from "better-result";
+import { panic, Result, UnhandledException } from "better-result";
 import { and, desc, eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import {
@@ -39,6 +39,7 @@ import {
   recordUnchangedLinkedCopy,
   type SharepointLinkedCopy,
   type SharepointSource,
+  updateExistingLinkedVersion,
 } from "@/api/handlers/sharepoint/file-links";
 import {
   downloadSharepointFile,
@@ -72,7 +73,12 @@ import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 /** What an import does with one drive item, given what the matter holds. */
 export type SharepointImportPlan =
   | { type: "create" }
-  | { type: "version"; entityId: SafeId<"entity"> }
+  | {
+      type: "version";
+      linkId: SafeId<"sharepointFileLink">;
+      entityId: SafeId<"entity">;
+      generation: number;
+    }
   | { type: "unchanged"; entityId: SafeId<"entity"> };
 
 export const planSharepointImport = ({
@@ -90,11 +96,21 @@ export const planSharepointImport = ({
     case "copy":
       return linked.contentHash === contentHash
         ? { type: "unchanged", entityId: linked.entityId }
-        : { type: "version", entityId: linked.entityId };
+        : {
+            type: "version",
+            linkId: linked.linkId,
+            entityId: linked.entityId,
+            generation: linked.generation,
+          };
     case "copy-deleted":
       // The document stays the item's document: the copy comes back as a
       // new version of it, not as a second document.
-      return { type: "version", entityId: linked.entityId };
+      return {
+        type: "version",
+        linkId: linked.linkId,
+        entityId: linked.entityId,
+        generation: linked.generation,
+      };
     default: {
       linked satisfies never;
       return panic("Unhandled SharePoint linked copy");
@@ -135,22 +151,23 @@ type ImportTarget = {
 
 /**
  * An import asking for `synced` makes the caller the link's keeper, unless a
- * member who still reaches the matter keeps it. Runs in the transaction that
- * recorded the link, whether or not it wrote a version.
+ * member who still reaches the matter keeps it. Returns `false` when the
+ * expected link was removed concurrently (e.g. unlinked during download).
  */
 const keepUpToDateIfVacant = async (
   tx: Transaction,
   { organizationId, workspaceId, userId, recordAuditEvent }: ImportTarget,
   entityId: SafeId<"entity">,
-): Promise<void> => {
-  const link =
-    (await readDocumentLink(tx, { workspaceId, entityId })) ??
-    panic("An imported document lost the link its import recorded");
+): Promise<boolean> => {
+  const link = await readDocumentLink(tx, { workspaceId, entityId });
+  if (link === null) {
+    return false;
+  }
   if (
     (await currentLinkKeeper(tx, { link, organizationId, workspaceId })) !==
     null
   ) {
-    return;
+    return true;
   }
   // A link changed since the read was claimed by a concurrent request; its
   // choice stands.
@@ -160,6 +177,7 @@ const keepUpToDateIfVacant = async (
     keeper: userId,
     recordAuditEvent,
   });
+  return true;
 };
 
 type ItemLookup = Parameters<typeof findLinkedCopy>[0];
@@ -309,6 +327,15 @@ const storeThrew = ({
   message: "The document could not be stored; import the file again",
 });
 
+const linkChangedConflict = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.linkChanged,
+    message:
+      "The SharePoint link changed while this file was imported; import it again",
+    retryable: true,
+  });
+
 /**
  * The matter already holds the file's content. The link records the tags
  * SharePoint reports for it, so a rename or an ETag the check could not tell
@@ -340,11 +367,15 @@ const unchangedItem = async ({
       recordAuditEvent: target.recordAuditEvent,
     });
     if (target.mode === SHAREPOINT_FILE_LINK_MODE.synced) {
-      await keepUpToDateIfVacant(tx, target, entityId);
+      return await keepUpToDateIfVacant(tx, target, entityId);
     }
+    return true;
   });
   if (Result.isError(recorded)) {
     return Result.err(recorded.error);
+  }
+  if (!recorded.value) {
+    return Result.ok(failed(ref, linkChangedConflict()));
   }
   return Result.ok({ ...ref, status: "unchanged", entityId, name });
 };
@@ -495,35 +526,59 @@ const storeItem = async ({
           ? Result.ok(failed(ref, driveItemStoreFailure(authorized.error)))
           : Result.err(authorized.error);
       }
-      const versioned = await storeOrFail(DRIVE_ITEM_SURFACE.import, async () =>
-        writeDriveItemVersion({
-          authority: CALLER_AUTHORIZED,
-          safeDb: target.safeDb,
-          organizationId: target.organizationId,
-          workspaceId: target.workspaceId,
-          entityId: plan.entityId,
-          userId: target.userId,
-          recordAuditEvent: target.recordAuditEvent,
-          name,
-          inspected,
-          source,
-          writePolicy: { type: "replace-current-file" },
-          afterWrite: async (tx, { entityVersionId }) => {
-            const recorded = await recordLink(tx, {
-              entityId: plan.entityId,
-              entityVersionId,
-            });
-            // The plan found this document through the item's link, and the
-            // version writer holds the document's lock: nothing can have
-            // moved the item to another document.
-            if (recorded === LINK_RECORD_OUTCOME.heldByAnotherDocument) {
-              panic("A versioned SharePoint document lost its item link");
-            }
-          },
-        }),
+      const rolledBack = { linkChanged: false };
+      const ROLLED_BACK_LINK_CHANGED = Symbol("rolled-back-link-changed");
+      const versioned = await storeOrFail(
+        DRIVE_ITEM_SURFACE.import,
+        async () =>
+          writeDriveItemVersion({
+            authority: CALLER_AUTHORIZED,
+            safeDb: target.safeDb,
+            organizationId: target.organizationId,
+            workspaceId: target.workspaceId,
+            entityId: plan.entityId,
+            userId: target.userId,
+            recordAuditEvent: target.recordAuditEvent,
+            name,
+            inspected,
+            source,
+            writePolicy: { type: "replace-current-file" },
+            afterWrite: async (tx, { entityVersionId }) => {
+              // Fence on the link id and generation observed when planning:
+              // if the document was unlinked or a concurrent pull/import
+              // advanced the link, roll back rather than recreating the link
+              // or overwriting a newer revision.
+              const updated = await updateExistingLinkedVersion(tx, {
+                workspaceId: target.workspaceId,
+                entityId: plan.entityId,
+                linkId: plan.linkId,
+                expectedGeneration: plan.generation,
+                entityVersionId,
+                source,
+                remoteCtag,
+                recordAuditEvent: target.recordAuditEvent,
+              });
+              if (!updated) {
+                rolledBack.linkChanged = true;
+                tx.rollback();
+              }
+              if (target.mode === SHAREPOINT_FILE_LINK_MODE.synced) {
+                await keepUpToDateIfVacant(tx, target, plan.entityId);
+              }
+            },
+          }),
+        (cause) =>
+          rolledBack.linkChanged &&
+          UnhandledException.is(cause) &&
+          cause.cause instanceof TransactionRollbackError
+            ? ROLLED_BACK_LINK_CHANGED
+            : undefined,
       );
       if (versioned === STORE_THREW) {
         return Result.ok(storeThrew(ref));
+      }
+      if (versioned === ROLLED_BACK_LINK_CHANGED) {
+        return Result.ok(failed(ref, linkChangedConflict()));
       }
       return Result.ok(
         Result.isError(versioned)

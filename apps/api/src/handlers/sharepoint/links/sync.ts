@@ -33,6 +33,11 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 const config = {
   effect: "write",
   contract: "patch",
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Pulls the linked SharePoint file into a new document version without returning stored-file bytes.",
+  },
   description:
     "Bring a document imported from SharePoint up to date now, reading the " +
     "file with the caller's own Microsoft account: a new document version " +
@@ -121,6 +126,7 @@ const syncSharepointLink = createSafeHandler(
               recordAuditEvent,
             },
             now: new Date(),
+            signal: request.signal,
           }),
       }),
     );
@@ -153,14 +159,14 @@ const syncSharepointLink = createSafeHandler(
         async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
       ),
     );
-    if (after === null) {
+    if (after === null && outcome.type !== PULL_OUTCOME.pulled) {
       return Result.err(notLinkedError());
     }
     return Result.ok({
       result: outcome.type,
       versionNumber:
         outcome.type === PULL_OUTCOME.pulled ? outcome.versionNumber : null,
-      link: documentLinkView(after),
+      link: after === null ? null : documentLinkView(after),
     });
   },
 );

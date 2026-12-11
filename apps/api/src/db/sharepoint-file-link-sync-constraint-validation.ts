@@ -11,7 +11,7 @@ const INTRODUCED_BY = "20261209131044_sharepoint_file_link_sync";
  * NOT VALID. They constrain only the columns that migration adds, whose
  * defaults every existing row satisfies, so validation has no data work.
  * Its two status checks are re-added by
- * 20261210041307_sharepoint_file_link_pull, whose entry validates them.
+ * 20261211090622_sharepoint_file_link_pull, whose entry validates them.
  */
 export const SHAREPOINT_FILE_LINK_SYNC_CONSTRAINTS = [
   "sharepoint_file_links_sync_user_id_user_id_fkey",

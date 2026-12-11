@@ -365,12 +365,25 @@ describe("keeping a document up to date", () => {
     ).toMatchObject({
       link: { mode: SHAREPOINT_FILE_LINK_MODE.synced, syncUserId: ids.userA1 },
     });
+    const afterPatchRows = await testDb
+      .select({ now: sql<string>`now()` })
+      .from(sharepointFileLinks)
+      .limit(1);
+    const afterPatch = afterPatchRows.at(0)?.now;
     const synced = await storedLink(entityId);
-    expect(synced?.nextCheckAt).not.toBeNull();
+    expect(synced?.nextCheckAt).toBeInstanceOf(Date);
+    expect(afterPatch).toBeDefined();
+    expect(synced?.nextCheckAt?.getTime()).toBeLessThanOrEqual(
+      new Date(afterPatch ?? 0).getTime(),
+    );
     expect(operations()).toEqual(["sharepoint_link_mode_changed"]);
 
-    await updateLink(ids.userA1, entityId, {
-      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    expect(
+      await updateLink(ids.userA1, entityId, {
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      }),
+    ).toMatchObject({
+      link: { mode: SHAREPOINT_FILE_LINK_MODE.synced, syncUserId: ids.userA1 },
     });
     expect(await storedLink(entityId)).toEqual(synced);
     expect(operations()).toHaveLength(1);
@@ -761,11 +774,21 @@ describe("importing a file to keep it up to date", () => {
     }
     documents.push(imported.entityId);
 
-    expect(await storedLink(imported.entityId)).toMatchObject({
+    const afterImportRows = await testDb
+      .select({ now: sql<string>`now()` })
+      .from(sharepointFileLinks)
+      .limit(1);
+    const afterImport = afterImportRows.at(0)?.now;
+    const link = await storedLink(imported.entityId);
+    expect(link).toMatchObject({
       mode: SHAREPOINT_FILE_LINK_MODE.synced,
       syncUserId: ids.userA1,
       nextCheckAt: expect.any(Date),
     });
+    expect(afterImport).toBeDefined();
+    expect(link?.nextCheckAt?.getTime()).toBeLessThanOrEqual(
+      new Date(afterImport ?? 0).getTime(),
+    );
     expect(await storedModeChanges(imported.entityId)).toEqual([
       [SHAREPOINT_FILE_LINK_MODE.synced, ids.userA1],
     ]);

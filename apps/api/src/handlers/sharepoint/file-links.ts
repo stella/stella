@@ -31,9 +31,20 @@ export type SharepointSource = Extract<DocumentSource, { kind: "sharepoint" }>;
 export type SharepointLinkedCopy =
   | { type: "none" }
   /** The document still holds the version with the bytes last copied. */
-  | { type: "copy"; entityId: SafeId<"entity">; contentHash: string }
+  | {
+      type: "copy";
+      linkId: SafeId<"sharepointFileLink">;
+      entityId: SafeId<"entity">;
+      contentHash: string;
+      generation: number;
+    }
   /** The version with the bytes last copied was deleted from the document. */
-  | { type: "copy-deleted"; entityId: SafeId<"entity"> };
+  | {
+      type: "copy-deleted";
+      linkId: SafeId<"sharepointFileLink">;
+      entityId: SafeId<"entity">;
+      generation: number;
+    };
 
 type FindLinkedCopyOptions = {
   safeDb: SafeDb;
@@ -51,8 +62,10 @@ export const findLinkedCopy = async ({
   const rows = await safeDb((tx) =>
     tx
       .select({
+        linkId: sharepointFileLinks.id,
         entityId: sharepointFileLinks.entityId,
         contentHash: sharepointFileLinks.remoteContentHash,
+        generation: sharepointFileLinks.generation,
         liveSyncedVersionId: entityVersions.id,
       })
       .from(sharepointFileLinks)
@@ -79,8 +92,19 @@ export const findLinkedCopy = async ({
       return { type: "none" };
     }
     return row.liveSyncedVersionId === null
-      ? { type: "copy-deleted", entityId: row.entityId }
-      : { type: "copy", entityId: row.entityId, contentHash: row.contentHash };
+      ? {
+          type: "copy-deleted",
+          linkId: row.linkId,
+          entityId: row.entityId,
+          generation: row.generation,
+        }
+      : {
+          type: "copy",
+          linkId: row.linkId,
+          entityId: row.entityId,
+          contentHash: row.contentHash,
+          generation: row.generation,
+        };
   });
 };
 
@@ -363,6 +387,79 @@ export const recordLinkedVersion = async (
     });
   }
   return LINK_RECORD_OUTCOME.recorded;
+};
+
+type UpdateExistingLinkedVersionOptions = Pick<
+  RecordLinkedVersionOptions,
+  | "workspaceId"
+  | "entityId"
+  | "entityVersionId"
+  | "source"
+  | "remoteCtag"
+  | "recordAuditEvent"
+> & {
+  linkId: SafeId<"sharepointFileLink">;
+  expectedGeneration: number;
+};
+
+/**
+ * Updates an existing link to point at `entityVersionId`, fenced on the link
+ * `id` and `generation` the import planned against. Returns `false` if the
+ * link was removed (unlinked) or advanced by another pull or import meanwhile,
+ * so the caller can roll back the version instead of recreating the link or
+ * overwriting a newer revision.
+ */
+export const updateExistingLinkedVersion = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityId,
+    linkId,
+    expectedGeneration,
+    entityVersionId,
+    source,
+    remoteCtag,
+    recordAuditEvent,
+  }: UpdateExistingLinkedVersionOptions,
+): Promise<boolean> => {
+  // audit: skip - written in the same transaction as the audited version, whose event carries this source
+  const updated = await tx
+    .update(sharepointFileLinks)
+    .set({
+      webUrl: source.webUrl,
+      remoteEtag: source.eTag,
+      remoteCtag,
+      remoteContentHash: source.contentHash,
+      syncedVersionId: entityVersionId,
+      generation: expectedGeneration + 1,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(sharepointFileLinks.id, linkId),
+        eq(sharepointFileLinks.workspaceId, workspaceId),
+        eq(sharepointFileLinks.entityId, entityId),
+        eq(sharepointFileLinks.generation, expectedGeneration),
+      ),
+    )
+    .returning({
+      id: sharepointFileLinks.id,
+      status: sharepointFileLinks.status,
+      generation: sharepointFileLinks.generation,
+    });
+  const link = updated.at(0);
+  if (link === undefined) {
+    return false;
+  }
+  if (link.status !== SHAREPOINT_FILE_LINK_STATUS.inSync) {
+    await returnLinkToSync(tx, {
+      link,
+      workspaceId,
+      entityId,
+      recordAuditEvent,
+    });
+  }
+  return true;
 };
 
 type LinkModeAuditOptions = {
