@@ -16,6 +16,7 @@ import {
 } from "@stll/api-contract/workspace-status";
 
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
+import type { Transaction } from "@/api/db/types";
 import { browserExtensionPolicy } from "@/api/handlers/chat/browser-extension-capability";
 import { resolveBrowserExtensionCapability } from "@/api/handlers/chat/chat-schema";
 import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
@@ -32,7 +33,11 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { getOrganizationRegistryDispatch } from "@/api/lib/business-registries/credentials";
+import {
+  buildOrganizationRegistryDispatch,
+  loadOrganizationRegistryCredentialRows,
+  type OrganizationRegistryCredentialRow,
+} from "@/api/lib/business-registries/credentials";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
@@ -114,53 +119,112 @@ type CallerChatToolInputs = {
   disabledNativeToolSlugs: ReturnType<
     typeof getDisabledNativeToolSlugsFromSettingsRow
   >;
-  registryDispatch: Awaited<ReturnType<typeof getOrganizationRegistryDispatch>>;
+  registryDispatch: Awaited<
+    ReturnType<typeof buildOrganizationRegistryDispatch>
+  >;
   webSearchProviders: Awaited<ReturnType<typeof loadWebSearchProvidersForOrg>>;
   workspaces: readonly AccessibleWorkspace[];
 };
 
+export type OrgSkillAvailabilityData = {
+  settings: Parameters<typeof getDisabledNativeToolSlugsFromSettingsRow>[0];
+  webSearchProviders: Awaited<ReturnType<typeof loadWebSearchProvidersForOrg>>;
+  registryCredentialRows: readonly OrganizationRegistryCredentialRow[];
+};
+
+/** Loads all org-scoped inputs for chat skill availability inside one caller transaction. */
+export const loadOrgSkillAvailabilityData = async (
+  tx: Transaction,
+  {
+    loadWebSearchProviders,
+    organizationId,
+  }: Pick<
+    ChatSkillAvailabilityContext,
+    "loadWebSearchProviders" | "organizationId"
+  >,
+): Promise<OrgSkillAvailabilityData> => {
+  const settings = await tx.query.organizationSettings.findFirst({
+    where: { organizationId: { eq: organizationId } },
+    columns: { nativeToolOverrides: true, practiceJurisdictions: true },
+  });
+  const webSearchProviders = await loadWebSearchProviders(tx, organizationId);
+  const registryCredentialRows = await loadOrganizationRegistryCredentialRows(
+    tx,
+    organizationId,
+  );
+  return { settings, webSearchProviders, registryCredentialRows };
+};
+
+export const skillAvailabilityLoadError = (cause: unknown): HandlerError<500> =>
+  new HandlerError({
+    status: 500,
+    message: "Failed to load the chat tools that decide skill availability",
+    cause,
+  });
+
 /** The caller's inputs every chat of theirs shares, loaded once. */
 const loadCallerChatToolInputs = async (
   context: ChatSkillAvailabilityContext,
+  {
+    prefetchedOrgData,
+    prefetchedWorkspaces,
+  }: {
+    prefetchedOrgData?: OrgSkillAvailabilityData | undefined;
+    prefetchedWorkspaces?: readonly AccessibleWorkspace[] | undefined;
+  } = {},
 ): Promise<Result<CallerChatToolInputs, HandlerError<500> | SafeDbError>> => {
-  const { organizationId, safeDb, scopedDb } = context;
-  const settings = await safeDb((tx) =>
-    tx.query.organizationSettings.findFirst({
-      where: { organizationId: { eq: organizationId } },
-      columns: { nativeToolOverrides: true, practiceJurisdictions: true },
-    }),
-  );
-  if (Result.isError(settings)) {
-    return Result.err(settings.error);
+  const { organizationId, safeDb } = context;
+  let orgData = prefetchedOrgData;
+  let workspaces = prefetchedWorkspaces;
+  if (orgData === undefined || workspaces === undefined) {
+    const orgDataPromise =
+      orgData === undefined
+        ? safeDb(
+            async (tx) =>
+              await loadOrgSkillAvailabilityData(tx, {
+                loadWebSearchProviders: context.loadWebSearchProviders,
+                organizationId,
+              }),
+          )
+        : Promise.resolve(Result.ok(orgData));
+    const workspacesPromise =
+      workspaces === undefined
+        ? Result.tryPromise({
+            try: async () => await context.getAccessibleWorkspaces(),
+            catch: skillAvailabilityLoadError,
+          })
+        : Promise.resolve(Result.ok(workspaces));
+    const [orgDataResult, workspacesResult] = await Promise.all([
+      orgDataPromise,
+      workspacesPromise,
+    ]);
+    if (Result.isError(orgDataResult)) {
+      return Result.err(orgDataResult.error);
+    }
+    if (Result.isError(workspacesResult)) {
+      return Result.err(workspacesResult.error);
+    }
+    orgData = orgDataResult.value;
+    workspaces = workspacesResult.value;
   }
-  const loaded = await Result.tryPromise({
+  const registryDispatch = await Result.tryPromise({
     try: async () =>
-      await Promise.all([
-        context.getAccessibleWorkspaces(),
-        scopedDb(
-          async (tx) =>
-            await context.loadWebSearchProviders(tx, organizationId),
-        ),
-        getOrganizationRegistryDispatch({ organizationId, scopedDb }),
-      ]),
-    catch: (cause) =>
-      new HandlerError({
-        status: 500,
-        message: "Failed to load the chat tools that decide skill availability",
-        cause,
-      }),
+      await buildOrganizationRegistryDispatch(
+        organizationId,
+        orgData.registryCredentialRows,
+      ),
+    catch: skillAvailabilityLoadError,
   });
-  if (Result.isError(loaded)) {
-    return Result.err(loaded.error);
+  if (Result.isError(registryDispatch)) {
+    return Result.err(registryDispatch.error);
   }
-  const [workspaces, webSearchProviders, registryDispatch] = loaded.value;
   return Result.ok({
     context,
     disabledNativeToolSlugs: getDisabledNativeToolSlugsFromSettingsRow(
-      settings.value,
+      orgData.settings,
     ),
-    registryDispatch,
-    webSearchProviders,
+    registryDispatch: registryDispatch.value,
+    webSearchProviders: orgData.webSearchProviders,
     workspaces,
   });
 };
@@ -404,10 +468,14 @@ const createNeedsResolver = ({
 export const resolveCallerChatSkillAvailability = async ({
   chatContext,
   context,
+  prefetchedOrgData,
+  prefetchedWorkspaces,
   skills,
 }: {
   chatContext?: ChatSkillContext | undefined;
   context: ChatSkillAvailabilityContext;
+  prefetchedOrgData?: OrgSkillAvailabilityData | undefined;
+  prefetchedWorkspaces?: readonly AccessibleWorkspace[] | undefined;
   skills: readonly {
     id: string;
     metadata: Readonly<Record<string, string>> | null;
@@ -421,7 +489,10 @@ export const resolveCallerChatSkillAvailability = async ({
   if (!anySkillRequiresTools(skills)) {
     return Result.ok(new Map(skills.map(({ id }) => [id, AVAILABLE])));
   }
-  const inputs = await loadCallerChatToolInputs(context);
+  const inputs = await loadCallerChatToolInputs(context, {
+    prefetchedOrgData,
+    prefetchedWorkspaces,
+  });
   if (Result.isError(inputs)) {
     return Result.err(inputs.error);
   }

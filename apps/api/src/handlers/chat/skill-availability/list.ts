@@ -14,14 +14,20 @@ import { AGENT_SKILL_SCOPES, agentSkills } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
   CHAT_SKILL_AVAILABILITY_STATUS,
+  type ChatSkillAvailability,
   type ChatSkillContext,
+  loadOrgSkillAvailabilityData,
+  type OrgSkillAvailabilityData,
   resolveCallerChatSkillAvailability,
+  skillAvailabilityLoadError,
 } from "@/api/handlers/chat/skill-availability/offered-tools";
+import { anySkillRequiresTools } from "@/api/lib/agent-skills/required-tools";
 import { resolvesToBuiltInSkill } from "@/api/lib/agent-skills/skills";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -86,6 +92,54 @@ const VISIBLE_SKILLS_MAX =
 const badRequest = (message: string) =>
   Result.err(new HandlerError({ status: 400, message }));
 
+const combineVisibleSkills = (
+  installedSkills: readonly {
+    enabled: boolean;
+    id: string;
+    metadata: Readonly<Record<string, string>> | null;
+    slug: string;
+  }[],
+  builtInSkills: ReturnType<typeof listSkillMetadata>,
+) => {
+  // A built-in is decided under its slug, the id the skill list gives
+  // it, unless an enabled row with that slug shadows it.
+  const enabledInstalledSlugs = new Set(
+    installedSkills.flatMap(({ enabled, slug }) => (enabled ? [slug] : [])),
+  );
+  return [
+    ...installedSkills,
+    ...builtInSkills.flatMap(({ metadata, name }) =>
+      resolvesToBuiltInSkill(name, enabledInstalledSlugs)
+        ? [{ id: name, metadata: metadata ?? null }]
+        : [],
+    ),
+  ];
+};
+
+const formatAvailabilityResponse = (
+  availability: ReadonlyMap<string, ChatSkillAvailability>,
+) => {
+  const decisions = [...availability];
+  return {
+    unavailable: decisions.flatMap(([skillId, decision]) =>
+      decision.status === CHAT_SKILL_AVAILABILITY_STATUS.unavailable
+        ? [{ missingTools: decision.missingTools, skillId }]
+        : [],
+    ),
+    unavailableHere: decisions.flatMap(([skillId, decision]) =>
+      decision.status === CHAT_SKILL_AVAILABILITY_STATUS.unavailableHere
+        ? [
+            {
+              missingTools: decision.missingTools,
+              needs: decision.needs,
+              skillId,
+            },
+          ]
+        : [],
+    ),
+  };
+};
+
 /**
  * The caller's skills chat cannot offer, each with the tools it lacks.
  * Chat decides this, not the skill listing: the tool set it is decided over
@@ -140,6 +194,7 @@ export const createListUnavailableChatSkills = ({
       }
 
       let chatContext: ChatSkillContext | undefined;
+      let prefetchedWorkspaces: readonly AccessibleWorkspace[] | undefined;
       if (asksAboutChat) {
         const scope = yield* resolveChatScope({
           admitted: "active-or-archived",
@@ -149,15 +204,16 @@ export const createListUnavailableChatSkills = ({
         const workspaceId =
           scope.scope === "workspace" ? scope.workspaceId : null;
         const { contextMatterIds = [], documentId } = body;
+        if (documentId !== undefined || contextMatterIds.length > 0) {
+          prefetchedWorkspaces = yield* Result.await(
+            Result.tryPromise(async () => await getAccessibleWorkspaces()),
+          );
+        }
         const usableWorkspaceIds =
-          documentId === undefined && contextMatterIds.length === 0
+          prefetchedWorkspaces === undefined
             ? new Set<string>()
             : new Set<string>(
-                (yield* Result.await(
-                  Result.tryPromise(
-                    async () => await getAccessibleWorkspaces(),
-                  ),
-                )).flatMap((workspace) =>
+                prefetchedWorkspaces.flatMap((workspace) =>
                   workspaceIsVisible(workspace.status) ? [workspace.id] : [],
                 ),
               );
@@ -212,9 +268,20 @@ export const createListUnavailableChatSkills = ({
         };
       }
 
-      const installedSkills = yield* Result.await(
-        safeDb((tx) =>
-          tx
+      const builtInSkills = listBuiltInSkills();
+      const workspacesPromise =
+        prefetchedWorkspaces === undefined &&
+        anySkillRequiresTools(
+          builtInSkills.map(({ metadata }) => ({ metadata: metadata ?? null })),
+        )
+          ? Result.tryPromise({
+              try: async () => await getAccessibleWorkspaces(),
+              catch: skillAvailabilityLoadError,
+            })
+          : undefined;
+      const orgLoad = yield* Result.await(
+        safeDb(async (tx) => {
+          const installedSkills = await tx
             .select({
               enabled: agentSkills.enabled,
               id: agentSkills.id,
@@ -231,22 +298,21 @@ export const createListUnavailableChatSkills = ({
                 ),
               ),
             )
-            .limit(VISIBLE_SKILLS_MAX),
-        ),
+            .limit(VISIBLE_SKILLS_MAX);
+          const skills = combineVisibleSkills(installedSkills, builtInSkills);
+          const prefetchedOrgData: OrgSkillAvailabilityData | undefined =
+            anySkillRequiresTools(skills)
+              ? await loadOrgSkillAvailabilityData(tx, {
+                  loadWebSearchProviders,
+                  organizationId: session.activeOrganizationId,
+                })
+              : undefined;
+          return { skills, prefetchedOrgData };
+        }),
       );
-      // A built-in is decided under its slug, the id the skill list gives it,
-      // unless an enabled row with that slug shadows it.
-      const enabledInstalledSlugs = new Set(
-        installedSkills.flatMap(({ enabled, slug }) => (enabled ? [slug] : [])),
-      );
-      const skills = [
-        ...installedSkills,
-        ...listBuiltInSkills().flatMap(({ metadata, name }) =>
-          resolvesToBuiltInSkill(name, enabledInstalledSlugs)
-            ? [{ id: name, metadata: metadata ?? null }]
-            : [],
-        ),
-      ];
+      if (workspacesPromise !== undefined) {
+        prefetchedWorkspaces = yield* Result.await(workspacesPromise);
+      }
       const availability = yield* Result.await(
         resolveCallerChatSkillAvailability({
           chatContext,
@@ -262,29 +328,13 @@ export const createListUnavailableChatSkills = ({
             userId: user.id,
             userEmail: user.email,
           },
-          skills,
+          prefetchedOrgData: orgLoad.prefetchedOrgData,
+          prefetchedWorkspaces,
+          skills: orgLoad.skills,
         }),
       );
 
-      const decisions = [...availability];
-      return Result.ok({
-        unavailable: decisions.flatMap(([skillId, decision]) =>
-          decision.status === CHAT_SKILL_AVAILABILITY_STATUS.unavailable
-            ? [{ missingTools: decision.missingTools, skillId }]
-            : [],
-        ),
-        unavailableHere: decisions.flatMap(([skillId, decision]) =>
-          decision.status === CHAT_SKILL_AVAILABILITY_STATUS.unavailableHere
-            ? [
-                {
-                  missingTools: decision.missingTools,
-                  needs: decision.needs,
-                  skillId,
-                },
-              ]
-            : [],
-        ),
-      });
+      return Result.ok(formatAvailabilityResponse(availability));
     },
   );
 
