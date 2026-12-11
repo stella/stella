@@ -19,8 +19,10 @@ import {
 } from "./work-admission";
 
 beforeEach(() => resetWorkAdmissionForTesting({ readRssBytes: () => 0 }));
-afterEach(() => resetWorkAdmissionForTesting());
-afterEach(resetLogSinkForTesting);
+afterEach(() => {
+  resetWorkAdmissionForTesting();
+  resetLogSinkForTesting();
+});
 
 test("process admission uses the scoped memory reader and restores its default", async () => {
   let rssBytes = Number.MAX_SAFE_INTEGER;

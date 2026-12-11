@@ -425,22 +425,27 @@ describe("a browser call in flight", () => {
           method: "notifications/cancelled",
           params: { requestId: OPEN.id },
         });
-        expect(cancelled.status).toBe(202);
+        return cancelled.status;
       },
+      202,
     ],
     [
       "the run is stopped",
       ({ stop }: { stop: AbortController }) => {
         stop.abort();
+        return undefined;
       },
+      undefined,
     ],
     [
       "the run ends",
       ({ mcp }: { mcp: ReturnType<typeof start>["mcp"] }) => {
         mcp.unregister("run-1");
+        return undefined;
       },
+      undefined,
     ],
-  ] as const)("is cut when %s", async (_name, end) => {
+  ] as const)("is cut when %s", async (_name, end, expectedEndStatus) => {
     const holding = holdingBridge();
     const { mcp } = start(holding);
     const stop = new AbortController();
@@ -456,7 +461,7 @@ describe("a browser call in flight", () => {
     });
     const answered = rpc(binding, OPEN);
     await holding.sent;
-    await end({ binding, mcp, stop });
+    expect(await end({ binding, mcp, stop })).toBe(expectedEndStatus);
     expect(await holding.cut).toBe(true);
     expect((await answered).status).toBe(200);
   });

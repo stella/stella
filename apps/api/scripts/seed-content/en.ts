@@ -1475,8 +1475,8 @@ const ORG_CONTACTS: SeedLocaleContent["orgContacts"] = [
     type: "organization" as const,
     displayName: "Novák & Partners, s.r.o.",
     organizationName: "Novák & Partners, s.r.o.",
-    registrationNumber: "27145689",
-    taxId: "CZ27145689",
+    registrationNumber: "99766744",
+    taxId: "CZ99766744",
     bankAccounts: [
       {
         iban: "CZ6508000000192000145399",
@@ -1516,8 +1516,8 @@ const ORG_CONTACTS: SeedLocaleContent["orgContacts"] = [
     type: "organization" as const,
     displayName: "Česká Energie a.s.",
     organizationName: "Česká Energie a.s.",
-    registrationNumber: "45274649",
-    taxId: "CZ45274649",
+    registrationNumber: "99412136",
+    taxId: "CZ99412136",
     bankAccounts: [
       {
         iban: "CZ9501000000270100610043",

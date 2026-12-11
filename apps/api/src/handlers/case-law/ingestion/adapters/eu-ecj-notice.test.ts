@@ -975,7 +975,7 @@ describe("notice publication outcomes", () => {
         observationOrder: 2n,
         refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
         sourceFingerprintVersion: 0,
-        sourceFingerprintFromStoredRaw: async () => refused.rawHash,
+        sourceFingerprintFromStoredRaw: async () => Result.ok(refused.rawHash),
       });
       expect(outcome?.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
       expect(writes).toHaveLength(1);
@@ -1040,7 +1040,8 @@ describe("notice publication outcomes", () => {
           observationOrder: 3n,
           refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
           sourceFingerprintVersion: 0,
-          sourceFingerprintFromStoredRaw: async () => enriched.rawHash,
+          sourceFingerprintFromStoredRaw: async () =>
+            Result.ok(enriched.rawHash),
         }),
       ).toBeNull();
 
@@ -1072,7 +1073,7 @@ describe("notice publication outcomes", () => {
             observationOrder: 4n,
             refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
             sourceFingerprintVersion: 0,
-            sourceFingerprintFromStoredRaw: async () => gone.rawHash,
+            sourceFingerprintFromStoredRaw: async () => Result.ok(gone.rawHash),
           }),
         ).toBeNull();
         expect(

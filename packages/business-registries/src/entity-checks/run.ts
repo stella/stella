@@ -144,7 +144,7 @@ const normalizeCompanyId = (
     ? COMPANY_ID_NORMALIZERS[country](value)
     : invalidInput("The Polish VAT status check requires a NIP");
 
-// A tax ID in its prefixed form, e.g. CZ45274649. One entry per country, as
+// A tax ID in its prefixed form, e.g. CZ89644255. One entry per country, as
 // for company IDs.
 const TAX_ID_NORMALIZERS = {
   CZ: (value) => {

@@ -30,10 +30,8 @@ import type {
   RawObjectCopy,
   RawSourceWriteWindow,
 } from "@/api/lib/legal-search/raw-source-storage";
-import {
-  headS3ObjectWithSignal,
-  readS3ObjectBoundedIfPresent,
-} from "@/api/lib/s3";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
+import { headS3ObjectWithSignal } from "@/api/lib/s3";
 
 /**
  * Every decision's raw pointer, reconciled against the per-decision layout.
@@ -51,6 +49,7 @@ import {
  * stored, and every file its envelope names is its own and stored. That is
  * the projection census for raw storage from the row side; the object side,
  * objects no live row owns, is `case-law-raw-census.ts`.
+ * Packs are accounted for by the corpus pack owner.
  *
  * Every write is created only if absent at an address derived from the
  * bytes, and the pointer only moves from the key it was read with, so a
@@ -69,6 +68,8 @@ type RawLayoutMode = (typeof RAW_LAYOUT_MODE)[keyof typeof RAW_LAYOUT_MODE];
 export const RAW_LAYOUT_ROW_OUTCOME = {
   /** In its own prefix with everything it names stored, or holding no raw. */
   CURRENT: "current",
+  /** The corpus pack owner accounts for the bytes at this address. */
+  PACKED: "packed",
   /** Moved into its own prefix (or, in a plan, would be). */
   MIGRATED: "migrated",
   /** Erased, or repointed by a writer, between the read and the move. */
@@ -175,7 +176,11 @@ const reconcileRawRow = async ({
     sourceId: row.sourceId,
     documentId: row.id,
   } as const;
-  const own = classifyCaseLawRawKey(storedKey, owner) === RAW_KEY_OWNERSHIP.OWN;
+  const ownership = classifyCaseLawRawKey(storedKey, owner);
+  if (ownership === RAW_KEY_OWNERSHIP.PACKED) {
+    return { outcome: RAW_LAYOUT_ROW_OUTCOME.PACKED, copies: 0 };
+  }
+  const own = ownership === RAW_KEY_OWNERSHIP.OWN;
   const signal = AbortSignal.any([
     cancelled,
     AbortSignal.timeout(RAW_LAYOUT_IO_TIMEOUT_MS),
@@ -221,12 +226,15 @@ const reconcileRawRow = async ({
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE, copies: 0 };
   }
 
-  const read = await readS3ObjectBoundedIfPresent({
-    key: storedKey,
-    maxBytes: RAW_ENVELOPE_READ_MAX_BYTES,
+  const read = await readStoredRawFromS3(
+    storedKey,
+    RAW_ENVELOPE_READ_MAX_BYTES,
     signal,
-  });
-  if (read === null) {
+  );
+  if (Result.isError(read)) {
+    return { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 };
+  }
+  if (read.value === null) {
     return {
       outcome: own
         ? RAW_LAYOUT_ROW_OUTCOME.DANGLING
@@ -234,7 +242,7 @@ const reconcileRawRow = async ({
       copies: 0,
     };
   }
-  const storedBytes = read;
+  const storedBytes = read.value;
   const text = payloadText(storedBytes);
   const homing = homeRawPayloadObjects({ payload: text, owner });
   if (Result.isError(homing)) {
@@ -503,6 +511,7 @@ export const reconcileCaseLawRawLayoutPage = async ({
   );
   const counts: RawLayoutPageResult["counts"] = {
     current: 0,
+    packed: 0,
     migrated: 0,
     overtaken: 0,
     unmovable: 0,
@@ -535,6 +544,9 @@ export const reconcileCaseLawRawLayoutPage = async ({
     switch (outcome) {
       case RAW_LAYOUT_ROW_OUTCOME.CURRENT:
         counts.current += 1;
+        break;
+      case RAW_LAYOUT_ROW_OUTCOME.PACKED:
+        counts.packed += 1;
         break;
       case RAW_LAYOUT_ROW_OUTCOME.MIGRATED:
         counts.migrated += 1;

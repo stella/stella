@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CC0 publisher export https://report.financnasprava.sk/ds_dphs.zip. Recorded 02 December 2026. One company row with unused fields removed and its particulars replaced by invented ones. -->
+<ZoznamSubjektovRegistrovanychkDPH>
+  <DatumAktualizacieZoznamu>02122026</DatumAktualizacieZoznamu>
+  <DS_DPHS>
+    <ITEM>
+      <IC_DPH>SK2021847366</IC_DPH>
+      <ICO>00374954</ICO>
+      <DRUH_REG_DPH>§4b</DRUH_REG_DPH>
+      <DATUM_REG>01.07.2004</DATUM_REG>
+      <PLAT_DPH_OD>01.07.2004</PLAT_DPH_OD>
+    </ITEM>
+  </DS_DPHS>
+</ZoznamSubjektovRegistrovanychkDPH>

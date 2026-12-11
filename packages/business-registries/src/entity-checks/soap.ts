@@ -295,7 +295,7 @@ const readSoapBody = (
 /**
  * POST a SOAP request and return the parsed `Body` element with namespace
  * prefixes removed. Attributes are exposed with an `@` prefix and every
- * value stays a string: identifiers such as `00121100` keep their zeros.
+ * value stays a string: identifiers such as `00001236` keep their zeros.
  */
 export const soapRequest = async (
   options: SoapRequestOptions,

@@ -3,10 +3,10 @@
   "dataSyncDate": "2026-09-24T18:11:22.04",
   "fileReference": {
     "section": "Sro",
-    "insertNumber": 3586,
+    "insertNumber": 29841,
     "court": "B",
-    "formattedValueSpaced": "Sro 3586/B",
-    "formattedValueUrlSafe": "Sro 3586 B"
+    "formattedValueSpaced": "Sro 29841/B",
+    "formattedValueUrlSafe": "Sro 29841 B"
   },
   "legalForm": "SpolocnostsRucenimObmedzenym",
   "courtName": "Mestský súd Bratislava III",
@@ -15,16 +15,16 @@
       "corporateBodyFullName": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "ESET, spol. s r.o."
+          "value": "Tavira Systems, spol. s r.o."
         }
       ],
       "legalForm": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "item": {
@@ -37,12 +37,12 @@
         }
       ],
       "organizationUnit": [],
-      "establishment": "1992-09-17T00:00:00",
+      "establishment": "1991-09-17T00:00:00",
       "termination": null,
       "activities": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "economicActivityDescription": "nákup a predaj výpočtovej techniky, elektroniky, kancelárskej techniky a kancelárskych potrieb",
@@ -52,37 +52,37 @@
       "otherLegalFacts": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
-          "value": "Spoločnosť s ručením obmedzeným bola založená spoločenskou zmluvou zo dňa 26. 6. 1992 v zmysle Zákona č. 513/91 Zb. \r\nStary spis: S.r.o.   7326 "
+          "value": "Spoločnosť s ručením obmedzeným bola založená spoločenskou zmluvou zo dňa 26. 6. 1991 v zmysle Zákona č. 513/91 Zb. \r\nStary spis: S.r.o.   6418 "
         }
       ],
       "equity": [
         {
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "currency": {
             "item": "EUR"
           },
-          "equityValue": 140000.0,
+          "equityValue": 116000,
           "equityValueSpecified": true,
-          "equityValuePaid": 140000.0,
+          "equityValuePaid": 116000,
           "equityValuePaidSpecified": true,
           "equityValueApproved": 0,
           "equityValueApprovedSpecified": false
         },
         {
           "current": false,
-          "effectiveFrom": "1992-09-17T00:00:00",
-          "effectiveTo": "2000-02-06T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
+          "effectiveTo": "1999-02-06T00:00:00",
           "effectiveToSpecified": true,
           "currency": {
             "item": "Sk "
           },
-          "equityValue": 150000.0,
+          "equityValue": 125000,
           "equityValueSpecified": true,
           "equityValuePaid": 0,
           "equityValuePaidSpecified": false,
@@ -96,28 +96,28 @@
           "stakeholder": [
             {
               "current": true,
-              "effectiveFrom": "2022-02-16T00:00:00",
+              "effectiveFrom": "2021-02-16T00:00:00",
               "effectiveTo": "0001-01-01T00:00:00",
               "effectiveToSpecified": false,
-              "value": "Ing. Peter Paško"
+              "value": "Ing. Pavol Vrabec"
             },
             {
               "current": false,
-              "effectiveFrom": "2009-07-23T00:00:00",
-              "effectiveTo": "2022-02-15T00:00:00",
+              "effectiveFrom": "2008-07-23T00:00:00",
+              "effectiveTo": "2021-02-15T00:00:00",
               "effectiveToSpecified": true,
-              "value": "Ing. Peter Paško"
+              "value": "Ing. Pavol Vrabec"
             }
           ],
           "shareholder": [],
-          "depositPayedValue": 30800.0,
+          "depositPayedValue": 25520,
           "depositType2": null,
           "depositValue2": null,
           "depositPayedValue2": null,
           "lien": null,
           "lienDatas": [],
           "depositType": null,
-          "depositValue": 30800.0,
+          "depositValue": 25520,
           "currency": {
             "item": {
               "codelistCode": "Corwin-CL010076",
@@ -130,7 +130,7 @@
           "depositDueDate": "0001-01-01T00:00:00",
           "depositDueDateSpecified": false,
           "current": true,
-          "effectiveFrom": "2009-07-23T00:00:00",
+          "effectiveFrom": "2008-07-23T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         }
@@ -142,15 +142,15 @@
           "dateTime": null,
           "text": "Spoločnosť vznikla v dôsledku zlúčenia",
           "current": false,
-          "effectiveFrom": "2010-06-01T00:00:00",
-          "effectiveTo": "2024-03-27T00:00:00",
+          "effectiveFrom": "2009-06-01T00:00:00",
+          "effectiveTo": "2023-03-27T00:00:00",
           "effectiveToSpecified": true
         }
       ],
       "statutoryBodyType": [
         {
           "current": true,
-          "effectiveFrom": "1992-09-17T00:00:00",
+          "effectiveFrom": "1991-09-17T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "value": "konatelia"
@@ -163,16 +163,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ing. Peter Paško",
+                "formattedName": "Ing. Pavol Vrabec",
                 "legalName": null,
-                "givenName": ["Peter"],
+                "givenName": [
+                  "Pavol"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Paško"
+                    "value": "Vrabec"
                   }
                 ],
                 "givenFamilyName": null,
@@ -198,12 +200,12 @@
             "id": []
           },
           "function": null,
-          "functionCreationDate": "1992-09-17T00:00:00",
+          "functionCreationDate": "1991-09-17T00:00:00",
           "functionTerminationDate": null,
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2022-04-21T00:00:00",
+          "effectiveFrom": "2021-04-21T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -213,16 +215,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Rudolf Hrubý",
+                "formattedName": "Rastislav Hudák",
                 "legalName": null,
-                "givenName": ["Rudolf"],
+                "givenName": [
+                  "Rastislav"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Hrubý"
+                    "value": "Hudák"
                   }
                 ],
                 "givenFamilyName": null,
@@ -248,28 +252,28 @@
             "id": []
           },
           "function": null,
-          "functionCreationDate": "1992-09-17T00:00:00",
+          "functionCreationDate": "1991-09-17T00:00:00",
           "functionTerminationDate": null,
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": false,
-          "effectiveFrom": "2022-04-21T00:00:00",
-          "effectiveTo": "2024-01-03T00:00:00",
+          "effectiveFrom": "2021-04-21T00:00:00",
+          "effectiveTo": "2023-01-03T00:00:00",
           "effectiveToSpecified": true
         }
       ],
       "authorizationToExecute": [
         {
           "current": true,
-          "effectiveFrom": "2022-02-16T00:00:00",
+          "effectiveFrom": "2021-02-16T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false,
           "value": "V mene spoločnosti voči tretím osobám konajú a podpisujú vždy dvaja konatelia spoločne. V mene spoločnosti konatelia podpisujú tak, že k napísanému alebo vytlačenému obchodnému menu spoločnosti pripoja dvaja konatelia svoj podpis, pričom pri podpise musí byť vždy uvedené slovo „konateľ“."
         },
         {
           "current": false,
-          "effectiveFrom": "2010-02-19T00:00:00",
-          "effectiveTo": "2022-02-15T00:00:00",
+          "effectiveFrom": "2009-02-19T00:00:00",
+          "effectiveTo": "2021-02-15T00:00:00",
           "effectiveToSpecified": true,
           "value": "Za spoločnosť konajú voči tretím osobám vždy dvaja konatelia spoločne, okrem nasledovných situácií, kedy za spoločnosť môže konať jeden konateľ: (a) uzatváranie pracovných zmlúv so zamestnancami spoločnosti;\r\n(b) uzatváranie zmlúv alebo prijatia záväzku ( s výnimkou podpisovania zmeniek alebo prevzatia ručenia), ktorého hodnota nepresahuje výšku EUR 150 000,-.\r\nV mene spoločnosti konatelia podpisujú tak, že k napísanému alebo vytlačenému obchodnému menu spoločnosti pripoja dvaja konatelia svoj podpis, pričom pri podpise musí byť vždy uvedené slovo \"konateľ.\""
         }
@@ -288,7 +292,7 @@
           "personData": {
             "physicalPerson": null,
             "corporateBody": {
-              "corporateBodyFullName": "COMDOM Software s.r.o.",
+              "corporateBodyFullName": "Kalmar Software s.r.o.",
               "legalForm": null,
               "activities": null,
               "otherLegalFacts": null,
@@ -316,9 +320,9 @@
                   "item": "Košice"
                 },
                 "district": null,
-                "streetName": "Komenského",
+                "streetName": "Hlavná",
                 "additionalStreetData": null,
-                "buildingNumber": "11/A",
+                "buildingNumber": "58/C",
                 "propertyRegistrationNumber": null,
                 "addressPoint": null,
                 "buildingIndex": null,
@@ -357,7 +361,7 @@
                     }
                   }
                 },
-                "identifierValue": "35889691"
+                "identifierValue": "98860208"
               }
             ]
           },
@@ -367,7 +371,7 @@
           "isIdentifiedWithRFO": null,
           "hasRegisteredIdentifiers": true,
           "current": true,
-          "effectiveFrom": "2010-06-01T00:00:00",
+          "effectiveFrom": "2009-06-01T00:00:00",
           "effectiveTo": "0001-01-01T00:00:00",
           "effectiveToSpecified": false
         },
@@ -385,16 +389,18 @@
             "physicalPerson": {
               "id": null,
               "personName": {
-                "formattedName": "Ján Hrubý",
+                "formattedName": "Jozef Hudák",
                 "legalName": null,
-                "givenName": ["Ján"],
+                "givenName": [
+                  "Jozef"
+                ],
                 "preferredGivenName": null,
                 "otherName": null,
                 "familyName": [
                   {
                     "primary": null,
                     "prefix": null,
-                    "value": "Hrubý"
+                    "value": "Hudák"
                   }
                 ],
                 "givenFamilyName": null,
@@ -425,8 +431,8 @@
           "isIdentifiedWithRFO": true,
           "hasRegisteredIdentifiers": true,
           "current": false,
-          "effectiveFrom": "2024-03-28T00:00:00",
-          "effectiveTo": "2025-02-14T00:00:00",
+          "effectiveFrom": "2023-03-28T00:00:00",
+          "effectiveTo": "2024-02-14T00:00:00",
           "effectiveToSpecified": true
         }
       ],
@@ -434,8 +440,8 @@
       "proxyHolderAuthorizationToExecute": [
         {
           "current": false,
-          "effectiveFrom": "2016-03-03T00:00:00",
-          "effectiveTo": "2024-01-03T00:00:00",
+          "effectiveFrom": "2015-03-03T00:00:00",
+          "effectiveTo": "2023-01-03T00:00:00",
           "effectiveToSpecified": true,
           "value": "Rozsah udelenej prokúry: všetky právne úkony spoločnosti podľa § 14 ods. 1 Obchodného zákonníka. Prokurista podpisuje za spoločnosť tak, že k vytlačenému alebo napísanému obchodnému menu spoločnosti pripojí dodatok označujúci prokúru a svoj podpis."
         }
@@ -446,7 +452,7 @@
     "physicalAddress": [
       {
         "current": true,
-        "effectiveFrom": "2009-07-23T00:00:00",
+        "effectiveFrom": "2008-07-23T00:00:00",
         "effectiveTo": "0001-01-01T00:00:00",
         "effectiveToSpecified": false,
         "addressLine": null,
@@ -457,9 +463,9 @@
           "item": "Bratislava"
         },
         "district": null,
-        "streetName": "Einsteinova",
+        "streetName": "Kopčianska",
         "additionalStreetData": null,
-        "buildingNumber": "24",
+        "buildingNumber": "92",
         "propertyRegistrationNumber": null,
         "addressPoint": null,
         "buildingIndex": null,
@@ -488,8 +494,8 @@
       },
       {
         "current": false,
-        "effectiveFrom": "1992-09-17T00:00:00",
-        "effectiveTo": "2000-02-06T00:00:00",
+        "effectiveFrom": "1991-09-17T00:00:00",
+        "effectiveTo": "1999-02-06T00:00:00",
         "effectiveToSpecified": true,
         "addressLine": null,
         "country": null,
@@ -499,9 +505,9 @@
           "item": "Bratislava"
         },
         "district": null,
-        "streetName": "Ondavská",
+        "streetName": "Svätoplukova",
         "additionalStreetData": null,
-        "buildingNumber": "3",
+        "buildingNumber": "11",
         "propertyRegistrationNumber": null,
         "addressPoint": null,
         "buildingIndex": null,
@@ -532,7 +538,7 @@
     "id": [
       {
         "current": true,
-        "effectiveFrom": "1992-09-17T00:00:00",
+        "effectiveFrom": "1991-09-17T00:00:00",
         "effectiveTo": "0001-01-01T00:00:00",
         "effectiveToSpecified": false,
         "identifierType": {
@@ -544,7 +550,7 @@
             }
           }
         },
-        "identifierValue": "31333532"
+        "identifierValue": "98327381"
       }
     ]
   },

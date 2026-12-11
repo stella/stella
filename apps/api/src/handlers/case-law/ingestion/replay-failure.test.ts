@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 
 import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
 
+import { PayloadBudgetError } from "@/api/lib/compression";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
+import { StoredRawBudgetError } from "@/api/lib/legal-search/stored-raw";
 import { S3ObjectBudgetError } from "@/api/lib/s3";
 
 import {
@@ -65,6 +67,30 @@ test("database outages inside an adapter stage never consume poison-row attempts
     }),
   );
   expect(failure.scope).toBe("systemic");
+});
+
+test("a packed raw decoding budget settles as an oversized row", () => {
+  const budget = new StoredRawBudgetError({
+    message: "Stored raw exceeds the byte limit",
+    cause: new PayloadBudgetError({
+      message: "Decoded bytes exceed the limit",
+    }),
+  });
+  const read = new StoredRawReadError({
+    message: "Stored raw read failed",
+    key: "raw/ruling",
+    cause: budget,
+    permanent: true,
+  });
+  for (const cause of [
+    budget,
+    read,
+    new ReplayWriteError({ message: "Write did not settle", cause: read }),
+  ]) {
+    expect(classifyReplayFailure(cause)).toEqual(
+      replayFailure("stored-raw-too-large"),
+    );
+  }
 });
 
 test("a storage read inside an adapter that got no answer is an outage, not the row's failure", () => {

@@ -16,7 +16,6 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import { fetchSkUsListing } from "@/api/handlers/case-law/ingestion/adapters/sk-us";
-import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -29,6 +28,7 @@ import {
   writeCaseLawRawPayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,

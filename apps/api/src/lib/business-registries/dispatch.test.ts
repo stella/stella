@@ -1014,15 +1014,15 @@ describe("executeRegistryLookup — verified web candidates", () => {
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async (id) =>
-        id === "0000123456" ? krsHit(id, "Żółć sp. z o.o.") : null,
+        id === "0001952764" ? krsHit(id, "Żółć sp. z o.o.") : null,
       ),
       query: "Zolc spółka z ograniczoną odpowiedzialnością",
       loadWebSearch: () => {
         providerLoads += 1;
         return Result.ok({
           provider: webProviderWith([
-            { title: "Noise KRS 0000999999" },
-            { title: "Żółć", snippet: "Numer KRS: 0000123456" },
+            { title: "Noise KRS 0001999999" },
+            { title: "Żółć", snippet: "Numer KRS: 0001952764" },
           ]),
           observer: () => {
             metered += 1;
@@ -1036,7 +1036,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       registry: "krs",
       hits: [
         {
-          ...krsHit("0000123456", "Żółć sp. z o.o."),
+          ...krsHit("0001952764", "Żółć sp. z o.o."),
           provenance: {
             identifierSource: "web-search",
             recordSource: "official-registry",
@@ -1057,7 +1057,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       query: "Szukana Firma sp. z o.o.",
       loadWebSearch: () =>
         Result.ok({
-          provider: webProviderWith([{ title: "KRS 0000123456" }]),
+          provider: webProviderWith([{ title: "KRS 0001952764" }]),
           observer: () => undefined,
         }),
     });
@@ -1067,7 +1067,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       registry: "krs",
       candidates: [
         {
-          id: "0000123456",
+          id: "0001952764",
           reason: "name-mismatch",
           officialName: "Inna Firma S.A.",
         },
@@ -1089,14 +1089,14 @@ describe("executeRegistryLookup — verified web candidates", () => {
         query,
         loadWebSearch: () =>
           Result.ok({
-            provider: webProviderWith([{ title: "KRS 0000123456" }]),
+            provider: webProviderWith([{ title: "KRS 0001952764" }]),
             observer: () => undefined,
           }),
       });
 
       expect(result).toMatchObject({
         type: "name-search-not-found",
-        candidates: [{ id: "0000123456", reason: "name-mismatch" }],
+        candidates: [{ id: "0001952764", reason: "name-mismatch" }],
       });
     },
   );
@@ -1259,7 +1259,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
       observer: "unobserved",
       permit,
       handler: krsWebHandler(async (id) => krsHit(id, "Direct Company")),
-      query: "0000123456",
+      query: "0001952764",
       loadWebSearch: () => {
         providerLoads += 1;
         return Result.ok({
@@ -1273,7 +1273,7 @@ describe("executeRegistryLookup — verified web candidates", () => {
     expect(result).toEqual({
       type: "lookup",
       registry: "krs",
-      hit: krsHit("0000123456", "Direct Company"),
+      hit: krsHit("0001952764", "Direct Company"),
     });
     expect(webCalls).toBe(0);
     expect(providerLoads).toBe(0);

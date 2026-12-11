@@ -627,11 +627,11 @@ describe("composite results", () => {
     status: "possible-match",
     subject: {
       type: "organization",
-      name: "Acme Trading s.r.o.",
-      identifiers: ["26863154"],
+      name: "Brejcha Trading s.r.o.",
+      identifiers: ["99300516"],
       resolvedFrom: {
         type: "company-id",
-        value: "26863154",
+        value: "99300516",
         country: "CZ",
         registry: "ares",
       },
@@ -651,14 +651,14 @@ describe("composite results", () => {
             editionId: "ed-1",
             score: 0.91,
             source_url: "https://lists.example/eu/123",
-            name: "ACME TRADING",
+            name: "BREJCHA TRADING",
             referenceNumber: null,
             entityType: "organisation",
             programme: null,
             listedOn: "2022-03-15",
             evidence: {
               nameScore: 0.91,
-              matchedName: "ACME TRADING",
+              matchedName: "BREJCHA TRADING",
               birthDate: "not-compared",
               nationality: "not-compared",
               entityType: "match",
@@ -706,7 +706,7 @@ describe("composite results", () => {
       "table",
     ).split("\n\n");
     expect(summary).toMatch(/^status\s+possible-match$/mu);
-    expect(summary).toMatch(/^subject\.name\s+Acme Trading s\.r\.o\.$/mu);
+    expect(summary).toMatch(/^subject\.name\s+Brejcha Trading s\.r\.o\.$/mu);
     expect(summary).toMatch(/^subject\.resolvedFrom\.registry\s+ares$/mu);
     expect(lists.split("\n").at(0)).toBe("Lists");
     expect(lists).toMatch(/^source\s+issuer\s+classification\s+status/mu);
@@ -715,7 +715,7 @@ describe("composite results", () => {
     expect(lists).toMatch(/contracted$/mu);
     expect(matches.split("\n").at(0)).toBe("Possible matches");
     expect(matches).toMatch(
-      /^eu\s+ACME TRADING\s+0\.91\s+EU\.123\.45\s+entity-type/mu,
+      /^eu\s+BREJCHA TRADING\s+0\.91\s+EU\.123\.45\s+entity-type/mu,
     );
   });
 

@@ -22,7 +22,6 @@ import {
   fetchSkUsListing,
   skUsAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/sk-us";
-import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { createSafeId } from "@/api/lib/branded-types";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import {
@@ -39,6 +38,7 @@ import {
   writeCaseLawRawPayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import {
   completedSkUsRawEnvelope,
   completeSkUsRawObservation,

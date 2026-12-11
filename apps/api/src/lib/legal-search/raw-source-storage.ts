@@ -7,6 +7,7 @@ import {
 import type {
   SourceRawObjectRef,
   SourceRawObjects,
+  StoredRawReadError,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -17,6 +18,7 @@ import {
   parseCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
+import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { emitRawSourceStoredMetric } from "@/api/lib/observability/request-metrics";
 import {
   copyReplayS3Object,
@@ -24,7 +26,6 @@ import {
   deleteS3ObjectWithSignal,
   headS3ObjectWithSignal,
   listS3ObjectKeys,
-  readS3ObjectBoundedIfPresent,
   S3_OBJECT_CREATE_STATUS,
   writeS3ObjectWithRetry,
 } from "@/api/lib/s3";
@@ -440,7 +441,9 @@ export const RAW_KEY_OWNERSHIP = {
    * were per decision. Such an object may be shared with another decision.
    */
   LEGACY: "legacy",
-  /** Anything else: another decision's prefix, another source, a pack. */
+  /** A member managed by the corpus pack owner. */
+  PACKED: "packed",
+  /** Anything else: another decision's prefix or another source. */
   FOREIGN: "foreign",
 } as const;
 
@@ -470,6 +473,9 @@ export const classifyCaseLawRawKey = (
   key: string,
   owner: Omit<RawDocumentOwner, "family">,
 ): RawKeyOwnership => {
+  if (parseCorpusLocation(key).type === "packed") {
+    return RAW_KEY_OWNERSHIP.PACKED;
+  }
   if (
     key.startsWith(
       rawDocumentPrefix({ ...owner, family: RAW_SOURCE_FAMILY.CASE_LAW }),
@@ -574,10 +580,13 @@ export const isUnmovableRawObjectError = (error: unknown): boolean =>
 /**
  * Why a copy did not happen: its source cannot be copied (see
  * {@link isUnmovableRawObjectError}), the write window closed, or the
- * server-side copy failed. A failed read or check of the source throws.
+ * server-side copy or bounded read failed.
  */
 export type RawObjectCopyFailure =
-  RawSourceObjectCopyError | RawSourceWriteWindowClosedError | S3PresignError;
+  | RawSourceObjectCopyError
+  | RawSourceWriteWindowClosedError
+  | S3PresignError
+  | StoredRawReadError;
 
 /** Why storing a decision's raw payload and its files did not happen. */
 export type RawSourceWriteFailure =
@@ -662,12 +671,16 @@ export const copyRawObject = async ({
     }
     return copied;
   }
-  const bytes = await readS3ObjectBoundedIfPresent({
-    key: fromKey,
-    maxBytes: RAW_COPY_VERIFY_MAX_BYTES,
+  const read = await readStoredRawFromS3(
+    fromKey,
+    RAW_COPY_VERIFY_MAX_BYTES,
     signal,
-    ...(s3Policy === undefined ? {} : { s3Policy }),
-  });
+    s3Policy,
+  );
+  if (Result.isError(read)) {
+    return read;
+  }
+  const bytes = read.value;
   if (
     bytes === null ||
     bytes.byteLength !== ref.byteLength ||

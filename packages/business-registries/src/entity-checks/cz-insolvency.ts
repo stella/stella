@@ -73,7 +73,7 @@ export const CZ_INSOLVENCY_PHASES = ["ongoing", "ended", "unverified"] as const;
 const EMPTY_RESULT_CODE = "WS2";
 
 type IsirFinding<TBasis extends MatchBasis> = {
-  /** Court file number without the court prefix, e.g. "25 INS 10525/2016". */
+  /** Court file number without the court prefix, e.g. "25 INS 61432/2016". */
   fileNumber: string;
   court: string | null;
   /**

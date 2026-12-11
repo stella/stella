@@ -95,7 +95,7 @@ const polishRecord = (
     buyer: {
       name: "Zielona Łąka S.A.",
       vatId: "725-001-85-13",
-      registrationNumber: "0000654321",
+      registrationNumber: "0001963308",
       addressLine1: "ul. Piotrkowska 100",
       city: "Łódź",
       postalCode: "90-004",
@@ -266,4 +266,97 @@ test("advance deductions keep per-rate totals, due and export totals consistent"
     }),
     { numRuns: 200 },
   );
+});
+
+test("allocateAdvanceDeduction satisfies conservation, quota fairness, and exact reversal over every small two-bucket domain", () => {
+  // Exhaustively verifies every 2-bucket advance with 1..6 minor units per
+  // bucket, every valid VAT split 0..gross, and every 1- or 2-step deduction
+  // summing to the advance total.
+  const MAX_GROSS = 6;
+  for (let g1 = 1; g1 <= MAX_GROSS; g1 += 1) {
+    for (let g2 = 1; g2 <= MAX_GROSS; g2 += 1) {
+      const total = g1 + g2;
+      for (let v1 = 0; v1 <= g1; v1 += 1) {
+        for (let v2 = 0; v2 <= g2; v2 += 1) {
+          const advance: VatBreakdownLine[] = [
+            {
+              vatRateBps: 2100,
+              vatTreatment: "domestic_vat",
+              netAmountMinor: cents(g1 - v1),
+              vatAmountMinor: cents(v1),
+              grossAmountMinor: cents(g1),
+            },
+            {
+              vatRateBps: 1200,
+              vatTreatment: "domestic_vat",
+              netAmountMinor: cents(g2 - v2),
+              vatAmountMinor: cents(v2),
+              grossAmountMinor: cents(g2),
+            },
+          ];
+
+          for (
+            let splitFirstAmount = 1;
+            splitFirstAmount <= total;
+            splitFirstAmount += 1
+          ) {
+            const firstParts = allocateAdvanceDeduction({
+              advance,
+              alreadyDeducted: [],
+              amountMinor: cents(splitFirstAmount),
+            }).unwrap();
+
+            // Gross conservation & per-part identity.
+            let firstGrossSum = 0;
+            for (const part of firstParts) {
+              expect(part.netAmountMinor).toBeGreaterThanOrEqual(0);
+              expect(part.vatAmountMinor).toBeGreaterThanOrEqual(0);
+              expect(part.grossAmountMinor).toBe(
+                cents(part.netAmountMinor + part.vatAmountMinor),
+              );
+              firstGrossSum += part.grossAmountMinor;
+            }
+            expect(firstGrossSum).toBe(splitFirstAmount);
+
+            // Largest-remainder quota property: each bucket's allocated gross
+            // is strictly within 1 minor unit of its exact rational share.
+            const byBucket = new Map(
+              firstParts.map((part) => [vatBucketKey(part), part]),
+            );
+            for (const bucket of advance) {
+              const part = byBucket.get(vatBucketKey(bucket));
+              const allocated = part?.grossAmountMinor ?? 0;
+              const floorShare = Math.floor(
+                (splitFirstAmount * bucket.grossAmountMinor) / total,
+              );
+              const ceilShare = Math.ceil(
+                (splitFirstAmount * bucket.grossAmountMinor) / total,
+              );
+              expect(allocated).toBeGreaterThanOrEqual(floorShare);
+              expect(allocated).toBeLessThanOrEqual(ceilShare);
+            }
+
+            // Completing the remainder in a second step reverses every bucket's
+            // net, VAT, and gross to the exact minor unit.
+            const remainder = total - splitFirstAmount;
+            const secondParts =
+              remainder > 0
+                ? allocateAdvanceDeduction({
+                    advance,
+                    alreadyDeducted: firstParts,
+                    amountMinor: cents(remainder),
+                  }).unwrap()
+                : [];
+            const cumulative = new Map<string, AdvanceDeductionAmounts>();
+            for (const part of [...firstParts, ...secondParts]) {
+              sumInto(cumulative, part);
+            }
+            for (const bucket of advance) {
+              expect(cumulative.get(vatBucketKey(bucket))).toEqual(bucket);
+            }
+          }
+        }
+      }
+    }
+  }
 });

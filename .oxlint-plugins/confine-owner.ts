@@ -24,7 +24,8 @@
 // names it is destructured into (`const { a } = await import("m")`), including
 // corresponding slots of an awaited `Promise.all` literal without spreads, or read
 // through (`(await import("m")).a`); held in any other shape, the module
-// object reaches every export. A `global-member` row matches
+// object reaches every export. An import row may apply only under its
+// `within` paths and begin with a changed-lines rollout. A `global-member` row matches
 // the full member chain `<object>.<path...>` on the global, including the
 // optional-chained form and the `window.` / `globalThis.` / `self.` prefixes,
 // so a sibling member of the same object (`navigator.clipboard.readText` next
@@ -59,6 +60,7 @@
 
 import { type Context, eslintCompatPlugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   type AstNode,
   canonicalModuleId,
@@ -104,6 +106,8 @@ type ImportEntry = {
   modules: readonly string[];
   // `null` confines the whole specifier.
   names: readonly string[] | null;
+  within: readonly string[];
+  rollout: string | null;
 };
 
 type GlobalMemberEntry = {
@@ -220,6 +224,16 @@ type ConfiguredEntries = {
   tableDeleteEntries: TableDeleteEntry[];
 };
 
+const importEnforcementOptions = (enforcement: object) => {
+  const names: unknown = Reflect.get(enforcement, "names");
+  const rollout: unknown = Reflect.get(enforcement, "rollout");
+  return {
+    names: names === undefined ? null : stringsFrom(names),
+    within: stringsFrom(Reflect.get(enforcement, "within")),
+    rollout: typeof rollout === "string" ? rollout : null,
+  };
+};
+
 const configuredEntries = (context: {
   options?: readonly unknown[];
 }): ConfiguredEntries => {
@@ -305,7 +319,6 @@ const configuredEntries = (context: {
     }
 
     if (kind === "import") {
-      const names = Reflect.get(enforcement, "names");
       // An `@/` specifier names a module of the owner's app, so it resolves
       // against the owner's path.
       const ownerPath = owners.at(0) ?? "";
@@ -316,7 +329,7 @@ const configuredEntries = (context: {
         modules: stringsFrom(Reflect.get(enforcement, "specifiers")).map(
           (specifier) => canonicalModuleId(specifier, ownerPath),
         ),
-        names: names === undefined ? null : stringsFrom(names),
+        ...importEnforcementOptions(enforcement),
       });
       continue;
     }
@@ -363,6 +376,22 @@ const coversFile = (allowedPath: string, filename: string): boolean =>
   allowedPath.endsWith("/")
     ? filename.includes(allowedPath)
     : filename.endsWith(allowedPath);
+
+const enforcesBinding = (
+  context: Context,
+  node: NonNullable<Parameters<Context["report"]>[0]["node"]>,
+  rollout: string,
+): boolean => {
+  const file = filenameForContext(context);
+  const first = context.sourceCode.getLocFromIndex(node.range[0]).line;
+  const last = context.sourceCode.getLocFromIndex(node.range[1] - 1).line;
+  for (let line = first; line <= last; line += 1) {
+    if (guardEnforcesLine({ guard: rollout, file, line })) {
+      return true;
+    }
+  }
+  return false;
+};
 
 // A canonical id that is still a bare package specifier (not a repository
 // path) owns its subpaths too. A listed source file must be spelled as its
@@ -1371,6 +1400,47 @@ const createColumnReadReporter =
     }
   };
 
+const createBindingReporter =
+  (
+    context: Context,
+    activeFile: () => { entries: readonly ImportEntry[]; importerPath: string },
+  ) =>
+  (
+    node: NonNullable<Parameters<Context["report"]>[0]["node"]>,
+    source: unknown,
+    takesOwnedName: ((names: readonly string[]) => boolean) | null,
+  ) => {
+    if (typeof source !== "string") {
+      return;
+    }
+    const { entries, importerPath } = activeFile();
+    const sourceModuleId = canonicalModuleId(source, importerPath);
+    for (const entry of entries) {
+      if (!isOwnedModule(entry.modules, sourceModuleId)) {
+        continue;
+      }
+      // A star re-export or whole dynamic import reaches every named export.
+      if (
+        entry.names !== null &&
+        takesOwnedName !== null &&
+        !takesOwnedName(entry.names)
+      ) {
+        continue;
+      }
+      if (
+        entry.rollout !== null &&
+        !enforcesBinding(context, node, entry.rollout)
+      ) {
+        continue;
+      }
+      context.report({
+        node,
+        messageId: "unownedUse",
+        data: { id: entry.id, owner: entry.owner },
+      });
+    }
+  };
+
 export default eslintCompatPlugin({
   meta: { name: "confine-owner" },
   rules: {
@@ -1412,36 +1482,10 @@ export default eslintCompatPlugin({
           () => activeTableColumnWrites,
         );
 
-        // `takesOwnedName` is `null` when the declaration reaches every
-        // export (a star re-export, or a dynamic import held whole), which
-        // matches any row.
-        const reportOwnedBinding = (
-          node: NonNullable<Parameters<typeof context.report>[0]["node"]>,
-          source: unknown,
-          takesOwnedName: ((names: readonly string[]) => boolean) | null,
-        ) => {
-          if (typeof source !== "string") {
-            return;
-          }
-          const sourceModuleId = canonicalModuleId(source, importerPath);
-          for (const entry of activeImports) {
-            if (!isOwnedModule(entry.modules, sourceModuleId)) {
-              continue;
-            }
-            if (
-              entry.names !== null &&
-              takesOwnedName !== null &&
-              !takesOwnedName(entry.names)
-            ) {
-              continue;
-            }
-            context.report({
-              node,
-              messageId: "unownedUse",
-              data: { id: entry.id, owner: entry.owner },
-            });
-          }
-        };
+        const reportOwnedBinding = createBindingReporter(context, () => ({
+          entries: activeImports,
+          importerPath,
+        }));
 
         const reportOwnedLiteral = (
           node: NonNullable<Parameters<typeof context.report>[0]["node"]>,
@@ -1486,7 +1530,12 @@ export default eslintCompatPlugin({
                 coversFile(allowedPath, filename),
               );
 
-            activeImports = importEntries.filter(applies);
+            activeImports = importEntries.filter(
+              (entry) =>
+                applies(entry) &&
+                (entry.within.length === 0 ||
+                  entry.within.some((prefix) => coversFile(prefix, filename))),
+            );
             activeGlobalMembers = globalMemberEntries.filter(applies);
             activeLiteralPatterns = literalPatternEntries.filter(applies);
             activeTableColumnReads = tableColumnReadEntries.filter(applies);

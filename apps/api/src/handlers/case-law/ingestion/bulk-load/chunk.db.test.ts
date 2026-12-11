@@ -21,7 +21,6 @@ import {
 } from "@/api/db/schema";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import {
-  decodeBulkChunk,
   loadBulkChunk,
   prepareBulkChunk,
   type PreparedBulkChunk,
@@ -44,16 +43,22 @@ import {
   writeTestPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import { bulkRawMemberBytes } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
 import { toSafeId } from "@/api/lib/branded-types";
+import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
-import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { selectCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
+import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
- * What a chunk must prove: it refuses while its raw envelopes have no pack
- * to ride in; it writes its decisions settled with what the online insert
- * writes beside a new row, and moves the ledger, in one transaction; and
+ * What a chunk must prove: its raw envelopes ride in their decisions' packs,
+ * and it refuses a decision whose raw envelope has no pack to ride in; it
+ * writes its decisions settled with what the online insert writes beside a
+ * new row, and moves the ledger, in one transaction; and
  * whatever refuses it (a replay, an identity an online write took after the
  * pre-check, a payload that did not land) commits nothing of it, so the
  * next attempt resumes from where the ledger stands.
@@ -146,20 +151,20 @@ const recordsOf = (fromRecord: number, toRecord: number) =>
     .slice(fromRecord, toRecord)
     .map((record, index) => ({ line: fromRecord + index, record }));
 
-/** Lines of the shard decoded for loading; packs take no raw member yet. */
-const decoded = async (
+/** Lines of the shard prepared for loading, raw envelopes included. */
+const prepared = async (
   fromRecord: number,
   toRecord: number,
 ): Promise<PreparedBulkChunk> =>
   (
-    await decodeBulkChunk({
+    await prepareBulkChunk({
       members: loaded.members,
       records: recordsOf(fromRecord, toRecord),
       fromRecord,
       toRecord,
       jurisdiction: JURISDICTION,
     })
-  ).unwrap("the recorded lines decode");
+  ).unwrap("the recorded lines prepare");
 
 const landing: typeof putCorpusPacks = async () =>
   await Promise.resolve(Result.ok(undefined));
@@ -201,19 +206,86 @@ const storedDocuments = async () =>
     .map(({ sourceDocumentId }) => sourceDocumentId)
     .toSorted((left, right) => compareCodeUnit(left ?? "", right ?? ""));
 
-test("a chunk is refused whole while packs take no raw member, before any write", async () => {
-  const prepared = await prepareBulkChunk({
+test("a chunk holding a decision with no document is refused whole, since its raw envelope has no pack to ride in", async () => {
+  const [first, ...rest] = recordsOf(0, 3);
+  const { record } = first ?? expect.unreachable();
+  const refusal = await prepareBulkChunk({
     members: loaded.members,
-    records: recordsOf(0, 3),
+    records: [
+      {
+        line: 0,
+        record: {
+          ...record,
+          payload: {
+            type: "inline",
+            text: null,
+            sections: null,
+            ast: null,
+            fulltextBytes: null,
+          },
+        },
+      },
+      ...rest,
+    ],
     fromRecord: 0,
     toRecord: 3,
     jurisdiction: JURISDICTION,
   });
-  expect(prepared.isErr() ? prepared.error.refusal : "prepared").toEqual({
+  expect(refusal.isErr() ? refusal.error.refusal : "prepared").toEqual({
     type: "raw-unpackable",
-    reason: "kind-undefined",
+    reason: "no-document",
   });
-  expect(await db.select().from(caseLawCorpusUploadIntents)).toHaveLength(0);
+});
+
+test("a loaded decision's raw envelope is a member of its pack, read back byte for byte from the address its row stores", async () => {
+  const store = startFakeS3();
+  try {
+    const chunk = await prepared(0, 3);
+    (await load(chunk, putCorpusPacks)).unwrap("the chunk loads");
+    const rows = await db
+      .select({
+        id: caseLawDecisions.id,
+        sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+        sourceRaw: caseLawDecisions.sourceRaw,
+        textS3Key: caseLawDecisions.textS3Key,
+      })
+      .from(caseLawDecisions);
+    const read = createStoredRawS3Reader(
+      undefined,
+      undefined,
+      async (addresses) =>
+        await scopedDb(
+          async (tx) => await selectCorpusTombstones(tx, addresses),
+        ),
+    );
+    for (const { decisionId, record } of chunk.decisions) {
+      const row =
+        rows.find(({ id }) => id === decisionId) ?? expect.unreachable();
+      expect(row.sourceRaw).toBeNull();
+      const address = row.sourceRawS3Key ?? expect.unreachable();
+      const location = parseCorpusLocation(address);
+      const text = parseCorpusLocation(row.textS3Key ?? expect.unreachable());
+      // The raw envelope rides in the pack that holds the decision's text.
+      expect(location).toMatchObject({
+        type: "packed",
+        sha256: record.raw.member.sha256,
+        packKey: text.type === "packed" ? text.packKey : expect.unreachable(),
+      });
+      expect((await read(address)).unwrap("the raw envelope reads")).toEqual(
+        await bulkRawMemberBytes(loaded.members, record.raw.member),
+      );
+    }
+    // Every object the load wrote is a pack: no raw envelope of its own.
+    const puts = store.requests.filter(({ method }) => method === "PUT");
+    expect(puts.length).toBeGreaterThan(0);
+    expect(
+      puts
+        .map((put) => put.key)
+        .filter((objectKey) => !objectKey.startsWith("legal-corpus/packs/")),
+    ).toEqual([]);
+  } finally {
+    store.stop();
+  }
 });
 
 test("a record whose members hash otherwise than it states, or whose loose fields the online write cannot store, refuses its chunk", async () => {
@@ -221,7 +293,7 @@ test("a record whose members hash otherwise than it states, or whose loose field
     change: (record: BulkDecisionRecord) => BulkDecisionRecord,
   ) => {
     const [first, ...rest] = recordsOf(0, 2);
-    const changed = await decodeBulkChunk({
+    const changed = await prepareBulkChunk({
       members: loaded.members,
       records: [
         {
@@ -234,7 +306,7 @@ test("a record whose members hash otherwise than it states, or whose loose field
       toRecord: 2,
       jurisdiction: JURISDICTION,
     });
-    return changed.isErr() ? changed.error.refusal.type : "decoded";
+    return changed.isErr() ? changed.error.refusal.type : "prepared";
   };
   expect({
     asIs: await refusalOfRecord((record) => record),
@@ -255,7 +327,7 @@ test("a record whose members hash otherwise than it states, or whose loose field
       judges: [{ role: "clerk", nameAsPrinted: "A. Clerk" }],
     })),
   }).toEqual({
-    asIs: "decoded",
+    asIs: "prepared",
     otherHash: "chunk-invalid",
     unknownIdentifier: "chunk-invalid",
     unknownJudgeRole: "chunk-invalid",
@@ -263,7 +335,7 @@ test("a record whose members hash otherwise than it states, or whose loose field
 });
 
 test("a jurisdiction whose citations the loader would have to write as a graph is never loaded", async () => {
-  const chunk = await decoded(0, 1);
+  const chunk = await prepared(0, 1);
   expect(
     String(
       await rejectionOf(
@@ -285,7 +357,7 @@ test("a jurisdiction whose citations the loader would have to write as a graph i
 test("a chunk writes its decisions settled, reserves their publisher documents, stores their identifiers and moves the ledger", async () => {
   const size = loaded.decisions.length;
   expect(size).toBeGreaterThan(3);
-  const chunk = await decoded(0, size);
+  const chunk = await prepared(0, size);
   const outcome = (await load(chunk)).unwrap("the chunk loads");
 
   expect(outcome).toMatchObject({
@@ -359,12 +431,12 @@ test("a chunk writes its decisions settled, reserves their publisher documents, 
 });
 
 test("a replayed chunk, or one whose payloads did not land, commits nothing, and the load resumes where the ledger stands", async () => {
-  const first = await decoded(0, 2);
+  const first = await prepared(0, 2);
   expect(refusalOf(await load(first))).toBe("loaded");
   const stored = await storedDocuments();
 
   // Replayed from the same position: the ledger has moved on.
-  expect(refusalOf(await load(await decoded(0, 2)))).toBe("ledger-moved");
+  expect(refusalOf(await load(await prepared(0, 2)))).toBe("ledger-moved");
   // The next chunk, its pack lost in transfer: nothing of it is written, and
   // it is refused before it spends an observation order or waits on the gate.
   const observationOrder = async () =>
@@ -379,7 +451,7 @@ test("a replayed chunk, or one whose payloads did not land, commits nothing, and
     await Promise.resolve(
       Result.err(new CorpusPackError({ message: "connection reset" })),
     );
-  expect(refusalOf(await load(await decoded(2, 4), lost))).toBe(
+  expect(refusalOf(await load(await prepared(2, 4), lost))).toBe(
     "payloads-unstaged",
   );
   expect(await observationOrder()).toBe(orderBefore);
@@ -387,13 +459,13 @@ test("a replayed chunk, or one whose payloads did not land, commits nothing, and
   expect(await ledger()).toEqual({ nextRecord: 2, inserted: 2, excepted: 0 });
 
   // Its next attempt loads it from there.
-  expect(refusalOf(await load(await decoded(2, 4)))).toBe("loaded");
+  expect(refusalOf(await load(await prepared(2, 4)))).toBe("loaded");
   expect(await storedDocuments()).toHaveLength(4);
   expect(await ledger()).toEqual({ nextRecord: 4, inserted: 4, excepted: 0 });
 });
 
 test("a reservation cleanup takes after its pack landed aborts the chunk whole, and the next preparation loads it", async () => {
-  const chunk = await decoded(0, 3);
+  const chunk = await prepared(0, 3);
   const taken = chunk.decisions.at(1) ?? expect.unreachable();
   // The pack lands; then cleanup takes one of its reservations before the gate.
   const cleanedUp: typeof putCorpusPacks = async () => {
@@ -415,12 +487,12 @@ test("a reservation cleanup takes after its pack landed aborts the chunk whole, 
   expect(await ledger()).toEqual({ nextRecord: 0, inserted: 0, excepted: 0 });
   expect(await db.select().from(caseLawBulkLoadExceptions)).toHaveLength(0);
 
-  expect(refusalOf(await load(await decoded(0, 3)))).toBe("loaded");
+  expect(refusalOf(await load(await prepared(0, 3)))).toBe("loaded");
   expect(await ledger()).toEqual({ nextRecord: 3, inserted: 3, excepted: 0 });
 });
 
 test("a decision an online write stored while the chunk was staged is an exception, not a failure", async () => {
-  const chunk = await decoded(0, 3);
+  const chunk = await prepared(0, 3);
   const taken = chunk.decisions.at(1) ?? expect.unreachable();
   // The online write lands between the pre-check outside the gate and the gate.
   const onlineWrite: typeof putCorpusPacks = async () => {
@@ -444,7 +516,7 @@ test("a decision an online write stored while the chunk was staged is an excepti
 });
 
 test("an identity an online write reserves after the chunk's own pre-check aborts the chunk whole, and the retry sets it aside", async () => {
-  const chunk = await decoded(0, 3);
+  const chunk = await prepared(0, 3);
   const taken = chunk.decisions.at(2) ?? expect.unreachable();
   // The online writer reserves the document once the chunk's rows are in,
   // after the pre-check inside the gate read it free.
@@ -483,7 +555,7 @@ test("an identity an online write reserves after the chunk's own pre-check abort
     sourceDocumentId: taken.record.sourceDocumentId,
     decisionId: ONLINE_DECISION_ID,
   });
-  const retried = (await load(await decoded(0, 3))).unwrap("the retry loads");
+  const retried = (await load(await prepared(0, 3))).unwrap("the retry loads");
   expect(retried.exceptions.map(({ kind }) => kind)).toEqual([
     "identity-reserved",
   ]);
@@ -500,7 +572,7 @@ test("an identity an online write reserves after the chunk's own pre-check abort
 });
 
 test("an online write that observes a loaded decision finds its document reserved for it", async () => {
-  const chunk = await decoded(0, 2);
+  const chunk = await prepared(0, 2);
   (await load(chunk)).unwrap("the chunk loads");
   const loadedDecision = chunk.decisions.at(0) ?? expect.unreachable();
   // The online identity resolution's own insert: it keeps the loaded owner.

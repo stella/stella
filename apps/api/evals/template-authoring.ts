@@ -771,14 +771,14 @@ const POA_SOURCE: AuthoredBlock[] = [
     text:
       "Wektor Logistyka sp. z o.o., z siedzibą przy ul. Prosta 51, 00-838 " +
       "Warszawa, wpisana do Krajowego Rejestru Sądowego pod numerem KRS " +
-      "0000123456 (dalej „Mocodawca”),",
+      "0001972518 (dalej „Mocodawca”),",
   },
   {
     type: "paragraph",
     text:
       "Wektor Logistyka sp. z o.o., with its registered office at ul. Prosta " +
       "51, 00-838 Warszawa, entered in the National Court Register under KRS " +
-      "number 0000123456 (the “Principal”),",
+      "number 0001972518 (the “Principal”),",
   },
   {
     type: "paragraph",
@@ -923,7 +923,7 @@ const TASKS: EvalTask[] = [
     fillValues: {
       company: "Wektor Logistyka sp. z o.o.",
       "company.address": "ul. Prosta 51, 00-838 Warszawa",
-      "company.krs": "0000123456",
+      "company.krs": "0001972518",
       attorneys: POA_ATTORNEYS.map((name) => ({ name })),
       signing_date: POA_SIGNING_DATE,
       signatory_name: "Tomasz Nowicki",

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 import {
   courtListenerRawHash,
@@ -9,6 +10,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/raw";
 import { recordedClusters } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
 import {
+  BULK_DECISION_RECORD,
   BULK_SHARD_FILES,
   BULK_TRANSFORM_CONTRACT_VERSION,
   bulkPartRefusal,
@@ -123,6 +125,32 @@ test("a shard appears whole or not at all", async () => {
   expect((await readdir(path.join(root, SHARD_ID))).toSorted()).toEqual(
     Object.values(BULK_SHARD_FILES).toSorted(),
   );
+});
+
+test("the shard carries raw separately from its ordered canonical members", async () => {
+  const { source } = await writeRecordedShard();
+  const { decisions } = await readBulkShard(source);
+  const decision = decisions.find(({ payload }) => payload.type === "corpus");
+  if (decision?.payload.type !== "corpus") {
+    expect.unreachable("the shard carries a canonical payload");
+  }
+  const { payload, raw } = decision;
+  const { kind, sha256, offset, length } = raw.member;
+  expect(payload.members.map((member) => member.kind)).toEqual([
+    "text",
+    "sections",
+    "ast",
+  ]);
+  for (const members of [
+    payload.members.toReversed(),
+    [...payload.members, { kind, sha256, offset, length }],
+  ]) {
+    const parsed = v.safeParse(BULK_DECISION_RECORD, {
+      ...decision,
+      payload: { ...payload, members },
+    });
+    expect(parsed.success).toBe(false);
+  }
 });
 
 test("a shard whose member bytes changed is refused before any line is used", async () => {

@@ -521,7 +521,7 @@ if (!databaseUrl || !runPostgres) {
             ...ISSUABLE_SELLER_PARTICULARS,
             country: "PL",
             vatPayer: vatTreatment !== "not_vat_payer",
-            vatId: "PL5260001246",
+            vatId: "PL3607739190",
             defaultCurrency: "PLN",
           });
         });

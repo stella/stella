@@ -561,7 +561,10 @@ fn every_truncation_of_a_mailbox_ends() {
     let bytes = law_firm();
     let mut cut = 0;
     while cut < bytes.len() {
-        read_everything(bytes[..cut].to_vec());
+        assert!(
+            read_everything(bytes[..cut].to_vec()),
+            "truncation at {cut} panicked"
+        );
         cut += 997;
     }
 }
@@ -570,7 +573,7 @@ fn every_truncation_of_a_mailbox_ends() {
 fn damaged_bytes_never_spin() {
     let bytes = law_firm();
     let mut seed = 0x2545_F491_4F6C_DD1D_u64;
-    for _ in 0..300 {
+    for iteration in 0..300 {
         let mut damaged = bytes.clone();
         for _ in 0..8 {
             seed ^= seed << 13;
@@ -579,7 +582,10 @@ fn damaged_bytes_never_spin() {
             let at = usize::try_from(seed % damaged.len() as u64).unwrap_or(0);
             damaged[at] ^= u8::try_from(seed >> 56).unwrap_or(1) | 1;
         }
-        read_everything(damaged);
+        assert!(
+            read_everything(damaged),
+            "damaged mailbox iteration {iteration} panicked"
+        );
     }
 }
 

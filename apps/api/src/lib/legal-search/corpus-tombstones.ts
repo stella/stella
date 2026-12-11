@@ -183,11 +183,14 @@ type CaseLawTombstoneWriterOptions = {
  * denial, so the packs that owe a rewrite can be listed without parsing
  * addresses.
  */
-const writeTombstonesTx = async (
+const writeCorpusTombstonesTx = async (
   tx: Transaction,
   reason: CorpusTombstoneReason,
   entries: readonly CorpusTombstoneEntry[],
 ): Promise<void> => {
+  if (entries.length === 0) {
+    return;
+  }
   const locations = entries.map(({ location }) =>
     formatCorpusLocation(location),
   );
@@ -209,6 +212,30 @@ const writeTombstonesTx = async (
     .where(inArray(caseLawCorpusPackRefs.location, locations));
 };
 
+/** Record denial for every packed address associated with the raw erasure. */
+export const writeCaseLawRawTombstonesTx = async (
+  tx: Transaction,
+  {
+    decisionId,
+    addresses,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    addresses: Iterable<string | null | undefined>;
+  },
+): Promise<void> => {
+  await writeCorpusTombstonesTx(
+    tx,
+    CORPUS_TOMBSTONE_REASON.REDACTION,
+    [...new Set(addresses)].flatMap((address) => {
+      if (address === null || address === undefined) {
+        return [];
+      }
+      const location = parseCorpusLocation(address);
+      return location.type === "packed" ? [{ location, decisionId }] : [];
+    }),
+  );
+};
+
 /** For a caller that erases outside a transaction of its own. */
 export const caseLawCorpusTombstoneWriter =
   ({
@@ -218,7 +245,7 @@ export const caseLawCorpusTombstoneWriter =
   async (entries) => {
     if (entries.length > 0) {
       await scopedDb(
-        async (tx) => await writeTombstonesTx(tx, reason, entries),
+        async (tx) => await writeCorpusTombstonesTx(tx, reason, entries),
       );
     }
   };

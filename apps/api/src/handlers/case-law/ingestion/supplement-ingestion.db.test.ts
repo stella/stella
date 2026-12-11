@@ -55,7 +55,10 @@ import {
   SUPPLEMENT_RETRY_REASON,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
-import { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
+import {
+  absorbStandaloneSupplementRow,
+  rehomeSupplementRaw,
+} from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import { settleAbsorptionHold } from "@/api/handlers/case-law/ingestion/supplement-absorption-retry";
 import { DOCUMENT_SUPPLEMENTS_METADATA_KEY } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
@@ -77,6 +80,7 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { sweepCaseLawRawDecision } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import {
   eraseRawDocument,
@@ -1278,6 +1282,44 @@ test("the crawl places a page's reasons after its decisions, from the payload it
 });
 
 describe("the reasons' stored payload", () => {
+  test("a packed supplement keeps its address when rehomed", async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    const sourceDocumentId = "339001";
+    const packed = formatCorpusLocation({
+      type: "packed",
+      packKey: "case-law/packs/supplement.stlpack",
+      offset: 0,
+      length: 10,
+      sha256: "a".repeat(64),
+    });
+    await db
+      .update(caseLawDecisionSupplements)
+      .set({ sourceRawS3Key: packed })
+      .where(
+        and(
+          eq(caseLawDecisionSupplements.sourceId, fixture.sourceId),
+          eq(caseLawDecisionSupplements.sourceDocumentId, sourceDocumentId),
+        ),
+      );
+    const before = fake.requests.length;
+
+    expect(
+      await rehomeSupplementRaw({
+        scopedDb,
+        sourceId: fixture.sourceId,
+        sourceDocumentId,
+        judgmentId: ruling.id,
+      }),
+    ).toMatchObject({ status: "ok" });
+    expect(
+      (await supplementRow(fixture.sourceId, sourceDocumentId)).sourceRawS3Key,
+    ).toBe(packed);
+    expect(fake.requests).toHaveLength(before);
+  });
+
   test("stands under their own row while they stand alone", async () => {
     const fixture = await newSource();
     await ingestSupplement(fixture, supplementOf(REASONS));

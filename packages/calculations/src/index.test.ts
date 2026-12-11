@@ -512,6 +512,149 @@ describe("invariants", () => {
       { numRuns: 300 },
     );
   });
+
+  test("median and range obey extrema bounds and translation equivariance", () => {
+    assertProperty(
+      "median and range obey extrema bounds and translation equivariance",
+      fc.property(
+        fc.array(fc.integer({ min: -100_000, max: 100_000 }), {
+          minLength: 1,
+          maxLength: 50,
+        }),
+        fc.integer({ min: -10_000, max: 10_000 }),
+        (raw, shift) => {
+          const values = raw.map(num);
+          const shifted = raw.map((v) => num(v + shift));
+
+          const min = runCalculation({ kind: "min", values });
+          const max = runCalculation({ kind: "max", values });
+          const median = runCalculation({ kind: "median", values });
+          const range = runCalculation({ kind: "range", values });
+          const shiftedMedian = runCalculation({
+            kind: "median",
+            values: shifted,
+          });
+          const shiftedRange = runCalculation({
+            kind: "range",
+            values: shifted,
+          });
+
+          expect(min.type).toBe("number");
+          expect(max.type).toBe("number");
+          expect(median.type).toBe("number");
+          expect(range.type).toBe("number");
+          expect(shiftedMedian.type).toBe("number");
+          expect(shiftedRange.type).toBe("number");
+          if (
+            min.type === "number" &&
+            max.type === "number" &&
+            median.type === "number" &&
+            range.type === "number" &&
+            shiftedMedian.type === "number" &&
+            shiftedRange.type === "number"
+          ) {
+            expect(min.value).toBeLessThanOrEqual(median.value);
+            expect(median.value).toBeLessThanOrEqual(max.value);
+            expect(range.value).toBe(max.value - min.value);
+            expect(range.value).toBeGreaterThanOrEqual(0);
+            expect(shiftedMedian.value).toBe(median.value + shift);
+            expect(shiftedRange.value).toBe(range.value);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  test("money reductions isolate currencies and preserve per-currency bounds", () => {
+    assertProperty(
+      "money reductions isolate currencies and preserve per-currency bounds",
+      fc.property(
+        fc.array(
+          fc
+            .tuple(
+              fc.constantFrom("CZK", "EUR", "USD"),
+              fc.integer({ min: -100_000, max: 100_000 }),
+            )
+            .map(([currency, amount]) => money(currency, amount)),
+          { minLength: 1, maxLength: 30 },
+        ),
+        (values) => {
+          const min = runCalculation({ kind: "min", values });
+          const max = runCalculation({ kind: "max", values });
+          const average = runCalculation({ kind: "average", values });
+          const median = runCalculation({ kind: "median", values });
+          const range = runCalculation({ kind: "range", values });
+
+          expect(min.type).toBe("money");
+          expect(max.type).toBe("money");
+          expect(average.type).toBe("money");
+          expect(median.type).toBe("money");
+          expect(range.type).toBe("money");
+          if (
+            min.type === "money" &&
+            max.type === "money" &&
+            average.type === "money" &&
+            median.type === "money" &&
+            range.type === "money"
+          ) {
+            expect(min.totals.length).toBe(max.totals.length);
+            for (let i = 0; i < min.totals.length; i += 1) {
+              const minEntry = min.totals.at(i);
+              const maxEntry = max.totals.at(i);
+              const avgEntry = average.totals.at(i);
+              const medEntry = median.totals.at(i);
+              const rngEntry = range.totals.at(i);
+              expect(minEntry?.currency).toBe(maxEntry?.currency);
+              expect(minEntry?.currency).toBe(avgEntry?.currency);
+              expect(minEntry?.currency).toBe(medEntry?.currency);
+              expect(minEntry?.currency).toBe(rngEntry?.currency);
+              if (minEntry && maxEntry && avgEntry && medEntry && rngEntry) {
+                expect(minEntry.amountCents).toBeLessThanOrEqual(
+                  avgEntry.amountCents,
+                );
+                expect(avgEntry.amountCents).toBeLessThanOrEqual(
+                  maxEntry.amountCents,
+                );
+                expect(minEntry.amountCents).toBeLessThanOrEqual(
+                  medEntry.amountCents,
+                );
+                expect(medEntry.amountCents).toBeLessThanOrEqual(
+                  maxEntry.amountCents,
+                );
+                expect(rngEntry.amountCents).toBe(
+                  cents(maxEntry.amountCents - minEntry.amountCents),
+                );
+              }
+            }
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  test("percent-empty and percent-filled sum to 1 on non-empty columns", () => {
+    assertProperty(
+      "percent-empty and percent-filled sum to 1 on non-empty columns",
+      fc.property(
+        fc.array(valueArb, { minLength: 1, maxLength: 30 }),
+        (values) => {
+          const emptyShare = runCalculation({ kind: "percent-empty", values });
+          const filledShare = runCalculation({
+            kind: "percent-filled",
+            values,
+          });
+          expect(emptyShare.type).toBe("ratio");
+          expect(filledShare.type).toBe("ratio");
+          if (emptyShare.type === "ratio" && filledShare.type === "ratio") {
+            expect(emptyShare.value + filledShare.value).toBeCloseTo(1, 12);
+          }
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
 });
 
 const countOf = (result: ReturnType<typeof runCalculation>): number =>

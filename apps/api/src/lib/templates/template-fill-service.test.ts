@@ -2527,7 +2527,7 @@ describe("clause slot requiredness follows rendering", () => {
         organizationId,
         requiredFields: "enforce",
         values: {
-          persons: [{ company: "0000123457" }, { company: "0000123458" }],
+          persons: [{ company: "0001958410" }, { company: "0001961127" }],
         },
         thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
         lookupResolver: async ({ query }) => {
@@ -2546,12 +2546,12 @@ describe("clause slot requiredness follows rendering", () => {
         },
       });
       expect(result).toHaveProperty("file");
-      expect(queries).toEqual(["0000123457", "0000123458"]);
+      expect(queries).toEqual(["0001958410", "0001961127"]);
       expect(await filledTexts(result)).toEqual([
-        "Company 0000123457",
-        "Company 0000123458",
-        "Company 0000123457",
-        "Company 0000123458",
+        "Company 0001958410",
+        "Company 0001961127",
+        "Company 0001958410",
+        "Company 0001961127",
       ]);
     },
   );
@@ -2566,7 +2566,7 @@ describe("clause slot requiredness follows rendering", () => {
       scopedDb: stubScopedDb([]),
       organizationId,
       requiredFields: "enforce",
-      values: { buyer: "0000123457" },
+      values: { buyer: "0001958410" },
       thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
       lookupResolver: createDispatchLookupResolver({
         observer: "unobserved",
@@ -2705,8 +2705,8 @@ describe("clause slot requiredness follows rendering", () => {
         organizationId,
         requiredFields: "enforce",
         values: {
-          buyer: "0000123456",
-          persons: [{ company: "0000123457" }, { company: "0000123458" }],
+          buyer: "0001952764",
+          persons: [{ company: "0001958410" }, { company: "0001961127" }],
         },
         thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
         lookupResolver: async ({ query }) => {
@@ -2725,10 +2725,10 @@ describe("clause slot requiredness follows rendering", () => {
         },
       });
       expect(result).toHaveProperty("file");
-      expect(queries).toEqual(["0000123456", "0000123457", "0000123458"]);
+      expect(queries).toEqual(["0001952764", "0001958410", "0001961127"]);
       const text = (await filledTexts(result)).join(";");
-      expect(text).toContain("Company 0000123456 / Company 0000123457");
-      expect(text).toContain("Company 0000123456 / Company 0000123458");
+      expect(text).toContain("Company 0001952764 / Company 0001958410");
+      expect(text).toContain("Company 0001952764 / Company 0001961127");
       if (!("file" in result)) {
         panic("Expected the lookup clause document");
       }
