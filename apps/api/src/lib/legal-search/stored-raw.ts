@@ -1,13 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
-import {
-  decodeSourceRawEnvelope,
-  decodeSourceRawEnvelopeObjects,
-  encodeSourceRawEnvelope,
-  StoredRawReadError,
-} from "@stll/case-law-ingestion-core/ingestion-types";
+import { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
-import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
   withTimeout,
   type WithTimeoutScheduler,
@@ -129,61 +123,3 @@ export const createStoredRawS3Reader =
   };
 
 export const readStoredRawFromS3 = createStoredRawS3Reader();
-
-const fingerprintStoredEnvelope = async (
-  storedEnvelope: string,
-): Promise<ReturnType<typeof sourceFingerprint>> => {
-  const parts = decodeSourceRawEnvelope(storedEnvelope);
-  const references = decodeSourceRawEnvelopeObjects(storedEnvelope);
-  const sourceRaw =
-    parts === null ? storedEnvelope : encodeSourceRawEnvelope(parts);
-  const sourceRawObjects = Object.fromEntries(
-    await Promise.all(
-      Object.entries(references).map(async ([part, reference]) => {
-        const location = parseCorpusLocation(reference.location);
-        if (location.type !== "object") {
-          return await Promise.reject(
-            new StoredRawReadError({
-              message: `Stored raw object is not independently readable: ${reference.location}`,
-              key: reference.location,
-              cause: null,
-              permanent: true,
-            }),
-          );
-        }
-        const bytes = await readS3ObjectBounded({
-          bucket: envBase.S3_BUCKET,
-          key: location.key,
-          maxBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
-          signal: AbortSignal.timeout(STORED_RAW_READ_TIMEOUT_MS),
-        });
-        return [part, { bytes, contentType: reference.contentType }] as const;
-      }),
-    ),
-  );
-  return sourceFingerprint({ sourceRaw, sourceRawObjects });
-};
-
-/** Rebuild a fingerprint input from the raw payload and files stored for it. */
-export const sourceFingerprintFromStoredRaw = async (key: string) => {
-  const payload = await readStoredRawFromS3(key);
-  if (Result.isError(payload)) {
-    return payload;
-  }
-  if (payload.value === null) {
-    return Result.err(
-      new StoredRawReadError({
-        message: `Stored payload is missing for ${key}`,
-        key,
-        cause: null,
-        permanent: true,
-      }),
-    );
-  }
-  const raw = payload.value;
-  return await Result.tryPromise({
-    try: async () =>
-      await fingerprintStoredEnvelope(new TextDecoder().decode(raw)),
-    catch: (cause) => cause,
-  });
-};

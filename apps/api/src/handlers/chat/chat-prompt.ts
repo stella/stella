@@ -138,6 +138,14 @@ import {
   decisionTextShown,
 } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
+import {
+  decisionPayloadKey,
+  type DecisionPayloadVersion,
+} from "@/api/lib/case-law/decision-versioned-payload";
+import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { browserSiteNotesPromptSection } from "@/api/lib/chat/browser-site-notes/agent-surface";
@@ -158,6 +166,7 @@ import {
 } from "@/api/lib/chat/ref-registry";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
+import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
@@ -167,16 +176,12 @@ import {
 } from "@/api/lib/files/office-evidence";
 import type { OfficeEvidencePayload } from "@/api/lib/files/office-evidence-types";
 import { createFileKey } from "@/api/lib/files/utils";
-import {
-  readCorpusText,
-  readCorpusTombstones,
-} from "@/api/lib/legal-search/corpus-reads";
+import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import {
   classifyCorpusReadFailure,
   readCorpusPayloadOrFallback,
 } from "@/api/lib/legal-search/corpus-storage";
-import { canonicalLegislationTextSource } from "@/api/lib/legal-search/legislation-canonical-source";
 import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import {
   publishedLegislationDocumentFor,
@@ -184,6 +189,7 @@ import {
 } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   readVersionBlocks,
+  readVersionText,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
@@ -2605,11 +2611,8 @@ const ACTIVE_DECISION_TEXT_READ_STEP = "chatPrompt.activeDecisionText";
  * document itself is resolved through. A canonical row's payload columns are
  * trimmed and the corpus objects are the document.
  */
-type ActiveDecisionAstPointers = {
-  astS3Key: string | null;
-  contentHash: string | null;
+type ActiveDecisionAstPointers = DecisionPayloadVersion & {
   documentAst: unknown;
-  id: SafeId<"caseLawDecision">;
 } & DecisionTextAvailabilityColumns;
 
 /**
@@ -2652,31 +2655,36 @@ const readActiveDecisionAst = async (row: ActiveDecisionAstPointers) => {
   return null;
 };
 
-type ActiveDecisionTextPointers = {
-  fulltext: string | null;
-  id: SafeId<"caseLawDecision">;
-  textS3Key: string | null;
-};
+type ActiveDecisionTextPointers = DecisionPayloadVersion &
+  DecisionTextAvailabilityColumns & {
+    fulltext: string | null;
+    textS3Key: string | null;
+  };
 
 /**
  * The decision's flat text, for a row the corpus holds without a usable AST.
  * The decision reader falls back to it and shows the document, so a chat that
  * stopped at "no document" would deny text the user is reading.
  */
-const readActiveDecisionFulltext = async ({
-  fulltext,
-  id,
-  textS3Key,
-}: ActiveDecisionTextPointers): Promise<string> => {
+const readActiveDecisionFulltext = async (
+  row: ActiveDecisionTextPointers,
+): Promise<string> => {
+  const { fulltext, id, textS3Key, redactedAt, textWithdrawnAt } = row;
   if (corpusStorageMode() === "off" || textS3Key === null) {
     return fulltext ?? "";
   }
+  const owner = caseLawPayloadOwnerFromRow({
+    decisionId: id,
+    generation: decisionPayloadKey(row),
+    redactedAt,
+    textWithdrawnAt,
+  });
   return (
     (await readCorpusPayloadOrFallback({
       documentId: id,
       key: textS3Key,
       step: ACTIVE_DECISION_TEXT_READ_STEP,
-      read: async () => await readCorpusText(textS3Key),
+      read: async () => await readAdmittedCaseLawText(owner, textS3Key),
       fallback: () => fulltext,
     })) ?? ""
   );
@@ -2769,6 +2777,9 @@ export const buildActiveDecisionSection = async ({
                   documentAst: publishedCaseLawDecisions.documentAst,
                   fulltext: publishedCaseLawDecisions.fulltext,
                   textS3Key: publishedCaseLawDecisions.textS3Key,
+                  versionTimestamp: pgTimestampCursorValue(
+                    publishedCaseLawDecisions.updatedAt,
+                  ),
                   ...decisionTextAvailabilitySelection(
                     publishedCaseLawDecisions,
                   ),
@@ -3117,20 +3128,19 @@ const readActiveStatuteFulltext = async (
   if (!allowsDerivedAi(version.descriptor)) {
     return { status: "withheld" } as const;
   }
-  const { fulltext } = version;
-  const source = canonicalLegislationTextSource(version, corpusStorageMode());
-  if (source.type === "database") {
-    return { status: "available", fulltext: fulltext ?? "" } as const;
-  }
   return {
     status: "available",
     fulltext:
-      (await readCorpusPayloadOrFallback({
-        documentId,
-        key: source.key,
+      (await readVersionText({
+        row: {
+          id: documentId,
+          textS3Key: version.textS3Key,
+          fulltext: version.fulltext,
+        },
+        legislationDb,
         step: ACTIVE_STATUTE_TEXT_READ_STEP,
-        read: async () => await readCorpusText(source.key),
-        fallback: () => fulltext,
+        surface: "search",
+        readFallback: () => version.fulltext,
       })) ?? "",
   } as const;
 };

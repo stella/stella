@@ -166,7 +166,16 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { censusScope } from "@/api/lib/case-law/completeness-census";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
+import {
+  decisionTextAvailabilitySelection,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
 import { selectAttachmentDocumentIds } from "@/api/lib/case-law/held-attachment-reads";
+import {
+  bindAdmittedCaseLawEnvelopeObjects,
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import {
   PUBLICATION_APPLY_MS,
   PUBLICATION_LISTING_MS,
@@ -189,6 +198,7 @@ import {
   reserveWholeSourceDocumentRequests,
 } from "@/api/lib/case-law/whole-source-request-ledger";
 import { lockUnleasedCaseLawSourceForReconciliation } from "@/api/lib/db/aggregate-lock";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   errorFingerprint,
@@ -231,7 +241,6 @@ import {
   retireReconciliationItem,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -562,11 +571,10 @@ const textlessHeldDueWhere = ({
       isNotNull(caseLawDecisions.sourceRawS3Key),
       isNotNull(caseLawDecisions.sourceRaw),
     ),
-    isNull(caseLawDecisions.redactedAt),
     // A withdrawn row is rebuilt only by the owner of its withdrawal
     // (`OwnWithdrawalEnd`); a recheck would only store a document no one
     // is served.
-    isNull(caseLawDecisions.textWithdrawnAt),
+    decisionTextShownSql(caseLawDecisions),
     sql`${decisionAbsorptionSql(caseLawDecisions.metadata)} IS NULL`,
     lt(
       sql<Date>`coalesce(${caseLawDecisions.textlessDetailRecheckedAt}, ${caseLawDecisions.updatedAt})`,
@@ -632,6 +640,8 @@ export const textlessHeldRecheckSelection = ({
       sourceRawContentType: caseLawDecisions.sourceRawContentType,
       sourceRaw: caseLawDecisions.sourceRaw,
       updatedAt: caseLawDecisions.updatedAt,
+      updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+      ...decisionTextAvailabilitySelection(caseLawDecisions),
     })
     .from(caseLawDecisions)
     .where(textlessHeldDueWhere({ sourceId, before, recheck }))
@@ -2077,7 +2087,6 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
               turn,
             }),
             reparseStoredRaw,
-            readStoredRaw: readStoredRawFromS3,
           },
           resolveSourceContract,
         );
@@ -3259,7 +3268,7 @@ type RecheckTextlessHeldOptions = {
   holdOnRefusal: HoldOnRefusal | undefined;
   lease: ReconciliationLease;
   now: () => Date;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw: StoredRawResultReader | undefined;
   reconciliation: SourceReconciliation;
   reparseStoredRaw: SourceAdapter["reparseStoredRaw"];
   scopedDb: ScopedDb;
@@ -3327,11 +3336,24 @@ const recheckTextlessHeldRows = async ({
     }
     // Renew even when missing raw or unavailable detail causes no domain write.
     await lease.beforeDatabaseMark();
+    const owner = caseLawPayloadOwnerFromRow({
+      decisionId: row.id,
+      generation: row.updateToken,
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    });
+    const readRaw: StoredRawResultReader = async (key) =>
+      await readAdmittedCaseLawPayload(
+        owner,
+        async ({ readStoredRawFromS3 }) =>
+          await (readStoredRaw ?? readStoredRawFromS3)(key),
+      );
     let raw: Uint8Array;
     if (row.sourceRaw !== null) {
       raw = new TextEncoder().encode(row.sourceRaw);
     } else if (row.sourceRawS3Key !== null) {
-      const stored = await readStoredRaw(row.sourceRawS3Key);
+      const { sourceRawS3Key } = row;
+      const stored = await readRaw(sourceRawS3Key);
       if (Result.isError(stored) || stored.value === null) {
         summary.failed += 1;
         if (Result.isError(stored)) {
@@ -3378,6 +3400,11 @@ const recheckTextlessHeldRows = async ({
     };
     const stored: StoredRawReparseInput = {
       raw,
+      readObject: bindAdmittedCaseLawEnvelopeObjects({
+        owner,
+        envelope: raw,
+        read: readRaw,
+      }),
       contentType: row.sourceRawContentType,
       caseNumber: row.caseNumber,
       sourceDocumentId: row.sourceDocumentId,
@@ -4043,7 +4070,7 @@ type ExecuteReconciliationUnitOptions = Pick<
 > & {
   publisherScope: ReturnType<typeof censusScope>;
   publicationTurnStartedAt?: number | undefined;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw: StoredRawResultReader | undefined;
   reconciliation: SourceReconciliation;
   sliceIngestBudget: number;
   sliceRetries: SliceRetrySchedule;
@@ -4958,7 +4985,7 @@ const planAndRunReconciliationUnit = async ({
   now,
   reconciliation: adapterReconciliation,
   reparseStoredRaw,
-  readStoredRaw = readStoredRawFromS3,
+  readStoredRaw,
   scopedDb,
   sleep,
   sliceIngestBudget = DEFAULT_SLICE_INGEST_BUDGET,

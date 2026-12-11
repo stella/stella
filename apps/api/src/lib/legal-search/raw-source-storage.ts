@@ -14,11 +14,14 @@ import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
 import {
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawStoredRaw,
+} from "@/api/lib/case-law/payload-read-admission";
+import {
   formatCorpusLocation,
   parseCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { emitRawSourceStoredMetric } from "@/api/lib/observability/request-metrics";
 import {
   copyReplayS3Object,
@@ -608,11 +611,13 @@ const RAW_COPY_VERIFY_MAX_BYTES = 64 * 1024 * 1024;
  */
 export const copyRawObject = async ({
   copy: { fromKey, ref },
+  owner,
   window,
   signal,
   s3Policy,
 }: {
   copy: RawObjectCopy;
+  owner: RawDocumentOwner;
   window: RawSourceWriteWindow;
   signal: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
@@ -671,7 +676,15 @@ export const copyRawObject = async ({
     }
     return copied;
   }
-  const read = await readStoredRawFromS3(
+  const openForRead = checkWriteWindow(window);
+  if (Result.isError(openForRead)) {
+    return openForRead;
+  }
+  const read = await readAdmittedCaseLawStoredRaw(
+    caseLawPayloadOwnerFromSelection({
+      decisionId: owner.documentId,
+      generation: String(window.closesAtMs),
+    }),
     fromKey,
     RAW_COPY_VERIFY_MAX_BYTES,
     signal,

@@ -10,6 +10,10 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawStoredRaw,
+} from "@/api/lib/case-law/payload-read-admission";
+import {
   enqueueCaseLawRawSweepTx,
   rawSweepSettleAfter,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
@@ -30,7 +34,6 @@ import type {
   RawObjectCopy,
   RawSourceWriteWindow,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { headS3ObjectWithSignal } from "@/api/lib/s3";
 
 /**
@@ -96,6 +99,7 @@ type RawLayoutRow = {
   sourceRawS3Key: string | null;
   sourceRawContentType: string | null;
   redactedAt: Date | null;
+  textWithdrawnAt: Date | null;
 };
 
 const RAW_LAYOUT_IO_TIMEOUT_MS = 60_000;
@@ -106,6 +110,7 @@ const RAW_LAYOUT_ROW_COLUMNS = {
   sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
   sourceRawContentType: caseLawDecisions.sourceRawContentType,
   redactedAt: caseLawDecisions.redactedAt,
+  textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
 };
 
 /**
@@ -166,6 +171,7 @@ const reconcileRawRow = async ({
   if (
     row === undefined ||
     row.redactedAt !== null ||
+    row.textWithdrawnAt !== null ||
     row.sourceRawS3Key === null
   ) {
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.CURRENT, copies: 0 };
@@ -226,7 +232,13 @@ const reconcileRawRow = async ({
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE, copies: 0 };
   }
 
-  const read = await readStoredRawFromS3(
+  const read = await readAdmittedCaseLawStoredRaw(
+    caseLawPayloadOwnerFromRow({
+      decisionId,
+      generation: storedKey,
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    }),
     storedKey,
     RAW_ENVELOPE_READ_MAX_BYTES,
     signal,
@@ -367,7 +379,7 @@ const movePayload = async ({
   }
 
   for (const copy of copies) {
-    const copied = await copyRawObject({ copy, window, signal });
+    const copied = await copyRawObject({ copy, owner, window, signal });
     if (Result.isError(copied)) {
       // A source no attempt can copy is reported as such; anything else, a
       // closed window or a failed server-side copy, is tried again.

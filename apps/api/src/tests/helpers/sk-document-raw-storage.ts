@@ -18,7 +18,7 @@ import { captureSkDocumentRaw } from "@/api/lib/legal-search/sk-document-raw";
 export const memorySkDocumentRawStorage = () => {
   const objects = new Map<string, Uint8Array>();
   const storage = {
-    read: async (key) =>
+    read: async (_owner, key) =>
       await Promise.resolve(Result.ok(objects.get(key) ?? null)),
     writeBinary: async (input) => {
       const ref = sourceBinaryRef(input);

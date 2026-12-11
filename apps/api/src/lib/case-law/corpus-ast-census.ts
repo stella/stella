@@ -14,13 +14,16 @@ import { emptyAstSchema } from "@stll/legal-ast/document-types";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
+import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  type AdmittedPayloadReaders,
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import {
-  CORPUS_TRANSFER_MAX_BYTES,
-  readCorpusBytesAt,
-} from "@/api/lib/legal-search/corpus-storage";
+import { CORPUS_TRANSFER_MAX_BYTES } from "@/api/lib/legal-search/corpus-storage";
 import {
   corpusTombstoneReaderForTx,
   prefetchCorpusTombstones,
@@ -116,8 +119,16 @@ export const readCorpusAstCensusBatch = async (
         id: publishedCaseLawDecisions.id,
         adapterKey: caseLawSources.adapterKey,
         parserVersion: publishedCaseLawDecisions.parserVersion,
-        astS3Key: publishedCaseLawDecisions.astS3Key,
-        documentAst: publishedCaseLawDecisions.documentAst,
+        astS3Key: whileDecisionTextShownSql(
+          publishedCaseLawDecisions,
+          sql<string>`${publishedCaseLawDecisions.astS3Key}`,
+        ),
+        documentAst: whileDecisionTextShownSql(
+          publishedCaseLawDecisions,
+          sql<
+            CorpusAstCensusRow["documentAst"]
+          >`${publishedCaseLawDecisions.documentAst}`,
+        ),
       })
       .from(publishedCaseLawDecisions)
       .innerJoin(
@@ -142,10 +153,15 @@ export const censusTombstoneReader =
     });
 
 // Read the bounded raw payload: readCorpusAst already rejects the values being counted.
-export const readCorpusAstCensusPayload = async (
-  storedKey: string,
-  readTombstones: CorpusTombstoneReader,
-): Promise<unknown> =>
+const readCorpusAstCensusPayload = async ({
+  storedKey,
+  readTombstones,
+  readCorpusBytesAt,
+}: {
+  storedKey: string;
+  readTombstones: CorpusTombstoneReader;
+  readCorpusBytesAt: AdmittedPayloadReaders["readCorpusBytesAt"];
+}): Promise<unknown> =>
   await withTimeout(
     async (signal) => {
       const bytes = await readCorpusBytesAt({
@@ -166,7 +182,7 @@ export const readCorpusAstCensusPayload = async (
 
 type CorpusAstCensusOptions = {
   readBatch: (after: string | undefined) => Promise<CorpusAstCensusRow[]>;
-  readPayload: (
+  readPayload?: (
     storedKey: string,
     readTombstones: CorpusTombstoneReader,
   ) => Promise<unknown>;
@@ -220,11 +236,25 @@ export const corpusAstCensus = async ({
         counts.set(key, count);
       }
       count.published++;
+      const { astS3Key } = row;
       const payload = await Result.tryPromise({
         try: async () =>
-          row.astS3Key === null
+          astS3Key === null
             ? row.documentAst
-            : await readPayload(row.astS3Key, batchTombstones),
+            : await readAdmittedCaseLawPayload(
+                caseLawPayloadOwnerFromSelection({
+                  decisionId: row.id,
+                  generation: astS3Key,
+                }),
+                async ({ readCorpusBytesAt }) =>
+                  readPayload === undefined
+                    ? await readCorpusAstCensusPayload({
+                        storedKey: astS3Key,
+                        readTombstones: batchTombstones,
+                        readCorpusBytesAt,
+                      })
+                    : await readPayload(astS3Key, batchTombstones),
+              ),
         catch: (cause) =>
           new CorpusAstCensusPayloadError({
             message: "Cannot read census AST payload",

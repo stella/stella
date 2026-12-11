@@ -26,13 +26,17 @@ import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestio
 import type { DecisionRecoveryFence } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
+import {
+  type AdmittedPayloadReaders,
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { storedObservationIsListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import {
   fenceCaseLawSourceTransactions,
   maintenanceRawUploadAdmission,
@@ -120,7 +124,7 @@ type QuarantineOptions = {
   signal: AbortSignal;
   healthy: () => Promise<boolean>;
   journal: Journal;
-  readStoredRaw?: typeof readStoredRawFromS3;
+  readStoredRaw?: AdmittedPayloadReaders["readStoredRawFromS3"];
 } & (
   | { mode: "plan" }
   | {
@@ -313,19 +317,30 @@ const parseRetainedQuarantine = (
 
 const readQuarantineRaw = async (
   row: QuarantineRow,
-  { signal, readStoredRaw = readStoredRawFromS3 }: QuarantineOptions,
+  { signal, readStoredRaw }: QuarantineOptions,
 ) => {
-  const raw =
-    row.sourceRawS3Key === null
-      ? Result.ok(
-          row.sourceRaw === null
-            ? null
-            : new TextEncoder().encode(row.sourceRaw),
-        )
-      : await readStoredRaw(row.sourceRawS3Key, undefined, signal, {
-          mode: "maintenance-strict",
-          signal,
-        });
+  const owner = caseLawPayloadOwnerFromSelection({
+    decisionId: row.id,
+    generation: row.rowFingerprint,
+  });
+  const { sourceRawS3Key, sourceRaw } = row;
+  const policy = { mode: "maintenance-strict", signal } as const;
+  const raw = await readAdmittedCaseLawPayload(
+    owner,
+    async ({ readStoredRawFromS3 }) => {
+      if (sourceRawS3Key === null) {
+        return Result.ok(
+          sourceRaw === null ? null : new TextEncoder().encode(sourceRaw),
+        );
+      }
+      return await (readStoredRaw ?? readStoredRawFromS3)(
+        sourceRawS3Key,
+        undefined,
+        signal,
+        policy,
+      );
+    },
+  );
   signal.throwIfAborted();
   if (raw.isErr()) {
     return Result.err(

@@ -34,6 +34,10 @@ const config = {
     "response; poll the answers.",
   permissions: { caseLawResearch: ["run"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  contentDelivery: {
+    type: "none",
+    reason: "Returns only the queued cell count.",
+  },
   mcp: { type: "internal", reason: "search_ui" },
   body: runResearchAnswersBodySchema,
   // The detached runner meters every model call under `case_law` at the

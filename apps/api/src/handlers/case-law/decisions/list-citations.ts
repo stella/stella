@@ -19,19 +19,6 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 
-const config = {
-  effect: "unverified",
-  contract: "patch",
-  cache: { kind: "none" },
-  response: safePublicHandlerResponseSchemasWithStatusText(
-    citationsResponseSchema,
-  ),
-  accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: { type: "internal", reason: "public_indexing" },
-  params: v.object({ decisionId: resourceIdSchema("caseLawDecision") }),
-  query: listDecisionCitationsQuerySchema,
-} satisfies PublicHandlerConfig;
-
 const unreadablePageStatus = (
   read: Exclude<DecisionCitationsRead, { type: "page" }>,
 ) =>
@@ -41,7 +28,22 @@ const unreadablePageStatus = (
 
 /** One page of the decisions a decision cites, or is cited by. */
 const listDecisionCitations = createSafePublicSubjectFollowUpHandler({
-  config,
+  config: {
+    effect: "unverified",
+    contract: "patch",
+    cache: { kind: "none" },
+    response: safePublicHandlerResponseSchemasWithStatusText(
+      citationsResponseSchema,
+    ),
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    contentDelivery: {
+      type: "public",
+      reason: "Returns citation text from published court decisions.",
+    },
+    mcp: { type: "internal", reason: "public_indexing" },
+    params: v.object({ decisionId: resourceIdSchema("caseLawDecision") }),
+    query: listDecisionCitationsQuerySchema,
+  } satisfies PublicHandlerConfig,
   caseLawDb: caseLawPublicReadDb,
   locate: ({ params: { decisionId } }) => ({ kind: "id", id: decisionId }),
   read: async (subject, { query }) =>

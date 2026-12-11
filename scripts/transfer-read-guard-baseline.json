@@ -1212,13 +1212,6 @@
   },
   {
     "file": "apps/api/src/scripts/citation-probe.ts",
-    "function": "module/readObject",
-    "kind": "numeric-timeout",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/api/src/scripts/citation-probe.ts",
     "function": "module/resolveCredentials",
     "kind": "numeric-timeout",
     "count": 1,

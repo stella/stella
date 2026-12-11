@@ -225,6 +225,10 @@ const config = {
   // and spend the organization's AI on it.
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  contentDelivery: {
+    type: "public",
+    reason: "Returns a passage from a published court decision.",
+  },
   featureAccess: { featureId: CITATION_CHECK_FEATURE_ID, type: "required" },
   // A document-editor affordance. An agent reaches the same corpus through
   // the case-law tools and forms its own view.

@@ -77,7 +77,6 @@ import type {
   OwnedErasureRecovery,
   RemovalRetryItem,
 } from "@/api/lib/legal-search/removal-reconciliation-store";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import {
   CANNOT_REBUILD_REASON,
   WITHDRAWAL_HOLD_OWNER,
@@ -348,7 +347,7 @@ const recomposeHolder = async ({
 }: {
   scope: HolderScope;
   hold: WithdrawalHold;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw: StoredRawResultReader | undefined;
   leaseWaitMs: number;
   reparseOverride: NonNullable<SourceAdapter["reparseStoredRaw"]> | undefined;
 }): Promise<RecomposeOutcome> => {
@@ -504,7 +503,7 @@ const withdrawnAtHold = async (
 
 type HoldWork = {
   scope: HolderScope;
-  readStoredRaw: StoredRawResultReader;
+  readStoredRaw: StoredRawResultReader | undefined;
   leaseWaitMs: number;
   reparseStoredRaw: NonNullable<SourceAdapter["reparseStoredRaw"]> | undefined;
   withdrawDocument: typeof withdrawCaseLawDecisionDocument;
@@ -630,7 +629,7 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
   decisionId,
   reason,
   scopedDb,
-  readStoredRaw = readStoredRawFromS3,
+  readStoredRaw,
   leaseWaitMs = HOLDER_LEASE_WAIT_MS,
   reparseStoredRaw,
   redactDecision = redactCaseLawDecision,

@@ -58,6 +58,11 @@ import { caseLawDecisions, caseLawSearchDocuments } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type DecisionTextAvailabilityColumns,
+  decisionTextAvailabilitySelection,
+  decisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import {
   type CaseLawScriptHandles,
@@ -65,16 +70,18 @@ import {
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
 import {
+  caseLawPayloadOwnerFromRow,
+  readAdmittedCaseLawAst,
+  readAdmittedCaseLawPayload,
+  readAdmittedCaseLawSections,
+  readAdmittedCaseLawText,
+} from "@/api/lib/case-law/payload-read-admission";
+import {
   type TimestampCasToken,
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
-import {
-  readCorpusAst,
-  readCorpusSections,
-  readCorpusText,
-} from "@/api/lib/legal-search/corpus-reads";
 import { TRIMMED_CORPUS_PAYLOAD_COLUMNS } from "@/api/lib/legal-search/corpus-storage";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -98,7 +105,7 @@ import {
 const BATCH_SIZE = 50;
 const CONCURRENCY = 4;
 
-type TrimRow = {
+type TrimRow = DecisionTextAvailabilityColumns & {
   id: SafeId<"caseLawDecision">;
   textS3Key: string | null;
   normalizedS3Key: string | null;
@@ -120,6 +127,7 @@ const TRIM_ROW_COLUMNS = {
   fulltext: caseLawDecisions.fulltext,
   sections: caseLawDecisions.sections,
   documentAst: caseLawDecisions.documentAst,
+  ...decisionTextAvailabilitySelection(caseLawDecisions),
 };
 
 type ColumnTrimCounters = {
@@ -267,41 +275,52 @@ const trimColumnRow = async ({
     // `Bun.deepEquals` rather than a serialization, because the columns
     // come back through jsonb with their keys reordered.
     const compareContent = payloadCarriesDocument(columnPayload);
-    const [text, sections, ast] = await Promise.all([
-      checkCorpusObject(
-        {
-          key: row.textS3Key,
-          matchesColumn: async () =>
-            row.textS3Key !== null &&
-            (await readCorpusText(row.textS3Key)) === (row.fulltext ?? ""),
-        },
-        compareContent,
-      ),
-      checkCorpusObject(
-        {
-          key: row.normalizedS3Key,
-          matchesColumn: async () =>
-            row.normalizedS3Key !== null &&
-            Bun.deepEquals(
-              await readCorpusSections(row.normalizedS3Key),
-              row.sections ?? null,
-            ),
-        },
-        compareContent,
-      ),
-      checkCorpusObject(
-        {
-          key: row.astS3Key,
-          matchesColumn: async () =>
-            row.astS3Key !== null &&
-            Bun.deepEquals(
-              await readCorpusAst(row.astS3Key),
-              row.documentAst ?? null,
-            ),
-        },
-        compareContent,
-      ),
-    ]);
+    const owner = caseLawPayloadOwnerFromRow({
+      decisionId: row.id,
+      generation: row.updatedAtToken,
+      redactedAt: row.redactedAt,
+      textWithdrawnAt: row.textWithdrawnAt,
+    });
+    const [text, sections, ast] = await readAdmittedCaseLawPayload(
+      owner,
+      async () =>
+        await Promise.all([
+          checkCorpusObject(
+            {
+              key: row.textS3Key,
+              matchesColumn: async () =>
+                row.textS3Key !== null &&
+                (await readAdmittedCaseLawText(owner, row.textS3Key)) ===
+                  (row.fulltext ?? ""),
+            },
+            compareContent,
+          ),
+          checkCorpusObject(
+            {
+              key: row.normalizedS3Key,
+              matchesColumn: async () =>
+                row.normalizedS3Key !== null &&
+                Bun.deepEquals(
+                  await readAdmittedCaseLawSections(owner, row.normalizedS3Key),
+                  row.sections ?? null,
+                ),
+            },
+            compareContent,
+          ),
+          checkCorpusObject(
+            {
+              key: row.astS3Key,
+              matchesColumn: async () =>
+                row.astS3Key !== null &&
+                Bun.deepEquals(
+                  await readAdmittedCaseLawAst(owner, row.astS3Key),
+                  row.documentAst ?? null,
+                ),
+            },
+            compareContent,
+          ),
+        ]),
+    );
 
     const decision = planColumnTrim({
       text,
@@ -332,6 +351,7 @@ const trimColumnRow = async ({
         .where(
           and(
             eq(caseLawDecisions.id, row.id),
+            decisionTextShownSql(caseLawDecisions),
             sql`${caseLawDecisions.contentHash} IS NOT DISTINCT FROM ${row.contentHash}`,
             timestampMatchesCasToken(
               caseLawDecisions.updatedAt,
@@ -441,6 +461,7 @@ const runCorpusColumnTrim = async (): Promise<void> => {
   // still populated. `contentHash` must be present too: it is the CAS token
   // the update below compares against.
   const candidateFilter = and(
+    decisionTextShownSql(caseLawDecisions),
     isNotNull(caseLawDecisions.textS3Key),
     isNotNull(caseLawDecisions.contentHash),
     or(

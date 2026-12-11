@@ -100,6 +100,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DecisionCourtUnrecognizedError } from "@/api/lib/case-law/decision-court-identity";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/lib/case-law/payload-read-admission";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
@@ -115,7 +116,6 @@ import {
 import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-language-identity";
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion-normalization";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
-import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/lib/legal-search/stored-raw";
 import { logger } from "@/api/lib/observability/logger";
 
 /** Complete without a write: the decision was taken down or struck off. */
@@ -1193,12 +1193,12 @@ const processDecisionFromInput = async (
     heldDecisionAttachment,
     datePolicy,
   } = await resolveSourceContract(options.sourceId);
-  const readStoredFingerprint =
+  const readStoredFingerprint: ProcessDecisionAttemptOptions["sourceFingerprintFromStoredRaw"] =
     readTestFingerprint === undefined
       ? readSourceFingerprintFromStoredRaw
-      : async (key: string) =>
+      : async (key, owner) =>
           await Result.tryPromise({
-            try: async () => await readTestFingerprint(key),
+            try: async () => await readTestFingerprint(key, owner),
             catch: (cause) => cause,
           });
   const attempted = await processDecisionAttempt({

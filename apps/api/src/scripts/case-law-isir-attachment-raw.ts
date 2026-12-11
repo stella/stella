@@ -3,6 +3,7 @@ import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { readWithdrawnDecisionIds } from "@/api/lib/case-law/withdrawn-copy-read";
 import { refreshS3 } from "@/api/lib/s3";
 import { brandPersistedCaseLawSourceId } from "@/api/lib/safe-id-boundaries";
 import {
@@ -45,6 +46,7 @@ const result = await scanHistoricalIsirAttachmentRaw({
   hostSourceId: brandPersistedCaseLawSourceId(hostSource),
   mode,
   signal: new AbortController().signal,
+  readWithdrawnHostIds: readWithdrawnDecisionIds,
 });
 console.log(JSON.stringify(result));
 process.exit(

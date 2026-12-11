@@ -13,6 +13,7 @@ import type { CaseLawDecisionResolutionColumn } from "@/api/db/case-law-decision
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
 import {
   PayloadBudgetError,
   zstdCompressBound,
@@ -864,12 +865,11 @@ const readPackedMember = async ({
 };
 
 /**
- * The packed read path's one failure site, shared by storage reads and cache
- * hits: a refused member rejects with its typed error unchanged, which is what
- * every corpus reader handles.
+ * The corpus transport boundary preserves typed read refusals for its
+ * Promise-based consumers, including parsed cache hits.
  */
-export const unwrapPackedMemberRead = <T>(
-  read: Result<T, PackedMemberRefusal>,
+export const unwrapCorpusRead = <T>(
+  read: Result<T, CaseLawPayloadDeniedError | PackedMemberRefusal>,
 ): T => {
   if (Result.isError(read)) {
     throw read.error;
@@ -903,7 +903,7 @@ export const readCorpusBytesAt = async ({
         readRange,
         readTombstones,
       });
-      return unwrapPackedMemberRead(member);
+      return unwrapCorpusRead(member);
     }
     default: {
       location satisfies never;
@@ -1156,7 +1156,10 @@ export const classifyCorpusReadFailure = (
       return { kind: "unserved", raised };
     }
     seen.add(current);
-    if (CorpusMemberTombstonedError.is(current)) {
+    if (
+      CorpusMemberTombstonedError.is(current) ||
+      CaseLawPayloadDeniedError.is(current)
+    ) {
       return { kind: "unserved", raised };
     }
     invalid ??= corpusValidationErrorOf(current);
@@ -1176,6 +1179,7 @@ export const classifyCorpusReadFailure = (
 
 /** A failure the stored copy itself decides, whenever it is read. */
 const failedForGood = (error: unknown): boolean =>
+  CaseLawPayloadDeniedError.is(error) ||
   (CorpusMemberTombstonedError.is(error) && error.refusal === "erased") ||
   StoredCorpusValidationError.is(error) ||
   isInvalidCorpusFrameError(error) ||
@@ -1304,8 +1308,7 @@ export const readCorpusPayloadOrFallback = async <T>({
   if (invalid) {
     reportStoredCorpusValidation(raised, documentId);
   }
-  // An erased member is not an outage, so it has no fallback: degrading to
-  // another copy of the payload is exactly what the tombstone prevents.
+  // An authority refusal applies to every copy of the payload.
   const unserved = failure.kind === "unserved";
   if (unserved && whenUnserved === "absent") {
     return null;

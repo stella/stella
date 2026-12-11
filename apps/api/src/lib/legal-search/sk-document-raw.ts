@@ -10,6 +10,11 @@ import {
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type CaseLawPayloadOwner,
+  readAdmittedCaseLawPayload,
+  readAdmittedCaseLawStoredRaw,
+} from "@/api/lib/case-law/payload-read-admission";
 import { DOCUMENT_RAW_CAPTURE } from "@/api/lib/legal-search/document-raw-capture";
 import {
   RAW_SOURCE_FAMILY,
@@ -18,7 +23,6 @@ import {
   writeCaseLawRawPayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { LIMITS } from "@/api/lib/limits";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 
@@ -35,13 +39,13 @@ export class SkDocumentRawStorageError extends TaggedError(
 
 /** The external storage boundary; tests supply an in-memory object store. */
 export type SkDocumentRawStorage = {
-  read: typeof readStoredRawFromS3;
+  read: typeof readAdmittedCaseLawStoredRaw;
   writeBinary: typeof writeSourceBinary;
   writeEnvelope: typeof writeCaseLawRawPayload;
 };
 
 export const skDocumentRawStorage: SkDocumentRawStorage = {
-  read: readStoredRawFromS3,
+  read: readAdmittedCaseLawStoredRaw,
   writeBinary: writeSourceBinary,
   writeEnvelope: writeCaseLawRawPayload,
 };
@@ -55,7 +59,7 @@ type CaptureSkDocumentRawOptions = {
   sourceId: SafeId<"caseLawSource">;
   decisionId: SafeId<"caseLawDecision">;
   window: RawSourceWriteWindow;
-  storedKey: string | null;
+  storedKey: { key: string; owner: CaseLawPayloadOwner } | null;
   storedContentType: string | null;
   inlineRaw: string | null;
   bytes: Uint8Array;
@@ -91,10 +95,15 @@ export const captureSkDocumentRaw = async ({
           ? Result.ok(null)
           : await beforeRemoteEffect(
               async () =>
-                await storage.read(
-                  storedKey,
-                  LIMITS.corpusPayloadMaxDecompressedBytes,
-                  signal,
+                await readAdmittedCaseLawPayload(
+                  storedKey.owner,
+                  async () =>
+                    await storage.read(
+                      storedKey.owner,
+                      storedKey.key,
+                      LIMITS.corpusPayloadMaxDecompressedBytes,
+                      signal,
+                    ),
                 ),
             );
       if (Result.isError(read)) {
@@ -110,7 +119,7 @@ export const captureSkDocumentRaw = async ({
         return Result.err(
           new SkDocumentRawMissingError({
             message: "Stored source envelope is absent",
-            key: storedKey,
+            key: storedKey.key,
           }),
         );
       }
@@ -149,7 +158,7 @@ export const captureSkDocumentRaw = async ({
             window,
             data: envelope,
             contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-            storedKey,
+            storedKey: storedKey?.key ?? null,
             storedContentType,
             signal,
           }),

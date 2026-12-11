@@ -61,3 +61,19 @@ export const readWithdrawnCopyProjection = async (options: ReadCopyOptions) => {
   }
   return read.value;
 };
+
+/** Fresh withdrawal status for a bounded maintenance batch. */
+export const readWithdrawnDecisionIds = async (
+  decisionIds: readonly string[],
+  caseLawDb?: ReadCopyOptions["caseLawDb"],
+): Promise<ReadonlySet<string>> => {
+  const projection = await readWithdrawnCopyProjection({
+    values: null,
+    decisionIds,
+    caseLawDb,
+    snapshot: "fresh",
+  });
+  return new Set(
+    decisionIds.filter((id) => projection.marker(null, id) !== null),
+  );
+};

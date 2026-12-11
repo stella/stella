@@ -25,7 +25,18 @@ import {
   RAW_PART,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-raw-action";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { recordIsirAttachmentRawTx } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
+import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
+import {
+  type AdmittedPayloadReaders,
+  type CaseLawPayloadOwner,
+  caseLawPayloadOwnerFromRow,
+  caseLawPayloadOwnerFromSelection,
+  readAdmittedCaseLawPayload,
+} from "@/api/lib/case-law/payload-read-admission";
+import {
+  readHistoricalIsirAttachmentHosts,
+  recordIsirAttachmentRawTx,
+} from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import type { IsirAttachmentRawKey } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import { isKeyedIsirStrikeOff } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
@@ -36,7 +47,6 @@ import {
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { headS3ObjectWithSignal, listS3ObjectPage } from "@/api/lib/s3";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -104,17 +114,18 @@ const readProceeding = (payload: string) => {
 type RawScanIo = {
   head: typeof headS3ObjectWithSignal;
   list: typeof listS3ObjectPage;
-  read: typeof readStoredRawFromS3;
+  read?: AdmittedPayloadReaders["readStoredRawFromS3"];
 };
 
 const rawScanIo: RawScanIo = {
   head: headS3ObjectWithSignal,
   list: listS3ObjectPage,
-  read: readStoredRawFromS3,
 };
 
 type ReadHistoricalKey = {
   key: string;
+  hostDecisionId: SafeId<"caseLawDecision">;
+  admission: CaseLawPayloadOwner;
   sourceId: SafeId<"caseLawSource">;
   hostSourceId: SafeId<"caseLawSource">;
   io: RawScanIo;
@@ -123,15 +134,13 @@ type ReadHistoricalKey = {
 
 const readHistoricalKey = async ({
   key,
+  hostDecisionId,
+  admission,
   sourceId,
   hostSourceId,
   io,
   signal,
 }: ReadHistoricalKey): Promise<IsirAttachmentRawKey | "over-budget" | null> => {
-  const hostDecisionId = ownerOf(hostSourceId, key);
-  if (hostDecisionId === null) {
-    return null;
-  }
   const head = await io.head(key, signal);
   if (head?.contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE) {
     return null;
@@ -142,7 +151,15 @@ const readHistoricalKey = async ({
   ) {
     return "over-budget";
   }
-  const read = await io.read(key, RAW_ENVELOPE_MAX_BYTES, signal);
+  const read = await readAdmittedCaseLawPayload(
+    admission,
+    async ({ readStoredRawFromS3 }) =>
+      await (io.read ?? readStoredRawFromS3)(
+        key,
+        RAW_ENVELOPE_MAX_BYTES,
+        signal,
+      ),
+  );
   if (Result.isError(read)) {
     if (read.error.permanent) {
       return "over-budget";
@@ -278,6 +295,10 @@ type ScanHistoricalIsirAttachmentRaw = {
   signal: AbortSignal;
   mode: "plan" | "apply" | "restart";
   io?: RawScanIo;
+  now?: () => Date;
+  readWithdrawnHostIds: (
+    ids: readonly string[],
+  ) => Promise<ReadonlySet<string>>;
 };
 
 /** One checkpointed object page. It can find an upload that never gained a row. */
@@ -287,6 +308,8 @@ export const scanHistoricalIsirAttachmentRaw = async ({
   signal,
   mode,
   io = rawScanIo,
+  now = () => new Date(),
+  readWithdrawnHostIds,
 }: ScanHistoricalIsirAttachmentRaw) => {
   const { eligible, isirSourceId, state } = await readScan(
     scopedDb,
@@ -322,14 +345,64 @@ export const scanHistoricalIsirAttachmentRaw = async ({
   if (nextKey === undefined || (nextKey !== null && nextKey === startAfter)) {
     return { type: "stalled" } as const;
   }
+  const candidates = page.objects.flatMap((object) => {
+    const hostDecisionId = ownerOf(hostSourceId, object.key);
+    return hostDecisionId === null ? [] : [{ object, hostDecisionId }];
+  });
+  const hosts = await readHistoricalIsirAttachmentHosts(
+    scopedDb,
+    new Set(candidates.map(({ hostDecisionId }) => hostDecisionId)),
+  );
+  // The ingestion role writes removal records. Their read surface is the
+  // public withdrawal view, used only for host ids absent from the source read.
+  const absentHostIds = [...hosts.values()].flatMap(
+    ({ decisionId, id, reserved }) =>
+      decisionId === null && !reserved ? [id] : [],
+  );
+  const withdrawnOrphans =
+    absentHostIds.length === 0
+      ? new Set<string>()
+      : await readWithdrawnHostIds(absentHostIds);
+  const nowMs = now().getTime();
   const matches: HistoricalMatch[] = [];
   let unresolved = mode === "restart" ? 0 : (state?.unresolved ?? 0);
   await mapWithConcurrency({
-    items: page.objects,
+    items: candidates,
     limit: 1,
-    operation: async ({ key, lastModified }) => {
+    operation: async ({ object, hostDecisionId }) => {
+      const host =
+        hosts.get(hostDecisionId) ?? panic("Missing historical host");
+      const settleAfter = new Date(
+        object.lastModified.getTime() + RAW_SOURCE_ERASURE_SETTLE_MS,
+      );
+      if (host.decisionId === null) {
+        if (withdrawnOrphans.has(hostDecisionId)) {
+          return;
+        }
+        // Only settled, unreserved objects belong to orphan recovery.
+        if (host.reserved || settleAfter.getTime() > nowMs) {
+          unresolved += 1;
+          return;
+        }
+      } else if (host.sourceId !== hostSourceId || !decisionTextShown(host)) {
+        return;
+      }
+      const admission =
+        host.decisionId === null
+          ? caseLawPayloadOwnerFromSelection({
+              decisionId: hostDecisionId,
+              generation: object.lastModified.toISOString(),
+            })
+          : caseLawPayloadOwnerFromRow({
+              decisionId: hostDecisionId,
+              generation: host.generation,
+              redactedAt: host.redactedAt,
+              textWithdrawnAt: host.textWithdrawnAt,
+            });
       const owned = await readHistoricalKey({
-        key,
+        key: object.key,
+        hostDecisionId,
+        admission,
         hostSourceId,
         sourceId: isirSourceId,
         io,
@@ -338,12 +411,7 @@ export const scanHistoricalIsirAttachmentRaw = async ({
       if (owned === "over-budget") {
         unresolved += 1;
       } else if (owned !== null) {
-        matches.push({
-          ownership: owned,
-          settleAfter: new Date(
-            lastModified.getTime() + RAW_SOURCE_ERASURE_SETTLE_MS,
-          ),
-        });
+        matches.push({ ownership: owned, settleAfter });
       }
     },
   });

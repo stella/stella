@@ -68,9 +68,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/replay";
 import { parseReplayArguments } from "@/api/handlers/case-law/ingestion/replay-arguments";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import { readAdmittedCaseLawPayload } from "@/api/lib/case-law/payload-read-admission";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
-import { readStoredRawCliBytes } from "@/api/scripts/stored-raw-cli";
+import { createStoredRawCliReader } from "@/api/scripts/stored-raw-cli";
 
 type PrintReplayReportOptions = {
   report: ReplayRunReport;
@@ -352,7 +353,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
           adapter,
           scopedDb: ingestionDb,
           sourceId: source.id,
-          readStoredRaw: readStoredRawCliBytes,
+          readStoredRaw: createStoredRawCliReader(readAdmittedCaseLawPayload),
           sourceLease,
           // An operator's dry run says what each write would change, in
           // the results file; with none, there is nowhere to say it.
