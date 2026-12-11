@@ -277,6 +277,7 @@ export const resolveChatConsultPlan = async ({
   }
 
   const dataClass = "customer" as const;
+  const seenResolvedKeys = new Set<string>();
   const resolvedWorkers: ResolvedConsultCloudWorker[] = [];
 
   for (const [index, workerTarget] of consult.workers.entries()) {
@@ -308,6 +309,17 @@ export const resolveChatConsultPlan = async ({
       managedAIResidency,
       task: "chat",
     });
+    const resolvedKey = `${model.provider}::${model.modelId}`;
+    if (seenResolvedKeys.has(resolvedKey)) {
+      return Result.err(
+        new ChatConsultPlanError({
+          message: `Consult models resolved to the same model "${resolvedKey}"; select distinct available models.`,
+          status: 400,
+          code: "consult_duplicate_target",
+        }),
+      );
+    }
+    seenResolvedKeys.add(resolvedKey);
     resolvedWorkers.push({
       id: `worker-${index + 1}`,
       target: workerTarget,
@@ -416,6 +428,7 @@ export const buildConsultEvidenceSnapshot = (
     }
 
     const textChunks: string[] = [];
+    const attachmentParts: ChatMessage["parts"] = [];
     for (const part of message.parts) {
       switch (part.type) {
         case "text":
@@ -425,10 +438,12 @@ export const buildConsultEvidenceSnapshot = (
           break;
         case "image":
           hasImages = true;
+          attachmentParts.push(part);
           break;
         case "document":
           if (isChatDocumentPart(part)) {
             documentMimeTypes.push(getChatAttachmentMimeType(part));
+            attachmentParts.push(part);
           }
           break;
         case "activity":
@@ -449,22 +464,26 @@ export const buildConsultEvidenceSnapshot = (
     }
 
     const joined = textChunks.join("\n").trim();
-    if (joined.length === 0) {
+    const parts: ChatMessage["parts"] = [];
+    if (joined.length > 0 && remainingChars > 0) {
+      const clipped =
+        joined.length > remainingChars
+          ? `${joined.slice(0, remainingChars)}\n[truncated]`
+          : joined;
+      remainingChars -= clipped.length;
+      parts.push({ type: "text", content: clipped });
+    }
+    for (const attachment of attachmentParts) {
+      parts.push(attachment);
+    }
+    if (parts.length === 0) {
       continue;
     }
-    if (remainingChars <= 0) {
-      break;
-    }
-    const clipped =
-      joined.length > remainingChars
-        ? `${joined.slice(0, remainingChars)}\n[truncated]`
-        : joined;
-    remainingChars -= clipped.length;
 
     boundedReversed.push({
       id: message.id,
       role: message.role,
-      parts: [{ type: "text", content: clipped }],
+      parts,
     });
   }
 
@@ -935,6 +954,92 @@ export const buildConsultTerminalSnapshotChunk = ({
       workers: snapshot.workers,
     },
   });
+};
+
+export const withConsultTerminalSnapshot = async function* ({
+  stream,
+  messageId,
+  snapshot,
+  actualProvider,
+  actualModelId,
+  abortSignal,
+}: {
+  stream: AsyncIterable<PublicStreamChunk>;
+  messageId: string;
+  snapshot: ChatConsultActivityContent;
+  actualProvider?: AIProvider | undefined;
+  actualModelId?: string | undefined;
+  abortSignal: AbortSignal;
+}): AsyncGenerator<PublicStreamChunk> {
+  let emittedTerminal = false;
+  let sawError = false;
+
+  for await (const chunk of stream) {
+    if (chunk.type === EventType.RUN_ERROR) {
+      sawError = true;
+      if (!emittedTerminal) {
+        emittedTerminal = true;
+        yield buildConsultTerminalSnapshotChunk({
+          messageId,
+          snapshot,
+          status: abortSignal.aborted
+            ? CHAT_CONSULT_STATUS.cancelled
+            : CHAT_CONSULT_STATUS.failed,
+          actualProvider,
+          actualModelId,
+        });
+      }
+      yield chunk;
+      continue;
+    }
+    if (chunk.type === EventType.RUN_FINISHED) {
+      if (!emittedTerminal) {
+        emittedTerminal = true;
+        let status:
+          | typeof CHAT_CONSULT_STATUS.cancelled
+          | typeof CHAT_CONSULT_STATUS.failed
+          | typeof CHAT_CONSULT_STATUS.completed;
+        if (abortSignal.aborted) {
+          status = CHAT_CONSULT_STATUS.cancelled;
+        } else if (sawError) {
+          status = CHAT_CONSULT_STATUS.failed;
+        } else {
+          status = CHAT_CONSULT_STATUS.completed;
+        }
+        yield buildConsultTerminalSnapshotChunk({
+          messageId,
+          snapshot,
+          status,
+          actualProvider,
+          actualModelId,
+        });
+      }
+      yield chunk;
+      continue;
+    }
+    yield chunk;
+  }
+
+  if (!emittedTerminal) {
+    let status:
+      | typeof CHAT_CONSULT_STATUS.cancelled
+      | typeof CHAT_CONSULT_STATUS.failed
+      | typeof CHAT_CONSULT_STATUS.completed;
+    if (abortSignal.aborted) {
+      status = CHAT_CONSULT_STATUS.cancelled;
+    } else if (sawError) {
+      status = CHAT_CONSULT_STATUS.failed;
+    } else {
+      status = CHAT_CONSULT_STATUS.completed;
+    }
+    yield buildConsultTerminalSnapshotChunk({
+      messageId,
+      snapshot,
+      status,
+      actualProvider,
+      actualModelId,
+    });
+  }
 };
 
 export type DefaultCloudConsultWorkerFactoryOptions = {

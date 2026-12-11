@@ -32,10 +32,7 @@ import {
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
-import {
-  CHAT_CONSULT_STATUS,
-  type ChatConsultRequest,
-} from "@stll/api-contract/chat-consult";
+import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -183,11 +180,11 @@ import {
   shouldSurfaceFinalContentLoop,
 } from "@/api/handlers/chat/loop-detector";
 import {
-  buildConsultTerminalSnapshotChunk,
   type ChatConsultPlan,
   createDefaultCloudConsultWorkerExecutor,
   resolveChatConsultPlan,
   runConsultWorkers,
+  withConsultTerminalSnapshot,
 } from "@/api/handlers/chat/multi-model-consult";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
@@ -2212,67 +2209,54 @@ const runChatAttempts = async function* ({
     const synthesisState = createChatAttemptState();
     onModelDispatched(consultOutcome.synthesizer.model);
     onAttemptStarted();
-    yield* runChatAttempt({
-      abortController,
-      abortSignal,
-      compactionFeature: "chat.step_compaction",
-      externalMcpToolSource: undefined,
-      onHistoryTrimmed: onContextNotice,
-      feature: "chat.stream",
-      model: consultOutcome.synthesizer.model,
-      modelId: consultOutcome.synthesizer.encodedModelId,
-      organizationId,
-      modelAdmission,
-      orgAIConfig,
-      managedAIResidency,
-      promptCacheKey,
-      promptCachingEnabled,
-      runId,
-      parentRunId,
-      resume: undefined,
-      browse: undefined,
-      task: "chat",
-      safeDb,
-      sandboxRun: undefined,
-      usageLane,
-      state: synthesisState,
-      surfaces: {
-        ...surfaces,
-        system: guardModelSystemPrompt({
-          system: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
-          workspaceIds: surfaces.tenantWorkspaceIds,
-        }),
-        tools: guardModelToolSchemas({
-          tools: [],
-          workspaceIds: surfaces.tenantWorkspaceIds,
-        }),
-      },
-      thirdPartyBoundary,
-      threadId,
-      toolCallIds,
-      turnBudget,
-      userId,
-      workspaceId,
-    });
-
-    const synthesisError = chatAttemptTerminalError(synthesisState);
-    let terminalConsultStatus:
-      | typeof CHAT_CONSULT_STATUS.cancelled
-      | typeof CHAT_CONSULT_STATUS.failed
-      | typeof CHAT_CONSULT_STATUS.completed;
-    if (abortController.signal.aborted) {
-      terminalConsultStatus = CHAT_CONSULT_STATUS.cancelled;
-    } else if (synthesisError !== null) {
-      terminalConsultStatus = CHAT_CONSULT_STATUS.failed;
-    } else {
-      terminalConsultStatus = CHAT_CONSULT_STATUS.completed;
-    }
-    yield buildConsultTerminalSnapshotChunk({
+    yield* withConsultTerminalSnapshot({
+      stream: runChatAttempt({
+        abortController,
+        abortSignal,
+        compactionFeature: "chat.step_compaction",
+        externalMcpToolSource: undefined,
+        onHistoryTrimmed: onContextNotice,
+        feature: "chat.stream",
+        model: consultOutcome.synthesizer.model,
+        modelId: consultOutcome.synthesizer.encodedModelId,
+        organizationId,
+        modelAdmission,
+        orgAIConfig,
+        managedAIResidency,
+        promptCacheKey,
+        promptCachingEnabled,
+        runId,
+        parentRunId,
+        resume: undefined,
+        browse: undefined,
+        task: "chat",
+        safeDb,
+        sandboxRun: undefined,
+        usageLane,
+        state: synthesisState,
+        surfaces: {
+          ...surfaces,
+          system: guardModelSystemPrompt({
+            system: `${surfaces.system}\n\n${consultOutcome.synthesisInstructions}`,
+            workspaceIds: surfaces.tenantWorkspaceIds,
+          }),
+          tools: guardModelToolSchemas({
+            tools: [],
+            workspaceIds: surfaces.tenantWorkspaceIds,
+          }),
+        },
+        thirdPartyBoundary,
+        threadId,
+        toolCallIds,
+        turnBudget,
+        userId,
+        workspaceId,
+      }),
       messageId: consultOutcome.messageId,
       snapshot: consultOutcome.snapshot,
-      status: terminalConsultStatus,
       actualProvider: consultOutcome.synthesizer.model.provider,
       actualModelId: consultOutcome.synthesizer.model.modelId,
+      abortSignal: abortController.signal,
     });
     return;
   }

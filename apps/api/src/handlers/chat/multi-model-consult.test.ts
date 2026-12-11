@@ -19,11 +19,11 @@ import {
 import {
   buildConsultEvidenceSnapshot,
   buildConsultSynthesisInstructions,
-  buildConsultTerminalSnapshotChunk,
   type ChatConsultPlan,
   CONSULT_ALL_WORKERS_FAILED_ERROR_CODE,
   resolveChatConsultPlan,
   runConsultWorkers,
+  withConsultTerminalSnapshot,
 } from "@/api/handlers/chat/multi-model-consult";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatMessage } from "@/api/handlers/chat/types";
@@ -211,18 +211,16 @@ describe("resolveChatConsultPlan", () => {
 });
 
 describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
-  test("extracts bounded text and tracks image/document presence", () => {
+  test("preserves supported image attachments alongside bounded text", () => {
+    const imagePart = {
+      type: "image" as const,
+      source: { type: "url" as const, value: "https://example.invalid/a.png" },
+    };
     const snapshot = buildConsultEvidenceSnapshot([
       {
         id: "m1",
         role: "user",
-        parts: [
-          { type: "text", content: "Review this clause" },
-          {
-            type: "image",
-            source: { type: "url", value: "https://example.invalid/a.png" },
-          },
-        ],
+        parts: [{ type: "text", content: "Review this clause" }, imagePart],
       },
     ]);
 
@@ -230,6 +228,7 @@ describe("buildConsultEvidenceSnapshot & synthesis instructions", () => {
     expect(snapshot.messages).toHaveLength(1);
     expect(snapshot.messages.at(0)?.parts).toEqual([
       { type: "text", content: "Review this clause" },
+      imagePart,
     ]);
   });
 
@@ -460,22 +459,37 @@ describe("runConsultWorkers", () => {
     }
     expect(step.value.outcome).toBe("ready_to_synthesize");
     if (step.value.outcome === "ready_to_synthesize") {
-      processor.processChunk(
-        buildConsultTerminalSnapshotChunk({
-          messageId: step.value.messageId,
-          snapshot: step.value.snapshot,
-          status: CHAT_CONSULT_STATUS.failed,
-          actualProvider: "anthropic",
-          actualModelId: "claude-opus-5",
-        }),
-      );
+      const failingSynthesis =
+        async function* (): AsyncGenerator<PublicStreamChunk> {
+          yield {
+            type: EventType.RUN_ERROR,
+            code: "provider_error",
+            message: "Synthesizer failed",
+            timestamp: 2,
+          };
+        };
+      const synthEvents: PublicStreamChunk["type"][] = [];
+      for await (const chunk of withConsultTerminalSnapshot({
+        stream: failingSynthesis(),
+        messageId: step.value.messageId,
+        snapshot: step.value.snapshot,
+        actualProvider: "anthropic",
+        actualModelId: "claude-opus-5",
+        abortSignal: new AbortController().signal,
+      })) {
+        synthEvents.push(chunk.type);
+        processor.processChunk(chunk);
+        if (chunk.type === EventType.RUN_ERROR) {
+          break;
+        }
+      }
+      // Terminal failed snapshot MUST precede RUN_ERROR so consumers that stop
+      // on RUN_ERROR still capture the failed activity state.
+      expect(synthEvents).toEqual([
+        EventType.ACTIVITY_SNAPSHOT,
+        EventType.RUN_ERROR,
+      ]);
     }
-    processor.processChunk({
-      type: EventType.RUN_FINISHED,
-      runId: "run-parity",
-      threadId: "thread-parity",
-      timestamp: 2,
-    });
 
     const liveMessages = processor.getMessages();
     const liveParts = liveMessages
