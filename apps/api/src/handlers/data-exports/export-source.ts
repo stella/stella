@@ -19,7 +19,16 @@
 // File bytes are streamed, never read whole.
 
 import { panic } from "better-result";
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import type { AnyColumn, SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -302,6 +311,21 @@ const listMatters = async (
 };
 
 /** Folders, documents with their versions and file fields, and tasks. */
+const {
+  entityFeatureGate: _entityFeatureGate,
+  workspaceId: _workspaceId,
+  duplicateSourceEntityId: _duplicateSourceEntityId,
+  externalChangeKey: _externalChangeKey,
+  externalData: _externalData,
+  ...entityExportColumns
+} = getTableColumns(entities);
+
+const ENTITY_EXPORT_PROJECTION = entityExportColumns satisfies ExportProjection<
+  typeof TASK_COLUMNS,
+  typeof entities,
+  "kind" | "currentVersionId" | "docSequence"
+>;
+
 const readMatterEntities = async (
   { db, readAll, readForParents }: PagedReader,
   workspaceId: SafeId<"workspace">,
@@ -311,48 +335,7 @@ const readMatterEntities = async (
     await db(
       async (tx) =>
         await tx
-          .select({
-            id: entities.id,
-            kind: entities.kind,
-            listItemType: entities.listItemType,
-            parentId: entities.parentId,
-            name: entities.name,
-            displayName: entities.displayName,
-            createdBy: entities.createdBy,
-            lastEditedBy: entities.lastEditedBy,
-            currentVersionId: entities.currentVersionId,
-            docSequence: entities.docSequence,
-            status: entities.status,
-            priority: entities.priority,
-            dueDate: entities.dueDate,
-            agendaKind: entities.agendaKind,
-            startAt: entities.startAt,
-            endAt: entities.endAt,
-            occurredAt: entities.occurredAt,
-            remindAt: entities.remindAt,
-            allDay: entities.allDay,
-            timeZone: entities.timeZone,
-            location: entities.location,
-            onlineMeetingUrl: entities.onlineMeetingUrl,
-            availability: entities.availability,
-            sensitivity: entities.sensitivity,
-            organizer: entities.organizer,
-            attendees: entities.attendees,
-            recurrence: entities.recurrence,
-            agendaSource: entities.agendaSource,
-            externalSource: entities.externalSource,
-            externalId: entities.externalId,
-            externalICalUid: entities.externalICalUid,
-            readOnly: entities.readOnly,
-            sortOrder: entities.sortOrder,
-            metadata: entities.metadata,
-            createdAt: entities.createdAt,
-            updatedAt: entities.updatedAt,
-          } satisfies ExportProjection<
-            typeof TASK_COLUMNS,
-            typeof entities,
-            "kind" | "currentVersionId" | "docSequence"
-          >)
+          .select(ENTITY_EXPORT_PROJECTION)
           .from(entities)
           .where(
             and(
