@@ -389,16 +389,6 @@ export const writeFieldValue = async function* ({
     return Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
   }
 
-  if (
-    content?.type === "date" &&
-    content.value !== null &&
-    !isCalendarDate(content.value)
-  ) {
-    return Result.err(
-      new HandlerError({ status: 400, message: "Invalid calendar date" }),
-    );
-  }
-
   const storedContent =
     content === null || isEmptyContent(content) ? null : content;
 
@@ -421,6 +411,14 @@ export const writeFieldValue = async function* ({
         property.content.type !== requestedType
       ) {
         return { status: "property-type-mismatch" as const };
+      }
+
+      if (
+        content?.type === "date" &&
+        content.value !== null &&
+        !isCalendarDate(content.value)
+      ) {
+        return { status: "invalid-calendar-date" as const };
       }
 
       // Lock acquisition order (entity row → advisory cell lock)
@@ -556,6 +554,10 @@ export const writeFieldValue = async function* ({
           status: 400,
           message: "Property content type mismatch",
         }),
+      );
+    case "invalid-calendar-date":
+      return Result.err(
+        new HandlerError({ status: 400, message: "Invalid calendar date" }),
       );
     case "entity-not-found":
       return Result.err(
