@@ -318,8 +318,9 @@ export const readCjeuCitationGroups = (
     const readable = (token: CaseNumberToken): boolean =>
       token.letter !== null || (ecli !== null && !lettered);
     const members: CjeuGroupMember[] = [];
-    for (const [index, token] of tokens.entries()) {
-      if (!readable(token)) {
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (token === undefined || !readable(token)) {
         continue;
       }
       members.push({
@@ -338,7 +339,12 @@ export const readCjeuCitationGroups = (
       };
       const refused = refusalOf(token, next);
       if (refused !== null) {
-        refusals.push({ reason: refused, printed: range.text, ...range });
+        refusals.push({
+          reason: refused,
+          printed: range.text,
+          start: range.start,
+          end: range.end,
+        });
         continue;
       }
       for (
