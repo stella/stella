@@ -124,6 +124,8 @@ if (rssMode.mode === "batched" && (shard === null || shard.index === 1)) {
 // beside `drizzle.config.ts`) is outside every root too, so files are scanned
 // alongside directories.
 const TEST_FILE_PATTERN = /\.test\.tsx?$/u;
+const STRAY_TEST_FILE_MATCHER = new Bun.Glob(STRAY_TEST_FILE_GLOB);
+
 const strayTestPaths = readdirSync(apiRoot, { withFileTypes: true })
   .filter(
     (entry) => !entry.name.startsWith(".") && entry.name !== "node_modules",
@@ -136,7 +138,7 @@ const strayTestPaths = readdirSync(apiRoot, { withFileTypes: true })
       return [];
     }
     return [
-      ...new Bun.Glob(STRAY_TEST_FILE_GLOB).scanSync({
+      ...STRAY_TEST_FILE_MATCHER.scanSync({
         cwd: path.join(apiRoot, entry.name),
         onlyFiles: true,
       }),
