@@ -153,7 +153,8 @@ describe("the edit's draft", () => {
         name: "Lease.pdf",
         mimeType: "application/pdf",
         part: LEASE,
-        preview: { type: "none" },
+        fileId: null,
+        placeholder: null,
         unscannedContent: [],
       },
       // A paste reads as its first line with words, as its chip on the web.
@@ -162,7 +163,8 @@ describe("the edit's draft", () => {
         name: "  Clause 4: rent",
         mimeType: "text/plain",
         part: PASTED,
-        preview: { type: "none" },
+        fileId: null,
+        placeholder: null,
         unscannedContent: [],
       },
     ]);
@@ -213,11 +215,8 @@ describe("the edit's draft", () => {
           name: "Lease.pdf",
           mimeType: "application/pdf",
           unscannedContent: ["encrypted"],
-          preview: {
-            type: "thumbnail",
-            fileId: "file-lease",
-            placeholder: THUMBHASH_PLACEHOLDER,
-          },
+          fileId: "file-lease",
+          placeholder: THUMBHASH_PLACEHOLDER,
         },
       ],
       drafts: [],

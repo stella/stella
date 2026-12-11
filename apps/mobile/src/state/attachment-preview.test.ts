@@ -130,16 +130,20 @@ describe("how a sent file shows", () => {
     }
     // A file carried inline, not stored by the server, has no thumbnail there.
     expect(
-      shownFileOf({
-        type: "image",
-        source: {
-          type: "data",
-          value: "iVBORw0KGgo=",
-          mimeType: "image/png",
-        },
-        metadata: { filename: "Stamp.png", placeholder: PLACEHOLDER },
-      })?.preview,
-    ).toEqual({ type: "none" });
+      attachmentLook({
+        failed: false,
+        file:
+          shownFileOf({
+            type: "image",
+            source: {
+              type: "data",
+              value: "iVBORw0KGgo=",
+              mimeType: "image/png",
+            },
+            metadata: { filename: "Stamp.png", placeholder: PLACEHOLDER },
+          }) ?? expect.unreachable("an inline image part is a file"),
+      }),
+    ).toEqual({ type: "chip" });
   });
 });
 

@@ -2,8 +2,8 @@ import { Suspense, use, useState } from "react";
 import type { ReactElement } from "react";
 
 import { panic, Result } from "better-result";
-import { Image, StyleSheet, View } from "react-native";
-import type { ImageStyle, ImageURISource } from "react-native";
+import { Alert, Image, StyleSheet, View } from "react-native";
+import type { ImageStyle } from "react-native";
 import { useTranslations } from "use-intl";
 
 import type { UnscannedContentReason } from "@stll/api-contract/file-scan-warnings";
@@ -14,15 +14,24 @@ import { Text } from "@stll/ui/text";
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import { ThreadSteps } from "@/components/thread-steps";
 import { UnscannedContentMark } from "@/components/unscanned-content-notice";
+import { useOpenDeliveredFile } from "@/components/use-open-delivered-file";
 import { useSession } from "@/connection/session-provider";
 import { XIcon } from "@/icons.gen";
+import {
+  canOpenFiles,
+  type OpenedFile,
+  previewOpenedFile,
+} from "@/native/document-files";
 import {
   attachmentLook,
   type PreviewFit,
   previewFit,
 } from "@/state/attachment-preview";
 import type { ShownFile } from "@/state/chat-messages";
-import { USER_FILE_IMAGE, userFileImageSource } from "@/state/user-file-image";
+import {
+  USER_FILE_RENDITION,
+  type UserFileLinks,
+} from "@/state/user-file-image";
 import { useUiColors } from "@/theme";
 
 const NONE_UNSCANNED: readonly UnscannedContentReason[] = [];
@@ -41,6 +50,12 @@ type PreviewSize = keyof typeof PREVIEW_FRAMES;
 type ChipStatus = "idle" | "busy";
 
 /**
+ * What a card draws: a file on the phone, or a short-lived storage link. It
+ * carries no headers, so no token is ever handed to the image loader.
+ */
+type CardImage = { readonly uri: string };
+
+/**
  * A file shown as its image, as the web shows a sent file with a thumbnail:
  * the image fills the card, a page taller than the card from its top; the
  * blur `placeholder` shows until it paints; `badge` names a file that is not
@@ -52,6 +67,7 @@ export const ChatAttachmentPreviewCard = ({
   image,
   name,
   onError,
+  onPress,
   onRemove,
   placeholder,
   size,
@@ -59,9 +75,11 @@ export const ChatAttachmentPreviewCard = ({
   unscannedContent = NONE_UNSCANNED,
 }: {
   badge: string | null;
-  image: ImageURISource | null;
+  image: CardImage | null;
   name: string;
   onError: () => void;
+  /** Opens the file; a card without it only shows the file. */
+  onPress?: (() => void) | undefined;
   onRemove?: (() => void) | undefined;
   placeholder: string | undefined;
   size: PreviewSize;
@@ -82,9 +100,13 @@ export const ChatAttachmentPreviewCard = ({
       style={frame}
     >
       <View
+        accessibilityElementsHidden={onPress !== undefined}
         accessibilityLabel={shownName}
         accessibilityRole="image"
-        accessible
+        accessible={onPress === undefined}
+        importantForAccessibility={
+          onPress === undefined ? "auto" : "no-hide-descendants"
+        }
         style={StyleSheet.absoluteFill}
       >
         {placeholder === undefined ? null : (
@@ -108,6 +130,15 @@ export const ChatAttachmentPreviewCard = ({
           />
         )}
       </View>
+      {onPress === undefined ? null : (
+        // Over the image, under the corner controls: the card's own press.
+        <Button
+          accessibilityLabel={shownName}
+          onPress={onPress}
+          style={StyleSheet.absoluteFill}
+          variant="plain"
+        />
+      )}
       {badge === null ? null : (
         // The name the card is labelled with already says what kind of file it is.
         <View
@@ -167,6 +198,7 @@ const fittedStyle = (fit: PreviewFit | null): ImageStyle => {
 /**
  * A file a sent message carries: its thumbnail as a card when the server
  * made one, its chip otherwise, or when the thumbnail cannot be loaded.
+ * Either opens the stored file in the system preview where this build can.
  */
 export const SentAttachment = ({
   file,
@@ -177,19 +209,31 @@ export const SentAttachment = ({
   onRemove?: (() => void) | undefined;
   status?: ChipStatus;
 }) => {
+  const thread =
+    use(ThreadSteps) ?? panic("A sent file's preview needs its thread");
+  const t = useTranslations("chat");
+  const opener = useOpenStoredFile(thread.links);
   // Which file's thumbnail failed; another file shown here tries its own.
   const [failedFileId, setFailedFileId] = useState<string | null>(null);
   const look = attachmentLook({
-    failed:
-      file.preview.type === "thumbnail" && file.preview.fileId === failedFileId,
+    failed: file.fileId !== null && file.fileId === failedFileId,
     file,
   });
+  const { fileId } = file;
+  const onPress =
+    fileId === null || !canOpenFiles()
+      ? undefined
+      : () => {
+          opener.open(fileId, file.name === "" ? t("attachment") : file.name);
+        };
+  const shownStatus = opener.opening === fileId ? "busy" : status;
   const chip = (
     <ChatAttachmentChip
       mimeType={file.mimeType}
       name={file.name}
+      onPress={onPress}
       onRemove={onRemove}
-      status={status}
+      status={shownStatus}
       unscannedContent={file.unscannedContent}
     />
   );
@@ -197,7 +241,7 @@ export const SentAttachment = ({
     case "chip":
       return chip;
     case "card": {
-      const card = (image: ImageURISource | null) => (
+      const card = (image: CardImage | null) => (
         <ChatAttachmentPreviewCard
           badge={look.badge}
           image={image}
@@ -205,10 +249,11 @@ export const SentAttachment = ({
           onError={() => {
             setFailedFileId(look.fileId);
           }}
+          onPress={onPress}
           onRemove={onRemove}
           placeholder={look.placeholder}
           size="message"
-          status={status}
+          status={shownStatus}
           unscannedContent={file.unscannedContent}
         />
       );
@@ -217,6 +262,7 @@ export const SentAttachment = ({
           chip={chip}
           fileId={look.fileId}
           key={look.fileId}
+          links={thread.links}
           render={card}
         />
       );
@@ -228,53 +274,80 @@ export const SentAttachment = ({
 };
 
 /**
- * The card for a stored thumbnail, its blur alone until the address and the
- * token it takes are had. Keyed by file, so each file asks once.
+ * Opens a stored chat file in the system preview: its storage link is had
+ * through the thread's links, downloaded and shown, one file at a time.
+ */
+const useOpenStoredFile = (links: UserFileLinks) => {
+  const t = useTranslations("document");
+  const showPreview = async (opened: OpenedFile) => {
+    const shown = await previewOpenedFile(opened);
+    // A preview already open is the one asked for.
+    if (Result.isError(shown) && !shown.error.busy) {
+      Alert.alert(t("failedTitle"), t("failure.failed"));
+    }
+  };
+  const { opening, open } = useOpenDeliveredFile(showPreview);
+  return {
+    opening,
+    open: (fileId: string, fileName: string) => {
+      void open(fileId, async () =>
+        (
+          await links.link({ fileId, rendition: USER_FILE_RENDITION.content })
+        ).map((presignedUrl) => ({ presignedUrl, fileName })),
+      );
+    },
+  };
+};
+
+/**
+ * The card for a stored thumbnail, its blur alone until its storage link is
+ * had. Keyed by file, so each file asks once.
  */
 const StoredThumbnail = ({
   chip,
   fileId,
+  links,
   render,
 }: {
   chip: ReactElement;
   fileId: string;
-  render: (image: ImageURISource | null) => ReactElement;
+  links: UserFileLinks;
+  render: (image: CardImage | null) => ReactElement;
 }) => {
+  const { end } = useSession();
   const thread =
     use(ThreadSteps) ?? panic("A sent file's preview needs its thread");
-  const { end } = useSession();
   // Held above the boundary: a component that suspends before it commits
   // keeps no state, and would ask again on every try.
   const [load] = useState(async () => {
-    const loaded = await userFileImageSource({
+    const link = await links.link({
       fileId,
-      image: USER_FILE_IMAGE.thumbnail,
-      source: thread.source,
+      rendition: USER_FILE_RENDITION.thumbnail,
     });
-    if (Result.isError(loaded) && loaded.error._tag === "SignedOutError") {
+    if (Result.isError(link) && link.error._tag === "SignedOutError") {
       end(thread.source);
     }
-    return loaded;
+    return link;
   });
   return (
     <Suspense fallback={render(null)}>
-      <ThumbnailSource chip={chip} load={load} render={render} />
+      <ThumbnailLink chip={chip} load={load} render={render} />
     </Suspense>
   );
 };
 
-/** The card once its address is had; the chip when it cannot be. */
-const ThumbnailSource = ({
+/** The card once its link is had; the chip when it cannot be. */
+const ThumbnailLink = ({
   chip,
   load,
   render,
 }: {
   chip: ReactElement;
-  load: ReturnType<typeof userFileImageSource>;
-  render: (image: ImageURISource) => ReactElement;
+  load: ReturnType<UserFileLinks["link"]>;
+  render: (image: CardImage) => ReactElement;
 }) => {
-  const loaded = use(load);
-  return Result.isError(loaded) ? chip : render(loaded.value);
+  const link = use(load);
+  return Result.isError(link) ? chip : render({ uri: link.value });
 };
 
 const styles = StyleSheet.create({

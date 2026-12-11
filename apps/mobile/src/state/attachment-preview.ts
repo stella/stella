@@ -1,7 +1,4 @@
-import { panic } from "better-result";
-
 import { CHAT_FILE_TYPE_CONFIG } from "@stll/api-contract/chat-file-types";
-import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 
 /**
  * The ThumbHash blur the server stores beside a thumbnail, rendered as a PNG
@@ -11,39 +8,14 @@ import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 const PLACEHOLDER_PATTERN = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/u;
 
 /**
- * Whether a sent file has a preview to show instead of its chip: the
- * thumbnail the server made of it, and the blur shown until it loads.
+ * The blur a stored file part carries, when it is the server's; null for none
+ * or for anything else. The server stores one only beside a thumbnail it
+ * made, so it marks that one exists, whatever the file's type.
  */
-export type AttachmentPreview =
-  | { readonly type: "none" }
-  | {
-      readonly type: "thumbnail";
-      readonly fileId: string;
-      readonly placeholder: string;
-    };
-
-export const NO_ATTACHMENT_PREVIEW: AttachmentPreview = { type: "none" };
-
-/**
- * The preview a stored file part has. The server stores a placeholder only
- * beside a thumbnail it made, so the placeholder marks that one exists,
- * whatever the file's type.
- */
-export const attachmentPreviewOf = ({
-  placeholder,
-  url,
-}: {
-  readonly placeholder: unknown;
-  /** The part's `stella://file::` address; anything else names no file. */
-  readonly url: string | undefined;
-}): AttachmentPreview => {
-  const fileId = url === undefined ? null : userFileIdFromUrl(url);
-  return fileId !== null &&
-    typeof placeholder === "string" &&
-    PLACEHOLDER_PATTERN.test(placeholder)
-    ? { type: "thumbnail", fileId, placeholder }
-    : NO_ATTACHMENT_PREVIEW;
-};
+export const thumbnailPlaceholderOf = (placeholder: unknown): string | null =>
+  typeof placeholder === "string" && PLACEHOLDER_PATTERN.test(placeholder)
+    ? placeholder
+    : null;
 
 /**
  * The file's type as its preview names it in a corner ("PDF"), from the
@@ -72,38 +44,24 @@ export type AttachmentLook =
     };
 
 /**
- * A sent file with a thumbnail shows it as a card; one without, or whose
+ * A stored file with a thumbnail shows it as a card; one without, or whose
  * thumbnail did not load, keeps its chip.
  */
 export const attachmentLook = ({
   failed,
-  file: { mimeType, preview },
+  file: { fileId, mimeType, placeholder },
 }: {
-  /** The thumbnail, or the token to load it with, could not be had. */
+  /** The thumbnail, or the link to it, could not be had. */
   readonly failed: boolean;
   readonly file: {
+    readonly fileId: string | null;
     readonly mimeType: string;
-    readonly preview: AttachmentPreview;
+    readonly placeholder: string | null;
   };
-}): AttachmentLook => {
-  if (failed) {
-    return { type: "chip" };
-  }
-  switch (preview.type) {
-    case "none":
-      return { type: "chip" };
-    case "thumbnail":
-      return {
-        type: "card",
-        fileId: preview.fileId,
-        placeholder: preview.placeholder,
-        badge: previewBadge(mimeType),
-      };
-    default:
-      preview satisfies never;
-      return panic("Unhandled attachment preview");
-  }
-};
+}): AttachmentLook =>
+  failed || fileId === null || placeholder === null
+    ? { type: "chip" }
+    : { type: "card", fileId, placeholder, badge: previewBadge(mimeType) };
 
 type Size = { readonly width: number; readonly height: number };
 

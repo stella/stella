@@ -23,10 +23,15 @@ import type { AccessTokenSource } from "@/connection/session";
 import { ApiRequestError, requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import {
-  USER_FILE_IMAGE,
-  type UserFileImageSource,
-  userFileImageSource,
+  USER_FILE_RENDITION,
+  type UserFileLinks,
 } from "@/state/user-file-image";
+
+/**
+ * How the phone loads a stored image: the short-lived storage link alone,
+ * which carries no token.
+ */
+type StepImageSource = { readonly uri: string };
 
 /**
  * A step's content as far as it was read. `failed`: the last read did not
@@ -36,12 +41,12 @@ export type StepContentRead =
   | {
       readonly type: "read";
       readonly view: LocalRunStepOutputView;
-      readonly image: UserFileImageSource | null;
+      readonly image: StepImageSource | null;
     }
   | {
       readonly type: "failed";
       readonly view: LocalRunStepOutputView;
-      readonly image: UserFileImageSource | null;
+      readonly image: StepImageSource | null;
       readonly error: ApiError;
     };
 
@@ -93,12 +98,15 @@ const readsWhole = (view: LocalRunStepOutputView): boolean =>
 export const readStepContent = async ({
   callId,
   fetch,
+  links,
   read,
   source,
   threadId,
 }: {
   readonly callId: string;
   readonly fetch: Fetch;
+  /** Where a stored image's link is had. */
+  readonly links: UserFileLinks;
   readonly read: StepContentRead;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -121,7 +129,7 @@ export const readStepContent = async ({
     ) {
       const image = await stepImageSource({
         fileUrl: content.value.file.url,
-        source,
+        links,
       });
       // An image with no way to load it shows nothing it answered.
       return Result.isError(image)
@@ -139,22 +147,23 @@ export const readStepContent = async ({
   }
 };
 
-/** The address and token the phone loads a stored step's image with. */
+/** The storage link the phone loads a stored step's image from. */
 const stepImageSource = async ({
   fileUrl,
-  source,
+  links,
 }: {
   readonly fileUrl: string;
-  readonly source: AccessTokenSource;
-}): Promise<Result<UserFileImageSource, ApiError>> => {
+  readonly links: UserFileLinks;
+}): Promise<Result<StepImageSource, ApiError>> => {
   const fileId = userFileIdFromUrl(fileUrl);
-  return fileId === null
-    ? Result.err(
-        new ApiRequestError({ message: "The step's image names no file" }),
-      )
-    : await userFileImageSource({
-        fileId,
-        image: USER_FILE_IMAGE.content,
-        source,
-      });
+  if (fileId === null) {
+    return Result.err(
+      new ApiRequestError({ message: "The step's image names no file" }),
+    );
+  }
+  const link = await links.link({
+    fileId,
+    rendition: USER_FILE_RENDITION.content,
+  });
+  return link.map((uri) => ({ uri }));
 };

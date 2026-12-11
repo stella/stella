@@ -38,16 +38,13 @@ import {
   knownUnscannedContentReasons,
   type UnscannedContentReason,
 } from "@stll/api-contract/file-scan-warnings";
+import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
-import {
-  type AttachmentPreview,
-  attachmentPreviewOf,
-  NO_ATTACHMENT_PREVIEW,
-} from "@/state/attachment-preview";
+import { thumbnailPlaceholderOf } from "@/state/attachment-preview";
 import { answerBlocks, messageText } from "@/state/chat-answer";
 import type { AnswerBlock } from "@/state/chat-answer";
 import type { ChatDraft, SentFile } from "@/state/chat-attachments";
@@ -101,8 +98,13 @@ const filePartSchema = v.object({
 export type ShownFile = SentFile & {
   /** Why some of the file's content was not scanned when it was stored. */
   readonly unscannedContent: readonly UnscannedContentReason[];
-  /** The thumbnail shown instead of the file's chip, when the server made one. */
-  readonly preview: AttachmentPreview;
+  /** The file's id on the server, which opens it; null for one not stored there. */
+  readonly fileId: string | null;
+  /**
+   * The blur of the thumbnail the server made of it, shown with the
+   * thumbnail instead of the file's chip; null when it made none.
+   */
+  readonly placeholder: string | null;
 };
 
 /** The file a stored part attaches, as the thread shows it; null for any other part. */
@@ -115,10 +117,11 @@ export const shownFileOf = (part: unknown): ShownFile | null => {
         unscannedContent: knownUnscannedContentReasons(
           file.output.metadata?.unscannedContent,
         ),
-        preview: attachmentPreviewOf({
-          placeholder: file.output.metadata?.placeholder,
-          url: file.output.source.value,
-        }),
+        fileId:
+          file.output.source.value === undefined
+            ? null
+            : userFileIdFromUrl(file.output.source.value),
+        placeholder: thumbnailPlaceholderOf(file.output.metadata?.placeholder),
       }
     : null;
 };
@@ -421,7 +424,8 @@ export const sentEntry = ({
     mimeType,
     name,
     unscannedContent: [],
-    preview: NO_ATTACHMENT_PREVIEW,
+    fileId: null,
+    placeholder: null,
   })),
   drafts: [],
   contextNotice: null,

@@ -60,6 +60,7 @@ export const StepContentView = ({
     const next = await readStepContent({
       callId,
       fetch,
+      links: thread.links,
       read: from,
       source: thread.source,
       threadId: thread.threadId,

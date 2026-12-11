@@ -1,50 +1,101 @@
 import { Result } from "better-result";
+import { Temporal } from "temporal-polyfill/full";
 
-import { SignedOutError } from "@/connection/errors";
-import type { TokenError } from "@/connection/errors";
+import {
+  USER_FILE_DELIVERY,
+  userFileLinkSchema,
+} from "@stll/api-contract/user-file-url";
+
+import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
+import { requestApi } from "@/state/api-request";
+import type { ApiError } from "@/state/api-request";
 
 /**
- * Which image of a chat file the phone loads: the file itself, or the
- * preview the server made of it when it was stored.
+ * Which of a chat file's renditions the phone asks for: the file itself, or
+ * the preview the server made of it when it was stored.
  */
-export const USER_FILE_IMAGE = {
+export const USER_FILE_RENDITION = {
   content: "content",
   thumbnail: "thumbnail",
 } as const;
 
-type UserFileImage = (typeof USER_FILE_IMAGE)[keyof typeof USER_FILE_IMAGE];
+type UserFileRendition =
+  (typeof USER_FILE_RENDITION)[keyof typeof USER_FILE_RENDITION];
 
 /**
- * How the phone loads a chat file's image: the API's address for it, which
- * sends the image on to storage, and the token it takes. The token rides in
- * a header, never in the address.
+ * A link is dropped this long before storage stops honouring it, so an image
+ * asked for just before then still has time to load.
  */
-export type UserFileImageSource = {
-  readonly uri: string;
-  readonly headers: { readonly Authorization: string };
+const LINK_MARGIN_MS = 60_000;
+
+/**
+ * The short-lived storage links of a thread's files, asked for once each and
+ * kept until shortly before they stop working, so a thread scrolled back and
+ * forth asks again only for links that have run out. The token signs only
+ * the request to the API: the route answers the link as JSON rather than
+ * redirecting, so the token never follows a redirect to storage, and the
+ * link itself is what an image or a download loads.
+ */
+export type UserFileLinks = {
+  readonly link: (file: {
+    readonly fileId: string;
+    readonly rendition: UserFileRendition;
+  }) => Promise<Result<string, ApiError>>;
 };
 
-/** The address and token the phone loads one of a chat file's images with. */
-export const userFileImageSource = async ({
-  fileId,
-  image,
+export const createUserFileLinks = ({
+  fetch,
+  now,
   source,
 }: {
-  readonly fileId: string;
-  readonly image: UserFileImage;
+  readonly fetch: Fetch;
+  /** Epoch milliseconds, read when a kept link is weighed. */
+  readonly now: () => number;
   readonly source: AccessTokenSource;
-}): Promise<Result<UserFileImageSource, SignedOutError | TokenError>> =>
-  await Result.gen(async function* () {
-    const token = yield* Result.await(source.accessToken());
-    const session = source.session();
-    if (session === undefined) {
-      return Result.err(
-        new SignedOutError({ message: "The session is no longer current" }),
-      );
-    }
-    return Result.ok({
-      uri: `${session.serverUrl}/v1/user-files/${encodeURIComponent(fileId)}/${image}`,
-      headers: { Authorization: `Bearer ${token}` },
+}): UserFileLinks => {
+  const kept = new Map<
+    string,
+    { readonly url: string; readonly usableUntil: number }
+  >();
+  // One request per link at a time, however many screens ask for it at once.
+  const asking = new Map<string, Promise<Result<string, ApiError>>>();
+  const ask = async (
+    key: string,
+    { fileId, rendition }: { fileId: string; rendition: UserFileRendition },
+  ): Promise<Result<string, ApiError>> => {
+    const answered = await requestApi({
+      fetch,
+      path: `/v1/user-files/${encodeURIComponent(fileId)}/${rendition}?delivery=${USER_FILE_DELIVERY.link}`,
+      schema: userFileLinkSchema,
+      source,
     });
-  });
+    if (Result.isOk(answered)) {
+      kept.set(key, {
+        url: answered.value.url,
+        usableUntil:
+          Temporal.Instant.from(answered.value.expiresAt).epochMilliseconds -
+          LINK_MARGIN_MS,
+      });
+    }
+    return answered.map(({ url }) => url);
+  };
+  return {
+    link: async (file) => {
+      const key = `${file.rendition}/${file.fileId}`;
+      const had = kept.get(key);
+      if (had !== undefined && had.usableUntil > now()) {
+        return Result.ok(had.url);
+      }
+      const pending = asking.get(key);
+      if (pending !== undefined) {
+        return await pending;
+      }
+      const request = ask(key, file).finally(() => {
+        asking.delete(key);
+      });
+      asking.set(key, request);
+      return await request;
+    },
+  };
+};
