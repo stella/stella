@@ -11,10 +11,11 @@ const readFixture = async (
   name: string,
 ): Promise<RechercheEntreprisesSearchResponse> => {
   const value: unknown = await Bun.file(new URL(name, FIXTURE_DIR)).json();
-  // SAFETY: fixtures are captured directly from the live API and
-  // committed alongside the tests; runtime validation here would only
-  // catch drift between an upstream payload and the committed JSON,
-  // which is precisely what the assertions below check anyway.
+  // SAFETY: fixtures are recorded API responses, with each company
+  // rewritten to invented particulars, committed alongside the tests;
+  // runtime validation here would only catch drift between an upstream
+  // payload and the committed JSON, which is precisely what the
+  // assertions below check anyway.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return value as RechercheEntreprisesSearchResponse;
 };
@@ -50,8 +51,8 @@ describe("lookupBySiren (fixture)", () => {
     };
   });
 
-  test("parses the live RENAULT SAS SIREN payload", async () => {
-    const body = await readFixture("lookup-siren-renault.json");
+  test("parses a recorded SIREN payload", async () => {
+    const body = await readFixture("lookup-siren.json");
     let signal: AbortSignal | null | undefined;
     restore = installFetchStub(async (_input, init) => {
       signal = init?.signal;
@@ -62,7 +63,7 @@ describe("lookupBySiren (fixture)", () => {
     });
 
     const controller = new AbortController();
-    const lookup = lookupBySiren("780129987", {
+    const lookup = lookupBySiren("407333996", {
       observer: "unobserved",
       signal: controller.signal,
     });
@@ -71,15 +72,15 @@ describe("lookupBySiren (fixture)", () => {
     expect(signal?.aborted).toBe(true);
     const company = await lookup;
     expect(company).not.toBeNull();
-    expect(company?.siren).toBe("780129987");
-    expect(company?.name).toBe("RENAULT SAS");
+    expect(company?.siren).toBe("407333996");
+    expect(company?.name).toBe("SAUVETERRE AUTOMOBILES SAS");
     expect(company?.status).toEqual({ type: "active" });
     expect(company?.legalFormCode).toBe("5710");
-    expect(company?.headOffice?.siret).toBe("78012998704037");
+    expect(company?.headOffice?.siret).toBe("40733399604030");
     expect(company?.headOffice?.isHeadOffice).toBe(true);
     expect(company?.headOffice?.status).toEqual({ type: "open" });
     expect(company?.registryUrl).toBe(
-      "https://annuaire-entreprises.data.gouv.fr/entreprise/780129987",
+      "https://annuaire-entreprises.data.gouv.fr/entreprise/407333996",
     );
     // SIREN lookups must not populate matchedEstablishment.
     expect(company?.matchedEstablishment).toBeNull();
@@ -95,7 +96,7 @@ describe("lookupBySiren (fixture)", () => {
         }),
     );
     expect(
-      await lookupBySiren("837295260", { observer: "unobserved" }),
+      await lookupBySiren("859329757", { observer: "unobserved" }),
     ).toBeNull();
   });
 
@@ -105,7 +106,7 @@ describe("lookupBySiren (fixture)", () => {
     // substring of e.g. a phone number could in principle return a
     // different entity. The parser must require an exact SIREN match
     // before surfacing the hit.
-    const body = await readFixture("lookup-siren-renault.json");
+    const body = await readFixture("lookup-siren.json");
     restore = installFetchStub(
       async () =>
         new Response(JSON.stringify(body), {
@@ -114,7 +115,7 @@ describe("lookupBySiren (fixture)", () => {
         }),
     );
     expect(
-      await lookupBySiren("552032534", { observer: "unobserved" }),
+      await lookupBySiren("476872999", { observer: "unobserved" }),
     ).toBeNull();
   });
 
@@ -129,7 +130,7 @@ describe("lookupBySiren (fixture)", () => {
         ),
     );
     expect(
-      await rejectionOf(lookupBySiren("780129987", { observer: "unobserved" })),
+      await rejectionOf(lookupBySiren("407333996", { observer: "unobserved" })),
     ).toMatchObject({
       name: "RechercheEntreprisesAPIError",
       httpStatus: 503,
@@ -149,7 +150,7 @@ describe("lookupBySiren (fixture)", () => {
         }),
     );
     expect(
-      await rejectionOf(lookupBySiren("780129987", { observer: "unobserved" })),
+      await rejectionOf(lookupBySiren("407333996", { observer: "unobserved" })),
     ).toMatchObject({
       name: "RechercheEntreprisesAPIError",
       httpStatus: 200,
@@ -168,8 +169,8 @@ describe("lookupBySiret (fixture)", () => {
     };
   });
 
-  test("parses the live RENAULT SAS SIRET payload", async () => {
-    const body = await readFixture("lookup-siret-renault.json");
+  test("parses a recorded SIRET payload", async () => {
+    const body = await readFixture("lookup-siret.json");
     restore = installFetchStub(
       async () =>
         new Response(JSON.stringify(body), {
@@ -178,12 +179,12 @@ describe("lookupBySiret (fixture)", () => {
         }),
     );
 
-    const company = await lookupBySiret("78012998704037", {
+    const company = await lookupBySiret("40733399604030", {
       observer: "unobserved",
     });
     expect(company).not.toBeNull();
-    expect(company?.siren).toBe("780129987");
-    expect(company?.matchedEstablishment?.siret).toBe("78012998704037");
+    expect(company?.siren).toBe("407333996");
+    expect(company?.matchedEstablishment?.siret).toBe("40733399604030");
     expect(company?.matchedEstablishment?.isHeadOffice).toBe(true);
   });
 
@@ -193,7 +194,7 @@ describe("lookupBySiret (fixture)", () => {
     // unité légale. Without the establishment-exact check, the
     // adapter would falsely report the parent company as the
     // requested establishment. Pin the contract.
-    const body = await readFixture("lookup-siret-renault.json");
+    const body = await readFixture("lookup-siret.json");
     restore = installFetchStub(
       async () =>
         new Response(JSON.stringify(body), {
@@ -202,10 +203,10 @@ describe("lookupBySiret (fixture)", () => {
         }),
     );
 
-    // SIREN 780129987 (Renault) + NIC 99999 + Luhn check digit 5 =
-    // 78012998799995, a Luhn-valid SIRET that does not appear in the
-    // Renault fixture's matching_etablissements list.
-    const company = await lookupBySiret("78012998799995", {
+    // SIREN 407333996 + NIC 9999 + Luhn check digit 8 =
+    // 40733399699998, a Luhn-valid SIRET that does not appear in the
+    // fixture's matching_etablissements list.
+    const company = await lookupBySiret("40733399699998", {
       observer: "unobserved",
     });
     expect(company).toBeNull();
@@ -223,8 +224,8 @@ describe("searchByName (fixture)", () => {
     };
   });
 
-  test("parses the live Renault search page", async () => {
-    const body = await readFixture("search-renault.json");
+  test("parses a recorded search page", async () => {
+    const body = await readFixture("search-by-name.json");
     restore = installFetchStub(
       async () =>
         new Response(JSON.stringify(body), {
@@ -232,13 +233,15 @@ describe("searchByName (fixture)", () => {
           headers: { "Content-Type": "application/json" },
         }),
     );
-    const results = await searchByName("Renault", { observer: "unobserved" });
+    const results = await searchByName("Sauveterre", {
+      observer: "unobserved",
+    });
     expect(results.length).toBeGreaterThan(0);
     expect(results.every((entry) => /^\d{9}$/u.test(entry.siren))).toBe(true);
   });
 
   test("applies the limit option client-side", async () => {
-    const body = await readFixture("search-renault.json");
+    const body = await readFixture("search-by-name.json");
     restore = installFetchStub(
       async () =>
         new Response(JSON.stringify(body), {
@@ -246,7 +249,7 @@ describe("searchByName (fixture)", () => {
           headers: { "Content-Type": "application/json" },
         }),
     );
-    const results = await searchByName("Renault", {
+    const results = await searchByName("Sauveterre", {
       observer: "unobserved",
       limit: 1,
     });
@@ -268,9 +271,9 @@ describe("lookupBySiren validation", () => {
   });
 
   test("rejects bad checksum", async () => {
-    // 780129987 is the genuine SIREN; bumping the last digit must fail.
+    // 407333996 is a valid SIREN; bumping the last digit must fail.
     expect(
-      await rejectionOf(lookupBySiren("780129988", { observer: "unobserved" })),
+      await rejectionOf(lookupBySiren("407333997", { observer: "unobserved" })),
     ).toBeInstanceOf(RechercheEntreprisesValidationError);
   });
 });
@@ -281,14 +284,14 @@ describe("lookupBySiret validation", () => {
       await rejectionOf(lookupBySiret("12345", { observer: "unobserved" })),
     ).toBeInstanceOf(RechercheEntreprisesValidationError);
     expect(
-      await rejectionOf(lookupBySiret("780129987", { observer: "unobserved" })),
+      await rejectionOf(lookupBySiret("407333996", { observer: "unobserved" })),
     ).toBeInstanceOf(RechercheEntreprisesValidationError);
   });
 
   test("rejects bad checksum", async () => {
     expect(
       await rejectionOf(
-        lookupBySiret("78012998704038", { observer: "unobserved" }),
+        lookupBySiret("40733399604031", { observer: "unobserved" }),
       ),
     ).toBeInstanceOf(RechercheEntreprisesValidationError);
   });

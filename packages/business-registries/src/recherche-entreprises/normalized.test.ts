@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import fixture from "./__fixtures__/lookup-siren-renault.json" with { type: "json" };
+import fixture from "./__fixtures__/lookup-siren.json" with { type: "json" };
 import { toNormalizedEntity, toNormalizedSearchResult } from "./normalized.js";
 import { parseCompany, parseSearchEntry } from "./parse.js";
 import type { RechercheEntreprisesSearchResponse } from "./types.js";
