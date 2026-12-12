@@ -73,62 +73,67 @@ export const citationUrlKey = (
 };
 
 type ChatAnswerDecisionTargetsOptions = {
-  markdownDocuments: readonly string[];
+  hrefs: readonly string[];
   sources: readonly ExternalSourceReference[];
   appOrigins: ReadonlySet<string>;
 };
 
 /** Returned search hits are metadata; only a link actually cited in this answer contributes identity. */
 export const chatAnswerDecisionTargets = ({
-  markdownDocuments,
+  hrefs,
   sources,
   appOrigins,
 }: ChatAnswerDecisionTargetsOptions) => {
+  if (hrefs.length === 0) {
+    return [];
+  }
   const targets = new Map<string, ChatAnswerDecisionTarget>();
-  for (const document of markdownDocuments) {
-    for (const href of chatAnswerCitationHrefs(document)) {
-      const parsed = referenceFromHref(href, "");
-      if (
-        parsed?.type === "reference" &&
-        parsed.reference.type === "decision" &&
-        parsed.reference.locator.type === "ref"
-      ) {
-        const decisionId = parsed.reference.locator.ref;
-        targets.set(decisionId, { type: "id", decisionId });
+  const byUrl = new Map<string, ExternalSourceReference>();
+  for (const source of sources) {
+    for (const url of [source.url, source.sourceUrl]) {
+      if (url === undefined) {
         continue;
       }
-      const source = sources.find((entry) =>
-        [entry.url, entry.sourceUrl].some(
-          (url) =>
-            url !== undefined &&
-            citationUrlKey(url, appOrigins) ===
-              citationUrlKey(href, appOrigins),
-        ),
-      );
-      if (source?.caseLawDecision !== undefined) {
-        targets.set(source.caseLawDecision.decisionId, {
-          type: "id",
-          decisionId: source.caseLawDecision.decisionId,
-        });
-        continue;
+      const key = citationUrlKey(url, appOrigins);
+      // Even an incomplete first hit shadows later aliases.
+      if (!byUrl.has(key)) {
+        byUrl.set(key, source);
       }
-      const link = resolveLegalCitationLinks({
-        url: href,
-        sourceUrl: null,
-        appOrigins,
+    }
+  }
+  for (const href of hrefs) {
+    const parsed = referenceFromHref(href, "");
+    if (
+      parsed?.type === "reference" &&
+      parsed.reference.type === "decision" &&
+      parsed.reference.locator.type === "ref"
+    ) {
+      const decisionId = parsed.reference.locator.ref;
+      targets.set(decisionId, { type: "id", decisionId });
+      continue;
+    }
+    const decisionId = byUrl.get(citationUrlKey(href, appOrigins))
+      ?.caseLawDecision?.decisionId;
+    if (decisionId !== undefined) {
+      targets.set(decisionId, { type: "id", decisionId });
+      continue;
+    }
+    const link = resolveLegalCitationLinks({
+      url: href,
+      sourceUrl: null,
+      appOrigins,
+    });
+    if (link.type !== "decision") {
+      continue;
+    }
+    const id = extractCaseLawDecisionIdFromIdRouteParam(link.params.slug);
+    if (id !== null && isCaseLawDecisionId(id)) {
+      targets.set(id, { type: "id", decisionId: id });
+    } else {
+      targets.set(createCaseLawDecisionPath(link.params), {
+        type: "route",
+        params: link.params,
       });
-      if (link.type !== "decision") {
-        continue;
-      }
-      const id = extractCaseLawDecisionIdFromIdRouteParam(link.params.slug);
-      if (id !== null && isCaseLawDecisionId(id)) {
-        targets.set(id, { type: "id", decisionId: id });
-      } else {
-        targets.set(createCaseLawDecisionPath(link.params), {
-          type: "route",
-          params: link.params,
-        });
-      }
     }
   }
   return [...targets.values()];
@@ -147,14 +152,14 @@ const askUserAnalysis = (input: unknown) =>
     : undefined;
 
 /** Only fields actually handed to a Markdown renderer contribute links. */
-export const chatAnswerMarkdownDocuments = (
+const visibleDocuments = (
   message: Pick<ChatMessage, "parts">,
   isAwaitingUser = false,
 ) => {
-  const text: string[] = [];
+  const text: { part: ChatMessage["parts"][number]; markdown: string }[] = [];
   for (const part of message.parts) {
     if (part.type === "text") {
-      text.push(part.content);
+      text.push({ part, markdown: part.content });
       continue;
     }
     if (
@@ -167,9 +172,35 @@ export const chatAnswerMarkdownDocuments = (
     ) {
       const analysis = askUserAnalysis(part.input);
       if (analysis) {
-        text.push(analysis);
+        text.push({ part, markdown: analysis });
       }
     }
   }
   return text;
 };
+
+export const chatAnswerMarkdownDocuments = (
+  message: Pick<ChatMessage, "parts">,
+  isAwaitingUser = false,
+) => visibleDocuments(message, isAwaitingUser).map(({ markdown }) => markdown);
+
+// The provider, footer and tool steps share parts. Keep only the current
+// document per part, and let its links expire with the message.
+const documentLinks = new WeakMap<
+  ChatMessage["parts"][number],
+  { markdown: string; hrefs: string[] }
+>();
+
+export const analyzeChatAnswerMarkdown = (
+  message: Pick<ChatMessage, "parts">,
+  isAwaitingUser = false,
+) =>
+  visibleDocuments(message, isAwaitingUser).flatMap(({ part, markdown }) => {
+    const cached = documentLinks.get(part);
+    if (cached?.markdown === markdown) {
+      return cached.hrefs;
+    }
+    const hrefs = chatAnswerCitationHrefs(markdown);
+    documentLinks.set(part, { markdown, hrefs });
+    return hrefs;
+  });
