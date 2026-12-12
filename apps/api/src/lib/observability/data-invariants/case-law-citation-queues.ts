@@ -1,8 +1,9 @@
-import { count, min } from "drizzle-orm";
+import { count, isNotNull, min } from "drizzle-orm";
 
 import {
   caseLawCitationArrivals,
   caseLawCitationHostReopens,
+  caseLawCitationKeyReopens,
 } from "@/api/db/schema";
 import {
   DATA_INVARIANT_ID,
@@ -12,49 +13,66 @@ import {
   judgeDataInvariant,
 } from "@/api/lib/observability/data-invariants/invariant";
 
-type CitationQueueReason = "queue-stalled" | "host-failing";
+type CitationQueueReason = "queue-stalled" | "host-failing" | "key-failing";
 
 /** Past this, an entry is no longer waiting on its next drain turn. */
 const QUEUE_STALL_MINUTES = 60;
 const MINUTE_IN_MS = 60_000;
 
 type CitationQueueReading = {
-  queue: "arrivals" | "host-reopens";
-  depth: number;
+  queue: "arrivals" | "host-reopens" | "key-reopens";
+  checked: number;
   /** When the oldest entry was queued; null when the queue is empty. */
   oldestAt: Date | null;
-  /** Queued hosts whose last drain step failed; arrivals record none. */
+  /** For keys this is a presence probe, not a census. */
   failing: number;
 };
 
-/** Both queues are short-lived; a full aggregate over each is the probe. */
+/** An online index build can hold back key scans. Probe the age and failure
+ * indexes independently so the check stays bounded during a backlog. */
 const readCitationQueues = async (
   db: DataInvariantReadDb,
 ): Promise<readonly CitationQueueReading[]> =>
   await db(async (tx) => {
     const [arrivals] = await tx
       .select({
-        depth: count(),
+        checked: count(),
         oldestAt: min(caseLawCitationArrivals.createdAt),
       })
       .from(caseLawCitationArrivals);
     const [hosts] = await tx
       .select({
-        depth: count(),
+        checked: count(),
         oldestAt: min(caseLawCitationHostReopens.createdAt),
         failing: count(caseLawCitationHostReopens.lastFailure),
       })
       .from(caseLawCitationHostReopens);
+    const [oldestKey] = await tx
+      .select({ createdAt: caseLawCitationKeyReopens.createdAt })
+      .from(caseLawCitationKeyReopens)
+      .orderBy(caseLawCitationKeyReopens.createdAt)
+      .limit(1);
+    const failedKeys = await tx
+      .select({ id: caseLawCitationKeyReopens.id })
+      .from(caseLawCitationKeyReopens)
+      .where(isNotNull(caseLawCitationKeyReopens.lastFailure))
+      .limit(1);
     return [
       {
+        queue: "key-reopens",
+        checked: oldestKey === undefined ? 0 : 1,
+        oldestAt: oldestKey?.createdAt ?? null,
+        failing: failedKeys.length,
+      },
+      {
         queue: "arrivals",
-        depth: arrivals?.depth ?? 0,
+        checked: arrivals?.checked ?? 0,
         oldestAt: arrivals?.oldestAt ?? null,
         failing: 0,
       },
       {
         queue: "host-reopens",
-        depth: hosts?.depth ?? 0,
+        checked: hosts?.checked ?? 0,
         oldestAt: hosts?.oldestAt ?? null,
         failing: hosts?.failing ?? 0,
       },
@@ -84,20 +102,19 @@ const queueFindings = (
       ? [
           {
             target: queue,
-            reason: "host-failing" as const,
+            reason:
+              queue === "key-reopens"
+                ? ("key-failing" as const)
+                : ("host-failing" as const),
             observed: failing,
-            expected: "no queued host whose last drain step failed",
+            expected: "no queued reopen whose last drain step failed",
           },
         ]
       : []),
   ];
 };
 
-/**
- * The citation graph's two queues drain: an arrival or a queued host waits at
- * most an hour, and no queued host is failing. A queued host's citations are
- * hidden from readers until it drains, so a stalled queue is missing links.
- */
+/** Age runs from enqueue, so retries and partial progress cannot hide a backlog. */
 export const caseLawCitationQueuesInvariant = ({
   db,
 }: {
@@ -112,7 +129,7 @@ export const caseLawCitationQueuesInvariant = ({
   check: async ({ now }) => {
     const readings = await readCitationQueues(db);
     return judgeDataInvariant(
-      readings.reduce((sum, { depth }) => sum + depth, 0),
+      readings.reduce((sum, { checked }) => sum + checked, 0),
       readings.flatMap((reading) => queueFindings(reading, now)),
     );
   },
