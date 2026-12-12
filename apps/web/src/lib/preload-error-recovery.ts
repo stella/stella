@@ -42,13 +42,6 @@ const HTML_MODULE_RESPONSE_PATTERNS = [
   /text\/html/iu,
 ] as const;
 
-const escapeRegExp = (value: string): string =>
-  value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-
-const STALE_DEPLOYMENT_PREFIX_PATTERNS = STALE_DEPLOYMENT_ERROR_PREFIXES.map(
-  (prefix) => new RegExp(`^${escapeRegExp(prefix)}`, "iu"),
-);
-
 const isHtmlModuleResponseError = (message: string): boolean =>
   HTML_MODULE_RESPONSE_PATTERNS.every((pattern) => pattern.test(message));
 
@@ -64,8 +57,8 @@ export const isStaleDeploymentLoadError = (error: unknown): boolean => {
   const message = getErrorMessage(error);
   return (
     message !== undefined &&
-    (STALE_DEPLOYMENT_PREFIX_PATTERNS.some((pattern) =>
-      pattern.test(message),
+    (STALE_DEPLOYMENT_ERROR_PREFIXES.some((prefix) =>
+      message.startsWith(prefix),
     ) ||
       isHtmlModuleResponseError(message))
   );
