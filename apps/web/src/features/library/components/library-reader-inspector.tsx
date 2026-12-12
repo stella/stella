@@ -11,6 +11,7 @@ import {
   BookTextIcon,
   CalendarIcon,
   CopyFromMenuIcon,
+  ExternalLinkIcon,
   FileTextIcon,
   GlobeIcon,
   LandmarkIcon,
@@ -24,6 +25,11 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useCopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  type LibraryDecisionTarget,
+  type LibraryStatuteTarget,
+  useOpenLibraryCitation,
+} from "@/features/library/library-citation-anchors";
 import {
   formatByteSize,
   formatStatuteEliChip,
@@ -251,17 +257,20 @@ const CitationsTab = ({
     rawText: string;
     occurrenceCount: number;
     blockAnchorIds: string[];
+    statuteTarget?: LibraryStatuteTarget | null;
   }[];
   decisions: readonly {
     targetDecisionId: string | null;
     rawText: string;
     occurrenceCount: number;
     blockAnchorIds: string[];
+    decisionTarget?: LibraryDecisionTarget | null;
   }[];
   onJumpToBlock: (blockAnchorId: string) => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const { openStatute, openDecision } = useOpenLibraryCitation();
   const totalCitations = statutes.length + decisions.length;
 
   return (
@@ -288,12 +297,14 @@ const CitationsTab = ({
                 statute.targetProvisionAnchor,
               );
               const firstAnchor = statute.blockAnchorIds.at(0);
+              const target = statute.statuteTarget ?? null;
               return (
                 <li
                   key={`${statute.targetEli}#${statute.targetProvisionAnchor ?? ""}`}
+                  className="flex items-center gap-1"
                 >
                   <Button
-                    className="h-auto w-full justify-between text-start"
+                    className="h-auto min-w-0 flex-1 justify-between text-start"
                     layout="wrap"
                     onClick={() => {
                       if (firstAnchor) {
@@ -314,6 +325,18 @@ const CitationsTab = ({
                     </div>
                     <Badge>{format.number(statute.occurrenceCount)}</Badge>
                   </Button>
+                  {target ? (
+                    <Button
+                      aria-label={t("internalLibrary.openInLegalDatabase")}
+                      onClick={() =>
+                        openStatute(target, statute.targetProvisionAnchor)
+                      }
+                      size="icon-sm"
+                      variant="ghost"
+                    >
+                      <ExternalLinkIcon className="size-3.5" />
+                    </Button>
+                  ) : null}
                 </li>
               );
             })}
@@ -331,10 +354,14 @@ const CitationsTab = ({
           <ul className="flex flex-col gap-1.5">
             {decisions.map((decision) => {
               const firstAnchor = decision.blockAnchorIds.at(0);
+              const target = decision.decisionTarget ?? null;
               return (
-                <li key={decision.targetDecisionId ?? decision.rawText}>
+                <li
+                  key={decision.targetDecisionId ?? decision.rawText}
+                  className="flex items-center gap-1"
+                >
                   <Button
-                    className="h-auto w-full justify-between text-start"
+                    className="h-auto min-w-0 flex-1 justify-between text-start"
                     layout="wrap"
                     onClick={() => {
                       if (firstAnchor) {
@@ -355,6 +382,16 @@ const CitationsTab = ({
                     </div>
                     <Badge>{format.number(decision.occurrenceCount)}</Badge>
                   </Button>
+                  {target ? (
+                    <Button
+                      aria-label={t("internalLibrary.openInLegalDatabase")}
+                      onClick={() => openDecision(target)}
+                      size="icon-sm"
+                      variant="ghost"
+                    >
+                      <ExternalLinkIcon className="size-3.5" />
+                    </Button>
+                  ) : null}
                 </li>
               );
             })}
