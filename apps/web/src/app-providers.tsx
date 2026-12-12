@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import type { PropsWithChildren } from "react";
 
-import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
@@ -102,22 +101,16 @@ export const AppProviders = ({
         <AnalyticsAuthIdentity />
         <I18nProvider>
           <LocaleHeadSync />
-          <HotkeysProvider
-            defaultOptions={{
-              hotkey: { conflictBehavior: "allow" },
-            }}
-          >
-            <ThemeProvider>
-              <TooltipProvider>
-                <TranslatedToastProvider>
-                  <WebHangRecoveryNotice />
-                  <WebReaderPresentationProvider>
-                    {children}
-                  </WebReaderPresentationProvider>
-                </TranslatedToastProvider>
-              </TooltipProvider>
-            </ThemeProvider>
-          </HotkeysProvider>
+          <ThemeProvider>
+            <TooltipProvider>
+              <TranslatedToastProvider>
+                <WebHangRecoveryNotice />
+                <WebReaderPresentationProvider>
+                  {children}
+                </WebReaderPresentationProvider>
+              </TranslatedToastProvider>
+            </TooltipProvider>
+          </ThemeProvider>
         </I18nProvider>
       </AnalyticsProvider>
     </PendingCacheScope>
