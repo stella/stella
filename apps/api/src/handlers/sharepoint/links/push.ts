@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
+  SHAREPOINT_FILE_LINK_MODE,
   type SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_WRITE_REFUSAL,
@@ -317,7 +318,7 @@ const pushSharepointLink = createSafeHandler(
         Result.isError(relinked) ||
         relinked.value === null ||
         relinked.value.id !== link.id ||
-        syncedPushableLink(relinked.value) === null
+        relinked.value.mode !== SHAREPOINT_FILE_LINK_MODE.synced
       ) {
         return relinked.map(() => null);
       }
