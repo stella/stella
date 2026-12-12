@@ -471,39 +471,49 @@ const MattersContentView = ({
           );
         }
         if (groups && groups.length > 0) {
+          const collapsedSet = new Set(collapsedGroups);
+          const indexedGroups: {
+            group: WorkspaceGroup;
+            collapsed: boolean;
+            baseIndex: number;
+          }[] = [];
+          let offset = 0;
+          for (const group of groups) {
+            const collapsed = collapsedSet.has(group.groupId);
+            const baseIndex = collapsed ? -1 : offset;
+            if (!collapsed) {
+              offset += group.workspaces.length;
+            }
+            indexedGroups.push({ group, collapsed, baseIndex });
+          }
           return (
             <div className={MATTER_CARD_GRID_CLASS} ref={gridRef}>
-              {groups.map((group) => {
-                const collapsed = collapsedGroups.includes(group.groupId);
-                const firstWs = group.workspaces.at(0);
-                const baseIndex = firstWs ? displayed.indexOf(firstWs) : 0;
-                return (
-                  <ClientGroupSection
-                    collapsed={collapsed}
-                    group={group}
-                    key={group.groupId}
-                    onMatterDrop={
-                      canReassignClient ? matterClientDrop.onMatterDrop : null
-                    }
-                    onToggle={() => toggleGroupCollapsed(group.groupId)}
-                    personalLabel={t("workspaces.parties.personalLabel")}
-                  >
-                    {!collapsed &&
-                      group.workspaces.map((workspace, i) => (
-                        <MatterCard
-                          drag={matterCardDragMode(
-                            workspace.status,
-                            canReassignClient,
-                          )}
-                          focused={focusIndex === baseIndex + i}
-                          hideClientName
-                          key={workspace.id}
-                          workspace={workspace}
-                        />
-                      ))}
-                  </ClientGroupSection>
-                );
-              })}
+              {indexedGroups.map(({ group, collapsed, baseIndex }) => (
+                <ClientGroupSection
+                  collapsed={collapsed}
+                  group={group}
+                  key={group.groupId}
+                  onMatterDrop={
+                    canReassignClient ? matterClientDrop.onMatterDrop : null
+                  }
+                  onToggle={() => toggleGroupCollapsed(group.groupId)}
+                  personalLabel={t("workspaces.parties.personalLabel")}
+                >
+                  {!collapsed &&
+                    group.workspaces.map((workspace, i) => (
+                      <MatterCard
+                        drag={matterCardDragMode(
+                          workspace.status,
+                          canReassignClient,
+                        )}
+                        focused={focusIndex === baseIndex + i}
+                        hideClientName
+                        key={workspace.id}
+                        workspace={workspace}
+                      />
+                    ))}
+                </ClientGroupSection>
+              ))}
             </div>
           );
         }
