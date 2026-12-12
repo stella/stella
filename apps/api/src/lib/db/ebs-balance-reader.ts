@@ -1,25 +1,139 @@
-import {
-  CloudWatchClient,
-  GetMetricDataCommand,
-  type GetMetricDataCommandOutput,
-  type MetricDataResult,
-} from "@aws-sdk/client-cloudwatch";
 import { Result, TaggedError } from "better-result";
+import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
 import { loadGateHealthConfig } from "@/api/env-online-index";
+import { resolveAwsRegion, sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
 
 export class EbsBalanceReadError extends TaggedError("EbsBalanceReadError")<{
   message: string;
   cause?: unknown;
 }> {}
 
+export type MetricDataQuery = {
+  Id: string;
+  ReturnData: boolean;
+  MetricStat: {
+    Metric: {
+      Namespace: string;
+      MetricName: string;
+      Dimensions: { Name: string; Value: string }[];
+    };
+    Period: number;
+    Stat: string;
+  };
+};
+
+export type GetMetricDataInput = {
+  StartTime: Date;
+  EndTime: Date;
+  ScanBy: "TimestampDescending" | "TimestampAscending";
+  MetricDataQueries: MetricDataQuery[];
+};
+
+export type MetricDataResult = {
+  Id?: string;
+  StatusCode?: string;
+  Timestamps?: Date[];
+  Values?: number[];
+};
+
+export type GetMetricDataOutput = {
+  MetricDataResults?: MetricDataResult[];
+};
+
 type MetricClient = {
   send: (
-    command: GetMetricDataCommand,
+    command: { input: GetMetricDataInput },
     options: { abortSignal: AbortSignal },
-  ) => Promise<GetMetricDataCommandOutput>;
+  ) => Promise<GetMetricDataOutput>;
+};
+
+const CLOUDWATCH_MAX_RESPONSE_BYTES = 256 * 1024;
+
+const wireMetricDataResultSchema = v.object({
+  Id: v.optional(v.string()),
+  StatusCode: v.optional(v.string()),
+  Timestamps: v.optional(v.array(v.number())),
+  Values: v.optional(v.array(v.number())),
+});
+
+const wireGetMetricDataResponseSchema = v.object({
+  MetricDataResults: v.optional(v.array(wireMetricDataResultSchema)),
+});
+
+const fetchCloudWatchMetricData = async (
+  input: GetMetricDataInput,
+  abortSignal: AbortSignal,
+  timeoutMs: number,
+): Promise<Result<GetMetricDataOutput, EbsBalanceReadError>> => {
+  const region = resolveAwsRegion();
+  if (region.isErr()) {
+    return Result.err(
+      new EbsBalanceReadError({
+        message: "EBS metric request failed",
+        cause: region.error,
+      }),
+    );
+  }
+  const response = await sendSignedAwsRequest({
+    method: "POST",
+    url: `https://monitoring.${region.value}.amazonaws.com/`,
+    region: region.value,
+    service: "monitoring",
+    headers: {
+      "content-type": "application/x-amz-json-1.0",
+      "x-amz-target": "GraniteServiceVersion20100801.GetMetricData",
+    },
+    body: JSON.stringify({
+      StartTime: Math.floor(input.StartTime.getTime() / 1000),
+      EndTime: Math.floor(input.EndTime.getTime() / 1000),
+      ScanBy: input.ScanBy,
+      MetricDataQueries: input.MetricDataQueries,
+    }),
+    maxBytes: CLOUDWATCH_MAX_RESPONSE_BYTES,
+    timeoutMs,
+    signal: abortSignal,
+  });
+  if (response.isErr()) {
+    return Result.err(
+      new EbsBalanceReadError({
+        message: "EBS metric request failed",
+        cause: response.error,
+      }),
+    );
+  }
+  const decoded = Result.try((): unknown =>
+    JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(response.value.body),
+    ),
+  );
+  if (decoded.isErr()) {
+    return Result.err(
+      new EbsBalanceReadError({
+        message: "EBS metric request failed",
+        cause: decoded.error,
+      }),
+    );
+  }
+  const parsed = v.safeParse(wireGetMetricDataResponseSchema, decoded.value);
+  if (!parsed.success) {
+    return Result.err(
+      new EbsBalanceReadError({
+        message: "CloudWatch metric response did not match the expected shape",
+      }),
+    );
+  }
+  const results = parsed.output.MetricDataResults?.map((entry) => ({
+    ...(entry.Id === undefined ? {} : { Id: entry.Id }),
+    ...(entry.StatusCode === undefined ? {} : { StatusCode: entry.StatusCode }),
+    ...(entry.Values === undefined ? {} : { Values: entry.Values }),
+    ...(entry.Timestamps === undefined
+      ? {}
+      : { Timestamps: entry.Timestamps.map((sec) => new Date(sec * 1000)) }),
+  }));
+  return Result.ok(results === undefined ? {} : { MetricDataResults: results });
 };
 
 type EbsBalanceReaderOptions = {
@@ -86,7 +200,7 @@ export const createEbsBalanceReader = ({
   timeoutSignal = (duration) => AbortSignal.timeout(duration),
   maxStalenessMs = loadGateHealthConfig().maxStalenessMs,
 }: EbsBalanceReaderOptions) => {
-  let client = injectedClient;
+  const client = injectedClient;
   return async () => {
     if (instanceIdentifier.trim() === "") {
       return Result.err(
@@ -95,45 +209,42 @@ export const createEbsBalanceReader = ({
         }),
       );
     }
-    const request = await Result.tryPromise({
-      try: async () => {
-        client ??= new CloudWatchClient({});
-        const now = clock();
-        return await client.send(
-          new GetMetricDataCommand({
-            StartTime: new Date(now - maxStalenessMs - PERIOD_SECONDS * 1000),
-            EndTime: new Date(now),
-            ScanBy: "TimestampDescending",
-            MetricDataQueries: Object.entries(METRICS).map(
-              ([Id, MetricName]) => ({
-                Id,
-                ReturnData: true,
-                MetricStat: {
-                  Metric: {
-                    Namespace: "AWS/RDS",
-                    MetricName,
-                    Dimensions: [
-                      {
-                        Name: "DBInstanceIdentifier",
-                        Value: instanceIdentifier,
-                      },
-                    ],
-                  },
-                  Period: PERIOD_SECONDS,
-                  Stat: "Minimum",
-                },
+    const now = clock();
+    const input: GetMetricDataInput = {
+      StartTime: new Date(now - maxStalenessMs - PERIOD_SECONDS * 1000),
+      EndTime: new Date(now),
+      ScanBy: "TimestampDescending",
+      MetricDataQueries: Object.entries(METRICS).map(([Id, MetricName]) => ({
+        Id,
+        ReturnData: true,
+        MetricStat: {
+          Metric: {
+            Namespace: "AWS/RDS",
+            MetricName,
+            Dimensions: [
+              {
+                Name: "DBInstanceIdentifier",
+                Value: instanceIdentifier,
+              },
+            ],
+          },
+          Period: PERIOD_SECONDS,
+          Stat: "Minimum",
+        },
+      })),
+    };
+    const abortSignal = timeoutSignal(timeoutMs);
+    const request =
+      client === undefined
+        ? await fetchCloudWatchMetricData(input, abortSignal, timeoutMs)
+        : await Result.tryPromise({
+            try: async () => await client.send({ input }, { abortSignal }),
+            catch: (cause) =>
+              new EbsBalanceReadError({
+                message: "EBS metric request failed",
+                cause,
               }),
-            ),
-          }),
-          { abortSignal: timeoutSignal(timeoutMs) },
-        );
-      },
-      catch: (cause) =>
-        new EbsBalanceReadError({
-          message: "EBS metric request failed",
-          cause,
-        }),
-    });
+          });
     if (request.isErr()) {
       return request;
     }
@@ -175,47 +286,43 @@ export const createRdsFreeStorageReader = (
   injectedClient?: MetricClient,
   clock = () => Temporal.Now.instant().epochMilliseconds,
 ) => {
-  let client = injectedClient;
+  const client = injectedClient;
   return async (): Promise<RdsFreeStorageReading> => {
     const now = clock();
-    const response = await Result.tryPromise({
-      try: async () => {
-        client ??= new CloudWatchClient({});
-        return await client.send(
-          new GetMetricDataCommand({
-            StartTime: new Date(now - FREE_STORAGE_MAX_AGE_MS),
-            EndTime: new Date(now),
-            ScanBy: "TimestampDescending",
-            MetricDataQueries: [
-              {
-                Id: "free_storage",
-                ReturnData: true,
-                MetricStat: {
-                  Metric: {
-                    Namespace: "AWS/RDS",
-                    MetricName: "FreeStorageSpace",
-                    Dimensions: [
-                      {
-                        Name: "DBInstanceIdentifier",
-                        Value: instanceIdentifier,
-                      },
-                    ],
-                  },
-                  Period: 60,
-                  Stat: "Minimum",
+    const readTimeoutMs = loadGateHealthConfig().readTimeoutMs;
+    const input: GetMetricDataInput = {
+      StartTime: new Date(now - FREE_STORAGE_MAX_AGE_MS),
+      EndTime: new Date(now),
+      ScanBy: "TimestampDescending",
+      MetricDataQueries: [
+        {
+          Id: "free_storage",
+          ReturnData: true,
+          MetricStat: {
+            Metric: {
+              Namespace: "AWS/RDS",
+              MetricName: "FreeStorageSpace",
+              Dimensions: [
+                {
+                  Name: "DBInstanceIdentifier",
+                  Value: instanceIdentifier,
                 },
-              },
-            ],
-          }),
-          {
-            abortSignal: AbortSignal.timeout(
-              loadGateHealthConfig().readTimeoutMs,
-            ),
+              ],
+            },
+            Period: 60,
+            Stat: "Minimum",
           },
-        );
-      },
-      catch: (cause: unknown) => cause,
-    });
+        },
+      ],
+    };
+    const abortSignal = AbortSignal.timeout(readTimeoutMs);
+    const response =
+      client === undefined
+        ? await fetchCloudWatchMetricData(input, abortSignal, readTimeoutMs)
+        : await Result.tryPromise({
+            try: async () => await client.send({ input }, { abortSignal }),
+            catch: (cause: unknown) => cause,
+          });
     if (response.isErr()) {
       return { type: "unavailable", reason: "request-failed" };
     }
