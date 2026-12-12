@@ -101,7 +101,7 @@ export const precompiledMessagesPlugin = (): Plugin => ({
     });
   },
   async load(id, options) {
-    if (!isClientEnvironment(this.environment, options?.ssr)) {
+    if (!isClientEnvironment(this.environment, options.ssr)) {
       return null;
     }
     const cleanId = stripQuery(id);
