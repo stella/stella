@@ -1,0 +1,161 @@
+import { Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+
+import { createSafeId } from "@/api/lib/branded-types";
+
+import { extractLibraryRevisionCitations } from "./extract-citations";
+
+describe("extractLibraryRevisionCitations", () => {
+  test("extracts explicit and implicit statute provisions and preserves case-law occurrences across sections without deduplication", async () => {
+    const section1Id = createSafeId<"librarySection">();
+    const section2Id = createSafeId<"librarySection">();
+    const fakeDecisionId = "11111111-1111-4111-8111-111111111111";
+
+    const occurrences = await extractLibraryRevisionCitations({
+      sections: [
+        {
+          id: section1Id,
+          sectionIndex: 0,
+          slug: "par-1729",
+          title: "§ 1729 Předsmluvní odpovědnost",
+          scopeActEli: null,
+          blocks: [
+            {
+              id: "b-1",
+              anchorId: "b-1",
+              type: "heading",
+              level: 1,
+              plainText: "§ 1729 Předsmluvní odpovědnost",
+              inlines: [
+                { type: "text", text: "§ 1729 Předsmluvní odpovědnost" },
+              ],
+            },
+            {
+              id: "b-2",
+              anchorId: "b-2",
+              type: "paragraph",
+              plainText:
+                "Podle § 1729 odst. 1 zák. č. 89/2012 Sb. a rozsudku NS sp. zn. 25 Cdo 1234/2020 platí culpa in contrahendo. Srov. též § 1729 odst. 2.",
+              inlines: [
+                {
+                  type: "text",
+                  text: "Podle § 1729 odst. 1 zák. č. 89/2012 Sb. a rozsudku NS sp. zn. 25 Cdo 1234/2020 platí culpa in contrahendo. Srov. též § 1729 odst. 2.",
+                },
+              ],
+            },
+          ],
+          notes: [
+            {
+              noteId: "fn:1",
+              kind: "footnote",
+              label: "1",
+              blocks: [
+                {
+                  id: "fn-1-b-1",
+                  anchorId: "fn-1-b-1",
+                  type: "paragraph",
+                  plainText: "Viz § 1728 a nález ÚS sp. zn. 25 Cdo 1234/2020.",
+                  inlines: [
+                    {
+                      type: "text",
+                      text: "Viz § 1728 a nález ÚS sp. zn. 25 Cdo 1234/2020.",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: section2Id,
+          sectionIndex: 1,
+          slug: "par-1730",
+          title: "§ 1730",
+          scopeActEli: null,
+          blocks: [
+            {
+              id: "b-3",
+              anchorId: "b-3",
+              type: "paragraph",
+              plainText:
+                "Rozsudek Nejvyššího soudu sp. zn. 25 Cdo 1234/2020 se vztahuje i na tento případ.",
+              inlines: [
+                {
+                  type: "text",
+                  text: "Rozsudek Nejvyššího soudu sp. zn. 25 Cdo 1234/2020 se vztahuje i na tento případ.",
+                },
+              ],
+            },
+          ],
+          notes: [],
+        },
+      ],
+      workKind: "commentary",
+      workPrimaryActEli: "eli/cz/sb/2012/89",
+      editionPrimaryActEliOverride: null,
+      jurisdiction: "CZE",
+      language: "cs",
+      editorialCutoffDate: "2025-01-01",
+      resolveDecisionIds: (keys) => {
+        const map = new Map<string, string>();
+        for (const key of keys) {
+          if (key.includes("1234/2020")) {
+            map.set(key, fakeDecisionId);
+          }
+        }
+        return Result.ok(map);
+      },
+    });
+
+    const headingHit = occurrences.find(
+      (o) =>
+        o.targetKind === "statute_provision" &&
+        o.evidence === "heading" &&
+        o.targetProvisionAnchor === "par_1729",
+    );
+    expect(headingHit).toBeDefined();
+    expect(headingHit?.relation).toBe("comments_on");
+    expect(headingHit?.actContextBasis).toBe("edition_primary_act");
+    expect(headingHit?.temporalBasis).toBe("editorial_cutoff");
+
+    const explicitHit = occurrences.find(
+      (o) =>
+        o.targetKind === "statute_provision" &&
+        o.actContextBasis === "explicit" &&
+        o.targetProvisionAnchor === "par_1729-odst_1",
+    );
+    expect(explicitHit).toBeDefined();
+    expect(explicitHit?.targetEli).toBe("eli/cz/sb/2012/89");
+    expect(explicitHit?.targetJurisdiction).toBe("CZE");
+
+    const implicitProseHit = occurrences.find(
+      (o) =>
+        o.targetKind === "statute_provision" &&
+        o.actContextBasis === "edition_primary_act" &&
+        o.targetProvisionAnchor === "par_1729-odst_2",
+    );
+    expect(implicitProseHit).toBeDefined();
+
+    const footnoteHit = occurrences.find(
+      (o) =>
+        o.targetKind === "statute_provision" &&
+        o.evidence === "footnote" &&
+        o.noteId === "fn:1" &&
+        o.targetProvisionAnchor === "par_1728",
+    );
+    expect(footnoteHit).toBeDefined();
+
+    // Case-law decision 25 Cdo 1234/2020 appears in section 1 prose, section 1 footnote, and section 2 prose (3 occurrences).
+    const decisionHits = occurrences.filter(
+      (o) =>
+        o.targetKind === "case_law_decision" &&
+        o.targetDecisionId === fakeDecisionId,
+    );
+    expect(decisionHits).toHaveLength(3);
+    expect(decisionHits.map((d) => d.sectionId)).toEqual([
+      section1Id,
+      section1Id,
+      section2Id,
+    ]);
+  });
+});

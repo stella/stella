@@ -3,16 +3,24 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  libraryCitationOccurrences,
   libraryEditions,
   libraryIngestionJobs,
   libraryRevisions,
   librarySections,
   type LibraryTocNode,
+  libraryWorks,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { resolvePublishedDecisionIdsByKeys } from "@/api/lib/case-law/resolve-decision-ids-by-keys";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
+import {
+  extractLibraryRevisionCitations,
+  LIBRARY_CITATION_EXTRACTOR_VERSION,
+  type LibraryCitationSectionInput,
+} from "./extract-citations";
 import {
   ingestDocxBook,
   type IngestDocxError,
@@ -28,6 +36,124 @@ const bindTocSectionIds = (
     sectionId: idBySlug.get(node.slug) ?? node.sectionId,
     children: bindTocSectionIds(node.children, idBySlug),
   }));
+
+const extractAndPersistCitations = async ({
+  safeDb,
+  organizationId,
+  editionId,
+  revisionId,
+  sections,
+}: {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+  revisionId: SafeId<"libraryRevision">;
+  sections: readonly LibraryCitationSectionInput[];
+}): Promise<void> => {
+  const editionMeta = await safeDb(async (tx) => {
+    const [row] = await tx
+      .select({
+        workKind: libraryWorks.workKind,
+        workPrimaryActEli: libraryWorks.primaryActEli,
+        jurisdiction: libraryWorks.jurisdiction,
+        language: libraryWorks.language,
+        primaryActEliOverride: libraryEditions.primaryActEliOverride,
+        editorialCutoffDate: libraryEditions.editorialCutoffDate,
+      })
+      .from(libraryEditions)
+      .innerJoin(libraryWorks, eq(libraryWorks.id, libraryEditions.workId))
+      .where(
+        and(
+          eq(libraryEditions.id, editionId),
+          eq(libraryEditions.organizationId, organizationId),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  });
+
+  if (Result.isError(editionMeta) || editionMeta.value === null) {
+    return;
+  }
+
+  const meta = editionMeta.value;
+  const extracted = await Result.tryPromise(
+    async () =>
+      await extractLibraryRevisionCitations({
+        sections,
+        workKind: meta.workKind,
+        workPrimaryActEli: meta.workPrimaryActEli,
+        editionPrimaryActEliOverride: meta.primaryActEliOverride,
+        jurisdiction: meta.jurisdiction,
+        language: meta.language,
+        editorialCutoffDate: meta.editorialCutoffDate,
+        resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
+      }),
+  );
+
+  if (Result.isError(extracted)) {
+    await safeDb(async (tx) => {
+      // audit: skip - background citation extraction failure state; user upload already audited
+      await tx
+        .update(libraryRevisions)
+        .set({ citationStatus: "failed", updatedAt: new Date() })
+        .where(
+          and(
+            eq(libraryRevisions.id, revisionId),
+            eq(libraryRevisions.organizationId, organizationId),
+          ),
+        );
+    });
+    return;
+  }
+
+  const occurrences = extracted.value;
+  await safeDb(async (tx) => {
+    // audit: skip - background citation extraction publication; user upload already audited
+    const CHUNK_SIZE = 250;
+    for (let i = 0; i < occurrences.length; i += CHUNK_SIZE) {
+      const batch = occurrences.slice(i, i + CHUNK_SIZE);
+      await tx.insert(libraryCitationOccurrences).values(
+        batch.map((occ) => ({
+          id: createSafeId<"libraryCitationOccurrence">(),
+          organizationId,
+          editionId,
+          revisionId,
+          sectionId: occ.sectionId,
+          blockAnchorId: occ.blockAnchorId,
+          noteId: occ.noteId,
+          startOffset: occ.startOffset,
+          endOffset: occ.endOffset,
+          rawText: occ.rawText,
+          relation: occ.relation,
+          evidence: occ.evidence,
+          resolutionStatus: occ.resolutionStatus,
+          targetKind: occ.targetKind,
+          targetJurisdiction: occ.targetJurisdiction,
+          targetEli: occ.targetEli,
+          targetProvisionAnchor: occ.targetProvisionAnchor,
+          targetDecisionId: occ.targetDecisionId,
+          targetReferenceLabel: occ.targetReferenceLabel,
+          actContextBasis: occ.actContextBasis,
+          temporalBasis: occ.temporalBasis,
+        })),
+      );
+    }
+    await tx
+      .update(libraryRevisions)
+      .set({
+        extractorVersion: LIBRARY_CITATION_EXTRACTOR_VERSION,
+        citationStatus: "ready",
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(libraryRevisions.id, revisionId),
+          eq(libraryRevisions.organizationId, organizationId),
+        ),
+      );
+  });
+};
 
 export type ProcessedLibraryRevision = {
   revisionId: SafeId<"libraryRevision">;
@@ -203,6 +329,22 @@ export const processLibraryParseRevision = async ({
   if (Result.isError(committed)) {
     return committed;
   }
+
+  await extractAndPersistCitations({
+    safeDb,
+    organizationId,
+    editionId,
+    revisionId,
+    sections: sectionRows.map(({ id, section }) => ({
+      id,
+      sectionIndex: section.sectionIndex,
+      slug: section.slug,
+      title: section.title,
+      blocks: section.blocks,
+      notes: section.notes,
+      scopeActEli: null,
+    })),
+  });
 
   return Result.ok({
     revisionId,
