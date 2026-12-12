@@ -173,6 +173,40 @@ export const collectEvidenceReferences = (doc: ProseMirrorNode) => {
   return { references, invalidPositions };
 };
 
+/**
+ * Reports whether the document contains any active (non-deleted) evidence
+ * reference or invalid evidence field, stopping at the first match.
+ */
+export const hasEvidenceReferences = (doc: ProseMirrorNode): boolean => {
+  let found = false;
+  doc.descendants((node) => {
+    if (found) {
+      return false;
+    }
+    if (
+      node.marks.some(
+        (mark) =>
+          mark.type.name === "deletion" || mark.type.name === "moveFrom",
+      )
+    ) {
+      return false;
+    }
+    const field = readEvidenceField(node);
+    switch (field.type) {
+      case "other":
+        return true;
+      case "invalid":
+      case "reference":
+        found = true;
+        return false;
+      default:
+        field satisfies never;
+        return panic("Unhandled evidence field");
+    }
+  });
+  return found;
+};
+
 const evidenceReferencesKey = new PluginKey("stella-evidence-references");
 
 /** Reports the document the editor shows each time it changes. */

@@ -40,22 +40,16 @@ import type { EvidenceReference } from "./evidence-reference";
 
 type EvidenceReferencesButtonProps = {
   canInsert: boolean;
-  document: ProseMirrorNode | null;
+  hasReferences: boolean;
   onClick: () => void;
 };
 
 export const EvidenceReferencesButton = ({
   canInsert,
-  document,
+  hasReferences,
   onClick,
 }: EvidenceReferencesButtonProps) => {
   const t = useTranslations();
-  const collected =
-    document === null
-      ? { references: [], invalidPositions: [] }
-      : collectEvidenceReferences(document);
-  const hasReferences =
-    collected.references.length > 0 || collected.invalidPositions.length > 0;
 
   if (!canInsert && !hasReferences) {
     return null;

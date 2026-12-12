@@ -45,8 +45,13 @@ export const useEvidenceReferenceInsertion = ({
   requestEditMode,
 }: UseEvidenceReferenceInsertionOptions) => {
   const editable = isUnlocked && editorMode !== "viewing";
-  const evidence = useEvidenceReferences();
   const canInsert = canInsertEvidenceReference(canUnlock, compatibility);
+  const open =
+    dialogState === "open" || (dialogState === "requested" && isUnlocked);
+  const evidence = useEvidenceReferences({
+    dialogOpen: open,
+    trackPresence: !canInsert,
+  });
 
   const handleEvidenceReferencesClick = () => {
     if (!canInsert || isUnlocked) {
@@ -69,10 +74,9 @@ export const useEvidenceReferenceInsertion = ({
     /** `EvidenceReferencesDialog` props besides the document identity. */
     dialog: {
       canInsert,
-      document: evidence.document,
+      document: evidence.dialogDocument,
       editable,
-      open:
-        dialogState === "open" || (dialogState === "requested" && isUnlocked),
+      open,
       onOpenChange: (nextOpen: boolean) => {
         onDialogStateChange(nextOpen ? "open" : "closed");
       },
@@ -80,7 +84,7 @@ export const useEvidenceReferenceInsertion = ({
         editorRef.current?.insertField(field) ?? false,
     },
     derivedFields: evidence.derivedFields,
-    document: evidence.document,
+    hasReferences: evidence.hasReferences,
     onClick: handleEvidenceReferencesClick,
     plugins: evidence.plugins,
   };

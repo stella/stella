@@ -15,6 +15,7 @@ import {
   EVIDENCE_DERIVED_FIELDS,
   evidenceFieldInsertion,
   evidenceLabel,
+  hasEvidenceReferences,
 } from "./evidence-reference";
 import type { EvidenceReference } from "./evidence-reference";
 
@@ -184,5 +185,10 @@ describe("evidence references", () => {
         number: index + 1,
       })),
     );
+    expect(hasEvidenceReferences(doc)).toBe(true);
+    const emptyDoc = schema.node("doc", null, [
+      schema.node("paragraph", null, [schema.text("Plain pleading text")]),
+    ]);
+    expect(hasEvidenceReferences(emptyDoc)).toBe(false);
   });
 });
