@@ -125,6 +125,20 @@ const ConsultOverallStatusIcon = ({
   }
 };
 
+const formatConsultDuration = (durationMs: number): string => {
+  const seconds = durationMs / 1000;
+  if (seconds < 10) {
+    return `${seconds.toFixed(1)}s`;
+  }
+  const totalSeconds = Math.round(seconds);
+  if (totalSeconds < 60) {
+    return `${totalSeconds}s`;
+  }
+  const minutes = Math.floor(totalSeconds / 60);
+  const remSeconds = totalSeconds % 60;
+  return remSeconds === 0 ? `${minutes}m` : `${minutes}m ${remSeconds}s`;
+};
+
 const ConsultWorkerStatusIndicator = ({
   worker,
 }: {
@@ -134,22 +148,41 @@ const ConsultWorkerStatusIndicator = ({
   switch (worker.status) {
     case CHAT_CONSULT_WORKER_STATUS.working:
       return (
-        <Loader
-          className="shrink-0"
-          label={t("tasks.statusValues.in_progress")}
-          size="sm"
-        />
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          {worker.attempt !== undefined && worker.attempt > 1 && (
+            <span className="text-muted-foreground text-2xs tabular-nums">
+              #{worker.attempt}
+            </span>
+          )}
+          <Loader
+            className="shrink-0"
+            label={t("tasks.statusValues.in_progress")}
+            size="sm"
+          />
+        </span>
       );
     case CHAT_CONSULT_WORKER_STATUS.done:
       return (
-        <CheckIcon
-          aria-hidden="true"
-          className="text-muted-foreground size-3.5 shrink-0"
-        />
+        <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs">
+          {worker.durationMs !== undefined && (
+            <span className="tabular-nums">
+              {formatConsultDuration(worker.durationMs)}
+            </span>
+          )}
+          <CheckIcon
+            aria-hidden="true"
+            className="text-muted-foreground size-3.5 shrink-0"
+          />
+        </span>
       );
     case CHAT_CONSULT_WORKER_STATUS.error:
       return (
-        <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-xs">
+        <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs">
+          {worker.durationMs !== undefined && (
+            <span className="tabular-nums">
+              {formatConsultDuration(worker.durationMs)}
+            </span>
+          )}
           <span>{t(CONSULT_ERROR_LABEL_KEY[worker.errorCode])}</span>
           <CircleDashedIcon aria-hidden="true" className="size-3.5 shrink-0" />
         </span>
@@ -184,6 +217,9 @@ export const ChatConsultCard = ({
         {consult.workers.map((worker) => {
           const provider = providerForWorker(worker);
           const hasExpandableBody =
+            (worker.status === CHAT_CONSULT_WORKER_STATUS.working &&
+              worker.preview !== undefined &&
+              worker.preview.trim().length > 0) ||
             (worker.status === CHAT_CONSULT_WORKER_STATUS.done &&
               worker.answer.trim().length > 0) ||
             (worker.status === CHAT_CONSULT_WORKER_STATUS.error &&
@@ -215,6 +251,16 @@ export const ChatConsultCard = ({
                   </AccordionTrigger>
                   {hasExpandableBody && (
                     <AccordionPanel>
+                      {worker.status === CHAT_CONSULT_WORKER_STATUS.working &&
+                        worker.preview !== undefined &&
+                        worker.preview.trim().length > 0 && (
+                          <p
+                            className="text-muted-foreground text-xs whitespace-pre-wrap"
+                            dir="auto"
+                          >
+                            {worker.preview}
+                          </p>
+                        )}
                       {worker.status === CHAT_CONSULT_WORKER_STATUS.done &&
                         worker.answer.trim().length > 0 && (
                           <MessageResponse

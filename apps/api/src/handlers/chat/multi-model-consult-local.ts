@@ -26,7 +26,10 @@ import {
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
-import type { ConsultEvidenceSnapshot } from "./multi-model-consult";
+import type {
+  ConsultEvidenceSnapshot,
+  ConsultWorkerProgressUpdate,
+} from "./multi-model-consult";
 
 const LOCAL_CONSULT_CANCEL_SINK = failureSink({
   event: "chat.consult.local_cancel_failed",
@@ -44,19 +47,70 @@ const textChunkSchema = v.object({
   }),
 });
 
-const extractFinalTextFromEvents = (messages: readonly unknown[]): string => {
+const createIncrementalTextReader = () => {
   const texts = new Map<string, string>();
-  let last: string | null = null;
-  for (const message of messages) {
+  let lastMessageId: string | null = null;
+  let afterSeq = 0;
+
+  const consumeMessage = (message: unknown): boolean => {
     const parsed = v.safeParse(textChunkSchema, message);
     if (!parsed.success) {
-      continue;
+      return false;
     }
     const { messageId, delta } = parsed.output.chunk;
+    if (delta.length === 0) {
+      return false;
+    }
     texts.set(messageId, `${texts.get(messageId) ?? ""}${delta}`);
-    last = messageId;
-  }
-  return last === null ? "" : (texts.get(last) ?? "");
+    lastMessageId = messageId;
+    return true;
+  };
+
+  const drain = async (
+    deps: LocalConsultDeps,
+    runId: string,
+    abortSignal: AbortSignal,
+  ): Promise<
+    Result<{ readonly changed: boolean; readonly text: string }, unknown>
+  > => {
+    let changed = false;
+    for (;;) {
+      if (abortSignal.aborted) {
+        return Result.ok({
+          changed,
+          text: lastMessageId === null ? "" : (texts.get(lastMessageId) ?? ""),
+        });
+      }
+      const page = await deps.control.readEvents({
+        owner: deps.owner,
+        runId,
+        afterSeq,
+        limit: LOCAL_CONSULT_EVENT_PAGE_LIMIT,
+      });
+      if (page.isErr()) {
+        return page;
+      }
+      for (const item of page.value.items) {
+        if (item.seq > afterSeq) {
+          afterSeq = item.seq;
+          if (consumeMessage(item.message)) {
+            changed = true;
+          }
+        }
+      }
+      if (page.value.nextAfterSeq === null) {
+        return Result.ok({
+          changed,
+          text: lastMessageId === null ? "" : (texts.get(lastMessageId) ?? ""),
+        });
+      }
+      if (page.value.nextAfterSeq > afterSeq) {
+        afterSeq = page.value.nextAfterSeq;
+      }
+    }
+  };
+
+  return { drain };
 };
 
 export type LocalConsultAuditRecord = {
@@ -134,34 +188,6 @@ const toCompletionMessages = (
     }
   }
   return out;
-};
-
-const readStoredCompletionEvents = async (
-  deps: LocalConsultDeps,
-  runId: string,
-  abortSignal?: AbortSignal,
-): Promise<Result<unknown[], unknown>> => {
-  const messages: unknown[] = [];
-  let afterSeq = 0;
-  for (;;) {
-    if (abortSignal?.aborted === true) {
-      return Result.ok(messages);
-    }
-    const page = await deps.control.readEvents({
-      owner: deps.owner,
-      runId,
-      afterSeq,
-      limit: LOCAL_CONSULT_EVENT_PAGE_LIMIT,
-    });
-    if (page.isErr()) {
-      return Result.err(page.error);
-    }
-    messages.push(...page.value.items.map(({ message }) => message));
-    if (page.value.nextAfterSeq === null) {
-      return Result.ok(messages);
-    }
-    afterSeq = page.value.nextAfterSeq;
-  }
 };
 
 export const createDefaultLocalConsultDeps = ({
@@ -326,6 +352,102 @@ const mapFailedFinishedOutcome = (
   }
 };
 
+const finalizeFinishedLocalRun = async ({
+  deps,
+  role,
+  target,
+  desktopId,
+  runId,
+  outcome,
+  abortSignal,
+  deadline,
+  now,
+  reader,
+  emitAudit,
+}: {
+  deps: LocalConsultDeps;
+  role: "worker" | "synthesizer";
+  target: ChatConsultLocalTarget;
+  desktopId: string;
+  runId: string;
+  outcome: Parameters<typeof mapFailedFinishedOutcome>[0];
+  abortSignal: AbortSignal;
+  deadline: number;
+  now: () => number;
+  reader: ReturnType<typeof createIncrementalTextReader>;
+  emitAudit: (
+    outcome: LocalConsultAuditRecord["outcome"],
+    desktopId: string | null,
+    runId: string | null,
+  ) => Promise<void>;
+}): Promise<LocalConsultExecutionResult> => {
+  const failedOutcome = mapFailedFinishedOutcome(outcome);
+  if (failedOutcome !== null) {
+    await emitAudit(failedOutcome.errorCode, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: failedOutcome.errorCode,
+      message: failedOutcome.message,
+      desktopId,
+      runId,
+    };
+  }
+  const drained = await reader.drain(deps, runId, abortSignal);
+  if (abortSignal.aborted) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.cancelled, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
+      message: "Cancelled.",
+      desktopId,
+      runId,
+    };
+  }
+  if (now() >= deadline) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.timeout, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
+      message: "Timed out waiting for local harness response.",
+      desktopId,
+      runId,
+    };
+  }
+  if (drained.isErr()) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.providerError, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
+      message: "Unable to read local completion response.",
+      desktopId,
+      runId,
+    };
+  }
+  const rawText = drained.value.text.trim();
+  if (rawText.length === 0) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.emptyResponse, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.emptyResponse,
+      message: "The local harness returned an empty response.",
+      desktopId,
+      runId,
+    };
+  }
+  const text =
+    role === "worker" && rawText.length > CHAT_CONSULT_MAX_ANSWER_CHARS
+      ? rawText.slice(0, CHAT_CONSULT_MAX_ANSWER_CHARS)
+      : rawText;
+  await emitAudit("completed", desktopId, runId);
+  return {
+    outcome: "completed",
+    text,
+    desktopId,
+    actualModelId: target.modelId,
+    runId,
+  };
+};
+
 const awaitLocalCompletionRun = async ({
   deps,
   role,
@@ -335,6 +457,8 @@ const awaitLocalCompletionRun = async ({
   abortSignal,
   timeoutMs,
   deadlineMs,
+  attempt = 1,
+  onProgress,
   emitAudit,
 }: {
   deps: LocalConsultDeps;
@@ -345,6 +469,8 @@ const awaitLocalCompletionRun = async ({
   abortSignal: AbortSignal;
   timeoutMs: number;
   deadlineMs?: number | undefined;
+  attempt?: number | undefined;
+  onProgress?: ((update: ConsultWorkerProgressUpdate) => void) | undefined;
   emitAudit: (
     outcome: LocalConsultAuditRecord["outcome"],
     desktopId: string | null,
@@ -355,6 +481,7 @@ const awaitLocalCompletionRun = async ({
   const pollMs = deps.pollMs ?? LOCAL_CONSULT_POLL_MS;
   const deadline = deadlineMs ?? now() + timeoutMs;
   const listener = deps.runBell.listen(runId);
+  const reader = createIncrementalTextReader();
   const isAborted = () => abortSignal.aborted;
 
   const cancelQuietly = async () => {
@@ -417,83 +544,19 @@ const awaitLocalCompletionRun = async ({
       }
 
       if (run.state === "finished") {
-        const failedOutcome = mapFailedFinishedOutcome(run.outcome);
-        if (failedOutcome !== null) {
-          await emitAudit(failedOutcome.errorCode, desktopId, runId);
-          return {
-            outcome: "failed",
-            errorCode: failedOutcome.errorCode,
-            message: failedOutcome.message,
-            desktopId,
-            runId,
-          };
-        }
-        const events = await readStoredCompletionEvents(
+        return await finalizeFinishedLocalRun({
           deps,
-          runId,
-          abortSignal,
-        );
-        if (isAborted()) {
-          await emitAudit(CHAT_CONSULT_ERROR_CODE.cancelled, desktopId, runId);
-          return {
-            outcome: "failed",
-            errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
-            message: "Cancelled.",
-            desktopId,
-            runId,
-          };
-        }
-        if (now() >= deadline) {
-          await emitAudit(CHAT_CONSULT_ERROR_CODE.timeout, desktopId, runId);
-          return {
-            outcome: "failed",
-            errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
-            message: "Timed out waiting for local harness response.",
-            desktopId,
-            runId,
-          };
-        }
-        if (events.isErr()) {
-          await emitAudit(
-            CHAT_CONSULT_ERROR_CODE.providerError,
-            desktopId,
-            runId,
-          );
-          return {
-            outcome: "failed",
-            errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
-            message: "Unable to read local completion response.",
-            desktopId,
-            runId,
-          };
-        }
-        const rawText = extractFinalTextFromEvents(events.value).trim();
-        if (rawText.length === 0) {
-          await emitAudit(
-            CHAT_CONSULT_ERROR_CODE.emptyResponse,
-            desktopId,
-            runId,
-          );
-          return {
-            outcome: "failed",
-            errorCode: CHAT_CONSULT_ERROR_CODE.emptyResponse,
-            message: "The local harness returned an empty response.",
-            desktopId,
-            runId,
-          };
-        }
-        const text =
-          role === "worker" && rawText.length > CHAT_CONSULT_MAX_ANSWER_CHARS
-            ? rawText.slice(0, CHAT_CONSULT_MAX_ANSWER_CHARS)
-            : rawText;
-        await emitAudit("completed", desktopId, runId);
-        return {
-          outcome: "completed",
-          text,
+          role,
+          target,
           desktopId,
-          actualModelId: target.modelId,
           runId,
-        };
+          outcome: run.outcome,
+          abortSignal,
+          deadline,
+          now,
+          reader,
+          emitAudit,
+        });
       }
 
       if (run.state === "lost" || run.state === "rejected") {
@@ -512,6 +575,13 @@ const awaitLocalCompletionRun = async ({
           desktopId,
           runId,
         };
+      }
+
+      if (onProgress !== undefined) {
+        const drained = await reader.drain(deps, runId, abortSignal);
+        if (drained.isOk() && drained.value.changed) {
+          onProgress({ attempt, preview: drained.value.text });
+        }
       }
 
       const remaining = deadline - now();
@@ -567,6 +637,8 @@ const executeLocalConsultCompletionOnce = async ({
   abortSignal,
   timeoutMs,
   deadlineMs,
+  attempt,
+  onProgress,
   excludeDesktopIds,
 }: {
   deps: LocalConsultDeps;
@@ -577,6 +649,8 @@ const executeLocalConsultCompletionOnce = async ({
   abortSignal: AbortSignal;
   timeoutMs: number;
   deadlineMs: number;
+  attempt: number;
+  onProgress?: ((update: ConsultWorkerProgressUpdate) => void) | undefined;
   excludeDesktopIds?: ReadonlySet<string> | undefined;
 }): Promise<LocalConsultExecutionResult> => {
   const emitAudit = async (
@@ -713,6 +787,8 @@ const executeLocalConsultCompletionOnce = async ({
         abortSignal,
         timeoutMs,
         deadlineMs,
+        attempt,
+        onProgress,
         emitAudit,
       });
     case "completion_busy":
@@ -754,6 +830,7 @@ export const executeLocalConsultCompletion = async (options: {
   evidence: ConsultEvidenceSnapshot;
   abortSignal: AbortSignal;
   timeoutMs: number;
+  onProgress?: ((update: ConsultWorkerProgressUpdate) => void) | undefined;
 }): Promise<LocalConsultExecutionResult> => {
   const now =
     options.deps.now ?? (() => Temporal.Now.instant().epochMilliseconds);
@@ -761,6 +838,7 @@ export const executeLocalConsultCompletion = async (options: {
   const first = await executeLocalConsultCompletionOnce({
     ...options,
     deadlineMs,
+    attempt: 1,
   });
   if (
     first.outcome === "completed" ||
@@ -775,10 +853,12 @@ export const executeLocalConsultCompletion = async (options: {
   if (remainingMs <= 0) {
     return first;
   }
+  options.onProgress?.({ attempt: 2, preview: "" });
   const second = await executeLocalConsultCompletionOnce({
     ...options,
     timeoutMs: remainingMs,
     deadlineMs,
+    attempt: 2,
     excludeDesktopIds: new Set([first.desktopId]),
   });
   return second.outcome === "failed" &&
@@ -911,6 +991,7 @@ export const executeLocalConsultToolSubagent = async ({
   linkedFolderId,
   abortSignal,
   timeoutMs,
+  onProgress,
 }: {
   deps: LocalConsultDeps;
   target: ChatConsultLocalTarget;
@@ -919,6 +1000,7 @@ export const executeLocalConsultToolSubagent = async ({
   linkedFolderId?: string | undefined;
   abortSignal: AbortSignal;
   timeoutMs: number;
+  onProgress?: ((update: ConsultWorkerProgressUpdate) => void) | undefined;
 }): Promise<LocalConsultExecutionResult> => {
   const emitAudit = async (
     outcome: LocalConsultAuditRecord["outcome"],
@@ -1043,6 +1125,8 @@ export const executeLocalConsultToolSubagent = async ({
         runId: startOutcome.runId,
         abortSignal,
         timeoutMs,
+        attempt: 1,
+        onProgress,
         emitAudit,
       });
     case "folder_busy":
