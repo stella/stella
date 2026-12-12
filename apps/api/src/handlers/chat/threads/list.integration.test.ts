@@ -4,6 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -48,8 +49,6 @@ import {
 // total count, and read for the whole page at once.
 
 type ThreadsCtx = Parameters<typeof getThreads.handler>[0];
-
-const PDF_MIME_TYPE = "application/pdf";
 
 let testDb: TestDatabase;
 let ids: TestIds;

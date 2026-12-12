@@ -5,6 +5,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { Loader } from "@stll/ui/loader";
@@ -21,7 +22,6 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -153,7 +153,7 @@ export const CompareVersionsPanel = ({
   };
 
   const comparableVersions = versions.filter(
-    ({ file }) => file?.mimeType === DOCX_MIME,
+    ({ file }) => file?.mimeType === DOCX_MIME_TYPE,
   );
   const selection = resolveCompareVersionSelection({
     currentFieldId,

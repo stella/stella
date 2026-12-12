@@ -10,11 +10,13 @@ import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { TEXT_PLAIN_MIME_TYPE } from "@/api/handlers/chat/attachment-validation";
 import {
   createChatAttachmentPart,
   getChatAttachmentUrl,
@@ -139,7 +141,7 @@ const createRawBoundary = () => {
 const STORED_PART_VALUE = "Jan Novák";
 
 const textDataUrl = (text: string) =>
-  toDataUrl(Buffer.from(text, "utf-8"), TEXT_PLAIN_MIME_TYPE);
+  toDataUrl(Buffer.from(text, "utf-8"), PLAIN_TEXT_MIME_TYPE);
 
 /** One stored part per part type, each carrying `STORED_PART_VALUE` in the
  *  content the provider would read. Typed over the part union, so a new part
@@ -163,7 +165,7 @@ const STORED_PART_CENSUS = {
     source: {
       type: "url",
       value: textDataUrl(`Notes on ${STORED_PART_VALUE}.`),
-      mimeType: TEXT_PLAIN_MIME_TYPE,
+      mimeType: PLAIN_TEXT_MIME_TYPE,
     },
     metadata: { filename: "notes.txt" },
   },
@@ -532,10 +534,10 @@ describe("chat third-party anonymization boundary", () => {
         parts: [
           createChatAttachmentPart({
             filename: "Jan Novák notes.txt",
-            mimeType: TEXT_PLAIN_MIME_TYPE,
+            mimeType: PLAIN_TEXT_MIME_TYPE,
             url: toDataUrl(
               Buffer.from("Secret notes for Jan Novák", "utf-8"),
-              TEXT_PLAIN_MIME_TYPE,
+              PLAIN_TEXT_MIME_TYPE,
             ),
           }),
         ],
@@ -557,7 +559,7 @@ describe("chat third-party anonymization boundary", () => {
     expect(part).toMatchObject({
       type: "document",
       metadata: { filename: "[PERSON_1] notes.txt" },
-      source: { mimeType: TEXT_PLAIN_MIME_TYPE },
+      source: { mimeType: PLAIN_TEXT_MIME_TYPE },
     });
     if (!part || !isChatAttachmentPart(part)) {
       throw new TypeError("Expected prepared attachment part");

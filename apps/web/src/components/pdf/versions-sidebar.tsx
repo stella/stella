@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -39,7 +40,7 @@ import type { VersionDiffSegment } from "@/components/versions/version-list";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
-import { DOCX_MIME, TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
+import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -331,7 +332,7 @@ export const VersionsSidebar = ({
       <ScrollArea className="flex-1" viewportRef={viewportRef}>
         <VersionList>
           {orderedVersions.map((version, idx) => {
-            const isDocx = version.file?.mimeType === DOCX_MIME;
+            const isDocx = version.file?.mimeType === DOCX_MIME_TYPE;
             return (
               <VersionItem
                 key={version.id}

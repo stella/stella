@@ -130,9 +130,6 @@ const makeDocxWithParts = async (opts: {
   return testDocxFile(await zip.generate({ compression: "store" }));
 };
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-
 const fakeOrgId = toSafeId<"organization">("org_test");
 const fakeUserId = toSafeId<"user">("user_test");
 
@@ -141,7 +138,7 @@ const { scopedDb: stubScopedDb, safeDb: stubSafeDb } = createScopedDbMock({
 });
 
 const makeDocxFile = async (docx: ScannedFile) =>
-  new File([docx.bytes], "test.docx", { type: DOCX_MIME });
+  new File([docx.bytes], "test.docx", { type: DOCX_MIME_TYPE });
 
 const CLIENT_NAME_FIELD: FieldMeta = {
   path: "clientName",

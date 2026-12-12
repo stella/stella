@@ -10,13 +10,15 @@ import {
 import { inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  PLAIN_TEXT_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { userFiles } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
-import { TEXT_PLAIN_MIME_TYPE } from "@/api/handlers/chat/attachment-validation";
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -83,7 +85,7 @@ const attachmentMessage = (
     parts: [
       createChatAttachmentPart({
         filename,
-        mimeType: TEXT_PLAIN_MIME_TYPE,
+        mimeType: PLAIN_TEXT_MIME_TYPE,
         url: toUserFileUrl(fileId),
       }),
     ],
@@ -100,7 +102,7 @@ beforeAll(async () => {
 
   const ownFileKey = createUserFileKey({
     fileId: ownFileId,
-    mimeType: TEXT_PLAIN_MIME_TYPE,
+    mimeType: PLAIN_TEXT_MIME_TYPE,
     organizationId: ids.orgA,
   });
   const ownXlsxFileKey = createUserFileKey({
@@ -115,7 +117,7 @@ beforeAll(async () => {
   });
   const foreignFileKey = createUserFileKey({
     fileId: foreignFileId,
-    mimeType: TEXT_PLAIN_MIME_TYPE,
+    mimeType: PLAIN_TEXT_MIME_TYPE,
     organizationId: ids.orgB,
   });
 
@@ -124,7 +126,7 @@ beforeAll(async () => {
       id: ownFileId,
       userId: ids.userA1,
       fileName: STORED_NAME,
-      mimeType: TEXT_PLAIN_MIME_TYPE,
+      mimeType: PLAIN_TEXT_MIME_TYPE,
       sizeBytes: attachmentBytes.byteLength,
       sha256Hex: "a".repeat(64),
       s3Key: ownFileKey,
@@ -154,7 +156,7 @@ beforeAll(async () => {
       id: foreignFileId,
       userId: ids.userB1,
       fileName: sanitizeFilename("other-tenant-brief.txt"),
-      mimeType: TEXT_PLAIN_MIME_TYPE,
+      mimeType: PLAIN_TEXT_MIME_TYPE,
       sizeBytes: attachmentBytes.byteLength,
       sha256Hex: "b".repeat(64),
       s3Key: foreignFileKey,
@@ -258,7 +260,7 @@ describe("chat attachment hydration provenance", () => {
         fileName: STORED_NAME,
         s3Key: createUserFileKey({
           fileId: ownFileId,
-          mimeType: TEXT_PLAIN_MIME_TYPE,
+          mimeType: PLAIN_TEXT_MIME_TYPE,
           organizationId: ids.orgA,
         }),
       },

@@ -14,6 +14,7 @@ import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
 
@@ -60,8 +61,6 @@ const runPostgresTests =
   process.env["STELLA_RUN_POSTGRES_TESTS"] === "true" &&
   databaseUrl !== undefined;
 const BUCKET = process.env["S3_BUCKET"] ?? "stella";
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const pidColumns = { pid: sql<number>`pg_backend_pid()` };
 const identity = sql`(SELECT 1) AS backend_identity`;
 const backendPid = (rows: { pid: number }[]) =>
@@ -165,7 +164,7 @@ const seedMatter = async (
       version: 1,
       id: fileId,
       fileName: "Agreement.docx",
-      mimeType: DOCX_MIME,
+      mimeType: DOCX_MIME_TYPE,
       sizeBytes: bytes.byteLength,
       encrypted: false,
       sha256Hex: "a".repeat(64),
@@ -178,10 +177,10 @@ const seedMatter = async (
       organizationId,
       workspaceId,
       fileId,
-      mimeType: DOCX_MIME,
+      mimeType: DOCX_MIME_TYPE,
     }),
     bytes,
-    DOCX_MIME,
+    DOCX_MIME_TYPE,
   );
   return { entityId, organizationId, userId, workspaceId };
 };

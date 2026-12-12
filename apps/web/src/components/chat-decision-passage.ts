@@ -17,7 +17,8 @@ import type { PastedTextAttrs } from "@/components/chat-pasted-text-extension";
 import { toSafeId } from "@/lib/safe-id";
 
 /** The drag payload type; a plain-text copy rides alongside for other targets. */
-export const DECISION_PASSAGE_MIME = "application/x-stella-decision-passage";
+export const DECISION_PASSAGE_MIME_TYPE =
+  "application/x-stella-decision-passage";
 
 const decisionPassageSchema = v.strictObject({
   caseNumber: v.pipe(v.string(), v.trim(), v.nonEmpty()),
@@ -32,7 +33,7 @@ export const writeDecisionPassage = (
   dataTransfer: DataTransfer,
   passage: DecisionPassage,
 ): void => {
-  dataTransfer.setData(DECISION_PASSAGE_MIME, JSON.stringify(passage));
+  dataTransfer.setData(DECISION_PASSAGE_MIME_TYPE, JSON.stringify(passage));
   dataTransfer.setData("text/plain", passage.quote);
   dataTransfer.effectAllowed = "copy";
 };
@@ -40,7 +41,7 @@ export const writeDecisionPassage = (
 export const readDecisionPassage = (
   dataTransfer: Pick<DataTransfer, "getData">,
 ): DecisionPassage | null => {
-  const raw = dataTransfer.getData(DECISION_PASSAGE_MIME);
+  const raw = dataTransfer.getData(DECISION_PASSAGE_MIME_TYPE);
   if (raw === "") {
     return null;
   }

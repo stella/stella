@@ -24,6 +24,9 @@ export const ODS_MIME_TYPE = "application/vnd.oasis.opendocument.spreadsheet";
 export const ODP_MIME_TYPE = "application/vnd.oasis.opendocument.presentation";
 export const RTF_MIME_TYPE = "application/rtf";
 export const EPUB_MIME_TYPE = "application/epub+zip";
+export const PLAIN_TEXT_MIME_TYPE = "text/plain";
+export const MARKDOWN_MIME_TYPE = "text/markdown";
+export const CSV_MIME_TYPE = "text/csv";
 export const EML_MIME_TYPE = "message/rfc822";
 export const MSG_MIME_TYPE = "application/vnd.ms-outlook";
 /**

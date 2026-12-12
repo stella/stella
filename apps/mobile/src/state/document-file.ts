@@ -22,6 +22,7 @@ import {
   type UnscannedContentReason,
 } from "@stll/api-contract/file-scan-warnings";
 import { mailboxPreviewSchema } from "@stll/api-contract/mailbox";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   type SignaturePreview,
   signaturePreviewSchema,
@@ -35,10 +36,6 @@ import type { AccessTokenSource } from "@/connection/session";
 import { ApiRequestError, requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import { entityPath } from "@/state/matter-entities";
-
-export const DOCX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const PDF_MIME_TYPE = "application/pdf";
 
 /**
  * Where a file opens: a Word document in folio and a PDF in pdf.js, both the

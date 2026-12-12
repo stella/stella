@@ -9,6 +9,7 @@ import type {
 
 import { useTranslations } from "use-intl";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { DocxCompatibility } from "@stll/folio-react";
 import { Button } from "@stll/ui/button";
 import type { ContextMenuSurfaceOpenEvent } from "@stll/ui/entity-actions";
@@ -63,7 +64,6 @@ import { useFileTabEntity } from "@/components/inspector/use-file-tab-entity";
 import { useMarkdownFileDraft } from "@/components/inspector/use-markdown-file-draft";
 import { PeekSuspenseFallback } from "@/components/pdf/peek/peek-pdf-viewer";
 import { env } from "@/env";
-import { PDF_MIME } from "@/lib/consts";
 import type { getDesktopEditFileType } from "@/lib/desktop-edit-formats";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -204,7 +204,11 @@ const getFileTabEditorState = ({
         canUpdateEntity,
         entityId: tab.entityId,
         file: isPdfDisplay
-          ? { fieldId: tab.id, mimeType: PDF_MIME, propertyId: filePropertyId }
+          ? {
+              fieldId: tab.id,
+              mimeType: PDF_MIME_TYPE,
+              propertyId: filePropertyId,
+            }
           : null,
         isCurrentVersion: isCurrentFileField,
         workspaceId: tab.workspaceId,

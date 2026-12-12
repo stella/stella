@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { DESKTOP_HANDOFF_FAILURE } from "@stll/api-contract/desktop-handoff";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   decidePdfSigningPoll,
@@ -12,7 +13,6 @@ import {
   resolvePdfSignTarget,
   resolveSavedPdfSignTarget,
 } from "@/components/inspector/pdf-signing.logic";
-import { PDF_MIME } from "@/lib/consts";
 
 const NOW = Date.UTC(2026, 8, 21, 12, 0, 0);
 
@@ -348,9 +348,9 @@ describe("resolveSavedPdfSignTarget", () => {
             "field-old-property",
             "property-1",
             "file-original",
-            PDF_MIME,
+            PDF_MIME_TYPE,
           ),
-          fileField("field-saved", "property-2", "file-saved", PDF_MIME),
+          fileField("field-saved", "property-2", "file-saved", PDF_MIME_TYPE),
         ],
         savedFileId: "file-saved",
         target,
@@ -370,7 +370,7 @@ describe("resolveSavedPdfSignTarget", () => {
             "field-old-property",
             "property-1",
             "file-original",
-            PDF_MIME,
+            PDF_MIME_TYPE,
           ),
         ],
         savedFileId: "file-saved",

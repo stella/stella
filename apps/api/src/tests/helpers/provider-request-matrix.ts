@@ -11,10 +11,13 @@ import type { ReasoningEffort, TanStackAIProvider } from "@stll/ai-catalog";
 import { CHAT_SEND_MODE, CHAT_SEND_MODES } from "@stll/anonymize-chat";
 import { CHAT_RUN_MODE } from "@stll/api-contract/chat-turn-request";
 import type { ChatRunMode } from "@stll/api-contract/chat-turn-request";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  CSV_MIME_TYPE,
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import { modelAcceptsDocumentAttachment } from "@/api/handlers/chat/attachment-modality";
-import { TEXT_CSV_MIME_TYPE } from "@/api/handlers/chat/attachment-validation";
 import { canHydrateFilePartAsPlainText } from "@/api/handlers/chat/upload-files";
 import { isChatModelReasoningEffortAvailable } from "@/api/lib/chat-model-selection";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
@@ -76,7 +79,7 @@ export const ATTACHMENTS = {
   none: undefined,
   image: { fileName: "scan.png", mimeType: "image/png" },
   pdf: { fileName: "brief.pdf", mimeType: PDF_MIME_TYPE },
-  text: { fileName: "ledger.csv", mimeType: TEXT_CSV_MIME_TYPE },
+  text: { fileName: "ledger.csv", mimeType: CSV_MIME_TYPE },
   office: { fileName: "draft.docx", mimeType: DOCX_MIME_TYPE },
 } as const satisfies Record<
   string,
@@ -228,7 +231,7 @@ const PREDICATES: Readonly<Record<string, Predicate>> = {
     if (
       attachment === undefined ||
       (attachment.mimeType !== PDF_MIME_TYPE &&
-        attachment.mimeType !== TEXT_CSV_MIME_TYPE)
+        attachment.mimeType !== CSV_MIME_TYPE)
     ) {
       return true;
     }
@@ -271,7 +274,7 @@ const PREDICATES: Readonly<Record<string, Predicate>> = {
       combination.attempt === "primary" ||
       attachment === undefined ||
       (attachment.mimeType !== PDF_MIME_TYPE &&
-        attachment.mimeType !== TEXT_CSV_MIME_TYPE)
+        attachment.mimeType !== CSV_MIME_TYPE)
     ) {
       return true;
     }

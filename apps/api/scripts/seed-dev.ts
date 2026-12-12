@@ -34,7 +34,11 @@ import type {
   TimeEntryStatus,
   WorkspaceContactRole,
 } from "@stll/api-contract";
-import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  EML_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { ConditionNode } from "@stll/conditions";
@@ -214,9 +218,6 @@ const caseLawSeedProfile: CaseLawSeedProfile =
 
 const fileExtRe = /\.(?:pdf|docx|eml)$/u;
 
-const PDF_MIME = "application/pdf" as const;
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document" as const;
 const HEAVY_MATTER_LABEL = "ws-heavy-virtualization";
 // Rows per multi-row INSERT; well under the bind-parameter cap for these tables.
 const SEED_INSERT_CHUNK_SIZE = 500;
@@ -561,7 +562,7 @@ const createSeedEmailAttachment = (
 ): { mimeType: string; bytes: Buffer } => {
   if (attachment.type === "pdf") {
     return {
-      mimeType: PDF_MIME,
+      mimeType: PDF_MIME_TYPE,
       bytes: createTextPdf(attachment.title, attachment.bodyText),
     };
   }
@@ -621,7 +622,7 @@ type SeedFileFormat =
   | {
       type: "docx";
       extension: "docx";
-      mimeType: typeof DOCX_MIME;
+      mimeType: typeof DOCX_MIME_TYPE;
     }
   | {
       type: "email";
@@ -632,12 +633,12 @@ type SeedFileFormat =
   | {
       type: "pdf";
       extension: "pdf";
-      mimeType: typeof PDF_MIME;
+      mimeType: typeof PDF_MIME_TYPE;
     };
 
 const resolveSeedFileFormat = (fileName: string): SeedFileFormat => {
   if (fileName.endsWith(".docx")) {
-    return { type: "docx", extension: "docx", mimeType: DOCX_MIME };
+    return { type: "docx", extension: "docx", mimeType: DOCX_MIME_TYPE };
   }
   const email = Object.hasOwn(seedEmails, fileName)
     ? seedEmails[fileName]
@@ -650,7 +651,7 @@ const resolveSeedFileFormat = (fileName: string): SeedFileFormat => {
       email,
     };
   }
-  return { type: "pdf", extension: "pdf", mimeType: PDF_MIME };
+  return { type: "pdf", extension: "pdf", mimeType: PDF_MIME_TYPE };
 };
 
 // ─── Documents per workspace ────────────────────────────
@@ -3598,7 +3599,7 @@ export async function seed(organizationId?: string, userId?: string) {
           type: "file",
           id: baseFileId,
           fileName: SUPPLIER_AGREEMENT.baseFileName,
-          mimeType: DOCX_MIME,
+          mimeType: DOCX_MIME_TYPE,
           sizeBytes: baseIdentity.sizeBytes,
           encrypted: false,
           sha256Hex: baseIdentity.sha256Hex,

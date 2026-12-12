@@ -11,6 +11,7 @@ import type { EInvoicePreview } from "@stll/api-contract/e-invoice";
 import type { EmailReading } from "@stll/api-contract/email-reading";
 import type { UnscannedContentReason } from "@stll/api-contract/file-scan-warnings";
 import type { MailboxPreview } from "@stll/api-contract/mailbox";
+import { DOCX_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { SignaturePreview } from "@stll/api-contract/signature";
 import type { signedDossierPreviewSchema } from "@stll/api-contract/signed-dossier";
 import type { ZipArchivePreview } from "@stll/api-contract/zip-archive";
@@ -47,11 +48,6 @@ const SESSION: StoredSession = {
   refreshToken: "refresh-1",
   userId: "user-1",
 };
-
-const DOCX =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const XLSX =
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 const sourceFor = (fetch: Fetch) => {
   const store = createSessionStore({
@@ -105,7 +101,7 @@ const history = (
         : {
             propertyId: "property-1",
             fileName: "Smlouva.docx",
-            mimeType: DOCX,
+            mimeType: DOCX_MIME_TYPE,
             unscannedContent: [],
             ...version.file,
             sizeBytes: 1200,
@@ -184,13 +180,13 @@ const delivered = (mimeType: string, extra: object = {}) => ({
 
 describe("where a file opens", () => {
   test("a Word document in folio and a PDF in pdf.js", () => {
-    expect(viewerFor(DOCX)).toBe("docx");
+    expect(viewerFor(DOCX_MIME_TYPE)).toBe("docx");
     expect(viewerFor("application/pdf")).toBe("pdf");
     expect(viewerFor("Application/PDF; charset=binary")).toBe("pdf");
   });
 
   test("anything else in Quick Look", () => {
-    expect(viewerFor(XLSX)).toBe("quick-look");
+    expect(viewerFor(XLSX_MIME_TYPE)).toBe("quick-look");
     expect(viewerFor("image/jpeg")).toBe("quick-look");
     expect(viewerFor("message/rfc822")).toBe("quick-look");
     expect(viewerFor("")).toBe("quick-look");
@@ -430,7 +426,7 @@ describe("reading a document's file", () => {
       {
         part: "attachment:0",
         fileName: "smlouva-o-dilo-navrh.docx",
-        mediaType: DOCX,
+        mediaType: DOCX_MIME_TYPE,
         sizeBytes: 38_912,
       },
       {
@@ -1286,7 +1282,7 @@ describe("reading a document's file", () => {
     await open("attachment:4", "application/vnd.wordperfect");
     expect(calls.at(-1)).toContain("purpose=display");
     // while a Word document, a PDF and text open whole, as themselves.
-    for (const mediaType of [DOCX, "application/pdf", "text/plain"]) {
+    for (const mediaType of [DOCX_MIME_TYPE, "application/pdf", "text/plain"]) {
       await open("attachment:0", mediaType);
       expect(calls.at(-1)).toContain("purpose=download");
     }
@@ -1300,7 +1296,7 @@ describe("reading a document's file", () => {
               { id: "version-1", file: { fieldId: "field-1" } },
             ]),
           )
-        : Response.json(delivered(DOCX, { encrypted: true })),
+        : Response.json(delivered(DOCX_MIME_TYPE, { encrypted: true })),
     );
     const result = await read(fetch);
     expect(result.isOk() && result.value.viewer).toBe("quick-look");

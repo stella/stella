@@ -11,11 +11,11 @@ import {
   isFilePartConvertedMediaType,
   isFilePartTextMediaType,
 } from "@stll/api-contract/file-parts";
-import { isEmailMimeType } from "@stll/api-contract/mime-types";
+import { DOCX_MIME_TYPE, isEmailMimeType } from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import type { TranslationKey } from "@/i18n/types";
-import { DOCX_MIME, getNativeOfficeViewerFormat } from "@/lib/consts";
+import { getNativeOfficeViewerFormat } from "@/lib/consts";
 
 /**
  * How a part of a file (an email's attachment, a data-box file, a signed
@@ -53,7 +53,7 @@ export const filePartPreviewKind = (mediaType: string): FilePartPreviewKind => {
   if (normalized === "application/pdf") {
     return FILE_PART_PREVIEW_KIND.pdf;
   }
-  if (normalized === DOCX_MIME) {
+  if (normalized === DOCX_MIME_TYPE) {
     return FILE_PART_PREVIEW_KIND.docx;
   }
   const office = getNativeOfficeViewerFormat(normalized);

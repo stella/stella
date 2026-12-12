@@ -12,6 +12,7 @@ import { Result } from "better-result";
 import type { UnhandledException } from "better-result";
 import { useDebouncedCallback } from "use-debounce";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { fetchWithTimeout } from "@stll/fetch";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { useLatest } from "@stll/ui/use-latest";
@@ -19,7 +20,6 @@ import { useLatest } from "@stll/ui/use-latest";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import type { APIError } from "@/lib/errors/api";
@@ -240,7 +240,7 @@ export const useEditSession = ({
     }
 
     const file = new File([docxBuffer], session.fileName, {
-      type: DOCX_MIME,
+      type: DOCX_MIME_TYPE,
     });
 
     // A request that never gets an answer still has a cause to report.

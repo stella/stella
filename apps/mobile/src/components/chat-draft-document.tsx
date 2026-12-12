@@ -5,6 +5,7 @@ import { StyleSheet, useColorScheme, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { Sheet } from "@stll/ui/sheet";
 import { Text } from "@stll/ui/text";
@@ -20,9 +21,6 @@ import { AlertTriangleIcon, CheckIcon, InfoIcon } from "@/icons.gen";
 import type { ChatDraftDocument } from "@/state/chat-documents";
 import { draftTitleFallback } from "@/state/chat-documents";
 import { useUiColors } from "@/theme";
-
-const DOCX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 /** The draft's pages never ask the app for bytes, edit or save. */
 const IGNORED = () => undefined;

@@ -68,7 +68,7 @@ import {
   useTemplateCategoryLabels,
 } from "@/routes/knowledge/-components/template-category-sidebar";
 import type { TemplateCategoryItem } from "@/routes/knowledge/-components/template-category-sidebar";
-import { TEMPLATE_DRAG_MIME } from "@/routes/knowledge/-components/template-drag";
+import { TEMPLATE_DRAG_MIME_TYPE } from "@/routes/knowledge/-components/template-drag";
 import { TemplateLanguagesField } from "@/routes/knowledge/-components/template-languages-field";
 import { filterTemplateTagSuggestions } from "@/routes/knowledge/-components/template-studio-search.logic";
 import { TemplateUpload } from "@/routes/knowledge/-components/template-upload";
@@ -419,7 +419,7 @@ const MemberTemplateRow = ({
   }
 
   const handleDragStart = (e: React.DragEvent) => {
-    e.dataTransfer.setData(TEMPLATE_DRAG_MIME, template.id);
+    e.dataTransfer.setData(TEMPLATE_DRAG_MIME_TYPE, template.id);
     e.dataTransfer.effectAllowed = "move";
   };
 

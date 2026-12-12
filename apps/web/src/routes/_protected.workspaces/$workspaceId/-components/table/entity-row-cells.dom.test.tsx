@@ -39,7 +39,7 @@ const { ActionCapabilitiesProvider } =
 const { resolveActionCapabilities } =
   await import("@/lib/organization/feature-access/action-capabilities.logic");
 const { roleOptions } = await import("@/lib/auth-queries");
-const { DOCX_MIME } = await import("@/lib/consts");
+const { DOCX_MIME_TYPE } = await import("@stll/api-contract/mime-types");
 const { propertiesOptions } =
   await import("@/lib/workspaces/queries/properties");
 const { toSafeId } = await import("@/lib/safe-id");
@@ -122,7 +122,7 @@ const documentRow: TableTreeNode = {
         type: "file",
         id: toSafeId<"userFile">("file-document-0"),
         fileName: FILE_NAME,
-        mimeType: DOCX_MIME,
+        mimeType: DOCX_MIME_TYPE,
         sizeBytes: 10,
         encrypted: false,
         sha256Hex: "0".repeat(64),

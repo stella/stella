@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { AiActionIcon, SparklesIcon, UploadIcon } from "@stll/ui/icons";
@@ -11,7 +12,7 @@ import { TextSeparator } from "@stll/ui/separator";
 import { cn } from "@stll/ui/utils";
 
 import { api } from "@/lib/api";
-import { DOCX_MIME, isDocxFile } from "@/lib/consts";
+import { isDocxFile } from "@/lib/consts";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
@@ -69,7 +70,7 @@ export const TemplateUpload = ({
         atob(unwrapApiResponse(response).docxBase64),
         (ch) => ch.codePointAt(0) ?? 0,
       );
-      const prepared = new File([bytes], file.name, { type: DOCX_MIME });
+      const prepared = new File([bytes], file.name, { type: DOCX_MIME_TYPE });
       const discovered = await api.templates.discover.post({ file: prepared });
       if (discovered.error) {
         throw toAPIError(discovered.error);

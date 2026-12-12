@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { DOCUMENT_PROPERTY_KEYS } from "@stll/api-contract";
 import type { DocumentProperty } from "@stll/api-contract";
+import {
+  DOCX_MIME_TYPE,
+  ODT_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -17,11 +22,6 @@ import {
   scrubDocumentProperties,
   writeDocumentProperties,
 } from "./document-properties";
-
-const DOCX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const ODT_MIME_TYPE = "application/vnd.oasis.opendocument.text";
-const PDF_MIME_TYPE = "application/pdf";
 
 const toArrayBuffer = (source: Uint8Array): ArrayBuffer => {
   const buffer = new ArrayBuffer(source.byteLength);

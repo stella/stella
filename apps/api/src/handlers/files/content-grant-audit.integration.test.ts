@@ -29,6 +29,7 @@ import {
   XML_FILE_FORMAT,
 } from "@stll/api-contract/legal-file-formats";
 import {
+  DOC_MIME_TYPE,
   DOCX_MIME_TYPE,
   EML_MIME_TYPE,
   PDF_MIME_TYPE,
@@ -179,8 +180,6 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 // bound to the actor, the matter and the document: an access for an inline
 // view, a download for a saved copy. The rows are read back from the database
 // the handlers wrote to.
-
-const DOC_MIME_TYPE = "application/msword";
 
 const contentGrantFromUrl = (url: string): string =>
   decodeURIComponent(new URL(url).pathname.split("/").at(-1) ?? "");

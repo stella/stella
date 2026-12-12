@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { apiPut, apiStatus, apiUploadDocx } from "../helpers/api";
 import { createUploadedDocumentRoute } from "../helpers/document";
 import {
@@ -22,8 +24,6 @@ import {
   type TestWorkspace,
 } from "../helpers/workspace";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 
 test.describe("find in table", () => {
@@ -67,7 +67,7 @@ test.describe("find in table", () => {
             request,
             testWorkspace.id,
             testWorkspace.filePropertyId,
-            { name, mimeType: DOCX_MIME, buffer: docx },
+            { name, mimeType: DOCX_MIME_TYPE, buffer: docx },
           ),
       ),
     );
@@ -171,7 +171,7 @@ test.describe("find in table", () => {
             request,
             testWorkspace.id,
             testWorkspace.filePropertyId,
-            { name, mimeType: DOCX_MIME, buffer: docx },
+            { name, mimeType: DOCX_MIME_TYPE, buffer: docx },
           ),
       ),
     );
@@ -256,7 +256,7 @@ test.describe("find in table", () => {
             request,
             testWorkspace.id,
             testWorkspace.filePropertyId,
-            { name, mimeType: DOCX_MIME, buffer: docx },
+            { name, mimeType: DOCX_MIME_TYPE, buffer: docx },
           ),
       ),
       apiPut(request, `/views/${testWorkspace.id}`, {
@@ -388,7 +388,11 @@ test.describe("find in table", () => {
       request,
       testWorkspace.id,
       testWorkspace.filePropertyId,
-      { name: rowName, mimeType: DOCX_MIME, buffer: await readFile(DOCX_PATH) },
+      {
+        name: rowName,
+        mimeType: DOCX_MIME_TYPE,
+        buffer: await readFile(DOCX_PATH),
+      },
     );
 
     const { cookies } = await request.storageState();
@@ -491,7 +495,11 @@ test.describe("find in table", () => {
       request,
       testWorkspace.id,
       testWorkspace.filePropertyId,
-      { name: rowName, mimeType: DOCX_MIME, buffer: await readFile(DOCX_PATH) },
+      {
+        name: rowName,
+        mimeType: DOCX_MIME_TYPE,
+        buffer: await readFile(DOCX_PATH),
+      },
     );
 
     const { cookies } = await request.storageState();

@@ -13,6 +13,7 @@ import {
   type SafeId,
 } from "@stll/api-contract";
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import { sleep } from "@stll/concurrency/sleep";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/browser";
@@ -28,7 +29,6 @@ import { requestOutlookApi } from "@/lib/outlook-api-client";
 import { OutlookAPIError } from "@/lib/outlook-api-error";
 import type { WorkspaceSummary } from "@/types";
 
-const EMAIL_MIME_TYPE = "message/rfc822";
 const FINALIZE_TIMEOUT_MS = 120_000;
 /** Waits before the second and third finalize attempts. */
 const FINALIZE_RETRY_DELAYS_MS = [1000, 3000] as const;
@@ -302,7 +302,7 @@ export const fileEmailToMatter = async (
       propertyId,
       parentId: null,
       name: eml.name,
-      mimeType: EMAIL_MIME_TYPE,
+      mimeType: EML_MIME_TYPE,
       size: bytes.byteLength,
       sha256Hex: await sha256Hex(bytes),
     },

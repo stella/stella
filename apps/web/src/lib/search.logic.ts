@@ -1,12 +1,15 @@
 import { panic } from "better-result";
 
-import { isEmailMimeType } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  isEmailMimeType,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import type {
   GlobalSearchHit,
   GlobalSearchResultType,
 } from "@/lib/api-contract";
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
 import { getSearchTextCandidates } from "@/lib/search-text";
 import type { SearchTextQuery } from "@/lib/search-text";
 
@@ -208,7 +211,7 @@ export type NativeSearchDocumentPreviewTarget = {
   entityId: string;
   fieldId: string;
   filePurpose: "display" | "native-display";
-  mimeType: typeof DOCX_MIME | typeof PDF_MIME;
+  mimeType: typeof DOCX_MIME_TYPE | typeof PDF_MIME_TYPE;
   workspaceId: string;
 };
 
@@ -232,7 +235,7 @@ export const getNativeSearchDocumentPreviewTarget = (
     return null;
   }
 
-  if (hit.mimeType === PDF_MIME) {
+  if (hit.mimeType === PDF_MIME_TYPE) {
     return {
       entityId: hit.entityId,
       fieldId: hit.fileFieldId,
@@ -242,7 +245,7 @@ export const getNativeSearchDocumentPreviewTarget = (
     };
   }
 
-  if (hit.mimeType === DOCX_MIME) {
+  if (hit.mimeType === DOCX_MIME_TYPE) {
     return {
       entityId: hit.entityId,
       fieldId: hit.fileFieldId,

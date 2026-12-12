@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
 
 import { scanMediaType } from "@/api/lib/file-scan/media-type";
@@ -38,10 +39,10 @@ describe("scan media type", () => {
   });
 
   test("lookup sets hold the same essence a declared type normalizes to", () => {
-    const docx =
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     expect(
-      OOXML_MIME_TYPES.has(scanMediaType(`${docx.toUpperCase()}; v=1`)),
+      OOXML_MIME_TYPES.has(
+        scanMediaType(`${DOCX_MIME_TYPE.toUpperCase()}; v=1`),
+      ),
     ).toBe(true);
   });
 });

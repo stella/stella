@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { DOCX_MIME } from "@/lib/consts";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 export const PDF_COLOR_MODES = ["light", "dark", "system"] as const;
 
@@ -14,7 +14,7 @@ export type PDFColorMode = (typeof PDF_COLOR_MODES)[number];
  * toolbar that replaces it has it.
  */
 export const hasPDFColorControl = (mimeType: string): boolean =>
-  mimeType !== DOCX_MIME && !mimeType.startsWith("image/");
+  mimeType !== DOCX_MIME_TYPE && !mimeType.startsWith("image/");
 
 type ResolvePDFInvertColorsOptions = {
   colorMode: PDFColorMode;

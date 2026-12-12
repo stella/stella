@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback } from "@stll/ui/effects";
@@ -20,7 +21,7 @@ import {
 } from "@/components/skill-body-markdown";
 import Tooltip from "@/components/tooltip";
 import { api } from "@/lib/api";
-import { isMarkdownFile, PDF_MIME } from "@/lib/consts";
+import { isMarkdownFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -49,7 +50,7 @@ const detectRenderMode = (
   resourcePath: string,
 ): RenderMode => {
   const mime = mimeType.toLowerCase();
-  if (mime === PDF_MIME || resourcePath.toLowerCase().endsWith(".pdf")) {
+  if (mime === PDF_MIME_TYPE || resourcePath.toLowerCase().endsWith(".pdf")) {
     return "pdf";
   }
   if (isMarkdownFile({ fileName: resourcePath, mimeType })) {

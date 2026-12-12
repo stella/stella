@@ -6,7 +6,7 @@ import {
   REALTIME_EVENT_TYPE,
   RESOURCE_TYPE,
 } from "@stll/api-contract";
-import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
@@ -74,8 +74,6 @@ let intentStatuses: string[] = [];
 let putsAtIntentReservation: number[] = [];
 
 /** The key `createFileKey` hands the writer for this input. */
-const DOCX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const OBJECT_KEY = createFileKey({
   organizationId: toSafeId<"organization">("org_1"),
   workspaceId: toSafeId<"workspace">("ws_1"),

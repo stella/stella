@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import fc from "fast-check";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
 
 import { filterVisibleDocuments } from "@/components/workspaces/matter-document-picker.logic";
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
 
 const SEARCH_TEXT_MAX_CHARACTERS = 24;
 const GENERATED_DOCUMENTS_MAX_COUNT = 40;
@@ -14,7 +14,7 @@ const EXPECTED_VISIBLE_DOCUMENT_LIMIT = 30;
 const document = (
   entityId: string,
   name: string,
-  mimeType: string = DOCX_MIME,
+  mimeType: string = DOCX_MIME_TYPE,
 ) => ({
   entityId,
   fileName: `${entityId}.docx`,
@@ -61,7 +61,7 @@ describe("document picker search", () => {
   it("folds accents and case while preserving source order", () => {
     const files = [
       document("first", "CAFÉ contract"),
-      document("second", "cafe note", PDF_MIME),
+      document("second", "cafe note", PDF_MIME_TYPE),
     ];
 
     expect(
@@ -71,7 +71,7 @@ describe("document picker search", () => {
 
   it("keeps all supported documents for an empty query and excludes other file types", () => {
     const files = [
-      document("pdf", "Brief", PDF_MIME),
+      document("pdf", "Brief", PDF_MIME_TYPE),
       document("other", "Brief", "text/plain"),
       document("docx", "Brief"),
     ];
@@ -122,7 +122,11 @@ it("document picker filtering keeps the supported documents whose name matches",
         fc.record({
           entityId: fc.string(),
           fileName: searchText,
-          mimeType: fc.constantFrom(DOCX_MIME, PDF_MIME, "text/plain"),
+          mimeType: fc.constantFrom(
+            DOCX_MIME_TYPE,
+            PDF_MIME_TYPE,
+            "text/plain",
+          ),
           name: fc.option(searchText, { nil: null }),
         }),
         { maxLength: GENERATED_DOCUMENTS_MAX_COUNT },
@@ -132,7 +136,8 @@ it("document picker filtering keeps the supported documents whose name matches",
         const expected = files
           .filter(
             (file) =>
-              (file.mimeType === DOCX_MIME || file.mimeType === PDF_MIME) &&
+              (file.mimeType === DOCX_MIME_TYPE ||
+                file.mimeType === PDF_MIME_TYPE) &&
               matchesFolded(file.name ?? file.fileName, query),
           )
           .slice(0, EXPECTED_VISIBLE_DOCUMENT_LIMIT);

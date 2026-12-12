@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   AnimatedPreview,
   AnimatedPreviewMotion,
@@ -30,7 +31,6 @@ import {
 import { stateHue } from "@/features/avt/state-chip";
 import type { ClaimState } from "@/features/avt/types";
 import type { TranslationKey } from "@/i18n/types";
-import { DOCX_MIME } from "@/lib/consts";
 import { toSafeId } from "@/lib/safe-id";
 import type { ViewLayoutType, WorkspaceEntity } from "@/lib/types";
 import type { CalendarTask } from "@/lib/workspaces/queries/calendar-tasks";
@@ -229,7 +229,7 @@ const TablePreview = () => {
           <EntityKindIcon
             className="size-3.5 shrink-0"
             kind="document"
-            mimeType={DOCX_MIME}
+            mimeType={DOCX_MIME_TYPE}
           />
         }
         name={SAMPLE_NAMES.contract}
@@ -291,7 +291,7 @@ const ListPreview = () => (
       <EntityKindIcon
         className="size-3.5 shrink-0"
         kind="document"
-        mimeType={DOCX_MIME}
+        mimeType={DOCX_MIME_TYPE}
       />
       <TruncatedText>{SAMPLE_NAMES.contract}</TruncatedText>
     </span>

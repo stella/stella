@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { PPTX_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOC_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import type { FieldContent } from "@/api/db/schema-validators";
 
@@ -9,16 +14,14 @@ import { decidePdfDerivativeAction } from "./file-derivative-decision";
 type FileContent = Extract<FieldContent, { type: "file" }>;
 
 // A convertible, non-natively-rendered legacy Word file drives PDF generation.
-const CONVERTIBLE_MIME = "application/msword";
 // A native PDF is not convertible, so no derivative is generated.
-const NON_CONVERTIBLE_MIME = "application/pdf";
 
 const fileContent = (overrides: Partial<FileContent> = {}): FileContent => ({
   version: 1,
   type: "file",
   id: "11111111-1111-1111-1111-111111111111",
   fileName: "report.doc",
-  mimeType: CONVERTIBLE_MIME,
+  mimeType: DOC_MIME_TYPE,
   sizeBytes: 1024,
   encrypted: false,
   sha256Hex: "a".repeat(64),
@@ -51,7 +54,7 @@ describe("decidePdfDerivativeAction", () => {
 
   it("skips non-convertible files (native PDF)", () => {
     const content = fileContent({
-      mimeType: NON_CONVERTIBLE_MIME,
+      mimeType: PDF_MIME_TYPE,
       fileName: "report.pdf",
     });
     expect(decidePdfDerivativeAction(content)).toEqual({ type: "skip" });

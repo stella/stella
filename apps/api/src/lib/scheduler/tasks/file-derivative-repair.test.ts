@@ -17,6 +17,7 @@ import {
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { RTF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
@@ -124,7 +125,6 @@ const SCHEDULER_JOB_ID = "test.files.repairDerivatives";
 const LEASE_TOKEN = "test-lease";
 const REQUEUE_LIMIT = 50;
 const SETTLED_AT = new Date(Date.now() - 60 * 60 * 1000);
-const RTF_MIME_TYPE = "application/rtf";
 const PNG_MIME_TYPE = "image/png";
 
 type SeedFieldOptions = {

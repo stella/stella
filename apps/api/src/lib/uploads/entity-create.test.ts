@@ -3,6 +3,7 @@ import { afterAll, describe, expect, mock, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import fc from "fast-check";
 
+import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
@@ -77,7 +78,6 @@ test("upload commit durably marks the entity before its immediate search flush",
 const workspaceId = toSafeId<"workspace">("workspace_upload");
 const propertyId = toSafeId<"property">("property_upload");
 const parentId = toSafeId<"entity">("entity_folder");
-const MARKDOWN_MIME_TYPE = "text/markdown";
 const SHA_256_HEX = "a".repeat(64);
 
 let testDb: TestDatabase;

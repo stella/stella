@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { AnyPgTable } from "drizzle-orm/pg-core";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { FolioAIEditOperation } from "@stll/folio-core/ai-edits";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { Temporal } from "@stll/time";
@@ -1435,8 +1436,6 @@ export const setupRlsTestData = async (db: TestDatabase, ids: TestIds) => {
   const pendingUploadExpiry = new Date(
     Temporal.Now.instant().epochMilliseconds + 5 * 60 * 1000,
   );
-  const docxMime =
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
   await db.insert(pendingUploads).values([
     {
@@ -1450,7 +1449,7 @@ export const setupRlsTestData = async (db: TestDatabase, ids: TestIds) => {
         propertyId: ids.filePropertyA1,
       } satisfies PendingUploadPurposeData,
       declaredName: "agreement-a.docx",
-      declaredMime: docxMime,
+      declaredMime: DOCX_MIME_TYPE,
       declaredSize: 1024,
       declaredSha256: "a".repeat(64),
       expiresAt: pendingUploadExpiry,
@@ -1466,7 +1465,7 @@ export const setupRlsTestData = async (db: TestDatabase, ids: TestIds) => {
         propertyId: ids.filePropertyB1,
       } satisfies PendingUploadPurposeData,
       declaredName: "agreement-b.docx",
-      declaredMime: docxMime,
+      declaredMime: DOCX_MIME_TYPE,
       declaredSize: 1024,
       declaredSha256: "b".repeat(64),
       expiresAt: pendingUploadExpiry,

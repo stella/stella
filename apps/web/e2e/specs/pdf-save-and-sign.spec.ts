@@ -1,6 +1,7 @@
 import type { Page, Request, Response, Route } from "@playwright/test";
 import { panic } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { toSafeId } from "@stll/api-contract/safe-id";
 
 import { apiStatus, apiUploadDocx } from "../helpers/api";
@@ -20,7 +21,6 @@ import {
   type TestWorkspace,
 } from "../helpers/workspace";
 
-const PDF_MIME = "application/pdf";
 const FILE_NAME = "save-and-sign.pdf";
 const SIGN_LABEL = "Sign with stella desktop";
 const PLACEMENT_LABEL = "Sign PDF";
@@ -169,7 +169,7 @@ test.describe("PDF save and sign on the document route", () => {
       request,
       testWorkspace.id,
       testWorkspace.filePropertyId,
-      { name: FILE_NAME, mimeType: PDF_MIME, buffer: buildMultiPagePdf() },
+      { name: FILE_NAME, mimeType: PDF_MIME_TYPE, buffer: buildMultiPagePdf() },
     );
     const { cookies } = await request.storageState();
     await page.context().addCookies(cookies);
