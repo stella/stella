@@ -29,6 +29,7 @@
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import * as v from "valibot";
 
 import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
 import { planTestRuns } from "../apps/web/scripts/test-run-plan";
@@ -473,17 +474,23 @@ const readWorkspacePackages = (
         JSON.parse(readFileSync(path.join(REPO_ROOT, file), "utf-8"));
       return {
         dir: path.dirname(file),
-        name: manifest.name,
+        ...(manifest.name === undefined ? {} : { name: manifest.name }),
         scripts: manifest.scripts ?? {},
       };
     });
 
-const readTurboTasks = (): TurboTasks => {
-  const turbo: { tasks?: TurboTasks } = Bun.JSONC.parse(
-    readFileSync(path.join(REPO_ROOT, "turbo.json"), "utf-8"),
-  );
-  return turbo.tasks ?? {};
-};
+const turboSchema = v.object({
+  tasks: v.record(
+    v.string(),
+    v.object({ dependsOn: v.exactOptional(v.array(v.string())) }),
+  ),
+});
+
+const readTurboTasks = (): TurboTasks =>
+  v.parse(
+    turboSchema,
+    Bun.JSONC.parse(readFileSync(path.join(REPO_ROOT, "turbo.json"), "utf-8")),
+  ).tasks;
 
 export const checkWorkspaceTestGating = (): readonly string[] => {
   const files = trackedFiles();
