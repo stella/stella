@@ -1,3 +1,4 @@
+// parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
 // parser-output-unchanged: [cz-nss] extracted cz-nss helpers and metadata-url modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Rich document checks and held-row checkpoints leave parsed document fields unchanged.
 // parser-output-unchanged: [cz-nss] checked search responses hold the saved day when the listing is unusable.
@@ -1220,7 +1221,7 @@ const fetchRegistryDocument = async ({
   }
   const pdfRecovery = {
     ...recovery,
-    [CZ_NSS_RAW_PART.PDF]: Buffer.from(pdf.value).toString("base64"),
+    [CZ_NSS_RAW_PART.PDF]: pdf.value.toBase64(),
   };
   const rawDecisionDate = detail.decisionDate ?? row.decisionDate;
   const parsed = await Result.tryPromise({

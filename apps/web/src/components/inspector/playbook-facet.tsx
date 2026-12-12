@@ -3808,6 +3808,13 @@ const ReviewResultList = ({
       ?.scrollIntoView({ block: "nearest" });
   }, [focusedSuggestionId, focusedItemId]);
 
+  const suggestionById = new Map<string, (typeof suggestions)[number]>();
+  for (const candidate of suggestions) {
+    if (!suggestionById.has(candidate.id)) {
+      suggestionById.set(candidate.id, candidate);
+    }
+  }
+
   return (
     <section>
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
@@ -3865,9 +3872,11 @@ const ReviewResultList = ({
             perspective={perspective}
             readOnly={readOnly}
             references={references}
-            suggestion={suggestions.find(
-              (candidate) => candidate.id === item.suggestionId,
-            )}
+            suggestion={
+              item.suggestionId === null
+                ? undefined
+                : suggestionById.get(item.suggestionId)
+            }
             targetFileFieldId={targetFileFieldId}
           />
         ))}
