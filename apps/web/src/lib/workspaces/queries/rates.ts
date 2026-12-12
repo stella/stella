@@ -5,9 +5,9 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { ratesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import type {
   RateCardOwner,

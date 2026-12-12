@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { contactsKeys } from "@/lib/contacts/queries";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type { QueryOptionsInput } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 type ContactPickerOrganizationKey = {
   organizationId: string;

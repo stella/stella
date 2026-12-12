@@ -15,13 +15,13 @@ import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed, visitCursorPages } from "@/lib/infinite-query";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import type { QueryOptionsInput } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
 import type {
   WorkspaceCellMetadata,
   WorkspaceEntity,
   WorkspaceField,
 } from "@/lib/types";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import {
   DEFAULT_ENTITY_VIEW_PAGE_SIZE,
   DEFAULT_ENTITY_WINDOW_SIZE,

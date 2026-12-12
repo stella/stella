@@ -23,13 +23,11 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 import { useQueryViewError } from "@/lib/use-query-view";
-import {
-  resourceMutation,
-  resourceQueryOptions,
-} from "@/lib/workspace-realtime";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   entityOptions,
   workspaceFilesOptions,

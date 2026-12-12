@@ -10,7 +10,7 @@ import {
 
 import { api } from "@/lib/api";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 import type { ReportRange } from "./report.logic";
 

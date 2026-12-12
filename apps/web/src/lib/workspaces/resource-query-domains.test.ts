@@ -16,12 +16,12 @@ import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { roleOptions, sessionOptions } from "@/lib/auth-queries";
 import { inboxCountOptions } from "@/lib/inbox/queries";
 import { organizationListOptions } from "@/lib/organization/queries";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   getWorkspaceRealtimeQueryActions,
   organizationResourceQueryActions,
   resourceMutation,
-  resourceQueryOptions,
 } from "@/lib/workspace-realtime";
 import { applyWorkspaceRealtimeQueryActions } from "@/lib/workspace-sse";
 import {

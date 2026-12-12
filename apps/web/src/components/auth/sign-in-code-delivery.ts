@@ -12,7 +12,7 @@ import { Temporal } from "@stll/time";
 import { authClient } from "@/lib/auth-client";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 const SIGN_IN_CODE_DELIVERY_POLL_MS = 10_000;
 /** The server forgets an attempt shortly after its code expires. */

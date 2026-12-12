@@ -7,7 +7,7 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { toAPIError } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { captureQueryError } from "@/lib/errors/query-result";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 const LINK_ICON_REQUEST_TIMEOUT_MS = 5000;
 const LINK_ICON_CACHE_MS = 60 * 60 * 1000;

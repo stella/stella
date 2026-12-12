@@ -8,8 +8,8 @@ import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { localISODate } from "@/lib/local-iso-date";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 
 export const INBOX_VIEWS = SIGNAL_VIEWS;

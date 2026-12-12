@@ -5,8 +5,8 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { workspaceMembersQueryRoot } from "@/lib/resource-query-roots.logic";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 const workspaceMembersKeys = {
   all: workspaceMembersQueryRoot,

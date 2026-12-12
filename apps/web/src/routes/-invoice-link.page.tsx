@@ -22,11 +22,9 @@ import { STALE_TIME } from "@/lib/consts";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { pageTitleLiteral } from "@/lib/page-title";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { downloadFile } from "@/lib/utils";
-import {
-  resourceMutation,
-  resourceQueryOptions,
-} from "@/lib/workspace-realtime";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import {
   invoiceLinkFailure,

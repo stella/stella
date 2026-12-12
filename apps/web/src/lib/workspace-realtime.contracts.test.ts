@@ -44,6 +44,7 @@ import {
   inboxKeys,
   inboxSignalOptions,
 } from "@/lib/inbox/queries";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import {
   agentSkillsQueryRoot,
   catalogueQueryRoot,
@@ -56,7 +57,6 @@ import {
   getWorkspaceReconnectQueryActions,
   RESOURCE_MUTATION_CONTRACTS,
   resourceMutation,
-  resourceQueryOptions,
 } from "@/lib/workspace-realtime";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { entityOptions } from "@/lib/workspaces/queries/entities";

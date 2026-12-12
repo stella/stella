@@ -6,7 +6,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-queries";
 import { pageTitle } from "@/lib/page-title";
 import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { routePresentation } from "@/routes/-route-presentation";
 
 import { securitySearchSchema } from "./-account.security-search.logic";

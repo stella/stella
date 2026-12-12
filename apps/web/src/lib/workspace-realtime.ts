@@ -40,6 +40,10 @@ import {
   filesQueryRoot,
 } from "@/lib/files/file-metadata-query.logic";
 import {
+  resourceQueryOptions,
+  type ResourceReads,
+} from "@/lib/resource-query-options";
+import {
   agentSkillsQueryRoot,
   allCorrespondenceQueryRoot,
   billingCodesQueryRoot,
@@ -82,56 +86,11 @@ import {
 } from "@/lib/workspaces/resource-query-identity";
 import type {
   ResourceQueryOwner,
-  ResourceQueryScopeIdentity,
   ResourceRefreshContext,
 } from "@/lib/workspaces/resource-query-identity";
 
 type ResourceChangeScopeIdentity =
   { type: "workspace"; workspaceId: string } | { type: "organization" };
-
-type ResourceReads =
-  | {
-      resources: readonly [ResourceType, ...ResourceType[]];
-      scope: ResourceQueryScopeIdentity;
-      organizationReads?: {
-        organizationId: string;
-        resources: readonly [ResourceType, ...ResourceType[]];
-      };
-      /**
-       * Writes of this client that update the reader's cached data in place
-       * (an optimistic write the server's answer confirms), so their commit
-       * does not mark it stale. Another client's write still does, through
-       * the realtime event.
-       */
-      keptCurrentBy?: readonly [
-        ResourceMutationName,
-        ...ResourceMutationName[],
-      ];
-    }
-  | { type: "independent" };
-
-type ResourceQueryMeta = Record<string, unknown> & {
-  resourceReads?: ResourceReads;
-};
-
-declare module "@tanstack/react-query" {
-  // oxlint-disable-next-line typescript/consistent-type-definitions -- module augmentation requires an interface for declaration merging
-  interface Register {
-    queryMeta: ResourceQueryMeta;
-  }
-}
-
-/** Declares resource dependencies or independence without changing cache identity. */
-export const resourceQueryOptions = <
-  TOptions extends { queryKey: QueryKey; meta?: ResourceQueryMeta },
-  TReads extends ResourceReads,
->(
-  options: TOptions,
-  resourceReads: TReads,
-) => ({
-  ...options,
-  meta: { ...options.meta, resourceReads },
-});
 
 /**
  * A TanStack Query hook that requires a compile-time `resourceReads`

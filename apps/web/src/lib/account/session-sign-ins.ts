@@ -13,7 +13,7 @@ import { authClient } from "@/lib/auth-client";
 import { STALE_TIME } from "@/lib/consts";
 import { AuthClientError, toAuthClientError } from "@/lib/errors/auth";
 import { readQueryResult } from "@/lib/errors/query-result";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 const invalidResponse = (message: string) =>
   new AuthClientError({ message, status: 502, statusText: "Bad Gateway" });

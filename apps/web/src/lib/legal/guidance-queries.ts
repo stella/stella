@@ -3,8 +3,8 @@ import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 const READ_GUIDANCE_ACTION = "readGuidanceDocument";
 

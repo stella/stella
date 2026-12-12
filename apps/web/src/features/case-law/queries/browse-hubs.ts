@@ -10,7 +10,7 @@ import {
   unwrapPublicLawResponse,
 } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 /**
  * The crawlable browse tree's reads: every one a bounded index read the API
