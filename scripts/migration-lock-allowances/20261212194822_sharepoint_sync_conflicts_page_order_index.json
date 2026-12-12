@@ -1,0 +1,4 @@
+{
+  "drop-index": "The conflict list's index on sharepoint_sync_conflicts is replaced in the same transaction; the table holds one row per version SharePoint refused, so the brief exclusive lock waits at most the one-second lock timeout.",
+  "create-index": "sharepoint_sync_conflicts holds one row per version SharePoint refused; building the replacement index stays within the migration's five-second statement timeout."
+}
