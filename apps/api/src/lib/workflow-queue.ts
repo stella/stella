@@ -97,7 +97,10 @@ import {
   errorPendingCell,
   selectPendingCellPage,
 } from "@/api/lib/workflow/orphan-cells";
-import type { OrphanCellsDatabase } from "@/api/lib/workflow/orphan-cells";
+import type {
+  OrphanCellsDatabase,
+  PendingCellRow,
+} from "@/api/lib/workflow/orphan-cells";
 import { reconcilePendingCells } from "@/api/lib/workflow/orphan-recovery";
 import { settle } from "@/api/lib/workflow/owned-state";
 import {
@@ -867,6 +870,54 @@ export const settlePendingCellRecoveryStart = async (
   await error();
 };
 
+export type PendingCellRecoveryStartParams = {
+  workspaceId: SafeId<"workspace">;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  entityId: SafeId<"entity">;
+  propertyId: SafeId<"property">;
+  attempt: 1;
+};
+
+type ExecutePendingCellRecoveryRetryOptions = {
+  cell: PendingCellRow;
+  attempt: 1;
+  delayMs: number;
+  database: OrphanCellsDatabase;
+  sleepFn?: (ms: number) => Promise<void>;
+  startRetry: (
+    params: PendingCellRecoveryStartParams,
+  ) => Promise<StartWorkflowResult>;
+};
+
+export const executePendingCellRecoveryRetry = async ({
+  cell,
+  attempt,
+  delayMs,
+  database,
+  sleepFn = sleep,
+  startRetry,
+}: ExecutePendingCellRecoveryRetryOptions): Promise<void> => {
+  // A retry must retain the original requester: root recovery may write
+  // lifecycle state, but planning still reads through that member's scope.
+  if (cell.organizationId === null || cell.requestedBy === null) {
+    await errorPendingCell(database, cell);
+    return;
+  }
+  await sleepFn(delayMs);
+  const result = await startRetry({
+    workspaceId: brandPersistedWorkspaceId(cell.workspaceId),
+    organizationId: brandPersistedOrganizationId(cell.organizationId),
+    userId: brandPersistedUserId(cell.requestedBy),
+    entityId: brandPersistedEntityId(cell.entityId),
+    propertyId: brandPersistedPropertyId(cell.propertyId),
+    attempt,
+  });
+  await settlePendingCellRecoveryStart(result, async () => {
+    await errorPendingCell(database, cell);
+  });
+};
+
 /**
  * Reconcile pending cells independently. Queue backlog and unrelated live jobs
  * are deliberately irrelevant: ownership and deadline on each cell are the
@@ -888,37 +939,32 @@ const reconcileOrphanedWorkflows = async (
       await errorPendingCell(database, cell);
     },
     retry: async (cell, attempt, delayMs) => {
-      // A retry must retain the original requester: root recovery may write
-      // lifecycle state, but planning still reads through that member's scope.
-      if (cell.organizationId === null || cell.requestedBy === null) {
-        await errorPendingCell(database, cell);
-        return;
-      }
-      await sleep(delayMs);
-      const workspaceId = brandPersistedWorkspaceId(cell.workspaceId);
-      const organizationId = brandPersistedOrganizationId(cell.organizationId);
-      const userId = brandPersistedUserId(cell.requestedBy);
-      const recoveryActor = createRootRunActor(
-        {
-          organizationId,
-          workspaceId,
-          userId,
-          runId: createSafeId<"extractionRun">(),
+      await executePendingCellRecoveryRetry({
+        cell,
+        attempt,
+        delayMs,
+        database,
+        startRetry: async (params) => {
+          const recoveryActor = createRootRunActor(
+            {
+              organizationId: params.organizationId,
+              workspaceId: params.workspaceId,
+              userId: params.userId,
+              runId: createSafeId<"extractionRun">(),
+            },
+            brandPersistedExtractionRunId,
+          );
+          return await startWorkflow({
+            workspaceId: params.workspaceId,
+            organizationId: params.organizationId,
+            userId: params.userId,
+            scopedDb: recoveryActor.inputDb,
+            entityIds: [params.entityId],
+            propertyIds: [params.propertyId],
+            extractionRunStore: extractionRuns,
+            recoveryAttempt: params.attempt,
+          });
         },
-        brandPersistedExtractionRunId,
-      );
-      const result = await startWorkflow({
-        workspaceId,
-        organizationId,
-        userId,
-        scopedDb: recoveryActor.inputDb,
-        entityIds: [brandPersistedEntityId(cell.entityId)],
-        propertyIds: [brandPersistedPropertyId(cell.propertyId)],
-        extractionRunStore: extractionRuns,
-        recoveryAttempt: attempt,
-      });
-      await settlePendingCellRecoveryStart(result, async () => {
-        await errorPendingCell(database, cell);
       });
     },
   });
