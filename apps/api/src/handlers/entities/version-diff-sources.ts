@@ -157,9 +157,18 @@ export const loadEntityVersionDiffSources = async function* ({
           const extracted = await extractDocxDocument(file);
           return extracted.paragraphs.map((p) => p.text).join("\n");
         };
+        const currentPromise = toText(currentFile.id);
+        let prevPromise: Promise<string>;
+        if (!previousFile) {
+          prevPromise = Promise.resolve("");
+        } else if (previousFile.id === currentFile.id) {
+          prevPromise = currentPromise;
+        } else {
+          prevPromise = toText(previousFile.id);
+        }
         const [currentText, prevText] = await Promise.all([
-          toText(currentFile.id),
-          previousFile ? toText(previousFile.id) : Promise.resolve(""),
+          currentPromise,
+          prevPromise,
         ]);
         return { currentText, prevText };
       },

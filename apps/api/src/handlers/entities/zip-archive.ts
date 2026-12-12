@@ -26,17 +26,31 @@ const compareArchiveNode = (a: ArchiveNode, b: ArchiveNode): number =>
   compareCodeUnit(sanitizeFilename(a.name), sanitizeFilename(b.name)) ||
   compareCodeUnit(a.id, b.id);
 
+const nextSuffixMapBySeen = new WeakMap<Set<string>, Map<string, number>>();
+
+const nextSuffixMapFor = (seen: Set<string>): Map<string, number> => {
+  let map = nextSuffixMapBySeen.get(seen);
+  if (map === undefined) {
+    map = new Map<string, number>();
+    nextSuffixMapBySeen.set(seen, map);
+  }
+  return map;
+};
+
 const uniqueSegment = (seen: Set<string>, segment: string): string => {
   if (!seen.has(segment)) {
     seen.add(segment);
     return segment;
   }
 
-  let n = 2;
-  while (seen.has(`${segment} (${n})`)) {
+  const nextSuffixes = nextSuffixMapFor(seen);
+  let n = nextSuffixes.get(segment) ?? 2;
+  let unique = `${segment} (${n})`;
+  while (seen.has(unique)) {
     n++;
+    unique = `${segment} (${n})`;
   }
-  const unique = `${segment} (${n})`;
+  nextSuffixes.set(segment, n + 1);
   seen.add(unique);
   return unique;
 };
@@ -122,11 +136,14 @@ export const uniquePath = (seen: Set<string>, path: string): string => {
   const base = hasExtension ? path.slice(0, dotIndex) : path;
   const extension = hasExtension ? path.slice(dotIndex) : "";
 
-  let n = 2;
-  while (seen.has(`${base} (${n})${extension}`)) {
+  const nextSuffixes = nextSuffixMapFor(seen);
+  let n = nextSuffixes.get(path) ?? 2;
+  let unique = `${base} (${n})${extension}`;
+  while (seen.has(unique)) {
     n++;
+    unique = `${base} (${n})${extension}`;
   }
-  const unique = `${base} (${n})${extension}`;
+  nextSuffixes.set(path, n + 1);
   seen.add(unique);
   return unique;
 };
