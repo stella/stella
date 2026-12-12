@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@stll/ui/utils";
-
 import {
   FullViewPreviewGuard,
   TabFacetBar,
@@ -43,13 +41,11 @@ export const FileTabFullView = ({
   viewer,
 }: FileTabFullViewProps) => {
   const setFileFacet = useInspectorTabsStore((s) => s.setFileFacet);
+  if (!isActive) {
+    return null;
+  }
   return (
-    <div
-      className={cn(
-        "bg-background flex flex-1 flex-col overflow-hidden",
-        !isActive && "hidden",
-      )}
-    >
+    <div className="bg-background flex flex-1 flex-col overflow-hidden">
       {/* The guard exists because the main view is normally the preview.
           When the route has handed that pane to the review, it is not, and
           the preview belongs here. */}

@@ -44,6 +44,10 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { workflowOptions } from "@/lib/workspaces/queries/workspace";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
+import {
+  type CurrentWorkspaceDocument,
+  getCurrentWorkspaceDocument,
+} from "@/lib/workspaces/use-workspace-view-params";
 import { LeafPendingView } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
 import { MatterUploadAction } from "@/routes/_protected.workspaces/$workspaceId/-components/matter-upload-action";
@@ -64,6 +68,12 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId")({
   // A layout: while the matter loads, its pending view is the page it leads
   // to (the view's tabs and body), not a block over the whole matter.
   pendingComponent: LeafPendingView,
+  // Both layout loaders need the leaf match before starting their prefetches.
+  beforeLoad: ({
+    matches,
+  }): { documentOnScreen: CurrentWorkspaceDocument } => ({
+    documentOnScreen: getCurrentWorkspaceDocument(matches),
+  }),
   loader: async ({ context, params }) => {
     const wsId = params.workspaceId;
     const qc = context.queryClient;
@@ -119,7 +129,10 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId")({
             prefetchRouteQuery(qc, viewsOptions(wsId), onPrefetchError),
             "workspaces.prefetch",
           ),
-        () =>
+        () => {
+          if (context.documentOnScreen !== undefined) {
+            return;
+          }
           detached(
             prefetchRouteQuery(
               qc,
@@ -130,7 +143,8 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId")({
               onPrefetchError,
             ),
             "workspaces.prefetch",
-          ),
+          );
+        },
         () =>
           detached(
             prefetchRouteQuery(qc, propertiesOptions(wsId), onPrefetchError),

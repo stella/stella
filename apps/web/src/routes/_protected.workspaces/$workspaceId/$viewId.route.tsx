@@ -42,10 +42,6 @@ import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { selectAvailableWorkspaceView } from "@/lib/workspaces/queries/views.logic";
 import { useTableStore } from "@/lib/workspaces/table-store";
 import {
-  type CurrentWorkspaceDocument,
-  getCurrentWorkspaceDocument,
-} from "@/lib/workspaces/use-workspace-view-params";
-import {
   DEFAULT_WORKSPACE_VIEW_ID,
   isWorkspaceViewId,
   workspaceViewRouteIds,
@@ -78,12 +74,7 @@ export const Route = createFileRoute(
   pendingMs: VIEW_SWITCH_PENDING.pendingMs,
   pendingMinMs: VIEW_SWITCH_PENDING.pendingMinMs,
   validateSearch: searchSchema,
-  // Annotated: the context this returns is part of the `matches` type it
-  // reads, so an inferred return would be circular.
-  beforeLoad: ({
-    matches,
-    params,
-  }): { documentOnScreen: CurrentWorkspaceDocument } => {
+  beforeLoad: ({ params }) => {
     // Reject obviously invalid viewIds (e.g. "workspaces" from stale doubled
     // URLs).
     if (!isWorkspaceViewId(params.viewId)) {
@@ -100,9 +91,6 @@ export const Route = createFileRoute(
         replace: true,
       });
     }
-    // The loader sees no matches; the document page below this view is read
-    // from them here.
-    return { documentOnScreen: getCurrentWorkspaceDocument(matches) };
   },
   loader: async ({ context, params }) => {
     const { workspaceId, viewId } = params;
