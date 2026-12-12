@@ -66,6 +66,8 @@ export const STELLA_MCP_TOOL_NAMES = [
   "list_playbooks",
   "save_playbook",
   "run_playbook",
+  "search_library",
+  "read_library_passage",
   "list_reader_annotations",
   "create_reader_annotation",
   "update_reader_annotation",

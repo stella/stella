@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -38,9 +38,10 @@ import {
 } from "@/features/library/library-queries";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
+import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -70,7 +71,49 @@ const CreateWorkDialog = ({
   const [authorsInput, setAuthorsInput] = useState("");
   const [jurisdiction, setJurisdiction] = useState("CZE");
   const [primaryActEli, setPrimaryActEli] = useState("");
-  const [busy, setBusy] = useState(false);
+  const createWorkMutation = useMutation({
+    mutationFn: async ({
+      trimmedTitle,
+      authors,
+      trimmedJurisdiction,
+      trimmedEli,
+    }: {
+      trimmedTitle: string;
+      authors: string[];
+      trimmedJurisdiction: string;
+      trimmedEli: string;
+    }) => {
+      await invokeCapability("library.create", async (request) =>
+        unwrapApiResponse(
+          await api.library.works.put(
+            {
+              title: trimmedTitle,
+              authors,
+              workKind: "commentary",
+              ...(trimmedJurisdiction.length > 0
+                ? { jurisdiction: trimmedJurisdiction }
+                : {}),
+              ...(trimmedEli.length > 0 ? { primaryActEli: trimmedEli } : {}),
+            },
+            request,
+          ),
+        ),
+      );
+      return trimmedTitle;
+    },
+    onSuccess: async (createdTitle) => {
+      onOpenChange(false);
+      setTitle("");
+      setAuthorsInput("");
+      setPrimaryActEli("");
+      await onCreated();
+      stellaToast.success(createdTitle);
+    },
+    onError: (error) => {
+      notifyUserError(error, t("common.unexpectedError"));
+    },
+  });
+  const busy = createWorkMutation.isPending;
 
   const titleInputId = useId();
   const authorsInputId = useId();
@@ -82,46 +125,21 @@ const CreateWorkDialog = ({
     authorsInput.trim().length > 0 ||
     primaryActEli.trim().length > 0;
 
-  const submit = async () => {
+  const submit = () => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0 || busy) {
       return;
     }
-
-    setBusy(true);
-    try {
-      const authors = authorsInput
-        .split(",")
-        .map((author) => author.trim())
-        .filter((author) => author.length > 0);
-      const trimmedJurisdiction = jurisdiction.trim();
-      const trimmedEli = primaryActEli.trim();
-
-      const response = await api.library.works.put({
-        title: trimmedTitle,
-        authors,
-        workKind: "commentary",
-        ...(trimmedJurisdiction.length > 0
-          ? { jurisdiction: trimmedJurisdiction }
-          : {}),
-        ...(trimmedEli.length > 0 ? { primaryActEli: trimmedEli } : {}),
-      });
-      if (response.error) {
-        notifyUserError(
-          toAPIError(response.error),
-          t("common.unexpectedError"),
-        );
-        return;
-      }
-      onOpenChange(false);
-      setTitle("");
-      setAuthorsInput("");
-      setPrimaryActEli("");
-      await onCreated();
-      stellaToast.success(trimmedTitle);
-    } finally {
-      setBusy(false);
-    }
+    const authors = authorsInput
+      .split(",")
+      .map((author) => author.trim())
+      .filter((author) => author.length > 0);
+    createWorkMutation.mutate({
+      trimmedTitle,
+      authors,
+      trimmedJurisdiction: jurisdiction.trim(),
+      trimmedEli: primaryActEli.trim(),
+    });
   };
 
   return (
@@ -136,7 +154,7 @@ const CreateWorkDialog = ({
         <Form
           onSubmit={(event) => {
             event.preventDefault();
-            detached(submit(), "library.create-work");
+            submit();
           }}
         >
           <DialogPanel className="space-y-4">
@@ -230,7 +248,6 @@ const UploadEditionDialog = ({
   const t = useTranslations();
   const [editionLabel, setEditionLabel] = useState("");
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
   const editionLabelInputId = useId();
   const fileLabelId = useId();
 
@@ -242,7 +259,43 @@ const UploadEditionDialog = ({
     onClose();
   };
 
-  const submit = async () => {
+  const uploadEditionMutation = useMutation({
+    mutationFn: async ({
+      workId,
+      trimmedLabel,
+      file,
+    }: {
+      workId: string;
+      trimmedLabel: string;
+      file: File;
+    }) => {
+      await invokeCapability("library.editions.create", async (request) =>
+        unwrapApiResponse(
+          await api.library
+            .works({ workId: toSafeId<"libraryWork">(workId) })
+            .editions.post(
+              {
+                editionLabel: trimmedLabel,
+                source: file,
+              },
+              request,
+            ),
+        ),
+      );
+      return trimmedLabel;
+    },
+    onSuccess: async (uploadedLabel) => {
+      handleClose();
+      await onUploaded();
+      stellaToast.success(uploadedLabel);
+    },
+    onError: (error) => {
+      notifyUserError(error, t("common.unexpectedError"));
+    },
+  });
+  const busy = uploadEditionMutation.isPending;
+
+  const submit = () => {
     if (!work || !sourceFile || busy) {
       return;
     }
@@ -250,28 +303,11 @@ const UploadEditionDialog = ({
     if (trimmedLabel.length === 0) {
       return;
     }
-
-    setBusy(true);
-    try {
-      const response = await api.library
-        .works({ workId: toSafeId<"libraryWork">(work.id) })
-        .editions.post({
-          editionLabel: trimmedLabel,
-          source: sourceFile,
-        });
-      if (response.error) {
-        notifyUserError(
-          toAPIError(response.error),
-          t("common.unexpectedError"),
-        );
-        return;
-      }
-      handleClose();
-      await onUploaded();
-      stellaToast.success(trimmedLabel);
-    } finally {
-      setBusy(false);
-    }
+    uploadEditionMutation.mutate({
+      workId: work.id,
+      trimmedLabel,
+      file: sourceFile,
+    });
   };
 
   return (
@@ -293,7 +329,7 @@ const UploadEditionDialog = ({
         <Form
           onSubmit={(event) => {
             event.preventDefault();
-            detached(submit(), "library.upload-edition");
+            submit();
           }}
         >
           <DialogPanel className="space-y-4">
@@ -365,42 +401,44 @@ const MemberLibraryPage = () => {
   const [deleteTarget, setDeleteTarget] = useState<LibraryWorkItem | null>(
     null,
   );
-  const [deleting, setDeleting] = useState(false);
-
   const invalidate = async () => {
     await queryClient.invalidateQueries({
       queryKey: libraryKeys.all(organizationId),
     });
   };
 
-  const handleDeleteWork = async () => {
+  const deleteWorkMutation = useMutation({
+    mutationFn: async (workId: string) => {
+      await invokeCapability("library.delete", async (request) =>
+        unwrapApiResponse(
+          await api.library
+            .works({ workId: toSafeId<"libraryWork">(workId) })
+            .delete(undefined, request),
+        ),
+      );
+    },
+    onSuccess: async () => {
+      setDeleteTarget(null);
+      await invalidate();
+    },
+    onError: (error) => {
+      notifyUserError(error, t("common.unexpectedError"));
+    },
+  });
+  const deleting = deleteWorkMutation.isPending;
+
+  const handleDeleteWork = () => {
     if (!deleteTarget || deleting) {
       return;
     }
-    setDeleting(true);
-    try {
-      const response = await api.library
-        .works({ workId: toSafeId<"libraryWork">(deleteTarget.id) })
-        .delete();
-      if (response.error) {
-        notifyUserError(
-          toAPIError(response.error),
-          t("common.unexpectedError"),
-        );
-        return;
-      }
-      setDeleteTarget(null);
-      await invalidate();
-    } finally {
-      setDeleting(false);
-    }
+    deleteWorkMutation.mutate(deleteTarget.id);
   };
 
   if (worksQuery.isLoading) {
     return <LibraryPending />;
   }
 
-  const works = worksQuery.data?.items ?? [];
+  const works = optionalArray(worksQuery.data?.items);
 
   return (
     <ScrollArea className="h-full">

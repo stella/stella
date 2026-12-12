@@ -3184,7 +3184,7 @@ export const SEARCH_LIBRARY_PROJECTION = v.strictObject({
       publicationYear: v.nullable(v.number()),
       editorialCutoffDate: v.nullable(v.string()),
       sectionId: passthroughId(),
-      sectionSlug: v.string(),
+      sectionSlug: contentText(),
       sectionTitle: contentText(),
       matchKind: v.picklist([
         "editorial_coverage",
@@ -3212,7 +3212,7 @@ export const READ_LIBRARY_PASSAGE_PROJECTION = v.strictObject({
   publicationYear: v.nullable(v.number()),
   editorialCutoffDate: v.nullable(v.string()),
   sectionId: passthroughId(),
-  sectionSlug: v.string(),
+  sectionSlug: contentText(),
   sectionTitle: contentText(),
   prevSectionId: v.nullable(passthroughId()),
   nextSectionId: v.nullable(passthroughId()),

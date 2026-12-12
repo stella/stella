@@ -7,18 +7,13 @@ import { libraryEditions, libraryWorks } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { BUFFER_INTENT_DELETE_TIMEOUT_MS } from "@/api/lib/buffer-intent-reconciliation";
+import type { SafeId } from "@/api/lib/branded-types";
+import { reserveObjectCleanupIntentsForKey } from "@/api/lib/buffer-intent-reconciliation";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
-import { failureSink } from "@/api/lib/observability/failure";
-import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { cleanupLibrarySourceObject } from "@/api/lib/library/source-upload";
+import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 
 import { libraryWorkParamsSchema } from "./schemas";
-
-const LIBRARY_DELETE_OBJECT_FAILURE = failureSink({
-  event: "library.work_delete_object_cleanup_failed",
-  expected: [],
-});
 
 const config = {
   effect: "write",
@@ -40,6 +35,62 @@ const deleteLibraryWork = createSafeRootHandler(
   async function* ({ safeDb, session, params, recordAuditEvent }) {
     const organizationId = session.activeOrganizationId;
     const { workId } = params;
+
+    // Snapshot object keys and reserve durable cleanup intents before deleting
+    // DB rows so transient S3 failures are reconciled asynchronously.
+    const existingKeys = yield* Result.await(
+      safeDb(async (tx) => {
+        const [work] = await tx
+          .select({ id: libraryWorks.id })
+          .from(libraryWorks)
+          .where(
+            and(
+              eq(libraryWorks.id, workId),
+              eq(libraryWorks.organizationId, organizationId),
+            ),
+          )
+          .limit(1);
+        if (!work) {
+          return null;
+        }
+        const editions = await tx
+          .select({ sourceObjectKey: libraryEditions.sourceObjectKey })
+          .from(libraryEditions)
+          .where(
+            and(
+              eq(libraryEditions.organizationId, organizationId),
+              eq(libraryEditions.workId, workId),
+            ),
+          );
+        return editions.map((e) => e.sourceObjectKey);
+      }),
+    );
+
+    if (existingKeys === null) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: LIBRARY_WORK_NOT_FOUND_CODE,
+          message: "Library work not found",
+        }),
+      );
+    }
+
+    const reservedCleanup: {
+      objectKey: string;
+      intentIds: SafeId<"pendingUpload">[];
+    }[] = [];
+    for (const objectKey of existingKeys) {
+      const intentIds = yield* Result.await(
+        reserveObjectCleanupIntentsForKey({
+          safeDb,
+          organizationId,
+          objectKey,
+          workspaceIds: [],
+        }),
+      );
+      reservedCleanup.push({ objectKey, intentIds });
+    }
 
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
@@ -89,10 +140,7 @@ const deleteLibraryWork = createSafeRootHandler(
           },
         });
 
-        return {
-          id: workId,
-          objectKeys: editionKeys.map((e) => e.sourceObjectKey),
-        };
+        return { id: workId };
       }),
     );
 
@@ -106,17 +154,14 @@ const deleteLibraryWork = createSafeRootHandler(
       );
     }
 
-    for (const objectKey of deleted.objectKeys) {
-      const removed = await deleteOrganizationFileWithSignal(
-        objectKey,
-        AbortSignal.timeout(BUFFER_INTENT_DELETE_TIMEOUT_MS),
-      );
-      if (Result.isError(removed)) {
-        observeFailure(removed.error, {
-          sink: LIBRARY_DELETE_OBJECT_FAILURE,
-          ctx: { organizationId },
-        });
-      }
+    for (const item of reservedCleanup) {
+      await cleanupLibrarySourceObject({
+        safeDb,
+        organizationId,
+        objectKey: item.objectKey,
+        intentIds: item.intentIds,
+        writeState: S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
+      });
     }
 
     return Result.ok({ deleted: true, id: deleted.id });

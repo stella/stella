@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { LIBRARY_WORK_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import {
@@ -123,7 +124,9 @@ const uploadLibraryEdition = createSafeRootHandler(
 
     const publicationYear =
       body.publicationYear !== undefined
-        ? Number.parseInt(body.publicationYear, 10)
+        ? parseIntegerToken(body.publicationYear, {
+            sign: "unsigned",
+          }).unwrapOr(null)
         : null;
 
     const persisted = await safeDb(async (tx) => {
@@ -252,7 +255,19 @@ const uploadLibraryEdition = createSafeRootHandler(
       });
     }
 
-    return Result.ok(persisted.value);
+    return Result.ok({
+      edition: persisted.value.edition,
+      revision: {
+        ...persisted.value.revision,
+        parseStatus: "failed" as const,
+        errorMessage: processed.error.message,
+      },
+      job: {
+        ...persisted.value.job,
+        status: "failed" as const,
+        lastErrorMessage: processed.error.message,
+      },
+    });
   },
 );
 

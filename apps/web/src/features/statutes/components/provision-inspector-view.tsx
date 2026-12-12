@@ -26,10 +26,10 @@ import type { InspectorViewRenderProps } from "@/components/inspector/view-regis
 import { VIEWER_OVERLAY_BAR_TOP_CLEARANCE } from "@/components/inspector/viewer-overlay-bar";
 import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
+import { LibraryProvisionBacklinksSection } from "@/components/legal-reader/library-backlinks-section";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import Tooltip from "@/components/tooltip";
-import { LibraryProvisionBacklinksSection } from "@/features/library/components/library-backlinks-section";
 import type { CitingDecisionRow } from "@/features/statutes/components/provision-citing-decisions";
 import { ProvisionCitingDecisions } from "@/features/statutes/components/provision-citing-decisions";
 import {

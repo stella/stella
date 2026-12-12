@@ -1,5 +1,6 @@
 import { panic, Result, TaggedError } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   type BlockContent,
   type Document as FolioDocument,
@@ -29,6 +30,7 @@ import type {
   LibraryShardNote,
   LibraryTocNode,
 } from "@/api/db/schema";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
@@ -103,7 +105,7 @@ const clampHeadingLevel = (level: number): HeadingLevel => {
 
 const createHeadingLevelResolver = (styles: readonly Style[] | undefined) => {
   const byId = new Map<string, Style>();
-  for (const style of styles ?? []) {
+  for (const style of arrayOrEmpty(styles)) {
     byId.set(style.styleId, style);
   }
   const cache = new Map<string, HeadingLevel | null>();
@@ -124,9 +126,11 @@ const createHeadingLevelResolver = (styles: readonly Style[] | undefined) => {
     const style = byId.get(styleId);
     if (!style) {
       const idMatch = HEADING_STYLE_NAME_PATTERN.exec(styleId);
-      const parsed = idMatch?.[1]
-        ? clampHeadingLevel(Number.parseInt(idMatch[1], 10))
+      const parsedLevel = idMatch?.[1]
+        ? parseIntegerToken(idMatch[1], { sign: "unsigned" }).unwrapOr(null)
         : null;
+      const parsed =
+        parsedLevel !== null ? clampHeadingLevel(parsedLevel) : null;
       cache.set(styleId, parsed);
       return parsed;
     }
@@ -142,9 +146,14 @@ const createHeadingLevelResolver = (styles: readonly Style[] | undefined) => {
       (style.name ? HEADING_STYLE_NAME_PATTERN.exec(style.name) : null) ??
       HEADING_STYLE_NAME_PATTERN.exec(style.styleId);
     if (nameMatch?.[1]) {
-      const resolved = clampHeadingLevel(Number.parseInt(nameMatch[1], 10));
-      cache.set(styleId, resolved);
-      return resolved;
+      const parsedLevel = parseIntegerToken(nameMatch[1], {
+        sign: "unsigned",
+      }).unwrapOr(null);
+      if (parsedLevel !== null) {
+        const resolved = clampHeadingLevel(parsedLevel);
+        cache.set(styleId, resolved);
+        return resolved;
+      }
     }
 
     if (style.basedOn) {
@@ -370,7 +379,7 @@ const convertNoteEntries = (
 ): Map<string, LibraryShardNote> => {
   const map = new Map<string, LibraryShardNote>();
   let sequence = 0;
-  for (const entry of entries ?? []) {
+  for (const entry of arrayOrEmpty(entries)) {
     if (entry.noteType !== undefined && entry.noteType !== "normal") {
       continue;
     }

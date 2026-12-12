@@ -52,7 +52,6 @@ import {
   errorResult,
   internalFailureResult,
   notFoundResult,
-  type StructuredEgressPlan,
   structuredEgressPlan,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
@@ -118,7 +117,7 @@ const searchLibraryArgsSchema = nullAsAbsent(
         "Optional library work UUID to restrict full-text search to one work.",
       ),
     ),
-    limit: v.optional(
+    max_hits: v.optional(
       v.pipe(
         v.number(),
         v.integer(),
@@ -189,6 +188,15 @@ const searchLibraryTextFieldSpecs = (
     },
   }),
   defineTextFieldSpec({
+    path: "hits[].sectionSlug",
+    items: (payload: SearchLibraryPayload) => payload.hits,
+    scope: () => organizationId,
+    read: (hit) => hit.sectionSlug,
+    apply: (hit, value) => {
+      hit.sectionSlug = value;
+    },
+  }),
+  defineTextFieldSpec({
     path: "hits[].sectionTitle",
     items: (payload: SearchLibraryPayload) => payload.hits,
     scope: () => organizationId,
@@ -239,6 +247,15 @@ const readLibraryPassageTextFieldSpecs = (
     read: (p) => p.editionLabel,
     apply: (p, value) => {
       p.editionLabel = value;
+    },
+  }),
+  defineTextFieldSpec({
+    path: "sectionSlug",
+    items: (payload: ReadLibraryPassagePayload) => [payload],
+    scope: () => organizationId,
+    read: (p) => p.sectionSlug,
+    apply: (p, value) => {
+      p.sectionSlug = value;
     },
   }),
   defineTextFieldSpec({
@@ -299,23 +316,6 @@ const backlinkToHit = (
   matchedAnchor: item.matchedAnchor,
   occurrenceCount: item.occurrenceCount,
 });
-
-const searchLibraryResult = (
-  organizationId: string,
-  hits: SearchLibraryPayload["hits"],
-): StructuredEgressPlan<SearchLibraryPayload> => {
-  const payload = projectionPayload(SEARCH_LIBRARY_PROJECTION, {
-    hits,
-    totalReturned: hits.length,
-  });
-  return structuredEgressPlan({
-    payload,
-    textFields: runTextFieldSpecs(
-      searchLibraryTextFieldSpecs(organizationId),
-      payload,
-    ),
-  });
-};
 
 const searchLibraryFullText = async ({
   context,
@@ -443,9 +443,10 @@ const handleSearchLibrary: TypedMcpToolHandler<SearchLibraryPayload> = async ({
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { decision_id, limit, provision, query, work_id } = parsed.output;
-  const effectiveLimit = limit ?? SEARCH_LIBRARY_DEFAULT_LIMIT;
+  const { decision_id, max_hits, provision, query, work_id } = parsed.output;
+  const effectiveLimit = max_hits ?? SEARCH_LIBRARY_DEFAULT_LIMIT;
   const organizationId = context.organizationId;
+  let hits: SearchLibraryPayload["hits"];
 
   if (provision !== undefined) {
     const backlinks = await findLibraryBacklinksForProvision({
@@ -462,13 +463,8 @@ const handleSearchLibrary: TypedMcpToolHandler<SearchLibraryPayload> = async ({
         "mcp.search_library.provision_backlinks_error",
       );
     }
-    return searchLibraryResult(
-      organizationId,
-      backlinks.value.map(backlinkToHit),
-    );
-  }
-
-  if (decision_id !== undefined) {
+    hits = backlinks.value.map(backlinkToHit);
+  } else if (decision_id !== undefined) {
     const backlinks = await findLibraryBacklinksForDecision({
       safeDb: context.safeDb,
       organizationId,
@@ -481,31 +477,25 @@ const handleSearchLibrary: TypedMcpToolHandler<SearchLibraryPayload> = async ({
         "mcp.search_library.decision_backlinks_error",
       );
     }
-    return searchLibraryResult(
-      organizationId,
-      backlinks.value.map(backlinkToHit),
-    );
-  }
+    hits = backlinks.value.map(backlinkToHit);
+  } else {
+    const workIdFilter =
+      work_id === undefined ? null : brandPersistedLibraryWorkId(work_id);
 
-  const workIdFilter =
-    work_id === undefined ? null : brandPersistedLibraryWorkId(work_id);
-
-  if (query !== undefined) {
-    const rows = await searchLibraryFullText({
-      context,
-      limit: effectiveLimit,
-      query,
-      workIdFilter,
-    });
-    if (Result.isError(rows)) {
-      return internalFailureResult(
-        rows.error,
-        "mcp.search_library.full_text_error",
-      );
-    }
-    return searchLibraryResult(
-      organizationId,
-      rows.value.map((row) => ({
+    if (query !== undefined) {
+      const rows = await searchLibraryFullText({
+        context,
+        limit: effectiveLimit,
+        query,
+        workIdFilter,
+      });
+      if (Result.isError(rows)) {
+        return internalFailureResult(
+          rows.error,
+          "mcp.search_library.full_text_error",
+        );
+      }
+      hits = rows.value.map((row) => ({
         workId: row.workId,
         workTitle: row.workTitle,
         workKind: row.workKind,
@@ -521,31 +511,41 @@ const handleSearchLibrary: TypedMcpToolHandler<SearchLibraryPayload> = async ({
         snippet: row.snippet,
         matchedAnchor: null,
         occurrenceCount: 1,
-      })),
-    );
+      }));
+    } else {
+      const catalogRows = await searchLibraryCatalog({
+        context,
+        limit: effectiveLimit,
+        workIdFilter,
+      });
+      if (Result.isError(catalogRows)) {
+        return internalFailureResult(
+          catalogRows.error,
+          "mcp.search_library.catalog_error",
+        );
+      }
+      hits = catalogRows.value.map((row) => ({
+        ...row,
+        matchKind: "catalog",
+        snippet: null,
+        matchedAnchor: null,
+        occurrenceCount: 1,
+      }));
+    }
   }
 
-  const catalogRows = await searchLibraryCatalog({
-    context,
-    limit: effectiveLimit,
-    workIdFilter,
+  const payload = projectionPayload(SEARCH_LIBRARY_PROJECTION, {
+    hits,
+    totalReturned: hits.length,
   });
-  if (Result.isError(catalogRows)) {
-    return internalFailureResult(
-      catalogRows.error,
-      "mcp.search_library.catalog_error",
-    );
-  }
-  return searchLibraryResult(
-    organizationId,
-    catalogRows.value.map((row) => ({
-      ...row,
-      matchKind: "catalog",
-      snippet: null,
-      matchedAnchor: null,
-      occurrenceCount: 1,
-    })),
-  );
+
+  return structuredEgressPlan({
+    payload,
+    textFields: runTextFieldSpecs(
+      searchLibraryTextFieldSpecs(organizationId),
+      payload,
+    ),
+  });
 };
 
 const handleReadLibraryPassage: TypedMcpToolHandler<

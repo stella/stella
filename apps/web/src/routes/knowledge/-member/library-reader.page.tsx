@@ -54,6 +54,7 @@ import {
 import { useLibrarySectionAnnotations } from "@/features/library/use-library-section-annotations";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
@@ -564,7 +565,7 @@ const MemberLibraryReaderPage = () => {
   );
   const editionView = queryView(editionQuery);
 
-  const sections = editionQuery.data?.sections ?? [];
+  const sections = optionalArray(editionQuery.data?.sections);
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(
     null,
   );
@@ -729,7 +730,7 @@ const MemberLibraryReaderPage = () => {
   }
 
   const { work, edition, revision } = editionQuery.data;
-  const searchHits = searchQuery.data?.items ?? [];
+  const searchHits = optionalArray(searchQuery.data?.items);
 
   return (
     <div className="flex h-full min-h-0">

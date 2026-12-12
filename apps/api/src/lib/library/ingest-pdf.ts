@@ -170,8 +170,13 @@ export const ingestPdfPages = (
   };
 
   const allItems: PageBlock[] = [];
+  let nonEmptyPageCount = 0;
   for (const page of pages) {
-    allItems.push(...splitPageIntoBlocks(page, nextBlockNumber));
+    const pageBlocks = splitPageIntoBlocks(page, nextBlockNumber);
+    if (pageBlocks.length > 0) {
+      nonEmptyPageCount += 1;
+      allItems.push(...pageBlocks);
+    }
   }
 
   if (allItems.length === 0) {
@@ -254,16 +259,25 @@ export const ingestPdfPages = (
   }
   flushShard();
 
+  const missingPageCount = pages.length - nonEmptyPageCount;
+  const warnings =
+    missingPageCount > 0
+      ? [
+          `${missingPageCount} of ${pages.length} page(s) contained no extractable text and may require OCR.`,
+        ]
+      : [];
+  const truncated = missingPageCount > 0;
+
   const completenessManifest: LibraryCompletenessManifest = {
     sourceFormat: "pdf",
     expectedUnits: pages.length,
-    extractedUnits: pages.length,
+    extractedUnits: nonEmptyPageCount,
     sectionCount: sections.length,
     blockCount: allItems.length,
     footnoteCount: 0,
     endnoteCount: 0,
-    truncated: false,
-    warnings: [],
+    truncated,
+    warnings,
   };
 
   return Result.ok({ sections, toc, completenessManifest });

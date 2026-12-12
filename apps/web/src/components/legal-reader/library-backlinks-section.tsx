@@ -52,7 +52,7 @@ const LibraryBacklinksList = ({
         {items.map((item) => (
           <li key={`${item.editionId}:${item.sectionId}`}>
             <Link
-              className="hover:bg-muted/60 flex flex-col gap-0.5 rounded-md border px-2.5 py-2 text-xs transition-colors"
+              className="hover:bg-muted/60 flex flex-col gap-0.5 rounded-md border px-2.5 py-2 text-xs"
               params={{ editionId: item.editionId, workId: item.workId }}
               to="/knowledge/library/$workId/$editionId"
             >

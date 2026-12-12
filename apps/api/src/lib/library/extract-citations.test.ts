@@ -11,7 +11,7 @@ describe("extractLibraryRevisionCitations", () => {
     const section2Id = createSafeId<"librarySection">();
     const fakeDecisionId = "11111111-1111-4111-8111-111111111111";
 
-    const occurrences = await extractLibraryRevisionCitations({
+    const result = await extractLibraryRevisionCitations({
       sections: [
         {
           id: section1Id,
@@ -106,6 +106,9 @@ describe("extractLibraryRevisionCitations", () => {
         return Result.ok(map);
       },
     });
+
+    expect(Result.isOk(result)).toBe(true);
+    const occurrences = Result.isOk(result) ? result.value : [];
 
     const headingHit = occurrences.find(
       (o) =>

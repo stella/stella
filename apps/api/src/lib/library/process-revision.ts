@@ -11,6 +11,7 @@ import {
   type LibraryTocNode,
   libraryWorks,
 } from "@/api/db/schema";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resolvePublishedDecisionIdsByKeys } from "@/api/lib/case-law/resolve-decision-ids-by-keys";
@@ -119,19 +120,16 @@ const extractAndPersistCitations = async ({
   }
 
   const meta = editionMeta.value;
-  const extracted = await Result.tryPromise(
-    async () =>
-      await extractLibraryRevisionCitations({
-        sections,
-        workKind: meta.workKind,
-        workPrimaryActEli: meta.workPrimaryActEli,
-        editionPrimaryActEliOverride: meta.primaryActEliOverride,
-        jurisdiction: meta.jurisdiction,
-        language: meta.language,
-        editorialCutoffDate: meta.editorialCutoffDate,
-        resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
-      }),
-  );
+  const extracted = await extractLibraryRevisionCitations({
+    sections,
+    workKind: meta.workKind,
+    workPrimaryActEli: meta.workPrimaryActEli,
+    editionPrimaryActEliOverride: meta.primaryActEliOverride,
+    jurisdiction: meta.jurisdiction,
+    language: meta.language,
+    editorialCutoffDate: meta.editorialCutoffDate,
+    resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
+  });
 
   if (Result.isError(extracted)) {
     await safeDb(async (tx) => {
@@ -204,6 +202,53 @@ export type ProcessedLibraryRevision = {
   blockCount: number;
 };
 
+const markRevisionParseFailed = async ({
+  safeDb,
+  organizationId,
+  revisionId,
+  errorCode,
+  errorMessage,
+}: {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  revisionId: SafeId<"libraryRevision">;
+  errorCode: string;
+  errorMessage: string;
+}) => {
+  await safeDb(async (tx) => {
+    // audit: skip - background ingestion worker failure state; user upload already audited
+    await tx
+      .update(libraryRevisions)
+      .set({
+        parseStatus: "failed",
+        errorCode,
+        errorMessage,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(libraryRevisions.id, revisionId),
+          eq(libraryRevisions.organizationId, organizationId),
+        ),
+      );
+    await tx
+      .update(libraryIngestionJobs)
+      .set({
+        status: "failed",
+        lastErrorCode: errorCode,
+        lastErrorMessage: errorMessage,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(libraryIngestionJobs.revisionId, revisionId),
+          eq(libraryIngestionJobs.stage, "parse"),
+          eq(libraryIngestionJobs.organizationId, organizationId),
+        ),
+      );
+  });
+};
+
 export const processLibraryParseRevision = async ({
   safeDb,
   organizationId,
@@ -255,37 +300,12 @@ export const processLibraryParseRevision = async ({
     errorCode,
   } = await ingestLibrarySourceFile(file);
   if (Result.isError(ingested)) {
-    await safeDb(async (tx) => {
-      // audit: skip - background ingestion worker failure state; user upload already audited
-      await tx
-        .update(libraryRevisions)
-        .set({
-          parseStatus: "failed",
-          errorCode,
-          errorMessage: ingested.error.message,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(libraryRevisions.id, revisionId),
-            eq(libraryRevisions.organizationId, organizationId),
-          ),
-        );
-      await tx
-        .update(libraryIngestionJobs)
-        .set({
-          status: "failed",
-          lastErrorCode: errorCode,
-          lastErrorMessage: ingested.error.message,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(libraryIngestionJobs.revisionId, revisionId),
-            eq(libraryIngestionJobs.stage, "parse"),
-            eq(libraryIngestionJobs.organizationId, organizationId),
-          ),
-        );
+    await markRevisionParseFailed({
+      safeDb,
+      organizationId,
+      revisionId,
+      errorCode,
+      errorMessage: ingested.error.message,
     });
     return ingested;
   }
@@ -318,7 +338,7 @@ export const processLibraryParseRevision = async ({
           parentSectionId: null,
           blocks: section.blocks,
           notes: section.notes,
-          pageProvenance: section.pageProvenance ?? [],
+          pageProvenance: arrayOrEmpty(section.pageProvenance),
           plainText: section.plainText,
           searchVector: sql`to_tsvector('simple', ${section.plainText})`,
         })),
@@ -373,6 +393,13 @@ export const processLibraryParseRevision = async ({
   });
 
   if (Result.isError(committed)) {
+    await markRevisionParseFailed({
+      safeDb,
+      organizationId,
+      revisionId,
+      errorCode: "revision_commit_failed",
+      errorMessage: committed.error.message,
+    });
     return committed;
   }
 

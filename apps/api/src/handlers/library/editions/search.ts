@@ -21,12 +21,7 @@ const config = {
     "Server-side full-text search across all section shards of an edition's active revision.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: {
-    type: "capability",
-    reason: "knowledge_library_admin",
-    consumesServices: false,
-    readClass: "tenant",
-  },
+  mcp: { type: "covered", by: "search_library" },
   access: "read",
   params: libraryEditionParamsSchema,
   query: searchLibraryEditionQuerySchema,

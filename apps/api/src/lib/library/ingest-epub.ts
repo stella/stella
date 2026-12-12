@@ -264,6 +264,24 @@ const extractBlocksFromChapterHtml = (
     });
   });
 
+  // Fallback for EPUB chapters that wrap prose directly inside leaf <div> or
+  // <section> elements without <p> tags so content is never silently dropped.
+  if (blocks.length === 0) {
+    const rawFallbackText = normalizeSpace(
+      body.length > 0 ? body.text() : $.root().text(),
+    );
+    if (rawFallbackText.length > 0) {
+      const id = `b-${nextBlockNumber()}`;
+      blocks.push({
+        id,
+        anchorId: id,
+        type: "paragraph",
+        plainText: rawFallbackText,
+        inlines: [{ type: "text", text: rawFallbackText }],
+      });
+    }
+  }
+
   const firstHeadingBlock = blocks.find((block) => block.type === "heading");
   const title =
     firstHeadingBlock?.plainText ?? (pageTitle.length > 0 ? pageTitle : null);
@@ -387,6 +405,8 @@ export const ingestEpubChapters = (
   const toc: LibraryTocNode[] = [];
   const seenSlugs = new Set<string>();
   let totalBlocks = 0;
+  let extractedChapters = 0;
+  let skippedChapters = 0;
 
   for (const [chapterIndex, chapter] of chapters.entries()) {
     const { title, blocks } = extractBlocksFromChapterHtml(
@@ -394,8 +414,10 @@ export const ingestEpubChapters = (
       nextBlockNumber,
     );
     if (blocks.length === 0) {
+      skippedChapters += 1;
       continue;
     }
+    extractedChapters += 1;
     const baseTitle = title ?? `Chapter ${chapterIndex + 1}`;
     const sharded = splitBlocksIntoShards({
       baseTitle,
@@ -416,16 +438,23 @@ export const ingestEpubChapters = (
     );
   }
 
+  const warnings =
+    skippedChapters > 0
+      ? [
+          `Skipped ${skippedChapters} empty chapter(s) with no extractable text.`,
+        ]
+      : [];
+
   const completenessManifest: LibraryCompletenessManifest = {
     sourceFormat: "epub",
     expectedUnits: chapters.length,
-    extractedUnits: chapters.length,
+    extractedUnits: extractedChapters,
     sectionCount: sections.length,
     blockCount: totalBlocks,
     footnoteCount: 0,
     endnoteCount: 0,
     truncated: false,
-    warnings: [],
+    warnings,
   };
 
   return Result.ok({ sections, toc, completenessManifest });
@@ -504,7 +533,7 @@ export const ingestEpubBook = async (
     return chapterPaths;
   }
 
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   const chapters: EpubChapterInput[] = [];
   let totalReadBytes = 0;
 
@@ -531,8 +560,17 @@ export const ingestEpubBook = async (
         epubError(`Failed to read EPUB chapter ${path}`, chapterBytes.error),
       );
     }
+    const decoded = Result.try(() => decoder.decode(chapterBytes.value));
+    if (Result.isError(decoded)) {
+      return Result.err(
+        epubError(
+          `EPUB chapter ${path} is not valid UTF-8 text`,
+          decoded.error,
+        ),
+      );
+    }
     totalReadBytes += chapterBytes.value.byteLength;
-    chapters.push({ path, html: decoder.decode(chapterBytes.value) });
+    chapters.push({ path, html: decoded.value });
   }
 
   return ingestEpubChapters(chapters, options);

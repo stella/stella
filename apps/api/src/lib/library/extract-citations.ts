@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { caseNumberMatchKey } from "@stll/api-contract/case-number-match-key";
 import type {
   LibraryActContextBasis,
   LibraryCitationEvidence,
@@ -414,7 +415,7 @@ export const extractLibraryRevisionCitations = async ({
   editorialCutoffDate,
   resolveDecisionIds = emptyDecisionIdResolver,
 }: ExtractLibraryRevisionCitationsOptions): Promise<
-  ExtractedLibraryCitationOccurrence[]
+  Result<ExtractedLibraryCitationOccurrence[], unknown>
 > => {
   const editionPrimaryActEli =
     editionPrimaryActEliOverride ?? workPrimaryActEli;
@@ -448,12 +449,16 @@ export const extractLibraryRevisionCitations = async ({
   const resolvedDecisions = await resolveDecisionIds(
     pendingCaseLaw.map((item) => item.normalizedKey),
   );
-  const decisionIdByKey = Result.isOk(resolvedDecisions)
-    ? resolvedDecisions.value
-    : new Map<string, string>();
+  if (Result.isError(resolvedDecisions)) {
+    return resolvedDecisions;
+  }
+  const decisionIdByKey = resolvedDecisions.value;
 
   for (const item of pendingCaseLaw) {
-    const resolvedDecisionId = decisionIdByKey.get(item.normalizedKey) ?? null;
+    const resolvedDecisionId =
+      decisionIdByKey.get(caseNumberMatchKey(item.normalizedKey)) ??
+      decisionIdByKey.get(item.normalizedKey) ??
+      null;
     occurrences.push({
       sectionId: item.piece.sectionId,
       blockAnchorId: item.piece.blockAnchorId,
@@ -475,5 +480,5 @@ export const extractLibraryRevisionCitations = async ({
     });
   }
 
-  return occurrences;
+  return Result.ok(occurrences);
 };
