@@ -11,3 +11,5 @@ export const runZodWithoutEval = (): void => {
 };
 
 runZodWithoutEval();
+
+runZodWithoutEval();
