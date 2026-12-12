@@ -24,6 +24,10 @@ import {
   invoices,
   invoiceSends,
   legalReaderAnswerMessages,
+  libraryCitationOccurrences,
+  libraryEditions,
+  libraryRevisions,
+  librarySourceFiles,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
   outboundActions,
@@ -72,6 +76,7 @@ import {
 import { PROVIDER_WEBHOOK_RESULT_TRANSITIONS } from "@/api/lib/hosted-usage-provider/webhook-result-transitions";
 import { REQUEST_IDEMPOTENCY_RECEIPT_TRANSITIONS } from "@/api/lib/idempotency/request-receipt-transition-spec";
 import { WITHDRAWAL_HOLD_TRANSITIONS } from "@/api/lib/legal-search/withdrawal-hold-transitions";
+import { LIBRARY_INGESTION_JOB_LIFECYCLE } from "@/api/lib/library/revision-transitions";
 import {
   CONTACT_MONITORING_TRANSITIONS,
   FIRM_MONITORING_TRANSITIONS,
@@ -734,6 +739,72 @@ export const TRANSITIONS = {
       disposition: MATCH_REVIEW_TRANSITIONS,
     },
   },
+  libraryCitationOccurrences: defineLifecycle({
+    table: libraryCitationOccurrences,
+    key: "id",
+    graphs: {
+      resolutionStatus: {
+        edges: {
+          unresolved: ["ambiguous", "resolved"],
+          ambiguous: ["resolved", "unresolved"],
+          resolved: ["resolved", "ambiguous", "unresolved"],
+        },
+        terminal: [],
+      },
+    },
+  }),
+  libraryEditions: defineLifecycle({
+    table: libraryEditions,
+    key: "id",
+    graphs: {
+      scanState: {
+        edges: {
+          unscanned: ["scanned"],
+          scanned: [],
+        },
+        terminal: ["scanned"],
+      },
+    },
+  }),
+  libraryIngestionJobs: LIBRARY_INGESTION_JOB_LIFECYCLE,
+  libraryRevisions: defineLifecycle({
+    table: libraryRevisions,
+    key: "id",
+    graphs: {
+      parseStatus: {
+        edges: {
+          queued: ["processing", "ready", "incomplete", "failed"],
+          processing: ["ready", "incomplete", "failed"],
+          incomplete: ["processing", "ready", "failed"],
+          failed: ["processing", "ready"],
+          ready: ["ready"],
+        },
+        terminal: [],
+      },
+      citationStatus: {
+        edges: {
+          pending: ["processing", "ready", "failed"],
+          processing: ["ready", "failed"],
+          failed: ["processing", "ready"],
+          ready: ["processing", "ready"],
+        },
+        terminal: [],
+      },
+    },
+  }),
+  librarySourceFiles: defineLifecycle({
+    table: librarySourceFiles,
+    key: "id",
+    graphs: {
+      scanState: {
+        edges: {
+          unscanned: ["scanned"],
+          scanned: [],
+        },
+        terminal: ["scanned"],
+      },
+    },
+  }),
   sanctionsContactScreenings: SCREENING_COVERAGE_TRANSITIONS,
   sanctionsEditionFanouts: SANCTIONS_EDITION_FANOUT_TRANSITIONS,
   sanctionsMonitoringBackfills: SANCTIONS_MONITORING_BACKFILL_TRANSITIONS,

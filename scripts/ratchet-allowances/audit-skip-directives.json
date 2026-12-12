@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 6,
+  "reason": "Internal library background ingestion worker state transitions in apps/api/src/lib/library/process-revision.ts and assemble-revision.ts (parse and citation job/revision bookkeeping); user-initiated edition uploads and imports are audited in the handler."
+}

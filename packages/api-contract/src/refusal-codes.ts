@@ -91,6 +91,13 @@ import type {
 } from "./legal-holds";
 import type { MatterDocumentAnnotationRefusal } from "./legal-reader-annotations";
 import type { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
+import type {
+  LIBRARY_EDITION_NOT_FOUND_CODE,
+  LIBRARY_SECTION_NOT_FOUND_CODE,
+  LIBRARY_SOURCE_EMPTY_CODE,
+  LIBRARY_UNSUPPORTED_FORMAT_CODE,
+  LIBRARY_WORK_NOT_FOUND_CODE,
+} from "./library";
 import type { MATTER_DEADLINE_REFUSAL_CODE } from "./matter-deadlines";
 import type {
   MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
@@ -223,6 +230,11 @@ export type DomainApiRefusalCode =
   | typeof IDEMPOTENCY_IN_PROGRESS_CODE
   | typeof IDEMPOTENCY_KEY_REUSED_CODE
   | typeof LEGAL_HOLD_ACTIVE
+  | typeof LIBRARY_EDITION_NOT_FOUND_CODE
+  | typeof LIBRARY_SECTION_NOT_FOUND_CODE
+  | typeof LIBRARY_SOURCE_EMPTY_CODE
+  | typeof LIBRARY_UNSUPPORTED_FORMAT_CODE
+  | typeof LIBRARY_WORK_NOT_FOUND_CODE
   | typeof LEGAL_HOLD_REASON_ISSUE_CODE
   | typeof LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE
   | typeof MATTER_REFERENCE_RETIRED_CODE

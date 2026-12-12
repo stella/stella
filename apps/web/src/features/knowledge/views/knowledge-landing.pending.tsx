@@ -64,6 +64,7 @@ export const KnowledgeCardBody = ({
 // Each section's one-line description, as the landing words it.
 const SECTION_DESCRIPTION_KEYS = {
   clauses: "knowledge.sections.clauses.description",
+  library: "internalLibrary.description",
   playbooks: "knowledge.sections.playbooks.description",
   styles: "styleSets.description",
   templates: "knowledge.sections.templates.description",

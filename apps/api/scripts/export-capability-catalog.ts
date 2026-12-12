@@ -167,6 +167,7 @@ const DOMAIN_SCOPE: Record<string, string> = {
   // than borrowing the workspace write scope.
   chat: "stella:chat",
   dictation: "stella:chat",
+  library: "stella:knowledge_write",
   clauses: "stella:knowledge_write",
   // Organization-wide address-book mutations cross matter boundaries, so
   // they require their own consent instead of borrowing a workspace write.

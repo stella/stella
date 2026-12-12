@@ -74,6 +74,7 @@ import { legalResolveRoute } from "@/api/handlers/legal-resolve/routes";
 import { legislationCorpusRoute } from "@/api/handlers/legislation/corpus-routes";
 import { publicLegislationRoute } from "@/api/handlers/legislation/public-routes";
 import { legislationRoute } from "@/api/handlers/legislation/routes";
+import { libraryRoute } from "@/api/handlers/library/routes";
 import { listsRoute } from "@/api/handlers/lists/routes";
 import { mcpAppSandboxRoute } from "@/api/handlers/mcp-app-sandbox/routes";
 import { mcpConnectorsRoute } from "@/api/handlers/mcp-connectors/routes";
@@ -312,6 +313,7 @@ export const apiRoutes = mount([
           aiConfigPublicRoute,
           clauseCategoriesRoute,
           clausesRoute,
+          libraryRoute,
           contactsRoute,
           publicSanctionsRoute,
           mobileUpdatesRoute,

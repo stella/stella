@@ -1,0 +1,561 @@
+import { panic, Result } from "better-result";
+import { and, desc, eq } from "drizzle-orm";
+import * as v from "valibot";
+
+import {
+  LIBRARY_EDITION_LABEL_MAX_LENGTH,
+  LIBRARY_EDITION_NOT_FOUND_CODE,
+  LIBRARY_ELI_MAX_LENGTH,
+  LIBRARY_ISBN_MAX_LENGTH,
+  LIBRARY_JURISDICTION_MAX_LENGTH,
+  LIBRARY_LANGUAGE_MAX_LENGTH,
+  LIBRARY_SOURCE_EMPTY_CODE,
+  LIBRARY_WORK_KINDS,
+  LIBRARY_WORK_NOT_FOUND_CODE,
+  LIBRARY_WORK_TITLE_MAX_LENGTH,
+} from "@stll/api-contract/library";
+
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import {
+  libraryEditions,
+  libraryIngestionJobs,
+  libraryRevisionParts,
+  libraryRevisions,
+  librarySourceFiles,
+  libraryWorks,
+} from "@/api/db/schema";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import {
+  lockObjectCleanupIntentsForWriter,
+  retirePublishedObjectCleanupIntentsInTransaction,
+} from "@/api/lib/buffer-intent-reconciliation";
+import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  assembleMultiPartLibraryRevision,
+  type MultiPartRevisionInput,
+} from "@/api/lib/library/assemble-revision";
+import {
+  deriveLibraryFileMetadata,
+  toDerivedMetadataSnapshot,
+} from "@/api/lib/library/derive-metadata";
+import {
+  cleanupLibrarySourceObject,
+  type PreparedLibrarySourceWrite,
+  scanLibrarySourceFile,
+  type ScannedLibrarySource,
+  storeLibraryEditionSource,
+  validateLibrarySourceFormat,
+} from "@/api/lib/library/source-upload";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
+import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+
+const MAX_IMPORT_BATCH_FILES = 100;
+
+const trimmedString = (maxLength: number) =>
+  v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxLength));
+
+const importPartManifestSchema = v.strictObject({
+  fileIndex: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  logicalPartId: trimmedString(64),
+  partLabel: trimmedString(256),
+  volumeLabel: v.optional(v.nullable(trimmedString(128))),
+});
+
+const importCommitManifestSchema = v.strictObject({
+  mode: v.picklist(["new_work", "new_edition", "append_parts"]),
+  workId: v.optional(resourceIdSchema("libraryWork")),
+  editionId: v.optional(resourceIdSchema("libraryEdition")),
+  title: v.optional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
+  authors: v.optional(v.array(trimmedString(128))),
+  workKind: v.optional(v.picklist(LIBRARY_WORK_KINDS)),
+  editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
+  publicationYear: v.optional(
+    v.nullable(
+      v.pipe(v.number(), v.integer(), v.minValue(1400), v.maxValue(2100)),
+    ),
+  ),
+  publisher: v.optional(v.nullable(trimmedString(160))),
+  isbn: v.optional(v.nullable(trimmedString(LIBRARY_ISBN_MAX_LENGTH))),
+  language: v.optional(v.nullable(trimmedString(LIBRARY_LANGUAGE_MAX_LENGTH))),
+  jurisdiction: v.optional(
+    v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
+  ),
+  primaryActEli: v.optional(v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH))),
+  editorialCutoffDate: v.optional(v.nullable(trimmedString(16))),
+  parts: v.pipe(
+    v.array(importPartManifestSchema),
+    v.minLength(1),
+    v.maxLength(MAX_IMPORT_BATCH_FILES),
+  ),
+});
+
+type ImportCommitManifest = v.InferOutput<typeof importCommitManifestSchema>;
+
+const commitLibraryImportBodySchema = v.strictObject({
+  manifestJson: v.pipe(v.string(), v.minLength(2), v.maxLength(200_000)),
+  files: v.union([
+    fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.document }),
+    v.pipe(
+      v.array(fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.document })),
+      v.minLength(1),
+      v.maxLength(MAX_IMPORT_BATCH_FILES),
+    ),
+  ]),
+});
+
+const config = {
+  effect: "write",
+  contract: "patch",
+  realtime: noResourceSetUpdates(
+    "Internal library mutations invalidate organization-scoped library queries after a successful write.",
+  ),
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Commits a staged internal library import into new or appended edition revisions.",
+  },
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Stores scanned library source files and returns created work, edition, and revision metadata.",
+  },
+  description:
+    "Commit a staged internal library import of 1 to 100 DOCX, PDF, or EPUB files as a new work, a new edition, or additional parts assembled into a single searchable edition.",
+  permissions: { libraryWork: ["create"] },
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  mcp: {
+    type: "capability",
+    reason: "knowledge_library_admin",
+    consumesServices: false,
+  },
+  transport: {
+    type: "file-input",
+    input: {
+      field: "files",
+      required: true,
+      mediaTypes: [],
+    },
+    alternative: {
+      type: "none",
+      reason: "Library import commit requires uploaded source files.",
+    },
+  },
+  body: commitLibraryImportBodySchema,
+} satisfies HandlerConfig;
+
+const parseManifest = (raw: string) => {
+  const jsonResult = Result.try((): unknown => JSON.parse(raw));
+  if (Result.isError(jsonResult)) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: LIBRARY_SOURCE_EMPTY_CODE,
+        message: "Import manifest must be valid JSON.",
+      }),
+    );
+  }
+  const parsed = v.safeParse(importCommitManifestSchema, jsonResult.value);
+  if (!parsed.success) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: LIBRARY_SOURCE_EMPTY_CODE,
+        message: "Import manifest failed validation.",
+      }),
+    );
+  }
+  return Result.ok(parsed.output);
+};
+
+type ResolvedImportTarget = {
+  targetWorkId: SafeId<"libraryWork">;
+  targetEditionId: SafeId<"libraryEdition">;
+  nextRevisionNumber: number;
+};
+
+const resolveImportTarget = async ({
+  safeDb,
+  organizationId,
+  manifest,
+}: {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  manifest: ImportCommitManifest;
+}): Promise<Result<ResolvedImportTarget, HandlerError | SafeDbError>> => {
+  if (manifest.mode === "new_work") {
+    if (!manifest.title) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: LIBRARY_SOURCE_EMPTY_CODE,
+          message: "Title is required when creating a new library work.",
+        }),
+      );
+    }
+    return Result.ok({
+      targetWorkId: createSafeId<"libraryWork">(),
+      targetEditionId: createSafeId<"libraryEdition">(),
+      nextRevisionNumber: 1,
+    });
+  }
+
+  if (manifest.mode === "new_edition") {
+    const workId = manifest.workId;
+    if (!workId) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: LIBRARY_SOURCE_EMPTY_CODE,
+          message: "workId is required when creating a new edition.",
+        }),
+      );
+    }
+    const existingWork = await safeDb(async (tx) => {
+      const [row] = await tx
+        .select({ id: libraryWorks.id })
+        .from(libraryWorks)
+        .where(
+          and(
+            eq(libraryWorks.id, workId),
+            eq(libraryWorks.organizationId, organizationId),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    });
+    if (Result.isError(existingWork)) {
+      return existingWork;
+    }
+    if (!existingWork.value) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: LIBRARY_WORK_NOT_FOUND_CODE,
+          message: "Library work not found",
+        }),
+      );
+    }
+    return Result.ok({
+      targetWorkId: existingWork.value.id,
+      targetEditionId: createSafeId<"libraryEdition">(),
+      nextRevisionNumber: 1,
+    });
+  }
+
+  const editionId = manifest.editionId;
+  if (!editionId) {
+    return Result.err(
+      new HandlerError({
+        status: 400,
+        code: LIBRARY_SOURCE_EMPTY_CODE,
+        message: "editionId is required when appending parts.",
+      }),
+    );
+  }
+  const existingEdition = await safeDb(async (tx) => {
+    const [row] = await tx
+      .select({ id: libraryEditions.id, workId: libraryEditions.workId })
+      .from(libraryEditions)
+      .where(
+        and(
+          eq(libraryEditions.id, editionId),
+          eq(libraryEditions.organizationId, organizationId),
+        ),
+      )
+      .limit(1);
+    if (!row) {
+      return null;
+    }
+    const [latestRev] = await tx
+      .select({ revisionNumber: libraryRevisions.revisionNumber })
+      .from(libraryRevisions)
+      .where(
+        and(
+          eq(libraryRevisions.editionId, row.id),
+          eq(libraryRevisions.organizationId, organizationId),
+        ),
+      )
+      .orderBy(desc(libraryRevisions.revisionNumber))
+      .limit(1);
+    return {
+      edition: row,
+      nextRevisionNumber: (latestRev?.revisionNumber ?? 0) + 1,
+    };
+  });
+  if (Result.isError(existingEdition)) {
+    return existingEdition;
+  }
+  if (!existingEdition.value) {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        code: LIBRARY_EDITION_NOT_FOUND_CODE,
+        message: "Library edition not found",
+      }),
+    );
+  }
+  return Result.ok({
+    targetWorkId: existingEdition.value.edition.workId,
+    targetEditionId: existingEdition.value.edition.id,
+    nextRevisionNumber: existingEdition.value.nextRevisionNumber,
+  });
+};
+
+type PreparedImportPart = {
+  sourceFileId: SafeId<"librarySourceFile">;
+  logicalPartId: string;
+  ordinal: number;
+  partLabel: string;
+  volumeLabel: string | null;
+  safeFilename: string;
+  scanned: ScannedLibrarySource;
+  stored: PreparedLibrarySourceWrite;
+  derivedSnapshot: ReturnType<typeof toDerivedMetadataSnapshot>;
+};
+
+const validateManifestFileIndices = (
+  manifest: { parts: readonly { fileIndex: number; partLabel: string }[] },
+  fileCount: number,
+): Result<void, HandlerError> => {
+  for (const part of manifest.parts) {
+    if (part.fileIndex >= fileCount) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: LIBRARY_SOURCE_EMPTY_CODE,
+          message: `Part "${part.partLabel}" references out-of-range file index ${String(part.fileIndex)}.`,
+        }),
+      );
+    }
+  }
+  return Result.ok(undefined);
+};
+
+const commitLibraryImport = createSafeRootHandler(
+  config,
+  async function* ({ safeDb, session, user, body, recordAuditEvent }) {
+    const organizationId = session.activeOrganizationId;
+    const manifest = yield* parseManifest(body.manifestJson);
+    const rawFiles = Array.isArray(body.files) ? body.files : [body.files];
+    yield* validateManifestFileIndices(manifest, rawFiles.length);
+
+    const { targetWorkId, targetEditionId, nextRevisionNumber } =
+      yield* Result.await(
+        resolveImportTarget({ safeDb, organizationId, manifest }),
+      );
+
+    const preparedParts: PreparedImportPart[] = [];
+    for (let ordinal = 0; ordinal < manifest.parts.length; ordinal += 1) {
+      const partDef = manifest.parts[ordinal];
+      const file = partDef ? rawFiles[partDef.fileIndex] : undefined;
+      if (!partDef || !file) {
+        continue;
+      }
+      const format = yield* validateLibrarySourceFormat(file);
+      const scanned = yield* Result.await(scanLibrarySourceFile(file));
+      const safeFilename = sanitizeFilename(scanned.fileName);
+      const derived = deriveLibraryFileMetadata({
+        filename: safeFilename,
+        format,
+        sha256Hex: scanned.sha256Hex,
+        byteSize: scanned.byteSize,
+        bytes: new Uint8Array(scanned.file.bytes),
+      });
+      // db-await-in-loop: each staged file uploads and records its own pending-upload intent sequentially to bound memory
+      const stored = yield* Result.await(
+        storeLibraryEditionSource({
+          safeDb,
+          organizationId,
+          editionId: targetEditionId,
+          source: scanned,
+        }),
+      );
+      preparedParts.push({
+        sourceFileId: createSafeId<"librarySourceFile">(),
+        logicalPartId: partDef.logicalPartId,
+        ordinal,
+        partLabel: partDef.partLabel,
+        volumeLabel: partDef.volumeLabel ?? null,
+        safeFilename,
+        scanned,
+        stored,
+        derivedSnapshot: toDerivedMetadataSnapshot(derived),
+      });
+    }
+
+    const firstPart = preparedParts[0];
+    if (!firstPart) {
+      return panic("Prepared library import had zero parts");
+    }
+
+    const revisionId = createSafeId<"libraryRevision">();
+    const jobId = createSafeId<"libraryIngestionJob">();
+    const allIntentIds = preparedParts.flatMap((p) => p.stored.intentIds);
+
+    const persisted = await safeDb(async (tx) => {
+      await lockObjectCleanupIntentsForWriter(tx, allIntentIds);
+
+      if (manifest.mode === "new_work") {
+        await tx.insert(libraryWorks).values({
+          id: targetWorkId,
+          organizationId,
+          title: manifest.title ?? firstPart.safeFilename,
+          authors: manifest.authors ? [...manifest.authors] : [],
+          workKind: manifest.workKind ?? "commentary",
+          language: manifest.language ?? null,
+          jurisdiction: manifest.jurisdiction ?? null,
+          primaryActEli: manifest.primaryActEli ?? null,
+          createdBy: user.id,
+          updatedBy: user.id,
+        });
+      }
+
+      if (manifest.mode !== "append_parts") {
+        await tx.insert(libraryEditions).values({
+          id: targetEditionId,
+          organizationId,
+          workId: targetWorkId,
+          editionLabel: manifest.editionLabel ?? "1st edition",
+          publicationYear: manifest.publicationYear ?? null,
+          publisher: manifest.publisher ?? null,
+          isbn: manifest.isbn ?? null,
+          primaryActEliOverride: null,
+          editorialCutoffDate: manifest.editorialCutoffDate ?? null,
+          sourceObjectKey: firstPart.stored.objectKey,
+          scanState: firstPart.stored.scanState,
+          sourceSha256Hex: firstPart.scanned.sha256Hex,
+          sourceMime: firstPart.scanned.mimeType,
+          sourceFilename: firstPart.safeFilename,
+          sourceByteSize: firstPart.scanned.byteSize,
+          createdBy: user.id,
+          updatedBy: user.id,
+        });
+      }
+
+      await tx.insert(librarySourceFiles).values(
+        preparedParts.map((part) => ({
+          id: part.sourceFileId,
+          organizationId,
+          objectKey: part.stored.objectKey,
+          scanState: part.stored.scanState,
+          sha256Hex: part.scanned.sha256Hex,
+          mime: part.scanned.mimeType,
+          filename: part.safeFilename,
+          byteSize: part.scanned.byteSize,
+          derivedMetadata: part.derivedSnapshot,
+          createdBy: user.id,
+        })),
+      );
+
+      await tx.insert(libraryRevisions).values({
+        id: revisionId,
+        organizationId,
+        editionId: targetEditionId,
+        revisionNumber: nextRevisionNumber,
+        processorVersion: 1,
+        parseStatus: "queued",
+        citationStatus: "pending",
+      });
+
+      await tx.insert(libraryRevisionParts).values(
+        preparedParts.map((part) => ({
+          id: createSafeId<"libraryRevisionPart">(),
+          organizationId,
+          editionId: targetEditionId,
+          revisionId,
+          sourceFileId: part.sourceFileId,
+          logicalPartId: part.logicalPartId,
+          ordinal: part.ordinal,
+          partLabel: part.partLabel,
+          volumeLabel: part.volumeLabel,
+        })),
+      );
+
+      await tx.insert(libraryIngestionJobs).values({
+        id: jobId,
+        organizationId,
+        editionId: targetEditionId,
+        revisionId,
+        stage: "parse",
+        status: "queued",
+      });
+
+      await retirePublishedObjectCleanupIntentsInTransaction({
+        tx,
+        intentIds: allIntentIds,
+      });
+
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
+        resourceId: targetEditionId,
+        changes: {
+          imported: {
+            old: null,
+            new: {
+              mode: manifest.mode,
+              workId: targetWorkId,
+              editionId: targetEditionId,
+              revisionId,
+              partCount: preparedParts.length,
+            },
+          },
+        },
+      });
+
+      return { workId: targetWorkId, editionId: targetEditionId, revisionId };
+    });
+
+    if (Result.isError(persisted)) {
+      for (const part of preparedParts) {
+        // db-await-in-loop: each uploaded part object cleans up its own S3 key and intent on rollback
+        await cleanupLibrarySourceObject({
+          safeDb,
+          organizationId,
+          objectKey: part.stored.objectKey,
+          intentIds: part.stored.intentIds,
+          writeState: part.stored.writeState,
+        });
+      }
+      return persisted;
+    }
+
+    const assemblyInputs: MultiPartRevisionInput[] = preparedParts.map(
+      (part) => ({
+        sourceFileId: part.sourceFileId,
+        logicalPartId: part.logicalPartId,
+        ordinal: part.ordinal,
+        partLabel: part.partLabel,
+        volumeLabel: part.volumeLabel,
+        sha256Hex: part.scanned.sha256Hex,
+        file: part.scanned.file,
+      }),
+    );
+
+    const assembled = await assembleMultiPartLibraryRevision({
+      safeDb,
+      organizationId,
+      editionId: targetEditionId,
+      revisionId,
+      parts: assemblyInputs,
+    });
+
+    return Result.ok({
+      workId: targetWorkId,
+      editionId: targetEditionId,
+      revisionId,
+      partCount: preparedParts.length,
+      parseStatus: Result.isOk(assembled)
+        ? assembled.value.parseStatus
+        : "failed",
+      sectionCount: Result.isOk(assembled) ? assembled.value.sectionCount : 0,
+    });
+  },
+);
+
+export default commitLibraryImport;

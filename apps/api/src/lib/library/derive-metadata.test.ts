@@ -1,0 +1,169 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  deriveLibraryFileMetadata,
+  planLibraryImport,
+  validateIsbnChecksum,
+} from "@/api/lib/library/derive-metadata";
+
+const buildStoredZip = (entries: Record<string, string>): Uint8Array => {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const cdParts: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const [name, content] of Object.entries(entries)) {
+    const nameBytes = encoder.encode(name);
+    const dataBytes = encoder.encode(content);
+
+    const local = new Uint8Array(30 + nameBytes.length + dataBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04_03_4b_50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint32(18, dataBytes.length, true);
+    lv.setUint32(22, dataBytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(dataBytes, 30 + nameBytes.length);
+    localParts.push(local);
+
+    const cd = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02_01_4b_50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint32(20, dataBytes.length, true);
+    cv.setUint32(24, dataBytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    cd.set(nameBytes, 46);
+    cdParts.push(cd);
+
+    offset += local.length;
+  }
+
+  const cdSize = cdParts.reduce((acc, part) => acc + part.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06_05_4b_50, true);
+  ev.setUint16(8, cdParts.length, true);
+  ev.setUint16(10, cdParts.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+
+  const total = new Uint8Array(offset + cdSize + eocd.length);
+  let pos = 0;
+  for (const part of [...localParts, ...cdParts, eocd]) {
+    total.set(part, pos);
+    pos += part.length;
+  }
+  return total;
+};
+
+describe("deriveLibraryFileMetadata & planLibraryImport", () => {
+  test("validates ISBN-13 and ISBN-10 checksums and rejects invalid digits", () => {
+    expect(validateIsbnChecksum("978-0-306-40615-7")).toBe("9780306406157");
+    expect(validateIsbnChecksum("978-0-306-40615-8")).toBeNull();
+    expect(validateIsbnChecksum("0-306-40615-2")).toBe("0306406152");
+    expect(validateIsbnChecksum("0-306-40615-3")).toBeNull();
+  });
+
+  test("extracts DOCX core properties, ISBN, edition, publisher, and dominant statute ELI", () => {
+    const docxBytes = buildStoredZip({
+      "docProps/core.xml": `<?xml version="1.0" encoding="UTF-8"?>
+        <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title>Občanský zákoník: Komentář</dc:title>
+          <dc:creator>Karel Dvořák; Eva Králová</dc:creator>
+          <dc:language>cs</dc:language>
+        </cp:coreProperties>`,
+    });
+
+    const derived = deriveLibraryFileMetadata({
+      filename: "oz_komentar_svazek_IV_2024.docx",
+      format: "docx",
+      sha256Hex: "a".repeat(64),
+      byteSize: docxBytes.byteLength,
+      bytes: docxBytes,
+      openingText:
+        "2. vydání, 2024\nNakladatelství: Právní nakladatelství Praha\nISBN 978-0-306-40615-7\nKomentář k zákonu č. 89/2012 Sb., § 1729 odst. 1.",
+    });
+
+    expect(derived.title?.value).toBe("Občanský zákoník: Komentář");
+    expect(derived.title?.source).toBe("docx_properties");
+    expect(derived.authors?.value).toEqual(["Karel Dvořák", "Eva Králová"]);
+    expect(derived.editionLabel?.value).toBe("2. vydání");
+    expect(derived.publicationYear?.value).toBe(2024);
+    expect(derived.publisher?.value).toBe("Právní nakladatelství Praha");
+    expect(derived.isbn?.value).toBe("9780306406157");
+    expect(derived.primaryActEli?.value).toBe("eli/cz/sb/2012/89");
+    expect(derived.jurisdiction?.value).toBe("CZE");
+    expect(derived.volumeLabel?.value).toBe("svazek IV");
+    expect(derived.sequenceNumber).toBe(4);
+  });
+
+  test("groups multi-file chapter drops into one book, sorts naturally, and flags gaps & duplicates", () => {
+    const emptyBytes = new Uint8Array(0);
+    const files = [
+      deriveLibraryFileMetadata({
+        filename: "03_Kapitola_3.docx",
+        format: "docx",
+        sha256Hex: "c".repeat(64),
+        byteSize: 100,
+        bytes: emptyBytes,
+      }),
+      deriveLibraryFileMetadata({
+        filename: "01_Kapitola_1.docx",
+        format: "docx",
+        sha256Hex: "a".repeat(64),
+        byteSize: 100,
+        bytes: emptyBytes,
+      }),
+      deriveLibraryFileMetadata({
+        filename: "01_Kapitola_1_dup.docx",
+        format: "docx",
+        sha256Hex: "d".repeat(64),
+        byteSize: 100,
+        bytes: emptyBytes,
+      }),
+    ];
+
+    const plan = planLibraryImport({
+      files,
+      existingWorks: [
+        {
+          workId: "w-1",
+          title: "Existing Book",
+          authors: [],
+          primaryActEli: null,
+          editions: [
+            {
+              editionId: "e-1",
+              editionLabel: "1st edition",
+              isbn: null,
+              sourceSha256Hex: "a".repeat(64),
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(plan.recommendedMode).toBe("one_book");
+    expect(plan.groups).toHaveLength(1);
+    const group = plan.groups[0]!;
+    expect(group.parts.map((p) => p.sequenceNumber)).toEqual([1, 1, 3]);
+    expect(
+      group.warnings.some((w) => w.kind === "missing_number" && w.number === 2),
+    ).toBe(true);
+    expect(
+      group.parts[0]?.warnings.some((w) => w.kind === "duplicate_number"),
+    ).toBe(true);
+    const dupFilePart = group.parts.find(
+      (p) => p.filename === "01_Kapitola_1.docx",
+    );
+    expect(dupFilePart?.warnings.some((w) => w.kind === "duplicate_file")).toBe(
+      true,
+    );
+  });
+});

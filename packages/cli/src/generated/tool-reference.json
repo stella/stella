@@ -1838,6 +1838,118 @@
     "title": "legislation.search"
   },
   {
+    "access": "read",
+    "command": ["capability", "library", "backlinks-decisions-list"],
+    "description": "Find internal library sections in the caller's organization that cite a public court decision.",
+    "name": "capability:library.backlinks.decisions.list",
+    "title": "library.backlinks.decisions.list"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "backlinks-provisions-list"],
+    "description": "Find internal library commentaries and sections in the caller's organization that cover or cite a statutory provision (exact, descendant, or ancestor anchor).",
+    "name": "capability:library.backlinks.provisions.list",
+    "title": "library.backlinks.provisions.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "create"],
+    "description": "Create an internal library work (statutory commentary, monograph, textbook, or manual) for the active organization.",
+    "name": "capability:library.create",
+    "title": "library.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "library", "delete"],
+    "description": "Delete an internal library work and cascade-remove all its editions, revisions, sections, coverages, and citation occurrences.",
+    "name": "capability:library.delete",
+    "title": "library.delete"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "editions-annotations-create"],
+    "description": "Create a highlight or comment on a passage of an internal library section shard; private unless shared.",
+    "name": "capability:library.editions.annotations.create",
+    "title": "library.editions.annotations.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "library", "editions-annotations-delete"],
+    "description": "Delete one of the caller's highlights or comments on a library edition.",
+    "name": "capability:library.editions.annotations.delete",
+    "title": "library.editions.annotations.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "editions-annotations-list"],
+    "description": "List the caller's private and shared highlights and comments on one library section shard, oldest first.",
+    "name": "capability:library.editions.annotations.list",
+    "title": "library.editions.annotations.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "editions-annotations-update"],
+    "description": "Update one of the caller's highlights or comments on a library edition: its body, colour, style, or visibility.",
+    "name": "capability:library.editions.annotations.update",
+    "title": "library.editions.annotations.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "editions-coverages-update"],
+    "description": "Update the human-reviewed editorial provision coverage mappings for a library edition.",
+    "name": "capability:library.editions.coverages.update",
+    "title": "library.editions.coverages.update"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "editions-get"],
+    "description": "Read a library edition's work metadata, active revision outline (TOC), completeness manifest, and ordered section summaries without loading section bodies.",
+    "name": "capability:library.editions.get",
+    "title": "library.editions.get"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "editions-search"],
+    "description": "Server-side full-text search across all section shards of an edition's active revision.",
+    "name": "capability:library.editions.search",
+    "title": "library.editions.search"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "editions-sections-citations-list"],
+    "description": "List statutory provisions and court decisions cited in a single internal library section shard.",
+    "name": "capability:library.editions.sections.citations.list",
+    "title": "library.editions.sections.citations.list"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "editions-sections-get"],
+    "description": "Read one bounded section shard of a library edition with its AST blocks, shard notes, page provenance, and neighbor section ids for prefetching.",
+    "name": "capability:library.editions.sections.get",
+    "title": "library.editions.sections.get"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "get"],
+    "description": "Read one internal library work with all editions, revisions, and durable ingestion job status.",
+    "name": "capability:library.get",
+    "title": "library.get"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "library", "list"],
+    "description": "List the organization's internal library works (commentaries, monographs, textbooks, and manuals) with their editions and latest processing status.",
+    "name": "capability:library.list",
+    "title": "library.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "library", "update"],
+    "description": "Update bibliographic metadata (title, authors, kind, language, jurisdiction, primary act ELI) for an internal library work.",
+    "name": "capability:library.update",
+    "title": "library.update"
+  },
+  {
     "access": "write",
     "command": ["capability", "lists", "columns-create"],
     "description": "Add a column to a list by binding one of the matter's properties to it, with an optional position and a required flag. The list must be active and the property must belong to the same matter. A property can be bound only once per list: binding it again returns the existing column rather than creating a second one, except once the list holds its maximum number of columns, where the cap is checked first and the call is refused.",

@@ -32,6 +32,12 @@ const reachSql = (reach: AnnotationReach): SQL | undefined => {
         eq(legalReaderAnnotations.entityId, reach.entityId),
       );
     }
+    case "library-edition": {
+      return and(
+        eq(legalReaderAnnotations.targetType, "library-edition"),
+        eq(legalReaderAnnotations.targetId, reach.editionId),
+      );
+    }
     default: {
       reach satisfies never;
       return panic(`Unhandled annotation reach: ${String(reach)}`);

@@ -340,9 +340,26 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   },
   legal_reader_annotations: { type: "exported" },
   legal_reader_answers: { type: "exported" },
+  // Organization-wide internal library catalog metadata; user reference records creator/uploader attribution only.
+  library_editions: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
+  library_editorial_coverages: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
+  library_source_files: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
   // Counted uses of the organization's library items; the item rows are the
   // organization's, and nothing shows who used what.
   library_usage_events: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
+  library_works: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },

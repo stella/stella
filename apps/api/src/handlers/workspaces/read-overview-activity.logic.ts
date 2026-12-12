@@ -218,6 +218,8 @@ export const ACTIVITY_TARGET_SOURCE_BY_RESOURCE_TYPE = {
   // Personal history is never shared through a matter's activity feed.
   search_history: null,
   library_usage: null,
+  library_work: null,
+  library_edition: null,
   seller_profile: null,
   saved_time_narrative: null,
   number_series: null,

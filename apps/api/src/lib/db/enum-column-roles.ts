@@ -640,11 +640,24 @@ export const ENUM_COLUMN_ROLES = {
   legislation_work_names: {
     derivation: ATTRIBUTE,
   },
+  library_citation_occurrences: {
+    act_context_basis: ATTRIBUTE,
+    evidence: ATTRIBUTE,
+    relation: ATTRIBUTE,
+    target_kind: ATTRIBUTE,
+    temporal_basis: ATTRIBUTE,
+  },
+  library_ingestion_jobs: {
+    stage: ATTRIBUTE,
+  },
   library_usage_events: {
     item_kind: ATTRIBUTE,
   },
   library_usage_items: {
     item_kind: ATTRIBUTE,
+  },
+  library_works: {
+    work_kind: ATTRIBUTE,
   },
   matter_deadlines: {
     holiday_coverage: ATTRIBUTE,

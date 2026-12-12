@@ -318,6 +318,12 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
       "A change log; its fold reads the row through a left join and treats a missing row as unpublished.",
   },
   {
+    table: "library_citation_occurrences",
+    type: "kept",
+    reason:
+      "Internal library citation reference; stores the book's own citation text and left-joins published decisions by nullable target_decision_id.",
+  },
+  {
     table: "case_law_ranking_signal_changes",
     type: "kept",
     reason:

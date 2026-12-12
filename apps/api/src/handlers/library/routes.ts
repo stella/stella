@@ -1,0 +1,70 @@
+import getLibraryDecisionBacklinks from "@/api/handlers/library/backlinks/decisions/list";
+import getLibraryProvisionBacklinks from "@/api/handlers/library/backlinks/provisions/list";
+import createLibraryWork from "@/api/handlers/library/create";
+import deleteLibraryWork from "@/api/handlers/library/delete";
+import createLibrarySectionAnnotation from "@/api/handlers/library/editions/annotations/create";
+import deleteLibraryEditionAnnotation from "@/api/handlers/library/editions/annotations/delete";
+import listLibrarySectionAnnotations from "@/api/handlers/library/editions/annotations/list";
+import updateLibraryEditionAnnotation from "@/api/handlers/library/editions/annotations/update";
+import setLibraryEditorialCoverages from "@/api/handlers/library/editions/coverages/update";
+import uploadLibraryEdition from "@/api/handlers/library/editions/create";
+import getLibraryEdition from "@/api/handlers/library/editions/get";
+import searchLibraryEdition from "@/api/handlers/library/editions/search";
+import listLibrarySectionCitations from "@/api/handlers/library/editions/sections/citations/list";
+import getLibrarySection from "@/api/handlers/library/editions/sections/get";
+import getLibraryWork from "@/api/handlers/library/get";
+import commitLibraryImport from "@/api/handlers/library/imports/create";
+import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
+import listLibraryWorks from "@/api/handlers/library/list";
+import updateLibraryWork from "@/api/handlers/library/update";
+import { routes } from "@/api/http/route";
+
+export const libraryRoute = routes(
+  {
+    "/works": { GET: listLibraryWorks, PUT: createLibraryWork },
+    "/works/:workId": {
+      GET: getLibraryWork,
+      POST: updateLibraryWork,
+      DELETE: deleteLibraryWork,
+    },
+    "/works/:workId/editions": {
+      POST: uploadLibraryEdition,
+    },
+    "/editions/:editionId": {
+      GET: getLibraryEdition,
+    },
+    "/editions/:editionId/coverages": {
+      PUT: setLibraryEditorialCoverages,
+    },
+    "/editions/:editionId/sections/:sectionId": {
+      GET: getLibrarySection,
+    },
+    "/editions/:editionId/sections/:sectionId/citations": {
+      GET: listLibrarySectionCitations,
+    },
+    "/imports/inspect": {
+      POST: inspectLibraryImport,
+    },
+    "/imports/commit": {
+      POST: commitLibraryImport,
+    },
+    "/editions/:editionId/sections/:sectionId/annotations": {
+      GET: listLibrarySectionAnnotations,
+      POST: createLibrarySectionAnnotation,
+    },
+    "/editions/:editionId/annotations/:annotationId": {
+      PATCH: updateLibraryEditionAnnotation,
+      DELETE: deleteLibraryEditionAnnotation,
+    },
+    "/editions/:editionId/search": {
+      GET: searchLibraryEdition,
+    },
+    "/backlinks/provision": {
+      GET: getLibraryProvisionBacklinks,
+    },
+    "/backlinks/decision/:decisionId": {
+      GET: getLibraryDecisionBacklinks,
+    },
+  },
+  { prefix: "/library" },
+);

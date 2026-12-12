@@ -26,6 +26,7 @@ import type { InspectorViewRenderProps } from "@/components/inspector/view-regis
 import { VIEWER_OVERLAY_BAR_TOP_CLEARANCE } from "@/components/inspector/viewer-overlay-bar";
 import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
+import { LibraryProvisionBacklinksSection } from "@/components/legal-reader/library-backlinks-section";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import Tooltip from "@/components/tooltip";
@@ -360,6 +361,12 @@ export const ProvisionInspectorView = ({
                   jurisdiction={payload.jurisdiction}
                 />
               </ProvisionSection>
+
+              <LibraryProvisionBacklinksSection
+                anchor={payload.anchorId}
+                eli={payload.eli}
+                jurisdiction={payload.jurisdiction}
+              />
 
               {versionCount > 1 && (
                 <ProvisionSection title={t("common.history")}>

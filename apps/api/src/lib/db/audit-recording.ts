@@ -413,6 +413,8 @@ const AUDIT_ACTIVITY_CATEGORY_BY_RESOURCE_TYPE = {
   vat_rate: "other",
   style_set: "other",
   template: "other",
+  library_work: "other",
+  library_edition: "other",
   template_lookup_format: "other",
   time_entry: "other",
   time_timer: "other",
