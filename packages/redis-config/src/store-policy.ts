@@ -14,7 +14,10 @@ export type StoreClass = "durable-coordination" | "cache";
 export type StorePolicyObservation =
   | { status: "allowed" }
   | { status: "refused"; policy: string }
-  | { status: "unknown"; reason: "timeout" | "inspect-failed" }
+  | {
+      status: "unknown";
+      reason: "not-connected" | "timeout" | "inspect-failed";
+    }
   | { status: "unreadable"; reason: "reply-not-text" | "policy-missing" };
 
 export type StorePolicyStatus = StorePolicyObservation["status"];
@@ -54,13 +57,20 @@ export class StoreUnavailableError extends TaggedError(
 
 const POLICY_REFRESH_MS = 60_000;
 const POLICY_TIMEOUT_MS = 250;
+/**
+ * How long an inspection waits for its connection to open. A TLS handshake at
+ * boot, under a busy event loop, outlasts the INFO budget; a store that is
+ * down keeps the client's reconnect ladder pending indefinitely, so the wait
+ * is bounded on its own and the connection's open event inspects again.
+ */
+const CONNECT_BUDGET_MS = 1000;
 
 type StorePolicyOptions = {
   storeClass: StoreClass;
   /**
-   * Opens the connection before the inspection. It is not part of the
-   * inspection's time budget: a connection still being established (at boot,
-   * over TLS) is not a store that failed to answer.
+   * Opens the connection before the inspection, within its own budget: a
+   * connection still being established (at boot, over TLS) is not a store
+   * that failed to answer INFO.
    */
   connect?: () => Promise<void>;
   /** Sends `INFO memory` on an open connection and returns the raw reply. */
@@ -69,7 +79,20 @@ type StorePolicyOptions = {
   now?: () => number;
 };
 
-const TIMED_OUT = Symbol("store policy inspection timed out");
+const TIMED_OUT = Symbol("store policy step timed out");
+
+/** One step of an inspection, settled or timed out within its budget. */
+const within = async <T>(step: () => Promise<T>, budgetMs: number) => {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const settled = await Result.tryPromise(async () => {
+    const expired = new Promise<typeof TIMED_OUT>((resolve) => {
+      timeout = setTimeout(() => resolve(TIMED_OUT), budgetMs);
+    });
+    return await Promise.race([step(), expired]);
+  });
+  clearTimeout(timeout);
+  return settled;
+};
 
 /** One inspection per connection and refresh interval, shared by concurrent commands. */
 export const createStorePolicy = ({
@@ -90,22 +113,23 @@ export const createStorePolicy = ({
       const connected =
         connect === undefined
           ? Result.ok(undefined)
-          : await Result.tryPromise(connect);
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      const replied = Result.isError(connected)
-        ? connected
-        : await Result.tryPromise(async () => {
-            const expired = new Promise<typeof TIMED_OUT>((resolve) => {
-              timeout = setTimeout(() => resolve(TIMED_OUT), POLICY_TIMEOUT_MS);
-            });
-            return await Promise.race([inspect(), expired]);
-          });
-      clearTimeout(timeout);
+          : await within(connect, CONNECT_BUDGET_MS);
+      // Opening the connection fires its open event, which supersedes this
+      // attempt; the next one inspects the open connection.
+      if (generation !== inspectedGeneration) {
+        return;
+      }
+      const replied =
+        Result.isError(connected) || connected.value === TIMED_OUT
+          ? undefined
+          : await within(inspect, POLICY_TIMEOUT_MS);
       if (generation !== inspectedGeneration) {
         return;
       }
       let observation: StorePolicyObservation;
-      if (Result.isError(replied)) {
+      if (replied === undefined) {
+        observation = { status: "unknown", reason: "not-connected" };
+      } else if (Result.isError(replied)) {
         observation = { status: "unknown", reason: "inspect-failed" };
       } else if (replied.value === TIMED_OUT) {
         observation = { status: "unknown", reason: "timeout" };

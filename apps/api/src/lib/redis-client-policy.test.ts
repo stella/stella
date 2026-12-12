@@ -98,7 +98,8 @@ test.each(["allkeys-lru", "volatile-ttl"])(
     try {
       const command = client.send("EVAL", ["return 1", "1", key]);
       await connectStarted.promise;
-      jest.advanceTimersByTime(1000);
+      // Past the 250 ms INFO budget, inside the connection's own budget.
+      jest.advanceTimersByTime(600);
       opening.resolve(undefined);
       await expectStoreRefusal(command);
     } finally {

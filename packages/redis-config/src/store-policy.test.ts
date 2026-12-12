@@ -209,7 +209,8 @@ test("a connection still opening does not spend the inspection's time", async ()
         catch: (error: unknown) => error,
       });
       await connectStarted.promise;
-      jest.advanceTimersByTime(1000);
+      // Past the 250 ms INFO budget, inside the connection's own budget.
+      jest.advanceTimersByTime(600);
       opening.resolve(undefined);
       const checked = await checking;
       expect(checked.isErr()).toBe(expected.status === "refused");
@@ -220,7 +221,7 @@ test("a connection still opening does not spend the inspection's time", async ()
   }
 });
 
-test("an unknown refreshed policy permits operations after a refusal", async () => {
+test("an unreadable refreshed policy permits operations after a refusal", async () => {
   let reply = "maxmemory_policy:allkeys-lru\r\n";
   const policy = createStorePolicy({
     storeClass: "durable-coordination",
@@ -273,4 +274,35 @@ test("a reconnect during inspection waits for the replacement policy", async () 
   }
   expect(inspections).toBe(2);
   expect(observed).toEqual(["refused"]);
+});
+
+test("a connection that does not open within its budget is unknown, not connected, and stays available", async () => {
+  jest.useFakeTimers();
+  const connectStarted = Promise.withResolvers<undefined>();
+  let inspected = 0;
+  const observed: StorePolicyObservation[] = [];
+  const policy = createStorePolicy({
+    storeClass: "durable-coordination",
+    connect: async () => {
+      connectStarted.resolve(undefined);
+      await new Promise<never>(() => {});
+    },
+    inspect: async () => {
+      inspected += 1;
+      return VALKEY_INFO_MEMORY_REPLY;
+    },
+    observe: (observation) => {
+      observed.push(observation);
+    },
+  });
+  try {
+    const checking = policy.assertAllowed();
+    await connectStarted.promise;
+    jest.advanceTimersByTime(1000);
+    await checking;
+    expect(inspected).toBe(0);
+    expect(observed).toEqual([{ status: "unknown", reason: "not-connected" }]);
+  } finally {
+    jest.useRealTimers();
+  }
 });
