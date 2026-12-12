@@ -49,6 +49,7 @@ import {
   chatLocalRunReroutedModel,
 } from "@stll/api-contract/chat-run-target";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   VISUAL_PREVIEW_TOOL_NAME,
   type VisualPreviewOutput,
@@ -134,7 +135,6 @@ import { abortControllerFromSignal } from "@/api/lib/tanstack-ai-generate";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { visualPreviewModelContent } from "@/api/lib/visual-preview";
 import { projectVisualPreviewStream } from "@/api/lib/visual-preview-stream";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import {
   buildEngineSnapshot,
   buildWireSnapshot,

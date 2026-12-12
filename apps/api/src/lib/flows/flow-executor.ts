@@ -9,6 +9,7 @@ import {
 } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 import { todayFor } from "@stll/time";
@@ -118,7 +119,6 @@ import {
   type AuthorizedWorkspaceIds,
   authorizedWorkspaceIds,
 } from "@/api/lib/workspaces/authorized-workspace-ids";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 /**
  * The flow run engine. `executeFlowStep` runs one step of one run per BullMQ
  * job (throwing to trigger the queue's retry/backoff, since the queue boundary

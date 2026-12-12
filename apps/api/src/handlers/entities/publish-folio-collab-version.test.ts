@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
@@ -10,7 +11,6 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { FOLIO_COLLAB_CHECKPOINT_MAX_BYTES } from "@/api/lib/folio-collab-room-contract";
 import { OBJECT_READ_TIMEOUT_MS, S3ObjectBudgetError } from "@/api/lib/s3";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testFileKey } from "@/api/tests/helpers/file-key";
 import {

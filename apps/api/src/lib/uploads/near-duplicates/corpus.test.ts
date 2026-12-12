@@ -12,6 +12,8 @@
 import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import {
   estimateSimilarity,
@@ -21,7 +23,6 @@ import {
   NEAR_DUPLICATE_THRESHOLD,
   shingleHashes,
 } from "@/api/lib/uploads/near-duplicates/minhash";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 

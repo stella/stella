@@ -12,6 +12,8 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import {
@@ -40,7 +42,6 @@ import {
 } from "@/api/lib/root-scoped-db";
 import { brandPersistedDocumentReviewRunId } from "@/api/lib/safe-id-boundaries";
 import * as modelTransport from "@/api/lib/tanstack-ai-generate";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";

@@ -2,10 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
-import {
-  EML_MIME_TYPE,
-  MSG_MIME_TYPE,
-} from "@stll/api-contract/email-mime-types";
+import { EML_MIME_TYPE, MSG_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { toSafeId } from "@/api/lib/branded-types";

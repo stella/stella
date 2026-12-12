@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -25,7 +26,6 @@ import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { createSharepointSyncPollTask } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import type {
   GatedTestClientScope,
   GatedTestDb,

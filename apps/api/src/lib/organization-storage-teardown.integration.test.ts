@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -63,10 +65,6 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 // a member of both and has a chat attachment in each. Chat attachment keys are
 // minted from the user id, so a teardown that reasoned about the user instead
 // of the thread would erase the other organization's attachment too.
-
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const PDF_MIME = "application/pdf";
 
 const uuid = () => Bun.randomUUIDv7();
 
@@ -202,7 +200,7 @@ const seedFileDocument = async ({
       type: "file",
       id: fileId,
       fileName: "engagement-letter.docx",
-      mimeType: DOCX_MIME,
+      mimeType: DOCX_MIME_TYPE,
       sizeBytes: 2048,
       encrypted: false,
       sha256Hex: "b".repeat(64),
@@ -228,7 +226,7 @@ const seedChatAttachment = async ({
   const userFileId = toSafeId<"userFile">(uuid());
   const s3Key = createUserFileKey({
     fileId: userFileId,
-    mimeType: PDF_MIME,
+    mimeType: PDF_MIME_TYPE,
     organizationId,
   });
   await testDb.insert(chatThreads).values({
@@ -242,7 +240,7 @@ const seedChatAttachment = async ({
     id: userFileId,
     userId,
     fileName: "brief.pdf",
-    mimeType: PDF_MIME,
+    mimeType: PDF_MIME_TYPE,
     sizeBytes: 4096,
     sha256Hex: "c".repeat(64),
     s3Key,
@@ -358,7 +356,7 @@ beforeAll(async () => {
       reservedFileId,
     } as const satisfies PendingUploadPurposeData,
     declaredName: "staged.docx",
-    declaredMime: DOCX_MIME,
+    declaredMime: DOCX_MIME_TYPE,
     declaredSize: 1024,
     declaredSha256: "f".repeat(64),
     status: "scanning",

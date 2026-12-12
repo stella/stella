@@ -1,6 +1,8 @@
 import { PDF } from "@libpdf/core";
 import { panic, Result, TaggedError } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type {
   DocxFolioJustificationBlock,
@@ -18,7 +20,6 @@ import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { readS3BytesBounded } from "@/api/lib/s3";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 export type GenerateBBoxesProps = {
   abortSignal: AbortSignal;

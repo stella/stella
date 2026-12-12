@@ -7,7 +7,7 @@
 import { panic } from "better-result";
 import { and, asc, desc, eq, gt, isNotNull, ne } from "drizzle-orm";
 
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import {

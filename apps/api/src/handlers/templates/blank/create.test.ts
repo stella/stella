@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
   createDocx,
@@ -10,7 +11,6 @@ import {
 import { createTemplateBuffer } from "@/api/lib/docx-authoring/create-template-buffer";
 import { deriveManifest } from "@/api/lib/docx/derived-manifest";
 import { discoverTemplate } from "@/api/lib/docx/discover-template";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   testDocxFile,
   testScannedFile,

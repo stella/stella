@@ -3,6 +3,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import type { FolioCollabSnapshotLoadResponse } from "@stll/api-contract/folio-collab";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   WORKSPACE_STATUS,
   workspaceAcceptsWrites,
@@ -90,7 +91,6 @@ import { requireSessionCredentialAuthority } from "@/api/lib/synthetic-principal
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const FOLIO_COLLAB_TOKEN_CLEANUP_BATCH_SIZE = 100;
 const FOLIO_COLLAB_SNAPSHOT_CLEANUP_GRACE_MS = 60_000;

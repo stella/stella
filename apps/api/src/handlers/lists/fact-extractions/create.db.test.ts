@@ -8,6 +8,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -30,7 +31,6 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   createTestHandlerContext,
   NO_AUDIT,

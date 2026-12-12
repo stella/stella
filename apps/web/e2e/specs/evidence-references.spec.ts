@@ -2,6 +2,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -24,8 +25,6 @@ import {
   type TestWorkspace,
 } from "../helpers/workspace";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 
 const readEvidenceMessages = async (locale: string) => {
@@ -196,7 +195,7 @@ for (const locale of ["cs", "en", "ar"] as const) {
         testWorkspace.filePropertyId,
         {
           name: "evidence-source.docx",
-          mimeType: DOCX_MIME,
+          mimeType: DOCX_MIME_TYPE,
           buffer: docxBuffer,
         },
       );
@@ -206,7 +205,7 @@ for (const locale of ["cs", "en", "ar"] as const) {
         testWorkspace.filePropertyId,
         {
           name: "evidence-second-source.docx",
-          mimeType: DOCX_MIME,
+          mimeType: DOCX_MIME_TYPE,
           buffer: docxBuffer,
         },
       );
@@ -214,7 +213,7 @@ for (const locale of ["cs", "en", "ar"] as const) {
         request,
         testWorkspace.id,
         testWorkspace.filePropertyId,
-        { name: "pleading.docx", mimeType: DOCX_MIME, buffer: docxBuffer },
+        { name: "pleading.docx", mimeType: DOCX_MIME_TYPE, buffer: docxBuffer },
       );
 
       const pleadingEntity = await readEntity(

@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import { MAILBOX_FILE_FORMATS } from "@stll/api-contract/legal-file-formats";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { rootDb } from "@/api/db/root";
@@ -63,7 +64,6 @@ import {
 } from "@/api/lib/search/types";
 import { recordNearDuplicateSignature } from "@/api/lib/uploads/near-duplicates/record-signature";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 type ExtractionSource = {
   fileId: string;

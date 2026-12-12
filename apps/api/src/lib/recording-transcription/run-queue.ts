@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { RECORDING_TRANSCRIPTION_RUN_ACTIVE_STATUSES } from "@stll/api-contract/recording-transcription";
 import type { RecordingTranscriptionRunErrorCode } from "@stll/api-contract/recording-transcription";
 import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
@@ -56,7 +57,6 @@ import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedRecordingTranscriptionRunId } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import {
   openRecordingReader,

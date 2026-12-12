@@ -2,6 +2,7 @@ import type { APIRequestContext } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -25,8 +26,6 @@ import {
   type TestWorkspace,
 } from "../helpers/workspace";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 
 type EntityFileField = {
@@ -103,7 +102,7 @@ test.describe("DOCX upload + inspector", () => {
       testWorkspace.filePropertyId,
       {
         name: "stella-e2e.docx",
-        mimeType: DOCX_MIME,
+        mimeType: DOCX_MIME_TYPE,
         buffer: docxBuffer,
       },
     );
@@ -224,7 +223,7 @@ test.describe("DOCX upload + inspector", () => {
       testWorkspace.filePropertyId,
       {
         name: "stella-e2e-edit.docx",
-        mimeType: DOCX_MIME,
+        mimeType: DOCX_MIME_TYPE,
         buffer: docxBuffer,
       },
     );

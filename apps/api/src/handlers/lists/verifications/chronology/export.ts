@@ -11,6 +11,8 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { legalLists } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -34,7 +36,6 @@ import {
   SPREADSHEET_EXPORT_LIMITS,
 } from "@/api/lib/views/table-export";
 import type { ExportTableInput } from "@/api/lib/views/table-export";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const CHRONOLOGY_FORMATS = ["docx", "csv"] as const;
 type ChronologyFormat = (typeof CHRONOLOGY_FORMATS)[number];

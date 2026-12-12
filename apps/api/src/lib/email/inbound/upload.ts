@@ -11,7 +11,7 @@ import {
   EML_MIME_TYPE,
   MSG_MIME_TYPE,
   type TNEF_MIME_TYPE,
-} from "@stll/api-contract/email-mime-types";
+} from "@stll/api-contract/mime-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { member, user } from "@/api/db/auth-schema";

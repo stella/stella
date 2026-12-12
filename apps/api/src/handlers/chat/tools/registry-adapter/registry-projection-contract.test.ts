@@ -15,6 +15,7 @@ import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-r
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
 import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   countedSearchTotal,
   DECISION_SEARCH_MATCHES,
@@ -80,7 +81,6 @@ import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
 import type { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
 import { STELLA_TOOL_SET } from "@/api/mcp/stella-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { CASE_LAW_COVERAGE_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";

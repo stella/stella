@@ -13,6 +13,8 @@ import { panic, Result } from "better-result";
 import { and, arrayContains, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { templates } from "@/api/db/schema";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
@@ -105,7 +107,6 @@ import {
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** Applying the template, retries included; well inside the tool budget. */
 const REFORMAT_INTO_TEMPLATE_TIMEOUT_MS = 60_000;

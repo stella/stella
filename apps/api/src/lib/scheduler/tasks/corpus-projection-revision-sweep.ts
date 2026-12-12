@@ -27,6 +27,7 @@ import {
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
 import {
+  schedulerFailureCause,
   type SchedulerTask,
   type SchedulerTaskContext,
   SchedulerTaskFailure,
@@ -175,7 +176,7 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
       : Result.err(
           new SchedulerTaskFailure({
             message: "Superseded corpus projection revision batch failed",
-            cause: swept.error,
+            cause: schedulerFailureCause(swept.error),
           }),
         );
   }
@@ -332,7 +333,7 @@ const runSweepCorpusProjectionRevisions = async (
   return Result.err(
     new SchedulerTaskFailure({
       message: "Superseded corpus projection revision sweep failed",
-      cause: outcome.error,
+      cause: schedulerFailureCause(outcome.error),
     }),
   );
 };

@@ -5,6 +5,11 @@ import { useTranslations } from "use-intl";
 
 import { SKILL_RESOURCE_PATH_PATTERN } from "@stll/api-contract";
 import { SKILL_RESOURCE_UPLOAD_MAX_BYTES } from "@stll/api-contract/limits";
+import {
+  DOCX_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
 import { DocumentMark } from "@stll/ui/document-mark";
@@ -73,7 +78,7 @@ import { useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { isMarkdownFile, MARKDOWN_MIME } from "@/lib/consts";
+import { isMarkdownFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -103,12 +108,9 @@ import {
 // translated default would fail validation.
 const NEW_FOLDER_BASE = "new-folder";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const PDF_MIME = "application/pdf";
 const isBinaryUpload = (file: File) =>
-  file.type === DOCX_MIME ||
-  file.type === PDF_MIME ||
+  file.type === DOCX_MIME_TYPE ||
+  file.type === PDF_MIME_TYPE ||
   file.name.toLowerCase().endsWith(".docx") ||
   file.name.toLowerCase().endsWith(".pdf");
 
@@ -402,7 +404,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       resourcePath: resource.path,
       label: resource.path.split("/").at(-1) ?? resource.path,
       mimeType: isMarkdownFile({ fileName: resource.path })
-        ? MARKDOWN_MIME
+        ? MARKDOWN_MIME_TYPE
         : "text/plain",
       content: resource.content,
       focus: INSPECTOR_FOCUS_INTENT.claim,

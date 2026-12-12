@@ -1,5 +1,4 @@
 import { documentFormat } from "./document-format";
-import { resolveEmailMimeType } from "./email-mime-types";
 import {
   FILE_PART_KINDS,
   FILE_PART_MAX_DEPTH,
@@ -13,6 +12,7 @@ import {
   LEGAL_FILE_FORMATS,
   type LegalFileFormatKind,
 } from "./legal-file-formats";
+import { resolveEmailMimeType } from "./mime-types";
 
 const { attachment, content, document, member, message } = FILE_PART_KINDS;
 

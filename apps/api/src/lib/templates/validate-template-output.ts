@@ -1,10 +1,11 @@
 import { panic, Result } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import type { FileScanFailedError } from "@/api/lib/file-scan/scan-upload";
 import { observeScanFailures } from "@/api/lib/file-scan/scan-upload-handler";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
  * Filled template output, scanned before it reaches PDF conversion. Stricter

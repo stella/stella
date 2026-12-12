@@ -2,6 +2,7 @@ import { Result, UnhandledException } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -59,7 +60,6 @@ import type {
 } from "@/api/lib/s3";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 export const hashFolioCollabCheckpoint = (
   checkpointBytes: Uint8Array,

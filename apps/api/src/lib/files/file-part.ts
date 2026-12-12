@@ -18,10 +18,6 @@ import {
 } from "@stll/api-contract";
 import { legalFileFormat } from "@stll/api-contract/document-format";
 import {
-  EML_MIME_TYPE,
-  resolveEmailMimeType,
-} from "@stll/api-contract/email-mime-types";
-import {
   FILE_PART_KINDS,
   FILE_PART_MAX_DEPTH,
   type FilePart,
@@ -35,6 +31,10 @@ import {
   splitOutermostFilePart,
 } from "@stll/api-contract/file-parts";
 import type { LegalFileFormatKind } from "@stll/api-contract/legal-file-formats";
+import {
+  EML_MIME_TYPE,
+  resolveEmailMimeType,
+} from "@stll/api-contract/mime-types";
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeId } from "@/api/lib/branded-types";

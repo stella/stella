@@ -111,6 +111,7 @@ import type {
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -211,7 +212,6 @@ import type {
   ChatEditApplyMode,
   DocxEditRepresentation,
 } from "@/lib/chat-edit-mode";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import {
   APIError,
@@ -366,7 +366,7 @@ const downloadCreateDocumentDraft = async (
       return { status: "invalid-source" } as const;
     }
     downloadFile(
-      new Blob([new Uint8Array(draft.buffer)], { type: DOCX_MIME }),
+      new Blob([new Uint8Array(draft.buffer)], { type: DOCX_MIME_TYPE }),
       draft.fileName,
     );
     return { status: "downloaded", fileName: draft.fileName } as const;
@@ -2347,7 +2347,7 @@ export const useChatSession = ({
         }
 
         const file = new File([new Uint8Array(draft.buffer)], draft.fileName, {
-          type: DOCX_MIME,
+          type: DOCX_MIME_TYPE,
         });
         const contentSha256Hex = await sha256Hex(draft.buffer);
         const entitiesApi = api.entities({

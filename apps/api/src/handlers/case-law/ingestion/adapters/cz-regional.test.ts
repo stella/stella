@@ -21,8 +21,13 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import * as v from "valibot";
 
 import { InvalidNumericTokenError } from "@stll/agent-input/numeric-token";
+import {
+  PUBLISHER_METADATA_CONFLICTS_KEY,
+  publisherMetadataConflictsSchema,
+} from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import {
   decodeSourceRawEnvelope,
@@ -42,6 +47,7 @@ import {
   czRegionalEnvelopeWithChain,
   czRegionalListingIdentity,
   fetchCzRegionalAffectingDocs,
+  inspectCzRegionalPublisherMetadata,
   isCzRegionalApiItem,
   listCzRegionalDayPage,
   readCzRegionalChain,
@@ -2081,5 +2087,262 @@ describe("regional cursor numeric tokens", () => {
     } finally {
       testFetchState.restore();
     }
+  });
+});
+describe("publisher metadata conflicts", () => {
+  const listing = {
+    soud: "Ústavní soud",
+    jednaciCislo: "8 TO 164/2022-38",
+    datumVydani: "2011-07-26",
+    ecli: "ECLI:CZ:US:2011:8.TO.164.2022.1",
+  };
+  const detail = {
+    type: "JUDGEMENT",
+    courtCode: "US",
+    decisionAt: listing.datumVydani,
+    ecli: listing.ecli,
+    caseNumber: { senate: 8, registry: "TO", index: 164, year: 2022 },
+  };
+  const regionalOpening =
+    "Krajský soud v Českých Budějovicích – pobočka v Táboře ve veřejném zasedání konaném dne 21. 3. 2023 projednal odvolání proti rozsudku jiného soudu ze dne 2. 4. 2022.";
+
+  const published = ({
+    item = listing,
+    metadata = detail,
+    opening = regionalOpening,
+  }: {
+    item?: typeof listing;
+    metadata?: typeof detail;
+    opening?: string | readonly string[];
+  } = {}) => {
+    const headerLines = typeof opening === "string" ? [opening] : opening;
+    const raw = JSON.stringify({
+      header: headerLines.map((line) => ({
+        texts: [{ text: line, anonStyle: "NONE" }],
+        styleLocalId: 1,
+        tableCellInfo: null,
+      })),
+      verdictText: "Odvolání se zamítá.",
+      metadata,
+    });
+    const built = assembleCzRegionalDecision({
+      item,
+      document: readCzRegionalDocument(raw),
+      chain: null,
+    });
+    return {
+      raw,
+      decision: built.type === "built" ? built.decision : panic(built.type),
+    };
+  };
+
+  test("keeps conflicting official fields and labels the opening date as a sitting", () => {
+    const { raw, decision } = published();
+    expect(decision).toMatchObject({
+      caseNumber: "8 TO 164/2022",
+      court: listing.soud,
+      decisionDate: listing.datumVydani,
+      ecli: listing.ecli,
+      metadata: { publishedCaseNumber: listing.jednaciCislo },
+    });
+    expect(decodeSourceRawEnvelope(decision.sourceRaw ?? "")).toMatchObject({
+      listing: JSON.stringify(listing),
+      document: raw,
+    });
+    const conflicts = v.parse(
+      publisherMetadataConflictsSchema,
+      decision.metadata[PUBLISHER_METADATA_CONFLICTS_KEY],
+    );
+    expect(conflicts).toEqual([
+      {
+        kind: "issuing-court-conflict",
+        field: "court",
+        evidence: [
+          { surface: "listing", value: listing.soud },
+          { surface: "detail", value: "US" },
+          {
+            surface: "body-opening",
+            value: "Krajský soud v Českých Budějovicích – pobočka v Táboře",
+          },
+        ],
+        openingDate: {
+          kind: "sitting",
+          surface: "body-opening",
+          value: "2023-03-21",
+        },
+      },
+      {
+        kind: "decision-date-precedes-docket-year",
+        field: "decisionDate",
+        evidence: [
+          { surface: "listing", value: listing.datumVydani },
+          { surface: "listing", value: listing.jednaciCislo },
+          { surface: "detail", value: detail.decisionAt },
+          { surface: "detail", value: "8 TO 164/2022" },
+        ],
+      },
+    ]);
+    const encoder = new TextEncoder();
+    expect(
+      inspectCzRegionalPublisherMetadata(encoder.encode(decision.sourceRaw)),
+    ).toEqual({
+      type: "evaluated",
+      conflicts,
+    });
+    expect(inspectCzRegionalPublisherMetadata(encoder.encode(raw))).toEqual({
+      type: "unassessed",
+    });
+  });
+
+  test("flags structured disagreements and ignores a different court cited in the opening", () => {
+    const { decision } = published({
+      item: { ...listing, datumVydani: "2023-03-21" },
+      metadata: { ...detail, decisionAt: "2023-03-22" },
+      opening:
+        "Ústavní soud rozhodl o stížnosti proti rozsudku Krajského soudu v Brně ze dne 2. 4. 2022.",
+    });
+    expect(decision.decisionDate).toBe("2023-03-22");
+    expect(
+      v.parse(
+        publisherMetadataConflictsSchema,
+        decision.metadata[PUBLISHER_METADATA_CONFLICTS_KEY],
+      ),
+    ).toEqual([
+      {
+        kind: "listing-detail-disagreement",
+        field: "decisionDate",
+        evidence: [
+          { surface: "listing", value: "2023-03-21" },
+          { surface: "detail", value: "2023-03-22" },
+        ],
+      },
+    ]);
+  });
+
+  test("registry casing does not make the publisher's matching docket conflict", () => {
+    const caseNumber = { senate: 8, registry: "Co", index: 164, year: 2022 };
+    const ecli = "ECLI:CZ:US:2023:8.Co.164.2022.1";
+    const { decision } = published({
+      item: {
+        ...listing,
+        jednaciCislo: "8 CO 164/2022-38",
+        datumVydani: "2023-03-21",
+        ecli,
+      },
+      metadata: { ...detail, caseNumber, decisionAt: "2023-03-21", ecli },
+      opening: "Ústavní soud rozhodl o návrhu.",
+    });
+    expect(String(decision.caseNumber)).toBe("8 Co 164/2022");
+    expect(decision.metadata[PUBLISHER_METADATA_CONFLICTS_KEY]).toBeUndefined();
+  });
+
+  test("compares district court names and codes from the same directory", () => {
+    const ecli = "ECLI:CZ:OSBN:2023:8.C.164.2022.1";
+    const { decision } = published({
+      item: {
+        ...listing,
+        soud: "Okresní soud v Benešově",
+        jednaciCislo: "8 C 164/2022-38",
+        datumVydani: "2023-03-21",
+        ecli,
+      },
+      metadata: {
+        ...detail,
+        courtCode: "OSBN",
+        caseNumber: { senate: 8, registry: "C", index: 164, year: 2022 },
+        decisionAt: "2023-03-21",
+        ecli,
+      },
+      opening: "OS Beroun rozhodl o návrhu.",
+    });
+    expect(
+      v.parse(
+        publisherMetadataConflictsSchema,
+        decision.metadata[PUBLISHER_METADATA_CONFLICTS_KEY],
+      ),
+    ).toEqual([
+      {
+        kind: "issuing-court-conflict",
+        field: "court",
+        evidence: [
+          { surface: "listing", value: "Okresní soud v Benešově" },
+          { surface: "detail", value: "OSBN" },
+          { surface: "body-opening", value: "OS Beroun" },
+        ],
+      },
+    ]);
+  });
+
+  test("does not substitute an ECLI court for an unrecognized printed name", () => {
+    const listingEcli = "ECLI:CZ:OSBN:2023:8.TO.164.2022.1";
+    const detailEcli = "ECLI:CZ:US:2023:8.TO.164.2022.1";
+    const printed = "Přezkumný soud v Klatovech";
+    const { decision } = published({
+      item: {
+        ...listing,
+        soud: printed,
+        datumVydani: "2023-03-21",
+        ecli: listingEcli,
+      },
+      metadata: { ...detail, decisionAt: "2023-03-21", ecli: detailEcli },
+      opening: "Ústavní soud rozhodl o návrhu.",
+    });
+    expect(String(decision.court)).toBe(printed);
+    expect(
+      v.parse(
+        publisherMetadataConflictsSchema,
+        decision.metadata[PUBLISHER_METADATA_CONFLICTS_KEY],
+      ),
+    ).toEqual([
+      {
+        kind: "listing-detail-disagreement",
+        field: "ecli",
+        evidence: [
+          { surface: "listing", value: listingEcli },
+          { surface: "detail", value: detailEcli },
+        ],
+      },
+    ]);
+  });
+
+  test("looks past title paragraphs in header to detect an issuing-court conflict", () => {
+    const ecli = "ECLI:CZ:OSBN:2023:8.C.164.2022.1";
+    const { decision } = published({
+      item: {
+        ...listing,
+        soud: "Okresní soud v Benešově",
+        jednaciCislo: "8 C 164/2022",
+        datumVydani: "2023-03-21",
+        ecli,
+      },
+      metadata: {
+        ...detail,
+        courtCode: "OSBN",
+        caseNumber: { senate: 8, registry: "C", index: 164, year: 2022 },
+        decisionAt: "2023-03-21",
+        ecli,
+      },
+      opening: [
+        "ROZSUDEK",
+        "JMÉNEM REPUBLIKY",
+        "Okresní soud ve Frýdku-Místku rozhodl o návrhu.",
+      ],
+    });
+    expect(
+      v.parse(
+        publisherMetadataConflictsSchema,
+        decision.metadata[PUBLISHER_METADATA_CONFLICTS_KEY],
+      ),
+    ).toEqual([
+      {
+        kind: "issuing-court-conflict",
+        field: "court",
+        evidence: [
+          { surface: "listing", value: "Okresní soud v Benešově" },
+          { surface: "detail", value: "OSBN" },
+          { surface: "body-opening", value: "Okresní soud ve Frýdku-Místku" },
+        ],
+      },
+    ]);
   });
 });

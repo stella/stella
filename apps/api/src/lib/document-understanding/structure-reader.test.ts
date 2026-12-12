@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
-import type { DocumentStructureReading } from "@/api/lib/document-understanding/layers";
-import { readDocumentStructureResult } from "@/api/lib/search/extract-content";
 import {
   DOCX_MIME_TYPE,
   PDF_MIME_TYPE,
   XLSX_MIME_TYPE,
-} from "@/api/mime-types";
+} from "@stll/api-contract/mime-types";
+
+import type { DocumentStructureReading } from "@/api/lib/document-understanding/layers";
+import { readDocumentStructureResult } from "@/api/lib/search/extract-content";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 
 const SEARCH_FIXTURES = path.resolve(import.meta.dir, "../search/__fixtures__");

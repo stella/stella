@@ -740,6 +740,8 @@ export const runJob = async ({
       // fired, so that fulfillment is a zombie result, not a success.
       let timeoutError: SchedulerJobTimeoutError | undefined;
       let raceError: unknown;
+      // A task's own failure: the runner grades its cause and logs its text.
+      let failureSummary: string | undefined;
       let raceRejected = false;
       let continuationAt: Date | undefined;
       let declined: SchedulerTaskDeclineReason | undefined;
@@ -792,6 +794,7 @@ export const runJob = async ({
             declined = outcome.error.reason;
           } else {
             raceError = outcome.error.cause;
+            failureSummary = outcome.error.message;
             raceRejected = true;
           }
         }
@@ -844,6 +847,7 @@ export const runJob = async ({
         leaseToken,
         maxRuntimeMs,
         raceError,
+        failureSummary,
         raceRejected,
         release,
         runId,
@@ -867,6 +871,8 @@ type ResolveRunOutcomeOptions = {
   leaseToken: string;
   maxRuntimeMs: number;
   raceError: unknown;
+  /** The message of the task's `SchedulerTaskFailure`, which `raceError` caused. */
+  failureSummary: string | undefined;
   raceRejected: boolean;
   release: string;
   runId: SafeId<"schedulerJobRun">;
@@ -898,6 +904,7 @@ const resolveRunOutcome = async ({
   leaseToken,
   maxRuntimeMs,
   raceError,
+  failureSummary,
   raceRejected,
   release,
   runId,
@@ -1005,6 +1012,10 @@ const resolveRunOutcome = async ({
     // the failing site. The fingerprint carries no message.
     ...errorFingerprint(raceError),
     ...errorSystemFields(raceError),
+    // The task's own words for the run; the fields above grade its cause.
+    ...(failureSummary === undefined
+      ? {}
+      : { "scheduler.failure_summary": failureSummary }),
   });
   await finishRunFailure({
     db,

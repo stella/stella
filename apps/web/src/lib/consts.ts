@@ -1,18 +1,12 @@
 import { panic } from "better-result";
 
+import { desktopEditFileTypeForMimeType } from "@stll/api-contract";
 import {
-  DESKTOP_EDIT_FILE_TYPE_CONFIG,
-  desktopEditFileTypeForMimeType,
-} from "@stll/api-contract";
-import {
-  EML_MIME_TYPE,
-  MSG_MIME_TYPE,
+  DOCX_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
   resolveEmailMimeType,
-} from "@stll/api-contract/email-mime-types";
-
-export const DOCX_MIME = DESKTOP_EDIT_FILE_TYPE_CONFIG.docx.mimeType;
-export const XLSX_MIME = DESKTOP_EDIT_FILE_TYPE_CONFIG.xlsx.mimeType;
-export const PPTX_MIME = DESKTOP_EDIT_FILE_TYPE_CONFIG.pptx.mimeType;
+} from "@stll/api-contract/mime-types";
 
 export type NativeOfficeViewerFormat = "pptx" | "xlsx";
 
@@ -35,13 +29,7 @@ export const getNativeOfficeViewerFormat = (
 };
 
 export const isDocxFile = (file: Pick<File, "name" | "type">): boolean =>
-  file.type === DOCX_MIME || file.name.toLowerCase().endsWith(".docx");
-
-export const PDF_MIME = "application/pdf" as const;
-export const EML_MIME = EML_MIME_TYPE;
-export const MSG_MIME = MSG_MIME_TYPE;
-export const MARKDOWN_MIME = "text/markdown" as const;
-export const PLAIN_TEXT_MIME = "text/plain" as const;
+  file.type === DOCX_MIME_TYPE || file.name.toLowerCase().endsWith(".docx");
 
 const MARKDOWN_EXTENSIONS = [".md", ".markdown"] as const;
 const PLAIN_TEXT_EXTENSIONS = [".txt"] as const;
@@ -63,8 +51,8 @@ export const isMarkdownFile = ({
 }): boolean => {
   const normalizedMimeType = mimeType?.toLowerCase();
   if (
-    normalizedMimeType === MARKDOWN_MIME ||
-    normalizedMimeType?.startsWith(`${MARKDOWN_MIME};`)
+    normalizedMimeType === MARKDOWN_MIME_TYPE ||
+    normalizedMimeType?.startsWith(`${MARKDOWN_MIME_TYPE};`)
   ) {
     return true;
   }
@@ -83,7 +71,7 @@ export const isPlainTextFile = ({
   mimeType?: string | null | undefined;
 }): boolean => {
   const normalizedMimeType = mimeType?.split(";").at(0)?.trim().toLowerCase();
-  if (normalizedMimeType === PLAIN_TEXT_MIME) {
+  if (normalizedMimeType === PLAIN_TEXT_MIME_TYPE) {
     return true;
   }
 

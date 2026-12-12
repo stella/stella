@@ -9,6 +9,8 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import {
@@ -21,7 +23,6 @@ import type { RlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resolveDocumentReviewRunInputs } from "@/api/lib/document-review/run-inputs";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,

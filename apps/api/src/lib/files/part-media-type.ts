@@ -1,3 +1,11 @@
+import {
+  DOCX_MIME_TYPE,
+  ODP_MIME_TYPE,
+  ODS_MIME_TYPE,
+  ODT_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 /**
  * The media type a part of a stored file (an attachment, a container's
  * member, a signed envelope's document) is listed and delivered as. Every
@@ -13,14 +21,6 @@ import {
   OPAQUE_EMBEDDED_MIME_TYPE,
 } from "@/api/lib/files/embedded-payload-format";
 import { resolveUploadMime } from "@/api/lib/files/upload-mime";
-import {
-  DOCX_MIME_TYPE,
-  ODP_MIME_TYPE,
-  ODS_MIME_TYPE,
-  ODT_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 
 const OFFICE_PARTS = {
   "word/document.xml": DOCX_MIME_TYPE,

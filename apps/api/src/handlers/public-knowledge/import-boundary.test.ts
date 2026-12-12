@@ -68,7 +68,6 @@ const allowedModules = new Set([
   "lib/sanitize-filename.ts",
   "lib/type-guards.ts",
   "lib/workflow/starter-playbooks.ts",
-  "mime-types.ts",
   ...boundaryLeaves,
 ]);
 
@@ -79,6 +78,8 @@ const allowedExternal = new Set([
   // The warning text the scan records for content it could not read, and the
   // pure reading of it back; no storage or data access.
   "@stll/api-contract/file-scan-warnings",
+  // Named MIME type values; no storage or data access.
+  "@stll/api-contract/mime-types",
   "@stll/collation",
   "@stll/docx-core/zip",
   "@stll/docx-engine/block-directives",

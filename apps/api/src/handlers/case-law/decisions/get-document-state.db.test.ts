@@ -12,6 +12,10 @@ import { panic } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import {
+  PUBLISHER_METADATA_CONFLICTS_KEY,
+  type PublisherMetadataConflict,
+} from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -159,6 +163,40 @@ if (!databaseUrl || !runPostgresTests) {
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, id));
       expect(stored.at(0)?.metadata).toEqual(metadata);
+    });
+
+    test("the public detail read gives stored publisher conflicts a typed field", async () => {
+      const id = await insertDecision("Odůvodnění rozsudku.");
+      const conflicts = [
+        {
+          kind: "listing-detail-disagreement",
+          field: "ecli",
+          evidence: [
+            { surface: "listing", value: "ECLI:CZ:KSPL:2024:17.C.12.2023.1" },
+            { surface: "detail", value: "ECLI:CZ:KSPL:2024:17.C.12.2023.2" },
+          ],
+        },
+      ] satisfies PublisherMetadataConflict[];
+      await db
+        .update(caseLawDecisions)
+        .set({
+          metadata: { [PUBLISHER_METADATA_CONFLICTS_KEY]: conflicts },
+        })
+        .where(eq(caseLawDecisions.id, id));
+
+      const decision = await withRedistributableSubject(
+        caseLawPublicReadDb,
+        "pages",
+        { kind: "id", id },
+        async (subject) => await readDecisionHandler({ subject }),
+      );
+      if (decision === null || !("metadata" in decision)) {
+        throw new Error("Expected detail metadata");
+      }
+      expect(decision.publisherMetadataConflicts).toEqual(conflicts);
+      expect(decision.metadata).not.toHaveProperty(
+        PUBLISHER_METADATA_CONFLICTS_KEY,
+      );
     });
 
     test("a decision nobody has fetched is pending", async () => {

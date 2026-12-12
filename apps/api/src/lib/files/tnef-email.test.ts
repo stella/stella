@@ -1,13 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  EML_MIME_TYPE,
-  TNEF_MIME_TYPE,
-} from "@stll/api-contract/email-mime-types";
-import {
   FILE_PART_KINDS,
   parseFilePartId,
 } from "@stll/api-contract/file-parts";
+import { EML_MIME_TYPE, TNEF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { listEmbeddedParts } from "@/api/lib/files/embedded-part-worker";
 import { tnefStream, wendlerMessage } from "@/api/tests/fixtures/tnef";

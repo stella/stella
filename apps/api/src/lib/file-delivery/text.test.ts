@@ -9,13 +9,14 @@ import {
 } from "bun:test";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   admitWork,
   readWorkPoolMetrics,
   resetWorkAdmissionForTesting,
 } from "@/api/lib/load/work-admission";
 import { WORK_POOL_LIMITS } from "@/api/lib/load/work-pools";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 
 import {

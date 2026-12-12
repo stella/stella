@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest";
 
 import {
@@ -44,7 +45,6 @@ import {
   STORED_TEMPLATE_FILE_COLUMNS,
 } from "@/api/lib/templates/stored-template-file";
 import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 const MAX_PASTED_TEXT_CHARS = 100_000;
 const MAX_PICKED_ENTITIES = 5;

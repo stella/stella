@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { Transaction } from "@/api/db/root";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import { THUMBNAIL_MIME_TYPE } from "@/api/lib/files/image-derivative";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {

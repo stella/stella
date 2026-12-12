@@ -5,7 +5,10 @@ import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { errorTag } from "@/api/lib/errors/error-tag";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  schedulerFailureCause,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import type { FileComparisonSweepError } from "@/api/lib/uploads/file-comparison/sweep";
@@ -116,7 +119,7 @@ export const createSweepFileComparisonUploadsTask =
     if (Result.isError(audit)) {
       return Result.err(
         new SchedulerTaskFailure({
-          cause: audit.error,
+          cause: schedulerFailureCause(audit.error),
           message: "Comparison expiry audit failed",
         }),
       );

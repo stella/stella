@@ -11,6 +11,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   documentReviewRuns,
@@ -34,7 +35,6 @@ import type {
 import { planReviewRun } from "@/api/lib/document-review/run-plan";
 import type { DocTypeGate } from "@/api/lib/workflow/materialize-playbook-run";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
  * Documents one playbook run opens durable review runs for.

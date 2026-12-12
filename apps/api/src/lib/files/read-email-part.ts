@@ -7,7 +7,6 @@
 import { Result } from "better-result";
 
 import { PREVIEW_UNAVAILABLE_ERROR_CODE } from "@stll/api-contract";
-import { resolveEmailMimeType } from "@stll/api-contract/email-mime-types";
 import {
   FILE_PART_MAX_DEPTH,
   type FilePart,
@@ -16,6 +15,7 @@ import {
   filePartWithin,
   parseFilePartId,
 } from "@stll/api-contract/file-parts";
+import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readFilePart } from "@/api/lib/files/file-part";

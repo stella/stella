@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { DOCUMENT_PROPERTIES_MAX_BYTES } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -8,7 +9,6 @@ import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/files/utils";
 import { S3ObjectBudgetError } from "@/api/lib/s3";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   responseByteFile,

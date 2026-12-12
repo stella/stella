@@ -12,6 +12,10 @@ import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { DoctrineTreatment } from "@stll/api-contract/case-law-doctrine";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
 import {
+  PUBLISHER_METADATA_CONFLICT_LIMIT,
+  publisherMetadataConflictSchema,
+} from "@stll/api-contract/case-law-publisher-metadata-conflicts";
+import {
   DECISION_BODY_UNAVAILABLE_REASON,
   DECISION_TEXT_FIELD,
   DECISION_TEXT_SOURCE,
@@ -1999,6 +2003,20 @@ const caseLawDecisionProjection = v.strictObject({
   language: v.optional(v.string()),
   // Publisher metadata less every value the fields beside it already state.
   metadata: v.optional(unenumeratedJson()),
+  publisherMetadataConflicts: v.optional(
+    v.pipe(
+      v.array(
+        v.variant(
+          publisherMetadataConflictSchema.key,
+          publisherMetadataConflictSchema.options.map((option) =>
+            projectionBranch(option),
+          ),
+        ),
+      ),
+      v.minLength(1),
+      v.maxLength(PUBLISHER_METADATA_CONFLICT_LIMIT),
+    ),
+  ),
   textFields: v.optional(v.strictObject(decisionTextFieldProjections)),
   // The publisher's name, where it is not the court's.
   source: v.optional(v.string()),

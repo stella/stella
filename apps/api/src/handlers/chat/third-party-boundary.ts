@@ -5,15 +5,13 @@ import { createPipelineContext, deanonymise } from "@stll/anonymize";
 import type { PipelineContext } from "@stll/anonymize";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { refuseAnonymizedCrossing } from "@/api/handlers/chat/anonymization-refusal";
 import type { AnonymizationRefusal } from "@/api/handlers/chat/anonymization-refusal";
-import {
-  CHAT_MAX_FILE_BYTES,
-  TEXT_PLAIN_MIME_TYPE,
-} from "@/api/handlers/chat/attachment-validation";
+import { CHAT_MAX_FILE_BYTES } from "@/api/handlers/chat/attachment-validation";
 import type { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
 import {
   createChatAttachmentPart,
@@ -1077,7 +1075,7 @@ const anonymizePlainTextFile = ({
   part: ChatAttachmentPart;
   replacements: TextReplacement[];
 }): Result<ChatMessage["parts"][number], BoundaryRefusal> => {
-  if (getChatAttachmentMimeType(part) !== TEXT_PLAIN_MIME_TYPE) {
+  if (getChatAttachmentMimeType(part) !== PLAIN_TEXT_MIME_TYPE) {
     return Result.err(
       refuseAnonymizedCrossing({
         message:
@@ -1091,7 +1089,7 @@ const anonymizePlainTextFile = ({
   }
 
   const parsed = parseDataUrl({
-    expectedMimeType: TEXT_PLAIN_MIME_TYPE,
+    expectedMimeType: PLAIN_TEXT_MIME_TYPE,
     maxBytes: CHAT_MAX_FILE_BYTES,
     url: getChatAttachmentUrl(part),
   });
@@ -1118,8 +1116,8 @@ const anonymizePlainTextFile = ({
 
   const prepared = createChatAttachmentPart({
     filename,
-    mimeType: TEXT_PLAIN_MIME_TYPE,
-    url: toDataUrl(Buffer.from(anonymizedText, "utf-8"), TEXT_PLAIN_MIME_TYPE),
+    mimeType: PLAIN_TEXT_MIME_TYPE,
+    url: toDataUrl(Buffer.from(anonymizedText, "utf-8"), PLAIN_TEXT_MIME_TYPE),
   });
 
   queueTextReplacement(replacements, text, (value) => {
@@ -1128,7 +1126,7 @@ const anonymizePlainTextFile = ({
       ...prepared.source,
       value: toDataUrl(
         Buffer.from(anonymizedText, "utf-8"),
-        TEXT_PLAIN_MIME_TYPE,
+        PLAIN_TEXT_MIME_TYPE,
       ),
     };
   });

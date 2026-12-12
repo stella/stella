@@ -5,10 +5,10 @@ import {
   CADES_DETACHED_FILE_FORMAT,
   XADES_FILE_FORMAT,
 } from "@stll/api-contract/legal-file-formats";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { readSignatureWorkerReply } from "@/api/lib/files/signature-preview";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import {
   detachedCms,
   detachedXades,

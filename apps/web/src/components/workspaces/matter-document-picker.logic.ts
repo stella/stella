@@ -1,6 +1,5 @@
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
-
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
 
 const MAX_VISIBLE_DOCUMENTS = 30;
 
@@ -16,7 +15,8 @@ export const pickableDocuments = <T extends MatterDocument>(
   files: readonly T[],
 ) =>
   files.filter(
-    (file) => file.mimeType === DOCX_MIME || file.mimeType === PDF_MIME,
+    (file) =>
+      file.mimeType === DOCX_MIME_TYPE || file.mimeType === PDF_MIME_TYPE,
   );
 
 export const filterVisibleDocuments = <T extends MatterDocument>(

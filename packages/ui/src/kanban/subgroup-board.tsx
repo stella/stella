@@ -12,7 +12,7 @@ import { KanbanColumnBandHeader } from "./column-band-header";
 import type { KanbanBandToggleActivation } from "./column-band-header";
 import { resolveKanbanColumnBands } from "./column-bands";
 import type { KanbanColumnBandSpan } from "./column-bands";
-import { KANBAN_CARD_DRAG_MIME } from "./drag-interactions";
+import { KANBAN_CARD_DRAG_MIME_TYPE } from "./drag-interactions";
 import type { KanbanColumnBand, KanbanGroup } from "./grouping";
 import {
   KANBAN_CHROME_ROW_HEIGHT,
@@ -928,7 +928,7 @@ const leavesElement = (event: DragEvent<HTMLElement>): boolean =>
  * a card drag should ever open or hold a band's peek.
  */
 const isKanbanCardDragEvent = (event: DragEvent<HTMLElement>): boolean =>
-  event.dataTransfer.types.includes(KANBAN_CARD_DRAG_MIME);
+  event.dataTransfer.types.includes(KANBAN_CARD_DRAG_MIME_TYPE);
 
 type FoldedBandSlotProps = {
   band: KanbanColumnBand;

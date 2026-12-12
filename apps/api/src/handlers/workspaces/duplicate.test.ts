@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
@@ -38,7 +39,6 @@ import { MAX_MATTER_REFERENCE_ALLOCATION_ATTEMPTS } from "@/api/lib/matter-refer
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { deleteS3ObjectWithSignal } from "@/api/lib/s3";
 import { copyObject } from "@/api/lib/s3-presign";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";

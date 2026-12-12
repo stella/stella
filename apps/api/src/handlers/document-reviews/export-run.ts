@@ -9,6 +9,8 @@ import { panic, Result } from "better-result";
 import { and, asc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   documentReviewFindings,
   documentReviewRuns,
@@ -44,7 +46,6 @@ import {
   sanitizeSpreadsheetCell,
 } from "@/api/lib/views/table-export";
 import type { ExportTableInput } from "@/api/lib/views/table-export";
-import { DOCX_MIME_TYPE, XLSX_MIME_TYPE } from "@/api/mime-types";
 
 const ISSUES_TABLE_FORMATS = ["xlsx", "docx", "csv"] as const;
 type IssuesTableFormat = (typeof ISSUES_TABLE_FORMATS)[number];

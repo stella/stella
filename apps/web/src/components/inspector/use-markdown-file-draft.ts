@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { MarkdownHybridEditorHandle } from "@stll/markdown-editor";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -12,7 +13,6 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { MARKDOWN_MIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -67,7 +67,7 @@ export const useMarkdownFileDraft = ({
     }) => {
       // This path serializes editor text into a fixed Markdown file; it cannot
       // carry user-supplied DOCX bytes that require attached-template preflight.
-      const file = new File([nextText], fileName, { type: MARKDOWN_MIME });
+      const file = new File([nextText], fileName, { type: MARKDOWN_MIME_TYPE });
       const entitiesApi = api.entities({
         workspaceId: toSafeId<"workspace">(workspaceId),
       });
@@ -82,7 +82,7 @@ export const useMarkdownFileDraft = ({
     onSuccess: async (response, variables) => {
       replaceFileFieldId(variables.fieldId, {
         id: response.fieldId,
-        mimeType: MARKDOWN_MIME,
+        mimeType: MARKDOWN_MIME_TYPE,
         pdfFileId: null,
         ...(variables.propertyId ? { propertyId: variables.propertyId } : {}),
       });

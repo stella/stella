@@ -14,6 +14,7 @@
 import { Result } from "better-result";
 
 import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -38,7 +39,6 @@ import { openS3ObjectStreamWithSignal } from "@/api/lib/s3";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const MARKED_DOWNLOAD_READ_TIMEOUT_MS = 60 * 1000;
 const MARKED_DOWNLOAD_FAILURE = failureSink({

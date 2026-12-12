@@ -15,7 +15,7 @@ type AtlaskitDraggableOptions = Parameters<typeof draggable>[0];
  * kanban card drag from everything else. Pragmatic's `getInitialData` never
  * reaches those native events; only data attached this way does.
  */
-export const KANBAN_CARD_DRAG_MIME =
+export const KANBAN_CARD_DRAG_MIME_TYPE =
   "application/x-stella-kanban-card" as const;
 
 /**
@@ -72,7 +72,7 @@ export const registerKanbanCardDrag = ({
   draggable({
     element,
     getInitialData,
-    getInitialDataForExternal: () => ({ [KANBAN_CARD_DRAG_MIME]: "" }),
+    getInitialDataForExternal: () => ({ [KANBAN_CARD_DRAG_MIME_TYPE]: "" }),
     ...(canDrag === undefined ? {} : { canDrag }),
     ...(onDragStart === undefined ? {} : { onDragStart }),
     ...(onDrop === undefined ? {} : { onDrop }),

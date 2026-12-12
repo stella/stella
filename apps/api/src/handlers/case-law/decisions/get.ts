@@ -4,6 +4,10 @@ import * as v from "valibot";
 
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
+import {
+  PUBLISHER_METADATA_CONFLICTS_KEY,
+  publisherMetadataConflictsSchema,
+} from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { caseLawSourceLanguagesOf } from "@stll/api-contract/case-law-source-languages";
 import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
 import {
@@ -1034,7 +1038,12 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const shownMetadata = shownDecisionMetadata(decision);
     const { metadata: storedMetadata, textFields } =
       readDecisionTextMetadata(shownMetadata);
-    const metadata = publicDateObservationMetadata(storedMetadata);
+    const { [PUBLISHER_METADATA_CONFLICTS_KEY]: storedConflicts, ...metadata } =
+      publicDateObservationMetadata(storedMetadata);
+    const conflicts = v.safeParse(
+      publisherMetadataConflictsSchema,
+      storedConflicts,
+    );
     // Both citation streams list the citations of every language version.
     const work = decisionWorkOf(subject);
 
@@ -1179,6 +1188,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         }),
         documentUrl: decision.documentUrl,
         metadata,
+        ...(conflicts.success
+          ? { publisherMetadataConflicts: conflicts.output }
+          : {}),
         // The publisher's list of the work's languages, served as its own field:
         // the metadata projection is node-budgeted, and a multilingual record's
         // manifest is exactly what that budget would cut.

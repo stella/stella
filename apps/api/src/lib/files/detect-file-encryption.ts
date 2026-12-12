@@ -54,6 +54,7 @@
  * either.
  */
 import { ENCRYPTED_CONTENT_ERROR_CODE } from "@stll/api-contract";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { captureError } from "@/api/lib/analytics/capture";
 import type { DesktopEditMimeType } from "@/api/lib/desktop-edit-file-types";
@@ -67,7 +68,6 @@ import {
 } from "@/api/lib/files/encrypted-ooxml";
 import { isEncryptedPdf } from "@/api/lib/files/pdf-utils";
 import type { PdfEncryptionProbe } from "@/api/lib/files/pdf-utils";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const PDF_MEDIA_TYPE = scanMediaType(PDF_MIME_TYPE);
 

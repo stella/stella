@@ -4,11 +4,13 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
+import { PST_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import {
+  DOCX_MIME_TYPE,
   EML_MIME_TYPE,
   MSG_MIME_TYPE,
-} from "@stll/api-contract/email-mime-types";
-import { PST_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -37,7 +39,6 @@ import type {
   NativeExtractionDatabase,
   ProcessExtractionDependencies,
 } from "@/api/lib/search/process-extraction";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";

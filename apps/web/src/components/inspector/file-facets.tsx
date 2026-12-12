@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Skeleton } from "@stll/ui/skeleton";
 
@@ -9,7 +10,7 @@ import type {
   FileFacet,
   FileTab,
 } from "@/components/inspector/inspector-store-types";
-import { DOCX_MIME, isEmailFile } from "@/lib/consts";
+import { isEmailFile } from "@/lib/consts";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
@@ -87,7 +88,7 @@ export const TabFacetBar = ({
   const data = dataView.type === "items" ? dataView.items : undefined;
   const version = data?.versions.find((v) => v.file?.fieldId === fieldId);
   const activeBadge = version ? `v${String(version.versionNumber)}` : undefined;
-  const isDocx = mimeType === DOCX_MIME;
+  const isDocx = mimeType === DOCX_MIME_TYPE;
   const isEmail = isEmailFile({ fileName, mimeType });
   const facets = baseFacets.filter(
     (f) => (isDocx || f !== "playbook") && (isEmail || f !== "attachments"),

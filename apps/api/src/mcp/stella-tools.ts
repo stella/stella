@@ -21,6 +21,7 @@ import {
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
 import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decision-reporter-grammar";
 import { legalFileFormat } from "@stll/api-contract/document-format";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
 import {
   SEARCH_PAGINATION_COMPLETE,
@@ -237,7 +238,6 @@ import {
 } from "@/api/mcp/window-read-cache";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { openMcpRead } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import {
   CITATION_READ_DETAIL,
@@ -2402,6 +2402,11 @@ const decisionStaticFields = ({
     includedFields.has("metadata") &&
     Object.keys(metadata).length > 0
       ? { metadata }
+      : {}),
+    ...(read.source.allowsDerivedAi &&
+    includedFields.has("metadata") &&
+    read.publisherMetadataConflicts !== undefined
+      ? { publisherMetadataConflicts: read.publisherMetadataConflicts }
       : {}),
     ...(read.source.allowsDerivedAi &&
     includedFields.has("textFields") &&

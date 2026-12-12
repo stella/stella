@@ -21,6 +21,7 @@ import {
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
 import {
+  schedulerFailureCause,
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
@@ -382,7 +383,7 @@ export const createLegislationExpressionIdBackfill =
       return Result.err(
         new SchedulerTaskFailure({
           message: "Legislation expression ID backfill failed",
-          cause: settled.error,
+          cause: schedulerFailureCause(settled.error),
         }),
       );
     }

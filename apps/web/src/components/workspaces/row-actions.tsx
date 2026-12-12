@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isDocumentTranslationSourceEligible } from "@stll/api-contract/document-translation";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { fetchWithTimeout } from "@stll/fetch";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -112,7 +113,6 @@ import {
 import { RowDeleteDialog } from "@/components/workspaces/row-delete-dialog";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
-import { PDF_MIME_TYPE } from "@/consts";
 import {
   DesktopRequiredDialog,
   DesktopSetupMenuItem,
@@ -128,7 +128,6 @@ import { api } from "@/lib/api";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
 import { getFreshLinkedAccount } from "@/lib/auth-session";
-import { DOCX_MIME } from "@/lib/consts";
 import {
   DesktopBridgeIncompatibleError,
   openFileInDesktop,
@@ -1696,7 +1695,7 @@ export const RowFeatureMenuActions = ({
         <CapabilityAction
           action={{
             capability:
-              translationTarget.mimeType === DOCX_MIME
+              translationTarget.mimeType === DOCX_MIME_TYPE
                 ? "translation"
                 : "deepl",
           }}
@@ -1742,7 +1741,7 @@ const RowTranslationDialog = ({
       entityId={entity.entityId}
       entityVersionKey={entity.version}
       fieldId={target.fieldId}
-      isDocx={target.mimeType === DOCX_MIME}
+      isDocx={target.mimeType === DOCX_MIME_TYPE}
       mode="controlled"
       onOpenChange={onOpenChange}
       open={open}

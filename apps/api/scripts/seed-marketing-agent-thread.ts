@@ -8,11 +8,11 @@ import {
 } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { generatedVisualInputSchema } from "@stll/api-contract/generated-visual";
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 import { MARKETING_LOCALE_MARKERS } from "@stll/playwright-tools/marketing-locales";
 import type { MarketingLocale } from "@stll/playwright-tools/marketing-locales";
 
-import { TEXT_PLAIN_MIME_TYPE } from "@/api/handlers/chat/attachment-validation";
 import {
   chatMessageContentFromMessage,
   toPersistableChatMessage,
@@ -664,11 +664,11 @@ export const buildMarketingAgentThread = ({
         id: visualFileId,
         userId,
         fileName: "generated-view.txt",
-        mimeType: TEXT_PLAIN_MIME_TYPE,
+        mimeType: PLAIN_TEXT_MIME_TYPE,
         ...seedFileIdentity(visualBytes),
         s3Key: createUserFileKey({
           fileId: visualFileId,
-          mimeType: TEXT_PLAIN_MIME_TYPE,
+          mimeType: PLAIN_TEXT_MIME_TYPE,
           organizationId,
         }),
         threadId,

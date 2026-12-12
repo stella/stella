@@ -11,13 +11,12 @@
  * module at startup, so it must stay free of side effects.
  */
 
-import { EMAIL_MIME_TYPES } from "@stll/api-contract/email-mime-types";
 import { LEGAL_FILE_FORMATS } from "@stll/api-contract/legal-file-formats";
-
 import {
   DOC_MIME_TYPE,
   DOCM_MIME_TYPE,
   DOCX_MIME_TYPE,
+  EMAIL_MIME_TYPES,
   EPUB_MIME_TYPE,
   ODP_MIME_TYPE,
   ODS_MIME_TYPE,
@@ -30,7 +29,7 @@ import {
   XLS_MIME_TYPE,
   XLSB_MIME_TYPE,
   XLSX_MIME_TYPE,
-} from "@/api/mime-types";
+} from "@stll/api-contract/mime-types";
 
 export const normalizeMimeType = (mimeType: string): string =>
   mimeType.split(";").at(0)?.trim().toLowerCase() ?? "";

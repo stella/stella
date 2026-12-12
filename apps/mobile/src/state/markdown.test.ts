@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MOBILE_REDIRECT_SCHEMES } from "@stll/api-contract/mobile-client";
 
 import { parseInline, parseMarkdown, plainText } from "./markdown";
@@ -167,8 +168,6 @@ const MATTER = "0191a3c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d";
 const ENTITY = "0191a3c4-5e6f-7a8b-9c0d-1e2f3a4b5c6e";
 const OTHER_ENTITY = "0191a3c4-5e6f-7a8b-9c0d-1e2f3a4b5c6f";
 const DECISION = "0191a3c4-5e6f-7a8b-9c0d-1e2f3a4b5c70";
-const DOCX =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 describe("mentions and citations", () => {
   // A sent message as the server stores it: each chip the person picked is a
@@ -186,7 +185,7 @@ describe("mentions and citations", () => {
           name: "loan_terms (v2)_draft",
           matterId: MATTER,
           entityId: ENTITY,
-          mimeType: DOCX,
+          mimeType: DOCX_MIME_TYPE,
         },
       },
       { text: " and " },

@@ -15,10 +15,6 @@ import {
 } from "@stll/api-contract";
 import { ASIC_FILE_FORMATS } from "@stll/api-contract/asic-file-formats";
 import {
-  EML_MIME_TYPE,
-  resolveEmailMimeType,
-} from "@stll/api-contract/email-mime-types";
-import {
   FILE_PART_KINDS_BY_FORMAT,
   type FilePartContainerFormat,
   filePartContainerFormat,
@@ -32,6 +28,10 @@ import {
   type FilePartUnavailableReason,
 } from "@stll/api-contract/file-parts";
 import { LEGAL_FILE_FORMATS } from "@stll/api-contract/legal-file-formats";
+import {
+  EML_MIME_TYPE,
+  resolveEmailMimeType,
+} from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import type { DataBoxMessageParseError } from "@/api/lib/email/correspondence/data-box/zfo";

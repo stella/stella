@@ -11,6 +11,8 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -35,7 +37,6 @@ import {
 import { OFFICE_EVIDENCE_PARSER_VERSION } from "@/api/lib/files/office-evidence-types";
 import type { OfficeEvidencePayload } from "@/api/lib/files/office-evidence-types";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-import { XLSX_MIME_TYPE } from "@/api/mime-types";
 import { activeFileContextFixture } from "@/api/tests/helpers/active-file-context";
 import {
   createTestHandlerContext,

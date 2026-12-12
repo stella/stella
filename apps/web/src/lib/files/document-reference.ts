@@ -20,10 +20,8 @@ import { Result } from "better-result";
 
 import { isVerificationCode } from "@stll/api-contract";
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { ZipArchive } from "@stll/docx-core/zip";
-
-const DOCX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const DOCX_EXTENSION = ".docx";
 

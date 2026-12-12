@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { JSONContent } from "@tiptap/core";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
 import { useHasMounted, useMountEffect } from "@stll/ui/effects";
@@ -21,7 +22,6 @@ import type { ChatHistoryItem } from "@/features/chat/queries";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
-import { DOCX_MIME } from "@/lib/consts";
 
 import { composerReferenceVariants } from "../-visual-metadata";
 
@@ -52,7 +52,7 @@ const mentionParagraph = (
         label,
         category: "entity",
         kind: "document",
-        mimeType: DOCX_MIME,
+        mimeType: DOCX_MIME_TYPE,
       },
     },
     { type: "text", text: trailing },
@@ -138,7 +138,7 @@ const HISTORY_CONTEXT = {
     {
       id: "00000000-0000-4000-8000-000000000712",
       kind: "document",
-      mimeType: DOCX_MIME,
+      mimeType: DOCX_MIME_TYPE,
       name: "TS final.docx",
       type: "upload",
     },

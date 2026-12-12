@@ -23,7 +23,7 @@ void mock.module(
   }),
 );
 
-const { KANBAN_CARD_DRAG_MIME, registerKanbanCardDrag } =
+const { KANBAN_CARD_DRAG_MIME_TYPE, registerKanbanCardDrag } =
   await import("./drag-interactions");
 
 // SAFETY: the mocked `draggable` above only stores `element` without ever
@@ -47,7 +47,7 @@ describe("registerKanbanCardDrag", () => {
     });
 
     expect(capturedArgs?.getInitialDataForExternal?.(stubFeedbackArgs)).toEqual(
-      { [KANBAN_CARD_DRAG_MIME]: "" },
+      { [KANBAN_CARD_DRAG_MIME_TYPE]: "" },
     );
   });
 });

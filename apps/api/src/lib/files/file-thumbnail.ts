@@ -1,5 +1,7 @@
 import { panic, Result, type UnhandledException } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import {
   generateImageThumbnail,
@@ -19,7 +21,6 @@ import { LIMITS } from "@/api/lib/limits";
 import { admitWork, WorkRefusal } from "@/api/lib/load/work-admission";
 import { readProcessMemoryLimit } from "@/api/lib/observability/process-memory-limit";
 import { spawnBinaryWorker } from "@/api/lib/subprocess";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const FILE_THUMBNAIL_SOURCE = {
   image: "image",

@@ -9,6 +9,7 @@ import { panic, Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { MATTER_DOCUMENT_ANNOTATION_REFUSALS } from "@stll/api-contract/legal-reader-annotations";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { entityVersions, fields } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -26,7 +27,6 @@ import type {
 } from "@/api/lib/legal-search/reader-annotations/matter-document.logic";
 import type { MatterDocumentRef } from "@/api/lib/legal-search/reader-annotations/target";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 /** Long enough for the largest document a matter may hold to download. */
 const MARKED_PDF_READ_TIMEOUT_MS = 60_000;

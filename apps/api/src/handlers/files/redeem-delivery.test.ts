@@ -1,11 +1,12 @@
 import { expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { createRedeemDeliveryEndpoint } from "@/api/handlers/files/redeem-delivery";
 import { createResponseSet } from "@/api/http/context";
 import { toSafeId } from "@/api/lib/branded-types";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { readOwnedFileDelivery } from "@/api/lib/file-delivery/owned-source";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const route = "/v1/file-content/delivery/:grant";

@@ -1,9 +1,11 @@
-import { Result, TaggedError } from "better-result";
-import { and, asc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { panic, Result, TaggedError } from "better-result";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as v from "valibot";
 
+import { SOURCE_RAW_ENVELOPE_CONTENT_TYPE } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { compareCodeUnit } from "@stll/collation";
+import { mapWithConcurrency } from "@stll/concurrency";
 import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-number";
 import { extractCourtParagraphNumbers } from "@stll/legal-ast/court-paragraph-numbers";
 import {
@@ -13,21 +15,31 @@ import {
 } from "@stll/legal-ast/document-ast";
 import { emptyAstSchema } from "@stll/legal-ast/document-types";
 
-import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
+import {
+  caseLawDecisions,
+  caseLawSources,
+  publishedCaseLawDecisions,
+} from "@/api/db/schema";
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
-import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  decisionTextShownSql,
+  whileDecisionTextShownSql,
+} from "@/api/lib/case-law/decision-text-availability";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
   type AdmittedPayloadReaders,
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawPayload,
   readAdmittedCaseLawSizedAst,
+  readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import {
   caseLawNoteCallProjectionChanges,
   ChunkBudgetError,
 } from "@/api/lib/corpus-index/chunking";
+import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { isRedistributable } from "@/api/lib/legal-search/corpus-source";
 import { CORPUS_TRANSFER_MAX_BYTES } from "@/api/lib/legal-search/corpus-storage";
@@ -47,6 +59,8 @@ import { withTimeout } from "@/api/lib/with-timeout";
 const CENSUS_BATCH_SIZE = 50;
 const CENSUS_PAUSE_MS = 250;
 const CENSUS_PAYLOAD_TIMEOUT_MS = 30_000;
+const RAW_CENSUS_PAGE_SIZE = 32;
+const RAW_CENSUS_READ_TIMEOUT_MS = 3000;
 
 class CorpusAstCensusPayloadError extends TaggedError(
   "CorpusAstCensusPayloadError",
@@ -159,6 +173,168 @@ export const censusTombstoneReader =
       await setSharedStatementTimeout(tx, CENSUS_STATEMENT_TIMEOUT_MS);
       return await corpusTombstoneReaderForTx(tx)(locations);
     });
+
+type SourceRawCensusScope = {
+  ingestionDb: CaseLawIngestionHandle;
+  sourceKey: string;
+  after: SafeId<"caseLawDecision"> | undefined;
+};
+
+const readSourceRawCensusRows = async ({
+  ingestionDb,
+  sourceKey,
+  after,
+}: SourceRawCensusScope) =>
+  await ingestionDb(async (tx) => {
+    const source = (
+      await tx
+        .select({ id: caseLawSources.id })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.adapterKey, sourceKey))
+        .limit(1)
+    ).at(0);
+    if (source === undefined) {
+      return panic("The requested case-law source is not registered");
+    }
+    return await tx
+      .select({
+        id: caseLawDecisions.id,
+        sourceId: caseLawDecisions.sourceId,
+        shown: sql<boolean>`${decisionTextShownSql(caseLawDecisions)}`,
+        contentType: caseLawDecisions.sourceRawContentType,
+        key: whileDecisionTextShownSql(
+          caseLawDecisions,
+          sql<string>`${caseLawDecisions.sourceRawS3Key}`,
+        ),
+        hasInlineRaw: sql<boolean>`${caseLawDecisions.sourceRaw} IS NOT NULL`,
+      })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.sourceId, source.id),
+          after === undefined ? undefined : gt(caseLawDecisions.id, after),
+        ),
+      )
+      .orderBy(asc(caseLawDecisions.id))
+      .limit(RAW_CENSUS_PAGE_SIZE);
+  });
+
+type SourceRawCensusRow = Awaited<
+  ReturnType<typeof readSourceRawCensusRows>
+>[number];
+
+const readInlineCensusRaw = async (
+  ingestionDb: CaseLawIngestionHandle,
+  { id, sourceId }: SourceRawCensusRow,
+) =>
+  (
+    await ingestionDb((tx) =>
+      tx
+        .select({ raw: caseLawDecisions.sourceRaw })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            eq(caseLawDecisions.sourceId, sourceId),
+            eq(caseLawDecisions.id, id),
+            decisionTextShownSql(caseLawDecisions),
+            isNull(caseLawDecisions.sourceRawS3Key),
+            eq(
+              caseLawDecisions.sourceRawContentType,
+              SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+            ),
+            sql`octet_length(${caseLawDecisions.sourceRaw}) <= ${LIMITS.corpusPayloadMaxDecompressedBytes}`,
+          ),
+        )
+        .limit(1),
+    )
+  ).at(0)?.raw;
+
+type SourceRawCensusSkip =
+  "legacyRaw" | "noPayload" | "withheld" | "unreadable";
+
+type SourceRawCensusRead =
+  { type: SourceRawCensusSkip } | { type: "raw"; bytes: Uint8Array };
+
+const utf8Encoder = new TextEncoder();
+
+const readCensusRaw = async (
+  ingestionDb: CaseLawIngestionHandle,
+  row: SourceRawCensusRow,
+  signal: AbortSignal,
+): Promise<SourceRawCensusRead> => {
+  signal.throwIfAborted();
+  const { id, shown, contentType, key, hasInlineRaw } = row;
+  if (!shown) {
+    return { type: "withheld" };
+  }
+  if (key === null && !hasInlineRaw) {
+    return { type: "noPayload" };
+  }
+  if (contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE) {
+    return { type: "legacyRaw" };
+  }
+  if (key === null) {
+    const inline = await readInlineCensusRaw(ingestionDb, row);
+    return inline === undefined || inline === null
+      ? { type: "unreadable" }
+      : { type: "raw", bytes: utf8Encoder.encode(inline) };
+  }
+
+  const rowSignal = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(RAW_CENSUS_READ_TIMEOUT_MS),
+  ]);
+  const raw = await readAdmittedCaseLawStoredRaw(
+    caseLawPayloadOwnerFromSelection({ decisionId: id, generation: key }),
+    key,
+    LIMITS.corpusPayloadMaxDecompressedBytes,
+    rowSignal,
+    { mode: "maintenance-strict", signal: rowSignal },
+  );
+  signal.throwIfAborted();
+  if (raw.isErr()) {
+    const { cause } = raw.error;
+    return CorpusMemberTombstonedError.is(cause) && cause.refusal === "erased"
+      ? { type: "withheld" }
+      : { type: "unreadable" };
+  }
+  return raw.value === null
+    ? { type: "noPayload" }
+    : { type: "raw", bytes: raw.value };
+};
+
+type SourceRawCensusOptions<T> = SourceRawCensusScope & {
+  signal: AbortSignal;
+  inspect: (bytes: Uint8Array) => T;
+};
+
+type SourceRawCensusObservation<T> =
+  { type: SourceRawCensusSkip } | { type: "inspected"; inspection: T };
+
+/** Inspect one source's stored envelopes, without retaining their raw bytes. */
+export const readSourceRawCensusPage = async <T>({
+  signal,
+  inspect,
+  ...scope
+}: SourceRawCensusOptions<T>) => {
+  const rows = await readSourceRawCensusRows(scope);
+  const observations = await mapWithConcurrency({
+    items: rows,
+    limit: 2,
+    operation: async (row): Promise<SourceRawCensusObservation<T>> => {
+      const raw = await readCensusRaw(scope.ingestionDb, row, signal);
+      signal.throwIfAborted();
+      return raw.type === "raw"
+        ? { type: "inspected", inspection: inspect(raw.bytes) }
+        : raw;
+    },
+  });
+  return {
+    observations,
+    nextAfter:
+      rows.length === RAW_CENSUS_PAGE_SIZE ? (rows.at(-1)?.id ?? null) : null,
+  };
+};
 
 // Read the bounded raw payload: readCorpusAst already rejects the values being counted.
 const readCorpusAstCensusPayload = async ({

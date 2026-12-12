@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/scheduler/backfill-config";
 import {
   type SchedulerDb,
+  schedulerFailureCause,
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
@@ -238,7 +239,7 @@ export const createCaseLawCitationHostReopenDrainTask =
       return Result.err(
         new SchedulerTaskFailure({
           message: "Case-law citation host reopen drain failed",
-          cause: outcome.error,
+          cause: schedulerFailureCause(outcome.error),
         }),
       );
     }

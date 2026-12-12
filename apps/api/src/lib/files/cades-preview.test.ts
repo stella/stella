@@ -3,12 +3,12 @@ import { describe, expect, test } from "bun:test";
 
 import { FILE_PART_KINDS } from "@stll/api-contract/file-parts";
 import { CADES_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compareCodeUnit } from "@stll/collation";
 
 import { readCadesPreview } from "@/api/lib/files/cades-preview";
 import { readPartOfFile } from "@/api/lib/files/file-part";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { wrapP7m } from "@/api/tests/fixtures/p7m";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 

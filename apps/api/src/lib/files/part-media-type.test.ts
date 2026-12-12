@@ -2,6 +2,11 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { TextDecoder as LabelledTextDecoder } from "node:util";
 
+import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  RTF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
 
 import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
@@ -9,7 +14,6 @@ import {
   detectEmbeddedPayload,
   OPAQUE_EMBEDDED_MIME_TYPE,
 } from "@/api/lib/files/embedded-payload-format";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE, RTF_MIME_TYPE } from "@/api/mime-types";
 
 import { partMediaType } from "./part-media-type";
 

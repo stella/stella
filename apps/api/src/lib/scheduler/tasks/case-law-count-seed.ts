@@ -17,6 +17,7 @@ import {
 } from "@/api/lib/scheduler/backfill-config";
 import {
   type SchedulerDb,
+  schedulerFailureCause,
   type SchedulerTask,
   type SchedulerTaskContext,
   SchedulerTaskFailure,
@@ -173,7 +174,7 @@ export const createCaseLawCountSeedTask =
       return Result.err(
         new SchedulerTaskFailure({
           message: seed.events.failure,
-          cause: outcome.error,
+          cause: schedulerFailureCause(outcome.error),
         }),
       );
     }

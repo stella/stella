@@ -6,8 +6,8 @@
  */
 import { Result } from "better-result";
 
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
 import { MAILBOX_MAX_MESSAGES } from "@stll/api-contract/mailbox";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { parsedEmailToText, parseEmail } from "@/api/lib/files/email-to-html";
 import {

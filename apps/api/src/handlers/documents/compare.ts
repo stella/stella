@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type {
   CompareChange,
   CompareDocxError,
@@ -57,7 +58,6 @@ import type {
   TemporaryRedlineFailure,
 } from "@/api/lib/uploads/file-comparison/deliver-redline";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 export const DOCUMENT_COMPARE_TARGET_LIMIT = 8;
 export const DOCUMENT_COMPARE_READ_TIMEOUT_MS = 30_000;

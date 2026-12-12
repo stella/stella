@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { DOCX_MIME, PPTX_MIME, XLSX_MIME } from "@/lib/consts";
+import {
+  DOCX_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
+
 import {
   canOpenDesktopEdit,
   canReleaseDesktopEditLock,
@@ -13,19 +18,19 @@ describe("desktop-edit format detection", () => {
     expect(
       getDesktopEditFileType({
         fileName: "brief.docx",
-        mimeType: DOCX_MIME,
+        mimeType: DOCX_MIME_TYPE,
       }),
     ).toBe("docx");
     expect(
       getDesktopEditFileType({
         fileName: "budget.xlsx",
-        mimeType: XLSX_MIME,
+        mimeType: XLSX_MIME_TYPE,
       }),
     ).toBe("xlsx");
     expect(
       getDesktopEditFileType({
         fileName: "hearing.pptx",
-        mimeType: PPTX_MIME,
+        mimeType: PPTX_MIME_TYPE,
       }),
     ).toBe("pptx");
   });
@@ -34,7 +39,7 @@ describe("desktop-edit format detection", () => {
     expect(
       getDesktopEditFileType({
         fileName: "BUDGET.XLSX",
-        mimeType: `${XLSX_MIME}; charset=binary`,
+        mimeType: `${XLSX_MIME_TYPE}; charset=binary`,
       }),
     ).toBe("xlsx");
     expect(

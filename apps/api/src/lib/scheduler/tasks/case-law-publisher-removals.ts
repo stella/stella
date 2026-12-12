@@ -18,6 +18,7 @@ import {
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
 import {
+  schedulerFailureCause,
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
@@ -168,7 +169,7 @@ export const createReconcileClaimedErasuresTask =
       return Result.err(
         new SchedulerTaskFailure({
           message: "Claimed erasure retry pass failed",
-          cause: settled.error,
+          cause: schedulerFailureCause(settled.error),
         }),
       );
     }

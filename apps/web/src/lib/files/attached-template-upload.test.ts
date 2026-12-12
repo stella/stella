@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
-
-import { DOCX_MIME } from "@/lib/consts";
 
 import { prepareAttachedTemplateFile } from "./attached-template-upload";
 import {
@@ -41,7 +40,7 @@ const makeDocxFile = async ({
     [(await zip.generate({ compression: "store" })).buffer],
     "case.docx",
     {
-      type: DOCX_MIME,
+      type: DOCX_MIME_TYPE,
       lastModified: 1234,
     },
   );

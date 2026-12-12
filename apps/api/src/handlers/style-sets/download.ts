@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import { styleSets } from "@/api/db/schema";
@@ -18,7 +19,6 @@ import { storedKeyForOrganization } from "@/api/lib/file-key";
 import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { STYLE_SET_DOWNLOAD_TTL_SECONDS } from "@/api/lib/style-sets";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
 const config = {

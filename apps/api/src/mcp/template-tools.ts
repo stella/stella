@@ -8,6 +8,7 @@ import {
   mcpAliasConflictMessage,
   mcpItemAliasConflict,
 } from "@stll/api-contract/mcp-deprecated-aliases";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { inlineBytesIgnoredWarning } from "@stll/docx-engine/template-warnings";
 import { CLAUSE_RESOLUTIONS, type FieldMeta } from "@stll/docx-engine/types";
 
@@ -225,7 +226,6 @@ import {
 } from "@/api/mcp/valibot-tool-definition";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { selectOperationByPresence } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import {
   buildPreviewConditionsTextFieldSpecs,

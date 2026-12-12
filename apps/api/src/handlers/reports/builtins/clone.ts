@@ -19,6 +19,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   getBuiltinReportTemplate,
   isCloneableBuiltin,
@@ -29,7 +31,6 @@ import { workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const config = {
   effect: "write",

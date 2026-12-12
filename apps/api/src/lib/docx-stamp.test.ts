@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { SaxesParser } from "saxes";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -16,9 +17,6 @@ import { scrubDocumentProperties } from "@/api/lib/files/document-properties";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 
 // ── Helpers ─────────────────────────────────────────────
-
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R_NS =
@@ -109,10 +107,10 @@ const isWellFormedXml = (xml: string): boolean =>
 
 describe("isStampableDocx", () => {
   test("returns true for DOCX up to the document limit", () => {
-    expect(isStampableDocx(DOCX_MIME, 1024)).toBe(true);
-    expect(isStampableDocx(DOCX_MIME, FILE_SIZE_LIMIT_BYTES.document)).toBe(
-      true,
-    );
+    expect(isStampableDocx(DOCX_MIME_TYPE, 1024)).toBe(true);
+    expect(
+      isStampableDocx(DOCX_MIME_TYPE, FILE_SIZE_LIMIT_BYTES.document),
+    ).toBe(true);
   });
 
   test("returns false for non-DOCX mime type", () => {
@@ -120,9 +118,9 @@ describe("isStampableDocx", () => {
   });
 
   test("returns false for files over the document limit", () => {
-    expect(isStampableDocx(DOCX_MIME, FILE_SIZE_LIMIT_BYTES.document + 1)).toBe(
-      false,
-    );
+    expect(
+      isStampableDocx(DOCX_MIME_TYPE, FILE_SIZE_LIMIT_BYTES.document + 1),
+    ).toBe(false);
   });
 });
 
@@ -155,7 +153,7 @@ describe("injectStamp", () => {
     const stamped = await injectStamp(docx, stamp, code, baseUrl);
     const scrubbed = await scrubDocumentProperties({
       bytes: stamped,
-      mimeType: DOCX_MIME,
+      mimeType: DOCX_MIME_TYPE,
     });
 
     if (scrubbed.status !== "scrubbed") {

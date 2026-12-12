@@ -1,5 +1,6 @@
 import { Result, TaggedError } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   WORKSPACE_STATUS,
   workspaceAcceptsWrites,
@@ -10,7 +11,6 @@ import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
 import { requiresDurableNativeExtraction } from "@/api/lib/search/process-extraction";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 export const SEARCH_INDEX_FAILURE_CODE = "search_index_failed";
 export const SEARCHABLE_PDF_FAILURE_CODE = "searchable_pdf_failed";

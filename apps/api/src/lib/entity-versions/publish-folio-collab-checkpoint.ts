@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { and, asc, eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -36,7 +37,6 @@ import {
   FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS,
 } from "@/api/lib/folio-collab-room-contract";
 import { requestNativeExtractionRun } from "@/api/lib/search/process-extraction";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** A collaboration room publishes the DOCX its editors produced. */
 export const PUBLISHED_FILE_ENCRYPTION = officeFileEncryption(DOCX_MIME_TYPE);

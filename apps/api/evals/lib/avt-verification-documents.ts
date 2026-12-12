@@ -8,6 +8,7 @@ import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { locateQuote } from "@stll/legal-ast/quote-locate";
 
 import type { VerificationBlock } from "@/api/lib/lists/verification/document-text";
@@ -21,7 +22,6 @@ import {
   wholeDocumentPassages,
 } from "@/api/lib/lists/verification/paragraph-scope";
 import type { VerificationPassage } from "@/api/lib/lists/verification/paragraph-scope";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 import type { LabelledCase, LabelledClaim } from "./avt-verification-set";

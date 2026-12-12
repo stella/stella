@@ -22,7 +22,10 @@ import {
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  schedulerFailureCause,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 
 export const BACKFILL_CASE_LAW_PROVISION_STATE_TASK =
   "caseLaw.backfillProvisionState" as const;
@@ -235,7 +238,7 @@ export const createCaseLawProvisionStateBackfillTask =
       return Result.err(
         new SchedulerTaskFailure({
           message: "Provision state backfill failed",
-          cause: settled.error,
+          cause: schedulerFailureCause(settled.error),
         }),
       );
     }

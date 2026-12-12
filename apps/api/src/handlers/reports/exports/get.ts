@@ -13,6 +13,7 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import { reportExports } from "@/api/db/schema";
@@ -31,7 +32,6 @@ import {
   presignDownloadUrl,
 } from "@/api/lib/s3-presign";
 import type { S3SigningScope } from "@/api/lib/s3-presign";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 import { resolvedReportResultFieldId } from "../result-field";
 

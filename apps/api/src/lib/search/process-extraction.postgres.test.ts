@@ -2,12 +2,12 @@ import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { deferred, waitFor } from "@stll/test-kit";
 
 import { rootDb } from "@/api/db/root";
 import { documentProcessingRuns, entities } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import type { HolderQuery } from "@/api/tests/helpers/held-lock-waiters";

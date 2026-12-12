@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { FILE_PART_TEXT_PREVIEW_MAX_BYTES } from "@stll/api-contract/file-parts";
+import {
+  DOCX_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import {
   containedFileRows,
@@ -13,7 +18,6 @@ import {
   filePartViewId,
   isFilePartPdfPreviewKind,
 } from "@/components/file-parts/file-parts.logic";
-import { DOCX_MIME, PPTX_MIME, XLSX_MIME } from "@/lib/consts";
 
 describe("a part's in-place preview", () => {
   test("routes PDFs through the PDF viewer, whatever the parameters", () => {
@@ -55,10 +59,10 @@ describe("a part's in-place preview", () => {
 
   test("opens an office part in the viewer a stored file of its type opens in", () => {
     const cases = [
-      [DOCX_MIME, FILE_PART_PREVIEW_KIND.docx],
-      [`${DOCX_MIME}; charset=binary`, FILE_PART_PREVIEW_KIND.docx],
-      [XLSX_MIME, FILE_PART_PREVIEW_KIND.xlsx],
-      [PPTX_MIME, FILE_PART_PREVIEW_KIND.pptx],
+      [DOCX_MIME_TYPE, FILE_PART_PREVIEW_KIND.docx],
+      [`${DOCX_MIME_TYPE}; charset=binary`, FILE_PART_PREVIEW_KIND.docx],
+      [XLSX_MIME_TYPE, FILE_PART_PREVIEW_KIND.xlsx],
+      [PPTX_MIME_TYPE, FILE_PART_PREVIEW_KIND.pptx],
       // No viewer draws these; the server displays them as PDF renditions.
       ["application/msword", FILE_PART_PREVIEW_KIND.converted],
       ["application/vnd.ms-excel", FILE_PART_PREVIEW_KIND.converted],
@@ -90,7 +94,7 @@ describe("a part's in-place preview", () => {
       ["application/pdf", true],
       ["image/png", true],
       ["text/plain", true],
-      [DOCX_MIME, true],
+      [DOCX_MIME_TYPE, true],
       ["application/msword", true],
       ["application/zip", false],
       ["application/octet-stream", false],

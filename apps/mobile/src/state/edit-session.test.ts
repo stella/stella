@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { Fetch } from "@/connection/http";
 import {
   createAccessTokenSource,
@@ -7,7 +9,6 @@ import {
   type StoredSession,
 } from "@/connection/session";
 import { ExpoFormData } from "@/connection/test-support/expo-form-data";
-import { DOCX_MIME_TYPE } from "@/state/document-file";
 
 import {
   checkpointEditSession,

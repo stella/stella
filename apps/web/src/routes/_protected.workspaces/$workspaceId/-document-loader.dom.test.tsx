@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, spyOn, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
@@ -10,7 +11,6 @@ afterAll(async () => {
 });
 
 const { QueryClient } = await import("@tanstack/react-query");
-const { DOCX_MIME } = await import("@/lib/consts");
 const { documentReviewPartiesOptions, documentReviewRunsOptions } =
   await import("@/components/ai-suggestions/document-review-queries");
 const { mcpConnectorsOptions } = await import("@/lib/knowledge/queries");
@@ -43,7 +43,7 @@ for (const pane of [undefined, "margin", "review"]) {
       fields: [
         {
           id: target.fileFieldId,
-          content: { type: "file", mimeType: DOCX_MIME },
+          content: { type: "file", mimeType: DOCX_MIME_TYPE },
         },
       ],
     });

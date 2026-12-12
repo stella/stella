@@ -27,8 +27,15 @@ import type { CaseLawCourtYear } from "@stll/api-contract/case-law-court-year";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
+import type { PublisherMetadataConflict } from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-capability";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
@@ -200,12 +207,6 @@ import {
   extractedWindowTextCache,
 } from "@/api/mcp/window-read-cache";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import {
-  DOCX_MIME_TYPE,
-  PDF_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import {
   BUSINESS_CORPORATIONS_ACT_ELI,
@@ -10661,6 +10662,44 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(JSON.stringify(entry)).not.toContain(
       DECISION_DATE_OBSERVATION_METADATA_KEY,
     );
+  });
+
+  test("read_case_law_decision serves typed publisher conflicts where AI metadata is allowed", async () => {
+    const base = {
+      ...createReadDecisionResult(),
+      publisherMetadataConflicts: [
+        {
+          kind: "issuing-court-conflict",
+          field: "court",
+          evidence: [
+            { surface: "detail", value: "Krajský soud v Plzni" },
+            { surface: "body-opening", value: "Krajský soud v Brně" },
+          ],
+          openingDate: {
+            kind: "sitting",
+            surface: "body-opening",
+            value: "2024-02-29",
+          },
+        },
+      ] satisfies PublisherMetadataConflict[],
+    };
+    readDecisionHandlerMock.mockResolvedValue(base);
+
+    const shown = await readOne({ include: ["metadata"] });
+    expect(shown.decision?.["publisherMetadataConflicts"]).toEqual(
+      base.publisherMetadataConflicts,
+    );
+    expect(shown.decision?.["metadata"]).not.toHaveProperty(
+      "publisherMetadataConflicts",
+    );
+
+    readDecisionHandlerMock.mockResolvedValue({
+      ...base,
+      source: { ...base.source, allowsDerivedAi: false },
+    });
+
+    const withheld = await readOne({ include: ["metadata"] });
+    expect(withheld.decision).not.toHaveProperty("publisherMetadataConflicts");
   });
 
   test("read_case_law_decision drops metadata the answer already states", async () => {

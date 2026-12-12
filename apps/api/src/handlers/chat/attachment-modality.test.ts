@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  TEXT_CSV_MIME_TYPE,
-  TEXT_MARKDOWN_MIME_TYPE,
-  TEXT_PLAIN_MIME_TYPE,
-} from "@/api/handlers/chat/attachment-validation";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
+  CSV_MIME_TYPE,
+  DOCX_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 const { modelAcceptsDocumentAttachment } =
   await import("@/api/handlers/chat/attachment-modality");
@@ -31,9 +32,9 @@ describe("modelAcceptsDocumentAttachment", () => {
       }),
     ).toBe(true);
     for (const mimeType of [
-      TEXT_PLAIN_MIME_TYPE,
-      TEXT_CSV_MIME_TYPE,
-      TEXT_MARKDOWN_MIME_TYPE,
+      PLAIN_TEXT_MIME_TYPE,
+      CSV_MIME_TYPE,
+      MARKDOWN_MIME_TYPE,
     ]) {
       expect(
         modelAcceptsDocumentAttachment({ model: MISTRAL_VISION, mimeType }),
@@ -51,7 +52,7 @@ describe("modelAcceptsDocumentAttachment", () => {
     expect(
       modelAcceptsDocumentAttachment({
         model: ANTHROPIC_DOC,
-        mimeType: TEXT_PLAIN_MIME_TYPE,
+        mimeType: PLAIN_TEXT_MIME_TYPE,
       }),
     ).toBe(true);
   });

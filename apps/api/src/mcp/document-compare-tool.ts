@@ -8,6 +8,8 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { entityVersions, fields, properties } from "@/api/db/schema";
 import {
   createDocumentCompareGenerator,
@@ -56,7 +58,6 @@ import {
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const TARGET_LIMIT_TEXT = String(DOCUMENT_COMPARE_TARGET_LIMIT);
 

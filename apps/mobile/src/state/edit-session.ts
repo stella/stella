@@ -1,11 +1,12 @@
 import type { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
-import { DOCX_MIME_TYPE } from "@/state/document-file";
 import { partOfType } from "@/state/form-part";
 import type { FormPart } from "@/state/form-part";
 

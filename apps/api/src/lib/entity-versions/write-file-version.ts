@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import {
@@ -39,7 +40,6 @@ import type { MintedFileId } from "@/api/lib/files/file-object-ids";
 import { pdfDerivativeStateForFile } from "@/api/lib/files/gotenberg";
 import { thumbnailDerivativeStateForFile } from "@/api/lib/files/image-derivative";
 import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-room-contract";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 export type FileVersionWritePolicy =
   | { type: "replace-current-file" }

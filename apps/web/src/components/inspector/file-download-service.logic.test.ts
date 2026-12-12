@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { DOCUMENT_PROPERTIES_MAX_BYTES } from "@stll/api-contract";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   canDownloadScrubbed,
@@ -9,14 +10,13 @@ import {
   getPdfDownloadFileName,
   getPrimaryDownloadVariant,
 } from "@/components/inspector/file-download-service.logic";
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
 
 const NOTHING_AVAILABLE = {
   canScrub: false,
   currentVersionReference: null,
   encrypted: false,
   hasPdfConversion: false,
-  mimeType: DOCX_MIME,
+  mimeType: DOCX_MIME_TYPE,
 };
 const METADATA_OPTIONS = ["keep", "strip"] as const;
 const REFERENCE_OPTIONS = ["omit", "include"] as const;
@@ -45,7 +45,7 @@ describe("download renditions", () => {
   test("downloads a readable PDF with its marks and offers the upload beside it", () => {
     const renditions = getDownloadRenditions({
       ...NOTHING_AVAILABLE,
-      mimeType: PDF_MIME,
+      mimeType: PDF_MIME_TYPE,
     });
     expect(renditions).toEqual(["original", "withComments"]);
     expect(getPrimaryDownloadVariant(renditions)).toBe("marked");
@@ -53,9 +53,9 @@ describe("download renditions", () => {
 
   test("downloads the upload itself where the server cannot add marks", () => {
     for (const file of [
-      { encrypted: true, mimeType: PDF_MIME },
-      { encrypted: undefined, mimeType: PDF_MIME },
-      { encrypted: false, mimeType: DOCX_MIME },
+      { encrypted: true, mimeType: PDF_MIME_TYPE },
+      { encrypted: undefined, mimeType: PDF_MIME_TYPE },
+      { encrypted: false, mimeType: DOCX_MIME_TYPE },
     ]) {
       const renditions = getDownloadRenditions({
         ...NOTHING_AVAILABLE,
@@ -91,7 +91,7 @@ describe("download renditions", () => {
   });
 
   test("offers no reference copy for formats that cannot carry one", () => {
-    for (const mimeType of [PDF_MIME, "text/plain", undefined]) {
+    for (const mimeType of [PDF_MIME_TYPE, "text/plain", undefined]) {
       expect(
         getDownloadRenditions({
           ...NOTHING_AVAILABLE,
@@ -121,7 +121,7 @@ describe("download renditions", () => {
         currentVersionReference: "2026/001/015.v3",
         encrypted: false,
         hasPdfConversion: true,
-        mimeType: DOCX_MIME,
+        mimeType: DOCX_MIME_TYPE,
       }),
     ).toEqual(["reference", "pdf", "scrubbed"]);
   });

@@ -19,12 +19,9 @@ import {
   referenceFromHref,
 } from "@stll/api-contract/chat-reference-href";
 import type { ChatReference } from "@stll/api-contract/chat-reference-href";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { entityRoute } from "@/state/search";
-
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const PDF_MIME = "application/pdf";
 
 /** A reference as a chip draws it: its label, and what it opens. */
 export type ChatTextReference =
@@ -90,13 +87,13 @@ export const chatTextReference = (
 
 const sourceCitationMimeType = (
   citation: ChatSourceCitationTarget,
-): typeof DOCX_MIME | typeof PDF_MIME => {
+): typeof DOCX_MIME_TYPE | typeof PDF_MIME_TYPE => {
   switch (citation.type) {
     case "docx-folio":
-      return DOCX_MIME;
+      return DOCX_MIME_TYPE;
     case "pdf-bates":
     case "pdf-passage":
-      return PDF_MIME;
+      return PDF_MIME_TYPE;
     default:
       citation satisfies never;
       return panic(`Unhandled source citation: ${String(citation)}`);

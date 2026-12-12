@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
@@ -23,7 +24,6 @@ import {
   PeekPdfViewport,
   PeekSuspenseFallback,
 } from "@/components/pdf/peek/peek-pdf-viewer";
-import { PDF_MIME } from "@/lib/consts";
 import { filePartContentOptions } from "@/lib/files/file-part-queries";
 import { signedDossierPreviewOptions } from "@/lib/files/legal-file-queries";
 
@@ -53,7 +53,7 @@ export const SignedDossierViewer = ({
   const { open, openPart, close } = useOpenFilePart(documents);
   // The dossier's first PDF is shown under its overview, as a signed file's
   // own PDF is; any document opens in place from the list.
-  const shown = documents.find(({ mediaType }) => mediaType === PDF_MIME);
+  const shown = documents.find(({ mediaType }) => mediaType === PDF_MIME_TYPE);
   const unreadable = data.documents.filter(({ part }) => part === null);
 
   return (

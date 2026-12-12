@@ -24,6 +24,7 @@ import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { UNSUPPORTED_CHAT_PART_ACTIVITY_TYPE } from "@stll/api-contract/chat-unsupported-part";
 import { LEGAL_FILE_FORMATS } from "@stll/api-contract/legal-file-formats";
+import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 import { assertProperty } from "@stll/property-testing";
 
@@ -75,7 +76,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
-import { XLSX_MIME_TYPE } from "@/api/mime-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { richChatParts, unsafeScriptUrl } from "./__fixtures__/rich-chat-parts";

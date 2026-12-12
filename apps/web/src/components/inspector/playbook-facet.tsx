@@ -19,6 +19,7 @@ import {
   REVIEW_FLAGS,
 } from "@stll/api-contract";
 import type { ReviewFlag } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { DocxEditorRef } from "@stll/folio-react";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -242,7 +243,7 @@ import type { TranslationKey } from "@/i18n/types";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { DOCX_MIME, TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
+import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
@@ -2299,7 +2300,7 @@ const ReferenceFilePicker = ({
             >
               <DocumentIcon
                 className="size-3.5 shrink-0"
-                mimeType={DOCX_MIME}
+                mimeType={DOCX_MIME_TYPE}
               />
               <TruncatedText className="flex-1 text-xs" render={<BidiText />}>
                 {reference.name}
@@ -2354,7 +2355,7 @@ const ReferenceFilePicker = ({
         initialQuery=""
         mode={{
           type: "pick",
-          mimeTypes: [DOCX_MIME],
+          mimeTypes: [DOCX_MIME_TYPE],
           excludeEntityIds: [
             target.entityId,
             ...references.map((reference) => reference.entityId),
@@ -2391,7 +2392,7 @@ const ReferenceFilePicker = ({
                   <span className="hover:bg-muted/50 flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5">
                     <DocumentIcon
                       className="size-3.5 shrink-0"
-                      mimeType={DOCX_MIME}
+                      mimeType={DOCX_MIME_TYPE}
                     />
                     <TruncatedText
                       className="flex-1 text-xs"

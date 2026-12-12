@@ -6,6 +6,7 @@ import {
   resourceRef,
   toChatResourceHref,
 } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -23,7 +24,6 @@ import {
   organizationFileUsageHandlerError,
 } from "@/api/lib/files/organization-file-usage";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const createFromLegalSourceBodySchema = v.object({
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),

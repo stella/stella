@@ -13,6 +13,7 @@ import {
   type UnscannedContentReason,
   unscannedContentReasons,
 } from "@stll/api-contract/file-scan-warnings";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -51,7 +52,6 @@ import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 import { issueSessionBoundCredentialTtl } from "@/api/lib/synthetic-principal/credential-policy";
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const STORED_FILE_CONTENT_UNREADABLE = failureSink({
   event: "files.content_grant_unreadable",

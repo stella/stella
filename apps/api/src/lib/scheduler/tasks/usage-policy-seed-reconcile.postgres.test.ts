@@ -120,7 +120,10 @@ describe.skipIf(!runPostgres)("usage policy seed reconcile (postgres)", () => {
         runId: createSafeId<"schedulerJobRun">(),
       });
       expect(refused.isErr() && refused.error.message).toBe(
-        "Usage policy seeds are misconfigured: A free policy requires FEATURE_FREE_TIER",
+        "Usage policy seeds are misconfigured",
+      );
+      expect(refused.isErr() && refused.error.cause.message).toBe(
+        "A free policy requires FEATURE_FREE_TIER",
       );
       expect(await db.select().from(usagePolicies)).toEqual([]);
     });

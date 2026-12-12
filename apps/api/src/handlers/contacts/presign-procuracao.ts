@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256HexToBase64 } from "@stll/sha256";
 import { Temporal } from "@stll/time";
 
@@ -15,7 +16,6 @@ import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { presignUploadUrl } from "@/api/lib/s3-presign";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { PRESIGN_URL_EXPIRY_SECONDS } from "@/api/lib/uploads/runtime";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const bodySchema = v.object({
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),

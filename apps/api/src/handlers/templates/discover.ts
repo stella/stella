@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { manifestNamedConditions } from "@stll/docx-engine/manifest-conditions";
 import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest";
 
@@ -18,7 +19,6 @@ import {
   discoverTemplateSource,
   loadStoredTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const discoverBodySchema = v.object({
   file: v.optional(

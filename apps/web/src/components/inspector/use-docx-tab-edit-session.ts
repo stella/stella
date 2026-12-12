@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { DocxCompatibility } from "@stll/folio-react";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
@@ -13,7 +14,6 @@ import type {
   FileTab,
   InspectorTab,
 } from "@/components/inspector/inspector-tabs-store";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 
 type UseDocxTabEditSessionOptions = {
@@ -86,7 +86,7 @@ export const useDocxTabEditSession = ({
       (candidate): candidate is FileTab =>
         candidate.type === "pdf" && candidate.id === pendingDocxEditTabId,
     );
-    if (!target || target.mimeType !== DOCX_MIME) {
+    if (!target || target.mimeType !== DOCX_MIME_TYPE) {
       return;
     }
     if (editingDocxTabId === target.id) {

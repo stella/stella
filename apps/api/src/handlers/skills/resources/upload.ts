@@ -2,6 +2,11 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
+import {
+  DOCX_MIME_TYPE,
+  OCTET_STREAM_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { isKnownBinaryResourcePath } from "@stll/skills/format";
 
 import { agentSkillResources } from "@/api/db/schema";
@@ -34,11 +39,6 @@ import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { extractFileText } from "@/api/lib/search/extract-content";
-import {
-  DOCX_MIME_TYPE,
-  OCTET_STREAM_MIME_TYPE,
-  PDF_MIME_TYPE,
-} from "@/api/mime-types";
 
 const inferBinaryUploadMimeType = ({
   file,
