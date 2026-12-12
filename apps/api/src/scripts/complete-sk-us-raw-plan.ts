@@ -22,7 +22,7 @@ import {
   pgTimestampCursorValue,
 } from "@/api/lib/db-pagination";
 import { executedRows } from "@/api/lib/db/executed-rows";
-import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import type { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 
 export type SkUsRawCursor = {
   createdAt: string;
@@ -77,13 +77,14 @@ const completeSkUsRawStatement = ({
 export const completeSkUsRawTx = async (
   tx: Transaction,
   options: CompleteSkUsRawOptions,
+  recordPackRefs: typeof recordCorpusPackRefsTx,
 ) => {
   const updated = executedRows(
     await tx.execute(completeSkUsRawStatement(options)),
   );
   // The compare-and-set proves which key the successful update replaced.
   if (updated.length === 1 && options.oldKey !== options.newKey) {
-    await recordCorpusPackRefsTx(tx, [options.id]);
+    await recordPackRefs(tx, [options.id]);
   }
   return updated;
 };

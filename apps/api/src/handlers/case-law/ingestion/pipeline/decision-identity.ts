@@ -62,11 +62,9 @@ import { readBounded } from "@/api/lib/db/read-bounded";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { DANGEROUS_CHARS } from "@/api/lib/legal-search/corpus-sanitize";
+import { observedDocketOf } from "@/api/lib/legal-search/decision-storage-fields";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
-import {
-  observedDocketOf,
-  sanitizeResult,
-} from "@/api/lib/legal-search/ingestion-normalization";
+import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { logger } from "@/api/lib/observability/logger";
 
 /** An ECLI's lookup spelling, or undefined when nothing searchable remains. */

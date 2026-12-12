@@ -13,6 +13,7 @@ import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-pol
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -39,7 +40,7 @@ afterAll(async () => {
 
 const completeRaw = async (options: Parameters<typeof completeSkUsRawTx>[1]) =>
   await transactionScopedDb(db)(
-    async (tx) => await completeSkUsRawTx(tx, options),
+    async (tx) => await completeSkUsRawTx(tx, options, recordCorpusPackRefsTx),
   );
 
 const createSource = async () => {
