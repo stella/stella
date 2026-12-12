@@ -1626,7 +1626,13 @@ describe.each(STRUCTURED_DOCUMENT_FORMATS)(
       const large = await measureWithAddedDocuments(190);
       expect(small.statements).toBeGreaterThan(0);
       expect(small.rows).toBe(1);
-      expect(readScalingViolations({ small, large })).toEqual([]);
+      expect(
+        readScalingViolations({
+          small,
+          large,
+          budget: { maxStatements: 8, maxTransactionRoundTrips: 0 },
+        }),
+      ).toEqual([]);
     });
   },
 );
@@ -1798,7 +1804,13 @@ describe.each(eInvoiceFixtures)(
       const small = await measureWithAddedDocuments(10);
       const large = await measureWithAddedDocuments(190);
       expect(small.statements).toBeGreaterThan(0);
-      expect(readScalingViolations({ small, large })).toEqual([]);
+      expect(
+        readScalingViolations({
+          small,
+          large,
+          budget: { maxStatements: 8, maxTransactionRoundTrips: 0 },
+        }),
+      ).toEqual([]);
     });
   },
 );
@@ -1984,7 +1996,13 @@ describe("email text reading", () => {
     const small = await measureWithAddedDocuments(10);
     const large = await measureWithAddedDocuments(190);
     expect(small.statements).toBeGreaterThan(0);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 8, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -2135,7 +2153,13 @@ describe("file part links", () => {
     const small = await measureWithAddedDocuments(10);
     const large = await measureWithAddedDocuments(190);
     expect(small.statements).toBeGreaterThan(0);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 8, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -2479,7 +2503,13 @@ describe("ZIP archive delivery", () => {
     await testDb.insert(entities).values(unrelated);
     const large = await filePartListScalingScenario.measure(context);
     expect(small.statements).toBeGreaterThan(0);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 10, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -2968,7 +2998,13 @@ describe("signed container delivery", () => {
     const large = await signedDossierPreviewScalingScenario.measure(context);
     expect(small.statements).toBeGreaterThan(0);
     expect(small.rows).toBe(2);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 10, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -3054,7 +3090,13 @@ describe("CAdES file delivery", () => {
       const large = await measure(context);
       expect(small.statements).toBeGreaterThan(0);
       expect(small.rows).toBe(1);
-      expect(readScalingViolations({ small, large })).toEqual([]);
+      expect(
+        readScalingViolations({
+          small,
+          large,
+          budget: { maxStatements: 10, maxTransactionRoundTrips: 0 },
+        }),
+      ).toEqual([]);
     },
   );
 });
@@ -3431,7 +3473,13 @@ describe("detached signature delivery", () => {
       const large = await measure(context);
       expect(small.statements).toBeGreaterThan(0);
       expect(small.rows).toBe(1);
-      expect(readScalingViolations({ small, large })).toEqual([]);
+      expect(
+        readScalingViolations({
+          small,
+          large,
+          budget: { maxStatements: 10, maxTransactionRoundTrips: 0 },
+        }),
+      ).toEqual([]);
     },
   );
 
@@ -3460,7 +3508,13 @@ describe("detached signature delivery", () => {
     seededEntityIds.push(...unrelated.map(({ id }) => id));
     await testDb.insert(entities).values(unrelated);
     const large = await signaturePreviewScalingScenario.measure(context);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 13, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -3653,7 +3707,13 @@ describe("data-box file preview", () => {
     const large = await measure(190);
     expect(small.statements).toBeGreaterThan(0);
     expect(small.rows).toBe(FIXTURE_MESSAGE.files.length);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 10, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 });
 

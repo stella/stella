@@ -15,5 +15,11 @@ test("a company's filing list reads one page however long the list is", async ()
   expect(small.rows).toBe(SBIRKA_FILINGS_PAGE_SIZE);
   expect(large.rows).toBe(SBIRKA_FILINGS_PAGE_SIZE);
   expect(large.statements).toBe(0);
-  expect(readScalingViolations({ small, large })).toEqual([]);
+  expect(
+    readScalingViolations({
+      small,
+      large,
+      budget: { maxStatements: 0, maxTransactionRoundTrips: 0 },
+    }),
+  ).toEqual([]);
 });

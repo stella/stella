@@ -602,7 +602,13 @@ describe("the stored content of a local run's steps", () => {
     }
     const large = await chatLocalRunStepContentScalingScenario.measure(fixture);
     expect(small.rows).toBe(1);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 2, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 
   test("a copy is made only between two threads of the same member", async () => {

@@ -198,9 +198,13 @@ describe("browser site grants (database)", () => {
         const at200 = await browserSiteGrantsScalingScenario.measure(large);
         expect(at10.rows).toBe(BROWSER_SITE_GRANTS_PAGE);
         expect(at200.rows).toBe(BROWSER_SITE_GRANTS_PAGE);
-        expect(readScalingViolations({ small: at10, large: at200 })).toEqual(
-          [],
-        );
+        expect(
+          readScalingViolations({
+            small: at10,
+            large: at200,
+            budget: { maxStatements: 2, maxTransactionRoundTrips: 0 },
+          }),
+        ).toEqual([]);
       } finally {
         await large.cleanup();
       }

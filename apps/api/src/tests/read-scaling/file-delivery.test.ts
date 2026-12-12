@@ -12,5 +12,11 @@ test("redeems one file delivery grant with no database work as other grants grow
     expect(measured.transactionRoundTrips).toBe(0);
     expect(measured.rows).toBe(1);
   }
-  expect(readScalingViolations({ small, large })).toEqual([]);
+  expect(
+    readScalingViolations({
+      small,
+      large,
+      budget: { maxStatements: 0, maxTransactionRoundTrips: 0 },
+    }),
+  ).toEqual([]);
 });

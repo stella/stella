@@ -641,9 +641,13 @@ describe("the pinned chats read", () => {
         expect(at10.rows).toBe(PINNED_THREADS_PAGE);
         expect(at200.rows).toBe(PINNED_THREADS_PAGE);
         expect(at10.statements).toBeGreaterThan(0);
-        expect(readScalingViolations({ small: at10, large: at200 })).toEqual(
-          [],
-        );
+        expect(
+          readScalingViolations({
+            small: at10,
+            large: at200,
+            budget: { maxStatements: 4, maxTransactionRoundTrips: 0 },
+          }),
+        ).toEqual([]);
       } finally {
         await large.cleanup();
       }
