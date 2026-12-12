@@ -213,16 +213,19 @@ const push = async (
       ),
   );
 
+/** "Check for changes" inside the caller's fetch scope. */
+const checkForChangesCall = async (entityId: SafeId<"entity">) =>
+  await syncSharepointLink.handler(
+    createTestHandlerContext<Parameters<typeof syncSharepointLink.handler>[0]>(
+      callAsA1(entityId),
+    ),
+  );
+
 /** "Check for changes": the document takes the file if it changed. */
 const checkForChanges = async (entityId: SafeId<"entity">) =>
   await withTestFetch(
     graph.fetch,
-    async () =>
-      await syncSharepointLink.handler(
-        createTestHandlerContext<
-          Parameters<typeof syncSharepointLink.handler>[0]
-        >(callAsA1(entityId)),
-      ),
+    async () => await checkForChangesCall(entityId),
   );
 
 /**
@@ -709,6 +712,40 @@ describe("pushing a document to its file", () => {
     expect(await attemptsOf(entityId)).toMatchObject([
       { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
     ]);
+  });
+
+  test("a check for changes while the push reads the file back leaves the push recorded", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    // The check runs between the commit answer and the read-back's download.
+    let committed = false;
+    graph.afterNextCommit(() => {
+      committed = true;
+    });
+    const checks: unknown[] = [];
+    const checking: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (committed && url.pathname.endsWith("/content")) {
+          committed = false;
+          checks.push(await checkForChangesCall(entityId));
+        }
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    expect(await push(entityId, { fetch: checking })).toMatchObject({
+      result: "pushed",
+    });
+    expect(checks).toMatchObject([{ result: "in_sync" }]);
+    expect((await storedLink(entityId)).syncedVersionId).toBe(versionId);
+    expect(await push(entityId)).toMatchObject({ result: "in_sync" });
+    expect(graph.writes()).toBe(1);
   });
 });
 
