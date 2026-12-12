@@ -17,32 +17,17 @@ import {
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import {
+  type DialogLabels,
+  DialogProvider,
+  useDialogLabels,
+} from "./dialog-context";
 import { DialogFormContext } from "./dialog-form-state";
 import type { DialogFormSource } from "./dialog-form-state";
 import { ScrollArea } from "./scroll-area";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
 const DialogCreateHandle = DialogPrimitive.createHandle;
-
-type DialogLabels = {
-  close: string;
-  /** The hint after Escape on unsaved changes: press it again to discard. */
-  unsavedChanges: string;
-  /** The hint after a click outside or on a close button: close again. */
-  unsavedChangesClose: string;
-};
-const DialogLabelsContext = createContext<DialogLabels>({
-  close: "Close",
-  unsavedChanges: "Unsaved changes. Press Esc again to discard",
-  unsavedChangesClose: "Unsaved changes. Close again to discard",
-});
-
-const DialogProvider = ({
-  labels,
-  children,
-}: React.PropsWithChildren<{ labels: DialogLabels }>) => (
-  <DialogLabelsContext value={labels}>{children}</DialogLabelsContext>
-);
 
 /**
  * Where a dismissal of unsaved changes stands. The first request to close
@@ -251,7 +236,7 @@ const DialogPopup = ({
   viewportClassName?: string;
 }) => {
   const dismissal = useContext(DialogDismissalContext);
-  const labels = useContext(DialogLabelsContext);
+  const labels = useDialogLabels();
   return (
     <DialogPortal>
       <DialogBackdrop className={backdropClassName} layer={layer} />

@@ -1,12 +1,9 @@
+import { useState } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
-import {
-  Collapsible,
-  CollapsiblePanel,
-  CollapsibleTrigger,
-} from "@stll/ui/collapsible";
 import { RefreshCcwIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -41,6 +38,7 @@ export const BrowserUpdateNotice = ({
   className,
 }: BrowserUpdateNoticeProps) => {
   const t = useTranslations("browserUpdate");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // What the boot gate read from the user agent: display only, and only
   // after hydration, since the server cannot know it.
   const hydrated = useHydrated();
@@ -101,16 +99,23 @@ export const BrowserUpdateNotice = ({
         {t("reload")}
       </Button>
       {missing.length > 0 && (
-        <Collapsible>
-          <CollapsibleTrigger render={<Button size="xs" variant="muted" />}>
+        <div>
+          <Button
+            aria-expanded={detailsOpen}
+            onClick={() => {
+              setDetailsOpen((open) => !open);
+            }}
+            size="xs"
+            variant="muted"
+          >
             {t("details")}
-          </CollapsibleTrigger>
-          <CollapsiblePanel>
+          </Button>
+          {detailsOpen && (
             <p className="text-muted-foreground pt-1 text-xs">
               {t("missingFeatures", { features: missing.join(", ") })}
             </p>
-          </CollapsiblePanel>
-        </Collapsible>
+          )}
+        </div>
       )}
     </div>
   );

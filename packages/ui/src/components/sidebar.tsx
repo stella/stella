@@ -31,6 +31,7 @@ import {
   SheetPopup,
   SheetTitle,
 } from "./sheet";
+import { SIDEBAR_WIDTH_ICON_PX, SIDEBAR_WIDTH_PX } from "./sidebar-sizing";
 import {
   deriveSidebarState,
   nextOpenMobile,
@@ -46,17 +47,7 @@ import {
   TooltipTrigger,
 } from "./tooltip";
 
-/**
- * Inline size the sidebar takes out of the layout row when expanded, in CSS
- * pixels. Kept equal across the two rail-shaped primitives in this package:
- * `SIDE_RAIL_WIDTH` (inspector) and `APPLICATION_RAIL_WIDTH` are both `w-12`
- * (48px), the same as {@link SIDEBAR_WIDTH_ICON_PX} below, so a collapsed
- * sidebar lines up with either rail.
- */
-export const SIDEBAR_WIDTH_PX = 256;
-
-/** Inline size of the collapsed ("icon") rail, in CSS pixels. See above. */
-export const SIDEBAR_WIDTH_ICON_PX = 48;
+export { SIDEBAR_WIDTH_ICON_PX, SIDEBAR_WIDTH_PX } from "./sidebar-sizing";
 
 const REM_PX = 16;
 const SIDEBAR_WIDTH = `${SIDEBAR_WIDTH_PX / REM_PX}rem`;
