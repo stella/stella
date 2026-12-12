@@ -1,7 +1,14 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -9,7 +16,6 @@ import { readKeptStepOutput, stepOutputRunDir } from "./step-outputs";
 import { createStepUploads } from "./step-uploads";
 import {
   CRASH_TEST_RUN_ID,
-  CRASH_WORKER_PATH,
   type CrashMode,
 } from "./step-uploads-crash-worker.test-helper";
 
@@ -18,25 +24,27 @@ const WORKER_WATCHDOG_MS = 10_000;
 const spawnCrashWorker = async ({
   root,
   mode,
-  serverUrl,
+  receiptPath,
 }: {
   root: string;
   mode: CrashMode;
-  serverUrl?: string;
+  receiptPath?: string;
 }) => {
-  const args = [
-    process.execPath,
-    CRASH_WORKER_PATH,
-    root,
-    mode,
-    ...(serverUrl === undefined ? [] : [serverUrl]),
-  ];
-  const proc = Bun.spawn(args, {
-    stdout: "ignore",
-    stderr: "pipe",
-    timeout: WORKER_WATCHDOG_MS,
-    killSignal: "SIGKILL",
-  });
+  const proc = Bun.spawn(
+    [
+      process.execPath,
+      path.join(import.meta.dir, "step-uploads-crash-worker.test-helper.ts"),
+      root,
+      mode,
+      ...(receiptPath === undefined ? [] : [receiptPath]),
+    ],
+    {
+      stdout: "ignore",
+      stderr: "pipe",
+      timeout: WORKER_WATCHDOG_MS,
+      killSignal: "SIGKILL",
+    },
+  );
   try {
     const [exitCode, stderr] = await Promise.all([
       proc.exited,
@@ -91,33 +99,22 @@ describe("sidecar step-uploads real-process crash consistency (SIGKILL)", () => 
     }
   });
 
-  test("SIGKILL after server receipt before marker unlink replays idempotently on restart", async () => {
+  test("SIGKILL after receipt before marker unlink replays idempotently on restart", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "stella-sidecar-crash-"));
-    const receivedPayloads = new Map<string, string[]>();
-    let server: ReturnType<typeof Bun.serve> | null = null;
+    const receiptPath = path.join(root, "receipts.jsonl");
     try {
-      server = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        async fetch(req) {
-          const key = new URL(req.url).pathname.split("/").at(-1) ?? "";
-          const body = await req.text();
-          const list = receivedPayloads.get(key) ?? [];
-          list.push(body);
-          receivedPayloads.set(key, list);
-          return new Response("ok", { status: 200 });
-        },
-      });
-      const serverUrl = `http://127.0.0.1:${String(server.port)}`;
       const crash = await spawnCrashWorker({
         root,
         mode: "afterUploadBeforeUnlink",
-        serverUrl,
+        receiptPath,
       });
       expect(crash.stderr).toBe("");
       expect(crash.signalCode).toBe("SIGKILL");
-      // Server received the first attempt before the sidecar crashed.
-      expect(receivedPayloads.size).toBe(1);
+      // Receiver persisted the first attempt before the sidecar crashed.
+      const beforeLines = (await readFile(receiptPath, "utf-8"))
+        .trim()
+        .split("\n");
+      expect(beforeLines).toHaveLength(1);
 
       const runDir = stepOutputRunDir(root, CRASH_TEST_RUN_ID);
       const pendingDir = `${runDir}.pending`;
@@ -129,12 +126,14 @@ describe("sidecar step-uploads real-process crash consistency (SIGKILL)", () => 
         keptFile: (stepKey) => path.join(runDir, stepKey),
         log: () => undefined,
         upload: async (step) => {
-          const res = await fetch(`${serverUrl}/steps/${step.stepKey}`, {
-            method: "PUT",
-            body: new Uint8Array(step.content ?? []),
-            signal: AbortSignal.timeout(10_000),
-          });
-          return res.ok ? "done" : "retry";
+          const payload = new TextDecoder().decode(
+            step.content ?? new Uint8Array(),
+          );
+          await appendFile(
+            receiptPath,
+            `${JSON.stringify({ stepKey: step.stepKey, payload })}\n`,
+          );
+          return "done";
         },
       });
       await restarted.drain({ waitMs: 1000, retryEveryMs: 50 });
@@ -143,19 +142,15 @@ describe("sidecar step-uploads real-process crash consistency (SIGKILL)", () => 
       if (Result.isOk(left)) {
         expect(left.value).toEqual({ stepKeys: [], more: 0 });
       }
-      // At-least-once delivery: server saw both identical payloads for the single key, and marker is now gone.
-      expect(receivedPayloads.size).toBe(1);
-      const firstEntry = [...receivedPayloads.entries()].at(0);
-      expect(firstEntry).toBeDefined();
-      expect(firstEntry?.[1]).toEqual([
-        "output-for-call-1",
-        "output-for-call-1",
-      ]);
+      // At-least-once delivery: receiver saw both identical payloads for the single key, and marker is now gone.
+      const afterLines = (await readFile(receiptPath, "utf-8"))
+        .trim()
+        .split("\n");
+      expect(afterLines).toHaveLength(2);
+      expect(afterLines.at(0)).toBe(afterLines.at(1));
+      expect(afterLines.at(0)).toContain("output-for-call-1");
       expect(existsSync(pendingDir)).toBe(false);
     } finally {
-      if (server !== null) {
-        await server.stop(true);
-      }
       await rm(root, { recursive: true, force: true });
     }
   });

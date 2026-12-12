@@ -1,11 +1,9 @@
 import { Result } from "better-result";
+import { appendFile } from "node:fs/promises";
 import path from "node:path";
 
 import { keepStepOutput, stepOutputRunDir } from "./step-outputs";
 import { createStepUploads } from "./step-uploads";
-
-/** Path to this worker script for spawning real SIGKILL child processes in crash-consistency tests. */
-export const CRASH_WORKER_PATH = import.meta.filename;
 
 /** Canonical UUID run id matching the desktop runner's discovery schema. */
 export const CRASH_TEST_RUN_ID = "01950000-0000-7000-8000-000000000001";
@@ -22,7 +20,7 @@ const isCrashMode = (value: string | undefined): value is CrashMode =>
   CRASH_MODES.some((m) => m === value);
 
 const runWorker = async () => {
-  const [root, modeArg, serverUrl] = process.argv.slice(2);
+  const [root, modeArg, receiptPath] = process.argv.slice(2);
   if (root === undefined || !isCrashMode(modeArg)) {
     process.stderr.write("Invalid worker arguments\n");
     process.exit(2);
@@ -64,18 +62,16 @@ const runWorker = async () => {
         process.kill(process.pid, "SIGKILL");
       }
       if (mode === "afterUploadBeforeUnlink") {
-        if (serverUrl !== undefined) {
-          const res = await fetch(`${serverUrl}/steps/${step.stepKey}`, {
-            method: "PUT",
-            body: new Uint8Array(step.content ?? []),
-            signal: AbortSignal.timeout(10_000),
-          });
-          if (!res.ok) {
-            process.stderr.write(`Unexpected status ${String(res.status)}\n`);
-            process.exit(6);
-          }
+        if (receiptPath !== undefined) {
+          const payload = new TextDecoder().decode(
+            step.content ?? new Uint8Array(),
+          );
+          await appendFile(
+            receiptPath,
+            `${JSON.stringify({ stepKey: step.stepKey, payload })}\n`,
+          );
         }
-        // Server persisted the step, but the sidecar dies before returning "done" / unlinking marker.
+        // Receiver persisted the step, but the sidecar dies before returning "done" / unlinking marker.
         process.kill(process.pid, "SIGKILL");
       }
       return "retry";
