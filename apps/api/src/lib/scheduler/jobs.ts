@@ -45,6 +45,7 @@ import { RECONCILE_BUFFER_INTENTS_TASK } from "@/api/lib/scheduler/tasks/buffer-
 import { RECONCILE_ABSORPTION_HOLDS_TASK } from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
 import { SEED_CASE_LAW_CALENDAR_COUNTS_TASK } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
 import { DRAIN_CASE_LAW_CITATION_HOST_REOPENS_TASK } from "@/api/lib/scheduler/tasks/case-law-citation-host-reopen-drain";
+import { DRAIN_CASE_LAW_CITATION_KEY_REOPENS_TASK } from "@/api/lib/scheduler/tasks/case-law-citation-key-reopen-drain";
 import { RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK } from "@/api/lib/scheduler/tasks/case-law-corpus-upload-cleanup";
 import { REFRESH_CASE_LAW_COVERAGE_TASK } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK } from "@/api/lib/scheduler/tasks/case-law-decision-identifier-reconciliation";
@@ -582,6 +583,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: DRAIN_CASE_LAW_CITATION_HOST_REOPENS_TASK,
+    reads: "load-governed",
+  },
+  {
+    description: "Reopen citations affected by changed decision keys",
+    id: SCHEDULER_BACKFILL_IDS.citationKeyReopens,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: DRAIN_CASE_LAW_CITATION_KEY_REOPENS_TASK,
     reads: "load-governed",
   },
   {

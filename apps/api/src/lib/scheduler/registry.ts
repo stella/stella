@@ -40,6 +40,10 @@ import {
   drainCaseLawCitationHostReopensTask,
 } from "@/api/lib/scheduler/tasks/case-law-citation-host-reopen-drain";
 import {
+  DRAIN_CASE_LAW_CITATION_KEY_REOPENS_TASK,
+  drainCaseLawCitationKeyReopensTask,
+} from "@/api/lib/scheduler/tasks/case-law-citation-key-reopen-drain";
+import {
   RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK,
   reconcileCaseLawCorpusUploadIntentsTask,
 } from "@/api/lib/scheduler/tasks/case-law-corpus-upload-cleanup";
@@ -389,6 +393,8 @@ const SCHEDULER_TASKS = {
   [SEED_CASE_LAW_CALENDAR_COUNTS_TASK]: seedCaseLawCalendarCountsTask,
   [DRAIN_CASE_LAW_CITATION_HOST_REOPENS_TASK]:
     drainCaseLawCitationHostReopensTask,
+  [DRAIN_CASE_LAW_CITATION_KEY_REOPENS_TASK]:
+    drainCaseLawCitationKeyReopensTask,
   [REPORT_CASE_LAW_FRESHNESS_TASK]: reportCaseLawFreshnessTask,
   [RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK]:
     reconcileCaseLawDecisionIdentifiersTask,

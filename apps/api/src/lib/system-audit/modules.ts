@@ -83,6 +83,10 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-citation-host-reopen-drain",
   "apps/api/src/lib/case-law/citation-host-reopen-drain.ts":
     "system:case-law-citation-host-reopen-drain",
+  "apps/api/src/lib/scheduler/tasks/case-law-citation-key-reopen-drain.ts":
+    "system:case-law-citation-key-reopen-drain",
+  "apps/api/src/lib/case-law/citation-key-reopen-drain.ts":
+    "system:case-law-citation-key-reopen-drain",
   "apps/api/src/db/citation-rule-state-repair.ts":
     "system:case-law-citation-rule-clear",
   "apps/api/src/lib/scheduler/tasks/system-audit-retention.ts":

@@ -24,6 +24,7 @@ export const SCHEDULER_BACKFILL_IDS = {
   populationCounts: "caseLaw.foldPopulationCounts.minutely",
   sourceRedistribution: "caseLaw.mirrorSourceRedistribution.minutely",
   citationHostReopens: "caseLaw.drainCitationHostReopens.minutely",
+  citationKeyReopens: "caseLaw.drainCitationKeyReopens.minutely",
   calendarSeed: "caseLaw.seedCalendarCounts.minutely",
   sitemapTouches: "caseLaw.foldSitemapTouches.minutely",
   sitemapFiles: "caseLaw.renderSitemapShardFiles.minutely",
