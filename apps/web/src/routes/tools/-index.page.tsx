@@ -29,8 +29,8 @@ import {
   type ToolsKindFilter,
 } from "@/lib/tools-catalogue";
 import { PublicToolsFeatured } from "@/routes/tools/-components/public-tools-featured";
+import { filterPublicToolEntries } from "@/routes/tools/-components/public-tools-filter.logic";
 import {
-  filterPublicToolEntries,
   groupPublicToolEntries,
   PUBLIC_TOOL_GROUPS,
   PUBLIC_TOOL_TASK_LABEL_KEY,

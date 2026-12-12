@@ -1,11 +1,5 @@
-import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
-
 import type { TranslationKey } from "@/i18n/types";
-import {
-  filterToolEntries,
-  type ToolFilterEntry,
-  type ToolFilters,
-} from "@/lib/tools-catalogue";
+import type { ToolFilterEntry, ToolFilters } from "@/lib/tools-catalogue";
 
 export const PUBLIC_TOOL_TASKS = [
   "review-agreements",
@@ -25,28 +19,6 @@ export const PUBLIC_TOOL_TASK_LABEL_KEY = {
   "verify-organizations": "publicTools.discovery.tasks.verifyOrganizations",
 } as const satisfies Record<PublicToolTask, TranslationKey>;
 
-const TASK_SLUGS = {
-  "prepare-documents": ["create-docx"],
-  "protect-client-data": ["anonymize"],
-  "research-precedents": ["jurisrank", "infosoud", "boe", "web-search"],
-  "review-agreements": ["contract-review-anthropic"],
-  "verify-organizations": [
-    "ares",
-    "brreg",
-    "companies-house",
-    "denue",
-    "edgar",
-    "eru",
-    "gcis",
-    "krs",
-    "orsr",
-    "prh",
-    "recherche-entreprises",
-    "rpo",
-    "vies",
-  ],
-} as const satisfies Record<PublicToolTask, readonly string[]>;
-
 export type PublicToolBrowseEntry = ToolFilterEntry & {
   /** The manifest's own wording, searched beside the reader's language. */
   sourceCopy?: string | undefined;
@@ -59,34 +31,6 @@ export type PublicToolBrowseFilters = ToolFilters & {
   query: string;
   task: PublicToolTask | null;
 };
-
-const matchesSearchQuery = (
-  entry: PublicToolBrowseEntry,
-  query: string,
-): boolean => {
-  const haystack = [
-    entry.displayName,
-    entry.description,
-    entry.sourceCopy ?? "",
-    entry.author ?? "",
-    entry.slug,
-    ...entry.tags,
-    ...entry.jurisdictions,
-  ].join(" ");
-  return query
-    .split(/\s+/u)
-    .every((term) => createSearchQueryMatcher(term)(haystack));
-};
-
-export const filterPublicToolEntries = <T extends PublicToolBrowseEntry>(
-  entries: readonly T[],
-  { query, task, ...facets }: PublicToolBrowseFilters,
-): readonly T[] =>
-  filterToolEntries(entries, facets).filter(
-    (entry) =>
-      (task === null || TASK_SLUGS[task].some((slug) => slug === entry.slug)) &&
-      matchesSearchQuery(entry, query),
-  );
 
 export const PUBLIC_TOOL_GROUPS = [
   "skills",

@@ -14,7 +14,6 @@
 import { ENTITY_FIND_TERM_MIN_LENGTH } from "@stll/api-contract";
 
 import type { TableFindHighlight } from "@/components/workspaces/table/find-highlight";
-import { containsMatch } from "@/components/workspaces/table/find-highlight.logic";
 
 /**
  * The shortest term a find accepts, in characters after trimming. One floor
@@ -224,54 +223,3 @@ export const resolveTableFind = ({
 
 /** What a row shows, per column id. A column showing nothing is absent. */
 export type TableFindRowText = ReadonlyMap<string, string>;
-
-/**
- * Whether a row survives a find that runs over the rows already on screen.
- *
- * Matching folds the same way the marks do, through one splitter, so a row is
- * on screen exactly when something in it is marked: a surviving row with no
- * visible mark would read as a bug, and a marked run in a row nothing matched
- * would be a lie about why it is there.
- */
-const tableFindMatches = ({
-  columnIds,
-  term,
-  text,
-}: {
-  columnIds: readonly string[];
-  term: string;
-  text: TableFindRowText;
-}): boolean =>
-  columnIds.some((columnId) => {
-    const cell = text.get(columnId);
-    return cell !== undefined && containsMatch(cell, term);
-  });
-
-type FindTableRowsInput<TRow> = {
-  /** The columns the find reaches; empty while no term is applied. */
-  columnIds: readonly string[];
-  rows: readonly TRow[];
-  /** What one row shows, per column id, for the columns a find reaches. */
-  rowText: (row: TRow) => TableFindRowText;
-  /** The submitted term once it clears the floor; null below it. */
-  term: string | null;
-};
-
-/**
- * The rows a client-side find leaves on screen. The same list, by identity,
- * when no term is applied: a table compares its rows by identity, and a list
- * rebuilt per render loops a controlled table.
- */
-export const findTableRows = <TRow>({
-  columnIds,
-  rows,
-  rowText,
-  term,
-}: FindTableRowsInput<TRow>): readonly TRow[] => {
-  if (term === null) {
-    return rows;
-  }
-  return rows.filter((row) =>
-    tableFindMatches({ columnIds, term, text: rowText(row) }),
-  );
-};
