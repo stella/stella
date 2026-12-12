@@ -400,14 +400,14 @@ const sendToUploadHost = async ({
   const sent = await fetchSharepointFileHost(
     uploadUrl,
     fragment === null
-      ? { method: "GET", timeoutMs: FRAGMENT_TIMEOUT_MS }
+      ? { method: "GET", timeout: { type: "headers", ms: FRAGMENT_TIMEOUT_MS } }
       : {
           method: "PUT",
           headers: {
             "Content-Range": `bytes ${fragment.start}-${fragment.end - 1}/${bytes.byteLength}`,
           },
           body: bytes.subarray(fragment.start, fragment.end),
-          timeoutMs: FRAGMENT_TIMEOUT_MS,
+          timeout: { type: "headers", ms: FRAGMENT_TIMEOUT_MS },
         },
   );
   return Result.isError(sent)
@@ -430,7 +430,7 @@ const sendToUploadHost = async ({
 const cancelUploadSession = async (uploadUrl: URL): Promise<void> => {
   const sent = await fetchSharepointFileHost(uploadUrl, {
     method: "DELETE",
-    timeoutMs: GRAPH_WRITE_TIMEOUT_MS,
+    timeout: { type: "headers", ms: GRAPH_WRITE_TIMEOUT_MS },
   });
   if (Result.isOk(sent)) {
     await discard(sent.value);
