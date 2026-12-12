@@ -71,10 +71,11 @@ test.each([
           if (statement.includes("transaction_isolation")) {
             return [{ isolation: "read committed" }];
           }
-          if (statement.includes("to_regclass")) {
-            return [{ installed: true, calendar: false, bounded: false }];
-          }
-          if (statement.includes("AS pending")) {
+          if (
+            statement.includes(
+              "public.case_law_population_maintenance_backlog(",
+            )
+          ) {
             return [{ pending }];
           }
           if (statement.startsWith("SELECT cursor, batch")) {

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import type { Signal, Verdict } from "@stll/db-load-gate/health";
 
@@ -56,39 +56,9 @@ export const admitCaseLawPopulationMaintenance = async ({
     return verdict;
   }
   const reading = await Result.tryPromise(async () => {
-    const installed = (
-      await query(
-        `SELECT to_regclass('public.case_law_population_deltas') IS NOT NULL AS installed,
-          to_regclass('public.case_law_calendar_deltas') IS NOT NULL AS calendar,
-          to_regprocedure('public.case_law_population_maintenance_backlog(integer)') IS NOT NULL AS bounded`,
-      )
-    ).at(0);
-    if (!isRecord(installed) || typeof installed["installed"] !== "boolean") {
-      return null;
-    }
-    // Earlier migrations can run repairs before the expand-only owner exists.
-    if (!installed["installed"]) {
-      return { type: "not_installed" } as const;
-    }
-    if (
-      typeof installed["calendar"] !== "boolean" ||
-      typeof installed["bounded"] !== "boolean"
-    ) {
-      return null;
-    }
-    // Only owner-run migration repairs need direct reads between table and function installation.
     const row = (
       await query(
-        installed["bounded"]
-          ? "SELECT public.case_law_population_maintenance_backlog($1::integer) AS pending"
-          : `SELECT least(greatest(
-            (SELECT coalesce(max(id) - min(id) + 1, 0) FROM public.case_law_population_deltas),
-            ${
-              installed["calendar"]
-                ? "(SELECT coalesce(max(id) - min(id) + 1, 0) FROM public.case_law_calendar_deltas)"
-                : "0"
-            }
-          ), $1::bigint)::integer AS pending`,
+        "SELECT public.case_law_population_maintenance_backlog($1::integer) AS pending",
         [CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER + 1],
       )
     ).at(0);
@@ -101,7 +71,7 @@ export const admitCaseLawPopulationMaintenance = async ({
     ) {
       return null;
     }
-    return { type: "measured", pending: row["pending"] } as const;
+    return row["pending"];
   });
   const signal: Signal = {
     indicator: "population_backlog",
@@ -112,26 +82,15 @@ export const admitCaseLawPopulationMaintenance = async ({
     reason: "Population backlog could not be read; maintenance held",
   };
   if (Result.isOk(reading) && reading.value !== null) {
-    switch (reading.value.type) {
-      case "not_installed":
-        signal.kind = "not_configured";
-        signal.reason = "Population owner is not installed yet";
-        break;
-      case "measured":
-        signal.value = reading.value.pending;
-        signal.kind =
-          reading.value.pending > CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER
-            ? "stop"
-            : "normal";
-        signal.reason =
-          signal.kind === "stop"
-            ? `Population backlog exceeds maintenance high water; maintenance held until scheduler job ${POPULATION_BACKLOG_OWNER.schedulerJob} folds it`
-            : "Population backlog is within maintenance high water; maintenance admitted";
-        break;
-      default:
-        reading.value satisfies never;
-        return panic("Invalid population maintenance reading");
-    }
+    signal.value = reading.value;
+    signal.kind =
+      reading.value > CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER
+        ? "stop"
+        : "normal";
+    signal.reason =
+      signal.kind === "stop"
+        ? `Population backlog exceeds maintenance high water; maintenance held until scheduler job ${POPULATION_BACKLOG_OWNER.schedulerJob} folds it`
+        : "Population backlog is within maintenance high water; maintenance admitted";
   } else {
     const sqlState = Result.isError(reading)
       ? getPgErrorCode(reading.error)
