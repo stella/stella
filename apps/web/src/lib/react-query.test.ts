@@ -22,6 +22,7 @@ import {
   prefetchNonCriticalQuery,
   ROUTE_QUERY_STALE_TIME_MS,
   routeQueryOptions,
+  subscribeQueryCacheKey,
 } from "@/lib/react-query";
 
 describe("ensureCriticalQueryData", () => {
@@ -408,4 +409,47 @@ test("keeps an infinite route read alive when its last component observer leaves
       ?.getObserversCount(),
   ).toBe(0);
   queryClient.clear();
+});
+
+describe("subscribeQueryCacheKey", () => {
+  test("notifies only on matching query key events and ignores unrelated cache writes", () => {
+    const queryClient = new QueryClient();
+    const prefixNotified = mock(() => undefined);
+    const exactNotified = mock(() => undefined);
+
+    const unsubPrefix = subscribeQueryCacheKey({
+      queryClient,
+      queryKey: ["reader-annotations"],
+      onStoreChange: prefixNotified,
+    });
+    const unsubExact = subscribeQueryCacheKey({
+      queryClient,
+      queryKey: ["workspaces", "ws_1"],
+      exact: true,
+      onStoreChange: exactNotified,
+    });
+
+    queryClient.setQueryData(["unrelated", "email"], { id: 1 });
+    queryClient.setQueryData(["workspaces", "ws_2"], { name: "Other" });
+    queryClient.setQueryData(["workspaces", "ws_1", "detail"], { count: 3 });
+
+    expect(prefixNotified).toHaveBeenCalledTimes(0);
+    expect(exactNotified).toHaveBeenCalledTimes(0);
+
+    queryClient.setQueryData(["reader-annotations", "doc_1"], [{ id: "a1" }]);
+    queryClient.setQueryData(["workspaces", "ws_1"], { name: "Alpha" });
+
+    const prefixCallsAfterMatch = prefixNotified.mock.calls.length;
+    const exactCallsAfterMatch = exactNotified.mock.calls.length;
+    expect(prefixCallsAfterMatch).toBeGreaterThan(0);
+    expect(exactCallsAfterMatch).toBeGreaterThan(0);
+
+    queryClient.setQueryData(["unrelated", "other"], { id: 2 });
+    expect(prefixNotified).toHaveBeenCalledTimes(prefixCallsAfterMatch);
+    expect(exactNotified).toHaveBeenCalledTimes(exactCallsAfterMatch);
+
+    unsubPrefix();
+    unsubExact();
+    queryClient.clear();
+  });
 });

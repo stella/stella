@@ -483,8 +483,7 @@ const textRequestBody = ({
     formality,
   });
 
-const utf8Bytes = (value: string): number =>
-  new TextEncoder().encode(value).byteLength;
+const utf8Bytes = (value: string): number => Buffer.byteLength(value);
 
 /** Partition text so every DeepL request stays within its item and byte caps. */
 export const partitionDeepLTextBatches = ({
