@@ -114,12 +114,12 @@ export const reconcilePendingCells = async <T extends PendingCellCandidate>({
   error,
 }: ReconcilePendingCellsOptions<T>): Promise<void> => {
   let cursor: string | null = null;
-  const currentRuns = new Map<string, string | null>();
   while (true) {
     const page = await selectPage(cursor, pageSize);
     if (page.length === 0) {
       return;
     }
+    const currentRuns = new Map<string, string | null>();
     for (const cell of page) {
       let runId = currentRuns.get(cell.workspaceId);
       if (runId === undefined) {
