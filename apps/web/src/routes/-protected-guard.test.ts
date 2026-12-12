@@ -1,6 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, spyOn, test } from "bun:test";
 
+import { activeChatRunsOptions } from "@/features/chat/active-runs";
+import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { roleOptions } from "@/lib/auth-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
@@ -36,7 +38,7 @@ test("the shared shell warms the member role without fetching route-owned settin
   }
 });
 
-test("the signed-in guard starts the workspace navigation with the shell's first wave, without waiting on it", () => {
+test("the signed-in guard starts the workspace navigation and sidebar queries with the shell's first wave, without waiting on them", () => {
   const queryClient = new QueryClient();
   const query = spyOn(queryClient, "query").mockResolvedValue(undefined);
   try {
@@ -52,6 +54,14 @@ test("the signed-in guard starts the workspace navigation with the shell's first
       workspacesNavigationOptions({
         userId: "user-fixture",
         organizationId: "org-fixture",
+      }).queryKey,
+      activeChatRunsOptions({
+        activeOrganizationId: "org-fixture",
+        userId: "user-fixture",
+      }).queryKey,
+      groupedChatThreadsOptions({
+        activeOrganizationId: "org-fixture",
+        userId: "user-fixture",
       }).queryKey,
     ]);
   } finally {

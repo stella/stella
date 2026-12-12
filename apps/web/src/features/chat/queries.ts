@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { queryOptions } from "@tanstack/react-query";
 import type {
   DataTag,
   InvalidateQueryFilters,
@@ -24,8 +24,6 @@ import {
   type ChatThreadAccess,
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
-import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
-import { clampSearchQueryParam } from "@stll/api-contract/limits";
 
 import type { ChatContextUsage } from "@/components/chat/chat-context-meter";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -40,7 +38,6 @@ import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspace-realtime";
@@ -54,12 +51,18 @@ import type {
   ChatThreadTitleKey,
   DecisionChatThreadKey,
   FileChatThreadKey,
-  GroupedChatThreadsKey,
   TemplateChatThreadKey,
 } from "./chat-query-contract";
 import { chatToolGrantsOptions } from "./chat-tool-grants";
+import type {
+  GroupedChatThreads,
+  GroupedChatThreadsPage,
+} from "./grouped-threads-query";
 
-const CHAT_THREADS_PAGE_SIZE = 50;
+export {
+  groupedChatThreadsOptions,
+  type GroupedChatThreads,
+} from "./grouped-threads-query";
 
 type SerializedChatMessage =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200]["messages"][number];
@@ -344,43 +347,6 @@ export const fetchOlderMessages = async ({
     authorship: data.authorship,
   };
 };
-
-const fetchGroupedChatThreads = async ({
-  cursor,
-  pinState,
-  search,
-  signal,
-  workspaceId,
-}: {
-  cursor?: string | undefined;
-  pinState?: ChatThreadPinState | undefined;
-  search?: string | undefined;
-  signal?: AbortSignal | undefined;
-  workspaceId?: string | undefined;
-} = {}) => {
-  const response = await api.chat.threads.get({
-    ...(signal !== undefined && { fetch: { signal } }),
-    query: {
-      limit: CHAT_THREADS_PAGE_SIZE,
-      ...(cursor !== undefined && { cursor }),
-      ...(pinState !== undefined && { pinState }),
-      ...(search !== undefined && { search: clampSearchQueryParam(search) }),
-      ...(workspaceId !== undefined && {
-        workspaceId: toSafeId<"workspace">(workspaceId),
-      }),
-    },
-  });
-
-  return unwrapApiResponse(response);
-};
-
-type GroupedChatThreadsPage = Awaited<
-  ReturnType<typeof fetchGroupedChatThreads>
->;
-export type GroupedChatThreads = Pick<
-  GroupedChatThreadsPage,
-  "global" | "workspaces"
->;
 
 type GlobalChatHistoryItem = GroupedChatThreads["global"][number] & {
   scope: "global";
@@ -1288,37 +1254,6 @@ export const localRunnersOptions = (activeOrganizationId: string) =>
       scope: { type: "organization", organizationId: activeOrganizationId },
     },
   );
-
-export const groupedChatThreadsOptions = ({
-  activeOrganizationId,
-  pinState,
-  search,
-  userId,
-  workspaceId,
-}: GroupedChatThreadsKey) => {
-  const normalizedSearch = search || undefined;
-  return infiniteQueryOptions({
-    queryKey: chatKeys.groupedThreads({
-      activeOrganizationId,
-      pinState,
-      search: normalizedSearch,
-      userId,
-      workspaceId,
-    }),
-    staleTime: STALE_TIME.FIVETEEN.MINUTES,
-    refetchOnWindowFocus: false,
-    queryFn: async ({ pageParam, signal }): Promise<GroupedChatThreadsPage> =>
-      await fetchGroupedChatThreads({
-        cursor: pageParam,
-        pinState,
-        search: normalizedSearch,
-        signal,
-        workspaceId,
-      }),
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-  });
-};
 
 const fetchChatThreadTitle = async ({
   threadId,

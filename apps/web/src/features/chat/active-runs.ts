@@ -1,9 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { visitCursorPages } from "@/lib/infinite-query";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 import { chatKeys } from "./chat-query-contract";
 
@@ -53,9 +56,15 @@ export const activeChatRunsOptions = ({
   activeOrganizationId: string;
   userId: string;
 }) =>
-  queryOptions({
-    queryKey: chatKeys.activeRuns(activeOrganizationId, userId),
-    staleTime: STALE_TIME.FIVETEEN.MINUTES,
-    refetchOnWindowFocus: false,
-    queryFn: async ({ signal }) => await fetchActiveChatRuns(signal),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.activeRuns(activeOrganizationId, userId),
+      staleTime: STALE_TIME.FIVETEEN.MINUTES,
+      refetchOnWindowFocus: false,
+      queryFn: async ({ signal }) => await fetchActiveChatRuns(signal),
+    }),
+    {
+      resources: [RESOURCE_TYPE.CHAT_THREAD],
+      scope: { type: "organization", organizationId: activeOrganizationId },
+    },
+  );

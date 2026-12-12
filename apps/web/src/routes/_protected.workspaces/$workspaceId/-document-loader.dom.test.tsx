@@ -13,6 +13,9 @@ afterAll(async () => {
 const { QueryClient } = await import("@tanstack/react-query");
 const { documentReviewPartiesOptions, documentReviewRunsOptions } =
   await import("@/components/ai-suggestions/document-review-queries");
+const { forgetDocxDocuments, writeDocxDocument } =
+  await import("@/components/docx/docx-document-cache");
+const { fileOptions } = await import("@/lib/files/queries");
 const { mcpConnectorsOptions } = await import("@/lib/knowledge/queries");
 const { overviewOptions } = await import("@/lib/workspaces/queries");
 const { entityVersionsOptions } =
@@ -57,6 +60,13 @@ for (const pane of [undefined, "margin", "review"]) {
       });
       const keys = query.mock.calls.map(([options]) => options.queryKey);
       expect(keys).toContainEqual(entityVersionsOptions(target).queryKey);
+      expect(keys).toContainEqual(
+        fileOptions({
+          workspaceId,
+          fieldId: target.fileFieldId,
+          purpose: "native-display",
+        }).queryKey,
+      );
       expect(keys).not.toContainEqual(
         mcpConnectorsOptions(organizationId).queryKey,
       );
@@ -76,6 +86,86 @@ for (const pane of [undefined, "margin", "review"]) {
     }
   });
 }
+
+test("DOCX link preload skips audited native-display delivery", async () => {
+  const queryClient = new QueryClient();
+  const query = spyOn(queryClient, "query").mockResolvedValue({
+    fields: [
+      {
+        id: target.fileFieldId,
+        content: { type: "file", mimeType: DOCX_MIME_TYPE },
+      },
+    ],
+  });
+  try {
+    await invokeRouteHook(documentRoute.options.loader, {
+      cause: "preload",
+      context: { queryClient, user },
+      params,
+      deps: invokeRouteHook(documentRoute.options.loaderDeps, {
+        search: { entity: target.entityId, field: target.fileFieldId },
+      }),
+    });
+    const keys = query.mock.calls.map(([options]) => options.queryKey);
+    expect(keys).not.toContainEqual(
+      fileOptions({
+        workspaceId,
+        fieldId: target.fileFieldId,
+        purpose: "native-display",
+      }).queryKey,
+    );
+  } finally {
+    query.mockRestore();
+    queryClient.clear();
+  }
+});
+
+test("DOCX reopen seeds cached bytes and timestamp onto native-display prefetch", async () => {
+  const queryClient = new QueryClient();
+  const cachedValue = {
+    fileId: "file-a",
+    fileName: "contract.docx",
+    mimeType: DOCX_MIME_TYPE,
+    originalMimeType: DOCX_MIME_TYPE,
+    buffer: new ArrayBuffer(8),
+  };
+  const cachedAt = 1_700_000_000_000;
+  writeDocxDocument(
+    { workspaceId, fileFieldId: target.fileFieldId },
+    { dataUpdatedAt: cachedAt, value: cachedValue },
+  );
+  const query = spyOn(queryClient, "query").mockResolvedValue({
+    fields: [
+      {
+        id: target.fileFieldId,
+        content: { type: "file", mimeType: DOCX_MIME_TYPE },
+      },
+    ],
+  });
+  try {
+    await invokeRouteHook(documentRoute.options.loader, {
+      cause: "enter",
+      context: { queryClient, user },
+      params,
+      deps: invokeRouteHook(documentRoute.options.loaderDeps, {
+        search: { entity: target.entityId, field: target.fileFieldId },
+      }),
+    });
+    const nativeDisplayKey = fileOptions({
+      workspaceId,
+      fieldId: target.fileFieldId,
+      purpose: "native-display",
+    }).queryKey;
+    expect(queryClient.getQueryData(nativeDisplayKey)).toBe(cachedValue);
+    expect(queryClient.getQueryState(nativeDisplayKey)?.dataUpdatedAt).toBe(
+      cachedAt,
+    );
+  } finally {
+    forgetDocxDocuments([{ workspaceId, fileFieldId: target.fileFieldId }]);
+    query.mockRestore();
+    queryClient.clear();
+  }
+});
 
 for (const documentOpen of [true, false]) {
   test(`workspace overview warmup with document open = ${String(documentOpen)}`, async () => {
