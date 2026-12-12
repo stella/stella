@@ -550,7 +550,7 @@ type DocxEditorToolbarExtraProps = {
   collaborationState: FolioCollaborationRoomState;
   evidence: Pick<
     EvidenceReferenceInsertion,
-    "canInsert" | "document" | "onClick"
+    "canInsert" | "hasReferences" | "onClick"
   >;
   onClose: () => Promise<boolean>;
   onPublish: () => Promise<boolean>;
@@ -570,7 +570,7 @@ const DocxEditorToolbarExtra = ({
     {actionBarControls}
     <EvidenceReferencesButton
       canInsert={evidence.canInsert}
-      document={evidence.document}
+      hasReferences={evidence.hasReferences}
       onClick={evidence.onClick}
     />
     {showActionBar && collaborationState.room !== null && (
