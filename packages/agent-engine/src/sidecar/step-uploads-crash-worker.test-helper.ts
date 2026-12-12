@@ -63,7 +63,7 @@ const runWorker = async () => {
       }
       if (mode === "afterUploadBeforeUnlink") {
         if (receiptPath !== undefined) {
-          const payload = new TextDecoder().decode(
+          const payload = new TextDecoder("utf-8", { fatal: true }).decode(
             step.content ?? new Uint8Array(),
           );
           await appendFile(
