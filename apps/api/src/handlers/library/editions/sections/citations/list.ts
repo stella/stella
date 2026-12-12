@@ -1,9 +1,11 @@
 import { Result } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import {
+  caseLawDecisions,
+  legislationDocuments,
   libraryCitationOccurrences,
   libraryEditions,
   librarySections,
@@ -27,6 +29,24 @@ const config = {
   params: librarySectionParamsSchema,
 } satisfies HandlerConfig;
 
+type ResolvedStatuteTarget = {
+  documentId: string;
+  country: string;
+  eli: string;
+  slug: string | null;
+  title: string;
+  versionValidFrom: string | null;
+};
+
+type ResolvedDecisionTarget = {
+  id: string;
+  caseNumber: string;
+  court: string;
+  country: string;
+  language: string | null;
+  slug: string | null;
+};
+
 type GroupedStatuteCitation = {
   targetEli: string;
   targetJurisdiction: string | null;
@@ -34,6 +54,7 @@ type GroupedStatuteCitation = {
   rawText: string;
   occurrenceCount: number;
   blockAnchorIds: string[];
+  statuteTarget: ResolvedStatuteTarget | null;
 };
 
 type GroupedDecisionCitation = {
@@ -42,6 +63,7 @@ type GroupedDecisionCitation = {
   rawText: string;
   occurrenceCount: number;
   blockAnchorIds: string[];
+  decisionTarget: ResolvedDecisionTarget | null;
 };
 
 const listLibrarySectionCitations = createSafeRootHandler(
@@ -113,7 +135,66 @@ const listLibrarySectionCitations = createSafeRootHandler(
           .orderBy(asc(libraryCitationOccurrences.startOffset))
           .limit(MAX_OCCURRENCES_PER_SECTION);
 
-        return rows;
+        const uniqueElis = [
+          ...new Set(
+            rows
+              .map((row) => row.targetEli)
+              .filter((eli): eli is string => eli !== null && eli.length > 0),
+          ),
+        ];
+        const uniqueDecisionIds = [
+          ...new Set(
+            rows
+              .map((row) => row.targetDecisionId)
+              .filter((id): id is string => id !== null && id.length > 0),
+          ),
+        ];
+
+        const statuteByEli = new Map<string, ResolvedStatuteTarget>();
+        if (uniqueElis.length > 0) {
+          const statuteRows = await tx
+            .select({
+              documentId: legislationDocuments.id,
+              country: legislationDocuments.country,
+              eli: legislationDocuments.eli,
+              slug: legislationDocuments.slug,
+              title: legislationDocuments.title,
+              versionValidFrom: legislationDocuments.versionValidFrom,
+            })
+            .from(legislationDocuments)
+            .where(inArray(legislationDocuments.eli, uniqueElis))
+            .orderBy(desc(legislationDocuments.versionValidFrom))
+            .limit(uniqueElis.length * 10);
+
+          for (const statute of statuteRows) {
+            if (!statuteByEli.has(statute.eli)) {
+              statuteByEli.set(statute.eli, statute);
+            }
+          }
+        }
+
+        const decisionById = new Map<string, ResolvedDecisionTarget>();
+        if (uniqueDecisionIds.length > 0) {
+          const decisionRows = await tx
+            .select({
+              id: caseLawDecisions.id,
+              caseNumber: caseLawDecisions.caseNumber,
+              court: caseLawDecisions.court,
+              country: caseLawDecisions.country,
+              language: caseLawDecisions.language,
+              slug: caseLawDecisions.slug,
+            })
+            .from(caseLawDecisions)
+            .where(
+              inArray(sql`${caseLawDecisions.id}::text`, uniqueDecisionIds),
+            );
+
+          for (const decision of decisionRows) {
+            decisionById.set(decision.id, decision);
+          }
+        }
+
+        return { rows, statuteByEli, decisionById };
       }),
     );
 
@@ -130,7 +211,16 @@ const listLibrarySectionCitations = createSafeRootHandler(
     const statutesByKey = new Map<string, GroupedStatuteCitation>();
     const decisionsByKey = new Map<string, GroupedDecisionCitation>();
 
-    for (const row of loaded) {
+    const occurrences = loaded.rows.map((row) => {
+      const statuteTarget =
+        row.targetEli !== null
+          ? (loaded.statuteByEli.get(row.targetEli) ?? null)
+          : null;
+      const decisionTarget =
+        row.targetDecisionId !== null
+          ? (loaded.decisionById.get(row.targetDecisionId) ?? null)
+          : null;
+
       if (row.targetKind === "statute_provision" && row.targetEli !== null) {
         const key = `${row.targetEli}#${row.targetProvisionAnchor ?? ""}`;
         const existing = statutesByKey.get(key);
@@ -147,6 +237,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
             rawText: row.rawText,
             occurrenceCount: 1,
             blockAnchorIds: [row.blockAnchorId],
+            statuteTarget,
           });
         }
       } else if (row.targetKind === "case_law_decision") {
@@ -164,10 +255,17 @@ const listLibrarySectionCitations = createSafeRootHandler(
             rawText: row.rawText,
             occurrenceCount: 1,
             blockAnchorIds: [row.blockAnchorId],
+            decisionTarget,
           });
         }
       }
-    }
+
+      return {
+        ...row,
+        statuteTarget,
+        decisionTarget,
+      };
+    });
 
     return Result.ok({
       statutes: [...statutesByKey.values()].toSorted(
@@ -176,7 +274,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
       decisions: [...decisionsByKey.values()].toSorted(
         (a, b) => b.occurrenceCount - a.occurrenceCount,
       ),
-      occurrences: loaded,
+      occurrences,
     });
   },
 );

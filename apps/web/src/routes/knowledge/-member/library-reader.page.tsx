@@ -9,8 +9,10 @@ import type {
   ReaderAnnotationColor,
   ReaderAnnotationVisibility,
 } from "@stll/api-contract/legal-reader-annotations";
-import { buildAnnotationAnchors } from "@stll/decision-reader/annotation-anchors";
-import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
+import type {
+  AnnotationAnchorSource,
+  buildAnnotationAnchors,
+} from "@stll/decision-reader/annotation-anchors";
 import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import {
   createReaderSearchIndex,
@@ -61,8 +63,13 @@ import {
   type ReaderInspectorTab,
 } from "@/features/library/components/library-reader-inspector";
 import {
+  buildLibraryReaderTextAnchors,
+  useOpenLibraryCitation,
+} from "@/features/library/library-citation-anchors";
+import {
   libraryEditionOptions,
   libraryEditionSearchOptions,
+  librarySectionCitationsOptions,
   librarySectionOptions,
 } from "@/features/library/library-queries";
 import { useLibrarySectionAnnotations } from "@/features/library/use-library-section-annotations";
@@ -987,13 +994,37 @@ const prefetchSectionShard = ({
   );
 };
 
-const computeAnnotationAnchors = (
-  items: ReturnType<typeof useLibrarySectionAnnotations>["items"],
-  activeBlocks: Block[],
-) => {
+const useLibraryReaderTextAnchors = ({
+  organizationId,
+  editionId,
+  sectionId,
+  annotationItems,
+  activeBlocks,
+}: {
+  organizationId: string;
+  editionId: string;
+  sectionId: string | null;
+  annotationItems: ReturnType<typeof useLibrarySectionAnnotations>["items"];
+  activeBlocks: Block[];
+}) => {
+  const { openStatute, openDecision } = useOpenLibraryCitation();
+  const citationsQuery = useQuery({
+    ...librarySectionCitationsOptions({
+      organizationId,
+      editionId,
+      sectionId: sectionId ?? "00000000-0000-0000-0000-000000000000",
+    }),
+    enabled: sectionId !== null,
+  });
+  const citationsView = queryView(citationsQuery);
+  const occurrences =
+    citationsView.type === "items"
+      ? optionalArray(citationsView.items.occurrences)
+      : [];
+
   const placement =
     activeBlocks.length > 0
-      ? placeReaderMarks(items, buildReaderTextPieces(activeBlocks))
+      ? placeReaderMarks(annotationItems, buildReaderTextPieces(activeBlocks))
       : { placed: [], orphaned: [] };
   const annotationSources: AnnotationAnchorSource[] = placement.placed.map(
     (item) => ({
@@ -1007,7 +1038,14 @@ const computeAnnotationAnchors = (
       style: item.style,
     }),
   );
-  return buildAnnotationAnchors(annotationSources, activeBlocks);
+
+  return buildLibraryReaderTextAnchors({
+    blocks: activeBlocks,
+    annotations: annotationSources,
+    occurrences,
+    onOpenStatute: openStatute,
+    onOpenDecision: openDecision,
+  });
 };
 
 const lastSectionByEdition = new Map<string, string>();
@@ -1293,6 +1331,21 @@ const MemberLibraryReaderPage = () => {
     },
   });
 
+  const activeBlocks: Block[] = sectionQuery.data
+    ? [
+        ...sectionQuery.data.blocks,
+        ...sectionQuery.data.notes.flatMap((note) => note.blocks),
+      ]
+    : [];
+
+  const annotationAnchorsByPieceId = useLibraryReaderTextAnchors({
+    organizationId,
+    editionId,
+    sectionId: activeSectionId,
+    annotationItems: sectionAnnotations.items,
+    activeBlocks,
+  });
+
   if (editionQuery.isLoading) {
     return <LibraryReaderPending />;
   }
@@ -1319,13 +1372,6 @@ const MemberLibraryReaderPage = () => {
   const jumpMatches = sections.filter((s) => matchesJump(s.title));
   const selectedJumpTarget = jumpMatches.at(jumpIndex) ?? jumpMatches.at(0);
 
-  const activeBlocks: Block[] = sectionQuery.data
-    ? [
-        ...sectionQuery.data.blocks,
-        ...sectionQuery.data.notes.flatMap((note) => note.blocks),
-      ]
-    : [];
-
   const { rangesByPieceId, totalMatches } = buildShardMatchRanges(
     activeBlocks,
     submittedQuery,
@@ -1333,10 +1379,6 @@ const MemberLibraryReaderPage = () => {
   const clampedMatchIndex =
     totalMatches > 0 ? activeMatchIndex % totalMatches : 0;
 
-  const annotationAnchorsByPieceId = computeAnnotationAnchors(
-    sectionAnnotations.items,
-    activeBlocks,
-  );
   const pageLabel = formatSectionPageLabel(
     optionalArray(sectionQuery.data?.pageProvenance),
   );
