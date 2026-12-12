@@ -10,7 +10,9 @@ export default {
     "Workspace inventories share NUL-delimited Git reads and reject unresolved index stages before consuming tracked paths.",
   enforcement: {
     kind: "literal-pattern",
-    pattern: String.raw`^ls-files$|(?:^|[\s;&|(])git\s+(?:[^\n]*?\s)?ls-files\b`,
+    // A whole argv element, a shell command (also through a path such as
+    // /usr/bin/git), or the template text after an interpolated `-C ${root}`.
+    pattern: String.raw`^ls-files$|(?:^|[\s;&|(/])git\s+(?:[^\n]*?\s)?ls-files\b|^\s+ls-files\b`,
     within: ["apps/", "packages/", "scripts/"],
     rollout: id,
     allowed: [],

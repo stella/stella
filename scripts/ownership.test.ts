@@ -1568,7 +1568,7 @@ test("shell inventories use the Git path owner", () => {
   }
   const pattern = new RegExp(owner.enforcement.pattern, "u");
   const scripts = trackedPaths(repoRoot, {
-    pathspecs: ["scripts/*.sh", "packages/scripts/*.sh"],
+    pathspecs: ["apps/*.sh", "packages/*.sh", "scripts/*.sh"],
   });
   expect(scripts).toContain("scripts/check-ai-skill-sync.sh");
   expect(
