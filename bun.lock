@@ -225,7 +225,7 @@
         "@standard-schema/spec": "^1.1.0",
         "@stll/playwright-tools": "workspace:*",
         "@stll/property-testing": "workspace:*",
-        "@stll/test-kit": "0.4.5",
+        "@stll/test-kit": "0.6.0",
         "@stll/test-policy": "workspace:*",
         "@stll/test-state": "workspace:*",
         "@stll/typescript-config": "workspace:*",
@@ -274,7 +274,7 @@
       "devDependencies": {
         "@hocuspocus/provider": "^4.9.0",
         "@stll/property-testing": "workspace:*",
-        "@stll/test-kit": "0.4.5",
+        "@stll/test-kit": "0.6.0",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
       },
@@ -309,6 +309,7 @@
         "@stll/property-testing": "workspace:*",
         "@stll/scripts": "workspace:*",
         "@stll/sha256": "workspace:*",
+        "@stll/test-kit": "0.6.0",
         "@stll/typescript-config": "workspace:*",
         "@tailwindcss/vite": "catalog:",
         "@tauri-apps/cli": "~2.13.0",
@@ -751,7 +752,7 @@
         "@stll/sanctions": "workspace:*",
         "@stll/scripts": "workspace:*",
         "@stll/ssr-testkit": "workspace:^",
-        "@stll/test-kit": "0.4.5",
+        "@stll/test-kit": "0.6.0",
         "@stll/typescript-config": "workspace:*",
         "@tailwindcss/vite": "catalog:",
         "@tanstack/devtools-vite": "^0.8.7",
@@ -797,7 +798,7 @@
       "devDependencies": {
         "@anomaly/tear": "catalog:",
         "@stll/property-testing": "workspace:*",
-        "@stll/test-kit": "0.4.5",
+        "@stll/test-kit": "0.6.0",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
@@ -1197,7 +1198,7 @@
       "devDependencies": {
         "@anomaly/tear": "catalog:",
         "@stll/property-testing": "workspace:*",
-        "@stll/test-kit": "0.4.5",
+        "@stll/test-kit": "0.6.0",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
@@ -1580,7 +1581,7 @@
         "@stll/portable-path": "workspace:*",
         "@stll/property-testing": "workspace:*",
         "@stll/scripts": "workspace:*",
-        "@stll/test-kit": "0.4.5",
+        "@stll/test-kit": "0.6.0",
         "@stll/typescript-config": "workspace:*",
         "@tailwindcss/postcss": "catalog:",
         "@testing-library/dom": "10.4.2",
@@ -4004,7 +4005,7 @@
 
     "@stll/template-packs": ["@stll/template-packs@workspace:packages/template-packs"],
 
-    "@stll/test-kit": ["@stll/test-kit@0.4.5", "", { "dependencies": { "@stll/time": "0.5.0", "better-result": "3.0.1" }, "peerDependencies": { "drizzle-orm": ">=1.0.0-rc.4 <2" }, "optionalPeers": ["drizzle-orm"] }, "sha512-mqohq8SYHTTFT13dlDD8lMIcEZrvhPm8M6vvxfNF5GIJtACIwtQ1YfIDNJQSKXvrsbOxWsptEd2KFNzmI9+9wA=="],
+    "@stll/test-kit": ["@stll/test-kit@0.6.0", "", { "dependencies": { "@stll/time": "0.5.0", "better-result": "3.0.1" }, "peerDependencies": { "drizzle-orm": ">=1.0.0-rc.4 <2" }, "optionalPeers": ["drizzle-orm"] }, "sha512-EIj6B2LmnKEF8u1a08jNXyJkCguMgjWz0P2rmw5Dh+rTnW++fx9l7d64nw7aSs4Qur0M0f3vU/e4gpyajPeXYQ=="],
 
     "@stll/test-policy": ["@stll/test-policy@workspace:packages/test-policy"],
 

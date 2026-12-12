@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 
 import { sha256Base64 } from "@stll/sha256/node";
+import { retryLoopbackRequest } from "@stll/test-kit/retry-loopback";
 
 /**
  * Serves a window under the Content Security Policy the desktop ships, so a
@@ -44,7 +45,9 @@ export const enforceDesktopCsp = async (page: Page) => {
   await page.route(
     (url) => url.pathname === "/" || url.pathname.endsWith(".html"),
     async (route) => {
-      const response = await route.fetch();
+      const response = await retryLoopbackRequest(
+        async () => await route.fetch(),
+      );
       const html = await response.text();
       const hashes = [...html.matchAll(INLINE_SCRIPT)].map(
         ([, body = ""]) => `'sha256-${sha256Base64(body)}'`,
