@@ -323,10 +323,6 @@ const EntityFixture = ({ contentMode, columnLayout }: FixtureProps) => {
           measureElement={() => undefined}
           onToggleExpandedCell={() => undefined}
           workspaceId="selection-test"
-          activeEntityId={null}
-          activeJustificationFieldId={null}
-          activePropertyId={null}
-          activeTaskId={null}
           editingEntityId={null}
           onRename={() => undefined}
           onStartEditing={() => undefined}
