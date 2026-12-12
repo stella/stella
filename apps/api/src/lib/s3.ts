@@ -33,6 +33,7 @@ import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
+import { registerAwsRuntimeCredentialResolver } from "@/api/lib/aws/sigv4";
 import type { SafeId } from "@/api/lib/branded-types";
 import { errorSystemFields, safeErrorCode } from "@/api/lib/errors/utils";
 import { withPublicReadIo } from "@/api/lib/legal-search/public-read-timeout-context";
@@ -410,9 +411,7 @@ type ResolveAwsRuntimeCredentialsOptions = {
   signal?: AbortSignal;
 };
 
-export type AwsRuntimeCredentials = S3Credentials;
-
-export const resolveAwsRuntimeCredentials = async ({
+const resolveAwsRuntimeCredentials = async ({
   fetchImpl = fetch,
   runtimeEnv,
   signal,
@@ -451,6 +450,8 @@ export const resolveAwsRuntimeCredentials = async ({
 
   return null;
 };
+
+registerAwsRuntimeCredentialResolver(resolveAwsRuntimeCredentials);
 
 export const resolveS3Credentials = async ({
   endpoint = envBase.S3_ENDPOINT,

@@ -11,7 +11,7 @@ export class EbsBalanceReadError extends TaggedError("EbsBalanceReadError")<{
   cause?: unknown;
 }> {}
 
-export type MetricDataQuery = {
+type MetricDataQuery = {
   Id: string;
   ReturnData: boolean;
   MetricStat: {
@@ -32,7 +32,7 @@ export type GetMetricDataInput = {
   MetricDataQueries: MetricDataQuery[];
 };
 
-export type MetricDataResult = {
+type MetricDataResult = {
   Id?: string;
   StatusCode?: string;
   Timestamps?: Date[];

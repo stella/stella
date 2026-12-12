@@ -5,13 +5,26 @@ import { Temporal } from "@stll/time";
 
 import { type AwsRuntimeEnv, readAwsRuntimeEnv } from "@/api/env-aws";
 import { safeAwsServiceFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
-import type { AwsRuntimeCredentials } from "@/api/lib/s3";
 import type { SafeOutboundFetchResponse } from "@/api/lib/safe-outbound-fetch";
 
-export type AwsCredentials = {
+type AwsCredentials = {
   accessKeyId: string;
   secretAccessKey: string;
   sessionToken?: string;
+};
+
+type AwsRuntimeCredentialResolver = (options: {
+  runtimeEnv: AwsRuntimeEnv;
+  signal?: AbortSignal;
+}) => Promise<AwsCredentials | null>;
+
+let runtimeCredentialResolver: AwsRuntimeCredentialResolver | undefined;
+
+/** Registers the runtime (ECS/IMDS) credential provider without coupling SigV4 to S3 env-base. */
+export const registerAwsRuntimeCredentialResolver = (
+  resolver: AwsRuntimeCredentialResolver,
+): void => {
+  runtimeCredentialResolver = resolver;
 };
 
 export class AwsRequestError extends TaggedError("AwsRequestError")<{
@@ -219,14 +232,22 @@ export const resolveAwsDefaultCredentials = async ({
     });
   }
 
+  const resolver = runtimeCredentialResolver;
+  if (resolver === undefined) {
+    return Result.err(
+      new AwsRequestError({
+        code: "missing-credentials",
+        message: "AWS credentials are not configured",
+      }),
+    );
+  }
+
   const runtime = await Result.tryPromise({
-    try: async (): Promise<AwsRuntimeCredentials | null> => {
-      const { resolveAwsRuntimeCredentials } = await import("@/api/lib/s3");
-      return await resolveAwsRuntimeCredentials({
+    try: async (): Promise<AwsCredentials | null> =>
+      await resolver({
         runtimeEnv,
         ...(signal === undefined ? {} : { signal }),
-      });
-    },
+      }),
     catch: (cause) =>
       new AwsRequestError({
         code: "missing-credentials",
@@ -248,7 +269,8 @@ export const resolveAwsDefaultCredentials = async ({
   return Result.ok({
     accessKeyId: runtime.value.accessKeyId,
     secretAccessKey: runtime.value.secretAccessKey,
-    ...(runtime.value.sessionToken === ""
+    ...(runtime.value.sessionToken === undefined ||
+    runtime.value.sessionToken === ""
       ? {}
       : { sessionToken: runtime.value.sessionToken }),
   });
@@ -335,7 +357,7 @@ export const sendSignedAwsRequest = async ({
     headers: signedHeaders,
     body,
     maxBytes,
-    timeoutMs,
+    timeout: { type: "headers", ms: timeoutMs },
     signal,
     redirect: "error",
   });
