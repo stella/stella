@@ -2,6 +2,7 @@ import { matchError, Result } from "better-result";
 import * as v from "valibot";
 
 import { propertyContentSchema } from "@/api/db/schema-validators";
+import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
