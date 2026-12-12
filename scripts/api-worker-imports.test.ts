@@ -427,7 +427,9 @@ ${withoutEnv}`;
 test("the setup preload must precede the test entrypoint", () => {
   const parent = `${api}scripts/review-account.db.test.ts`;
   const child = "../tests/fixtures/review-account.db.fixture.ts";
-  const setup = '"--preload", "./src/tests/setup-env.ts"';
+  const setup = ["--preload", "./src/tests/setup-env.ts"]
+    .map((part) => JSON.stringify(part))
+    .join(", ");
   const result = discover(
     parent,
     `
