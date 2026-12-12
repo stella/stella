@@ -7851,9 +7851,12 @@ const config = defineConfig({
       },
     },
     {
+      // Every workspace file, tests included: a later ownership scope
+      // replaces this one only with entries that still hold the path list.
       files: [
+        "apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "scripts/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
-        "packages/scripts/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
       ],
       rules: {
         "confine-owner/confine-owner": [
