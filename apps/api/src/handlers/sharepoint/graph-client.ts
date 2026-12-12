@@ -797,6 +797,7 @@ export type ConditionalDriveItemRead =
 type ConditionalDriveItemRequest = DriveItemRequest & {
   /** The ETag last seen; Graph answers 304 while the item still carries it. */
   ifNoneMatch: string;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -807,6 +808,7 @@ type ConditionalDriveItemRequest = DriveItemRequest & {
  */
 export const getSharepointDriveItemIfChanged = async ({
   ifNoneMatch,
+  signal,
   ...request
 }: ConditionalDriveItemRequest): Promise<
   Result<ConditionalDriveItemRead, SharepointGraphError>
@@ -816,6 +818,7 @@ export const getSharepointDriveItemIfChanged = async ({
     path: driveItemPathOf(request),
     query: new URLSearchParams({ $select: DRIVE_FILE_SELECT }),
     headers: { "If-None-Match": ifNoneMatch },
+    signal,
   });
   if (Result.isError(response)) {
     return response;

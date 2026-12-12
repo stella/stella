@@ -40,6 +40,7 @@ import {
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
+import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
 import {
   PUSH_ORIGIN,
   pushLinkedDocument,
@@ -173,6 +174,28 @@ type PushOptions = {
   workspaceStatus?: WorkspaceStatus;
 };
 
+/** A route call by member A1 about `entityId`. */
+const callAsA1 = (
+  entityId: SafeId<"entity">,
+  workspaceStatus: WorkspaceStatus = WORKSPACE_STATUS.active,
+) => ({
+  workspaceId: ids.wsA1,
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: ids.userA1 },
+  safeDb: safeDbOf(),
+  scopedDb: executeRowsScopedDb(
+    createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+  ),
+  audit: recordAuditEvent,
+  getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
+    await Promise.resolve(
+      workspaceId === ids.wsA1
+        ? { id: workspaceId, status: workspaceStatus }
+        : null,
+    ),
+  params: { workspaceId: ids.wsA1, entityId },
+});
+
 const push = async (
   entityId: SafeId<"entity">,
   {
@@ -186,23 +209,19 @@ const push = async (
       await pushSharepointLink.handler(
         createTestHandlerContext<
           Parameters<typeof pushSharepointLink.handler>[0]
-        >({
-          workspaceId: ids.wsA1,
-          session: { activeOrganizationId: ids.orgA },
-          user: { id: ids.userA1 },
-          safeDb: safeDbOf(),
-          scopedDb: executeRowsScopedDb(
-            createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-          ),
-          audit: recordAuditEvent,
-          getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
-            await Promise.resolve(
-              workspaceId === ids.wsA1
-                ? { id: workspaceId, status: workspaceStatus }
-                : null,
-            ),
-          params: { workspaceId: ids.wsA1, entityId },
-        }),
+        >(callAsA1(entityId, workspaceStatus)),
+      ),
+  );
+
+/** "Check for changes": the document takes the file if it changed. */
+const checkForChanges = async (entityId: SafeId<"entity">) =>
+  await withTestFetch(
+    graph.fetch,
+    async () =>
+      await syncSharepointLink.handler(
+        createTestHandlerContext<
+          Parameters<typeof syncSharepointLink.handler>[0]
+        >(callAsA1(entityId)),
       ),
   );
 
@@ -690,6 +709,106 @@ describe("pushing a document to its file", () => {
     expect(await attemptsOf(entityId)).toMatchObject([
       { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
     ]);
+  });
+});
+
+describe("a file SharePoint stores with other bytes than it was sent", () => {
+  /** A pushed document whose file SharePoint rewrote, as it does Office files. */
+  const pushRewritten = async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    const pushed = await currentDocumentFile(fixture, entityId);
+    expect(
+      sameBytes(
+        graph.item(DRIVE_ID, ITEM_ID).bytes,
+        fakeGraphBytes(TAGS.original.cTag),
+      ),
+    ).toBe(false);
+    return { entityId, pushed: pushed.versionId };
+  };
+
+  test("a check for changes after the push takes nothing back", async () => {
+    const { entityId, pushed } = await pushRewritten();
+    const versions = await documentVersionCount(fixture, entityId);
+
+    expect(await checkForChanges(entityId)).toMatchObject({
+      result: "in_sync",
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(versions);
+    expect((await currentDocumentFile(fixture, entityId)).versionId).toBe(
+      pushed,
+    );
+  });
+
+  test("a rename after the push takes nothing back", async () => {
+    const { entityId, pushed } = await pushRewritten();
+    const versions = await documentVersionCount(fixture, entityId);
+    const stored = graph.item(DRIVE_ID, ITEM_ID);
+    // A rename: a new ETag over the same content.
+    graph.put(DRIVE_ID, ITEM_ID, {
+      eTag: '"{7A3C},renamed"',
+      cTag: stored.cTag,
+      bytes: stored.bytes,
+    });
+
+    expect(await checkForChanges(entityId)).toMatchObject({
+      result: "in_sync",
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(versions);
+    expect((await currentDocumentFile(fixture, entityId)).versionId).toBe(
+      pushed,
+    );
+  });
+
+  test("a write by someone else right after the commit is taken at the next check", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    graph.afterNextCommit(() => {
+      graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    });
+
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+
+    expect(await checkForChanges(entityId)).toMatchObject({
+      result: "pulled",
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(2);
+    expect((await storedLink(entityId)).remoteEtag).toBe(TAGS.edited.eTag);
+  });
+
+  test("a stored file that cannot be read back still records the push", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    graph.refuseContent(DRIVE_ID, ITEM_ID, { status: 503 });
+
+    expect(await push(entityId)).toMatchObject({
+      result: "pushed",
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+    expect(graph.writes()).toBe(1);
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
+    ]);
+  });
+
+  test("a lost commit answer recognised as the write records the stored file", async () => {
+    const entityId = await seedUnpushedDocument();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    graph.failFragments({ type: "lose_answer" });
+
+    const outcome = await pushWith(entityId, () => PUSH_ORIGIN.ours);
+
+    expect(outcome).toEqual({ type: "pushed" });
+    const versions = await documentVersionCount(fixture, entityId);
+    expect(await checkForChanges(entityId)).toMatchObject({
+      result: "in_sync",
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(versions);
   });
 });
 

@@ -79,6 +79,7 @@ const GRAPH_ITEM_PATH =
 const UPLOAD_PATH = /^\/upload\/([^/]+)$/u;
 const CONTENT_RANGE = /^bytes (\d+)-(\d+)\/(\d+)$/u;
 const DEFAULT_UPLOAD_ORIGIN = "https://contoso.sharepoint.com";
+const STORED_SUFFIX = new TextEncoder().encode(" as SharePoint stores it");
 
 const keyOf = (driveId: string, itemId: string) => `${driveId}\n${itemId}`;
 
@@ -127,6 +128,9 @@ export const createFakeGraph = () => {
   const contentRefusals = new Map<string, FakeGraphRefusal>();
   /** Items open in an editor; see `lock`. */
   const locked = new Set<string>();
+  /** Items whose uploads are stored with other bytes; see `rewriteUploads`. */
+  const rewritten = new Set<string>();
+  let afterCommit: (() => void) | null = null;
   const sessions = new Map<string, FakeUploadSession>();
   const fragmentFaults: FakeFragmentFault[] = [];
   let refusal: FakeGraphRefusal | null = null;
@@ -176,7 +180,13 @@ export const createFakeGraph = () => {
       return new Response(null, { status: 412 });
     }
     writes += 1;
-    const bytes = concat(session.received, session.receivedBytes);
+    const sent = concat(session.received, session.receivedBytes);
+    const bytes = rewritten.has(key)
+      ? concat(
+          [sent, STORED_SUFFIX],
+          sent.byteLength + STORED_SUFFIX.byteLength,
+        )
+      : sent;
     const written: FakeItem = {
       eTag: `"{${session.itemId}},write-${writes}"`,
       cTag: `"c:{${session.itemId}},write-${writes}"`,
@@ -185,9 +195,15 @@ export const createFakeGraph = () => {
       state: "present",
     };
     items.set(key, written);
-    return Response.json(itemBody(session.driveId, session.itemId, written), {
-      status: 201,
-    });
+    // The answer names the write's own tags, whatever happens to the item next.
+    const answered = Response.json(
+      itemBody(session.driveId, session.itemId, written),
+      { status: 201 },
+    );
+    const then = afterCommit;
+    afterCommit = null;
+    then?.();
+    return answered;
   };
 
   const answerUpload = (
@@ -447,6 +463,18 @@ export const createFakeGraph = () => {
       } else {
         locked.delete(keyOf(driveId, itemId));
       }
+    },
+    /**
+     * Stores the item's uploads with other bytes than were sent, as SharePoint
+     * does with an Office file that lacks the parts it adds. The commit answer
+     * carries the stored file's size and tags.
+     */
+    rewriteUploads: (driveId: string, itemId: string) => {
+      rewritten.add(keyOf(driveId, itemId));
+    },
+    /** Runs once, right after the next upload commits and before its answer. */
+    afterNextCommit: (action: () => void) => {
+      afterCommit = action;
     },
     /** Upload sessions Graph still holds: neither committed nor cancelled. */
     openSessions: () => sessions.size,
