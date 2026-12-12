@@ -25,6 +25,7 @@ import { slugify } from "@stll/text-normalize";
 
 import type {
   LibraryCompletenessManifest,
+  LibraryPageProvenanceEntry,
   LibraryShardNote,
   LibraryTocNode,
 } from "@/api/db/schema";
@@ -48,6 +49,7 @@ export type IngestedLibrarySection = {
   parentSectionIndex: number | null;
   blocks: Block[];
   notes: LibraryShardNote[];
+  pageProvenance?: LibraryPageProvenanceEntry[];
   plainText: string;
 };
 

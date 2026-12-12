@@ -364,7 +364,7 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     ]);
   });
 
-  test("enforces DOCX-only source format admission in Slices 1-5", () => {
+  test("admits DOCX, PDF, and EPUB source formats and rejects unsupported formats", () => {
     const docx = new File(["bytes"], "commentary.docx", {
       type: DOCX_MIME_TYPE,
     });
@@ -374,20 +374,33 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     const epub = new File(["bytes"], "commentary.epub", {
       type: "application/epub+zip",
     });
+    const txt = new File(["bytes"], "notes.txt", {
+      type: "text/plain",
+    });
 
-    expect(Result.isOk(validateLibrarySourceFormat(docx))).toBe(true);
+    const docxRes = validateLibrarySourceFormat(docx);
+    expect(Result.isOk(docxRes)).toBe(true);
+    if (Result.isOk(docxRes)) {
+      expect(docxRes.value).toBe("docx");
+    }
 
     const pdfRes = validateLibrarySourceFormat(pdf);
-    expect(Result.isError(pdfRes)).toBe(true);
-    if (Result.isError(pdfRes)) {
-      expect(pdfRes.error.status).toBe(400);
-      expect(pdfRes.error.code).toBe(LIBRARY_UNSUPPORTED_FORMAT_CODE);
+    expect(Result.isOk(pdfRes)).toBe(true);
+    if (Result.isOk(pdfRes)) {
+      expect(pdfRes.value).toBe("pdf");
     }
 
     const epubRes = validateLibrarySourceFormat(epub);
-    expect(Result.isError(epubRes)).toBe(true);
-    if (Result.isError(epubRes)) {
-      expect(epubRes.error.code).toBe(LIBRARY_UNSUPPORTED_FORMAT_CODE);
+    expect(Result.isOk(epubRes)).toBe(true);
+    if (Result.isOk(epubRes)) {
+      expect(epubRes.value).toBe("epub");
+    }
+
+    const txtRes = validateLibrarySourceFormat(txt);
+    expect(Result.isError(txtRes)).toBe(true);
+    if (Result.isError(txtRes)) {
+      expect(txtRes.error.status).toBe(400);
+      expect(txtRes.error.code).toBe(LIBRARY_UNSUPPORTED_FORMAT_CODE);
     }
   });
 
