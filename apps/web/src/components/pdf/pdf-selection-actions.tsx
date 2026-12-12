@@ -65,8 +65,93 @@ const refusalKey = (reason: SelectionRefusal) => {
   }
 };
 
-/** The smallest drawn mark under a point, which the reader most likely meant. */
-const markAt = (root: HTMLElement, x: number, y: number): string | null => {
+const PAGE_WRAPPER_SELECTOR = "[data-page-id]";
+const MARK_LAYER_SELECTOR = "[data-document-mark-layer]";
+
+const parsePx = (value: string): number | null => {
+  if (!value.endsWith("px")) {
+    return null;
+  }
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const hitTestLayerBoxes = (
+  layer: HTMLElement,
+  x: number,
+  y: number,
+): string | null => {
+  const layerRect = layer.getBoundingClientRect();
+  const localX = x - layerRect.left;
+  const localY = y - layerRect.top;
+  let best: { area: number; id: string } | null = null;
+  for (const child of layer.children) {
+    if (!(child instanceof HTMLElement)) {
+      continue;
+    }
+    const id = child.getAttribute(DOCUMENT_MARK_BOX_ATTRIBUTE);
+    if (id === null) {
+      continue;
+    }
+    const left = parsePx(child.style.left);
+    const top = parsePx(child.style.top);
+    const width = parsePx(child.style.width);
+    const height = parsePx(child.style.height);
+    if (left !== null && top !== null && width !== null && height !== null) {
+      if (
+        localX < left ||
+        localX > left + width ||
+        localY < top ||
+        localY > top + height
+      ) {
+        continue;
+      }
+      const area = width * height;
+      if (best === null || area < best.area) {
+        best = { area, id };
+      }
+      continue;
+    }
+    const rect = child.getBoundingClientRect();
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+      continue;
+    }
+    const area = rect.width * rect.height;
+    if (best === null || area < best.area) {
+      best = { area, id };
+    }
+  }
+  return best?.id ?? null;
+};
+
+type FindDocumentMarkAtPointOptions = {
+  root: HTMLElement;
+  target: EventTarget | null;
+  x: number;
+  y: number;
+};
+
+/**
+ * The smallest drawn mark under a point, which the reader most likely meant.
+ * Scopes hit testing to the hovered page's mark layer and reads inline pixel
+ * box styles relative to that single layer rect, avoiding O(pages × marks)
+ * `getBoundingClientRect()` forced layout scans per pointer frame.
+ */
+export const findDocumentMarkAtPoint = ({
+  root,
+  target,
+  x,
+  y,
+}: FindDocumentMarkAtPointOptions): string | null => {
+  const page =
+    target instanceof Element ? target.closest(PAGE_WRAPPER_SELECTOR) : null;
+  if (page !== null && root.contains(page)) {
+    const layer = page.querySelector<HTMLElement>(MARK_LAYER_SELECTOR);
+    return layer === null ? null : hitTestLayerBoxes(layer, x, y);
+  }
+  if (root.querySelector(PAGE_WRAPPER_SELECTOR) !== null) {
+    return null;
+  }
   let best: { area: number; id: string } | null = null;
   for (const box of root.querySelectorAll<HTMLElement>(
     `[${DOCUMENT_MARK_BOX_ATTRIBUTE}]`,
@@ -231,12 +316,20 @@ export const PdfSelectionActions = ({
       ) {
         return;
       }
-      setActiveId(markAt(root, event.clientX, event.clientY));
+      setActiveId(
+        findDocumentMarkAtPoint({
+          root,
+          target: event.target,
+          x: event.clientX,
+          y: event.clientY,
+        }),
+      );
     };
     const onPointerMove = (event: PointerEvent) => {
       cancelAnimationFrame(frame);
+      const { target, clientX: x, clientY: y } = event;
       frame = requestAnimationFrame(() => {
-        const hovered = markAt(root, event.clientX, event.clientY);
+        const hovered = findDocumentMarkAtPoint({ root, target, x, y });
         setHoveredId((current) => (current === hovered ? current : hovered));
       });
     };
