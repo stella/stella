@@ -306,3 +306,56 @@ test("a connection that does not open within its budget is unknown, not connecte
     jest.useRealTimers();
   }
 });
+
+test("a connection that fails to open is unknown, not connected, without an inspection", async () => {
+  let inspected = 0;
+  const observed: StorePolicyObservation[] = [];
+  const policy = createStorePolicy({
+    storeClass: "durable-coordination",
+    connect: async () => {
+      await Promise.reject(new Error("connection refused"));
+    },
+    inspect: async () => {
+      inspected += 1;
+      return VALKEY_INFO_MEMORY_REPLY;
+    },
+    observe: (observation) => {
+      observed.push(observation);
+    },
+  });
+  await policy.assertAllowed();
+  expect(inspected).toBe(0);
+  expect(observed).toEqual([{ status: "unknown", reason: "not-connected" }]);
+});
+
+test("the open event of the connection an inspection opened supersedes it, and the open connection is inspected once", async () => {
+  let opened = false;
+  let inspected = 0;
+  const observed: StorePolicyObservation[] = [];
+  const policy = createStorePolicy({
+    storeClass: "durable-coordination",
+    connect: async () => {
+      if (!opened) {
+        opened = true;
+        // The client's open event, as the coordination client wires it.
+        policy.invalidate();
+      }
+    },
+    inspect: async () => {
+      inspected += 1;
+      return valkeyInfoMemoryReplyWithPolicy("allkeys-lru");
+    },
+    observe: (observation) => {
+      observed.push(observation);
+    },
+  });
+  const checked = await Result.tryPromise({
+    try: async () => {
+      await policy.assertAllowed();
+    },
+    catch: (error: unknown) => error,
+  });
+  expect(checked.isErr()).toBe(true);
+  expect(inspected).toBe(1);
+  expect(observed).toEqual([{ status: "refused", policy: "allkeys-lru" }]);
+});
