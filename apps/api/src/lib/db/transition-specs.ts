@@ -39,6 +39,7 @@ import {
   workObligations,
 } from "@/api/db/schema";
 import { SESSION_SIGN_IN_REVIEW_TRANSITIONS } from "@/api/lib/auth/session-sign-in-review-transitions";
+import { CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS } from "@/api/lib/case-law/citation-key-reopen-transitions";
 import { CASE_LAW_CITATION_RESOLUTION_TRANSITIONS } from "@/api/lib/case-law/citation-resolution-transitions";
 import { DATA_EXPORT_TRANSITIONS } from "@/api/lib/db/data-export-transition-spec";
 import {
@@ -648,6 +649,7 @@ export const TRANSITIONS = {
   bilingualTranslationRuns: { unmanaged: UNMANAGED_REASONS.workerRun },
   billingArrangements: { unmanaged: UNMANAGED_REASONS.configRow },
   bufferObjectCleanupIntents: { unmanaged: UNMANAGED_REASONS.cleanup },
+  caseLawCitationKeyReopens: CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS,
   caseLawCitationResolutionCensusRuns: {
     unmanaged: UNMANAGED_REASONS.workerRun,
   },

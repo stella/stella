@@ -15,6 +15,7 @@ import { queueCitationGraphTransaction } from "@/api/lib/case-law/citation-graph
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenFailure } from "@/api/lib/case-law/citation-host-reopen-consts";
 import { graphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
+import { CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS } from "@/api/lib/case-law/citation-key-reopen-transitions";
 import {
   citationReopenBackoff,
   nextCitationReopen,
@@ -26,6 +27,7 @@ import {
 } from "@/api/lib/case-law/citation-resolution-status";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
+import { transitionScopedCount } from "@/api/lib/db/transitions";
 import {
   brandPersistedCaseLawCitationId,
   brandPersistedCaseLawDecisionId,
@@ -324,19 +326,46 @@ const advance = async (
          AND successor.phase = 'queued' AND successor.id <> ${claim.id}::bigint
     `);
   } else {
-    await tx
-      .update(caseLawCitationKeyReopens)
-      .set({
-        phase: holder === null ? "revive" : "contest",
-        holderId: holder?.holderId ?? null,
-        holderCountry: holder?.holderCountry ?? null,
-        holderDate: holder?.holderDate ?? null,
-        cursorCitationId: more ? candidates.at(-1)?.id : null,
-        attempts: 0,
-        lastFailure: null,
-        nextAttemptAt: sql`now()`,
-      })
-      .where(sql`id = ${claim.id}::bigint`);
+    const position = {
+      cursorCitationId: more ? candidates.at(-1)?.id : null,
+      attempts: 0,
+      lastFailure: null,
+      nextAttemptAt: sql`now()`,
+    };
+    const moved = await transitionScopedCount({
+      tx,
+      spec: CASE_LAW_CITATION_KEY_REOPEN_TRANSITIONS,
+      where: claimFence({ id: claim.id, version: scan.claimVersion }),
+      options:
+        holder === null
+          ? {
+              from: ["queued", "contest", "revive"],
+              to: "revive",
+              set: {
+                ...position,
+                holderId: null,
+                holderCountry: null,
+                holderDate: null,
+              },
+            }
+          : {
+              from: ["queued", "contest"],
+              to: "contest",
+              set: {
+                ...position,
+                holderId: holder.holderId,
+                holderCountry: holder.holderCountry,
+                holderDate: holder.holderDate,
+              },
+            },
+      // The scheduler audits each page's outcome with its citation counts.
+      recordTransitionAuditEvent: () => undefined,
+    });
+    // This transaction consumed the claim and holds the row, so a miss is a
+    // defect. The panic rolls the page back with its citation changes.
+    if (moved !== 1) {
+      return panic("Citation key reopen moved without its claimed row");
+    }
   }
   return { type: "paged", reopened, citationIds, drained, settled: 0 } as const;
 };

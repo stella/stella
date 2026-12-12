@@ -307,6 +307,39 @@ test("an active scan keeps its cursor while a widened successor coalesces", asyn
   expect(await drain()).toEqual([citationId(3)]);
 });
 
+test("a holder removed between pages leaves the walk at its position and the finished key leaves the queue", async () => {
+  await db
+    .insert(caseLawDecisions)
+    .values([
+      decision(10, "2024-01-01", OTHER_KEY),
+      decision(13, "2020-01-01", HOT_KEY),
+      decision(14, "2020-01-02", HOT_KEY),
+    ]);
+  await db
+    .insert(caseLawCitations)
+    .values([
+      linked(1, 10, 13),
+      linked(2, 10, 13),
+      linked(3, 10, 13),
+      linked(4, 10, 14),
+      negative(5, 10),
+    ]);
+  await enqueue();
+  expect(await page(await claimed())).toMatchObject({
+    citationIds: [citationId(1), citationId(2)],
+    drained: false,
+  });
+  expect(await queue()).toMatchObject([
+    { phase: "contest", holderId: decisionId(13) },
+  ]);
+  await db
+    .delete(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, decisionId(13)));
+
+  expect(await drain()).toEqual([citationId(4), citationId(5)]);
+  expect(await queue()).toEqual([]);
+});
+
 test("a full page of date-filtered candidates advances to the reachable tail", async () => {
   await db
     .insert(caseLawDecisions)
