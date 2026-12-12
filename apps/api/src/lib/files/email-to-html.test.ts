@@ -1124,7 +1124,7 @@ describe("emailToHtml (.eml)", () => {
         charset: "utf-8",
         fileName: "notes.txt",
         mediaType: "text/plain",
-        sizeBytes: new TextEncoder().encode(attachmentText).byteLength,
+        sizeBytes: Buffer.byteLength(attachmentText),
       },
       {
         part: "attachment:2",
