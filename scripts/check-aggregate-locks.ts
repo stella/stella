@@ -13,6 +13,7 @@ import {
   aggregateLockSourceIncluded,
   ownerOnlyRowLockProblems,
 } from "../.oxlint-plugins/aggregate-lock-sites.ts";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 
 export { aggregateLockSourceIncluded } from "../.oxlint-plugins/aggregate-lock-sites.ts";
@@ -514,28 +515,7 @@ const previousAggregateLocks = (
   );
 };
 const readAggregateLockSites = () => {
-  const files: string[] = [];
-  const unmerged = new Set<string>();
-  for (const entry of git(["ls-files", "--stage", "-z"]).split("\0")) {
-    if (!entry) {
-      continue;
-    }
-    const match = /^\d+ [a-f0-9]+ ([0-3])\t(.+)$/su.exec(entry);
-    if (match?.[2] === undefined) {
-      return panic(`Invalid aggregate lock index entry: ${entry}`);
-    }
-    const file = match[2];
-    if (match[1] !== "0") {
-      unmerged.add(file);
-    } else if (aggregateLockSourceIncluded(file)) {
-      files.push(file);
-    }
-  }
-  if (unmerged.size > 0) {
-    return panic(
-      `Unmerged paths: ${[...unmerged].join(", ")}. Resolve and stage them first, then re-run the aggregate lock inventory.`,
-    );
-  }
+  const files = trackedPaths(process.cwd()).filter(aggregateLockSourceIncluded);
   return files.flatMap((file) =>
     aggregateLockSites(file, readFileSync(file, "utf-8")),
   );
