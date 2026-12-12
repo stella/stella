@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 
 import { findChromeDividerProblems } from "../helpers/chrome-divider";
 import { test } from "../helpers/storm-watch-fixture";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS } from "../helpers/wait-budgets";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -82,9 +83,25 @@ test("accepts a transparent or zero-width top border on the first row", async ({
 test("refuses to pass a page that has no workspace shell", async ({ page }) => {
   await page.setContent(`<div style="border-top: 1px solid black">Page</div>`);
 
-  await expect(findChromeDividerProblems(page)).rejects.toThrow(
-    "No workspace shell",
+  await expect(
+    findChromeDividerProblems(page, PLAYWRIGHT_EXPECT_TIMEOUT_1_SECOND_MS),
+  ).rejects.toThrow("No workspace shell");
+});
+
+test("waits for a shell that mounts after the page settles", async ({
+  page,
+}) => {
+  await page.setContent("<main>Loading</main>");
+  const problems = findChromeDividerProblems(page);
+  // The page answers in order: once this returns, the first look is over.
+  await page.evaluate(() => document.readyState);
+  await page.setContent(
+    shell(
+      `<div class="line settings" style="border-top-width: 1px">Page</div>`,
+    ),
   );
+
+  expect(await problems).toEqual(["div.line.settings"]);
 });
 
 for (const { name, border } of [

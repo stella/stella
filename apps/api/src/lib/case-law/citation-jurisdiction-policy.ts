@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] adds the graph citation reach the reopen and arrival owners read; extracted citations are unchanged.
 /**
  * Which decisions a citation written in one jurisdiction is allowed to reach.
  *
@@ -31,6 +32,10 @@ import {
 
 import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/lib/case-law/citation-mode";
 
 export type CitationResolutionJurisdictionPolicy = {
   /**
@@ -202,6 +207,33 @@ export const heldWithin = (
 ): boolean =>
   decidedBefore === null ||
   (decisionDate !== null && decisionDate < decidedBefore);
+
+/** Only graph citers can have stored rows to reopen. Named reach stays separate
+ * so it never admits an unmarked citation across the same border. */
+export const graphCitationReachFor = ({
+  jurisdiction,
+  decisionDate,
+}: {
+  jurisdiction: CaseLawJurisdiction;
+  decisionDate: string | null;
+}) => {
+  const citers = citingJurisdictionsReaching(jurisdiction).filter(
+    (citing) => citationModeOf(citing) === CITATION_MODE.GRAPH,
+  );
+  const citingCountries = citers.filter((citing) =>
+    resolvableJurisdictionsFrom(citing).includes(jurisdiction),
+  );
+  const courtCountryCues = citationCourtCountryReachRows().flatMap((reach) =>
+    reach.jurisdiction === jurisdiction &&
+    citers.includes(reach.citing) &&
+    heldWithin(reach, decisionDate)
+      ? [`${reach.citing}:${reach.courtCountry}`]
+      : [],
+  );
+  return citingCountries.length === 0 && courtCountryCues.length === 0
+    ? null
+    : { citingCountries, courtCountryCues };
+};
 
 type CitationReachesOptions = {
   citing: CaseLawJurisdiction;

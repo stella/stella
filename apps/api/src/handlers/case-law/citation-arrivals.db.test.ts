@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { resolveUsCourt } from "@stll/api-contract/us-courts";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 import { drawPropertySamples } from "@stll/property-testing";
@@ -1745,6 +1746,122 @@ const resolvedSeeds = (count: number, citing: number, cited: number) =>
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
     cited,
   }));
+
+test("only graph reach reopens a shared key and announces the new identifier", async () => {
+  const count = 32;
+  const seeds = resolvedSeeds(count, 0, 1);
+  const { citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2023",
+        citationKey: "23cdo/1/2023",
+        decisionDate: "2023-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    [
+      ...seeds,
+      ...seeds.map((seed) => ({
+        ...seed,
+        status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+      })),
+    ],
+  );
+  const resolved = resolveUsCourt("scotus");
+  const court =
+    resolved.type === "accepted" ? resolved.court : fail("missing US court");
+  const insertHolder = async (country: "USA" | "CZE") => {
+    const id = createSafeId<"caseLawDecision">();
+    const sourceId = createSafeId<"caseLawSource">();
+    await db
+      .insert(caseLawSources)
+      .values({ id: sourceId, adapterKey: `reach-${country}`, name: country });
+    return await resolutionWrite([id], async (tx) => {
+      await tx.insert(caseLawDecisions).values({
+        id,
+        sourceId,
+        country,
+        language: "en",
+        fulltext: "text",
+        ...(country === "USA"
+          ? { court: court.canonicalName, courtId: court.id }
+          : { court: "Court" }),
+        caseNumber: SHARED_KEY.caseNumber,
+        citationKey: SHARED_KEY.citationKey,
+        decisionDate: "2021-01-01",
+        slug: `reach-${id}`,
+        languageGroupKey: `reach-${id}`,
+      });
+      await tx.insert(caseLawDecisionIdentifiers).values({
+        decisionId: id,
+        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        value: SHARED_KEY.caseNumber,
+        normalizedValue: SHARED_KEY.citationKey,
+      });
+    });
+  };
+  // Transition tables count statements even when the update finds no rows.
+  await client.exec(`
+    CREATE TEMP TABLE reach_updates (affected int);
+    GRANT INSERT ON reach_updates TO stella_ingestion;
+    CREATE FUNCTION pg_temp.track_reach() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      INSERT INTO reach_updates SELECT count(*) FROM changed;
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER track_reach AFTER UPDATE ON case_law_citations
+      REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.track_reach();
+  `);
+  const updates = async () =>
+    (await client.query("SELECT affected FROM reach_updates")).rows;
+  try {
+    expect((await insertHolder("USA")).reopened.reopened).toBe(0);
+    expect(await updates()).toEqual([]);
+    expect(await queued()).toBe(0);
+    const graph = await insertHolder("CZE");
+    expect(graph.reopened.reopened).toBe(count * 2);
+    expect(graph.reopened.citationIds.toSorted()).toEqual(
+      citationIds.toSorted(),
+    );
+    expect(await updates()).toEqual([
+      { affected: count * 2 },
+      { affected: count * 2 },
+    ]);
+    expect(await queued()).toBe(1);
+  } finally {
+    await client.exec(
+      "DROP TRIGGER track_reach ON case_law_citations; DROP FUNCTION pg_temp.track_reach(); DROP TABLE reach_updates",
+    );
+  }
+});
+
+test("a previously queued annotation-only arrival drains without a citation probe", async () => {
+  await resetCorpus();
+  await db.insert(caseLawCitationArrivals).values({
+    jurisdiction: "USA",
+    identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    matchKey: "18-3157",
+  });
+  const probes: string[] = [];
+  const observed = drizzle({
+    client,
+    logger: {
+      logQuery(query) {
+        if (query.includes("case_law_citations")) {
+          probes.push(query);
+        }
+      },
+    },
+  });
+  const drained = await drainCitationArrivals(
+    observed.transaction.bind(observed),
+  );
+  expect(drained).toMatchObject({ drained: 1, reopened: 0 });
+  expect(probes).toEqual([]);
+  expect(await queued()).toBe(0);
+});
 
 test("a key write leaves the links of a holder it cannot answer", async () => {
   // A Slovak and a Czech decision under one key: an unmarked Czech citation
