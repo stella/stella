@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "Declare icu-minify (already in root catalog) in apps/web devDependencies to precompile ICU message catalogs at build time and evict @formatjs/icu-messageformat-parser from client bundles."
+}
