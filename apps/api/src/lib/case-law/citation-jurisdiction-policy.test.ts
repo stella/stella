@@ -11,8 +11,44 @@ import {
   CITATION_RESOLUTION_JURISDICTION_POLICY,
   citationCourtCountryReachRows,
   citationResolutionPolicyRows,
+  graphCitationReachFor,
   resolvableJurisdictionsFrom,
 } from "@/api/lib/case-law/citation-jurisdiction-policy";
+import {
+  CITATION_MODE,
+  citationModeOf,
+} from "@/api/lib/case-law/citation-mode";
+
+test("graph reach covers exactly the ordinary and named graph citers of every holder", () => {
+  const sources = (jurisdiction: CaseLawJurisdiction) => {
+    const reach = graphCitationReachFor({
+      jurisdiction,
+      decisionDate: "1990-01-01",
+    });
+    return new Set([
+      ...(reach?.citingCountries ?? []),
+      ...(reach?.courtCountryCues.map((cue) => cue.split(":")[0]) ?? []),
+    ]);
+  };
+  for (const holder of CASE_LAW_JURISDICTIONS) {
+    const expected = CASE_LAW_JURISDICTIONS.filter((citing) => {
+      const policy = CITATION_RESOLUTION_JURISDICTION_POLICY[citing];
+      return (
+        citationModeOf(citing) === CITATION_MODE.GRAPH &&
+        (holder === citing ||
+          policy.alsoResolvesTo.some((target) => target === holder) ||
+          policy.alsoResolvesToWhenNamed.some(
+            (marker) =>
+              CITATION_COURT_COUNTRY_HOLDINGS[marker].jurisdiction === holder,
+          ))
+      );
+    });
+    expect(sources(holder), holder).toEqual(new Set(expected));
+  }
+  expect(sources("USA").size).toBe(0);
+  expect(sources("CZE")).toEqual(new Set(["CZE", "SVK"]));
+  expect(sources("SVK")).toEqual(new Set(["CZE", "SVK"]));
+});
 
 /**
  * The policy map is total over `CaseLawJurisdiction` by construction, so a

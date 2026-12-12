@@ -4,6 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { compareCodeUnit } from "@stll/collation";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -46,6 +47,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { bulkRawMemberBytes } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
+import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -640,6 +642,64 @@ test("a jurisdiction whose citations the loader would have to write as a graph i
     ),
   ).toContain("writes no citation graph rows");
   expect(await db.select().from(caseLawCorpusUploadIntents)).toHaveLength(0);
+});
+
+test("an annotation-only chunk with docket keys issues no citation probes or arrival inserts", async () => {
+  const records = recordsOf(0, 3).map(({ line, record }) => ({
+    line,
+    record: {
+      ...record,
+      row: {
+        ...record.row,
+        ...decisionDocketColumns({
+          caseNumber: `19-${41_000 + line}`,
+          caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          country: JURISDICTION,
+        }),
+      },
+    },
+  }));
+  const chunk = (
+    await prepareBulkChunk({
+      members: loaded.members,
+      records,
+      fromRecord: 0,
+      toRecord: records.length,
+      jurisdiction: JURISDICTION,
+    })
+  ).unwrap("the docket chunk prepares");
+  const citationWork: string[] = [];
+  const observed = drizzle({
+    client,
+    relations: { ...relations, ...authRelationsPart },
+    logger: {
+      logQuery(query) {
+        if (/\bcase_law_cita(?:tions|tion_arrivals)\b/u.test(query)) {
+          citationWork.push(query);
+        }
+      },
+    },
+  });
+  const outcome = (
+    await loadBulkChunk({
+      scopedDb: transactionScopedDb(observed),
+      putPacks: landing,
+      key,
+      adapterKey: ADAPTER,
+      jurisdiction: JURISDICTION,
+      chunk,
+      mode: "canonical",
+    })
+  ).unwrap("the chunk loads");
+  expect(citationWork).toEqual([]);
+  expect(
+    (
+      await db
+        .select({ key: caseLawDecisions.citationKey })
+        .from(caseLawDecisions)
+    ).some(({ key: stored }) => stored !== null),
+  ).toBe(true);
+  expect(outcome.inserted).toBe(3);
 });
 
 test("a committed chunk times each phase within the graph hold", async () => {

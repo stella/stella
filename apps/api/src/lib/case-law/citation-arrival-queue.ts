@@ -12,6 +12,7 @@ import { caseLawCitationArrivals } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { graphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import type { CitationArrival } from "@/api/lib/case-law/citation-resolution";
 
 export type DecisionIdentifiersArrival = {
@@ -56,7 +57,11 @@ export const enqueueCitationArrivals = async (
   tx: CitationGraphTransaction,
   decisions: readonly DecisionIdentifiersArrival[],
 ): Promise<number> => {
-  const arrivals = decisions.flatMap(citationArrivalsOf);
+  const arrivals = decisions.flatMap((decision) =>
+    graphCitationReachFor(decision) === null
+      ? []
+      : citationArrivalsOf(decision),
+  );
   if (arrivals.length === 0) {
     return 0;
   }

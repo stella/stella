@@ -153,7 +153,7 @@ import {
 import {
   citationCourtCountryReachRows,
   citationResolutionPolicyRows,
-  heldWithin,
+  graphCitationReachFor,
 } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
   CITATION_CANDIDATE_SCAN_CAP,
@@ -1699,7 +1699,7 @@ export const settleReopenedCitations = async (
 
 /**
  * A citation's citing country and court-country marker as one token, the form
- * `courtCountryCuesAdmitting` lists. Null when the text named no state.
+ * `graphCitationReachFor` lists. Null when the text named no state.
  */
 const courtCountryCueSql = ({
   citingCountry,
@@ -1708,26 +1708,6 @@ const courtCountryCueSql = ({
   citingCountry: SQL;
   courtCountry: SQL;
 }): SQL => sql`(${citingCountry} || ':' || ${courtCountry})`;
-
-type CourtCountryCuesAdmittingOptions = {
-  jurisdiction: CaseLawJurisdiction;
-  decisionDate: string | null;
-};
-
-/**
- * The `citing:state` tokens of marked citations that reach a decision of
- * `jurisdiction` dated `decisionDate`: the marked citations an arriving
- * decision can answer.
- */
-const courtCountryCuesAdmitting = ({
-  jurisdiction,
-  decisionDate,
-}: CourtCountryCuesAdmittingOptions): string[] =>
-  citationCourtCountryReachRows().flatMap((reach) =>
-    reach.jurisdiction === jurisdiction && heldWithin(reach, decisionDate)
-      ? [`${reach.citing}:${reach.courtCountry}`]
-      : [],
-  );
 
 /** One key a decision write moved, with the decision that holds it. */
 export type CitationKeyReopen = {
@@ -1761,8 +1741,8 @@ export type CitationKeyReopen = {
  * keeps their links. A key leaving a decision passes its old bounds, so what
  * it answered there is reopened too.
  *
- * Bounded by indexes: the revive arm by the stored key's partial index, the
- * contest arm by the holders sharing a key and the cited-decision index.
+ * Filter unreachable keys before constructing either index probe. Even a
+ * key that updates no rows can change the plan for the whole batch.
  * Reopening rather than re-deciding on the spot is deliberate: the resolver
  * owns what an honest link is, and this only decides which rows must be
  * asked again.
@@ -1771,7 +1751,11 @@ export const reopenCitationsForKeys = async (
   tx: CitationGraphTransaction,
   reopens: readonly CitationKeyReopen[],
 ): Promise<ReopenedCitations> => {
-  const [first, ...rest] = reopens;
+  const reachable = reopens.flatMap((holder) => {
+    const reach = graphCitationReachFor(holder);
+    return reach === null ? [] : [{ ...holder, ...reach }];
+  });
+  const [first, ...rest] = reachable;
   if (first === undefined) {
     return NOTHING_REOPENED;
   }
@@ -1781,16 +1765,13 @@ export const reopenCitationsForKeys = async (
   ] as const;
   const keyed = JSON.stringify([
     ...new Map(
-      reopens.map(({ citationKey, decisionId, jurisdiction, decisionDate }) => {
+      reachable.map((holder) => {
         const row = {
-          match_key: caseNumberMatchKey(citationKey),
-          decision_id: decisionId,
-          decision_date: decisionDate,
-          citing_countries: citingCountriesReaching(jurisdiction),
-          court_country_cues: courtCountryCuesAdmitting({
-            jurisdiction,
-            decisionDate,
-          }),
+          match_key: caseNumberMatchKey(holder.citationKey),
+          decision_id: holder.decisionId,
+          decision_date: holder.decisionDate,
+          citing_countries: holder.citingCountries,
+          court_country_cues: holder.courtCountryCues,
         };
         return [JSON.stringify(row), row] as const;
       }),
@@ -2090,13 +2071,6 @@ const settleCapFor = (
     ceiling,
   );
 
-/** The citing countries whose citations a decision of `jurisdiction` can answer. */
-const citingCountriesReaching = (jurisdiction: CaseLawJurisdiction): string[] =>
-  citationResolutionPolicyRows().flatMap(
-    ({ jurisdiction: citing, resolvesTo }) =>
-      resolvesTo.includes(jurisdiction) ? [citing] : [],
-  );
-
 /**
  * Whether any citation still waits for its stored key. One probe of the
  * repair's partial index, which is empty once the repair has run.
@@ -2126,12 +2100,8 @@ export const arrivingRowsOf = (
   arrivals: readonly CitationArrival[],
 ): ArrivingRow[] =>
   arrivals.flatMap((arrival) => {
-    const citingCountries = citingCountriesReaching(arrival.jurisdiction);
-    const courtCountryCues = courtCountryCuesAdmitting({
-      jurisdiction: arrival.jurisdiction,
-      decisionDate: arrival.decisionDate,
-    });
-    return citingCountries.length === 0 && courtCountryCues.length === 0
+    const reach = graphCitationReachFor(arrival);
+    return reach === null
       ? []
       : retypeLinkedTypesHeldIn(arrival.type, arrival.jurisdiction).map(
           (linkedType) => ({
@@ -2140,8 +2110,8 @@ export const arrivingRowsOf = (
             linked_type: linkedType,
             match_key: arrival.matchKey,
             decision_date: arrival.decisionDate,
-            citing_countries: citingCountries,
-            court_country_cues: courtCountryCues,
+            citing_countries: reach.citingCountries,
+            court_country_cues: reach.courtCountryCues,
           }),
         );
   });
