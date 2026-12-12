@@ -2,11 +2,9 @@ import { panic } from "better-result";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseSync } from "oxc-parser";
+import { parseSync, Visitor } from "oxc-parser";
 
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
-
-import { isAstNode, isIdentifier } from "./utils.ts";
 
 const REPLAY_ENTRYPOINTS = [
   "apps/api/src/handlers/case-law/ingestion/pipeline.ts",
@@ -33,8 +31,33 @@ type ValueImportClosureOptions = {
   entrypoints: readonly string[];
   /** Names the closure in its refusals ("Replay import ... cannot be resolved"). */
   label: string;
+  dynamicTargets?: (file: string, expression: string) => string[] | undefined;
+  roots?: readonly string[];
+  /** Reuse direct edges across entrypoints within one immutable source tree. */
+  edges?: Map<string, string[]>;
   /** Modules recorded when reached but not followed further. */
   leaves?: ReadonlySet<string>;
+};
+
+const staticSpecifiers = (parsed: ReturnType<typeof parseSync>) => {
+  const modules: string[] = [];
+  for (const statement of parsed.program.body) {
+    if (
+      statement.type === "ImportDeclaration" &&
+      statement.importKind !== "type"
+    ) {
+      modules.push(statement.source.value);
+    }
+    if (
+      (statement.type === "ExportNamedDeclaration" ||
+        statement.type === "ExportAllDeclaration") &&
+      statement.exportKind !== "type" &&
+      statement.source
+    ) {
+      modules.push(statement.source.value);
+    }
+  }
+  return modules;
 };
 
 /**
@@ -46,7 +69,23 @@ export const valueImportClosure = ({
   entrypoints,
   label,
   leaves = new Set(),
+  roots = REPLAY_CLOSURE_ROOTS,
+  edges,
+  dynamicTargets,
 }: ValueImportClosureOptions) => {
+  const resolvedPackages = new Map<string, string>();
+  const resolvePackage = (specifier: string) => {
+    const cached = resolvedPackages.get(specifier);
+    if (cached) {
+      return cached;
+    }
+    const resolved = realpathSync(
+      fileURLToPath(import.meta.resolve(specifier)),
+    );
+    resolvedPackages.set(specifier, resolved);
+    return resolved;
+  };
+  const sourceTargets = new Map<string, string>();
   const found = new Set<string>();
   const pending = [...entrypoints];
   while (pending.length > 0) {
@@ -54,7 +93,7 @@ export const valueImportClosure = ({
     if (relative === undefined || found.has(relative)) {
       continue;
     }
-    if (!REPLAY_CLOSURE_ROOTS.some((prefix) => relative.startsWith(prefix))) {
+    if (!roots.some((prefix) => relative.startsWith(prefix))) {
       panic(
         `${label} import ${relative} is outside the ${label.toLowerCase()} closure roots`,
       );
@@ -63,86 +102,75 @@ export const valueImportClosure = ({
     if (leaves.has(relative)) {
       continue;
     }
+    const cached = edges?.get(relative);
+    if (cached) {
+      pending.push(...cached);
+      continue;
+    }
+    const start = pending.length;
     const absolute = path.join(root, relative);
     const source = readFileSync(absolute, "utf-8");
-    const { program, errors } = parseSync(relative, source, {
+    const parsed = parseSync(relative, source, {
       sourceType: "module",
       range: true,
     });
-    if (errors.length > 0) {
+    if (parsed.errors.length > 0) {
       panic(`Cannot parse ${label.toLowerCase()} import ${relative}`);
     }
-    const modules: string[] = [];
-    for (const statement of program.body) {
-      if (
-        statement.type === "ImportDeclaration" &&
-        statement.importKind !== "type"
-      ) {
-        modules.push(statement.source.value);
-      }
-      if (
-        (statement.type === "ExportNamedDeclaration" ||
-          statement.type === "ExportAllDeclaration") &&
-        statement.exportKind !== "type" &&
-        statement.source
-      ) {
-        modules.push(statement.source.value);
-      }
-    }
-    const dynamicImports = (node: unknown): void => {
-      if (!isAstNode(node)) {
-        return;
-      }
-      if (node.type === "ImportExpression") {
-        if (
-          !isAstNode(node.source) ||
-          node.source.type !== "Literal" ||
-          typeof node.source.value !== "string"
-        ) {
-          panic(
-            `${label} import in ${relative} must have a static module identity`,
-          );
-        }
-        modules.push(node.source.value);
-      }
-      if (
-        node.type === "CallExpression" &&
-        isIdentifier(node.callee, "require") &&
-        Array.isArray(node.arguments)
-      ) {
-        const argument = node.arguments.at(0);
-        if (
-          !isAstNode(argument) ||
-          argument.type !== "Literal" ||
-          typeof argument.value !== "string"
-        ) {
-          panic(
-            `${label} require in ${relative} must have a static module identity`,
-          );
-        }
-        modules.push(argument.value);
-      }
-      for (const [key, value] of Object.entries(node)) {
-        if (key === "parent") {
-          continue;
-        }
-        if (Array.isArray(value)) {
-          for (const child of value) {
-            dynamicImports(child);
+    const modules = staticSpecifiers(parsed);
+    // The parser sees imports even across comments. A require callee
+    // can also be parenthesized or spelled with identifier escapes.
+    const hasDynamic =
+      parsed.module.dynamicImports.length || /\brequire\b|\\u/u.test(source);
+    if (hasDynamic) {
+      new Visitor({
+        ImportExpression(node) {
+          if (
+            node.source.type === "Literal" &&
+            typeof node.source.value === "string"
+          ) {
+            modules.push(node.source.value);
+            return;
           }
-        } else {
-          dynamicImports(value);
-        }
-      }
-    };
-    dynamicImports(program);
+          const targets = dynamicTargets?.(
+            relative,
+            source.slice(node.start, node.end),
+          );
+          if (!targets?.length) {
+            panic(
+              `${label} import in ${relative} must have a static module identity`,
+            );
+          }
+          pending.push(...targets);
+        },
+        CallExpression(node) {
+          if (
+            node.callee.type !== "Identifier" ||
+            node.callee.name !== "require"
+          ) {
+            return;
+          }
+          const argument = node.arguments.at(0);
+          if (
+            argument?.type !== "Literal" ||
+            typeof argument.value !== "string"
+          ) {
+            panic(
+              `${label} require in ${relative} must have a static module identity`,
+            );
+          }
+          modules.push(argument.value);
+        },
+      }).visit(parsed.program);
+    }
     for (const specifier of modules) {
       if (specifier.startsWith("@stll/")) {
-        const resolved = realpathSync(
-          fileURLToPath(import.meta.resolve(specifier)),
-        );
+        const resolved = resolvePackage(specifier);
         const workspace = repoRelativePath(root, resolved);
-        if (isPathInside(root, resolved)) {
+        if (
+          isPathInside(root, resolved) &&
+          !/\.(?:json|png|wasm)$/u.test(workspace)
+        ) {
           pending.push(workspace);
         }
         continue;
@@ -155,12 +183,21 @@ export const valueImportClosure = ({
       if (base === null) {
         continue;
       }
-      if (/\.(?:json|md|wasm|node)$/u.test(base)) {
+      if (
+        /\.(?:json|md|wasm|node|txt|css|ttf|docx|woff2|otf|typ|icc|png|svg|pem)$/u.test(
+          base,
+        )
+      ) {
         if (!existsSync(base)) {
           panic(
             `${label} asset import ${specifier} from ${relative} cannot be resolved`,
           );
         }
+        continue;
+      }
+      const known = sourceTargets.get(base);
+      if (known) {
+        pending.push(known);
         continue;
       }
       const sourceBase = base.replace(/\.(?:js|mjs|cjs)$/u, "");
@@ -180,8 +217,11 @@ export const valueImportClosure = ({
           `${label} import ${specifier} from ${relative} cannot be resolved`,
         );
       }
-      pending.push(repoRelativePath(root, target));
+      const modulePath = repoRelativePath(root, target);
+      sourceTargets.set(base, modulePath);
+      pending.push(modulePath);
     }
+    edges?.set(relative, pending.slice(start));
   }
   return found;
 };
