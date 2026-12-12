@@ -76,11 +76,11 @@ const isStaticConstPattern = (scope: Scope, node: unknown): boolean => {
     return false;
   }
   const variable = findVariableInScope(scope, unwrapped.name);
-  if (variable === null || variable.defs.length !== 1) {
+  if (variable?.defs.length !== 1) {
     return false;
   }
   const def = variable.defs.at(0);
-  if (def === undefined || def.type !== "Variable") {
+  if (def?.type !== "Variable") {
     return false;
   }
   const decl = def.parent;
