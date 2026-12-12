@@ -77,8 +77,7 @@ export type BulkLoadWriteDoor = <T>(
   work: (
     scopedDb: ScopedDb,
     laneSignal: AbortSignal,
-    // Direct database callers without a maintenance lane have no root handle.
-    lane?: BulkLoadLane,
+    lane: BulkLoadLane,
   ) => Promise<T>,
 ) => Promise<{ type: "ran"; value: T } | { type: "busy" }>;
 
@@ -347,7 +346,8 @@ type ChunkAttempt =
       foldMs: number;
       fold:
         | PopulationFoldSummary
-        | { outcome: "failed" | "cancelled" | "unavailable" };
+        | { outcome: "failed" }
+        | { outcome: "cancelled" };
       chunkMs: number;
       sleepMs: number;
     }
@@ -374,6 +374,18 @@ const operatorCancelled = (
 
 type CommittedChunk = Extract<ChunkAttempt, { type: "committed" }>;
 
+const foldLogFields = ({ fold, foldMs }: CommittedChunk) => {
+  const summary =
+    fold.outcome === "failed" || fold.outcome === "cancelled" ? null : fold;
+  return {
+    foldMs,
+    foldOutcome: fold.outcome,
+    foldDeltas: summary?.deltas ?? null,
+    foldCalendarDeltas: summary?.calendarDeltas ?? null,
+    foldSteps: summary?.steps ?? null,
+  };
+};
+
 const foldCommittedChunk = async (
   context: RunContext,
   {
@@ -382,15 +394,12 @@ const foldCommittedChunk = async (
     shardId,
     fromRecord,
   }: {
-    lane: BulkLoadLane | undefined;
+    lane: BulkLoadLane;
     signal: AbortSignal;
     shardId: string;
     fromRecord: number;
   },
 ): Promise<CommittedChunk["fold"]> => {
-  if (lane === undefined) {
-    return { outcome: "unavailable" };
-  }
   const fold = await Result.tryPromise({
     try: async () => await lane.foldPopulation(),
     catch: (cause: unknown) => cause,
@@ -750,8 +759,7 @@ const loadNextChunk = async (
         phaseDependentsMs: phases.dependentsMs,
         phaseRecordMs: phases.recordMs,
         phaseCommitMs: phases.commitMs,
-        foldMs: tried.foldMs,
-        ...tried.fold,
+        ...foldLogFields(tried),
         ...counters,
         walBytesPerDecision: delta === null ? null : delta.walBytes / decisions,
         tuplesInsertedPerDecision:

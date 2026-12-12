@@ -1061,10 +1061,24 @@ test("folds once per durable chunk and continues after a fold failure without re
   );
   expect(commits.at(0)?.fields).toMatchObject({
     foldMs: expect.any(Number),
-    outcome: "failed",
+    foldOutcome: "failed",
+    foldDeltas: null,
+    foldCalendarDeltas: null,
+    foldSteps: null,
   });
+  for (const { fields } of commits) {
+    for (const key of Object.keys(folded)) {
+      expect(fields).not.toHaveProperty(key);
+    }
+  }
   for (const { fields } of commits.slice(1)) {
-    expect(fields).toMatchObject({ foldMs: expect.any(Number), ...folded });
+    expect(fields).toMatchObject({
+      foldMs: expect.any(Number),
+      foldOutcome: folded.outcome,
+      foldDeltas: folded.deltas,
+      foldCalendarDeltas: folded.calendarDeltas,
+      foldSteps: folded.steps,
+    });
   }
   expect(
     run.logs
@@ -1117,6 +1131,15 @@ test("operator cancellation during the fold stops after one committed chunk", as
     summary: { inserted: run.chunking.initial, refusedTries: 0 },
   });
   expect((await storedDocuments()).length).toBe(run.chunking.initial);
+  expect(
+    run.logs.find(({ event }) => event === "case_law.bulk_load.chunk_committed")
+      ?.fields,
+  ).toMatchObject({
+    foldOutcome: "cancelled",
+    foldDeltas: null,
+    foldCalendarDeltas: null,
+    foldSteps: null,
+  });
 });
 
 test("a failed chunk transaction never starts a fold", async () => {
