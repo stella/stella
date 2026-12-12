@@ -1,3 +1,6 @@
+// parser-output-unchanged: ASCII folding retains one UTF-16 unit per character and the same case mapping.
+// parser-output-unchanged: [case-law-reviews] ASCII folding retains one UTF-16 unit per character and the same case mapping.
+// parser-output-unchanged: [case-law-citations] ASCII folding retains one UTF-16 unit per character and the same case mapping.
 // parser-output-unchanged: `findSearchMatchRanges` hands its scan to `findFoldedRanges` with the same folded content, query and budget; the ranges it returns are unchanged.
 // parser-output-unchanged: match-case, match-diacritics and whole-word options are opt-in; without them every fold and range is unchanged.
 
