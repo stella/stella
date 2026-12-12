@@ -16,12 +16,12 @@ import { captureSessionQueryOwner } from "@/lib/account/auth-query-owner";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { sessionOptions } from "@/lib/auth-query-options";
 import { readQueryResult } from "@/lib/errors/query-result";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   getWorkspaceRealtimeQueryActions,
   organizationResourceQueryActions,
   resourceMutation,
-  resourceQueryOptions,
 } from "@/lib/workspace-realtime";
 import { applyWorkspaceRealtimeQueryActions } from "@/lib/workspace-sse";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";

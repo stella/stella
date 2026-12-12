@@ -34,8 +34,8 @@ import {
 } from "@/lib/files/file-metadata-query.logic";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
 import type { QueryOptionsInput } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 type FileByFieldIdKey = FileMetadataQueryKey;
 

@@ -5,8 +5,8 @@ import type { RecordingTranscriptionRunStatus } from "@stll/api-contract/recordi
 
 import { api } from "@/lib/api";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 const RUN_POLL_INTERVAL_MS = 2000;
 

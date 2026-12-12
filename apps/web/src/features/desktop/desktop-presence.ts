@@ -10,7 +10,7 @@ import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { captureQueryError, readQueryResult } from "@/lib/errors/query-result";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 export type DesktopPresenceType = DesktopPresence["type"];
 

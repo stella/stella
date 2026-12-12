@@ -5,8 +5,8 @@ import type { ChatBackgroundTasks } from "@stll/api-contract/chat-background-tas
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 type ChatBackgroundTasksThread = {
   activeOrganizationId: string;

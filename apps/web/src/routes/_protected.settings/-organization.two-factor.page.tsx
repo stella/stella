@@ -25,10 +25,8 @@ import {
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
-import {
-  resourceMutation,
-  resourceQueryOptions,
-} from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { OrganizationTwoFactorPageShell } from "./-organization.two-factor.pending";
 

@@ -42,7 +42,7 @@ export const RESOURCE_MUTATION_WRITES = {
     text: `
 import { queryOptions } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 export const fileOptions = (props: { id: string }) => resourceQueryOptions(
   queryOptions({ queryKey: ["file", props.id], queryFn: async () => props.id }),
   { resources: [RESOURCE_TYPE.ENTITY], scope: { type: "organization", organizationId } },
@@ -57,7 +57,7 @@ export const textFileOptions = (props: { id: string }) => resourceQueryOptions(
     file: "apps/web/src/lib/files/file-metadata-query.ts",
     text: `
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 export const fileMetadataQueryOptions = (props: { id: string }) => resourceQueryOptions(
   { queryKey: ["file-metadata", props.id], queryFn: async () => props.id },
   { resources: [RESOURCE_TYPE.ENTITY], scope: props.workspaceId
@@ -72,7 +72,8 @@ export const fileMetadataOptions = fileMetadataQueryOptions;
     text: `
 import { queryOptions } from "@tanstack/react-query";
 import { useMutation } from "@tanstack/react-query";
-import { resourceMutation, resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { useQuery } from "@tanstack/react-query";
 import { fileOptions, textFileOptions } from "@/lib/files/queries";
@@ -407,7 +408,7 @@ test("chained query receivers preserve the executing reader call", () => {
           file: "apps/web/src/features.ts",
           text: `
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 export const read = () => ${receiver}.${method}(resourceQueryOptions(
   { queryKey: ["reader"], queryFn: async () => [] },
   { resources: [RESOURCE_TYPE.ENTITY], scope: { type: "organization", organizationId } },
@@ -440,7 +441,7 @@ test("resource-independent readers require an explicit closed declaration", () =
         file: "apps/web/src/features.ts",
         text: `
 import { queryOptions } from "@tanstack/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 export const options = resourceQueryOptions(queryOptions({ queryKey: ["immutable"], queryFn: async () => [] }), ${config.text});`,
       },
     ];
@@ -573,7 +574,7 @@ test("custom query wrapper coverage requires tagged options to reach every reade
       text: `
 import { useQuery } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 ${wrapper}
 const tagged = resourceQueryOptions(
   { queryKey: ["tagged"], queryFn: async () => [] },
@@ -608,7 +609,7 @@ test("query wrappers lose coverage when their options parameter or aliases are m
       text: `
 import { useQuery } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 const useWrappedQuery = (options: unknown) => {
   const alias = options;
   ${mutation}
@@ -642,7 +643,7 @@ test("query wrappers require every nested wrapper to forward tagged options", ()
       text: `
 import { useQuery } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 const useForwardingQuery = (options: unknown) => useQuery(options);
 const useIgnoringQuery = (_options: unknown) => useQuery({ queryKey: ["plain"], queryFn: async () => [] });
 const useBothQueries = (options: unknown) => {
@@ -671,7 +672,7 @@ test("invalid resource reader metadata cannot be seeded into the baseline", () =
 import { queryOptions } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 export const invalidQuery = () => useQuery(resourceQueryOptions(
   queryOptions({ queryKey: ["invalid"], queryFn: async () => [] }),
   { resources: [RESOURCE_TYPE.MISSING], scope: { type: "organization", organizationId } },
@@ -696,7 +697,7 @@ test("a reader is kept current in place only by registered writes it names liter
 import { queryOptions } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 export const runQuery = () => useQuery(resourceQueryOptions(
   queryOptions({ queryKey: ["run"], queryFn: async () => [] }),
   {
@@ -735,7 +736,7 @@ test("conditional reader scope is accepted only when both branches are valid", (
       file: "apps/web/src/features.ts",
       text: `
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 export const invalidQuery = () => resourceQueryOptions(
   { queryKey: ["invalid"], queryFn: async () => [] },
   { resources: [RESOURCE_TYPE.ENTITY], scope: isMatter
@@ -991,7 +992,7 @@ test("reader options retain coverage only while every alias is untouched", () =>
       text: `
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 const options = resourceQueryOptions(
   queryOptions({ queryKey: ["entities"], queryFn: async () => [] }),
   { resources: [RESOURCE_TYPE.ENTITY], scope: { type: "organization", organizationId } },
@@ -1030,7 +1031,7 @@ test("tagged reader spreads allow only explicit non-computed overrides", () => {
       text: `
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 const options = resourceQueryOptions(
   queryOptions({ queryKey: ["entities"], queryFn: async () => [] }),
   { resources: [RESOURCE_TYPE.ENTITY], scope: { type: "organization", organizationId } },
@@ -1215,7 +1216,7 @@ test("a parameter factory shadows its function expression's tagged return", () =
     {
       file: "apps/web/src/features.ts",
       text: `import { useQuery } from "@tanstack/react-query";
-        import { resourceQueryOptions } from "@/lib/workspace-realtime";
+        import { resourceQueryOptions } from "@/lib/resource-query-options";
         import { RESOURCE_TYPE } from "@stll/api-contract";
         export const build = function options(options) {
           useQuery(options());
@@ -1712,7 +1713,7 @@ test("workspace-set reader scopes require their exact identity without becoming 
       text: `
       import { queryOptions } from "@tanstack/react-query";
       import { RESOURCE_TYPE } from "@stll/api-contract";
-      import { resourceQueryOptions } from "@/lib/workspace-realtime";
+      import { resourceQueryOptions } from "@/lib/resource-query-options";
       export const batchOptions = (workspaceIds: readonly string[]) => resourceQueryOptions(
         queryOptions({ queryKey: ["batch", workspaceIds], queryFn: async () => [] }),
         { resources: [RESOURCE_TYPE.WORKSPACE], scope: ${scope} },
@@ -1911,7 +1912,7 @@ const importedAuthReaderSources = ({
     text: `
 import { queryOptions } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 ${owner} roleOptions = resourceQueryOptions(queryOptions({
   queryKey: ["role"], queryFn: async () => "member",
 }), ${metadata});

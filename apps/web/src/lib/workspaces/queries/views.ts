@@ -6,8 +6,8 @@ import { getMessageLocale } from "@/i18n/i18n-store";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import {
   type CachedWorkspaceView,
   selectAvailableWorkspaceViews,

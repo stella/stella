@@ -16,7 +16,7 @@ import {
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import type { SignedInDevice } from "@/routes/_protected.settings/-account.security.logic";
 import {
   SECURITY_SUMMARY_CLASS,

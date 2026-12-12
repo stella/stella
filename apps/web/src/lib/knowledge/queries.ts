@@ -25,13 +25,13 @@ import {
   type ChatSkillAvailabilityQuery,
 } from "@/lib/prompts/chat-skill-availability.logic";
 import type { QueryOptionsInput } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import {
   agentSkillsQueryRoot,
   mcpQueryRoot,
 } from "@/lib/resource-query-roots.logic";
 import type { SafeId } from "@/lib/safe-id";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 // ── Key factory ─────────────────────────────────────
 

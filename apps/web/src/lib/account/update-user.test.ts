@@ -17,11 +17,11 @@ import {
 import { rootKeys } from "@/lib/auth-query-options";
 import { APIError } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import {
   installSessionCacheGuard,
   settleAuthTransition,
 } from "@/lib/session-cache-guard";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { calendarTasksOptions } from "@/lib/workspaces/queries/calendar-tasks";
 import { taskDetailOptions, taskKeys } from "@/lib/workspaces/queries/tasks";
 

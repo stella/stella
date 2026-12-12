@@ -14,9 +14,9 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { sellerProfilesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 export const sellerProfilesKeys = {
   all: sellerProfilesQueryRoot,

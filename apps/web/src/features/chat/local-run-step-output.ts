@@ -19,8 +19,8 @@ import { localRunStepOutputStaleTime } from "@/features/chat/local-run-step-outp
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { iterateCursorPages } from "@/lib/infinite-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import type { SafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 type LocalRunStepOutputKey = {
   activeOrganizationId: string;

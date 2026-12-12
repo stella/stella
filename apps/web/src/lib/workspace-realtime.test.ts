@@ -20,13 +20,13 @@ import {
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
+import { resourceQueryOptions } from "./resource-query-options";
 import {
   getWorkspaceRealtimeQueryActions,
   getWorkspaceReconnectQueryActions,
   isWorkspaceQueryKey,
   parseWorkspaceRealtimeMessage,
   resourceMutation,
-  resourceQueryOptions,
   WORKSPACE_REALTIME_QUERY_ACTION,
 } from "./workspace-realtime";
 

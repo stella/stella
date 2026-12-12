@@ -9,7 +9,7 @@ import {
   type FileMetadataQueryKey,
   fileMetadataQueryKey,
 } from "@/lib/files/file-metadata-query.logic";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 type FileMetadataOptions = FileMetadataQueryKey & { enabled?: boolean };
 

@@ -39,8 +39,8 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 
 /** How long typing settles before the switcher asks the server again. */

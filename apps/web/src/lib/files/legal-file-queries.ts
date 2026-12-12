@@ -17,7 +17,7 @@ import {
   filesKeys,
   parseSuccessBody,
 } from "@/lib/files/queries";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 
 // Only the legal file viewers, each a lazy chunk, read these, so none of it
 // loads at startup.

@@ -23,8 +23,8 @@ import { fetchSession, sessionOptions } from "@/lib/auth-queries";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { ensureRouteQueryData } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { isCurrentDocumentSession } from "@/lib/session-cache-guard";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 type DocumentUser = { id: string; locale: string | null } | null;
 type DocumentLocaleFingerprint = `${string}:${string}`;

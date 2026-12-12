@@ -10,9 +10,9 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { filesKeys, parseSuccessBody } from "@/lib/files/queries";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 /** One part of a stored file: the file's field and the part's address. */
 export type FilePartKey = {
