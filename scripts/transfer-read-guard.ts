@@ -1064,15 +1064,25 @@ class TransferReadInspector {
     return findings;
   };
 }
+const isExcludedTransferPath = (file: string): boolean =>
+  file.includes("/node_modules/") ||
+  file.endsWith(".d.ts") ||
+  file.endsWith(".test.ts") ||
+  file.endsWith(".test.tsx") ||
+  file.includes("/tests/");
+
+const TRANSFER_SCAN_GLOBS = [
+  new Bun.Glob("apps/**/src/**/*.{ts,tsx}"),
+  new Bun.Glob("packages/**/src/**/*.{ts,tsx}"),
+];
+
+const TRANSFER_CANDIDATE_RE = /\btimeout(?:Ms)?\b|AbortSignal|\blimit\b/u;
+
 export const findTransferReads = (
   file: string,
   source: string,
 ): ReadFinding[] => {
-  if (
-    file.endsWith(".test.ts") ||
-    file.endsWith(".test.tsx") ||
-    file.includes("/tests/")
-  ) {
+  if (isExcludedTransferPath(file)) {
     return [];
   }
   return new TransferReadInspector({ file, source }).scan();
@@ -1180,16 +1190,13 @@ export const compareTransferBaseline = (
 
 export const scanTransferTree = async (): Promise<ReadFinding[]> => {
   const found: ReadFinding[] = [];
-  for (const pattern of [
-    "apps/**/src/**/*.{ts,tsx}",
-    "packages/**/src/**/*.{ts,tsx}",
-  ]) {
-    for await (const file of new Bun.Glob(pattern).scan({ cwd: REPO_ROOT })) {
-      if (file.includes("/node_modules/") || file.endsWith(".d.ts")) {
+  for (const glob of TRANSFER_SCAN_GLOBS) {
+    for await (const file of glob.scan({ cwd: REPO_ROOT })) {
+      if (isExcludedTransferPath(file)) {
         continue;
       }
       const source = await Bun.file(path.join(REPO_ROOT, file)).text();
-      if (!/\btimeout(?:Ms)?\b|AbortSignal|\blimit\b/u.test(source)) {
+      if (!TRANSFER_CANDIDATE_RE.test(source)) {
         continue;
       }
       found.push(...findTransferReads(file, source));
