@@ -32,6 +32,14 @@ const pushAbsoluteBudgetViolations = ({
   if (budget === undefined) {
     return;
   }
+  for (const ceiling of [
+    budget.maxStatements,
+    budget.maxTransactionRoundTrips,
+  ]) {
+    if (ceiling !== undefined && (!Number.isInteger(ceiling) || ceiling < 0)) {
+      panic("Scaling absolute budgets require nonnegative integer ceilings");
+    }
+  }
   const peakStatements = Math.max(small.statements, large.statements);
   if (
     budget.maxStatements !== undefined &&

@@ -375,9 +375,13 @@ describe("the member's active chat runs", () => {
         expect(at10.rows).toBe(ACTIVE_RUNS_PAGE);
         expect(at200.rows).toBe(ACTIVE_RUNS_PAGE);
         expect(at10.statements).toBeGreaterThan(0);
-        expect(readScalingViolations({ small: at10, large: at200 })).toEqual(
-          [],
-        );
+        expect(
+          readScalingViolations({
+            small: at10,
+            large: at200,
+            budget: { maxStatements: 2, maxTransactionRoundTrips: 0 },
+          }),
+        ).toEqual([]);
       } finally {
         await large.cleanup();
       }

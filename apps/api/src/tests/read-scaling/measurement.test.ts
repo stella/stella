@@ -66,6 +66,20 @@ describe("fixed-page read scaling", () => {
         budget: { maxStatements: 5, maxTransactionRoundTrips: 2 },
       }),
     ).toEqual([]);
+    expect(() =>
+      readScalingViolations({
+        small,
+        large: small,
+        budget: { maxStatements: -1, maxTransactionRoundTrips: 2 },
+      }),
+    ).toThrow("nonnegative integer ceilings");
+    expect(() =>
+      readScalingViolations({
+        small,
+        large: small,
+        budget: { maxStatements: 5, maxTransactionRoundTrips: 1.5 },
+      }),
+    ).toThrow("nonnegative integer ceilings");
   });
 });
 

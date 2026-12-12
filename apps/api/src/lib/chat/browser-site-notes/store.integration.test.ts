@@ -500,7 +500,13 @@ test("Settings reads the same work for the member's notes whatever a colleague k
       const at200 = await browserSiteNotesScalingScenario.measure(large);
       expect(at10.rows).toBe(BROWSER_SITE_NOTES_PAGE);
       expect(at200.rows).toBe(BROWSER_SITE_NOTES_PAGE);
-      expect(readScalingViolations({ small: at10, large: at200 })).toEqual([]);
+      expect(
+        readScalingViolations({
+          small: at10,
+          large: at200,
+          budget: { maxStatements: 2, maxTransactionRoundTrips: 0 },
+        }),
+      ).toEqual([]);
     } finally {
       await large.cleanup();
     }

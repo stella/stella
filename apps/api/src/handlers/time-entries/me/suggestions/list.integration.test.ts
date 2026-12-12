@@ -421,7 +421,13 @@ describe("my suggestion range", () => {
       expect(at10.rows).toBe(10);
       expect(at200.rows).toBe(10);
       expect(at10.statements).toBeGreaterThan(0);
-      expect(readScalingViolations({ small: at10, large: at200 })).toEqual([]);
+      expect(
+        readScalingViolations({
+          small: at10,
+          large: at200,
+          budget: { maxStatements: 13, maxTransactionRoundTrips: 0 },
+        }),
+      ).toEqual([]);
     } finally {
       await small.cleanup();
       await large.cleanup();

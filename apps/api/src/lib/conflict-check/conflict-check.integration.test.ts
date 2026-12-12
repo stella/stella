@@ -430,10 +430,18 @@ describe("conflict check read scaling", () => {
         expect(list10.rows).toBe(CONFLICT_CHECKS_PAGE);
         expect(list200.rows).toBe(CONFLICT_CHECKS_PAGE);
         expect(
-          readScalingViolations({ small: list10, large: list200 }),
+          readScalingViolations({
+            small: list10,
+            large: list200,
+            budget: { maxStatements: 2, maxTransactionRoundTrips: 0 },
+          }),
         ).toEqual([]);
         expect(
-          readScalingViolations({ small: read10, large: read200 }),
+          readScalingViolations({
+            small: read10,
+            large: read200,
+            budget: { maxStatements: 3, maxTransactionRoundTrips: 0 },
+          }),
         ).toEqual([]);
       } finally {
         await large.cleanup();

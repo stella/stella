@@ -101,6 +101,7 @@ import {
   unmanagedTransitionTables,
 } from "./status-write-shapes";
 import { countTestDatabaseHandleCasts } from "./test-database-handle-casts";
+import { countUnboundedScalingAssertions } from "./unbounded-scaling-assertions";
 import { countUndeclaredApiClientWrites } from "./undeclared-api-client-writes";
 import {
   countUnsignalledSkips,
@@ -4105,6 +4106,20 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
   },
   {
     scope: "file",
+    id: "unbounded-scaling-assertions",
+    description:
+      "`readScalingViolations` and `writeScalingViolations` calls that omit `budget: { maxStatements, maxTransactionRoundTrips }`: flat-vs-cardinality comparison alone misses constant regressions (e.g. 2 -> 4 queries at both N=10 and N=200). Every new scaling test must pass explicit absolute statement and transaction ceilings; each file's count can only shrink",
+    include: ["apps/api/src/**/*.test.ts"],
+    exclude: (file) =>
+      isExcludedTestInclusiveSource(file) ||
+      file === "apps/api/src/tests/read-scaling/measurement.test.ts",
+    perFile: true,
+    growth: "shrink-only",
+    count: ((content, { file }) =>
+      countUnboundedScalingAssertions(content, file)) satisfies FileCounter,
+  },
+  {
+    scope: "file",
     id: "inline-timestamp-cursor-sql",
     description:
       "Z-less PostgreSQL microsecond cursor formats and inline UTC timestamp re-anchors outside db-pagination and non-cursor date arithmetic",
@@ -5828,6 +5843,21 @@ const SELF_TEST_TEST_DATABASE_HANDLE_CASTS = [
 ].join("\n");
 const EXPECTED_TEST_DATABASE_HANDLE_CASTS = 3;
 
+// Counted: scaling comparisons without a complete absolute budget.
+// Not counted: comparisons with explicit maxStatements + maxTransactionRoundTrips
+// or a delegated budget reference.
+const SELF_TEST_UNBOUNDED_SCALING_ASSERTIONS = [
+  'import { readScalingViolations, writeScalingViolations } from "@/api/tests/read-scaling/measurement";',
+  "readScalingViolations({ small, large });",
+  "writeScalingViolations({ small, large, budget: { maxStatements: 4 } });",
+  "readScalingViolations(measurements);",
+  "readScalingViolations({ small, large, budget: { maxStatements: 4, maxTransactionRoundTrips: 1 } });",
+  "writeScalingViolations({ small, large, budget: scenario.budget });",
+  "readScalingViolations({ small, large, budget });",
+  "",
+].join("\n");
+const EXPECTED_UNBOUNDED_SCALING_ASSERTIONS = 3;
+
 const DIRECT_ERROR_FIXTURE_LINES = [
   "stellaToast.add({ title: error instanceof Error ? error.message : fallback });",
   "stellaToast.add({ title: error.message ?? fallback });",
@@ -7502,6 +7532,11 @@ const runSelfTest = (): number => {
     );
     writeFixture(
       root,
+      "apps/api/src/tests/read-scaling/unbounded-scaling.db.test.ts",
+      SELF_TEST_UNBOUNDED_SCALING_ASSERTIONS,
+    );
+    writeFixture(
+      root,
       "apps/api/scripts/implicit-root-connection.ts",
       SELF_TEST_IMPLICIT_ROOT_CONNECTION,
     );
@@ -7965,6 +8000,7 @@ const runSelfTest = (): number => {
       ],
       ["inline-timestamp-cursor-sql", EXPECTED_INLINE_TIMESTAMP_CURSOR_SQL],
       ["test-database-handle-casts", EXPECTED_TEST_DATABASE_HANDLE_CASTS],
+      ["unbounded-scaling-assertions", EXPECTED_UNBOUNDED_SCALING_ASSERTIONS],
     ] as const;
     for (const [id, expected] of sharedHelperMetricExpectations) {
       const metric = requireSnapshot(snapshot, id);

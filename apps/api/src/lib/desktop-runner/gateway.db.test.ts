@@ -1528,7 +1528,13 @@ describe("upgrade scaling", () => {
     const large = await desktopRunnerUpgradeScalingScenario.measure(fixture);
 
     expect(small.statements).toBeGreaterThan(0);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 10, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -5627,7 +5633,13 @@ describe("chat turns on a computer", () => {
     }
     const large = await chatBackgroundTasksScalingScenario.measure(fixture);
     expect(small.statements).toBeGreaterThan(0);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 1, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
     expect(
       (await counted.readBackgroundTasks({ owner, threadId })).unwrap(),
     ).toBe(20);
@@ -5653,7 +5665,13 @@ describe("chat turns on a computer", () => {
     }
     const large = await chatLocalRunnersScalingScenario.measure(fixture);
     expect(small.statements).toBeGreaterThan(0);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 1, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
   });
 
   test("a computer that goes away mid-turn keeps the turn waiting until it returns, and the chat is told both", async () => {
@@ -8260,7 +8278,13 @@ describe("undoing the file changes made since a message", () => {
     await refusedUndos(1, 20);
     const large = await chatLocalFilesUndoScalingScenario.measure(fixture);
     expect(small.statements).toBeGreaterThan(0);
-    expect(readScalingViolations({ small, large })).toEqual([]);
+    expect(
+      readScalingViolations({
+        small,
+        large,
+        budget: { maxStatements: 10, maxTransactionRoundTrips: 0 },
+      }),
+    ).toEqual([]);
     await desktop.close();
   });
 
