@@ -6828,6 +6828,7 @@ const config = defineConfig({
               "apps/api/src/env-base-schema.ts",
               // Content encryption validates only its key, so online repair
               // does not pull in unrelated worker S3 and Redis settings.
+              "apps/api/src/env-aws.ts",
               "apps/api/src/env-content-encryption.ts",
               "apps/api/src/env-db-load-gate.ts",
               "apps/api/src/env-online-index.ts",

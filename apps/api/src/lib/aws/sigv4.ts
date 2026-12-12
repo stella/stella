@@ -3,15 +3,10 @@ import { Result, TaggedError } from "better-result";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import { type AwsRuntimeEnv, readAwsRuntimeEnv } from "@/api/env-aws";
 import { safeAwsServiceFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
-import {
-  type AwsRuntimeCredentials,
-  readAwsRuntimeEnv,
-  resolveAwsRuntimeCredentials,
-} from "@/api/lib/s3";
+import type { AwsRuntimeCredentials } from "@/api/lib/s3";
 import type { SafeOutboundFetchResponse } from "@/api/lib/safe-outbound-fetch";
-
-type AwsRuntimeEnv = Record<string, string | undefined>;
 
 export type AwsCredentials = {
   accessKeyId: string;
@@ -225,11 +220,13 @@ export const resolveAwsDefaultCredentials = async ({
   }
 
   const runtime = await Result.tryPromise({
-    try: async (): Promise<AwsRuntimeCredentials | null> =>
-      await resolveAwsRuntimeCredentials({
+    try: async (): Promise<AwsRuntimeCredentials | null> => {
+      const { resolveAwsRuntimeCredentials } = await import("@/api/lib/s3");
+      return await resolveAwsRuntimeCredentials({
         runtimeEnv,
         ...(signal === undefined ? {} : { signal }),
-      }),
+      });
+    },
     catch: (cause) =>
       new AwsRequestError({
         code: "missing-credentials",
