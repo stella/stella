@@ -16,8 +16,8 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { matchCzechDeclinedName } from "@/api/handlers/case-law/judges/czech-declined-name";
+import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import type { SafeId } from "@/api/lib/branded-types";
-import { judgeNameKey } from "@/api/lib/case-law/judge-name";
 import { judgeNameStorage } from "@/api/lib/case-law/judge-name-storage";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
 import { executedRows } from "@/api/lib/db/executed-rows";

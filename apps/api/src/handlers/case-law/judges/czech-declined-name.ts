@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { judgeNameKey } from "@/api/lib/case-law/judge-name";
+import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 
 /**
  * Find the roster row a Czech name printed in a declined case form belongs to.

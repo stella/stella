@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { getColumns } from "drizzle-orm";
 
 import { caseLawDecisionJudges } from "@/api/db/schema";
-import { judgeNameKey } from "@/api/lib/case-law/judge-name";
+import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 
 /** PostgreSQL counts a varchar's width in characters, not UTF-16 units. */
 const characterCount = (value: string): number => Array.from(value).length;

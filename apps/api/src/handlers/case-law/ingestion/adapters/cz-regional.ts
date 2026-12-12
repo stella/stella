@@ -1,4 +1,3 @@
-// parser-output-unchanged: the judge name helpers moved to lib/case-law with the same behavior.
 // parser-output-unchanged: Annual count validation and sequencing do not change document parsing.
 // parser-output-unchanged: Transport status provenance changes failed count reads and preserves parsed decisions.
 // parser-output-unchanged: [cz-regional] Empty-page refusal preserves accepted listing rows and documents.
@@ -105,6 +104,7 @@ import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import { czRegionalPublisherMetadataConflicts } from "@/api/handlers/case-law/ingestion/adapters/cz-regional-metadata-conflicts";
+import { stripAcademicTitles } from "@/api/handlers/case-law/judges/judge-name";
 // parser-output-unchanged: Census court evidence is carried beside listing identity and payload; parsed decisions and persisted reconciliation keys are unchanged.
 import { observedCensusCourt } from "@/api/lib/case-law/census-listing-identity";
 import {
@@ -113,7 +113,6 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
-import { stripAcademicTitles } from "@/api/lib/case-law/judge-name";
 import { addUtcDays } from "@/api/lib/dates";
 import {
   READ_OUTCOME_METADATA_KEY,

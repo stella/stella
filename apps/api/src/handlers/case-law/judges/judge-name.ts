@@ -1,4 +1,3 @@
-// parser-output-unchanged: the judge name helpers moved to lib/case-law with the same behavior.
 import { stripUnicodeMarks } from "@stll/text-normalize";
 
 /**

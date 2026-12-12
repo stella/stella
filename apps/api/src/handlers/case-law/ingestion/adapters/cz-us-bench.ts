@@ -1,11 +1,10 @@
-// parser-output-unchanged: the judge name helpers moved to lib/case-law with the same behavior.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 import { panic } from "better-result";
 
 import type { CzechDeclinedDecisionJudge } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 
-import { stripAcademicTitles } from "@/api/lib/case-law/judge-name";
+import { stripAcademicTitles } from "@/api/handlers/case-law/judges/judge-name";
 
 /**
  * The bench a Czech Constitutional Court decision states in its opening

@@ -17,7 +17,7 @@ import { stripDiacritics } from "@stll/text-normalize";
 import {
   judgeNameKey,
   stripAcademicTitles,
-} from "@/api/lib/case-law/judge-name";
+} from "@/api/handlers/case-law/judges/judge-name";
 
 /**
  * Invented names built from ordinary Czech given names and surnames, each

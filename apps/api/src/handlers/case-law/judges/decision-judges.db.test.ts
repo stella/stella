@@ -28,9 +28,9 @@ import {
   replaceDecisionJudges,
 } from "@/api/handlers/case-law/judges/decision-judges";
 import type { RelinkUnmatchedDecisionJudgesPage } from "@/api/handlers/case-law/judges/decision-judges";
+import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { judgeNameKey } from "@/api/lib/case-law/judge-name";
 import {
   resetLogSinkForTesting,
   setLogSinkForTesting,
