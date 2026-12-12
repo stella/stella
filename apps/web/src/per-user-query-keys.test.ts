@@ -506,7 +506,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "chat/threads/list.ts": {
     kind: "keyed",
     calls: ["api.chat.threads.get"],
-    files: ["features/chat/queries.ts"],
+    files: ["features/chat/grouped-threads-query.ts"],
     keys: () => [
       chatKeys.groupedThreads({ activeOrganizationId: ORG, userId: USER }),
     ],

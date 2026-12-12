@@ -7,6 +7,7 @@ import {
   documentReviewPartiesOptions,
   documentReviewRunsOptions,
 } from "@/components/ai-suggestions/document-review-queries";
+import { readDocxDocument } from "@/components/docx/docx-document-cache";
 import { DOCUMENT_PANE_SEARCH_VALUES } from "@/components/inspector/document-pane";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { getNativeOfficeViewerFormat } from "@/lib/consts";
@@ -66,7 +67,7 @@ export const Route = createFileRoute(
     field: search.field,
     pane: search.pane,
   }),
-  loader: async ({ context, params, deps }) => {
+  loader: async ({ cause, context, params, deps }) => {
     // Mirror the component guard: the entity query only runs when both `entity`
     // and `field` are present (otherwise the route redirects without mounting
     // the detail view). Prime it so the fetch starts during navigation instead
@@ -140,10 +141,9 @@ export const Route = createFileRoute(
     // usePDFStore, but on a cold navigation that store is only just created
     // (PDFProvider seeds it from this same search param, see `key={fieldId}`
     // below), so the value is already known here. Only PDF-family fields
-    // render through PdfViewer/fileOptions; docx fields take an entirely
-    // different display path (DocxBrowserEditor/fieldFileOptions) that never
-    // reads fileOptions, while XLSX/PPTX need their originals. Gate each
-    // prefetch on the resolved mimeType so no unused derivative is downloaded.
+    // render through PdfViewer/fileOptions ("display"); DOCX, XLSX, and PPTX
+    // fields read their originals through fileOptions ("native-display"). Gate
+    // each prefetch on the resolved mimeType so no unused derivative is downloaded.
     const field = entity.fields.find((f) => f.id === deps.field);
 
     // The DOCX editor hydrates its review store from persisted AI suggestions
@@ -245,15 +245,40 @@ export const Route = createFileRoute(
       field?.content.type === "file"
         ? getNativeOfficeViewerFormat(field.content.mimeType)
         : null;
-    if (officeViewerFormat !== null) {
+    // Start DOCX native-display bytes alongside the other confirmed-field reads
+    // so opening a DOCX does not wait for DocxBrowserEditor to mount before
+    // requesting the file URL and content. Skip link-hover preloads because
+    // file URL resolution records an audited delivery.
+    const shouldPrefetchDocxNativeDisplay = isDocxField && cause !== "preload";
+    if (shouldPrefetchDocxNativeDisplay || officeViewerFormat !== null) {
+      const nativeDisplayOptions = fileOptions({
+        workspaceId: params.workspaceId,
+        fieldId: deps.field,
+        purpose: "native-display",
+      });
+      if (
+        shouldPrefetchDocxNativeDisplay &&
+        context.queryClient.getQueryData(nativeDisplayOptions.queryKey) ===
+          undefined
+      ) {
+        const cachedDocx = readDocxDocument({
+          workspaceId: params.workspaceId,
+          fileFieldId: deps.field,
+        });
+        if (cachedDocx !== null) {
+          context.queryClient.setQueryData(
+            nativeDisplayOptions.queryKey,
+            cachedDocx.value,
+            {
+              updatedAt: cachedDocx.dataUpdatedAt,
+            },
+          );
+        }
+      }
       detached(
         prefetchRouteQuery(
           context.queryClient,
-          fileOptions({
-            workspaceId: params.workspaceId,
-            fieldId: deps.field,
-            purpose: "native-display",
-          }),
+          nativeDisplayOptions,
           (error: unknown) => {
             getAnalytics().captureError(error, {
               fingerprintKey:
