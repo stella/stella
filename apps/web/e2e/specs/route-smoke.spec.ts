@@ -614,6 +614,22 @@ const declareRouteSmokeGroup = ({
         ),
         contentType: "application/json",
       });
+      const depthChains = Object.fromEntries(
+        [...networkResults.entries()]
+          .toSorted(([a], [b]) => a.localeCompare(b))
+          .map(([route, metrics]) => [
+            route,
+            {
+              depth: metrics.depth,
+              depthChain: metrics.depthChain,
+              requestCount: metrics.requests.length,
+            },
+          ]),
+      );
+      await test.info().attach("observed-network-depth-chains", {
+        body: JSON.stringify(depthChains, null, 2),
+        contentType: "application/json",
+      });
       assertNetworkBaseline(networkResults, { requireAllRoutes });
     });
   });
