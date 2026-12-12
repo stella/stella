@@ -797,7 +797,6 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Komentář k občanskému zákoníku",
-    "worksCount": "{count, plural, one {# work} few {# works} many {# works} other {# works}}",
     "yearLabel": "Year"
   },
   "knowledge": {

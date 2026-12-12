@@ -797,7 +797,6 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "شرح القانون المدني",
-    "worksCount": "{count, plural, one {# work} zero {# works} two {# works} few {# works} many {# works} other {# works}}",
     "yearLabel": "Year"
   },
   "knowledge": {

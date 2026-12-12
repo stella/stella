@@ -797,7 +797,6 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Commentaire du Code civil",
-    "worksCount": "{count, plural, one {# work} many {# works} other {# works}}",
     "yearLabel": "Year"
   },
   "knowledge": {

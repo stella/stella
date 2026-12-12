@@ -4670,7 +4670,6 @@
   "internalLibrary.visibleToOrgHint": "Visible to organization",
   "internalLibrary.workTitleLabel": "Title",
   "internalLibrary.workTitlePlaceholder": "Civil Code Commentary",
-  "internalLibrary.worksCount": "{count, plural, one {# work} other {# works}}",
   "internalLibrary.yearLabel": "Year",
   "invoiceLink.credited": "This invoice has been credited in full; nothing is due.",
   "invoiceLink.downloadEInvoice.isdoc": "Download ISDOC",

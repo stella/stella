@@ -38,9 +38,8 @@ export const Route = createFileRoute("/knowledge/library_/$workId/$editionId")({
   },
   staticData: {
     presentation: routePresentation({
-      type: "label",
-      labelKey: "internalLibrary.title",
-      to: "/knowledge/library",
+      type: "knowledge-detail",
+      detail: "library",
     }),
   },
   head: () => ({ meta: [{ title: pageTitle("internalLibrary.title") }] }),

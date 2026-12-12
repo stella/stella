@@ -103,21 +103,6 @@ export const formatWorkKindLabel = (kind: string): string => {
   }
 };
 
-export const workKindSpineClass = (kind: string): string => {
-  switch (kind) {
-    case "commentary":
-      return "bg-primary/70";
-    case "monograph":
-      return "bg-option-sky";
-    case "textbook":
-      return "bg-option-violet";
-    case "manual":
-      return "bg-option-green";
-    default:
-      return "bg-border";
-  }
-};
-
 export const formatMetadataSourceLabel = (source: string): string => {
   switch (source) {
     case "docx_properties":

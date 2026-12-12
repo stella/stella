@@ -797,7 +797,6 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Civillikuma komentārs",
-    "worksCount": "{count, plural, one {# work} zero {# works} other {# works}}",
     "yearLabel": "Year"
   },
   "knowledge": {

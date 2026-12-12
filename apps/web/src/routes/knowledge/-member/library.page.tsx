@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import {
@@ -11,7 +11,6 @@ import {
 } from "@stll/api-contract/library";
 import { compareCodeUnit } from "@stll/collation";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
-import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
@@ -30,7 +29,6 @@ import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
 import {
   BookTextIcon,
-  InfoIcon,
   LibraryIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -66,7 +64,6 @@ import {
   formatStatuteEliChip,
   formatWorkKindLabel,
   presentLibraryRevisionStatus,
-  workKindSpineClass,
 } from "@/features/library/library-presentation";
 import {
   libraryKeys,
@@ -79,6 +76,7 @@ import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
@@ -433,6 +431,8 @@ const LibraryWorkRow = ({
   canCreate,
   canDelete,
   onSelectInspect,
+  onOpenReader,
+  onKeyDown,
   onUploadEdition,
   onDeleteWork,
 }: {
@@ -441,6 +441,8 @@ const LibraryWorkRow = ({
   canCreate: boolean;
   canDelete: boolean;
   onSelectInspect: () => void;
+  onOpenReader: () => void;
+  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
   onUploadEdition: () => void;
   onDeleteWork: () => void;
 }) => {
@@ -453,153 +455,146 @@ const LibraryWorkRow = ({
     ? presentLibraryRevisionStatus(primaryEdition.latestRevision)
     : null;
   const statuteChip = formatStatuteEliChip(work.primaryActEli);
+  const canOpenReader =
+    primaryEdition !== null && primaryEdition.activeRevisionId !== null;
+  const fileFormat = primaryEdition?.sourceFilename.includes(".")
+    ? primaryEdition.sourceFilename.split(".").at(-1)
+    : null;
+
+  const publicationYear = primaryEdition?.publicationYear ?? null;
 
   return (
-    <div
+    <li
       className={cn(
-        "group flex items-center gap-4 px-4 py-3.5",
-        isSelected ? "bg-muted/60" : "hover:bg-muted/30",
+        "group flex items-center gap-2 px-4 py-2",
+        isSelected ? "bg-muted/70" : "hover:bg-muted/35",
       )}
     >
-      <div
-        aria-hidden="true"
-        className={cn(
-          "h-11 w-1 shrink-0 rounded-full",
-          workKindSpineClass(work.workKind),
-        )}
-      />
+      <Button
+        aria-pressed={isSelected}
+        className="h-auto min-w-0 flex-1 justify-start text-start"
+        onClick={onSelectInspect}
+        onDoubleClick={() => {
+          if (canOpenReader) {
+            onOpenReader();
+          }
+        }}
+        onKeyDown={onKeyDown}
+        variant="ghost"
+      >
+        <span className="flex w-full min-w-0 items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <TruncatedText className="text-foreground min-w-0 text-sm leading-tight font-medium">
+                {work.title}
+              </TruncatedText>
+              {statuteChip ? (
+                <span className="bg-muted/70 text-muted-foreground text-2xs inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+                  <BookTextIcon className="size-3" />
+                  {statuteChip}
+                </span>
+              ) : null}
+            </div>
 
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-center gap-2">
-          {primaryEdition?.activeRevisionId ? (
-            <Link
-              className="text-foreground min-w-0 text-sm font-medium hover:underline"
-              params={{ editionId: primaryEdition.id, workId: work.id }}
-              to="/knowledge/library/$workId/$editionId"
-            >
-              <TruncatedText>{work.title}</TruncatedText>
-            </Link>
-          ) : (
-            <TruncatedText className="text-foreground text-sm font-medium">
-              {work.title}
-            </TruncatedText>
-          )}
-          {statuteChip ? (
-            <span className="bg-muted/70 text-muted-foreground text-2xs inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
-              <BookTextIcon className="size-3" />
-              {statuteChip}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-          {work.authors.length > 0 ? (
-            <TruncatedText className="max-w-sm">
-              {work.authors.join(", ")}
-            </TruncatedText>
-          ) : (
-            <span>{formatWorkKindLabel(work.workKind)}</span>
-          )}
-          {primaryEdition ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{primaryEdition.editionLabel}</span>
-              {primaryEdition.publicationYear !== null ? (
+            <div className="text-muted-foreground mt-0.5 flex items-center gap-x-1.5 overflow-hidden text-xs leading-tight font-normal">
+              {work.authors.length > 0 ? (
+                <TruncatedText className="max-w-xs sm:max-w-sm">
+                  {work.authors.join(", ")}
+                </TruncatedText>
+              ) : (
+                <span>{formatWorkKindLabel(work.workKind)}</span>
+              )}
+              {primaryEdition ? (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">
-                    {String(primaryEdition.publicationYear)}
+                  <TruncatedText className="max-w-52">
+                    {primaryEdition.editionLabel}
+                  </TruncatedText>
+                  {fileFormat ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-2xs font-mono uppercase">
+                        {fileFormat}
+                      </span>
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+              {work.editions.length > 1 ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {t("internalLibrary.editionsCount", {
+                      count: work.editions.length,
+                    })}
                   </span>
                 </>
               ) : null}
-              {primaryEdition.sourceFilename.includes(".") ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono uppercase">
-                    {primaryEdition.sourceFilename.split(".").at(-1)}
-                  </span>
-                </>
-              ) : null}
-            </>
-          ) : null}
-          {work.editions.length > 1 ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>
-                {t("internalLibrary.editionsCount", {
-                  count: work.editions.length,
-                })}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-3 font-normal">
+            {status?.showInList ? (
+              <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                <StatusMark status={status.markStatus} />
+                <span className="hidden sm:inline">{status.label}</span>
               </span>
-            </>
-          ) : null}
-        </div>
-      </div>
+            ) : null}
 
-      <div className="flex shrink-0 items-center gap-2">
-        {status?.showInList ? (
-          <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-            <StatusMark status={status.markStatus} />
-            <span>{status.label}</span>
-          </span>
-        ) : null}
+            <span className="text-muted-foreground hidden w-10 text-end text-xs tabular-nums md:inline">
+              {publicationYear !== null ? String(publicationYear) : ""}
+            </span>
 
-        {work.jurisdiction ? (
-          <Badge className="hidden sm:inline-flex">{work.jurisdiction}</Badge>
-        ) : null}
+            <span className="text-muted-foreground text-2xs hidden w-9 text-center font-medium sm:inline">
+              {work.jurisdiction ?? ""}
+            </span>
+          </div>
+        </span>
+      </Button>
 
-        <Button
-          aria-label={t("internalLibrary.bookDetails")}
-          onClick={onSelectInspect}
-          size="icon-sm"
-          variant={isSelected ? "secondary" : "ghost"}
-        >
-          <InfoIcon className="size-3.5" />
-        </Button>
-
-        {canCreate || canDelete ? (
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  aria-label={t("common.actions")}
-                  size="icon-sm"
-                  variant="ghost"
-                />
-              }
-            >
-              <MoreHorizontalIcon className="size-3.5" />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              {primaryEdition?.activeRevisionId ? (
-                <MenuItem
-                  render={
-                    <Link
-                      params={{ editionId: primaryEdition.id, workId: work.id }}
-                      to="/knowledge/library/$workId/$editionId"
-                    />
-                  }
-                >
-                  <LibraryIcon className="size-3.5" />
-                  {t("internalLibrary.openReader")}
-                </MenuItem>
-              ) : null}
-              {canCreate ? (
-                <MenuItem onClick={onUploadEdition}>
-                  <UploadIcon className="size-3.5" />
-                  {t("internalLibrary.uploadNewEdition")}
-                </MenuItem>
-              ) : null}
-              {canDelete ? (
-                <MenuItem onClick={onDeleteWork} variant="destructive">
-                  <Trash2Icon className="size-3.5" />
-                  {t("common.delete")}
-                </MenuItem>
-              ) : null}
-            </MenuPopup>
-          </Menu>
-        ) : null}
-      </div>
-    </div>
+      {canCreate || canDelete || canOpenReader ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-label={t("common.actions")}
+                size="icon-xs"
+                variant="ghost"
+              />
+            }
+          >
+            <MoreHorizontalIcon className="size-3.5" />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            {canOpenReader ? (
+              <MenuItem
+                render={
+                  <Link
+                    params={{ editionId: primaryEdition.id, workId: work.id }}
+                    to="/knowledge/library/$workId/$editionId"
+                  />
+                }
+              >
+                <LibraryIcon className="size-3.5" />
+                {t("internalLibrary.openReader")}
+              </MenuItem>
+            ) : null}
+            {canCreate ? (
+              <MenuItem onClick={onUploadEdition}>
+                <UploadIcon className="size-3.5" />
+                {t("internalLibrary.uploadNewEdition")}
+              </MenuItem>
+            ) : null}
+            {canDelete ? (
+              <MenuItem onClick={onDeleteWork} variant="destructive">
+                <Trash2Icon className="size-3.5" />
+                {t("common.delete")}
+              </MenuItem>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      ) : null}
+    </li>
   );
 };
 
@@ -613,6 +608,8 @@ const LibraryCatalogueList = ({
   onOpenImportPicker,
   onOpenCreate,
   onSelectInspect,
+  onOpenReader,
+  onClearSelection,
   onUploadEdition,
   onDeleteWork,
 }: {
@@ -625,6 +622,8 @@ const LibraryCatalogueList = ({
   onOpenImportPicker: () => void;
   onOpenCreate: () => void;
   onSelectInspect: (workId: string) => void;
+  onOpenReader: (work: LibraryInspectorWork) => void;
+  onClearSelection: () => void;
   onUploadEdition: (work: LibraryInspectorWork) => void;
   onDeleteWork: (work: LibraryInspectorWork) => void;
 }) => {
@@ -632,10 +631,12 @@ const LibraryCatalogueList = ({
 
   if (worksView.type !== "items" && worksView.type !== "empty") {
     return (
-      <QueryViewFeedback
-        message={t("common.unexpectedError")}
-        view={worksView}
-      />
+      <div className="p-6">
+        <QueryViewFeedback
+          message={t("common.unexpectedError")}
+          view={worksView}
+        />
+      </div>
     );
   }
 
@@ -681,21 +682,59 @@ const LibraryCatalogueList = ({
     );
   }
 
+  const handleRowKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      const next = filteredWorks.at(
+        Math.min(filteredWorks.length - 1, index + 1),
+      );
+      if (next) {
+        onSelectInspect(next.id);
+      }
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      const prev = filteredWorks.at(Math.max(0, index - 1));
+      if (prev) {
+        onSelectInspect(prev.id);
+      }
+      return;
+    }
+    if (event.key === "Enter") {
+      const active = filteredWorks.at(index);
+      if (active) {
+        event.preventDefault();
+        onOpenReader(active);
+      }
+      return;
+    }
+    if (event.key === "Escape" && selectedWorkId !== null) {
+      event.preventDefault();
+      onClearSelection();
+    }
+  };
+
   return (
-    <div className="divide-y rounded-md border">
-      {filteredWorks.map((work) => (
+    <ul aria-label={t("internalLibrary.title")} className="divide-y">
+      {filteredWorks.map((work, index) => (
         <LibraryWorkRow
           key={work.id}
           canCreate={canCreate}
           canDelete={canDelete}
           isSelected={selectedWorkId === work.id}
           onDeleteWork={() => onDeleteWork(work)}
+          onKeyDown={(event) => handleRowKeyDown(event, index)}
+          onOpenReader={() => onOpenReader(work)}
           onSelectInspect={() => onSelectInspect(work.id)}
           onUploadEdition={() => onUploadEdition(work)}
           work={work}
         />
       ))}
-    </div>
+    </ul>
   );
 };
 
@@ -740,19 +779,114 @@ const LibraryCatalogueHeader = ({
   const format = useFormatter();
 
   return (
-    <header className="flex flex-col gap-3 border-b px-6 pt-5 pb-3">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-lg font-semibold tracking-tight">
-            {t("internalLibrary.title")}
-          </h1>
-          <span className="text-muted-foreground text-xs">
-            {t("internalLibrary.worksCount", { count: allWorksCount })}
-          </span>
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
+      <nav
+        aria-label={t("internalLibrary.title")}
+        className="flex flex-wrap items-center gap-1"
+      >
+        {(
+          [
+            {
+              id: "all",
+              label: t("internalLibrary.allBooks"),
+              count: allWorksCount,
+            },
+            {
+              id: "commentaries",
+              label: t("internalLibrary.commentariesTab"),
+              count: commentariesCount,
+            },
+            {
+              id: "references",
+              label: t("internalLibrary.referencesTab"),
+              count: referencesCount,
+            },
+            ...(processingCount > 0
+              ? [
+                  {
+                    id: "processing" as const,
+                    label: t("internalLibrary.processingTab"),
+                    count: processingCount,
+                  },
+                ]
+              : []),
+          ] as const
+        ).map((tab) => (
+          <Button
+            key={tab.id}
+            onClick={() => onTabChange(tab.id)}
+            size="xs"
+            variant={activeTab === tab.id ? "secondary" : "ghost"}
+          >
+            <span>{tab.label}</span>
+            <span className="text-muted-foreground text-2xs tabular-nums">
+              {format.number(tab.count)}
+            </span>
+          </Button>
+        ))}
+      </nav>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-52 lg:w-64">
+          <Input
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder={t("internalLibrary.searchBooksPlaceholder")}
+            size="sm"
+            value={searchQuery}
+          />
         </div>
 
+        {jurisdictions.length > 1 ? (
+          <Select
+            onValueChange={(val) => {
+              if (typeof val === "string") {
+                onJurisdictionChange(val);
+              }
+            }}
+            value={jurisdictionFilter}
+          >
+            <SelectTrigger size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="all">
+                {t("internalLibrary.allJurisdictions")}
+              </SelectItem>
+              {jurisdictions.map((jur) => (
+                <SelectItem key={jur} value={jur}>
+                  {jur}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        ) : null}
+
+        <Select
+          onValueChange={(val) => {
+            if (val === "updated" || val === "title" || val === "year") {
+              onSortChange(val);
+            }
+          }}
+          value={sortBy}
+        >
+          <SelectTrigger size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="updated">
+              {t("internalLibrary.sortUpdated")}
+            </SelectItem>
+            <SelectItem value="title">
+              {t("internalLibrary.sortTitle")}
+            </SelectItem>
+            <SelectItem value="year">
+              {t("internalLibrary.sortYear")}
+            </SelectItem>
+          </SelectPopup>
+        </Select>
+
         {canCreate ? (
-          <div className="flex items-center gap-2">
+          <>
             <Button
               disabled={isInspecting}
               disabledReason={t("internalLibrary.inspecting")}
@@ -783,123 +917,19 @@ const LibraryCatalogueHeader = ({
                 </MenuItem>
               </MenuPopup>
             </Menu>
-          </div>
+          </>
         ) : null}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav
-          aria-label={t("internalLibrary.title")}
-          className="flex items-center gap-1"
-        >
-          {(
-            [
-              {
-                id: "all",
-                label: t("internalLibrary.allBooks"),
-                count: allWorksCount,
-              },
-              {
-                id: "commentaries",
-                label: t("internalLibrary.commentariesTab"),
-                count: commentariesCount,
-              },
-              {
-                id: "references",
-                label: t("internalLibrary.referencesTab"),
-                count: referencesCount,
-              },
-              ...(processingCount > 0
-                ? [
-                    {
-                      id: "processing" as const,
-                      label: t("internalLibrary.processingTab"),
-                      count: processingCount,
-                    },
-                  ]
-                : []),
-            ] as const
-          ).map((tab) => (
-            <Button
-              key={tab.id}
-              onClick={() => onTabChange(tab.id)}
-              size="xs"
-              variant={activeTab === tab.id ? "secondary" : "ghost"}
-            >
-              <span>{tab.label}</span>
-              <span className="text-muted-foreground text-2xs tabular-nums">
-                {format.number(tab.count)}
-              </span>
-            </Button>
-          ))}
-        </nav>
-
-        <div className="flex items-center gap-2">
-          <div className="w-72 sm:w-80">
-            <Input
-              onChange={(event) => onSearchChange(event.target.value)}
-              placeholder={t("internalLibrary.searchBooksPlaceholder")}
-              size="sm"
-              value={searchQuery}
-            />
-          </div>
-
-          {jurisdictions.length > 1 ? (
-            <Select
-              onValueChange={(val) => {
-                if (typeof val === "string") {
-                  onJurisdictionChange(val);
-                }
-              }}
-              value={jurisdictionFilter}
-            >
-              <SelectTrigger size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value="all">
-                  {t("internalLibrary.allJurisdictions")}
-                </SelectItem>
-                {jurisdictions.map((jur) => (
-                  <SelectItem key={jur} value={jur}>
-                    {jur}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          ) : null}
-
-          <Select
-            onValueChange={(val) => {
-              if (val === "updated" || val === "title" || val === "year") {
-                onSortChange(val);
-              }
-            }}
-            value={sortBy}
-          >
-            <SelectTrigger size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="updated">
-                {t("internalLibrary.sortUpdated")}
-              </SelectItem>
-              <SelectItem value="title">
-                {t("internalLibrary.sortTitle")}
-              </SelectItem>
-              <SelectItem value="year">
-                {t("internalLibrary.sortYear")}
-              </SelectItem>
-            </SelectPopup>
-          </Select>
-        </div>
       </div>
     </header>
   );
 };
 
+const readableEditionOf = (work: LibraryInspectorWork) =>
+  work.editions.find((edition) => edition.activeRevisionId !== null) ?? null;
+
 const MemberLibraryPage = () => {
   const t = useTranslations();
+  const navigate = useNavigate();
   const organizationId = useAuthenticatedUser().activeOrganizationId;
   const queryClient = useQueryClient();
 
@@ -1132,23 +1162,32 @@ const MemberLibraryPage = () => {
         />
 
         <ScrollArea className="min-h-0 flex-1">
-          <div className="px-6 py-4">
-            <LibraryCatalogueList
-              allWorksCount={allWorks.length}
-              canCreate={canCreate}
-              canDelete={canDelete}
-              filteredWorks={filteredWorks}
-              onDeleteWork={(work) => setDeleteTarget(work)}
-              onOpenCreate={() => setCreateOpen(true)}
-              onOpenImportPicker={handlePickFiles}
-              onSelectInspect={(workId) =>
-                setSelectedWorkId(selectedWorkId === workId ? null : workId)
+          <LibraryCatalogueList
+            allWorksCount={allWorks.length}
+            canCreate={canCreate}
+            canDelete={canDelete}
+            filteredWorks={filteredWorks}
+            onClearSelection={() => setSelectedWorkId(null)}
+            onDeleteWork={(work) => setDeleteTarget(work)}
+            onOpenCreate={() => setCreateOpen(true)}
+            onOpenImportPicker={handlePickFiles}
+            onOpenReader={(work) => {
+              const readable = readableEditionOf(work);
+              if (readable) {
+                detached(
+                  navigate({
+                    to: "/knowledge/library/$workId/$editionId",
+                    params: { editionId: readable.id, workId: work.id },
+                  }),
+                  "knowledge-library.open-reader",
+                );
               }
-              onUploadEdition={(work) => setUploadTarget(work)}
-              selectedWorkId={selectedWorkId}
-              worksView={worksView}
-            />
-          </div>
+            }}
+            onSelectInspect={(workId) => setSelectedWorkId(workId)}
+            onUploadEdition={(work) => setUploadTarget(work)}
+            selectedWorkId={selectedWorkId}
+            worksView={worksView}
+          />
         </ScrollArea>
       </div>
 

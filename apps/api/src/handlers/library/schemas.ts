@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
 import { numberFromString } from "@stll/api-contract/http-input";
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
@@ -146,6 +147,7 @@ export const uploadEditionMetadataFields = {
       v.string(),
       v.trim(),
       v.isoDate("Editorial cutoff date must be YYYY-MM-DD"),
+      API_CALENDAR_DATE_CHECK,
     ),
   ),
 };

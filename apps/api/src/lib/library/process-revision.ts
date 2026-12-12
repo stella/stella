@@ -26,6 +26,10 @@ import {
   LIBRARY_REVISION_PARSE_LIFECYCLE,
   NOOP_LIBRARY_TRANSITION_AUDIT,
 } from "@/api/lib/library/revision-transitions";
+import {
+  failureSink,
+  observeFailure,
+} from "@/api/lib/observability/observe-failure";
 
 import {
   extractLibraryRevisionCitations,
@@ -48,6 +52,13 @@ import {
   type IngestPdfError,
   LIBRARY_PDF_PROCESSOR_VERSION,
 } from "./ingest-pdf";
+
+const LIBRARY_CITATION_FAILED_STATUS_SINK = failureSink(
+  "library.citation_failed_status_update_failed",
+);
+const LIBRARY_PARSE_FAILED_STATUS_SINK = failureSink(
+  "library.parse_failed_status_update_failed",
+);
 
 export type IngestBookError =
   IngestDocxError | IngestPdfError | IngestEpubError;
@@ -142,7 +153,7 @@ export const extractAndPersistCitations = async ({
   });
 
   const markCitationFailed = async () => {
-    await safeDb(async (tx) => {
+    const failedResult = await safeDb(async (tx) => {
       // audit: skip - background citation extraction failure state; user upload already audited
       await transitionLifecycle({
         tx,
@@ -156,6 +167,11 @@ export const extractAndPersistCitations = async ({
         recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
       });
     });
+    if (Result.isError(failedResult)) {
+      observeFailure(failedResult.error, {
+        sink: LIBRARY_CITATION_FAILED_STATUS_SINK,
+      });
+    }
   };
 
   if (Result.isError(extracted)) {
@@ -238,7 +254,7 @@ export const markRevisionParseFailed = async ({
   errorCode: string;
   errorMessage: string;
 }) => {
-  await safeDb(async (tx) => {
+  const failedResult = await safeDb(async (tx) => {
     // audit: skip - background ingestion worker failure state; user upload already audited
     await transitionLifecycle({
       tx,
@@ -278,6 +294,11 @@ export const markRevisionParseFailed = async ({
       });
     }
   });
+  if (Result.isError(failedResult)) {
+    observeFailure(failedResult.error, {
+      sink: LIBRARY_PARSE_FAILED_STATUS_SINK,
+    });
+  }
 };
 
 export const processLibraryParseRevision = async ({

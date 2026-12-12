@@ -66,8 +66,8 @@ export const LibraryWorkInspector = ({
 
   return (
     <aside className="bg-background flex w-80 shrink-0 flex-col border-s">
-      <div className="flex items-center justify-between border-b px-4 py-3">
-        <span className="text-xs font-semibold tracking-wide uppercase">
+      <div className="flex h-11 shrink-0 items-center justify-between border-b px-4">
+        <span className="text-muted-foreground text-xs font-medium">
           {t("internalLibrary.bookDetails")}
         </span>
         <Button
@@ -81,51 +81,58 @@ export const LibraryWorkInspector = ({
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-5 p-4">
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <Badge>{formatWorkKindLabel(work.workKind)}</Badge>
-              {work.jurisdiction ? <Badge>{work.jurisdiction}</Badge> : null}
+        <div className="divide-y">
+          <div className="flex flex-col gap-3 px-4 py-4">
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-1.5">
+                <Badge>{formatWorkKindLabel(work.workKind)}</Badge>
+                {work.jurisdiction ? <Badge>{work.jurisdiction}</Badge> : null}
+              </div>
+              <h2 className="pt-0.5 text-sm leading-snug font-semibold">
+                {work.title}
+              </h2>
+              {work.authors.length > 0 ? (
+                <p className="text-muted-foreground text-xs">
+                  {work.authors.join(", ")}
+                </p>
+              ) : null}
             </div>
-            <h2 className="text-sm leading-snug font-semibold">{work.title}</h2>
-            {work.authors.length > 0 ? (
-              <p className="text-muted-foreground text-xs">
-                {work.authors.join(", ")}
-              </p>
-            ) : null}
-          </div>
 
-          <div className="flex items-center gap-2">
-            {readableEdition ? (
-              <Button
-                className="flex-1"
-                render={
-                  <Link
-                    params={{ editionId: readableEdition.id, workId: work.id }}
-                    to="/knowledge/library/$workId/$editionId"
-                  />
-                }
-                size="sm"
-              >
-                <LibraryIcon className="size-3.5" />
-                {t("internalLibrary.openReader")}
-              </Button>
-            ) : null}
-            {canCreate ? (
-              <Button
-                onClick={() => onUploadEdition(work)}
-                size="sm"
-                variant="outline"
-              >
-                <UploadIcon className="size-3.5" />
-                {t("internalLibrary.addEdition")}
-              </Button>
-            ) : null}
+            <div className="flex items-center gap-2">
+              {readableEdition ? (
+                <Button
+                  className="flex-1"
+                  render={
+                    <Link
+                      params={{
+                        editionId: readableEdition.id,
+                        workId: work.id,
+                      }}
+                      to="/knowledge/library/$workId/$editionId"
+                    />
+                  }
+                  size="sm"
+                >
+                  <LibraryIcon className="size-3.5" />
+                  {t("internalLibrary.openReader")}
+                </Button>
+              ) : null}
+              {canCreate ? (
+                <Button
+                  onClick={() => onUploadEdition(work)}
+                  size="sm"
+                  variant="outline"
+                >
+                  <UploadIcon className="size-3.5" />
+                  {t("internalLibrary.addEdition")}
+                </Button>
+              ) : null}
+            </div>
           </div>
 
           {statuteChip ? (
-            <div className="flex flex-col gap-1 rounded-md border px-3 py-2.5 text-xs">
-              <span className="text-muted-foreground text-2xs flex items-center gap-1.5 font-medium">
+            <div className="flex flex-col gap-0.5 px-4 py-3 text-xs">
+              <span className="text-muted-foreground text-2xs flex items-center gap-1.5">
                 <BookTextIcon className="size-3" />
                 {t("internalLibrary.primaryStatuteLabel")}
               </span>
@@ -136,8 +143,8 @@ export const LibraryWorkInspector = ({
             </div>
           ) : null}
 
-          <div className="flex flex-col gap-2">
-            <span className="text-muted-foreground text-2xs font-semibold tracking-wide uppercase">
+          <div className="flex flex-col px-4 py-3">
+            <span className="text-muted-foreground pb-2 text-xs font-medium">
               {t("internalLibrary.editionsHeading")} (
               {format.number(work.editions.length)})
             </span>
@@ -146,7 +153,7 @@ export const LibraryWorkInspector = ({
                 {t("internalLibrary.noEditions")}
               </p>
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="divide-y">
                 {work.editions.map((edition) => {
                   const status = edition.latestRevision
                     ? presentLibraryRevisionStatus(edition.latestRevision)
@@ -154,7 +161,7 @@ export const LibraryWorkInspector = ({
                   return (
                     <li
                       key={edition.id}
-                      className="flex flex-col gap-1.5 rounded-md border p-3 text-xs"
+                      className="flex flex-col gap-1 py-2.5 text-xs first:pt-0 last:pb-0"
                     >
                       <div className="flex items-start justify-between gap-2">
                         {edition.activeRevisionId ? (

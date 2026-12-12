@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
+import * as v from "valibot";
 
 import { READER_ANNOTATION_COLORS } from "@stll/api-contract/legal-reader-annotations";
 import type {
@@ -28,7 +29,6 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import {
-  ArrowLeftIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -74,6 +74,7 @@ import {
 } from "@/features/library/library-queries";
 import { useLibrarySectionAnnotations } from "@/features/library/use-library-section-annotations";
 import { useFormatter } from "@/i18n/formatting-context";
+import { deviceStorage } from "@/lib/account/browser-storage";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -82,8 +83,10 @@ import { useFindSurface } from "@/lib/find-owner";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
+import { readStoredJson, writeStoredJson } from "@/lib/stored-json";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import { LibraryReaderPending } from "@/routes/knowledge/-member/library-reader.pending";
+import { useLibraryNavStore } from "@/stores/knowledge/library-nav-store";
 
 const routeApi = getRouteApi("/knowledge/library_/$workId/$editionId");
 
@@ -666,7 +669,6 @@ const formatSectionPageLabel = (
 };
 
 const LibraryReaderHeader = ({
-  workTitle,
   editionLabel,
   pageLabel,
   sectionPosition,
@@ -682,7 +684,6 @@ const LibraryReaderHeader = ({
   onToggleFocus,
   onToggleInspector,
 }: {
-  workTitle: string;
   editionLabel: string;
   pageLabel: string | null;
   sectionPosition: number;
@@ -706,30 +707,18 @@ const LibraryReaderHeader = ({
       : 0;
 
   return (
-    <header className="bg-background/95 relative flex h-12 shrink-0 items-center justify-between gap-3 border-b px-3 backdrop-blur-xs">
+    <header className="bg-background/95 relative flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4 backdrop-blur-xs">
       <div className="flex min-w-0 items-center gap-2">
-        <Button
-          render={<Link to="/knowledge/library" />}
-          size="xs"
-          variant="ghost"
-        >
-          <ArrowLeftIcon className="size-3.5" />
-          {t("internalLibrary.title")}
-        </Button>
-        <span className="text-muted-foreground text-xs">/</span>
-        <TruncatedText className="max-w-xs text-xs font-semibold sm:max-w-md">
-          {workTitle}
+        <TruncatedText className="text-muted-foreground max-w-xs text-xs font-medium sm:max-w-sm">
+          {editionLabel}
         </TruncatedText>
-        <span className="text-muted-foreground hidden text-xs md:inline">
-          · {editionLabel}
-        </span>
         {pageLabel ? (
-          <span className="bg-muted text-muted-foreground text-2xs hidden rounded-sm px-1.5 py-0.5 font-medium tabular-nums lg:inline">
+          <span className="bg-muted text-muted-foreground text-2xs hidden rounded-sm px-1.5 py-0.5 font-medium tabular-nums sm:inline">
             {pageLabel}
           </span>
         ) : null}
         {totalSections > 1 && sectionPosition > 0 ? (
-          <span className="text-muted-foreground text-2xs hidden tabular-nums xl:inline">
+          <span className="text-muted-foreground text-2xs hidden tabular-nums md:inline">
             {t("internalLibrary.sectionProgress", {
               current: format.number(sectionPosition),
               total: format.number(totalSections),
@@ -1233,6 +1222,107 @@ const useLibraryReaderSectionSelection = ({
   };
 };
 
+const READER_PANES_STORAGE_KEY = "stella.library.reader.panes";
+
+const readerPanesSchema = v.strictObject({
+  leftOpen: v.boolean(),
+  inspectorOpen: v.boolean(),
+});
+
+const readSavedReaderPanes = (): {
+  leftOpen: boolean;
+  inspectorOpen: boolean;
+} => {
+  const wide = typeof window !== "undefined" ? window.innerWidth >= 1280 : true;
+  const medium =
+    typeof window !== "undefined" ? window.innerWidth >= 1024 : true;
+  if (typeof window === "undefined") {
+    return { leftOpen: medium, inspectorOpen: false };
+  }
+  const parsed = readStoredJson(
+    deviceStorage("local").getItem(READER_PANES_STORAGE_KEY),
+    readerPanesSchema,
+  );
+  if (!parsed) {
+    return { leftOpen: medium, inspectorOpen: false };
+  }
+  return {
+    leftOpen: medium ? parsed.leftOpen : false,
+    inspectorOpen: wide ? parsed.inspectorOpen : false,
+  };
+};
+
+const saveReaderPanes = (panes: {
+  leftOpen: boolean;
+  inspectorOpen: boolean;
+}) => {
+  if (typeof window === "undefined") {
+    return;
+  }
+  writeStoredJson(deviceStorage("local"), READER_PANES_STORAGE_KEY, panes);
+};
+
+const useReaderPanesState = () => {
+  const [panes, setPanes] = useState(readSavedReaderPanes);
+  const setLeftOpen = (updater: boolean | ((prev: boolean) => boolean)) => {
+    setPanes((prev) => {
+      const next = {
+        ...prev,
+        leftOpen:
+          typeof updater === "function" ? updater(prev.leftOpen) : updater,
+      };
+      saveReaderPanes(next);
+      return next;
+    });
+  };
+  const setInspectorOpen = (
+    updater: boolean | ((prev: boolean) => boolean),
+  ) => {
+    setPanes((prev) => {
+      const next = {
+        ...prev,
+        inspectorOpen:
+          typeof updater === "function" ? updater(prev.inspectorOpen) : updater,
+      };
+      saveReaderPanes(next);
+      return next;
+    });
+  };
+  return {
+    leftOpen: panes.leftOpen,
+    inspectorOpen: panes.inspectorOpen,
+    setLeftOpen,
+    setInspectorOpen,
+  };
+};
+
+const usePublishLibraryBreadcrumb = (
+  editionId: string,
+  workTitle: string | null,
+) => {
+  const navigate = useNavigate();
+  const setNavOpen = useLibraryNavStore((s) => s.setOpen);
+  const clearNav = useLibraryNavStore((s) => s.clear);
+  const handleBackToLibrary = useLatestCallback(() => {
+    detached(
+      navigate({ to: "/knowledge/library" }),
+      "knowledge-library-reader.back-to-library",
+    );
+  });
+
+  useExternalSyncEffect(() => {
+    if (workTitle === null) {
+      return undefined;
+    }
+    setNavOpen({
+      id: editionId,
+      name: workTitle,
+      exit: handleBackToLibrary,
+    });
+    return () => clearNav();
+  }, [editionId, workTitle, handleBackToLibrary, setNavOpen, clearNav]);
+};
+
 const MemberLibraryReaderPage = () => {
   const t = useTranslations();
   const copyControl = useCopyControl({ confirmation: "toast" });
@@ -1248,11 +1338,12 @@ const MemberLibraryReaderPage = () => {
     libraryEditionOptions(organizationId, editionId),
   );
   const editionView = queryView(editionQuery);
+  usePublishLibraryBreadcrumb(editionId, editionQuery.data?.work.title ?? null);
 
   const sections = optionalArray(editionQuery.data?.sections);
   const [leftTab, setLeftTab] = useState<"contents" | "search">("contents");
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const { leftOpen, inspectorOpen, setLeftOpen, setInspectorOpen } =
+    useReaderPanesState();
   const [inspectorTab, setInspectorTab] = useState<ReaderInspectorTab>("notes");
   const [focusMode, setFocusMode] = useState(false);
   const [textScale, setTextScale] = useState<TextScale>("md");
@@ -1447,7 +1538,6 @@ const MemberLibraryReaderPage = () => {
         showLeftRail={showLeftRail}
         textScale={textScale}
         totalSections={sections.length}
-        workTitle={work.title}
       />
 
       <div className="flex min-h-0 flex-1">
