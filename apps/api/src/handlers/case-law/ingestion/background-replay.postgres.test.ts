@@ -294,7 +294,10 @@ if (!databaseUrl || !enabled) {
       await db.transaction(async (tx) => {
         await tx
           .update(caseLawDecisions)
-          .set({ parserVersion: batch.targetParserVersion })
+          .set({
+            parserVersion: batch.targetParserVersion,
+            sharedTextRuleEpoch: batch.targetSharedTextRuleEpoch,
+          })
           .where(eq(caseLawDecisions.id, batch.decisionId));
         await tx
           .update(caseLawDecisions)
