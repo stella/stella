@@ -128,9 +128,7 @@ import {
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  caseNumberKeyAmongSql,
   caseNumberKeysMatchSql,
-  caseNumberMatchKey,
   caseNumberMatchKeySql,
   wholeDocumentNumberSql,
 } from "@/api/lib/case-law/case-number-match-key";
@@ -1709,147 +1707,6 @@ const courtCountryCueSql = ({
   courtCountry: SQL;
 }): SQL => sql`(${citingCountry} || ':' || ${courtCountry})`;
 
-/** One key a decision write moved, with the decision that holds it. */
-export type CitationKeyReopen = {
-  /** The key the decision canonicalizes to, before or after the write. */
-  citationKey: string;
-  /** The decision, excluded from its own key's contest. */
-  decisionId: SafeId<"caseLawDecision">;
-  /** Its jurisdiction, which decides whose citations it can answer. */
-  jurisdiction: CaseLawJurisdiction;
-  /** Its date; a citation older than the decision was never about it. */
-  decisionDate: string | null;
-};
-
-/**
- * Put back for another attempt every citation a decision write changes the
- * answer for through the keys it moved; one statement for the whole set.
- *
- * Both directions matter, and only one of them is obvious. A decision under a
- * key that nothing matched turns `unmatched` rows into resolvable ones: the
- * citator catching up with the crawl. The other direction is the one that
- * quietly rots a graph: a second decision under a key that already had one
- * holder makes every edge drawn to the first one ambiguous, and an edge that
- * was honest when it was written is not honest now. Leaving it is a wrong
- * number in the authority ranking that nothing ever revisits.
- *
- * Each key reopens only what its decision can answer: a citation that
- * reaches the decision (an unmarked one through its jurisdiction's declared
- * reach, a marked one through its state's holding) and is not older than it.
- * The contest never takes an edge drawn to the key's own decision: those are
- * the holder reopen's (`reopenCitationsResolvedTo`), which pages them and
- * keeps their links. A key leaving a decision passes its old bounds, so what
- * it answered there is reopened too.
- *
- * Filter unreachable keys before constructing either index probe. Even a
- * key that updates no rows can change the plan for the whole batch.
- * Reopening rather than re-deciding on the spot is deliberate: the resolver
- * owns what an honest link is, and this only decides which rows must be
- * asked again.
- */
-export const reopenCitationsForKeys = async (
-  tx: CitationGraphTransaction,
-  reopens: readonly CitationKeyReopen[],
-): Promise<ReopenedCitations> => {
-  const reachable = reopens.flatMap((holder) => {
-    const reach = graphCitationReachFor(holder);
-    return reach === null ? [] : [{ ...holder, ...reach }];
-  });
-  const [first, ...rest] = reachable;
-  if (first === undefined) {
-    return NOTHING_REOPENED;
-  }
-  const keys = [
-    first.citationKey,
-    ...rest.map(({ citationKey }) => citationKey),
-  ] as const;
-  const keyed = JSON.stringify([
-    ...new Map(
-      reachable.map((holder) => {
-        const row = {
-          match_key: caseNumberMatchKey(holder.citationKey),
-          decision_id: holder.decisionId,
-          decision_date: holder.decisionDate,
-          citing_countries: holder.citingCountries,
-          court_country_cues: holder.courtCountryCues,
-        };
-        return [JSON.stringify(row), row] as const;
-      }),
-    ).values(),
-  ]);
-  // A citation the key's decision can answer: reached, and not older.
-  const affects = (citation: SQL): SQL => sql`
-    (
-         (${citation}.cited_court_country IS NULL
-          AND citing.country = ANY (k.citing_countries))
-      OR ${courtCountryCueSql({ citingCountry: sql.raw("citing.country"), courtCountry: sql`${citation}.cited_court_country` })}
-           = ANY (k.court_country_cues)
-    )
-    AND (
-          citing.decision_date IS NULL
-       OR k.decision_date IS NULL
-       OR citing.decision_date >= k.decision_date
-        )`;
-  // Two data-modifying CTEs over one table are only safe while no row can
-  // match both, and none can: `revived` reads the two negative outcomes and
-  // `contested` reads `resolved` ones. Postgres does not define which write
-  // wins when a statement updates a row twice, so the disjointness is load
-  // bearing, not incidental. `linked` is the edge's current target, not a
-  // candidate: an edge to a removed decision is contested like any other,
-  // and the resolver then never takes the removed one back.
-  // audit: skip — derived citation graph, not a user action
-  const result: unknown = await tx.execute(sql`
-    WITH keyed AS MATERIALIZED (
-      SELECT k.match_key, k.decision_id, k.decision_date,
-             k.citing_countries, k.court_country_cues
-        FROM jsonb_to_recordset(${keyed}::text::jsonb) AS k(
-          match_key varchar,
-          decision_id uuid,
-          decision_date date,
-          citing_countries varchar[],
-          court_country_cues varchar[]
-        )
-    ),
-    revived AS (
-      UPDATE ${caseLawCitations} c
-         SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
-             resolution_rule_id = NULL
-        FROM ${caseLawDecisions} citing
-       WHERE citing.id = c.citing_decision_id
-         AND ${caseNumberKeyAmongSql(sql.raw("c.citation_key"), keys)}
-         AND ${citationReopenableByKeySql(sql.raw("c.resolution_status"))}
-         AND EXISTS (
-               SELECT 1 FROM keyed k
-                WHERE k.match_key = ${caseNumberMatchKeySql(sql.raw("c.citation_key"))}
-                  AND ${affects(sql.raw("c"))}
-             )
-      RETURNING c.id
-    ),
-    contested AS (
-      UPDATE ${caseLawCitations} c
-         SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
-             cited_decision_id = NULL,
-             resolution_rule_id = NULL
-        FROM ${caseLawDecisions} citing, ${caseLawDecisions} linked
-       WHERE citing.id = c.citing_decision_id
-         AND linked.id = c.cited_decision_id
-         AND ${caseNumberKeyAmongSql(sql.raw("linked.citation_key"), keys)}
-         AND c.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
-         AND EXISTS (
-               SELECT 1 FROM keyed k
-                WHERE k.match_key = ${caseNumberMatchKeySql(sql.raw("linked.citation_key"))}
-                  AND linked.id <> k.decision_id
-                  AND ${affects(sql.raw("c"))}
-             )
-      RETURNING c.id
-    )
-    ${reopenedSelectSql(
-      sql`SELECT id FROM revived UNION ALL SELECT id FROM contested`,
-    )}
-  `);
-  return reopenedOf(result);
-};
-
 /**
  * The statement a drain of arriving identifiers runs
  * (`citation-arrivals.ts`): it reopens every citation the arrivals can answer
@@ -2294,10 +2151,7 @@ export const reopenCitationsFrom = async (
 /**
  * Put a named, bounded set of citations back into the pending queue.
  *
- * The generic re-entry path: `reopenCitationsForKeys` is what the
- * decision write uses because it knows a key rather than a set of rows,
- * and an adjudication pass over `ambiguous` rows knows the opposite. Both end
- * in the same place, so the queue has one door.
+ * The key drain and adjudication walks select the rows before calling here.
  *
  * Bounded by the caller's list, and the list is the caller's bound to keep;
  * this refuses an unbounded one by construction because it takes ids.

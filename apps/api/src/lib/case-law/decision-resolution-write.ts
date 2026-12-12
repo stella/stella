@@ -10,8 +10,8 @@
  * - A decision a citation may resolve to changed (an input, an identifier, a
  *   retype that reads it, or the row came or went): the citations resolved to
  *   it are decided again (the first page in this transaction, the rest
- *   through the host queue), the citations keyed on its old or new legacy key
- *   are reopened, and its old and new identifiers are queued as arrivals. An
+ *   through the host queue), old and new legacy keys are queued for reopening,
+ *   and old and new identifiers are queued as arrivals. An
  *   arrival for a key the decision no longer holds revives the citations
  *   that key left ambiguous or unmatched.
  * - The decision that cites changed (its country, date or language): its
@@ -47,13 +47,13 @@ import {
 } from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenReason } from "@/api/lib/case-law/citation-host-reopen-consts";
+import { enqueueCitationKeyReopens } from "@/api/lib/case-law/citation-key-reopen";
 import {
   CITATION_MODE,
   citationModeOf,
 } from "@/api/lib/case-law/citation-mode";
 import {
   isDecisionIdentifierType,
-  reopenCitationsForKeys,
   reopenCitationsFrom,
   settleReopenedCitations,
 } from "@/api/lib/case-law/citation-resolution";
@@ -542,13 +542,11 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
               recordReopened,
             ),
           };
-    // Each key under the decision that held it, before and after, so a key
-    // reopens what that decision can answer and never contests its own
-    // edges, which the holder reopen above already took. A country with no
-    // declared policy answers nobody (reported with its arrivals below).
-    const keyed = await reopenCitationsForKeys(
+    // Retain both bounds even on departure. Later changes coalesce into
+    // a waiting successor without rewinding a partially scanned key.
+    await enqueueCitationKeyReopens(
       tx,
-      movedHolders.flatMap(({ id, before, after }) =>
+      movedHolders.flatMap(({ before, after }) =>
         [before, after].flatMap((state) =>
           state.present &&
           state.citationKey !== null &&
@@ -556,7 +554,6 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
             ? [
                 {
                   citationKey: state.citationKey,
-                  decisionId: id,
                   jurisdiction: state.country,
                   decisionDate: state.decisionDate,
                 },
@@ -565,12 +562,8 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
         ),
       ),
     );
-    await settleReopenedCitations(tx, [incoming, keyed]);
-    reopened = {
-      reopened: incoming.reopened + keyed.reopened,
-      citationIds: [...incoming.citationIds, ...keyed.citationIds],
-      queuedHosts: incoming.queuedHosts + keyed.queuedHosts,
-    };
+    await settleReopenedCitations(tx, [incoming]);
+    reopened = incoming;
   }
   await enqueueHolderArrivals(
     tx,

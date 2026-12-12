@@ -14,12 +14,11 @@ import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/c
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import {
-  reopenCitationsForKeys,
-  resolveCitationsForDecision,
-} from "@/api/lib/case-law/citation-resolution";
+import { enqueueCitationKeyReopens } from "@/api/lib/case-law/citation-key-reopen";
+import { resolveCitationsForDecision } from "@/api/lib/case-law/citation-resolution";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -227,29 +226,27 @@ test("a case that differs beyond the year printing links nothing", async () => {
 test("a holder arriving under its key reopens and answers a citation printed the other way", async () => {
   expect(await rowOf(lateKeyCitation)).toEqual(UNMATCHED);
   const arrived = createSafeId<"caseLawDecision">();
-  const reopened = await runCitationGraphTransaction(
-    db.transaction.bind(db),
-    async (tx) => {
-      await tx.insert(caseLawDecisions).values(
-        decision(arrived, {
-          sourceId: euSource,
-          country: "EU",
-          caseNumber: "C-920/20",
-          citationKey: "c-920/20",
-          decisionDate: "2021-04-01",
-          language: "en",
-        }),
-      );
-      return await reopenCitationsForKeys(tx, [
-        {
-          citationKey: "c-920/20",
-          decisionId: arrived,
-          jurisdiction: "EU",
-          decisionDate: "2021-04-01",
-        },
-      ]);
-    },
-  );
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
+    await tx.insert(caseLawDecisions).values(
+      decision(arrived, {
+        sourceId: euSource,
+        country: "EU",
+        caseNumber: "C-920/20",
+        citationKey: "c-920/20",
+        decisionDate: "2021-04-01",
+        language: "en",
+      }),
+    );
+    await enqueueCitationKeyReopens(tx, [
+      {
+        citationKey: "c-920/20",
+        jurisdiction: "EU",
+        decisionDate: "2021-04-01",
+      },
+    ]);
+  });
+  expect(await rowOf(lateKeyCitation)).toEqual(UNMATCHED);
+  const reopened = await drainTestCitationKeyReopens(db);
   expect(reopened).toMatchObject({ reopened: 1 });
   expect(await rowOf(lateKeyCitation)).toMatchObject({
     status: CITATION_RESOLUTION_STATUS.PENDING,

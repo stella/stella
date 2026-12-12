@@ -426,9 +426,8 @@ const retireClaimedReservationsTx = async (
  * The rows and their identifiers are written inside `writeDecisionResolution`
  * for the whole chunk: one resolution snapshot before and one after, then
  * one invalidation for every new decision, as each one-row insert gets: the
- * citations keyed on the new decisions' keys reopened in one statement and
- * the first page of them settled, and their identifiers queued as arrivals
- * in one statement.
+ * new keys and identifiers are queued in the same transaction. The drains
+ * own the citations those keys reach.
  *
  * A row whose reservation lapsed to cleanup is not written. A row whose slug
  * is taken takes the next of its ladder, in a further statement for the
