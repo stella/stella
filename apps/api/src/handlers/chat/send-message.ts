@@ -357,6 +357,7 @@ import { isReadyGeneratedDocumentDraft } from "@/api/lib/chat/created-draft";
 import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credential-member-execution-context";
 import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
+import { readLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
 import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
