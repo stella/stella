@@ -1,54 +1,17 @@
 import * as v from "valibot";
 
 import { displayNameSchema } from "./display-name";
+import { SSO_PROVIDER_START_VALUE } from "./sso-entry";
 
-/**
- * The error code a request answers with when its organization requires
- * single sign-on and the session was not created by that organization's
- * identity provider. Only that organization refuses the session: the
- * account stays signed in, and the client offers the organization's SSO
- * sign-in instead of signing out.
- */
-export const SSO_SIGN_IN_REQUIRED_CODE = "sso_sign_in_required";
-
-/** Supported SSO protocols. */
-/**
- * Every refusal the organization's SSO settings answer with. Each one names
- * its own case, so the page can say what happened and what to do next.
- */
-export const SSO_SETTINGS_REFUSAL_CODE = {
-  /** The submitted provider settings are not valid. */
-  invalidConfig: "invalid_config",
-  /** Removing the last provider while the organization requires SSO. */
-  lastProviderWhileRequired: "last_provider_while_required",
-  /** Requiring SSO before any identity provider is connected. */
-  providerRequired: "sso_provider_required",
-  /** Requiring SSO while some member has never signed in through it. */
-  membersNotSignedIn: "sso_members_not_signed_in",
-  providerNotFound: "provider_not_found",
-  domainNotFound: "domain_not_found",
-  domainAlreadyExists: "domain_already_exists",
-  /** Another organization has verified the domain. */
-  domainVerifiedElsewhere: "domain_verified_elsewhere",
-  domainDnsFailed: "sso_domain_dns_failed",
-  oidcInvalidUrl: "sso_oidc_invalid_url",
-  oidcInvalidDocument: "sso_oidc_invalid_document",
-  oidcIssuerMismatch: "sso_oidc_issuer_mismatch",
-  oidcUnsupportedIssuer: "sso_oidc_unsupported_issuer",
-  oidcFetchFailed: "sso_oidc_fetch_failed",
-  samlMetadataInvalidUrl: "sso_saml_metadata_invalid_url",
-  samlMetadataInvalidDocument: "sso_saml_metadata_invalid_document",
-  samlMetadataFetchFailed: "sso_saml_metadata_fetch_failed",
-  pendingNotFound: "pending_not_found",
-  seatLimitReached: "seat_limit_reached",
-  /** Another administrator already approved or declined the request. */
-  alreadyReviewed: "already_reviewed",
-  scimTokenNotFound: "scim_token_not_found",
-  scimTokenLimitReached: "scim_token_limit_reached",
-  scimOperationFailed: "scim_operation_failed",
-} as const;
-export type SsoSettingsRefusalCode =
-  (typeof SSO_SETTINGS_REFUSAL_CODE)[keyof typeof SSO_SETTINGS_REFUSAL_CODE];
+export {
+  isSsoCallbackErrorCode,
+  SSO_CALLBACK_ERROR_CODES,
+  SSO_PROVIDER_START_VALUE,
+  SSO_SETTINGS_REFUSAL_CODE,
+  SSO_SIGN_IN_REQUIRED_CODE,
+  type SsoCallbackErrorCode,
+  type SsoSettingsRefusalCode,
+} from "./sso-entry";
 
 export const SSO_PROTOCOLS = ["oidc", "saml"] as const;
 export type SsoProtocol = (typeof SSO_PROTOCOLS)[number];
@@ -74,29 +37,6 @@ export const domainTxtInstruction = (
 export const SSO_DOMAIN_STATUSES = ["pending", "verified"] as const;
 export type SsoDomainStatus = (typeof SSO_DOMAIN_STATUSES)[number];
 
-/** Public error codes returned on the SSO callback redirect query string. */
-export const SSO_CALLBACK_ERROR_CODES = [
-  "sso_unavailable",
-  "sso_protocol_unavailable",
-  "sso_email_unverified",
-  "sso_email_domain_not_allowed",
-  "sso_account_link_unavailable",
-  "sso_provider_replaced",
-  "sso_nonce_mismatch",
-  "sso_browser_mismatch",
-  "sso_sign_in_failed",
-] as const;
-
-export type SsoCallbackErrorCode = (typeof SSO_CALLBACK_ERROR_CODES)[number];
-
-const SSO_CALLBACK_ERROR_CODE_SET: ReadonlySet<string> = new Set(
-  SSO_CALLBACK_ERROR_CODES,
-);
-
-export const isSsoCallbackErrorCode = (
-  value: string,
-): value is SsoCallbackErrorCode => SSO_CALLBACK_ERROR_CODE_SET.has(value);
-
 /**
  * A provider's direct sign-in link: the web's `/auth` page offering that
  * provider's sign-in button.
@@ -119,7 +59,6 @@ export const ssoLaunchUrl = ({
  * started the sign-in: the page then starts that provider's sign-in at once.
  */
 export const SSO_PROVIDER_START_PARAM = "ssoStart";
-export const SSO_PROVIDER_START_VALUE = "provider";
 
 /** Where the assertion consumer sends a provider-started sign-in. */
 export const ssoProviderStartUrl = (launch: {
