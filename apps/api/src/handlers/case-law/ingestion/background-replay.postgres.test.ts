@@ -375,72 +375,82 @@ if (!databaseUrl || !enabled) {
                 }
               },
             });
-      return await runBackgroundReplayTick({
-        maxRows,
-        ...(signal === undefined ? {} : { signal }),
-        maxDurationMs: 60_000,
-        healthConfig: { ...defaultConfig, minSleepMs: 0 },
-        dependencies: {
-          ...state.store,
-          chooseSource: async () => state.source,
-          reserveBatch: async (source, day) =>
-            await state.store.reserveBatch(source, day, healthy()),
-          killRequested: async () => false,
-          acquireLease: async (source) => {
-            lease = await acquireCaseLawSourceIngestionLease({
-              scopedDb,
-              sourceId: source.id,
-            });
-            if (lease === null) {
-              return null;
-            }
-            return lease.release;
+      try {
+        return await runBackgroundReplayTick({
+          maxRows,
+          ...(signal === undefined ? {} : { signal }),
+          maxDurationMs: 60_000,
+          healthConfig: { ...defaultConfig, minSleepMs: 0 },
+          dependencies: {
+            ...state.store,
+            chooseSource: async () => state.source,
+            reserveBatch: async (source, day) =>
+              await state.store.reserveBatch(source, day, healthy()),
+            killRequested: async () => false,
+            acquireLease: async (source) => {
+              lease = await acquireCaseLawSourceIngestionLease({
+                scopedDb,
+                sourceId: source.id,
+              });
+              if (lease === null) {
+                return null;
+              }
+              return lease.release;
+            },
+            acquireBatchLane: async () => async () => {},
+            assertBatchOwnership: async () => {},
+            acquireHeavySlot: async () => {
+              const result = await slot.tryAcquire();
+              if (result.isErr()) {
+                throw result.error;
+              }
+              return result.value ? slot.release : null;
+            },
+            gate,
+            replay: async (batch) => {
+              await beforeReplay?.();
+              onReplay?.(batch.decisionId);
+              if (lease === null) {
+                panic("Fixture replay requires an ingestion lease");
+              }
+              await lease.beforeDatabaseMark();
+              if (held?.has(batch.decisionId) === true) {
+                return heldUntilComplete(batch);
+              }
+              await persistParsedFixture(batch);
+              return applied(batch);
+            },
+            completeBatch: async (batch, completion) =>
+              await state.store.completeBatch(batch, {
+                ...completion,
+                report: {
+                  id: batch.decisionId,
+                  ...replayedKeyOf(batch.sourceRawS3Key),
+                  caseNumber: "fixture",
+                  language: "cs",
+                  outcome:
+                    held?.has(batch.decisionId) === true
+                      ? REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE
+                      : REPLAY_ROW_OUTCOME.APPLIED,
+                },
+              }),
+            metric: (report) => {
+              state.metrics.push(report);
+            },
+            now: state.now,
+            sleep: async () => {},
+            ...runner,
           },
-          acquireBatchLane: async () => async () => {},
-          assertBatchOwnership: async () => {},
-          acquireHeavySlot: async () => {
-            const result = await slot.tryAcquire();
-            if (result.isErr()) {
-              throw result.error;
-            }
-            return result.value ? slot.release : null;
-          },
-          gate,
-          replay: async (batch) => {
-            await beforeReplay?.();
-            onReplay?.(batch.decisionId);
-            if (lease === null) {
-              panic("Fixture replay requires an ingestion lease");
-            }
-            await lease.beforeDatabaseMark();
-            if (held?.has(batch.decisionId) === true) {
-              return heldUntilComplete(batch);
-            }
-            await persistParsedFixture(batch);
-            return applied(batch);
-          },
-          completeBatch: async (batch, completion) =>
-            await state.store.completeBatch(batch, {
-              ...completion,
-              report: {
-                id: batch.decisionId,
-                ...replayedKeyOf(batch.sourceRawS3Key),
-                caseNumber: "fixture",
-                language: "cs",
-                outcome:
-                  held?.has(batch.decisionId) === true
-                    ? REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE
-                    : REPLAY_ROW_OUTCOME.APPLIED,
-              },
-            }),
-          metric: (report) => {
-            state.metrics.push(report);
-          },
-          now: state.now,
-          sleep: async () => {},
-          ...runner,
-        },
-      });
+        });
+      } finally {
+        if (canonical !== undefined) {
+          // The adapter key is unique: give it back for the next fixture.
+          await db
+            .update(caseLawSources)
+            .set({ adapterKey: `engine-${state.source.id}` })
+            .where(eq(caseLawSources.id, state.source.id));
+        }
+      }
     };
     /** The kinds that hold a session slot; refresh reads never do. */
     type SessionSlotKind = Parameters<typeof createHeavyWorkSlot>[0]["kind"];
