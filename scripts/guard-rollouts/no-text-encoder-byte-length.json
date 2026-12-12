@@ -1,0 +1,18 @@
+{
+  "id": "no-text-encoder-byte-length",
+  "rules": ["no-text-encoder-byte-length/no-text-encoder-byte-length"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-19T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-text-encoder-byte-length/no-text-encoder-byte-length",
+    "."
+  ]
+}
