@@ -29,6 +29,7 @@ import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-cha
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import Tooltip from "@/components/tooltip";
+import { LibraryProvisionBacklinksSection } from "@/features/library/components/library-backlinks-section";
 import type { CitingDecisionRow } from "@/features/statutes/components/provision-citing-decisions";
 import { ProvisionCitingDecisions } from "@/features/statutes/components/provision-citing-decisions";
 import {
@@ -360,6 +361,12 @@ export const ProvisionInspectorView = ({
                   jurisdiction={payload.jurisdiction}
                 />
               </ProvisionSection>
+
+              <LibraryProvisionBacklinksSection
+                anchor={payload.anchorId}
+                eli={payload.eli}
+                jurisdiction={payload.jurisdiction}
+              />
 
               {versionCount > 1 && (
                 <ProvisionSection title={t("common.history")}>

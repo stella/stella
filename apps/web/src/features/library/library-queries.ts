@@ -33,6 +33,27 @@ export const libraryKeys = {
       editionId,
       sectionId,
     ] as const,
+  provisionBacklinks: (
+    organizationId: string,
+    jurisdiction: string,
+    eli: string,
+    anchor: string,
+  ) =>
+    [
+      ...libraryKeys.all(organizationId),
+      "backlinks",
+      "provision",
+      jurisdiction,
+      eli,
+      anchor,
+    ] as const,
+  decisionBacklinks: (organizationId: string, decisionId: string) =>
+    [
+      ...libraryKeys.all(organizationId),
+      "backlinks",
+      "decision",
+      decisionId,
+    ] as const,
 };
 
 export const libraryWorksOptions = (organizationId: string, q?: string) =>
@@ -140,4 +161,50 @@ export const librarySectionAnnotationsOptions = ({
           .annotations.get({ query: {}, fetch: { signal } }),
       ),
     staleTime: STALE_TIME.ONE.MINUTE,
+  });
+
+export const libraryProvisionBacklinksOptions = ({
+  organizationId,
+  jurisdiction,
+  eli,
+  anchor,
+}: {
+  organizationId: string;
+  jurisdiction: string;
+  eli: string;
+  anchor: string;
+}) =>
+  queryOptions({
+    queryKey: libraryKeys.provisionBacklinks(
+      organizationId,
+      jurisdiction,
+      eli,
+      anchor,
+    ),
+    queryFn: async ({ signal }) =>
+      unwrapApiResponse(
+        await api.library.backlinks.provision.get({
+          query: { jurisdiction, eli, anchor },
+          fetch: { signal },
+        }),
+      ),
+    staleTime: STALE_TIME.FIVE.MINUTES,
+  });
+
+export const libraryDecisionBacklinksOptions = ({
+  organizationId,
+  decisionId,
+}: {
+  organizationId: string;
+  decisionId: string;
+}) =>
+  queryOptions({
+    queryKey: libraryKeys.decisionBacklinks(organizationId, decisionId),
+    queryFn: async ({ signal }) =>
+      unwrapApiResponse(
+        await api.library.backlinks
+          .decision({ decisionId })
+          .get({ query: {}, fetch: { signal } }),
+      ),
+    staleTime: STALE_TIME.FIVE.MINUTES,
   });

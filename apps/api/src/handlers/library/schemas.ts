@@ -15,6 +15,7 @@ import {
   paginationCursorSchema,
   paginationLimitSchema,
   resourceIdSchema,
+  uuidSchema,
 } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -60,6 +61,36 @@ export const listLibraryAnnotationsQuerySchema = v.object({
     numberFromString(
       paginationLimitSchema(LIMITS.readerAnnotationsPageSizeMax),
     ),
+  ),
+});
+
+export const provisionBacklinksQuerySchema = v.object({
+  jurisdiction: trimmedString(16),
+  eli: trimmedString(LIBRARY_ELI_MAX_LENGTH),
+  anchor: trimmedString(256),
+  limit: v.optional(numberFromString(paginationLimitSchema(50))),
+});
+
+export const decisionBacklinksParamsSchema = v.object({
+  decisionId: uuidSchema,
+});
+
+export const decisionBacklinksQuerySchema = v.object({
+  limit: v.optional(numberFromString(paginationLimitSchema(50))),
+});
+
+export const setLibraryEditorialCoveragesBodySchema = v.object({
+  items: v.pipe(
+    v.array(
+      v.object({
+        sectionSlug: trimmedString(256),
+        targetJurisdiction: trimmedString(16),
+        targetEli: trimmedString(LIBRARY_ELI_MAX_LENGTH),
+        targetProvisionAnchor: trimmedString(256),
+        rangeLabel: v.optional(v.nullable(trimmedString(128))),
+      }),
+    ),
+    v.maxLength(500),
   ),
 });
 

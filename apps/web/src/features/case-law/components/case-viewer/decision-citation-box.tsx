@@ -16,6 +16,7 @@ import { DecisionCitationList } from "@/features/case-law/components/case-viewer
 import { ProvisionsCited } from "@/features/case-law/components/case-viewer/provisions-cited";
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionProvisionsInfiniteOptions } from "@/features/case-law/queries/provisions";
+import { LibraryDecisionBacklinksSection } from "@/features/library/components/library-backlinks-section";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useFormatter } from "@/i18n/formatting-context";
 import { optionalArray } from "@/lib/arrays";
@@ -181,6 +182,7 @@ export const DecisionCitationBox = ({
               decisionId={decisionId}
               direction="incoming"
             />
+            <LibraryDecisionBacklinksSection decisionId={decisionId} />
           </TabsPanel>
         )}
         {activeTab === "outgoing" && (

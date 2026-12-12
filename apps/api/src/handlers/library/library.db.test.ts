@@ -25,8 +25,13 @@ import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-ann
 import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/delete";
 import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
+import {
+  findLibraryBacklinksForDecision,
+  findLibraryBacklinksForProvision,
+} from "@/api/lib/library/reverse-lookup";
 import { validateLibrarySourceFormat } from "@/api/lib/library/source-upload";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
+import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -390,9 +395,15 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     const graph = await seedFullWorkGraph();
     const noopAudit = async () => undefined;
 
-    const safeDbA1 = createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
-    const safeDbA2 = createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA2);
-    const safeDbB1 = createSafeDb(testDb, [ids.wsB1], ids.orgB, ids.userB1);
+    const safeDbA1 = executeRowsSafeDb(
+      createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+    );
+    const safeDbA2 = executeRowsSafeDb(
+      createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA2),
+    );
+    const safeDbB1 = executeRowsSafeDb(
+      createSafeDb(testDb, [ids.wsB1], ids.orgB, ids.userB1),
+    );
 
     const createdPrivate = await Result.gen(async function* () {
       return yield* createReaderAnnotationHandler({
@@ -541,5 +552,106 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
       .from(legalReaderAnnotations)
       .where(eq(legalReaderAnnotations.id, privateId));
     expect(remaining).toHaveLength(0);
+  });
+
+  test("resolves hierarchical provision and decision backlinks across active revisions with org RLS", async () => {
+    const graph = await seedFullWorkGraph();
+    const fakeDecisionId = "22222222-2222-4222-8222-222222222222";
+
+    // Activate revision and add a case-law decision occurrence in the section.
+    await scopedDbA()(async (tx) => {
+      await tx
+        .update(libraryEditions)
+        .set({ activeRevisionId: graph.revisionId })
+        .where(eq(libraryEditions.id, graph.editionId));
+
+      await tx.insert(libraryCitationOccurrences).values({
+        id: createSafeId<"libraryCitationOccurrence">(),
+        organizationId: ids.orgA,
+        editionId: graph.editionId,
+        revisionId: graph.revisionId,
+        sectionId: graph.sectionId,
+        blockAnchorId: "b-1",
+        startOffset: 0,
+        endOffset: 16,
+        rawText: "25 Cdo 1234/2020",
+        relation: "cites",
+        evidence: "prose",
+        resolutionStatus: "resolved",
+        targetKind: "case_law_decision",
+        targetJurisdiction: "CZE",
+        targetDecisionId: fakeDecisionId,
+        targetReferenceLabel: "25 Cdo 1234/2020",
+        actContextBasis: "none",
+        temporalBasis: "unknown",
+      });
+    });
+
+    const safeDbA = createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
+    const safeDbB = createSafeDb(testDb, [ids.wsB1], ids.orgB, ids.userB1);
+
+    // Query with full publisher URL ELI on child anchor par_1729-odst_1 hits editorial coverage on par_1729.
+    const provisionHitsA = await findLibraryBacklinksForProvision({
+      safeDb: safeDbA,
+      organizationId: ids.orgA,
+      jurisdiction: "CZE",
+      eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+      anchor: "par_1729-odst_1",
+    });
+    expect(Result.isOk(provisionHitsA)).toBe(true);
+    if (Result.isOk(provisionHitsA)) {
+      expect(provisionHitsA.value).toHaveLength(1);
+      expect(provisionHitsA.value[0]?.matchKind).toBe("editorial_coverage");
+      expect(provisionHitsA.value[0]?.sectionId).toBe(graph.sectionId);
+    }
+
+    // False numeric prefix par_17290 does not match par_1729 commentary.
+    const falsePrefixHits = await findLibraryBacklinksForProvision({
+      safeDb: safeDbA,
+      organizationId: ids.orgA,
+      jurisdiction: "CZE",
+      eli: "eli/cz/sb/2012/89",
+      anchor: "par_17290",
+    });
+    expect(Result.isOk(falsePrefixHits)).toBe(true);
+    if (Result.isOk(falsePrefixHits)) {
+      expect(falsePrefixHits.value).toHaveLength(1);
+      expect(falsePrefixHits.value[0]?.matchKind).toBe("citation_occurrence");
+    }
+
+    // Org B sees zero backlinks.
+    const provisionHitsB = await findLibraryBacklinksForProvision({
+      safeDb: safeDbB,
+      organizationId: ids.orgB,
+      jurisdiction: "CZE",
+      eli: "eli/cz/sb/2012/89",
+      anchor: "par_1729",
+    });
+    expect(Result.isOk(provisionHitsB)).toBe(true);
+    if (Result.isOk(provisionHitsB)) {
+      expect(provisionHitsB.value).toHaveLength(0);
+    }
+
+    // Case-law decision backlink resolves for org A and stays hidden for org B.
+    const decisionHitsA = await findLibraryBacklinksForDecision({
+      safeDb: safeDbA,
+      organizationId: ids.orgA,
+      decisionId: fakeDecisionId,
+    });
+    expect(Result.isOk(decisionHitsA)).toBe(true);
+    if (Result.isOk(decisionHitsA)) {
+      expect(decisionHitsA.value).toHaveLength(1);
+      expect(decisionHitsA.value[0]?.sectionId).toBe(graph.sectionId);
+    }
+
+    const decisionHitsB = await findLibraryBacklinksForDecision({
+      safeDb: safeDbB,
+      organizationId: ids.orgB,
+      decisionId: fakeDecisionId,
+    });
+    expect(Result.isOk(decisionHitsB)).toBe(true);
+    if (Result.isOk(decisionHitsB)) {
+      expect(decisionHitsB.value).toHaveLength(0);
+    }
   });
 });

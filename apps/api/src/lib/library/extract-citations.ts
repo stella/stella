@@ -1,0 +1,479 @@
+import { Result } from "better-result";
+
+import type {
+  LibraryActContextBasis,
+  LibraryCitationEvidence,
+  LibraryCitationRelation,
+  LibraryCitationResolutionStatus,
+  LibraryCitationTargetKind,
+  LibraryTemporalBasis,
+  LibraryWorkKind,
+} from "@stll/api-contract/library";
+import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
+import type { Block } from "@stll/legal-ast/document-ast";
+import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
+import {
+  ADMITTED_PROVISION_PROFILES,
+  type AdmittedProfile,
+} from "@stll/legal-atlas/provision-citation-profiles";
+import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
+import { todayFor } from "@stll/time";
+
+import type { LibraryShardNote } from "@/api/db/schema";
+import {
+  extractCitations,
+  normalizeDecisionIdentifierValueIn,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
+import type { SafeId } from "@/api/lib/branded-types";
+
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 1;
+
+export type LibraryCitationSectionInput = {
+  id: SafeId<"librarySection">;
+  sectionIndex: number;
+  slug: string;
+  title: string;
+  blocks: readonly Block[];
+  notes: readonly LibraryShardNote[];
+  scopeActEli: string | null;
+};
+
+export type ExtractedLibraryCitationOccurrence = {
+  sectionId: SafeId<"librarySection">;
+  blockAnchorId: string;
+  noteId: string | null;
+  startOffset: number;
+  endOffset: number;
+  rawText: string;
+  relation: LibraryCitationRelation;
+  evidence: LibraryCitationEvidence;
+  resolutionStatus: LibraryCitationResolutionStatus;
+  targetKind: LibraryCitationTargetKind;
+  targetJurisdiction: string | null;
+  targetEli: string | null;
+  targetProvisionAnchor: string | null;
+  targetDecisionId: string | null;
+  targetReferenceLabel: string | null;
+  actContextBasis: LibraryActContextBasis;
+  temporalBasis: LibraryTemporalBasis;
+};
+
+export type DecisionIdResolver = (
+  normalizedKeys: readonly string[],
+) =>
+  | Result<ReadonlyMap<string, string>, unknown>
+  | Promise<Result<ReadonlyMap<string, string>, unknown>>;
+
+type ExtractLibraryRevisionCitationsOptions = {
+  sections: readonly LibraryCitationSectionInput[];
+  workKind: LibraryWorkKind;
+  workPrimaryActEli: string | null;
+  editionPrimaryActEliOverride: string | null;
+  jurisdiction: string | null;
+  language: string | null;
+  editorialCutoffDate: string | null;
+  resolveDecisionIds?: DecisionIdResolver;
+};
+
+const MAX_RAW_TEXT_LENGTH = 512;
+const EXPLICIT_PROVISION_LOOKBACK = 120;
+// Matches standalone Central European statutory provision references (§ 1729 odst. 1 písm. a), čl. 11 odst. 2).
+const IMPLICIT_PROVISION_REGEX =
+  /(?:§|čl\.)\s*\d+[a-z]?(?:\s+odst\.\s*\d+[a-z]?)?(?:\s+písm\.\s*[a-z]\))?(?:\s+bod(?:u|em)?\s*\d+)?/giu;
+
+const trimBounded = (value: string, maxLength: number): string =>
+  value.length <= maxLength ? value : value.slice(0, maxLength);
+
+/**
+ * Normalizes a statutory ELI (full URL, leading-slash path, or bare `eli/...`)
+ * into a canonical host-independent path (`eli/cz/sb/2012/89`) so writes and
+ * reverse lookups always match regardless of publisher host or leading slash.
+ */
+export const normalizeLibraryEli = (raw: string): string => {
+  const trimmed = raw.trim();
+  const withoutOrigin = trimmed.replace(/^https?:\/\/[^/]+/iu, "");
+  return withoutOrigin.replace(/^\/+/u, "");
+};
+
+const admittedProfileFor = (
+  jurisdiction: string | null,
+): AdmittedProfile | null => {
+  if (jurisdiction === "CZE") {
+    return ADMITTED_PROVISION_PROFILES.CZE;
+  }
+  if (jurisdiction === "SVK") {
+    return ADMITTED_PROVISION_PROFILES.SVK;
+  }
+  return null;
+};
+
+const syntheticActSuffixFromEli = (
+  eli: string,
+): { jurisdiction: "CZE" | "SVK"; suffix: string } | null => {
+  const normalized = normalizeLibraryEli(eli);
+  const czMatch = /^eli\/cz\/sb\/(\d{4})\/(\d+)$/u.exec(normalized);
+  if (czMatch) {
+    const [, year, num] = czMatch;
+    if (year !== undefined && num !== undefined) {
+      return { jurisdiction: "CZE", suffix: `zák. č. ${num}/${year} Sb.` };
+    }
+  }
+  const skMatch = /^eli\/sk\/zb\/(\d{4})\/(\d+)$/u.exec(eli);
+  if (skMatch) {
+    const [, year, num] = skMatch;
+    if (year !== undefined && num !== undefined) {
+      return { jurisdiction: "SVK", suffix: `zák. č. ${num}/${year} Zb.` };
+    }
+  }
+  return null;
+};
+
+const rangesOverlap = (
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number,
+): boolean => aStart < bEnd && bStart < aEnd;
+
+const emptyDecisionIdResolver: DecisionIdResolver = () => Result.ok(new Map());
+
+const actContextBasisFor = (
+  sectionScopeActEli: string | null,
+  editionPrimaryActEli: string | null,
+): LibraryActContextBasis => {
+  if (sectionScopeActEli !== null) {
+    return "section_scope";
+  }
+  if (editionPrimaryActEli !== null) {
+    return "edition_primary_act";
+  }
+  return "none";
+};
+
+type PieceContext = {
+  sectionId: SafeId<"librarySection">;
+  blockAnchorId: string;
+  noteId: string | null;
+  evidence: LibraryCitationEvidence;
+  text: string;
+  scopeActEli: string | null;
+  actContextBasis: LibraryActContextBasis;
+};
+
+const collectSectionPieces = (
+  sections: readonly LibraryCitationSectionInput[],
+  editionPrimaryActEli: string | null,
+): PieceContext[] => {
+  const pieces: PieceContext[] = [];
+  for (const section of sections) {
+    const scopeActEli = section.scopeActEli ?? editionPrimaryActEli;
+    const actContextBasis = actContextBasisFor(
+      section.scopeActEli,
+      editionPrimaryActEli,
+    );
+
+    for (const block of section.blocks) {
+      const evidence: LibraryCitationEvidence =
+        block.type === "heading" ? "heading" : "prose";
+      for (const piece of readerAnchorPiecesOf(block)) {
+        if (piece.text.trim().length === 0) {
+          continue;
+        }
+        pieces.push({
+          sectionId: section.id,
+          blockAnchorId: piece.anchorId,
+          noteId: null,
+          evidence,
+          text: piece.text,
+          scopeActEli,
+          actContextBasis,
+        });
+      }
+    }
+
+    for (const note of section.notes) {
+      for (const block of note.blocks) {
+        for (const piece of readerAnchorPiecesOf(block)) {
+          if (piece.text.trim().length === 0) {
+            continue;
+          }
+          pieces.push({
+            sectionId: section.id,
+            blockAnchorId: piece.anchorId,
+            noteId: note.noteId,
+            evidence: "footnote",
+            text: piece.text,
+            scopeActEli,
+            actContextBasis,
+          });
+        }
+      }
+    }
+  }
+  return pieces;
+};
+
+const extractStatuteOccurrencesFromPiece = ({
+  piece,
+  citedOn,
+  temporalBasis,
+  workKind,
+  fallbackJurisdiction,
+}: {
+  piece: PieceContext;
+  citedOn: string;
+  temporalBasis: LibraryTemporalBasis;
+  workKind: LibraryWorkKind;
+  fallbackJurisdiction: string | null;
+}): ExtractedLibraryCitationOccurrence[] => {
+  const results: ExtractedLibraryCitationOccurrence[] = [];
+  const explicitSpans: { start: number; end: number }[] = [];
+
+  // 1. Explicit gazette citations (e.g. "§ 1729 odst. 1 zák. č. 89/2012 Sb.")
+  const gazetteMatches = locateGazetteCitations(piece.text);
+  for (const match of gazetteMatches) {
+    const windowStart = Math.max(0, match.start - EXPLICIT_PROVISION_LOOKBACK);
+    const windowText = piece.text.slice(windowStart, match.end);
+    const profile = admittedProfileFor(match.jurisdiction);
+    let anchor: string | null = null;
+    let spanStart = match.start;
+
+    if (profile !== null) {
+      const resolved = resolveProvisionCitation({
+        text: windowText,
+        profile,
+        citedOn,
+        context: "prose",
+      });
+      if (resolved.status === "resolved") {
+        anchor = resolved.anchor;
+        const symbolIdx = windowText.lastIndexOf("§");
+        const artIdx = windowText.toLowerCase().lastIndexOf("čl.");
+        const localStart = Math.max(symbolIdx, artIdx);
+        if (localStart >= 0) {
+          spanStart = windowStart + localStart;
+        }
+      }
+    }
+
+    explicitSpans.push({ start: spanStart, end: match.end });
+    const rawText = trimBounded(
+      piece.text.slice(spanStart, match.end).trim(),
+      MAX_RAW_TEXT_LENGTH,
+    );
+    const relation: LibraryCitationRelation =
+      piece.evidence === "heading" && workKind === "commentary"
+        ? "comments_on"
+        : "cites";
+
+    results.push({
+      sectionId: piece.sectionId,
+      blockAnchorId: piece.blockAnchorId,
+      noteId: piece.noteId,
+      startOffset: spanStart,
+      endOffset: match.end,
+      rawText,
+      relation,
+      evidence: piece.evidence,
+      resolutionStatus: anchor !== null ? "resolved" : "unresolved",
+      targetKind: "statute_provision",
+      targetJurisdiction: match.jurisdiction,
+      targetEli: normalizeLibraryEli(match.eli),
+      targetProvisionAnchor: anchor,
+      targetDecisionId: null,
+      targetReferenceLabel: rawText,
+      actContextBasis: "explicit",
+      temporalBasis,
+    });
+  }
+
+  // 2. Implicit provision citations resolved against section/edition primaryActEli
+  if (piece.scopeActEli !== null) {
+    const synthetic = syntheticActSuffixFromEli(piece.scopeActEli);
+    const jurisdiction = synthetic?.jurisdiction ?? fallbackJurisdiction;
+    const profile = admittedProfileFor(jurisdiction);
+    if (synthetic !== null && profile !== null) {
+      for (const match of piece.text.matchAll(IMPLICIT_PROVISION_REGEX)) {
+        const matchStart = match.index;
+        const matchText = match[0];
+        const matchEnd = matchStart + matchText.length;
+        if (
+          explicitSpans.some((span) =>
+            rangesOverlap(matchStart, matchEnd, span.start, span.end),
+          )
+        ) {
+          continue;
+        }
+        const resolved = resolveProvisionCitation({
+          text: `${matchText} ${synthetic.suffix}`,
+          profile,
+          citedOn,
+          context: "prose",
+        });
+        if (resolved.status !== "resolved") {
+          continue;
+        }
+        const relation: LibraryCitationRelation =
+          piece.evidence === "heading" && workKind === "commentary"
+            ? "comments_on"
+            : "cites";
+        const rawText = trimBounded(matchText.trim(), MAX_RAW_TEXT_LENGTH);
+        results.push({
+          sectionId: piece.sectionId,
+          blockAnchorId: piece.blockAnchorId,
+          noteId: piece.noteId,
+          startOffset: matchStart,
+          endOffset: matchEnd,
+          rawText,
+          relation,
+          evidence: piece.evidence,
+          resolutionStatus: "resolved",
+          targetKind: "statute_provision",
+          targetJurisdiction: jurisdiction,
+          targetEli: normalizeLibraryEli(piece.scopeActEli),
+          targetProvisionAnchor: resolved.anchor,
+          targetDecisionId: null,
+          targetReferenceLabel: rawText,
+          actContextBasis: piece.actContextBasis,
+          temporalBasis,
+        });
+      }
+    }
+  }
+
+  return results;
+};
+
+type PendingCaseLawOccurrence = {
+  piece: PieceContext;
+  startOffset: number;
+  endOffset: number;
+  rawText: string;
+  normalizedKey: string;
+  citationKey: string;
+};
+
+const extractCaseLawPendingFromPiece = (
+  piece: PieceContext,
+  language: string,
+  jurisdiction: string | null,
+): PendingCaseLawOccurrence[] => {
+  const extracted = extractCitations([{ index: 0, text: piece.text }], {
+    language,
+  });
+  const pending: PendingCaseLawOccurrence[] = [];
+  const seenOffsets = new Set<string>();
+
+  for (const citation of extracted) {
+    const printed = citation.citationText;
+    if (printed.length === 0) {
+      continue;
+    }
+    let searchFrom = 0;
+    while (searchFrom < piece.text.length) {
+      const idx = piece.text.indexOf(printed, searchFrom);
+      if (idx === -1) {
+        break;
+      }
+      const end = idx + printed.length;
+      const offsetKey = `${idx}:${end}`;
+      if (!seenOffsets.has(offsetKey)) {
+        seenOffsets.add(offsetKey);
+        const normalizedKey = normalizeDecisionIdentifierValueIn(
+          jurisdiction ?? undefined,
+          citation.identifierType,
+          citation.identifierValue,
+        );
+        pending.push({
+          piece,
+          startOffset: idx,
+          endOffset: end,
+          rawText: trimBounded(printed, MAX_RAW_TEXT_LENGTH),
+          normalizedKey,
+          citationKey: citation.identifierValue,
+        });
+      }
+      searchFrom = end;
+    }
+  }
+  return pending;
+};
+
+/**
+ * Extracts occurrence-level statutory provision and court-decision citations
+ * from every section block and note in a library revision, without cross-section
+ * deduplication.
+ */
+export const extractLibraryRevisionCitations = async ({
+  sections,
+  workKind,
+  workPrimaryActEli,
+  editionPrimaryActEliOverride,
+  jurisdiction,
+  language,
+  editorialCutoffDate,
+  resolveDecisionIds = emptyDecisionIdResolver,
+}: ExtractLibraryRevisionCitationsOptions): Promise<
+  ExtractedLibraryCitationOccurrence[]
+> => {
+  const editionPrimaryActEli =
+    editionPrimaryActEliOverride ?? workPrimaryActEli;
+  const citedOn = editorialCutoffDate ?? todayFor("Europe/Prague").toString();
+  const temporalBasis: LibraryTemporalBasis =
+    editorialCutoffDate !== null ? "editorial_cutoff" : "unknown";
+  const effectiveLanguage = language ?? "cs";
+
+  const pieces = collectSectionPieces(sections, editionPrimaryActEli);
+  const occurrences: ExtractedLibraryCitationOccurrence[] = [];
+  const pendingCaseLaw: PendingCaseLawOccurrence[] = [];
+
+  for (const piece of pieces) {
+    const statuteHits = extractStatuteOccurrencesFromPiece({
+      piece,
+      citedOn,
+      temporalBasis,
+      workKind,
+      fallbackJurisdiction: jurisdiction,
+    });
+    occurrences.push(...statuteHits);
+
+    const caseHits = extractCaseLawPendingFromPiece(
+      piece,
+      effectiveLanguage,
+      jurisdiction,
+    );
+    pendingCaseLaw.push(...caseHits);
+  }
+
+  const resolvedDecisions = await resolveDecisionIds(
+    pendingCaseLaw.map((item) => item.normalizedKey),
+  );
+  const decisionIdByKey = Result.isOk(resolvedDecisions)
+    ? resolvedDecisions.value
+    : new Map<string, string>();
+
+  for (const item of pendingCaseLaw) {
+    const resolvedDecisionId = decisionIdByKey.get(item.normalizedKey) ?? null;
+    occurrences.push({
+      sectionId: item.piece.sectionId,
+      blockAnchorId: item.piece.blockAnchorId,
+      noteId: item.piece.noteId,
+      startOffset: item.startOffset,
+      endOffset: item.endOffset,
+      rawText: item.rawText,
+      relation: "cites",
+      evidence: item.piece.evidence,
+      resolutionStatus: resolvedDecisionId !== null ? "resolved" : "unresolved",
+      targetKind: "case_law_decision",
+      targetJurisdiction: jurisdiction,
+      targetEli: null,
+      targetProvisionAnchor: null,
+      targetDecisionId: resolvedDecisionId,
+      targetReferenceLabel: item.citationKey || item.rawText,
+      actContextBasis: "none",
+      temporalBasis: "unknown",
+    });
+  }
+
+  return occurrences;
+};
