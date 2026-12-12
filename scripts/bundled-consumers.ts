@@ -214,6 +214,16 @@ export const BUNDLED_CONSUMERS = [
     },
   },
   {
+    file: ".github/workflows/autofix.yml",
+    command:
+      'bun build .regeneration-controls/scripts/pr-regeneration.ts --target=bun --outfile "$RUNNER_TEMP/pr-regeneration.ts"',
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/autofix.yml",
+      jobId: "regenerate-requested-files",
+    },
+  },
+  {
     file: ".github/workflows/ci.yml",
     command:
       'bun build packages/agent-engine/scripts/mcp-canary-server.ts --target=node --outfile="$RUNNER_TEMP/mcp-canary-server.mjs"',
