@@ -1761,7 +1761,7 @@ test("every tracked named Markdown input declaration enters the reader census", 
       "apps",
       "packages",
     ],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
+    { maxBuffer: 2 ** 30, cwd: root, stdout: "pipe", stderr: "pipe" },
   );
   expect(tracked.exitCode).toBe(0);
   const files = tracked.stdout
@@ -1970,6 +1970,70 @@ test("directory declarations narrow listings but retain literal reads and globs"
       file: reader,
       kind: "unresolved",
       inputs: ["packages/example/README.md", "packages/*/notes/*.md"],
+    });
+  });
+});
+
+test("directory declarations cannot cover dynamic Markdown reads", () => {
+  repository((root, write) => {
+    write(
+      "scripts/discover.ts",
+      `import { readdirSync, readFileSync } from "node:fs";
+      import path from "node:path";
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
+      for (const pkg of readdirSync("packages")) {
+        readFileSync(path.join("packages", pkg, "CHANGELOG.md"));
+      }`,
+    );
+    expect(() => markdownReaders(root)).toThrow("unresolved path expression");
+  });
+});
+
+test("directory declarations cannot cover an unresolved Markdown glob cwd", () => {
+  repository((root, write) => {
+    write(
+      "scripts/discover.ts",
+      `export const CI_MARKDOWN_READER_INPUTS_READDIR_X = ["docs/*.md"];
+      function scan(cwd: string) {
+        return new Bun.Glob("**/*.md").scanSync({ cwd });
+      }`,
+    );
+    expect(() => markdownReaders(root)).toThrow("unresolved cwd");
+  });
+});
+
+test("multiple directory declarations in one reader are ambiguous", () => {
+  repository((root, write) => {
+    write(
+      "scripts/discover.ts",
+      `import { readdirSync } from "node:fs";
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_Y = [];
+      readdirSync("packages");`,
+    );
+    expect(() => markdownReaders(root)).toThrow(
+      "only one CI_MARKDOWN_READER_INPUTS_READDIR_",
+    );
+  });
+});
+
+test("general declarations still cover reads alongside directory declarations", () => {
+  repository((root, write) => {
+    const reader = "scripts/discover.ts";
+    write(
+      reader,
+      `import { readdirSync, readFileSync } from "node:fs";
+      import path from "node:path";
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
+      export const CI_MARKDOWN_READER_INPUTS_X = ["packages/*/CHANGELOG.md"];
+      for (const pkg of readdirSync("packages")) {
+        readFileSync(path.join("packages", pkg, "CHANGELOG.md"));
+      }`,
+    );
+    expect(markdownReaders(root)).toContainEqual({
+      file: reader,
+      kind: "unresolved",
+      inputs: ["packages/*/CHANGELOG.md"],
     });
   });
 });

@@ -532,6 +532,24 @@ const pathExpression = ({
   return { kind: "repository", value: path.posix.join(...parts) };
 };
 
+// One READDIR declaration covers every listing in the file. An empty list
+// attests that no Markdown is consumed through those entries, including
+// readFileSync(path.join(dir, entry)) where the extension is unknown.
+// The census does not trace entry flow. Explicit Markdown reads and globs
+// still need their own paths or general CI_MARKDOWN_READER_INPUTS metadata.
+const READDIR_PREFIX = "CI_MARKDOWN_READER_INPUTS_READDIR_";
+const directoryInputName = (code: string, file: string) => {
+  const names = markdownReaderInputNames(code).filter((name) =>
+    name.startsWith(READDIR_PREFIX),
+  );
+  if (names.length > 1) {
+    throw new MarkdownReaderDeclarationError(
+      `${file}: only one ${READDIR_PREFIX} declaration is allowed per file`,
+    );
+  }
+  return names.at(0);
+};
+
 const declaredMarkdownInputs = (
   options: PathExpressionOptions,
 ): readonly string[] | undefined => {
@@ -566,7 +584,11 @@ const declaredMarkdownInputs = (
         : `${resolved.value}/**`;
     });
   }
-  if (!IDENTIFIER.test(text) || options.seen?.has(text)) {
+  if (
+    !IDENTIFIER.test(text) ||
+    options.seen?.has(text) ||
+    (options.seen !== undefined && text.startsWith(READDIR_PREFIX))
+  ) {
     throw new MarkdownReaderDeclarationError(
       `${file}: Markdown reader input declaration is unresolved: ${text}`,
     );
@@ -576,7 +598,9 @@ const declaredMarkdownInputs = (
   // Reader metadata names may include their owner to avoid shared public exports.
   const names =
     text === "CI_MARKDOWN_READER_INPUTS"
-      ? [...new Set(markdownReaderInputNames(code))]
+      ? [...new Set(markdownReaderInputNames(code))].filter(
+          (name) => !name.startsWith(READDIR_PREFIX),
+        )
       : [text];
   const expressions: string[] = [];
   for (const name of names) {
@@ -821,6 +845,7 @@ export const isReaderSource = (source: string) =>
 
 const trackedSourceFiles = (root: string) => {
   const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
+    maxBuffer: 2 ** 30,
     cwd: root,
     stdout: "pipe",
     stderr: "pipe",
@@ -858,7 +883,7 @@ export const readerCandidateFiles = (root: string): readonly string[] => {
         SOURCE_EXTENSIONS.map((extension) => `${directory}/*.${extension}`),
       ),
     ],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
+    { maxBuffer: 2 ** 30, cwd: root, stdout: "pipe", stderr: "pipe" },
   );
   if (search.exitCode !== 0 && search.exitCode !== 1) {
     return files;
@@ -1401,9 +1426,7 @@ const collectMarkdownReaders = (
     // A directory listing can discover modules without consuming every file.
     // Only an explicit readdir declaration replaces inferred subtrees. Literal
     // file reads and globs still contribute their own inputs.
-    const directoryDeclaration = markdownReaderInputNames(code).find((name) =>
-      name.startsWith("CI_MARKDOWN_READER_INPUTS_READDIR_"),
-    );
+    const directoryDeclaration = directoryInputName(code, file);
     const directoryInputs =
       directoryDeclaration === undefined
         ? undefined
@@ -1858,6 +1881,7 @@ if (import.meta.main) {
     for (const command of markdownChecks({ changed: files })) {
       console.log(`Markdown consumer: ${command.join(" ")}`);
       const result = Bun.spawnSync([...command], {
+        maxBuffer: 2 ** 30,
         cwd: ROOT,
         stdout: "inherit",
         stderr: "inherit",
