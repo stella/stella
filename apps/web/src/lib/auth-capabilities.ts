@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 import { APIError } from "@/lib/errors/api";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /**
  * What the deployment's auth configuration offers: which sign-in surfaces are

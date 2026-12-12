@@ -12,7 +12,6 @@ import {
   WORKSPACE_NAVIGATION_STATUS_SCOPE,
 } from "@/lib/memory-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import type { MatterListStatus } from "@/lib/workspaces/archived-matters.logic";
 import {
   type MatterActivityFilters,
@@ -21,6 +20,7 @@ import {
   type WorkspaceNavigationCaller,
   workspacesKeys,
 } from "@/lib/workspaces/queries.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { rememberTimeBillingAccess } from "@/lib/workspaces/time-billing-access-memory";
 
 export {

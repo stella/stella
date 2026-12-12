@@ -16,8 +16,8 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import type { AnswerEditProposal } from "./answer-edit-api";
 import {

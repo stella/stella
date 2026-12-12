@@ -7,9 +7,9 @@ import type { EntityKind, GlobalSearchResultType } from "@/lib/api-contract";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
 import { normalizeSearchQuery } from "@/lib/search.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const TIME_PRESETS = ["day", "week", "month", "year"] as const;
 export type TimePreset = (typeof TIME_PRESETS)[number];

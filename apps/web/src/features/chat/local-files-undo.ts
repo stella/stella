@@ -15,8 +15,8 @@ import {
 import { readClientClockMs } from "@/hooks/client-clock";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** The member's sent message whose later file changes an edit may undo. */
 export type LocalFilesUndoMessage = {

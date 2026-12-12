@@ -8,9 +8,9 @@ import {
 } from "@/components/flows/flow-meta";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { flowRunsQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 // ── Key type ────────────────────────────────────────
 

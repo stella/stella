@@ -7,7 +7,7 @@ import { authClient, listAuthSessions } from "@/lib/auth-client";
 import { BOOT_QUERY_RETRY } from "@/lib/auth-queries";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /** Stands in for the user id in a per-user query key while nobody is signed in. */
 export const SIGNED_OUT_QUERY_OWNER = "visitor";

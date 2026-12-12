@@ -8,8 +8,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { useResourceMutation } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 

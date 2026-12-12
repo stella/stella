@@ -16,7 +16,6 @@ import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { roleOptions, sessionOptions } from "@/lib/auth-queries";
 import { inboxCountOptions } from "@/lib/inbox/queries";
 import { organizationListOptions } from "@/lib/organization/queries";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import {
   getWorkspaceRealtimeQueryActions,
@@ -30,6 +29,7 @@ import {
 } from "@/lib/workspaces/queries";
 import type { WorkspacesData } from "@/lib/workspaces/queries";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const ORGANIZATION = MEMBER_SESSION.session.activeOrganizationId;
 const USER = MEMBER_SESSION.user.id;

@@ -6,7 +6,7 @@ import { chatKeys } from "@/features/chat/chat-query-contract";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type AnswerRevisionHistoryOptions = Parameters<
   typeof chatKeys.answerHistory

@@ -11,10 +11,10 @@ import { getTranslator } from "@/i18n/i18n-store";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { justificationsOptions } from "@/lib/workspaces/queries/workspace";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { getCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
 import {
   cellCitationColumnHidden,
