@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "Introduce apps/api/src/lib/aws/ as the single domain directory owning Bun-native AWS SigV4 signing so CloudWatch, Lambda, SESv2, and SQS drop their @aws-sdk/client-* dependencies."
+}
