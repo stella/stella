@@ -6,6 +6,30 @@ import {
 import { isApprovalPart } from "@/components/chat/chat-ui-tools";
 import type { ApprovalToolPart } from "@/components/chat/chat-ui-tools-types";
 
+const localRunRequestsByCallCache = new WeakMap<
+  object,
+  ReadonlyMap<string, ChatLocalRunRequest>
+>();
+
+const localRunRequestsByCall = (
+  metadata: unknown,
+): ReadonlyMap<string, ChatLocalRunRequest> | null => {
+  if (typeof metadata !== "object" || metadata === null) {
+    return null;
+  }
+  const cached = localRunRequestsByCallCache.get(metadata);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const byCall = new Map<string, ChatLocalRunRequest>();
+  for (const request of chatLocalRunRequestsOf(metadata)) {
+    // Forward iteration preserves findLast semantics: later requests overwrite earlier ones.
+    byCall.set(request.toolCallId, request);
+  }
+  localRunRequestsByCallCache.set(metadata, byCall);
+  return byCall;
+};
+
 /**
  * The request a run on the member's computer asked about call `toolCallId`,
  * in its latest state, from the answer's metadata: the stream restates it
@@ -16,9 +40,7 @@ export const localRunRequestOfCall = (
   metadata: unknown,
   toolCallId: string,
 ): ChatLocalRunRequest | null =>
-  chatLocalRunRequestsOf(metadata).findLast(
-    (request) => request.toolCallId === toolCallId,
-  ) ?? null;
+  localRunRequestsByCall(metadata)?.get(toolCallId) ?? null;
 
 /**
  * The approvals the run of the latest answer still waits on, by request id:
