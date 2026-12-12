@@ -18,6 +18,11 @@ import type { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-lo
 import { failureSink } from "@/api/lib/observability/failure";
 import { isRecord } from "@/api/lib/type-guards";
 
+/** Between exclusive borrowers only. Restore startup budgets without
+ * invalidating Bun's prepared statements. */
+const RESET_DEDICATED_SESSION_SQL =
+  "RESET SESSION AUTHORIZATION; RESET ROLE; RESET ALL";
+
 // The existing transport owner opens every dedicated session, including cancellation.
 const dedicatedConnectionOwner = createDedicatedConnectionOwner({
   capacity: DEDICATED_CONNECTIONS_PER_PROCESS,
@@ -359,9 +364,12 @@ export const createDedicatedSession = <T extends Reservation>(
       });
       signal.throwIfAborted();
       if (!closing && !retired && lifetime === "reusable") {
-        const { RESET_DEDICATED_SESSION_SQL } =
+        const { RELEASE_SESSION_ADVISORY_LOCKS_SQL } =
           await import("@/api/lib/db/aggregate-lock");
-        await current.batch(RESET_DEDICATED_SESSION_SQL);
+        // One round trip: reset the budgets and release recursive grants.
+        await current.batch(
+          `${RESET_DEDICATED_SESSION_SQL}; ${RELEASE_SESSION_ADVISORY_LOCKS_SQL}`,
+        );
         await current.batch("DISCARD TEMP");
         // DISCARD TEMP is transactional. A standalone DO can roll back its
         // own empty transaction only when the borrower left no block open.
