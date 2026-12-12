@@ -1,3 +1,4 @@
+// parser-output-unchanged: Direct lookahead skips the same blank and page-number lines at page boundaries.
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.

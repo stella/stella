@@ -1,3 +1,4 @@
+// parser-output-unchanged: Grouping by printed number minus page index counts the same agreeing pages, excluding the candidate itself.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
