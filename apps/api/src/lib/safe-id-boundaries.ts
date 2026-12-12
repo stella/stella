@@ -471,15 +471,3 @@ export const brandPersistedCorrespondenceDropId = (
 
 export const brandPersistedTimeTimerId = (id: string): SafeId<"timeTimer"> =>
   toSafeId<"timeTimer">(id);
-
-export const brandPersistedLibraryWorkId = (
-  id: string,
-): SafeId<"libraryWork"> => toSafeId<"libraryWork">(id);
-
-export const brandPersistedLibraryEditionId = (
-  id: string,
-): SafeId<"libraryEdition"> => toSafeId<"libraryEdition">(id);
-
-export const brandPersistedLibrarySectionId = (
-  id: string,
-): SafeId<"librarySection"> => toSafeId<"librarySection">(id);
