@@ -474,6 +474,78 @@
       }
     ]
   },
+  "case-law.citation-key-reopen-holders": {
+    "scans": [
+      {
+        "position": "root/0/0/0/0/0/0/0",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Scan",
+        "index": "case_law_decisions_citation_match_key_all_idx"
+      },
+      {
+        "position": "root/0/0/0/0/0/0/1/0/0",
+        "relation": "case_law_citations",
+        "nodeType": "Index Only Scan",
+        "index": "case_law_citations_cited_page_idx"
+      },
+      {
+        "position": "root/0/0/1/0/0/0/0",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Scan",
+        "index": "case_law_decisions_citation_match_key_all_idx"
+      },
+      {
+        "position": "root/0/0/1/0/0/0/1/0/0",
+        "relation": "case_law_citations",
+        "nodeType": "Index Only Scan",
+        "index": "case_law_citations_cited_page_idx"
+      },
+      {
+        "position": "root/0/0/2/0/0/0",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Scan",
+        "index": "case_law_decisions_citation_match_key_all_idx"
+      },
+      {
+        "position": "root/0/0/2/0/0/1/0/0",
+        "relation": "case_law_citations",
+        "nodeType": "Index Only Scan",
+        "index": "case_law_citations_cited_page_idx"
+      }
+    ]
+  },
+  "case-law.citation-key-reopen-contest": {
+    "scans": [
+      {
+        "position": "root/0/0/0",
+        "relation": "case_law_citations",
+        "nodeType": "Bitmap Heap Scan",
+        "index": "case_law_citations_cited_page_idx"
+      },
+      {
+        "position": "root/2/0",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Scan",
+        "index": "case_law_decisions_pkey"
+      }
+    ]
+  },
+  "case-law.citation-key-reopen-revive": {
+    "scans": [
+      {
+        "position": "root/0/0",
+        "relation": "case_law_citations",
+        "nodeType": "Index Scan",
+        "index": "case_law_citations_reopenable_match_key_page_idx"
+      },
+      {
+        "position": "root/2/0",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Scan",
+        "index": "case_law_decisions_pkey"
+      }
+    ]
+  },
   "case-law.citation-page-incoming": {
     "scans": [
       {

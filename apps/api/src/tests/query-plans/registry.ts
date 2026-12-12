@@ -48,6 +48,9 @@ import {
   statuteSitemapIndexQuery,
   statuteSitemapShardQuery,
 } from "@/api/handlers/legislation/sitemap";
+import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
+import { graphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
+import { keyReopenQuery } from "@/api/lib/case-law/citation-key-reopen-drain";
 import {
   DECISION_DATE_BANDS,
   type DecisionDateBand,
@@ -180,6 +183,23 @@ if (!Array.isArray(shardConditions)) {
 const sampleCountry =
   publicCaseLawCountry("CZE") ?? panic("The query-plan country must be public");
 const citationPageSize = 10;
+/** A folded key, as the key reopen queue stores it. */
+const KEY_REOPEN_PLAN_KEY = caseNumberMatchKey("1 As 1/2010");
+/** A key reopen page past its first citation. */
+const KEY_REOPEN_PLAN_PAGE = {
+  type: "citations",
+  scan: {
+    matchKey: KEY_REOPEN_PLAN_KEY,
+    decisionDate: "2010-02-11",
+    cursorCitationId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
+  },
+  reach:
+    graphCitationReachFor({
+      jurisdiction: QUERY_PLAN_SAMPLE.caseLaw.country,
+      decisionDate: "2010-02-11",
+    }) ?? panic("The query-plan jurisdiction must reach citations"),
+  size: citationPageSize,
+} as const;
 /** The sample decision as its work's only version. */
 const sampleWork: DecisionWork = {
   subjectId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
@@ -608,6 +628,47 @@ export const QUERY_PLAN_REGISTRY = [
       pageSize: QUERY_PLAN_SAMPLE.caseLaw.candidateIds.length,
     },
     contract: planContracts["case-law.search-page-rows"],
+  },
+  {
+    // The key drain's next holders after an interior, dated cursor: one
+    // ordered seek of the match-key index per remaining range.
+    id: "case-law.citation-key-reopen-holders",
+    class: "page",
+    role: "root",
+    build: () =>
+      keyReopenQuery({
+        type: "holders",
+        scan: {
+          matchKey: KEY_REOPEN_PLAN_KEY,
+          holderCountry: QUERY_PLAN_SAMPLE.caseLaw.country,
+          holderDate: "2010-02-11",
+          holderId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
+        },
+      }),
+    seed: "case-law",
+    contract: planContracts["case-law.citation-key-reopen-holders"],
+  },
+  {
+    // One page of the edges drawn to a holder.
+    id: "case-law.citation-key-reopen-contest",
+    class: "page",
+    role: "root",
+    build: () =>
+      keyReopenQuery({
+        ...KEY_REOPEN_PLAN_PAGE,
+        targetId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
+      }),
+    seed: "case-law",
+    contract: planContracts["case-law.citation-key-reopen-contest"],
+  },
+  {
+    // One page of the unlinked citations under a key.
+    id: "case-law.citation-key-reopen-revive",
+    class: "page",
+    role: "root",
+    build: () => keyReopenQuery({ ...KEY_REOPEN_PLAN_PAGE, targetId: null }),
+    seed: "case-law",
+    contract: planContracts["case-law.citation-key-reopen-revive"],
   },
   {
     id: "case-law.citation-page-incoming",

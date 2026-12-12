@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] an upsert can name a partial conflict index; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-reviews] an upsert can name a partial conflict index; review outcomes are unchanged.
 import { panic } from "better-result";
 import { getColumns, isSQLWrapper, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
