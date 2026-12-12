@@ -241,6 +241,16 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
     save_playbook: { command: ["playbook", "save"], scope: "knowledge_write" },
     run_playbook: { command: ["playbook", "run"], scope: "knowledge_write" },
 
+    search_library: {
+      command: ["library", "search"],
+      scope: "read",
+      itemsKey: "hits",
+    },
+    read_library_passage: {
+      command: ["library", "read"],
+      scope: "read",
+    },
+
     list_reader_annotations: {
       command: ["annotation", "list"],
       scope: "read",

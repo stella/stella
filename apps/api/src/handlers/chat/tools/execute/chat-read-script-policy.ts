@@ -45,6 +45,8 @@ export const CHAT_READ_SCRIPT_POLICY = {
   list_tasks: "script",
   list_clauses: "script",
   list_playbooks: "script",
+  search_library: "script",
+  read_library_passage: "script",
   list_reader_annotations: "script",
   list_time_entries: "script",
   list_invoices: "script",

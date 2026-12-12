@@ -1,39 +1,34 @@
+import { libraryEditionAnnotationParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { updateAnnotationBodySchema } from "@/api/lib/legal-search/reader-annotations/schema";
-import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
-
-import { libraryEditionAnnotationParamsSchema } from "./schemas";
+import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/delete";
 
 const config = {
   effect: "write",
   contract: "patch",
-  permissions: { legalReaderAnnotation: ["update"] },
+  permissions: { legalReaderAnnotation: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   description:
-    "Update one of the caller's highlights or comments on a library edition: its body, colour, style, or visibility.",
+    "Delete one of the caller's highlights or comments on a library edition.",
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",
     consumesServices: false,
   },
   params: libraryEditionAnnotationParamsSchema,
-  body: updateAnnotationBodySchema,
 } satisfies HandlerConfig;
 
-const updateLibraryEditionAnnotation = createSafeRootHandler(
+const deleteLibraryEditionAnnotation = createSafeRootHandler(
   config,
   async function* ({
-    body,
     params: { annotationId, editionId },
     recordAuditEvent,
     safeDb,
     session,
     user,
   }) {
-    return yield* updateReaderAnnotationHandler({
+    return yield* deleteReaderAnnotationHandler({
       annotationId,
-      change: body,
       organizationId: session.activeOrganizationId,
       reach: { type: "library-edition", editionId },
       recordAuditEvent,
@@ -43,4 +38,4 @@ const updateLibraryEditionAnnotation = createSafeRootHandler(
   },
 );
 
-export default updateLibraryEditionAnnotation;
+export default deleteLibraryEditionAnnotation;

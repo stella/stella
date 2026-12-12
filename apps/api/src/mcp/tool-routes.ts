@@ -387,6 +387,30 @@ export const TOOL_ROUTES = {
       loser: "read_case_law_decision",
     },
   ],
+  search_library: [
+    {
+      intent: {
+        verb: "search",
+        entity: "internal library",
+        selector: "provision",
+      },
+      request:
+        "Which commentaries in our internal library discuss § 1729 of the Civil Code?",
+      loser: "read_statute_provisions",
+    },
+  ],
+  read_library_passage: [
+    {
+      intent: {
+        verb: "read",
+        entity: "internal library",
+        selector: "id",
+      },
+      request:
+        "Read the commentary section on § 1729 from our internal library.",
+      loser: "search_library",
+    },
+  ],
   list_tasks: [
     {
       intent: { verb: "list", entity: "task", selector: "filter" },

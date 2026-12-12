@@ -601,6 +601,8 @@ export const STEP_RECORD_READERS = {
   lookup_court_proceeding: null,
   list_clauses: null,
   list_playbooks: null,
+  search_library: null,
+  read_library_passage: null,
   list_reader_annotations: null,
   read_site_notes: null,
   list_time_entries: null,

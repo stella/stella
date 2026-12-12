@@ -40,6 +40,7 @@ import {
   READ_CONTENT_ACROSS_MATTERS_PROJECTION,
   READ_DOCUMENT_PROJECTION,
   READ_FILE_DELIVERY_TEXT_PROJECTION,
+  READ_LIBRARY_PASSAGE_PROJECTION,
   READ_PROVISION_HISTORY_PROJECTION,
   READ_STATUTE_PROJECTION,
   READ_STATUTE_PROVISIONS_PROJECTION,
@@ -58,6 +59,7 @@ import {
   SEARCH_BOE_LEGISLATION_PROJECTION,
   SEARCH_CASE_LAW_PROJECTION,
   SEARCH_LEGISLATION_PROJECTION,
+  SEARCH_LIBRARY_PROJECTION,
   SET_FIELD_VALUE_PROJECTION,
   SET_PRACTICE_JURISDICTIONS_PROJECTION,
   UPDATE_ORGANIZATION_SETTINGS_PROJECTION,
@@ -299,6 +301,18 @@ export const READ_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     inputRefs: [],
     projection: LIST_READER_ANNOTATIONS_PROJECTION,
+  },
+
+  // --- Internal library: org-wide reference works and commentary passages ---
+  search_library: {
+    chatProjectable: true,
+    inputRefs: [],
+    projection: SEARCH_LIBRARY_PROJECTION,
+  },
+  read_library_passage: {
+    chatProjectable: true,
+    inputRefs: [],
+    projection: READ_LIBRARY_PASSAGE_PROJECTION,
   },
 
   // --- Billing: entity refs on line items, rest are billing handles ---------

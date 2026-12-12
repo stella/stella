@@ -4,14 +4,13 @@ import { and, eq } from "drizzle-orm";
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import { librarySections } from "@/api/db/schema";
+import { librarySectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
 import { createLibraryAnnotationBodySchema } from "@/api/lib/legal-search/reader-annotations/schema";
-
-import { librarySectionParamsSchema } from "./schemas";
 
 const config = {
   effect: "write",

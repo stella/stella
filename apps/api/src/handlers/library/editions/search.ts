@@ -4,14 +4,13 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { LIBRARY_EDITION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import { libraryEditions, librarySections } from "@/api/db/schema";
-import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
-import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
-
 import {
   libraryEditionParamsSchema,
   searchLibraryEditionQuerySchema,
-} from "./schemas";
+} from "@/api/handlers/library/schemas";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const MAX_SEARCH_HITS = 40;
 

@@ -4,15 +4,14 @@ import { and, eq } from "drizzle-orm";
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import { librarySections } from "@/api/db/schema";
+import {
+  librarySectionParamsSchema,
+  listLibraryAnnotationsQuerySchema,
+} from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
-
-import {
-  librarySectionParamsSchema,
-  listLibraryAnnotationsQuerySchema,
-} from "./schemas";
 
 const config = {
   effect: "unverified",
