@@ -25,8 +25,12 @@ const { QueryClient, QueryClientProvider } =
 const { browserApiOrigin } = await import("@/lib/api-origins");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
-const { EAGER_MEDIA_LOADING, USER_FILE_RENDITION, useMediaSource } =
-  await import("@/lib/files/api-file-source");
+const {
+  EAGER_MEDIA_LOADING,
+  storageLinkOptions,
+  USER_FILE_RENDITION,
+  useMediaSource,
+} = await import("@/lib/files/api-file-source");
 
 const THUMBNAIL_PATH = "/v1/user-files/file_lease/thumbnail";
 const storageUrl = (n: number) =>
@@ -186,15 +190,43 @@ test("an API image loads from the link a credentialed request answers, never fro
   client.clear();
 });
 
-test("a link still fresh is reused by the next element that shows the file", async () => {
+test("a link is held only while shown: once its last element unmounts, the next one asks the API", async () => {
   const client = new QueryClient();
+  const { queryKey } = storageLinkOptions({
+    file: thumbnail.file,
+    now: () => 0,
+  });
   const first = renderProbe(client, "first");
   await first.findByAltText("first");
+  expect(client.getQueryData(queryKey)).toBeDefined();
+
   first.unmount();
+  await waitFor(() => {
+    expect(client.getQueryData(queryKey)).toBeUndefined();
+  });
 
   const second = renderProbe(client, "second");
+  expect(second.getByLabelText("second").textContent).toBe("pending");
+  expect((await second.findByAltText("second")).getAttribute("src")).toBe(
+    storageUrl(2),
+  );
+  expect(api.asked).toHaveLength(2);
+  client.clear();
+});
 
-  expect(second.getByAltText("second").getAttribute("src")).toBe(storageUrl(1));
+test("elements showing the same file together share one link request", async () => {
+  const open = gated();
+  const client = new QueryClient();
+  const first = renderProbe(client, "first");
+  const second = renderProbe(client, "second");
+  open();
+
+  expect((await first.findByAltText("first")).getAttribute("src")).toBe(
+    storageUrl(1),
+  );
+  expect((await second.findByAltText("second")).getAttribute("src")).toBe(
+    storageUrl(1),
+  );
   expect(api.asked).toHaveLength(1);
   client.clear();
 });
@@ -233,14 +265,17 @@ test("a file the API does not answer for is unavailable", async () => {
   client.clear();
 });
 
-test("a cached link that fails is renewed once, and a renewed link that fails is final", async () => {
+test("a shared link that fails is renewed once, and a renewed link that fails is final", async () => {
   const client = new QueryClient();
   const first = renderProbe(client, "first");
   await first.findByAltText("first");
-  first.unmount();
 
-  // Taken from the cache: it may have run out while it sat there.
+  // Shared with the element already showing it: it may have run out since.
   const second = renderProbe(client, "second");
+  expect((await second.findByAltText("second")).getAttribute("src")).toBe(
+    storageUrl(1),
+  );
+  expect(api.asked).toHaveLength(1);
   act(() => {
     fireEvent.error(second.getByAltText("second"));
   });
@@ -287,7 +322,6 @@ test("a stale link waits for its replacement and is never shown", async () => {
   expect((await first.findByAltText("first")).getAttribute("src")).toBe(
     storageUrl(1),
   );
-  first.unmount();
 
   const open = gated();
   const second = renderProbe(client, "second");
@@ -309,7 +343,6 @@ test("a stale link whose replacement cannot be had is unavailable, not reused", 
   const client = new QueryClient();
   const first = renderProbe(client, "first");
   await first.findByAltText("first");
-  first.unmount();
 
   const second = renderProbe(client, "second");
   await waitFor(() => {

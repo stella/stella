@@ -26,6 +26,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 /** Which of a chat file's renditions: the file, or the preview made of it. */
 export const USER_FILE_RENDITION = {
@@ -193,9 +194,16 @@ const requestStorageLink = async (file: ApiFile, signal: AbortSignal) => {
 const STORAGE_LINK_KEY = "storage-link";
 
 /**
- * A file's storage link, kept per API URL while it may be reused. A page
- * that already shows the image needs no new link, so nothing refetches it
- * on focus or reconnect; the next element to ask for a stale one does.
+ * A file's storage link, held only while an element shows it: each new
+ * element asks the API, which checks access again, so no write needs to
+ * reach a link nobody holds. Elements showing the file together share one
+ * link, and nothing refetches it on focus or reconnect; a shared link past
+ * its reuse window is asked for again when another element mounts.
+ *
+ * The link goes on the tick after its last element unmounts. A virtualised
+ * list that scrolls a row out and back asks again, as a redirect through the
+ * API URL would. Read it only through these options: a reader with a longer
+ * `gcTime` would keep it after its elements are gone.
  */
 export const storageLinkOptions = ({
   file,
@@ -205,29 +213,36 @@ export const storageLinkOptions = ({
   /** Epoch milliseconds, read when a link arrives. */
   now: () => number;
 }) =>
-  queryOptions({
-    queryKey: [STORAGE_LINK_KEY, file === undefined ? null : apiFileUrl(file)],
-    queryFn:
-      file === undefined
-        ? skipToken
-        : async ({ signal }) => {
-            const link = v.parse(
-              storageLinkSchema,
-              await requestStorageLink(file, signal),
-            );
-            return {
-              url: link.url,
-              freshMs: storageLinkFreshMs({
-                expiresAt: link.expiresAt,
-                receivedAt: now(),
-              }),
-            };
-          },
-    staleTime: (query) => query.state.data?.freshMs ?? 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        STORAGE_LINK_KEY,
+        file === undefined ? null : apiFileUrl(file),
+      ],
+      queryFn:
+        file === undefined
+          ? skipToken
+          : async ({ signal }) => {
+              const link = v.parse(
+                storageLinkSchema,
+                await requestStorageLink(file, signal),
+              );
+              return {
+                url: link.url,
+                freshMs: storageLinkFreshMs({
+                  expiresAt: link.expiresAt,
+                  receivedAt: now(),
+                }),
+              };
+            },
+      staleTime: (query) => query.state.data?.freshMs ?? 0,
+      gcTime: 0,
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    }),
+    { type: "independent" },
+  );
 
 /** When an element asks for its source's bytes. */
 export type MediaLoading =
@@ -265,8 +280,8 @@ const JUST_ISSUED_MS = 30_000;
  * The one way an element gets an API file's bytes: on a cross-origin API it
  * loads the file's storage link, on the page's own origin the API URL.
  *
- * A link may have run out before its element loads it: one taken from the
- * cache, or one held past its reuse window because the element sat unplayed
+ * A link may have run out before its element loads it: one shared with
+ * another element already showing the file, or one held past its reuse window because the element sat unplayed
  * (`preload="none"` media). Its failure asks for a fresh link. A link just
  * issued for this element failing (or an API URL failing) shows the source
  * as unavailable until it changes; its link is no longer reused, so the next

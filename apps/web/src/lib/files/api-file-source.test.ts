@@ -126,7 +126,7 @@ describe("asking the API for a storage link", () => {
     return asked;
   };
 
-  test("sends the cookie with a bounded request and keeps the link while it may be reused", async () => {
+  test("sends the cookie with a bounded request and keeps the link fresh while it may be reused", async () => {
     const receivedAt = Temporal.Instant.from(
       "2026-12-11T09:00:00Z",
     ).epochMilliseconds;
@@ -155,7 +155,7 @@ describe("asking the API for a storage link", () => {
     client.clear();
   });
 
-  test("a link of another file is asked for afresh; the same file's is reused", async () => {
+  test("a link of another file is asked for afresh", async () => {
     const asked = answering({
       url: "https://documents.example.test/thumb.webp",
       expiresAt: "2099-01-01T00:00:00.000Z",
@@ -164,7 +164,6 @@ describe("asking the API for a storage link", () => {
     const now = () =>
       Temporal.Instant.from("2026-12-11T09:00:00Z").epochMilliseconds;
 
-    await client.query(storageLinkOptions({ file: thumbnail, now }));
     await client.query(storageLinkOptions({ file: thumbnail, now }));
     await client.query(storageLinkOptions({ file: matterThumbnail, now }));
 
