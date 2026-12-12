@@ -1271,6 +1271,54 @@ const classifyInstall = ({
   };
 };
 
+/**
+ * `bun build <entry> --target=bun --outfile <file>` bundles one entry into
+ * one file. Resolving the bundle needs exactly what running the entry needs,
+ * so it classifies as that entry; any other flag or shape fails closed.
+ */
+const classifyBunBuild = ({
+  args,
+  context,
+  cwd,
+}: {
+  readonly args: readonly string[];
+  readonly context: ClassifyContext;
+  readonly cwd: string;
+}): Classification => {
+  const entries: string[] = [];
+  let outfiles = 0;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? "";
+    if (arg === "--target=bun") {
+      continue;
+    }
+    if (arg === "--outfile" || arg.startsWith("--outfile=")) {
+      outfiles++;
+      index += arg === "--outfile" ? 1 : 0;
+      continue;
+    }
+    if (arg.startsWith("-")) {
+      return unclassified(
+        `bun build flag ${arg.replace(/[=].*/su, "")} is not classified`,
+      );
+    }
+    entries.push(arg);
+  }
+  const [entry] = entries;
+  if (entries.length !== 1 || entry === undefined || outfiles !== 1) {
+    return unclassified("bun build bundles one entry file into one --outfile");
+  }
+  const file = resolveRepoPath({
+    cwd,
+    root: context.root,
+    checkouts: context.checkouts,
+    target: entry,
+  });
+  return file.type === "invalid"
+    ? unclassified(file.reason)
+    : { cwd, entries: [file.path], type: "files" };
+};
+
 type ClassifyBunOptions = {
   readonly context: ClassifyContext;
   readonly cwd: string;
@@ -1331,6 +1379,9 @@ const classifyBun = ({
   }
   if (!viaRun && subcommand === "test") {
     return single(classifyBunTest({ args: rest, context, cwd: dir, preloads }));
+  }
+  if (!viaRun && subcommand === "build") {
+    return single(classifyBunBuild({ args: rest, context, cwd: dir }));
   }
   if (!viaRun && BUN_BUILTIN_SUBCOMMANDS.has(subcommand)) {
     return single(unclassified(`bun ${subcommand} is not classified`));
