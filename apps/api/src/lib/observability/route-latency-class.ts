@@ -445,6 +445,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/search-history/import-clock": "crud",
   "GET /v1/seller-profiles": "crud",
   "GET /v1/seller-profiles/:sellerProfileId": "crud",
+  "GET /v1/sharepoint/conflicts/:workspaceId/:entityId": "crud",
   "GET /v1/sharepoint/connection": "crud",
   "GET /v1/sharepoint/drives": "crud",
   "GET /v1/sharepoint/drives/:driveId/items/:itemId/children": "crud",
@@ -924,6 +925,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/seller-profiles/:sellerProfileId/archive": "crud",
   "POST /v1/seller-profiles/:sellerProfileId/default": "crud",
   "POST /v1/seller-profiles/:sellerProfileId/logo/uploads": "crud",
+  "POST /v1/sharepoint/conflicts/:workspaceId/:entityId/:conflictId/resolve":
+    "crud",
   "POST /v1/sharepoint/connect": "crud",
   "POST /v1/sharepoint/imports/:workspaceId": "crud",
   "POST /v1/sharepoint/links/:workspaceId/:entityId/sync": "crud",

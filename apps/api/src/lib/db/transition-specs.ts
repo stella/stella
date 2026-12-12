@@ -33,6 +33,7 @@ import {
   sharepointConnections,
   sharepointFileLinks,
   sharepointPushAttempts,
+  sharepointSyncConflicts,
   syntheticSessionControl,
   timeEntries,
   workObligations,
@@ -129,7 +130,14 @@ const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
       "remote_unavailable",
       "access_lost",
     ],
-    push_refused: ["in_sync", "remote_unavailable", "access_lost"],
+    // A refused push recorded its conflict: SharePoint's file is pulled over
+    // the refused version, which stays in the document's history.
+    push_refused: [
+      "in_sync",
+      "remote_ahead",
+      "remote_unavailable",
+      "access_lost",
+    ],
   },
   { terminal: [], fence: "generation" },
 );
@@ -140,6 +148,14 @@ const SHAREPOINT_PUSH_ATTEMPT_TRANSITIONS = defineTransitions(
   sharepointPushAttempts,
   { started: ["committed", "refused"], refused: ["started"], committed: [] },
   { terminal: ["committed"] },
+);
+
+// A refused or overtaken push awaiting a member's choice. Resolving is final; a
+// later refusal of the same version opens a new row.
+const SHAREPOINT_SYNC_CONFLICT_TRANSITIONS = defineTransitions(
+  sharepointSyncConflicts,
+  { open: ["resolved"], resolved: [] },
+  { terminal: ["resolved"] },
 );
 
 // Each table chooses an ownership category explicitly; new status tables must
@@ -744,6 +760,7 @@ export const TRANSITIONS = {
   sharepointConnections: SHAREPOINT_CONNECTION_TRANSITIONS,
   sharepointFileLinks: SHAREPOINT_FILE_LINK_TRANSITIONS,
   sharepointPushAttempts: SHAREPOINT_PUSH_ATTEMPT_TRANSITIONS,
+  sharepointSyncConflicts: SHAREPOINT_SYNC_CONFLICT_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
   softLawDocumentLocators: { unmanaged: UNMANAGED_REASONS.projection },

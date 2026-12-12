@@ -92,14 +92,15 @@ export const observeLink = (
 };
 
 /**
- * The document holds a newer version the write path owns: a pull now would
- * bury it under SharePoint's file. A blocked write that meets the changed
- * file is refused; a refused one waits for its resolution. A file that is
- * gone still moves the link, since no write can land on it.
+ * A blocked write holds a newer document version the write path owns: a pull
+ * now would bury it under SharePoint's file, so its retry meets the changed
+ * file and is refused. A refused write already recorded its conflict, so
+ * SharePoint's file is pulled over it and the refused version stays in the
+ * document's history. A file that is gone still moves the link, since no
+ * write can land on it.
  */
 const awaitsWrite = ({ status }: ObservedLink): boolean =>
-  status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked ||
-  status === SHAREPOINT_FILE_LINK_STATUS.pushRefused;
+  status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked;
 
 /**
  * The item carries an ETag the link has not seen. With the content tag the

@@ -598,6 +598,8 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 | Capability | Access | Scope | Feature | Reachable via |
 | --- | --- | --- | --- | --- |
+| `sharepoint.conflicts.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint conflicts-list` |
+| `sharepoint.conflicts.resolve` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint conflicts-resolve` |
 | `sharepoint.drives.items.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint drives-items-list` |
 | `sharepoint.drives.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint drives-list` |
 | `sharepoint.imports.create` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint imports-create` |

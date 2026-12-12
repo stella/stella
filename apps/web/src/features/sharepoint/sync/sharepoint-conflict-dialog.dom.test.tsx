@@ -1,0 +1,238 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import {
+  SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_SYNC_CONFLICT_DECISION,
+  SHAREPOINT_SYNC_CONFLICT_REASON,
+  SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT,
+  type SharepointSyncConflictDecision,
+} from "@stll/api-contract/sharepoint";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json" with { type: "json" };
+
+GlobalRegistrator.register({
+  url: "http://localhost:3000/workspaces/matter-fixture",
+});
+const originalFetch = globalThis.fetch;
+const { act, cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { SharepointConflictDialog } =
+  await import("./sharepoint-conflict-dialog");
+
+afterEach(async () => {
+  await act(async () => cleanup());
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => {
+  await unregisterDomEnvironment();
+});
+
+const WORKSPACE_ID = "matter-fixture";
+const ENTITY_ID = "entity-letter";
+const CONFLICT_ID = "conflict-1";
+
+const conflict = (
+  overrides: Partial<{
+    reason: string;
+    remoteVersionId: string | null;
+    filePropertyId: string | null;
+    decisions: SharepointSyncConflictDecision[];
+  }> = {},
+) => ({
+  id: CONFLICT_ID,
+  reason: SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged,
+  status: "open",
+  resolution: null,
+  localVersionId: "version-refused",
+  remoteVersionId: "version-sharepoint",
+  filePropertyId: "property-file",
+  userId: "user",
+  createdAt: "2026-12-01T09:00:00Z",
+  decisions: Object.values(SHAREPOINT_SYNC_CONFLICT_DECISION),
+  ...overrides,
+});
+
+type Recorded = { pathname: string; body: unknown };
+
+const mount = ({
+  open = conflict(),
+  resolveRefusal = null,
+}: {
+  open?: ReturnType<typeof conflict> | null;
+  resolveRefusal?: { status: number; code: string } | null;
+}) => {
+  const writes: Recorded[] = [];
+  const openChanges: boolean[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (
+        request.method === "GET" &&
+        pathname.endsWith(`/sharepoint/conflicts/${WORKSPACE_ID}/${ENTITY_ID}`)
+      ) {
+        return Response.json({ conflicts: open === null ? [] : [open] });
+      }
+      if (request.method === "POST") {
+        writes.push({ pathname, body: await request.json() });
+        if (pathname.endsWith("/compare")) {
+          return Response.json({
+            results: [
+              {
+                status: "created",
+                baseVersionId: "version-sharepoint",
+                targetVersionId: "version-refused",
+                redlineVersionId: "version-redline",
+                file: { versionNumber: 7 },
+                changes: [],
+              },
+            ],
+          });
+        }
+        if (pathname.endsWith(`/${CONFLICT_ID}/resolve`)) {
+          if (resolveRefusal !== null) {
+            return Response.json(
+              { code: resolveRefusal.code, message: "Refused" },
+              { status: resolveRefusal.status },
+            );
+          }
+          return Response.json({
+            result: SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
+            conflict: { ...open, status: "resolved", decisions: [] },
+            keptDocument: null,
+          });
+        }
+      }
+      return Response.json(
+        { message: `Unexpected request: ${request.method} ${pathname}` },
+        { status: 500 },
+      );
+    },
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <TooltipProvider>
+            <SharepointConflictDialog
+              entityId={ENTITY_ID}
+              onOpenChange={(next) => {
+                openChanges.push(next);
+              }}
+              open
+              workspaceId={WORKSPACE_ID}
+            />
+          </TooltipProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  return { writes, openChanges };
+};
+
+const copy = messages.sharepoint.conflict;
+
+test("keeping both records the decision and closes the dialog", async () => {
+  const server = mount({});
+
+  expect(await screen.findByText(copy.changed)).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: copy.keepBoth }));
+
+  await waitFor(() => expect(server.openChanges).toEqual([false]));
+  expect(server.writes).toEqual([
+    {
+      pathname: `/v1/sharepoint/conflicts/${WORKSPACE_ID}/${ENTITY_ID}/${CONFLICT_ID}/resolve`,
+      body: { resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth },
+    },
+  ]);
+});
+
+test("comparing saves SharePoint's version against the refused one before deciding", async () => {
+  const server = mount({});
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.fileDetail.compare }),
+  );
+
+  await waitFor(() => expect(server.openChanges).toEqual([false]));
+  expect(server.writes.map(({ pathname }) => pathname)).toEqual([
+    `/v1/documents/${WORKSPACE_ID}/document/${ENTITY_ID}/compare`,
+    `/v1/sharepoint/conflicts/${WORKSPACE_ID}/${ENTITY_ID}/${CONFLICT_ID}/resolve`,
+  ]);
+  expect(server.writes.at(0)?.body).toMatchObject({
+    filePropertyId: "property-file",
+    selection: {
+      type: "versions",
+      baseVersionId: "version-sharepoint",
+      targetVersionIds: ["version-refused"],
+    },
+    output: { type: "version" },
+  });
+  expect(server.writes.at(1)?.body).toEqual({
+    resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.compared,
+  });
+});
+
+test("offers only the decisions the API takes now", async () => {
+  mount({
+    open: conflict({
+      decisions: [
+        SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth,
+        SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
+      ],
+    }),
+  });
+
+  expect(
+    await screen.findByRole("button", { name: copy.dismiss }),
+  ).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: messages.fileDetail.compare }),
+  ).toBeNull();
+});
+
+test("a locked file offers nothing to decide yet", async () => {
+  mount({
+    open: conflict({
+      reason: SHAREPOINT_SYNC_CONFLICT_REASON.remoteLocked,
+      remoteVersionId: null,
+      filePropertyId: null,
+      decisions: [],
+    }),
+  });
+
+  expect(await screen.findByText(copy.locked)).toBeDefined();
+  expect(screen.queryByRole("button", { name: copy.keepBoth })).toBeNull();
+  expect(screen.queryByRole("button", { name: copy.dismiss })).toBeNull();
+});
+
+test("a refused decision keeps the dialog open", async () => {
+  const server = mount({
+    resolveRefusal: {
+      status: 409,
+      code: SHAREPOINT_REFUSAL_CODE.conflictVersionDeleted,
+    },
+  });
+
+  fireEvent.click(await screen.findByRole("button", { name: copy.dismiss }));
+
+  await waitFor(() => expect(server.writes).toHaveLength(1));
+  expect(server.openChanges).toEqual([]);
+  expect(screen.getByRole("button", { name: copy.dismiss })).toBeDefined();
+});
+
+test("a conflict settled elsewhere leaves nothing to decide", async () => {
+  mount({ open: null });
+
+  expect(await screen.findByText(copy.nothingOpen)).toBeDefined();
+});

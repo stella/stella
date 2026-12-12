@@ -795,6 +795,11 @@ export const ENUM_COLUMN_ROLES = {
     entity_feature_gate: ATTRIBUTE,
     error_code: ATTRIBUTE,
   },
+  sharepoint_sync_conflicts: {
+    entity_feature_gate: ATTRIBUTE,
+    reason: ATTRIBUTE,
+    resolution: ATTRIBUTE,
+  },
   signal_events: {
     type: ATTRIBUTE,
   },

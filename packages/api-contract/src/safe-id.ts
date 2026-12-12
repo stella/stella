@@ -231,6 +231,8 @@ export type SafeIdType =
   | "sharepointFileLink"
   // parser-output-unchanged: Adds the SharePoint push attempt id kind; no parser reads or emits it.
   | "sharepointPushAttempt"
+  // parser-output-unchanged: Adds the SharePoint sync conflict id kind; no parser reads or emits it.
+  | "sharepointSyncConflict"
   | "sharepointOAuthState"
   | "styleSet"
   | "taskAssignee"

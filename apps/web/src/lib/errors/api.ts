@@ -415,6 +415,14 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointWriteNotGranted",
   [SHAREPOINT_REFUSAL_CODE.quotaExceeded]:
     "errors.apiCodes.sharepointQuotaExceeded",
+  [SHAREPOINT_REFUSAL_CODE.conflictNotFound]:
+    "errors.apiCodes.sharepointConflictNotFound",
+  [SHAREPOINT_REFUSAL_CODE.conflictAwaitingPull]:
+    "errors.apiCodes.sharepointConflictAwaitingPull",
+  [SHAREPOINT_REFUSAL_CODE.conflictVersionDeleted]:
+    "errors.apiCodes.sharepointConflictVersionDeleted",
+  [SHAREPOINT_REFUSAL_CODE.conflictNotComparable]:
+    "errors.apiCodes.sharepointConflictNotComparable",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
 /**

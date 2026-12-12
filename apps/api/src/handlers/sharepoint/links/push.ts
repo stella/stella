@@ -4,14 +4,16 @@ import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
+  SHAREPOINT_FILE_LINK_MODE,
   type SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_WRITE_REFUSAL,
 } from "@stll/api-contract/sharepoint";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import { entities, fields } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { documentVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { requireSharepointSync } from "@/api/handlers/sharepoint/enablement";
 import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
 import {
@@ -19,12 +21,21 @@ import {
   notLinkedError,
 } from "@/api/handlers/sharepoint/links/link-view";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
-import { writeRefusalError } from "@/api/handlers/sharepoint/sync/graph-write-client";
+import {
+  type SharepointWriteRefusal,
+  writeRefusalError,
+} from "@/api/handlers/sharepoint/sync/graph-write-client";
+import {
+  PULL_OUTCOME,
+  pullLink,
+} from "@/api/handlers/sharepoint/sync/pull-link";
 import {
   PUSH_OUTCOME,
   pushLinkedDocument,
+  type PushOutcome,
   readPushableLink,
   recognisePushConservatively,
+  type SyncedPushableLink,
   syncedPushableLink,
 } from "@/api/handlers/sharepoint/sync/push-link";
 import {
@@ -35,15 +46,19 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
+  authorizeDocumentWrite,
+  authorizeDocumentWriteAccess,
   documentWriteRefusal,
   documentWriteRefusalHandlerError,
 } from "@/api/lib/entities/authorize-document-write";
+import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import {
   readEntityVersionFile,
   resolveEntityVersionFile,
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
+import type { AccessToken } from "@/api/lib/secret-brands";
 
 type SharepointLinkPushResult =
   (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT];
@@ -63,11 +78,13 @@ const config = {
     "document last took it: a file that changed in SharePoint before then " +
     "is refused. pushed means the file now holds the version, in_sync that " +
     "it already did; superseded means another write or push moved the link " +
-    "first. Only a synced link is pushed; refused while the matter is " +
-    "archived.",
+    "first. When the file changed in SharePoint, its content becomes the " +
+    "document's current version at once, the refused version stays in the " +
+    "history and a sync conflict records both for a decision. Only a synced " +
+    "link is pushed; refused while the matter is archived.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: entityRealtimeUpdates,
+  realtime: documentVersionRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "document_processing",
@@ -80,9 +97,35 @@ const config = {
   aggregateMutation: {
     type: "independent",
     reason:
-      "Only the link and its push attempt change; the attempt is recorded and the link's generation taken in one transaction, so a concurrent push finds the link moved and the late one settles nothing.",
+      "The link, its push attempt and its conflicts change in one transaction that takes the link's generation, so a concurrent push finds the link moved and the late one settles nothing. SharePoint's file is written through the document version owner, which locks the document, and only over the version the push sent.",
   },
 } satisfies WorkspaceHandlerConfig;
+
+/**
+ * The refusal for a version SharePoint did not take because its file
+ * changed. `pulled` says whether the file is the current version already.
+ */
+const remoteChangedError = (pulled: boolean) =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    message:
+      "The SharePoint file changed since the last sync; nothing was written to it",
+    hint: pulled
+      ? "SharePoint's file is now the document's current version and this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve."
+      : "The next check makes SharePoint's file the document's current version; this version stays in its history. Decide what to keep with sharepoint.conflicts.list and sharepoint.conflicts.resolve.",
+  });
+
+const refusalError = (refusal: SharepointWriteRefusal) =>
+  refusal.kind === SHAREPOINT_WRITE_REFUSAL.remoteChanged
+    ? remoteChangedError(false)
+    : writeRefusalError(refusal);
+
+/** A refusal fails the Graph call, so a revoked grant marks the connection for reconnect. */
+const failOnRefusal = (pushed: PushOutcome) =>
+  pushed.type === PUSH_OUTCOME.refused
+    ? Result.err(refusalError(pushed.refusal))
+    : Result.ok(pushed);
 
 /** The document's current version and the field holding its file. */
 const readCurrentFile = async (
@@ -136,6 +179,7 @@ const pushSharepointLink = createSafeHandler(
   config,
   async function* ({
     getWorkspaceAccess,
+    memberRole,
     params: { entityId },
     recordAuditEvent,
     request,
@@ -215,6 +259,118 @@ const pushSharepointLink = createSafeHandler(
     if (scanned.bytes.byteLength === 0) {
       return Result.err(nothingToPushError());
     }
+    const writer = {
+      safeDb,
+      organizationId,
+      workspaceId,
+      userId: user.id,
+      recordAuditEvent,
+    };
+    const version = { id: versionId, bytes: new Uint8Array(scanned.bytes) };
+    const push = async (accessToken: AccessToken, target: SyncedPushableLink) =>
+      (
+        await pushLinkedDocument({
+          accessToken,
+          link: target,
+          version,
+          writer,
+          recognise: recognisePushConservatively,
+          now: new Date(),
+        })
+      ).map((pushed) => {
+        if (pushed.type === PUSH_OUTCOME.refused) {
+          // A refusal can move the link's status, and only a successful
+          // answer is announced for the route: open views read the link
+          // again.
+          broadcastWorkspaceResourceSetUpdated(
+            workspaceId,
+            RESOURCE_TYPE.ENTITY,
+          );
+        }
+        return pushed;
+      });
+    /**
+     * Brings SharePoint's file over the refused version. Null when the
+     * caller may not write a version or the link moved on: the next check
+     * pulls it.
+     */
+    const pullOverRefused = async (accessToken: AccessToken) => {
+      const access = authorizeDocumentWriteAccess({
+        authority: memberRole,
+        workspace: await getWorkspaceAccess(workspaceId),
+        operation: { type: "new_version", workspaceId, entityId },
+      });
+      if (Result.isError(access)) {
+        return Result.ok(null);
+      }
+      const authorized = await authorizeDocumentWrite({
+        access: access.value,
+        safeDb,
+      });
+      if (Result.isError(authorized)) {
+        return Result.ok(null);
+      }
+      const relinked = await safeDb(
+        async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
+      );
+      // A link removed, replaced, or turned into a snapshot meanwhile has moved on.
+      if (
+        Result.isError(relinked) ||
+        relinked.value === null ||
+        relinked.value.id !== link.id ||
+        relinked.value.mode !== SHAREPOINT_FILE_LINK_MODE.synced
+      ) {
+        return relinked.map(() => null);
+      }
+      return await pullLink({
+        accessToken,
+        link: relinked.value,
+        writer: { ...writer, authority: CALLER_AUTHORIZED },
+        trigger: { type: "refused-push", versionId },
+        now: new Date(),
+        signal: request.signal,
+      });
+    };
+    /**
+     * Writes the version; when SharePoint's file changed, brings that file
+     * over it instead. A standalone `Result.gen` gives the Graph call one
+     * Result type of its own, so `withSharepointGraph` infers its error
+     * lane from this body rather than from the handler around it.
+     */
+    const pushOrPull = async (accessToken: AccessToken) =>
+      await Result.gen(async function* () {
+        const first = yield* Result.await(push(accessToken, link));
+        if (
+          first.type !== PUSH_OUTCOME.refused ||
+          first.refusal.kind !== SHAREPOINT_WRITE_REFUSAL.remoteChanged
+        ) {
+          return failOnRefusal(first);
+        }
+        const pulled = await pullOverRefused(accessToken);
+        if (Result.isError(pulled)) {
+          return Result.err(pulled.error);
+        }
+        if (pulled.value?.type === PULL_OUTCOME.pulled) {
+          return Result.err(remoteChangedError(true));
+        }
+        if (pulled.value?.type !== PULL_OUTCOME.inSync) {
+          return Result.err(remoteChangedError(false));
+        }
+        // Only the file's metadata changed (a rename, a move): the link
+        // now holds the file's new tag, so the version is written again.
+        const again = yield* Result.await(
+          safeDb(
+            async (tx) => await readPushableLink(tx, { workspaceId, entityId }),
+          ),
+        );
+        // A link removed, replaced, or switched to snapshot meanwhile has
+        // moved on.
+        const relinked = again === null ? null : syncedPushableLink(again);
+        if (relinked === null || relinked.id !== link.id) {
+          return Result.ok({ type: PUSH_OUTCOME.superseded } as const);
+        }
+        return failOnRefusal(yield* Result.await(push(accessToken, relinked)));
+      });
     const outcome = yield* Result.await(
       withSharepointGraph({
         capability: "files.readwrite",
@@ -223,37 +379,7 @@ const pushSharepointLink = createSafeHandler(
         safeDb,
         recordAuditEvent,
         signal: request.signal,
-        call: async (accessToken) =>
-          (
-            await pushLinkedDocument({
-              accessToken,
-              link,
-              version: { id: versionId, bytes: new Uint8Array(scanned.bytes) },
-              writer: {
-                safeDb,
-                organizationId,
-                workspaceId,
-                userId: user.id,
-                recordAuditEvent,
-              },
-              recognise: recognisePushConservatively,
-              now: new Date(),
-            })
-          ).andThen((pushed) => {
-            if (pushed.type !== PUSH_OUTCOME.refused) {
-              return Result.ok(pushed);
-            }
-            // A refusal can move the link's status, and only a successful
-            // answer is announced for the route: open views read the link
-            // again.
-            broadcastWorkspaceResourceSetUpdated(
-              workspaceId,
-              RESOURCE_TYPE.ENTITY,
-            );
-            // A refusal fails the call, so a revoked grant marks the
-            // connection for reconnect.
-            return Result.err(writeRefusalError(pushed.refusal));
-          }),
+        call: pushOrPull,
       }),
     );
     switch (outcome.type) {

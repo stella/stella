@@ -104,6 +104,8 @@ type UseCollaborationVersionPublisherOptions = {
   collaborationSession: FolioCollaborationRoom | null;
   collaborationStatus: FolioCollaborationRoomState["status"];
   hasSessionChangesRef: RefObject<boolean>;
+  /** Runs once a published version is the document's current version. */
+  onPublished: () => void;
   workspaceId: string;
 };
 
@@ -116,6 +118,7 @@ export const useCollaborationVersionPublisher = ({
   collaborationSession,
   collaborationStatus,
   hasSessionChangesRef,
+  onPublished,
   workspaceId,
 }: UseCollaborationVersionPublisherOptions) => {
   const queryClient = useQueryClient();
@@ -252,6 +255,7 @@ export const useCollaborationVersionPublisher = ({
       title: t("folio.versionCreatedTitle"),
       type: "success",
     });
+    onPublished();
     return true;
   };
 

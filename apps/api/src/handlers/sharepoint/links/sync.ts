@@ -126,6 +126,7 @@ const syncSharepointLink = createSafeHandler(
               userId: user.id,
               recordAuditEvent,
             },
+            trigger: { type: "refresh" },
             now: new Date(),
             signal: request.signal,
           }),

@@ -278,3 +278,40 @@ export const sharepointLinkOptions = ({
       scope: { type: "workspace", workspaceId },
     },
   );
+
+type ReadConflictsFn = ReturnType<
+  ReturnType<typeof api.sharepoint.conflicts>
+>["get"];
+
+export type SharepointSyncConflict = NonNullable<
+  Awaited<ReturnType<ReadConflictsFn>>["data"]
+>["conflicts"][number];
+
+/**
+ * A linked document's newest open sync conflicts. The first page is enough:
+ * each decision reads the list again, so older conflicts follow as these are
+ * decided.
+ */
+export const sharepointConflictsOptions = ({
+  workspaceId,
+  entityId,
+}: SharepointDocumentRef) =>
+  resourceQueryOptions(
+    queryOptions({
+      // Conflicts are the document's own data, read again with it.
+      queryKey: [
+        ...entitiesKeys.detail(workspaceId, entityId),
+        "sharepoint-conflicts",
+      ],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.sharepoint
+            .conflicts({ workspaceId })({ entityId })
+            .get({ fetch: { signal } }),
+        ).conflicts,
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY],
+      scope: { type: "workspace", workspaceId },
+    },
+  );

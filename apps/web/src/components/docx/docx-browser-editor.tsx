@@ -53,6 +53,12 @@ import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { StatusMessage } from "@/components/route-components";
 import { UserIdentityAvatar } from "@/components/user-avatar";
+import type { SharepointDocumentRef } from "@/features/sharepoint/sharepoint-queries";
+import { SharepointEditorNotice } from "@/features/sharepoint/sync/sharepoint-conflict-dialog";
+import {
+  type SharepointPublishSync,
+  useSharepointPushAfterPublish,
+} from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
 import { detached } from "@/lib/detached";
 import { folioUIComponents } from "@/lib/folio-ui-components";
 import "@/components/pdf/peek/peek-docx.css";
@@ -143,12 +149,16 @@ type DocxBrowserEditorContentProps = DocxBrowserEditorProps & {
   onEvidenceReferencesDialogStateChange: (
     state: EvidenceReferencesDialogState,
   ) => void;
+  sharepoint: SharepointPublishSync;
 };
 
 export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
-  const { errorFallback, fieldId, onError, workspaceId } = props;
+  const { entityId, errorFallback, fieldId, onError, workspaceId } = props;
   const [evidenceReferencesDialogState, setEvidenceReferencesDialogState] =
     useState<EvidenceReferencesDialogState>("closed");
+  // Outside the suspense boundary, so a refusal's prompt outlives the editor
+  // reloading on SharePoint's version.
+  const sharepoint = useSharepointPushAfterPublish({ workspaceId, entityId });
 
   return (
     <QuerySuspenseBoundary
@@ -165,6 +175,7 @@ export const DocxBrowserEditor = (props: DocxBrowserEditorProps) => {
           onEvidenceReferencesDialogStateChange={
             setEvidenceReferencesDialogState
           }
+          sharepoint={sharepoint}
         />
       </RenderStormRegion>
     </QuerySuspenseBoundary>
@@ -235,6 +246,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       !isPreviewPlaceholderData &&
       compatibility?.canSafelyEdit === true,
     onPublishableChange: onCollaborationPublishableChange,
+    onVersionPublished: props.sharepoint.pushPublishedVersion,
     propertyId,
     workspaceId,
   });
@@ -433,12 +445,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
         view={view.editorView}
         {...evidence.dialog}
       />
-      {state.status === "released" && (
-        <EditSessionReleasedNotice
-          hasUnsavedChanges={state.hasUnsavedChanges}
-          onReopen={opening.reopenReleasedSession}
-        />
-      )}
+      <DocxEditorNotices
+        document={props}
+        editSession={state}
+        onReopen={opening.reopenReleasedSession}
+      />
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
       {/* Folio editor with AI overlay */}
@@ -1010,6 +1021,32 @@ const DocxBrowserEditorErrorFallback = ({
     />
   );
 };
+
+type DocxEditorNoticesProps = {
+  document: SharepointDocumentRef & { sharepoint: SharepointPublishSync };
+  editSession: EditSessionState;
+  onReopen: () => void;
+};
+
+const DocxEditorNotices = ({
+  document: { workspaceId, entityId, sharepoint },
+  editSession,
+  onReopen,
+}: DocxEditorNoticesProps) => (
+  <>
+    {editSession.status === "released" && (
+      <EditSessionReleasedNotice
+        hasUnsavedChanges={editSession.hasUnsavedChanges}
+        onReopen={onReopen}
+      />
+    )}
+    <SharepointEditorNotice
+      conflictPrompt={sharepoint.conflictPrompt}
+      entityId={entityId}
+      workspaceId={workspaceId}
+    />
+  </>
+);
 
 type EditSessionReleasedNoticeProps = {
   hasUnsavedChanges: boolean;
