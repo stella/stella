@@ -82,6 +82,44 @@ const STORED_READ_WINDOW_MS = 2 * 60_000;
  */
 const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + 60_000;
 
+/** Whether an attempt started at `startedAt` may still be uploading. */
+const withinPushLease = (startedAt: Date, now: Date) =>
+  startedAt.getTime() > now.getTime() - PUSH_LEASE_MS;
+
+type PushInFlightOptions = {
+  workspaceId: SafeId<"workspace">;
+  linkId: SafeId<"sharepointFileLink">;
+  now: Date;
+};
+
+/**
+ * Whether a push owns the link: its claim has taken the link's generation
+ * and it may still be uploading, so SharePoint's file is about to change.
+ * Read after the link, it covers every claim the reader's generation
+ * includes; a later claim moves the generation past the reader's fence.
+ */
+export const isPushInFlight = async (
+  tx: Transaction,
+  { workspaceId, linkId, now }: PushInFlightOptions,
+): Promise<boolean> => {
+  const started = await tx
+    .select({ updatedAt: sharepointPushAttempts.updatedAt })
+    .from(sharepointPushAttempts)
+    .where(
+      and(
+        eq(sharepointPushAttempts.linkId, linkId),
+        eq(sharepointPushAttempts.workspaceId, workspaceId),
+        eq(
+          sharepointPushAttempts.status,
+          SHAREPOINT_PUSH_ATTEMPT_STATUS.started,
+        ),
+      ),
+    )
+    .limit(1);
+  const open = started.at(0);
+  return open !== undefined && withinPushLease(open.updatedAt, now);
+};
+
 /** The link as the push read it; every write is fenced on `generation`. */
 export type PushableLink = {
   id: SafeId<"sharepointFileLink">;
@@ -305,7 +343,7 @@ const claimPush = async ({
       .limit(1);
     const open = started.at(0);
     if (open !== undefined) {
-      return open.updatedAt.getTime() > now.getTime() - PUSH_LEASE_MS
+      return withinPushLease(open.updatedAt, now)
         ? { type: CLAIM.busy }
         : { type: CLAIM.unresolved, attempt: open };
     }

@@ -1534,6 +1534,38 @@ describe("pushing a document to its file", () => {
     expect(await push(entityId)).toMatchObject({ result: "in_sync" });
     expect(graph.writes()).toBe(1);
   });
+
+  test("a check for changes while the push uploads leaves the push recorded", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    // The check runs while the bytes are on their way, before the commit:
+    // SharePoint still holds the file the link last recorded.
+    let uploading = true;
+    const checks: unknown[] = [];
+    const checking: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (uploading && url.pathname.startsWith("/upload/")) {
+          uploading = false;
+          checks.push(await checkForChangesCall(entityId));
+        }
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    expect(await push(entityId, { fetch: checking })).toMatchObject({
+      result: "pushed",
+    });
+    expect(checks).toMatchObject([{ result: "superseded" }]);
+    expect((await storedLink(entityId)).syncedVersionId).toBe(versionId);
+    expect(await push(entityId)).toMatchObject({ result: "in_sync" });
+    expect(graph.writes()).toBe(1);
+  });
 });
 
 describe("a file SharePoint stores with other bytes than it was sent", () => {
@@ -1939,6 +1971,16 @@ describe("a write whose answer never came", () => {
     expect(await storedLink(entityId)).toMatchObject({
       status: SHAREPOINT_FILE_LINK_STATUS.inSync,
       syncedVersionId: versionId,
+    });
+  });
+
+  test("a check for changes after a crashed push's lease takes SharePoint's file", async () => {
+    const entityId = await seedUnpushedDocument();
+    await seedStartedAttempt(entityId, anHourAgo());
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    expect(await checkForChanges(entityId)).toMatchObject({
+      result: "pulled",
     });
   });
 

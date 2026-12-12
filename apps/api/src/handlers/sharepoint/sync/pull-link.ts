@@ -42,6 +42,7 @@ import {
   storeOrFail,
   writeDriveItemVersion,
 } from "@/api/handlers/sharepoint/store-drive-item";
+import { isPushInFlight } from "@/api/handlers/sharepoint/sync/push-link";
 import { recordPulledOver } from "@/api/handlers/sharepoint/sync/sync-conflicts";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -127,6 +128,8 @@ const SUPERSEDED = { type: PULL_OUTCOME.superseded } as const;
 
 /** What a pull may replace, as the document stands before any Graph call. */
 type DocumentTarget =
+  /** A push owns the link and may still be uploading: its record stands. */
+  | { type: "pushing" }
   | {
       type: "writable";
       expectedCurrentVersionId: SafeId<"entityVersion">;
@@ -145,18 +148,26 @@ type DocumentTarget =
 type ReadDocumentTargetOptions = {
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
+  linkId: SafeId<"sharepointFileLink">;
   trigger: PullTrigger;
+  now: Date;
 };
 
 /**
- * The document's current version and file property, unless an editor holds
- * it open or it takes no versions now. Only a pre-check that spares a
- * download: the version writer decides under its own lock.
+ * The document's current version and file property, unless a push owns the
+ * link, an editor holds the document open or it takes no versions now. The
+ * document checks are a pre-check that spares a download: the version writer
+ * decides under its own lock. The push check is not: a push uploading now
+ * leaves SharePoint's previous file in place, which a check would record as
+ * the link's and so move the generation the push settles on.
  */
 const readDocumentTarget = async (
   tx: Transaction,
-  { workspaceId, entityId, trigger }: ReadDocumentTargetOptions,
+  { workspaceId, entityId, linkId, trigger, now }: ReadDocumentTargetOptions,
 ): Promise<DocumentTarget> => {
+  if (await isPushInFlight(tx, { workspaceId, linkId, now })) {
+    return { type: "pushing" };
+  }
   const rows = await tx
     .select({
       currentVersionId: entities.currentVersionId,
@@ -546,11 +557,16 @@ export const pullLink = async ({
       await readDocumentTarget(tx, {
         workspaceId: writer.workspaceId,
         entityId: link.entityId,
+        linkId: link.id,
         trigger,
+        now,
       }),
   );
   if (Result.isError(target)) {
     return Result.err(target.error);
+  }
+  if (target.value.type === "pushing") {
+    return Result.ok(SUPERSEDED);
   }
   if (target.value.type === "held" || signal?.aborted) {
     return Result.ok(DEFERRED_BEFORE_DOWNLOAD);
