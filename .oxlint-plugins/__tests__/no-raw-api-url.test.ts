@@ -400,3 +400,116 @@ rows.src = apiUrl("/exports/chart");`,
     ),
   ).toEqual([4, 5]);
 });
+
+test("reads a path's known interpolations before matching a file rendition", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const index = "contents-index";
+const a = apiUrl(\`/user-files/\${fileId}/\${index}\`);
+const thumbnail = "thumbnail";
+const b = apiUrl(\`/user-files/\${fileId}/\${thumbnail}\`);`,
+      {
+        plugin: "no-raw-api-url",
+        sourcePath: "apps/web/src/lib/user-files.ts",
+      },
+    ),
+  ).toEqual([4]);
+});
+
+test("takes a same-file function for itself, whatever its name", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const urlMediaSource = (url) => ({ label: url });
+const a = urlMediaSource(apiUrl("/exports/chart"));
+function toBrowserApiUrl(url) { return url.trim(); }
+const b = <img alt="" src={toBrowserApiUrl(link)} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([]);
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = urlMediaSource(apiUrl("/exports/chart"));
+const b = <img alt="" src={toBrowserApiUrl(link)} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("reads a string-literal computed key as the property it names", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = createElement("img", { src: apiUrl("/exports/chart"), ["src"]: cdnUrl });
+const b = createElement("img", { src: cdnUrl, ["src"]: apiUrl("/exports/chart") });
+const c = createElement("img", { src: apiUrl("/exports/chart"), [key]: cdnUrl });
+image["src"] = apiUrl("/exports/chart");
+image[src] = apiUrl("/exports/chart");`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([2, 3, 4]);
+});
+
+test("splits srcset URLs on HTML whitespace and known text only", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <img alt="" srcSet={"/cdn/a.png,\\u00a0/api/x 2x"} />;
+const b = <img alt="" srcSet={"/cdn/a.png,\\t/api/x 2x"} />;
+const first = "/cdn/a.png,";
+const c = <img alt="" srcSet={\`\${first} /api/x 2x\`} />;
+const only = "/cdn/a.png";
+const d = <img alt="" srcSet={\`\${only} /api/x 2x\`} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([2, 4]);
+});
+
+test("takes a base's host for a URL with a scheme but no host", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <img alt="" src={new URL("https:thumb.png", externalApiOrigin()).href} />;
+const b = <img alt="" src={new URL(" https://cdn.example.test/a.png", externalApiOrigin()).href} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([1]);
+});
+
+test("rejects a mapped URL whatever host it names, since the API's is configured at run time", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <img alt="" src={toBrowserApiUrl("http://localhost:3001/v1/exports/chart")} />;
+const b = <img alt="" src={toBrowserApiUrl("https://api.example.test/v1/user-files/1/content")} />;
+const c = <img alt="" src={toBrowserApiUrl(\`https://\${apiHost}/v1/exports/chart\`)} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([1, 2, 3]);
+});
+
+test("checks intrinsic tags, not a component namespaced like one", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <Widgets.img src={apiUrl("/exports/chart")} />;
+const b = <img alt="" src={apiUrl("/exports/chart")} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([2]);
+});
+
+test("reports a wrapped source assignment on its value's line", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `image.src =
+  apiUrl("/exports/chart");
+image.src =
+  cdnUrl;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([2]);
+});

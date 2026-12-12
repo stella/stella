@@ -33,9 +33,11 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 //   - a media element's source attribute (JSX or `createElement` props) or
 //     an assigned `.src`/`.poster`/`.srcset` whose value is an API URL: an
 //     API URL builder's result (`externalApiOrigin` included, imported under
-//     any name), a hand-written `/api`/`/v1` path, a string led by either or
-//     by `env.VITE_API_URL`, or a `new URL` against one. The value is
-//     followed through what can become it: same-file bindings and functions,
+//     any name; `toBrowserApiUrl` whatever it is given, since the API's
+//     origin is configured at run time), a hand-written `/api`/`/v1`
+//     path, a string led by either or by `env.VITE_API_URL`, or a `new URL`
+//     against one. The value is followed
+//     through what can become it within the file: bindings and functions,
 //     the property read from an object literal, conditional and logical
 //     branches; every candidate of a `srcset` is checked
 //     (the effective one: a later attribute or property, or a spread object
@@ -174,29 +176,6 @@ const API_FILE_OWNER = "apps/web/src/lib/files/api-file-source.ts";
 const API_FILE_PATH =
   /^(?:\/v1)?\/(?:user-files\/[^/]+\/(?:content|thumbnail|\*)|files\/[^/]+\/thumbnail\/[^/]+)(?:[?#]|$)/u;
 
-// A template's static shape: quasis joined with `*` for each interpolation.
-const pathShape = (node: unknown): string | null => {
-  if (isStringLiteral(node)) {
-    return node.value;
-  }
-  if (!isAstNode(node) || node.type !== "TemplateLiteral") {
-    return null;
-  }
-  const quasis = node.quasis;
-  if (!Array.isArray(quasis)) {
-    return null;
-  }
-  const parts: string[] = [];
-  for (let index = 0; index < quasis.length; index++) {
-    const text = quasiText(node, index);
-    if (text === null) {
-      return null;
-    }
-    parts.push(text);
-  }
-  return parts.join("*");
-};
-
 // Modules that own the API URL builders; an import from one of them under
 // another name is still that builder.
 const API_URL_MODULE =
@@ -204,8 +183,8 @@ const API_URL_MODULE =
 
 // Whether `callee` is one of the `names` builders: imported from its owner
 // under any name, a same-file alias of one, or, unresolved, spelled so
-// (`apiUrl`, `api.apiUrl`). An import from another module is not one,
-// whatever its name.
+// (`apiUrl`, `api.apiUrl`). An import from another module or a same-file
+// function is not one, whatever its name.
 const calleeIsOneOf = (
   context: Context,
   callee: unknown,
@@ -223,16 +202,18 @@ const calleeIsOneOf = (
       names.has(imported.imported) && API_URL_MODULE.test(imported.moduleId)
     );
   }
+  if (isIdentifierReference(expression)) {
+    const variable = resolveVariable(context, expression);
+    const init = variable === null ? null : stableInitializer(variable);
+    if (init !== null) {
+      return calleeIsOneOf(context, init, names, seen);
+    }
+    if (localFunction(context, expression) !== null) {
+      return false;
+    }
+  }
   const name = getCalleeName(expression);
-  if (name !== null && names.has(name.split(".").at(-1) ?? "")) {
-    return true;
-  }
-  if (!isIdentifierReference(expression)) {
-    return false;
-  }
-  const variable = resolveVariable(context, expression);
-  const init = variable === null ? null : stableInitializer(variable);
-  return init !== null && calleeIsOneOf(context, init, names, seen);
+  return name !== null && names.has(name.split(".").at(-1) ?? "");
 };
 
 // The value a same-file binding holds, followed through its stable
@@ -318,6 +299,16 @@ const returnedValues = (fn: AstNode): unknown[] => {
 // Each value comes with the entry of the outermost literal that supplies it:
 // the property itself, or the spread it comes through.
 type PropertyValue = { value: unknown; entry: AstNode };
+
+// The key a property or member names: its identifier, or a string literal
+// (`["src"]`); null for a computed key not known here.
+const propertyKey = (node: AstNode): string | null => {
+  const key = node.type === "Property" ? node.key : node.property;
+  if (node.computed !== true) {
+    return getPropertyName(key);
+  }
+  return isStringLiteral(key) ? key.value : null;
+};
 type PropertyRead = { values: PropertyValue[]; supplied: boolean };
 
 const propertyRead = (
@@ -347,11 +338,7 @@ const propertyRead = (
       }
       continue;
     }
-    if (
-      property.type === "Property" &&
-      property.computed !== true &&
-      getPropertyName(property.key) === key
-    ) {
+    if (property.type === "Property" && propertyKey(property) === key) {
       values.push({ value: property.value, entry: property });
       return { values, supplied: true };
     }
@@ -363,8 +350,15 @@ type ConcatPart =
   { type: "text"; text: string } | { type: "value"; node: unknown };
 
 // A string built by a literal, a template or `+`, as its static text and its
-// interpolated values in order; null for any other expression.
-const concatParts = (node: AstNode): ConcatPart[] | null => {
+// interpolated values in order (a value bound to a string literal is text);
+// null for any other expression.
+const concatParts = (context: Context, node: AstNode): ConcatPart[] | null => {
+  const valuePart = (value: unknown): ConcatPart => {
+    const known = boundValue(context, value);
+    return isStringLiteral(known)
+      ? { type: "text", text: known.value }
+      : { type: "value", node: value };
+  };
   if (isStringLiteral(node)) {
     return [{ type: "text", text: node.value }];
   }
@@ -379,7 +373,7 @@ const concatParts = (node: AstNode): ConcatPart[] | null => {
       }
       parts.push({ type: "text", text });
       if (index < expressions.length) {
-        parts.push({ type: "value", node: expressions.at(index) });
+        parts.push(valuePart(expressions.at(index)));
       }
     }
     return parts;
@@ -388,8 +382,8 @@ const concatParts = (node: AstNode): ConcatPart[] | null => {
     const operand = (side: unknown): ConcatPart[] => {
       const inner = unwrapExpression(side);
       return (
-        (inner === null ? null : concatParts(inner)) ?? [
-          { type: "value", node: side },
+        (inner === null ? null : concatParts(context, inner)) ?? [
+          valuePart(side),
         ]
       );
     };
@@ -397,6 +391,19 @@ const concatParts = (node: AstNode): ConcatPart[] | null => {
   }
   return null;
 };
+
+// A path's static shape, `*` for each interpolation not known here.
+const pathShape = (context: Context, node: unknown): string | null => {
+  const value = boundValue(context, node);
+  const parts = value === null ? null : concatParts(context, value);
+  return (
+    parts?.map((part) => (part.type === "text" ? part.text : "*")).join("") ??
+    null
+  );
+};
+
+// HTML's ASCII whitespace, which alone separates `srcset` URLs.
+const HTML_SPACE: ReadonlySet<string> = new Set(["\t", "\n", "\f", "\r", " "]);
 
 // The start of each `srcset` candidate, as the HTML parser splits them: a
 // URL runs to whitespace (a comma inside it is part of it; trailing commas
@@ -435,7 +442,7 @@ const srcsetCandidateStarts = (parts: readonly ConcatPart[]): ConcatPart[] => {
       continue;
     }
     for (const char of part.text) {
-      const space = /\s/u.test(char);
+      const space = HTML_SPACE.has(char);
       switch (state) {
         case "between":
           if (!space && char !== ",") {
@@ -471,13 +478,17 @@ const srcsetCandidateStarts = (parts: readonly ConcatPart[]): ConcatPart[] => {
   return starts;
 };
 
-// Whether a URL string brings its own origin (`https://…`, `//host/…`), so a
-// base `new URL` is given does not apply to it.
-const SCHEME_OR_HOST = /^(?:[a-z][a-z\d+.-]*:|\/\/)/iu;
+// Whether a URL string brings its own host (`https://…`, `//host/…`), so a
+// base it is resolved against does not apply to it. `https:a.png` takes the
+// host of a base with the same scheme.
+const OWN_HOST = /^(?:[a-z][a-z\d+.-]*:)?\/\//iu;
+const LEADING_SPACE = /^[\t\n\f\r ]+/u;
 const suppliesOwnOrigin = (context: Context, node: unknown): boolean => {
   const value = boundValue(context, node);
-  const lead = value === null ? null : concatParts(value)?.at(0);
-  return lead?.type === "text" && SCHEME_OR_HOST.test(lead.text.trimStart());
+  const lead = value === null ? null : concatParts(context, value)?.at(0);
+  return (
+    lead?.type === "text" && OWN_HOST.test(lead.text.replace(LEADING_SPACE, ""))
+  );
 };
 
 const isApiUrlValue = (context: Context, node: AstNode): boolean =>
@@ -576,7 +587,7 @@ const yieldsApiUrl = (
     if (isApiUrlValue(context, node)) {
       return true;
     }
-    const parts = concatParts(node);
+    const parts = concatParts(context, node);
     if (parts !== null) {
       if (item.mode === "srcset") {
         for (const start of srcsetCandidateStarts(parts)) {
@@ -624,8 +635,7 @@ const yieldsApiUrl = (
         follow(boundValue(context, node), item.mode);
         break;
       case "MemberExpression": {
-        const key =
-          node.computed === true ? null : getPropertyName(node.property);
+        const key = propertyKey(node);
         if (key !== null) {
           pending.push({
             type: "property",
@@ -836,7 +846,7 @@ export default eslintCompatPlugin({
             ) {
               return;
             }
-            const path = pathShape(boundValue(context, args.at(0)));
+            const path = pathShape(context, args.at(0));
             if (path !== null && API_FILE_PATH.test(path)) {
               report(node, "apiFilePath");
             }
@@ -845,7 +855,11 @@ export default eslintCompatPlugin({
             if (!isAstNode(node) || !Array.isArray(node.attributes)) {
               return;
             }
-            const element = jsxName(node.name);
+            // An intrinsic tag; `<Widgets.img>` is a component.
+            const element =
+              isAstNode(node.name) && node.name.type === "JSXIdentifier"
+                ? jsxName(node.name)
+                : null;
             const names =
               element === null
                 ? undefined
@@ -864,20 +878,21 @@ export default eslintCompatPlugin({
           },
           AssignmentExpression(node: unknown) {
             if (
-              isAstNode(node) &&
-              isAstNode(node.left) &&
-              node.left.type === "MemberExpression" &&
-              MEDIA_SOURCE_PROPERTIES.has(
-                (getPropertyName(node.left.property) ?? "").toLowerCase(),
-              ) &&
-              !isPlainRecord(context, node.left.object) &&
-              yieldsApiUrl(
-                context,
-                node.right,
-                sourceMode(getPropertyName(node.left.property) ?? ""),
-              )
+              !isAstNode(node) ||
+              !isAstNode(node.left) ||
+              node.left.type !== "MemberExpression" ||
+              !isAstNode(node.right)
             ) {
-              report(node, "apiMediaUrl");
+              return;
+            }
+            const key = propertyKey(node.left) ?? "";
+            // On the value, the line an edit of a wrapped assignment touches.
+            if (
+              MEDIA_SOURCE_PROPERTIES.has(key.toLowerCase()) &&
+              !isPlainRecord(context, node.left.object) &&
+              yieldsApiUrl(context, node.right, sourceMode(key))
+            ) {
+              report(node.right, "apiMediaUrl");
             }
           },
         };
