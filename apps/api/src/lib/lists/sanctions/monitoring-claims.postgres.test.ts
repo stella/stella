@@ -5,16 +5,18 @@ import { eq, sql } from "drizzle-orm";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import { sanctionsContactMarks } from "@/api/db/schema";
+import { markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { drainSanctionsContactMarks } from "@/api/lib/lists/sanctions/monitoring-drain";
+import {
+  createRootOrganizationBackgroundDb,
+  type OrganizationBackgroundDb,
+} from "@/api/lib/root-scoped-db";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -125,13 +127,13 @@ if (!databaseUrl || !runPostgresTests) {
           observed.reject(error);
         });
         await locked.promise;
-        const scopedDb: ScopedDb = async (run) =>
-          await workerDb.transaction(async (tx) => {
-            await tx.execute(sql`SET LOCAL ROLE stella`);
-            await tx.execute(
-              sql`SELECT set_config('app.organization_id', ${organizationId}, true)`,
-            );
-            const drained = await run(asTestRaw<Transaction>(tx));
+        const background = createRootOrganizationBackgroundDb(
+          organizationId,
+          markRlsDatabase(workerDb),
+        );
+        const scopedDb: OrganizationBackgroundDb = async (run) =>
+          await background(async (tx) => {
+            const drained = await run(tx);
             if (
               typeof drained !== "object" ||
               drained === null ||

@@ -9,12 +9,14 @@ import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 import { workspaces } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
+  createOrganizationBackgroundDb,
   createSafeDb,
   createScopedDb,
   createTenantlessDb,
 } from "@/api/db/scoped";
 import type { CurrentMembershipScope, RlsDatabase } from "@/api/db/scoped";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
+import type { OrganizationReferenceTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
@@ -40,6 +42,14 @@ type PinnedScopedDb = ScopedDb & { readonly [EXPLICIT_PIN]: true };
 type PinnedSafeDb = SafeDb & { readonly [EXPLICIT_PIN]: true };
 
 /**
+ * A background handle whose every transaction holds its organization's row
+ * before any other lock. Any other `ScopedDb` is refused where this is asked
+ * for; this one is accepted wherever a `ScopedDb` is.
+ */
+export type OrganizationBackgroundDb =
+  ScopedDb<OrganizationReferenceTransaction>;
+
+/**
  * What a reader of documents, files, or fields takes: any handle except a
  * run's pinned one. A request passes its own membership scope; a queued run
  * passes its `inputSafeDb`, never its `writeSafeDb`.
@@ -53,28 +63,25 @@ type RootScopedDbOptions = {
   | { workspaceScope: CurrentMembershipScope; userId: SafeId<"user"> }
 );
 
-type OrganizationBackgroundScopeOptions = {
-  organizationId: SafeId<"organization">;
-  userId: null;
-  workspaceScope: typeof NO_STORED_WORKSPACES;
-};
+/** The one place a caller that names no database gets the process's own. */
+const databaseOrRoot = (database: RlsDatabase<Transaction> = rlsDb) => database;
 
 export const createRootScopedDb = (
-  options: RootScopedDbOptions | OrganizationBackgroundScopeOptions,
-  database: RlsDatabase<Transaction> = rlsDb,
+  options: RootScopedDbOptions,
+  database?: RlsDatabase<Transaction>,
 ) => {
   // This helper exists only because some modules are not allowed
   // to import the RLS database handle directly.
   if ("workspaceScope" in options) {
     return createScopedDb(
-      database,
+      databaseOrRoot(database),
       options.workspaceScope,
       options.organizationId,
       options.userId,
     );
   }
   return createScopedDb(
-    database,
+    databaseOrRoot(database),
     options.workspaceIds,
     options.organizationId,
     options.userId,
@@ -101,24 +108,20 @@ const NO_STORED_WORKSPACES = {
 export const createRootOrganizationBackgroundDb = (
   organizationId: SafeId<"organization">,
   database?: RlsDatabase<Transaction>,
-) =>
-  createRootScopedDb(
-    {
-      organizationId: brandPersistedOrganizationId(organizationId),
-      userId: null,
-      workspaceScope: NO_STORED_WORKSPACES,
-    },
-    database,
+): OrganizationBackgroundDb =>
+  createOrganizationBackgroundDb(
+    databaseOrRoot(database),
+    brandPersistedOrganizationId(organizationId),
   );
 
 export const createRootSafeDb = (
   options: RootScopedDbOptions,
-  database: RlsDatabase<Transaction> = rlsDb,
+  database?: RlsDatabase<Transaction>,
 ) => {
   // This helper exists only because some modules are not allowed
   // to import the RLS database handle directly.
   if ("workspaceScope" in options) {
-    return createMembershipSafeDb(database, {
+    return createMembershipSafeDb(databaseOrRoot(database), {
       organizationId: options.organizationId,
       userId: options.userId,
       serverValidatedWorkspaceIds:
@@ -126,7 +129,7 @@ export const createRootSafeDb = (
     });
   }
   return createSafeDb(
-    database,
+    databaseOrRoot(database),
     options.workspaceIds,
     options.organizationId,
     options.userId,

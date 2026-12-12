@@ -23,7 +23,7 @@ import {
   sanctionsScreeningEvents,
   sanctionsSources,
 } from "@/api/db/schema";
-import { createMembershipScopedDb } from "@/api/db/scoped";
+import { createOrganizationBackgroundDb } from "@/api/db/scoped";
 import { contactsRoute } from "@/api/handlers/contacts/routes";
 import { organizationSettingsRoute } from "@/api/handlers/organization-settings/routes";
 import { createHttpApp } from "@/api/http/app";
@@ -383,14 +383,10 @@ test("contact monitoring endpoint and capability perform the requested transitio
           })
           .returning()
       ).at(0) ?? panic("Contact fixture missing");
-    const scopedDb = createMembershipScopedDb(rlsDb, {
-      organizationId,
-      userId: toSafeId<"user">(browser.userId),
-      serverValidatedWorkspaceIds: [],
-    });
+    const background = createOrganizationBackgroundDb(rlsDb, organizationId);
     const drain = async () =>
       await drainSanctionsContactMarks({
-        db: scopedDb,
+        db: background,
         organizationId,
         now: new Date(),
         signal: new AbortController().signal,

@@ -566,9 +566,9 @@
   },
   {
     "file": "apps/api/src/db/scoped.ts",
-    "fingerprint": "a0d461591d9aabd02a6e3345d40088c1e01e780e8883b00ca61898780df9e8dd",
+    "fingerprint": "a9c829732216e477ad9cad45d49db28b92871eeb251287aa0e346e34dcbd82df",
     "count": 1,
-    "reason": "The scoped transaction runner opens the same transaction; it only notes when its callback is entered and passes an optional request deadline into the settings statement it already sends."
+    "reason": "The scoped transaction runner opens the same transaction; it also passes on whether a service actor's settings statement holds the organization row, through the lock owner."
   },
   {
     "file": "apps/api/src/db/scoped.ts",
@@ -2631,27 +2631,9 @@
   },
   {
     "file": "apps/api/src/lib/lists/sanctions/monitoring-diff.ts",
-    "fingerprint": "b538d678da5dcf5abbee24492143ebddb681fb603ceef9089eb9ecf3d0e23732",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/lists/sanctions/monitoring-diff.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/lists/sanctions/monitoring-diff.ts",
     "fingerprint": "c6409f3955afaca622abee1cb5b18813be1549f3b8031bde437382d380578c06",
     "count": 1,
     "reason": "for update in apps/api/src/lib/lists/sanctions/monitoring-diff.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/lists/sanctions/monitoring-drain.ts",
-    "fingerprint": "bd90bf4d3ecf6dfdc7eb8160bd623aee70a08207307f27630a85b71d8e2319f0",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/lists/sanctions/monitoring-drain.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/lists/sanctions/monitoring-drain.ts",
-    "fingerprint": "ee50fa4bf48d5ce7e8dbcd1ed4af056188007edf6c0f6b9bba8e900814d7b4b1",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/lists/sanctions/monitoring-drain.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/lists/sanctions/monitoring-drain.ts",
