@@ -71,18 +71,28 @@ export const precompileWebCatalogue = (
   );
 };
 
+export const isClientEnvironment = (
+  environment: { name: string } | undefined,
+  ssr: boolean | undefined,
+): boolean =>
+  ssr !== true && (environment === undefined || environment.name === "client");
+
 /**
  * Production build plugin that precompiles every web and Folio ICU message
- * catalog at build time and swaps `use-intl/format-message` to
+ * catalog for the client bundle and swaps `use-intl/format-message` to
  * `use-intl/format-message/format-only`, evicting `@formatjs/icu-messageformat-parser`
- * and `@formatjs/icu-skeleton-parser` from client and SSR bundles.
+ * and `@formatjs/icu-skeleton-parser` from browser chunks while keeping SSR
+ * aligned with externalized `use-intl`.
  */
 export const precompiledMessagesPlugin = (): Plugin => ({
   name: "stella-precompiled-messages",
   apply: "build",
   enforce: "pre",
   async resolveId(source, importer, options) {
-    if (source !== USE_INTL_FORMAT_MESSAGE) {
+    if (
+      !isClientEnvironment(this.environment, options.ssr) ||
+      source !== USE_INTL_FORMAT_MESSAGE
+    ) {
       return null;
     }
     return await this.resolve(USE_INTL_FORMAT_ONLY, importer, {
@@ -90,7 +100,10 @@ export const precompiledMessagesPlugin = (): Plugin => ({
       skipSelf: true,
     });
   },
-  async load(id) {
+  async load(id, options) {
+    if (!isClientEnvironment(this.environment, options?.ssr)) {
+      return null;
+    }
     const cleanId = stripQuery(id);
     if (isWebMessageCatalogPath(cleanId)) {
       const raw: unknown = JSON.parse(fs.readFileSync(cleanId, "utf-8"));

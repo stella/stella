@@ -5,6 +5,7 @@ import formatMessage from "use-intl/format-message";
 import formatOnly from "use-intl/format-message/format-only";
 
 import {
+  isClientEnvironment,
   isFolioMessageCatalogPath,
   isWebMessageCatalogPath,
   precompileWebCatalogue,
@@ -78,5 +79,13 @@ describe("precompiled-messages-plugin", () => {
       );
       expect(actual).toBe(expected);
     }
+  });
+
+  test("skips SSR builds so externalized use-intl receives raw string catalogs", () => {
+    expect(isClientEnvironment({ name: "client" }, false)).toBe(true);
+    expect(isClientEnvironment({ name: "client" }, undefined)).toBe(true);
+    expect(isClientEnvironment({ name: "ssr" }, undefined)).toBe(false);
+    expect(isClientEnvironment({ name: "client" }, true)).toBe(false);
+    expect(isClientEnvironment(undefined, true)).toBe(false);
   });
 });
