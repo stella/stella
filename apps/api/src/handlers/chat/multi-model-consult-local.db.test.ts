@@ -84,6 +84,8 @@ type ComputerBehaviour =
   | {
       readonly type: "stream_answer";
       readonly chunks: readonly string[];
+      /** Optional gate awaited after persisting the first chunk before finishing. */
+      readonly afterFirstChunkGate?: Promise<undefined> | undefined;
     }
   | {
       readonly type: "limit_reached";
@@ -284,7 +286,7 @@ const serveComputer = ({
                   harnessSessionId: null,
                 }),
               ];
-        for (const message of frames) {
+        for (const [frameIndex, message] of frames.entries()) {
           if (message.type === "run.event" || message.type === "run.finished") {
             await persistRunMessage(db, {
               binding,
@@ -294,6 +296,13 @@ const serveComputer = ({
               limits: DESKTOP_RUNNER_LIMITS,
             });
             runBell.ring(runId);
+            if (
+              frameIndex === 0 &&
+              behaviour.type === "stream_answer" &&
+              behaviour.afterFirstChunkGate !== undefined
+            ) {
+              await behaviour.afterFirstChunkGate;
+            }
           }
         }
       }
@@ -364,6 +373,7 @@ describe("local multi-model consult DB integration", () => {
       ],
     });
 
+    const desktopBGate = Promise.withResolvers<undefined>();
     const serverA = serveComputer({
       binding: desktopA,
       runBell,
@@ -380,6 +390,7 @@ describe("local multi-model consult DB integration", () => {
       behaviourFor: () => ({
         type: "stream_answer",
         chunks: ["Claude ", "answer from B"],
+        afterFirstChunkGate: desktopBGate.promise,
       }),
     });
 
@@ -430,6 +441,7 @@ describe("local multi-model consult DB integration", () => {
       const snapshots: NonNullable<
         ReturnType<typeof parseChatConsultActivityContent>
       >[] = [];
+      let sawAttempt2Preview = false;
       let outcome: ConsultWorkersOutcome | undefined;
       for (;;) {
         const step = await stream.next();
@@ -441,10 +453,22 @@ describe("local multi-model consult DB integration", () => {
           const parsed = parseChatConsultActivityContent(step.value.content);
           if (parsed !== null) {
             snapshots.push(parsed);
+            const w1Live = parsed.workers.find((w) => w.id === "worker-1");
+            if (
+              !sawAttempt2Preview &&
+              w1Live?.status === CHAT_CONSULT_WORKER_STATUS.working &&
+              w1Live.attempt === 2 &&
+              w1Live.preview?.includes("Claude ") === true
+            ) {
+              expect(w1Live.preview).not.toContain("Partial from A");
+              sawAttempt2Preview = true;
+              desktopBGate.resolve(undefined);
+            }
           }
         }
       }
 
+      expect(sawAttempt2Preview).toBe(true);
       expect(outcome.outcome).toBe("ready_to_synthesize");
       // Desktop A saw both initial claude-code (limit_reached) and codex;
       // Desktop B received the failover claude-code run.
@@ -467,6 +491,7 @@ describe("local multi-model consult DB integration", () => {
         expect(w2.desktopId).toBe(desktopA.desktopId);
       }
     } finally {
+      desktopBGate.resolve(undefined);
       await serverA.stop();
       await serverB.stop();
       await disconnectComputer(desktopA.desktopId);
