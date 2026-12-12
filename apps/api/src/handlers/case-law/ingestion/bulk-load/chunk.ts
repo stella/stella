@@ -403,6 +403,18 @@ export type LoadedBulkChunk = {
     stageMs: number;
     gateWaitMs: number;
     gateHoldMs: number;
+    phases: {
+      observationOrderMs: number;
+      claimMs: number;
+      projectionLockMs: number;
+      generationRefusalMs: number;
+      precheckMs: number;
+      writeMs: number;
+      /** Included in writeMs. */
+      dependentsMs: number;
+      recordMs: number;
+      commitMs: number;
+    };
   };
 };
 
@@ -484,6 +496,18 @@ const declinedExceptions = (
   );
 };
 
+type LoadBulkChunkOptions = {
+  scopedDb: ScopedDb;
+  putPacks: typeof putCorpusPacks;
+  key: BulkLoadShardKey;
+  adapterKey: string;
+  jurisdiction: string;
+  chunk: PreparedBulkChunk;
+  mode: CorpusStorageMode;
+  signal?: AbortSignal;
+  clock?: () => number;
+};
+
 /**
  * Load one prepared chunk of a shard the ledger opened.
  *
@@ -515,17 +539,9 @@ export const loadBulkChunk = async ({
   mode,
   signal,
   clock = () => performance.now(),
-}: {
-  scopedDb: ScopedDb;
-  putPacks: typeof putCorpusPacks;
-  key: BulkLoadShardKey;
-  adapterKey: string;
-  jurisdiction: string;
-  chunk: PreparedBulkChunk;
-  mode: CorpusStorageMode;
-  signal?: AbortSignal;
-  clock?: () => number;
-}): Promise<Result<LoadedBulkChunk, BulkLoadRefusedError>> => {
+}: LoadBulkChunkOptions): Promise<
+  Result<LoadedBulkChunk, BulkLoadRefusedError>
+> => {
   if (citationModeOf(jurisdiction) !== CITATION_MODE.ANNOTATION_ONLY) {
     return panic(
       `A bulk load writes no citation graph rows, which ${jurisdiction} decisions need`,
@@ -569,15 +585,14 @@ export const loadBulkChunk = async ({
       }),
     );
   }
-  const observation = {
+  const observationStarted = clock();
+  const order = await allocateSourceObservationOrder({
+    leaseToken: BULK_LOAD_OBSERVATION,
+    scopedDb,
     sourceId,
-    order: await allocateSourceObservationOrder({
-      leaseToken: BULK_LOAD_OBSERVATION,
-      scopedDb,
-      sourceId,
-    }),
-    observedAt: new Date(),
-  };
+  });
+  const observationOrderMs = clock() - observationStarted;
+  const observation = { sourceId, order, observedAt: new Date() };
   const byLine = new Map(
     chunk.decisions.map((decision) => [decision.line, decision]),
   );
@@ -589,21 +604,25 @@ export const loadBulkChunk = async ({
         async (tx: ExclusiveCitationGraphTransaction<Transaction>) => {
           const gateHeld = clock();
           await claimBulkLoadChunkTx(tx, { key, fromRecord: chunk.fromRecord });
+          const claimed = clock();
           const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(
             tx,
             { family: "case_law", sourceId },
           );
+          const projectionLocked = clock();
           await refuseWholeCorpusGenerationUpsertsTx(
             tx,
             "case_law",
             jurisdiction,
           );
+          const generationChecked = clock();
           const inside = await precheckBulkChunkTx(tx, {
             sourceId,
             adapterKey,
             jurisdiction,
             records,
           });
+          const prechecked = clock();
           if (inside.isErr()) {
             return abortTransaction(inside.error);
           }
@@ -625,13 +644,16 @@ export const loadBulkChunk = async ({
           const byId = new Map(
             chunk.decisions.map((decision) => [decision.decisionId, decision]),
           );
+          let dependentsMs = 0;
+          const writeStarted = clock();
           const written = await writeSettledDecisions({
             tx,
             sourceId,
             projectionLock,
             rows: writing,
             mode,
-            dependents: async (dependentsTx, inserted) =>
+            dependents: async (dependentsTx, inserted) => {
+              const dependentsStarted = clock();
               await writeDependentsTx(
                 dependentsTx,
                 sourceId,
@@ -639,9 +661,12 @@ export const loadBulkChunk = async ({
                   (id) =>
                     byId.get(id) ?? panic("An inserted row is the chunk's"),
                 ),
-              ),
+              );
+              dependentsMs += clock() - dependentsStarted;
+            },
             ...(signal === undefined ? {} : { signal }),
           });
+          const writeMs = clock() - writeStarted;
           const declined = declinedExceptions(byId, written.declined);
           if (declined.isErr()) {
             return abortTransaction(declined.error);
@@ -650,6 +675,7 @@ export const loadBulkChunk = async ({
             ...inside.value.exceptions,
             ...declined.value,
           ].toSorted((left, right) => left.line - right.line);
+          const recordStarted = clock();
           const progress = await recordBulkLoadChunkTx(tx, {
             key,
             fromRecord: chunk.fromRecord,
@@ -657,11 +683,23 @@ export const loadBulkChunk = async ({
             inserted: written.inserted.length,
             exceptions,
           });
+          const recorded = clock();
           return {
             progress,
             inserted: written.inserted.length,
             exceptions,
             gateHeld,
+            phases: {
+              observationOrderMs,
+              claimMs: claimed - gateHeld,
+              projectionLockMs: projectionLocked - claimed,
+              generationRefusalMs: generationChecked - projectionLocked,
+              precheckMs: prechecked - generationChecked,
+              writeMs,
+              dependentsMs,
+              recordMs: recorded - recordStarted,
+            },
+            commitStarted: recorded,
           };
         },
       ),
@@ -679,13 +717,15 @@ export const loadBulkChunk = async ({
     // No refusal: the database or a store failed the chunk. Stop the load loudly.
     return panic("A bulk load chunk failed to run", cause);
   }
-  const { gateHeld, ...loaded } = committed.value;
+  const committedAt = clock();
+  const { gateHeld, phases, commitStarted, ...loaded } = committed.value;
   return Result.ok({
     ...loaded,
     timings: {
       stageMs,
       gateWaitMs: gateHeld - gateAsked,
-      gateHoldMs: clock() - gateHeld,
+      gateHoldMs: committedAt - gateHeld,
+      phases: { ...phases, commitMs: committedAt - commitStarted },
     },
   });
 };

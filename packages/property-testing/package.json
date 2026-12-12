@@ -28,6 +28,7 @@
     "@happy-dom/global-registrator": "21.0.4",
     "@stll/portable-path": "workspace:*",
     "@stll/sha256": "workspace:*",
+    "@stll/test-policy": "workspace:*",
     "better-result": "catalog:",
     "fast-check": "catalog:",
     "react-dom": "catalog:react19"

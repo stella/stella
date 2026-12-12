@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { PROPERTY_TEST_MARKERS } from "@stll/test-policy";
+
 import {
   LIVE_RELOAD_PARITY_SHARD_PATHS,
   LIVE_RELOAD_PARITY_TEST_PATHS,
@@ -13,7 +15,6 @@ import { SAVED_STATE_COMPAT_SHARD_PATHS } from "@/api/tests/helpers/saved-state-
 import {
   listApiTestPaths,
   planApiTestBatches,
-  PROPERTY_TEST_MARKERS,
 } from "../../scripts/api-test-plan";
 import {
   classifyTestBatch,

@@ -48,7 +48,7 @@
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun run test:bun",
     "test:bun": "bun test src",
-    "test:tear": "bun --bun tear test --seed 20260901 --runs 100",
+    "test:tear": "bun ../../scripts/run-tear.ts",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/chat",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/chat",

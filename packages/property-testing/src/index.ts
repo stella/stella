@@ -3,16 +3,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
+import {
+  NUM_RUNS_FACTOR_ENV,
+  PROPERTY_TEST_SEED_ENV,
+  readNumRunsFactor,
+  replayForSeed,
+  seedForRun,
+} from "@stll/test-policy";
 
 import { failureFingerprint } from "./failure-fingerprint";
-import {
-  PROPERTY_SEEDS_FILE,
-  readPinnedSeeds,
-  REPLAY_PATH_PATTERN,
-} from "./pinned-seeds";
+import { PROPERTY_SEEDS_FILE, readPinnedSeeds } from "./pinned-seeds";
 import type { PinnedSeed } from "./pinned-seeds";
 import { PropertyTestConfigError } from "./property-test-config-error";
-import { readNumRunsFactor } from "./run-factor";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -42,7 +44,6 @@ export type { PropertyFailureRecord } from "./failure-fingerprint";
  *     policy supplies the fixed seed for PRs and explores during nightly runs.
  */
 
-const NUM_RUNS_FACTOR_ENV = "PROPERTY_TEST_NUM_RUNS_FACTOR";
 export const PROPERTY_TEST_TIMEOUT_BASE_MS_ENV =
   "PROPERTY_TEST_TIMEOUT_BASE_MS";
 
@@ -91,22 +92,11 @@ export const propertyConfig = <Ts>(
   const seed = "seed" in options ? requestedSeed : propertySeed();
   const factor = readNumRunsFactor(process.env[NUM_RUNS_FACTOR_ENV]);
   const baseNumRuns = params.numRuns ?? FAST_CHECK_DEFAULT_NUM_RUNS;
-  const envPath = process.env["PROPERTY_TEST_PATH"];
-  const envSeed = process.env[PROPERTY_TEST_SEED_ENV];
-  const envReplayPath =
-    envSeed !== undefined &&
-    envSeed !== "" &&
-    seed === Number(envSeed) &&
-    envPath !== undefined &&
-    envPath !== ""
-      ? envPath
-      : undefined;
-  if (envReplayPath !== undefined && !REPLAY_PATH_PATTERN.test(envReplayPath)) {
-    throw new PropertyTestConfigError(
-      "PROPERTY_TEST_PATH must be colon-separated non-negative integers",
-    );
+  const replay = replayForSeed(process.env, seed);
+  if (replay.type === "invalid") {
+    throw new PropertyTestConfigError(replay.message);
   }
-  const replayPath = envReplayPath ?? params.path;
+  const replayPath = replay.path ?? params.path;
   const rawLimit = process.env["PROPERTY_TEST_TIME_LIMIT_MS"];
   const timeLimit = rawLimit === undefined ? undefined : Number(rawLimit);
   if (
@@ -137,12 +127,7 @@ export const propertyConfig = <Ts>(
   };
 };
 
-export const PROPERTY_TEST_SEED_ENV = "PROPERTY_TEST_SEED";
-
-/**
- * The repo's fixed seed. Arbitrary: it only has to be stable.
- */
-const DEFAULT_PROPERTY_SEED = 20_260_901;
+export { PROPERTY_TEST_SEED_ENV };
 
 /**
  * The seed a property should run with: fixed in PR CI, absent (so
@@ -170,19 +155,11 @@ const DEFAULT_PROPERTY_SEED = 20_260_901;
  * editing the test.
  */
 export const propertySeed = (): number | undefined => {
-  const pinned = process.env[PROPERTY_TEST_SEED_ENV];
-  if (pinned !== undefined && pinned !== "") {
-    const parsed = Number(pinned);
-    if (!Number.isSafeInteger(parsed)) {
-      throw new PropertyTestConfigError(
-        `${PROPERTY_TEST_SEED_ENV} must be an integer seed, got ${pinned}`,
-      );
-    }
-    return parsed;
+  const run = seedForRun(process.env);
+  if (run.type === "invalid") {
+    throw new PropertyTestConfigError(run.message);
   }
-
-  const exploring = readNumRunsFactor(process.env[NUM_RUNS_FACTOR_ENV]) > 1;
-  return exploring ? undefined : DEFAULT_PROPERTY_SEED;
+  return run.seed;
 };
 
 type PropertySample<T> = {

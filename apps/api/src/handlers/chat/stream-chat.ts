@@ -4707,21 +4707,46 @@ const processTurnForPersistence = ({
   restorationPairs,
   ...stream
 }: ProcessTurnForPersistenceProps): AsyncIterable<PublicStreamChunk> => {
+  const initialMessageIds = new Set(initialMessages.map(({ id }) => id));
+  const processorRef: { current: ChatStreamProcessor | null } = {
+    current: null,
+  };
   const { processor, message } = createStreamMessageCapture({
     initialMessages,
     capture: (streamed) => {
+      const allMessages =
+        processorRef.current === null ? [] : processorRef.current.getMessages();
+      const turnActivityParts = allMessages
+        .filter(
+          (entry) =>
+            entry.role === "activity" && !initialMessageIds.has(entry.id),
+        )
+        .flatMap((entry) =>
+          entry.parts.filter((part) => part.type === "activity"),
+        );
+      const streamedWithActivities =
+        turnActivityParts.length === 0
+          ? streamed
+          : {
+              ...streamed,
+              parts: [...turnActivityParts, ...streamed.parts],
+            };
       const convertedMessage = toChatMessage(
-        withLocalRunFileParts(streamed),
+        withLocalRunFileParts(streamedWithActivities),
         visualOrigin,
       );
       return convertedMessage === null
         ? null
         : attachRestorationMetadata({
-            message: withLocalRunAnswerMetadata(convertedMessage, streamed),
+            message: withLocalRunAnswerMetadata(
+              convertedMessage,
+              streamedWithActivities,
+            ),
             restorationPairs,
           });
     },
   });
+  processorRef.current = processor;
   return processServerChatStream({
     ...stream,
     getResponseMessage: message,

@@ -826,6 +826,7 @@ test("global configuration and structural path changes retain full root scope", 
     ["apps/api/scripts/new.ts"],
     ["packages/scripts/src/child-exit-status.ts"],
     ["packages/property-testing/src/index.ts"],
+    ["packages/test-policy/src/index.ts"],
     ["packages/portable-path/src/index.ts"],
   ]) {
     const options = { changed, graph, pathChange: "content" } as const;
