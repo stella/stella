@@ -1,9 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { getAnalytics } from "@/lib/analytics/provider";
-import { authClient } from "@/lib/auth-client";
-import { roleOptions } from "@/lib/auth-queries";
-import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
+import { ensureMemberPermission } from "@/lib/auth-queries";
+import { prefetchRouteQuery } from "@/lib/react-query";
 import { expensesOptions } from "@/lib/workspaces/queries/expenses";
 import { timeEntriesOptions } from "@/lib/workspaces/queries/time-entries";
 
@@ -23,12 +22,11 @@ export const prefetchPendingApprovals = async ({
   userId,
   workspaceId,
 }: PendingApprovalsLoad) => {
-  const role = await ensureRouteQueryData(queryClient, roleOptions);
   if (
-    !authClient.organization.checkRolePermission({
-      role,
+    !(await ensureMemberPermission({
+      queryClient,
       permissions: { timeEntry: ["approve"] },
-    })
+    }))
   ) {
     return;
   }

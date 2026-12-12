@@ -3,7 +3,6 @@ import { queryOptions } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { BETTER_AUTH_ORGANIZATION_OPTIONS } from "@stll/auth-model";
 
-import { authClient } from "@/lib/auth-client";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { organizationQueryRoot } from "@/lib/resource-query-roots.logic";
@@ -33,6 +32,7 @@ export const organizationListOptions = (userId: string) =>
     queryOptions({
       queryKey: organizationKeys.list(userId),
       queryFn: async () => {
+        const { authClient } = await import("@/lib/auth-client");
         const result = await authClient.organization.list();
 
         if (result.error) {
@@ -54,6 +54,7 @@ export const organizationOptions = (organizationId: string) =>
     queryOptions({
       queryKey: organizationKeys.byOrganization(organizationId),
       queryFn: async () => {
+        const { authClient } = await import("@/lib/auth-client");
         const result = await authClient.organization.getFullOrganization({
           query: {
             membersLimit: BETTER_AUTH_ORGANIZATION_OPTIONS.membershipLimit,

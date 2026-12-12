@@ -6,7 +6,6 @@ import { hideSessionDocument } from "@/lib/account/session-document";
 import { signalSessionChange } from "@/lib/account/session-signal";
 import { releaseUserStorage } from "@/lib/account/user-scoped-storage";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { authClient } from "@/lib/auth-client";
 import { rootKeys } from "@/lib/auth-queries";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -18,10 +17,12 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 export const signOutAndRelease = async (
   areas?: Parameters<typeof releaseUserStorage>[0],
 ) => {
-  const result = await authClient.signOut().finally(() => {
-    releaseUserStorage(areas);
-    signalSessionChange();
-  });
+  const result = await import("@/lib/auth-client")
+    .then(async ({ authClient }) => await authClient.signOut())
+    .finally(() => {
+      releaseUserStorage(areas);
+      signalSessionChange();
+    });
   if (!result.error) {
     hideSessionDocument();
   }

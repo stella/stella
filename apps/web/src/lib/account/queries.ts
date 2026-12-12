@@ -3,7 +3,6 @@ import { queryOptions } from "@tanstack/react-query";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
-import { authClient, listAuthSessions } from "@/lib/auth-client";
 import { BOOT_QUERY_RETRY } from "@/lib/auth-queries";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
@@ -28,6 +27,7 @@ export const sessionsOptions = (userId: string) =>
       staleTime: SESSION_LIST_DEDUPLICATION_WINDOW_MS,
       queryKey: sessionsKeys.list(userId),
       queryFn: async () => {
+        const { listAuthSessions } = await import("@/lib/auth-client");
         const result = await listAuthSessions();
 
         if (result.error) {
@@ -48,6 +48,7 @@ export const linkedAccountsOptions = (userId: string) =>
     queryOptions({
       queryKey: ["auth", "accounts", userId] as const,
       queryFn: async () => {
+        const { authClient } = await import("@/lib/auth-client");
         const { data, error } = await authClient.listAccounts();
         if (error) {
           throw toAuthClientError(error);

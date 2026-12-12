@@ -17,6 +17,7 @@ import {
   pendingLayer,
   SHELL_CATALOG_MODULE,
   startupCatalogs,
+  startupDeferredModules,
   type StartupGraph,
   startupPageCode,
   startupSummary,
@@ -582,6 +583,50 @@ describe("message catalogs at startup", () => {
     );
 
     expect(evaluate(shell, { initial: 0, pending: 0 }).failures).toEqual([]);
+  });
+});
+
+describe("deferred boot modules at startup", () => {
+  test("flags auth-client and vendor-base-ui-deferred in initialChunks and allows them in lazy chunks", () => {
+    const offending = graphOf([
+      chunk("vendor-a.js", { "src/lib/auth-client.ts": 12_000 }),
+      chunk("vendor-base-ui-deferred-AbCd1234.js", {
+        "node_modules/@base-ui/react/select/index.mjs": 30_000,
+      }),
+    ]);
+
+    expect(startupDeferredModules(offending)).toEqual([
+      {
+        target: "vendor-base-ui-deferred-AbCd1234.js",
+        kind: "deferred-chunk",
+        bytes: 30_000,
+      },
+      {
+        target: "src/lib/auth-client.ts",
+        kind: "deferred-module",
+        bytes: 12_000,
+      },
+    ]);
+
+    const evaluation = evaluate(offending, { initial: 0, pending: 0 });
+    expect(evaluation.failures.map((f) => f.title)).toEqual([
+      "Deferred boot target at startup: vendor-base-ui-deferred-AbCd1234.js",
+      "Deferred boot target at startup: src/lib/auth-client.ts",
+    ]);
+    expect(startupSummary(evaluation)).toContain(
+      "| Deferred boot modules at startup | 2 | 0 | **fail** |",
+    );
+
+    const clean = graphOf(
+      [chunk("vendor-a.js", { "src/shell.tsx": 4000 })],
+      [
+        chunk("auth-client-AbCd1234.js", { "src/lib/auth-client.ts": 12_000 }),
+        chunk("vendor-base-ui-deferred-AbCd1234.js", {
+          "node_modules/@base-ui/react/select/index.mjs": 30_000,
+        }),
+      ],
+    );
+    expect(evaluate(clean, { initial: 0, pending: 0 }).failures).toEqual([]);
   });
 });
 

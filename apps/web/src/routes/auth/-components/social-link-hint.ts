@@ -3,7 +3,6 @@ import * as v from "valibot";
 
 import { socialProviderSchema } from "@/components/auth/access-reset.logic";
 import { SOCIAL_LINK_HINT_PATH } from "@/lib/account/auth-code-report";
-import { authClient } from "@/lib/auth-client";
 import { toAuthClientError } from "@/lib/errors/auth";
 
 const hintSchema = v.object({
@@ -20,15 +19,15 @@ export const NO_SOCIAL_LINK_HINT = { method: null, provider: null };
 export const loadSocialLinkHint = async (
   captureError: (error: unknown) => void,
 ) => {
-  const response = await Result.tryPromise(
-    async () =>
-      await authClient.$fetch(SOCIAL_LINK_HINT_PATH, {
-        method: "POST",
-        // An explicit JSON body fixes the content type before fetch plugins
-        // that append to the body run.
-        body: {},
-      }),
-  );
+  const response = await Result.tryPromise(async () => {
+    const { authClient } = await import("@/lib/auth-client");
+    return await authClient.$fetch(SOCIAL_LINK_HINT_PATH, {
+      method: "POST",
+      // An explicit JSON body fixes the content type before fetch plugins
+      // that append to the body run.
+      body: {},
+    });
+  });
   const hint = response.andThen(({ data, error }) =>
     error ? Result.err(toAuthClientError(error)) : Result.ok(data),
   );

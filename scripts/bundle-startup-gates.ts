@@ -26,8 +26,10 @@
 //      `src/i18n/langs/<locale>.json` and no domain catalog but the English
 //      shell (SHELL_CATALOG_MODULE); the root loads the rest before it
 //      renders.
+//   6. Deferred boot modules stay out of startup: neither `src/lib/auth-client.ts`
+//      nor any `vendor-base-ui-deferred-*` chunk may enter the initial chunks.
 //
-// Gates 3, 4 and 5 allow no offender.
+// Gates 3, 4, 5 and 6 allow no offender.
 //
 // The ratchets (1 and 2) compare a cumulative total, so main can drift past a
 // budget through many small changes, none of them past the slack alone. A
@@ -409,6 +411,51 @@ export const startupCatalogs = (graph: StartupGraph): StartupCatalog[] =>
     .map(([module, bytes]) => ({ module, bytes: Math.round(bytes) }))
     .toSorted((a, b) => b.bytes - a.bytes || byCodeUnit(a.module, b.module));
 
+const DEFERRED_STARTUP_MODULES = new Set(["src/lib/auth-client.ts"]);
+const DEFERRED_STARTUP_CHUNK_PREFIX = "vendor-base-ui-deferred-";
+
+export type StartupDeferredOffender = {
+  target: string;
+  kind: "deferred-module" | "deferred-chunk";
+  bytes: number;
+};
+
+/**
+ * Deferred modules and vendor chunks that must stay out of `__root__` preloads.
+ * Keeping `src/lib/auth-client.ts` and `vendor-base-ui-deferred-*` out of
+ * `initialChunks` prevents Better Auth and lazy Base UI primitives from being
+ * pulled back into every cold page load.
+ */
+export const startupDeferredModules = (
+  graph: StartupGraph,
+): StartupDeferredOffender[] => {
+  const offenders: StartupDeferredOffender[] = [];
+  for (const file of graph.initialChunks) {
+    if (!file.startsWith(DEFERRED_STARTUP_CHUNK_PREFIX)) {
+      continue;
+    }
+    const chunk = graph.chunks.get(file);
+    offenders.push({
+      target: file,
+      kind: "deferred-chunk",
+      bytes: Math.round(chunk?.codeBytes ?? 0),
+    });
+  }
+  for (const [id, bytes] of initialModules(graph)) {
+    const file = modulePath(id);
+    if (DEFERRED_STARTUP_MODULES.has(file)) {
+      offenders.push({
+        target: file,
+        kind: "deferred-module",
+        bytes: Math.round(bytes),
+      });
+    }
+  }
+  return offenders.toSorted(
+    (a, b) => b.bytes - a.bytes || byCodeUnit(a.target, b.target),
+  );
+};
+
 // --- Evaluation ----------------------------------------------------------------------
 
 export type GateFailure = { title: string; message: string };
@@ -429,6 +476,7 @@ export type StartupEvaluation = {
   pageCode: readonly StartupOffender[];
   hops: readonly ColdLoadHop[];
   catalogs: readonly StartupCatalog[];
+  deferredModules: readonly StartupDeferredOffender[];
   failures: readonly GateFailure[];
   /** Not failures: main is over a budget this change did not grow. */
   warnings: readonly string[];
@@ -579,6 +627,17 @@ export const evaluateStartup = (
     });
   }
 
+  const deferredModules = startupDeferredModules(graph);
+  for (const offender of deferredModules) {
+    failures.push({
+      title: `Deferred boot target at startup: ${offender.target}`,
+      message:
+        offender.kind === "deferred-module"
+          ? `${offender.target} puts ${kib(offender.bytes)} minified into the initial chunks. Import it dynamically inside async operations or use the lightweight permission helpers instead of a static route/boot import.`
+          : `${offender.target} (${kib(offender.bytes)} minified) entered the initial chunks. Remove the eager startup import pulling a deferred Base UI primitive into __root__ preloads.`,
+    });
+  }
+
   const ratchetFailures = [initial, pendingBudget].filter(
     (ratchet) => ratchet.status === "over",
   ).length;
@@ -599,6 +658,7 @@ export const evaluateStartup = (
     pageCode,
     hops,
     catalogs,
+    deferredModules,
     failures,
     warnings,
     notices,
@@ -607,8 +667,15 @@ export const evaluateStartup = (
 
 /** The job summary: one row per gate, then every offender. */
 export const startupSummary = (evaluation: StartupEvaluation): string => {
-  const { initial, pending, pendingBudget, pageCode, hops, catalogs } =
-    evaluation;
+  const {
+    initial,
+    pending,
+    pendingBudget,
+    pageCode,
+    hops,
+    catalogs,
+    deferredModules,
+  } = evaluation;
   const result = (ok: boolean): string => (ok ? "pass" : "**fail**");
   const ratchetResult = (ratchet: RatchetResult): string => {
     switch (ratchet.status) {
@@ -638,6 +705,7 @@ export const startupSummary = (evaluation: StartupEvaluation): string => {
     `| Page code at startup | ${pageCode.length} | 0 | ${result(pageCode.length === 0)} |`,
     `| Cold-load hops | ${hops.length} | 0 | ${result(hops.length === 0)} |`,
     `| Message catalogs at startup | ${catalogs.length} | 0 | ${result(catalogs.length === 0)} |`,
+    `| Deferred boot modules at startup | ${deferredModules.length} | 0 | ${result(deferredModules.length === 0)} |`,
     "",
   ];
   const rows = [
@@ -652,6 +720,9 @@ export const startupSummary = (evaluation: StartupEvaluation): string => {
     ),
     ...catalogs.map(
       (c) => `| \`${c.module}\` | message catalog | ${kib(c.bytes)} |`,
+    ),
+    ...deferredModules.map(
+      (d) => `| \`${d.target}\` | ${d.kind} | ${kib(d.bytes)} |`,
     ),
   ];
   if (rows.length > 0) {

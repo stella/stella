@@ -1,9 +1,9 @@
 import { Temporal } from "@stll/time";
 
-import { authClient } from "@/lib/auth-client";
 import { toAuthClientError } from "@/lib/errors/auth";
 
 export const getFreshLinkedAccount = async () => {
+  const { authClient } = await import("@/lib/auth-client");
   const result = await authClient.getSession();
 
   if (result.error) {
