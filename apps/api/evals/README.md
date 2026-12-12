@@ -247,6 +247,30 @@ same commit. The suite only appends: it checks the header before it starts
 and refuses a file whose first line is not the column list, and it never
 rewrites a row. A wrong row is removed in an ordinary commit.
 
+### Run it on a commit of main
+
+Run the suite for rows you intend to commit from a checkout of a commit that
+is on `origin/main`, not from a feature branch, and not from the branch that
+carries earlier rows. For a new suite run, use the newest one:
+
+```sh
+git fetch origin && git checkout --detach origin/main
+```
+
+To fill a gap after main has moved on, check out the commit of the suite run
+you are continuing instead (`git checkout --detach <commit>`).
+
+The `commit` column records whatever commit is checked out. A commit that
+exists only on a branch disappears when its pull request is squash-merged,
+and the row then points at nothing. Before starting, check that the
+checked-out commit is on main: this command must exit with 0.
+
+```sh
+git merge-base --is-ancestor HEAD origin/main
+```
+
+After the run, move the new rows onto the rows branch and commit them there.
+
 ## The judge
 
 `lib/judge.ts` asks a cheap model one yes-or-no question about one text: a
