@@ -1,3 +1,5 @@
+import "./zod-jitless";
+
 import { EventType } from "@ag-ui/core";
 import { fetchServerSentEvents } from "@tanstack/ai-client";
 import type { ChatClientPersistence, UIMessage } from "@tanstack/ai-client";

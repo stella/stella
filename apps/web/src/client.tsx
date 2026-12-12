@@ -3,12 +3,9 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { bootClientRuntime } from "@/lib/analytics/web-hang/client-bootstrap";
 import { bootStopped } from "@/lib/browser-support/browser-update";
 import { installPreloadErrorRecovery } from "@/lib/preload-error-recovery";
-import { runZodWithoutEval } from "@/security/zod-jitless";
 
 // The extension announces itself once, usually before the runtime loads.
 listenForBrowserExtensionAnnouncement();
-// Before any lazily loaded module builds a zod schema.
-runZodWithoutEval();
 // The runtime chunk can fail before any of its modules evaluate.
 installPreloadErrorRecovery();
 // A browser the boot gate stopped (below the floor) starts nothing; a public
