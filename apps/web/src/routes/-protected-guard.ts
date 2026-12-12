@@ -4,8 +4,6 @@ import { panic } from "better-result";
 
 import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
 
-import { activeChatRunsOptions } from "@/features/chat/active-runs";
-import { groupedChatThreadsOptions } from "@/features/chat/grouped-threads-query";
 import { isInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
 import { twoFactorRequirementOptions } from "@/lib/account/queries";
@@ -235,30 +233,5 @@ export const startSignedInShellRequests = ({
       onPrefetchError,
     ),
     "protected-layout.navigation-prefetch",
-  );
-  // The mounted sidebar always reads active chat runs and the first page of
-  // grouped threads on signed-in pages. Starting them in the shell wave avoids
-  // a post-mount round without adding requests to any protected route.
-  detached(
-    prefetchRouteQuery(
-      queryClient,
-      activeChatRunsOptions({
-        activeOrganizationId: organizationId,
-        userId,
-      }),
-      onPrefetchError,
-    ),
-    "protected-layout.active-chat-runs-prefetch",
-  );
-  detached(
-    prefetchNonCriticalInfiniteQuery(
-      queryClient,
-      groupedChatThreadsOptions({
-        activeOrganizationId: organizationId,
-        userId,
-      }),
-      onPrefetchError,
-    ),
-    "protected-layout.grouped-threads-prefetch",
   );
 };
