@@ -56,8 +56,15 @@ import type {
   BackfillCheckpoint,
 } from "./adaptive-backfill";
 import { runAdaptiveBackfillBatch } from "./adaptive-backfill";
-import { createBoundedIndicatorQuery } from "./indicator-query";
-import type { IndicatorQuery } from "./indicator-query";
+import {
+  createBoundedIndicatorQuery,
+  warnIndicatorFailure,
+} from "./indicator-query";
+import type {
+  IndicatorFailureCause,
+  IndicatorQuery,
+  IndicatorWarningReporter,
+} from "./indicator-query";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
@@ -591,6 +598,7 @@ const createRuntime = <BatchTransaction>({
     });
   const readSettledVerdict = createSettledMaintenanceVerdictReader({
     indicators: indicatorQueries,
+    warn: (event, attributes) => log({ event, ...attributes }),
     readHealth,
     tableName,
     tableContention,
@@ -787,12 +795,15 @@ export const drizzleQuery =
 
 /** Read settled health signals without holding a transaction across replay I/O. */
 export const createScriptBackfillHealthReader = ({
+  warn = (event, attributes) =>
+    process.stderr.write(`${JSON.stringify({ event, ...attributes })}\n`),
   db,
   tableName,
   clock,
   config = loadGateHealthConfig(),
 }: {
   db: { transaction: IngestionTransactionRunner<Transaction> };
+  warn?: IndicatorWarningReporter;
   tableName: string;
   clock: () => number;
   config?: HealthConfig;
@@ -812,58 +823,13 @@ export const createScriptBackfillHealthReader = ({
     readVerdict: async () =>
       await admitCaseLawPopulationMaintenance({
         query: bounded.query,
+        warn,
         tableName,
         clock,
         verdict: await readHealth(),
       }),
     settle: bounded.settle,
   };
-};
-
-const INDICATOR_WARNING_INTERVAL_MS = 10 * 60_000;
-const indicatorWarnings = new Map<string, number>();
-
-type IndicatorFailureCause =
-  | "function_missing"
-  | "execute_denied"
-  | "owner_lacks_visibility"
-  | "target_access_denied"
-  | "ebs_signal_unconfigured"
-  | "read_error";
-
-type IndicatorWarningReporter = (
-  event: "database_load_gate.indicators_unavailable",
-  attributes: { failureCause: IndicatorFailureCause; sqlState?: string },
-) => void;
-
-type IndicatorWarningOptions = {
-  failureCause: IndicatorFailureCause;
-  now: number;
-  sqlState?: string;
-  warn: IndicatorWarningReporter | undefined;
-};
-
-const warnIndicatorFailure = ({
-  failureCause,
-  now,
-  sqlState,
-  warn,
-}: IndicatorWarningOptions) => {
-  if (warn === undefined) {
-    return;
-  }
-  const previous = indicatorWarnings.get(failureCause);
-  if (
-    previous !== undefined &&
-    now - previous < INDICATOR_WARNING_INTERVAL_MS
-  ) {
-    return;
-  }
-  indicatorWarnings.set(failureCause, now);
-  warn("database_load_gate.indicators_unavailable", {
-    failureCause,
-    ...(sqlState === undefined ? {} : { sqlState }),
-  });
 };
 
 const indicatorFailureCause = (error: unknown): IndicatorFailureCause => {
@@ -977,6 +943,7 @@ export const createDatabaseLoadVerdictReader = ({
       }
       return await admitCaseLawPopulationMaintenance({
         query: indicators.query,
+        warn,
         tableName,
         clock,
         verdict,

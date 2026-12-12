@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 
 import { admitCaseLawPopulationMaintenance } from "./population-maintenance-admission";
 
@@ -9,7 +9,9 @@ test.each([
 ])(
   "maintenance admission at $pending pending deltas is $expected",
   async ({ pending, expected }) => {
+    const warn = mock(() => undefined);
     const verdict = await admitCaseLawPopulationMaintenance({
+      warn,
       tableName: "case_law_decisions",
       clock: () => 0,
       verdict: { kind: "normal", signals: [] },
@@ -23,6 +25,7 @@ test.each([
         return [{ pending }];
       },
     });
+    expect(warn).not.toHaveBeenCalled();
     expect(verdict.kind).toBe(expected);
     expect(verdict.signals).toContainEqual(
       expect.objectContaining({
@@ -34,23 +37,34 @@ test.each([
   },
 );
 
-test.each(["throw", "invalid", "count-throw", "count-invalid"])(
+const failures = ["throw", "invalid", "count-throw", "count-invalid"];
+test.each(failures)(
   "an unavailable backlog (%s) holds maintenance",
   async (failure) => {
+    const warn = mock(() => undefined);
     const verdict = await admitCaseLawPopulationMaintenance({
+      warn,
       tableName: "case_law_decisions",
-      clock: () => 0,
+      clock: () => failures.indexOf(failure) * 600_000,
       verdict: { kind: "normal", signals: [] },
       query: async (statement) => {
         if (failure.startsWith("count-") && statement.includes("to_regclass")) {
           return [{ installed: true, calendar: true }];
         }
         if (failure === "throw" || failure === "count-throw") {
-          throw new TypeError("read failed");
+          throw Object.assign(new TypeError("read failed"), { code: "42501" });
         }
         return [];
       },
     });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      "database_load_gate.indicators_unavailable",
+      {
+        failureCause: "population_backlog_unread",
+        ...(failure.endsWith("throw") ? { sqlState: "42501" } : {}),
+      },
+    );
     expect(verdict.kind).toBe("unknown");
     expect(verdict.signals.at(0)?.value).toBeNull();
   },

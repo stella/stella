@@ -2,7 +2,12 @@ import { panic, Result } from "better-result";
 
 import type { Signal, Verdict } from "@stll/db-load-gate/health";
 
-import type { IndicatorQuery } from "@/api/db/indicator-query";
+import { warnIndicatorFailure } from "@/api/db/indicator-query";
+import type {
+  IndicatorQuery,
+  IndicatorWarningReporter,
+} from "@/api/db/indicator-query";
+import { getPgErrorCode } from "@/api/lib/pg-error";
 import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -25,6 +30,7 @@ export const POPULATION_BACKLOG_OWNER = {
 
 type PopulationMaintenanceAdmissionOptions = {
   query: IndicatorQuery;
+  warn?: IndicatorWarningReporter | undefined;
   tableName: string;
   tableContention?: "write" | "shared-read" | undefined;
   name?: string;
@@ -35,6 +41,7 @@ type PopulationMaintenanceAdmissionOptions = {
 /** Maintenance yields to the fold owner; ordinary ingestion never uses this gate. */
 export const admitCaseLawPopulationMaintenance = async ({
   query,
+  warn,
   tableName,
   tableContention = "write",
   name,
@@ -121,6 +128,16 @@ export const admitCaseLawPopulationMaintenance = async ({
         reading.value satisfies never;
         return panic("Invalid population maintenance reading");
     }
+  } else {
+    const sqlState = Result.isError(reading)
+      ? getPgErrorCode(reading.error)
+      : undefined;
+    warnIndicatorFailure({
+      failureCause: "population_backlog_unread",
+      now: clock(),
+      ...(sqlState === undefined ? {} : { sqlState }),
+      warn,
+    });
   }
   // Injected verdicts can have no signals: retain their severity explicitly.
   let kind = verdict.kind;
