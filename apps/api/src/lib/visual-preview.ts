@@ -1,4 +1,3 @@
-import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
@@ -12,6 +11,8 @@ import {
 } from "@stll/api-contract/visual-preview";
 import type { FailureReason } from "@stll/errors";
 import { declareFailureClass } from "@stll/errors";
+
+import { resolveAwsRegion, sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
 
 type VisualPreviewModelContentOptions = {
   title: string;
@@ -103,28 +104,66 @@ type PreviewVisualOptions = {
   timeoutMs?: number;
 };
 
-// SDK retries would multiply rendering work; each tool call gets one attempt.
+const MAX_VISUAL_PREVIEW_REPLY_BYTES =
+  VISUAL_PREVIEW_LIMITS.pngBase64Chars +
+  VISUAL_PREVIEW_LIMITS.consoleErrors * VISUAL_PREVIEW_LIMITS.errorChars * 6 +
+  1024;
+
+const regionFromLambdaArn = (functionArn: string): string | undefined => {
+  if (!functionArn.startsWith("arn:")) {
+    return undefined;
+  }
+  const region = functionArn.split(":").at(3)?.trim();
+  return region === undefined || region === "" ? undefined : region;
+};
+
+// Each tool call gets a single attempt so retries cannot multiply rendering work.
 const invokeLambda = async (
   functionArn: string,
   { input, signal }: PreviewInvocation,
-) => {
-  const client = new LambdaClient({ maxAttempts: 1 });
-  const response = await client
-    .send(
-      new InvokeCommand({
-        FunctionName: functionArn,
-        InvocationType: "RequestResponse",
-        Payload: new TextEncoder().encode(JSON.stringify(input)),
+  timeoutMs: number,
+): Promise<Result<PreviewReply, VisualPreviewError>> => {
+  const arnRegion = regionFromLambdaArn(functionArn);
+  const region =
+    arnRegion === undefined ? resolveAwsRegion() : Result.ok(arnRegion);
+  if (region.isErr()) {
+    return Result.err(
+      new VisualPreviewError({
+        code: "unavailable",
+        message:
+          "Visual preview is unavailable; the visual can still be published",
       }),
-      { abortSignal: signal },
-    )
-    .finally(() => client.destroy());
-  return {
-    ...(response.FunctionError === undefined
-      ? {}
-      : { functionError: response.FunctionError }),
-    ...(response.Payload === undefined ? {} : { payload: response.Payload }),
-  };
+    );
+  }
+  const response = await sendSignedAwsRequest({
+    method: "POST",
+    url: `https://lambda.${region.value}.amazonaws.com/2015-03-31/functions/${encodeURIComponent(functionArn)}/invocations`,
+    region: region.value,
+    service: "lambda",
+    headers: {
+      "content-type": "application/json",
+      "x-amz-invocation-type": "RequestResponse",
+    },
+    body: new TextEncoder().encode(JSON.stringify(input)),
+    maxBytes: MAX_VISUAL_PREVIEW_REPLY_BYTES + 1,
+    timeoutMs,
+    signal,
+  });
+  if (response.isErr()) {
+    return Result.err(
+      new VisualPreviewError({
+        code: signal.aborted ? "timeout" : "unavailable",
+        message: signal.aborted
+          ? "Visual preview timed out; the visual can still be published"
+          : "Visual preview is unavailable; the visual can still be published",
+      }),
+    );
+  }
+  const functionError = response.value.headers.get("x-amz-function-error");
+  return Result.ok({
+    ...(functionError === null ? {} : { functionError }),
+    payload: new Uint8Array(response.value.body),
+  });
 };
 
 export const previewVisual = async ({
@@ -156,37 +195,47 @@ export const previewVisual = async ({
   }
   const controller = new AbortController();
   let deadline: ReturnType<typeof setTimeout> | undefined;
-  const expired = new Promise<never>((_resolve, reject) => {
-    deadline = setTimeout(() => {
-      controller.abort();
-      reject(
-        new VisualPreviewError({
-          code: "timeout",
-          message:
-            "Visual preview timed out; the visual can still be published",
-        }),
-      );
-    }, timeoutMs);
-  });
-  const reply = await Result.tryPromise({
-    try: async () =>
-      Promise.race([
-        invoke === undefined
-          ? invokeLambda(functionArn, {
+  const expired = new Promise<Result<PreviewReply, VisualPreviewError>>(
+    (resolve) => {
+      deadline = setTimeout(() => {
+        controller.abort();
+        resolve(
+          Result.err(
+            new VisualPreviewError({
+              code: "timeout",
+              message:
+                "Visual preview timed out; the visual can still be published",
+            }),
+          ),
+        );
+      }, timeoutMs);
+    },
+  );
+  const invocation =
+    invoke === undefined
+      ? invokeLambda(
+          functionArn,
+          {
+            input: parsed.output,
+            signal: controller.signal,
+          },
+          timeoutMs,
+        )
+      : Result.tryPromise({
+          try: async () =>
+            await invoke({
               input: parsed.output,
               signal: controller.signal,
-            })
-          : invoke({ input: parsed.output, signal: controller.signal }),
-        expired,
-      ]),
-    catch: () =>
-      new VisualPreviewError({
-        code: controller.signal.aborted ? "timeout" : "unavailable",
-        message: controller.signal.aborted
-          ? "Visual preview timed out; the visual can still be published"
-          : "Visual preview is unavailable; the visual can still be published",
-      }),
-  });
+            }),
+          catch: () =>
+            new VisualPreviewError({
+              code: controller.signal.aborted ? "timeout" : "unavailable",
+              message: controller.signal.aborted
+                ? "Visual preview timed out; the visual can still be published"
+                : "Visual preview is unavailable; the visual can still be published",
+            }),
+        });
+  const reply = await Promise.race([invocation, expired]);
   clearTimeout(deadline);
   if (Result.isError(reply)) {
     return reply;
@@ -203,11 +252,7 @@ export const previewVisual = async ({
     );
   }
   // Reject oversized replies before parsing or copying their JSON payload.
-  const maxReplyBytes =
-    VISUAL_PREVIEW_LIMITS.pngBase64Chars +
-    VISUAL_PREVIEW_LIMITS.consoleErrors * VISUAL_PREVIEW_LIMITS.errorChars * 6 +
-    1024;
-  if (reply.value.payload.byteLength > maxReplyBytes) {
+  if (reply.value.payload.byteLength > MAX_VISUAL_PREVIEW_REPLY_BYTES) {
     return Result.err(
       new VisualPreviewError({
         code: "invalid-response",

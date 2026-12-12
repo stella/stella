@@ -1,7 +1,3 @@
-import type {
-  GetMetricDataCommand,
-  GetMetricDataCommandOutput,
-} from "@aws-sdk/client-cloudwatch";
 import { describe, expect, test } from "bun:test";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
@@ -11,14 +7,14 @@ import {
   createEbsBalanceReader,
   createRdsFreeStorageReader,
   EbsBalanceReadError,
+  type GetMetricDataInput,
+  type GetMetricDataOutput,
 } from "./ebs-balance-reader";
 
+type MetricCommand = { input: GetMetricDataInput };
+
 const NOW = Date.parse("2026-10-01T12:00:00Z");
-const response = (
-  byteTime = NOW,
-  ioTime = NOW,
-): GetMetricDataCommandOutput => ({
-  $metadata: {},
+const response = (byteTime = NOW, ioTime = NOW): GetMetricDataOutput => ({
   MetricDataResults: [
     {
       Id: "io_balance",
@@ -52,7 +48,7 @@ describe("the shared RDS EBS reader", () => {
       },
       client: {
         send: async (_command, { abortSignal }) =>
-          await new Promise<GetMetricDataCommandOutput>((_resolve, reject) => {
+          await new Promise<GetMetricDataOutput>((_resolve, reject) => {
             abortSignal.addEventListener(
               "abort",
               () => {
@@ -85,7 +81,7 @@ describe("the shared RDS EBS reader", () => {
   test("requests the configured freshness window and can return points older than the default window", async () => {
     const config = { ...defaultConfig, maxStalenessMs: 40 * 60_000 };
     const sourceTime = NOW - 30 * 60_000;
-    const commands: GetMetricDataCommand[] = [];
+    const commands: MetricCommand[] = [];
     const readResult = createEbsBalanceReader({
       instanceIdentifier: "test-instance",
       clock: () => NOW,
@@ -95,9 +91,9 @@ describe("the shared RDS EBS reader", () => {
           commands.push(command);
           // Model CloudWatch filtering by the requested StartTime: a default
           // window mutation must actually lose this otherwise healthy point.
-          const start = command.input.StartTime?.getTime();
-          if (start === undefined || sourceTime < start) {
-            return { $metadata: {}, MetricDataResults: [] };
+          const start = command.input.StartTime.getTime();
+          if (sourceTime < start) {
+            return { MetricDataResults: [] };
           }
           return response(sourceTime, sourceTime);
         },
@@ -115,7 +111,7 @@ describe("the shared RDS EBS reader", () => {
     );
   });
   test("requests both minimum balances in five minute periods using the instance dimension", async () => {
-    const commands: GetMetricDataCommand[] = [];
+    const commands: MetricCommand[] = [];
     const reader = createEbsBalanceReader({
       instanceIdentifier: "test-instance",
       clock: () => NOW,
@@ -137,7 +133,7 @@ describe("the shared RDS EBS reader", () => {
     expect(input?.ScanBy).toBe("TimestampDescending");
     expect(input?.EndTime).toEqual(new Date(NOW));
     expect(
-      input?.MetricDataQueries?.map(({ MetricStat }) => MetricStat),
+      input?.MetricDataQueries.map(({ MetricStat }) => MetricStat),
     ).toEqual([
       {
         Metric: {
@@ -170,7 +166,6 @@ describe("the shared RDS EBS reader", () => {
       clock: () => NOW,
       client: {
         send: async () => ({
-          $metadata: {},
           MetricDataResults: [
             {
               Id: "byte_balance",
@@ -200,10 +195,9 @@ describe("the shared RDS EBS reader", () => {
   });
 
   test.each([
-    { $metadata: {} },
-    { $metadata: {}, MetricDataResults: [] },
+    {},
+    { MetricDataResults: [] },
     {
-      $metadata: {},
       MetricDataResults: [
         {
           Id: "byte_balance",
@@ -214,14 +208,12 @@ describe("the shared RDS EBS reader", () => {
       ],
     },
     {
-      $metadata: {},
       MetricDataResults: [
         { Id: "byte_balance", StatusCode: "PartialData" },
         { Id: "io_balance", StatusCode: "Complete" },
       ],
     },
     {
-      $metadata: {},
       MetricDataResults: [
         {
           Id: "byte_balance",
@@ -237,7 +229,7 @@ describe("the shared RDS EBS reader", () => {
         },
       ],
     },
-  ] satisfies GetMetricDataCommandOutput[])(
+  ] satisfies GetMetricDataOutput[])(
     "rejects absent or incomplete metric responses %#",
     async (output) => {
       const readResult = createEbsBalanceReader({
@@ -326,14 +318,13 @@ test("a missing instance returns Err before contacting the provider", async () =
 
 describe("the RDS free storage reader", () => {
   test("reads the newest one-minute minimum for the configured instance", async () => {
-    const commands: GetMetricDataCommand[] = [];
+    const commands: MetricCommand[] = [];
     const read = createRdsFreeStorageReader(
       "fixture-rds",
       {
         send: async (command) => {
           commands.push(command);
           return {
-            $metadata: {},
             MetricDataResults: [
               {
                 Id: "free_storage",
@@ -367,7 +358,6 @@ describe("the RDS free storage reader", () => {
       "fixture-rds",
       {
         send: async () => ({
-          $metadata: {},
           MetricDataResults: [
             {
               Id: "free_storage",
@@ -383,7 +373,7 @@ describe("the RDS free storage reader", () => {
     const readMissing = createRdsFreeStorageReader(
       "fixture-rds",
       {
-        send: async () => ({ $metadata: {} }),
+        send: async () => ({}),
       },
       () => NOW,
     );
@@ -399,7 +389,7 @@ describe("the RDS free storage reader", () => {
 
   test("rejects a sample that expires while CloudWatch is responding", async () => {
     let observedAt = NOW;
-    const reply = Promise.withResolvers<GetMetricDataCommandOutput>();
+    const reply = Promise.withResolvers<GetMetricDataOutput>();
     const read = createRdsFreeStorageReader(
       "fixture-rds",
       { send: async () => await reply.promise },
@@ -408,7 +398,6 @@ describe("the RDS free storage reader", () => {
     const pending = read();
     observedAt += 2000;
     reply.resolve({
-      $metadata: {},
       MetricDataResults: [
         {
           Id: "free_storage",

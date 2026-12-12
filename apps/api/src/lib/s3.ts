@@ -405,13 +405,15 @@ const staticCredentialsFromEnv = (): OptionalS3Credentials | null =>
   );
 
 type ResolveAwsRuntimeCredentialsOptions = {
-  fetchImpl: Fetcher;
+  fetchImpl?: Fetcher;
   runtimeEnv: CredentialRuntimeEnv;
   signal?: AbortSignal;
 };
 
-const resolveAwsRuntimeCredentials = async ({
-  fetchImpl,
+export type AwsRuntimeCredentials = S3Credentials;
+
+export const resolveAwsRuntimeCredentials = async ({
+  fetchImpl = fetch,
   runtimeEnv,
   signal,
 }: ResolveAwsRuntimeCredentialsOptions): Promise<S3Credentials | null> => {
