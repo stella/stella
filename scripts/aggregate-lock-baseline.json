@@ -1595,12 +1595,6 @@
   },
   {
     "file": "apps/api/src/handlers/workspaces/update.ts",
-    "fingerprint": "87c32a58ba6b1c5a18031d920289b53b0b64354edf4e2507a9c0158a9d201f85",
-    "count": 1,
-    "reason": "The same client contact lock, now keyed on clientId alone after the separate attach-client body field was removed."
-  },
-  {
-    "file": "apps/api/src/handlers/workspaces/update.ts",
     "fingerprint": "c6215fd092d103cc1cd84cd29db20df4eadd89ddec1ccf462a0dc674a63c24a9",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/workspaces/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."

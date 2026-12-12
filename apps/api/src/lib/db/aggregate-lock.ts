@@ -4299,7 +4299,12 @@ type MatterCreationClientLockOptions = {
   contactId: SafeId<"contact">;
 };
 
-/** Keep the selected client attached until matter creation commits. */
+/**
+ * Keep the selected client attached until matter creation commits.
+ * `FOR KEY SHARE` blocks concurrent contact deletion (`FOR UPDATE`) without
+ * conflicting with foreign-key `FOR KEY SHARE` locks taken by child inserts
+ * (such as `sanctions_contact_screenings`).
+ */
 export const lockMatterCreationClient = async ({
   tx,
   organizationId,
@@ -4315,7 +4320,7 @@ export const lockMatterCreationClient = async ({
           eq(contacts.organizationId, organizationId),
         ),
       )
-      .for("update")
+      .for("key share")
       .limit(1)
   ).at(0) ?? null;
 
