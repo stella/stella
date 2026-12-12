@@ -34,19 +34,43 @@ const appendVary = (headers: Headers, ...fields: readonly string[]): void => {
  * keeping the names a handler already exposed (a library answering with a
  * challenge exposes `WWW-Authenticate` itself).
  */
+const deduplicateHeaderNames = (names: readonly string[]): string[] => {
+  const deduped: string[] = [];
+  const present = new Set<string>();
+  for (const name of names) {
+    const trimmed = name.trim();
+    if (trimmed === "") {
+      continue;
+    }
+    const lower = trimmed.toLowerCase();
+    if (!present.has(lower)) {
+      present.add(lower);
+      deduped.push(trimmed);
+    }
+  }
+  return deduped;
+};
+
 const appendExposedHeaders = (
   headers: Headers,
   names: readonly string[],
+  defaultHeaderValue: string,
 ): void => {
-  const exposed = (headers.get("access-control-expose-headers") ?? "")
+  const existing = headers.get("access-control-expose-headers");
+  if (existing === null || existing.trim() === "") {
+    headers.set("access-control-expose-headers", defaultHeaderValue);
+    return;
+  }
+  const exposed = existing
     .split(",")
     .map((name) => name.trim())
     .filter((name) => name !== "");
   const present = new Set(exposed.map((name) => name.toLowerCase()));
   for (const name of names) {
-    if (!present.has(name.toLowerCase())) {
+    const lower = name.toLowerCase();
+    if (!present.has(lower)) {
       exposed.push(name);
-      present.add(name.toLowerCase());
+      present.add(lower);
     }
   }
   headers.set("access-control-expose-headers", exposed.join(", "));
@@ -64,6 +88,9 @@ const isPreflight = (request: Request): boolean =>
 export const cors = (policy: CorsPolicy): Middleware => {
   const allowMethods = policy.methods.join(", ");
   const allowHeaders = policy.allowedHeaders.join(", ");
+  const defaultExposedHeaders = deduplicateHeaderNames(
+    policy.exposedHeaders,
+  ).join(", ");
   // A preflight's answer is the same for every allowed origin but the origin
   // itself, so its headers are built once.
   const preflightVary =
@@ -99,7 +126,11 @@ export const cors = (policy: CorsPolicy): Middleware => {
     if (allowed) {
       headers.set("access-control-allow-origin", origin);
       headers.set("access-control-allow-credentials", "true");
-      appendExposedHeaders(headers, policy.exposedHeaders);
+      appendExposedHeaders(
+        headers,
+        policy.exposedHeaders,
+        defaultExposedHeaders,
+      );
     }
     return response;
   };

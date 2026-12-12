@@ -80,10 +80,21 @@ export const applyResponseHeaders = (
   source: ResponseHeaders,
   { overwrite }: { overwrite: boolean },
 ): void => {
-  for (const [name, value] of Object.entries(source)) {
+  for (const name in source) {
+    if (!Object.hasOwn(source, name)) {
+      continue;
+    }
+    const value = source[name];
+    if (value === undefined) {
+      continue;
+    }
     if (isSetCookie(name)) {
-      for (const cookie of Array.isArray(value) ? value : [value]) {
-        target.append("set-cookie", cookie);
+      if (Array.isArray(value)) {
+        for (const cookie of value) {
+          target.append("set-cookie", cookie);
+        }
+      } else {
+        target.append("set-cookie", value);
       }
       continue;
     }
