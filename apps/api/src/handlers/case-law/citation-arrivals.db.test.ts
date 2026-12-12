@@ -1769,10 +1769,9 @@ test("only graph reach reopens a shared key and announces the new identifier", a
       })),
     ],
   );
-  const court = resolveUsCourt("scotus");
-  if (court.type !== "accepted") {
-    return fail("missing US court");
-  }
+  const resolved = resolveUsCourt("scotus");
+  const court =
+    resolved.type === "accepted" ? resolved.court : fail("missing US court");
   const insertHolder = async (country: "USA" | "CZE") => {
     const id = createSafeId<"caseLawDecision">();
     const sourceId = createSafeId<"caseLawSource">();
@@ -1787,7 +1786,7 @@ test("only graph reach reopens a shared key and announces the new identifier", a
         language: "en",
         fulltext: "text",
         ...(country === "USA"
-          ? { court: court.court.canonicalName, courtId: court.court.id }
+          ? { court: court.canonicalName, courtId: court.id }
           : { court: "Court" }),
         caseNumber: SHARED_KEY.caseNumber,
         citationKey: SHARED_KEY.citationKey,

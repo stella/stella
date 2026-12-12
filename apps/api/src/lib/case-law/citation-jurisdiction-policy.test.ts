@@ -50,6 +50,20 @@ test("graph reach covers exactly the ordinary and named graph citers of every ho
   expect(sources("SVK")).toEqual(new Set(["CZE", "SVK"]));
 });
 
+test("Slovak citations reach Czech holders only by name and the CSK holding ends in 1993", () => {
+  const reach = (decisionDate: string) =>
+    graphCitationReachFor({ jurisdiction: "CZE", decisionDate });
+  const historical = reach("1992-12-31");
+  expect(historical?.citingCountries).toEqual(["CZE"]);
+  expect(historical?.courtCountryCues).toContain("SVK:CSK");
+  for (const date of ["1993-01-01", "1993-01-02"]) {
+    expect(reach(date)).toEqual({
+      citingCountries: ["CZE"],
+      courtCountryCues: ["CZE:CZE", "SVK:CZE"],
+    });
+  }
+});
+
 /**
  * The policy map is total over `CaseLawJurisdiction` by construction, so a
  * jurisdiction cannot be added to that union without declaring what its
