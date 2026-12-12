@@ -6,6 +6,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { assertProperty } from "@stll/property-testing";
 
@@ -269,8 +270,10 @@ test("textless same-cohort publications retain distinct stated metadata", () => 
 });
 
 test("a listing matches its stored decision when one of its judges is no storable name", () => {
-  const judge = (nameAsPrinted: string) =>
-    ({ role: "panel-member", nameAsPrinted }) as const;
+  const judge = (nameAsPrinted: string) => ({
+    role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
+    nameAsPrinted,
+  });
   const stored = judge("Jana Nováková");
   const matchesStored = (judges: ReturnType<typeof judge>[]) =>
     decisionPublicationCompatible(
