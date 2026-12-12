@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/session-sign-ins";
 import type { SessionSignInReview } from "@stll/api-contract/session-sign-ins";
 
+import { authClient } from "@/lib/auth-client";
 import { STALE_TIME } from "@/lib/consts";
 import { AuthClientError, toAuthClientError } from "@/lib/errors/auth";
 import { readQueryResult } from "@/lib/errors/query-result";
@@ -33,7 +34,6 @@ export const sessionSignInsOptions = (userId: string) =>
     queryOptions({
       queryKey: sessionSignInsKeys.list(userId),
       queryFn: async () => {
-        const { authClient } = await import("@/lib/auth-client");
         const result = await authClient.sessionSignIns.list();
         if (result.error) {
           return readQueryResult(Result.err(toAuthClientError(result.error)));
@@ -59,7 +59,6 @@ export const reviewSessionSignIn = async ({
   sessionId,
   review,
 }: ReviewSessionSignInOptions): Promise<SessionSignInReview> => {
-  const { authClient } = await import("@/lib/auth-client");
   const result = await authClient.sessionSignIns.review({ sessionId, review });
   if (result.error) {
     return readQueryResult(Result.err(toAuthClientError(result.error)));
@@ -87,7 +86,6 @@ export const sessionSignInMapOptions = ({
     queryOptions({
       queryKey: sessionSignInsKeys.map({ userId, sessionId }),
       queryFn: async () => {
-        const { authClient } = await import("@/lib/auth-client");
         const result = await authClient.sessionSignIns.map({ sessionId });
         if (result.error) {
           return readQueryResult(Result.err(toAuthClientError(result.error)));
