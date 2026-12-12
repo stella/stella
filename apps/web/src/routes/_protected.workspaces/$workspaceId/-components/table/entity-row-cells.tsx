@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-table/static-functions";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
+import { useShallow } from "zustand/react/shallow";
 
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -187,13 +188,17 @@ export const DraggableRow = ({
     : undefined;
   const name = getEntityName(entity);
   const file = getFirstFile(entity);
-  const activeTab = useInspectorTabsStore((state) =>
-    inspectorTabForEntity(state, entity.entityId),
+  const { activeEntityId, activeRow } = useInspectorTabsStore(
+    useShallow((state) => {
+      const tab = inspectorTabForEntity(state, entity.entityId);
+      return {
+        activeEntityId: tab?.type === "pdf" ? tab.entityId : null,
+        activeRow:
+          tab?.type === "task" ||
+          (tab?.type === "pdf" && cellProperty(entity, tab) === null),
+      };
+    }),
   );
-  const activeEntityId = activeTab?.type === "pdf" ? activeTab.entityId : null;
-  const activeRow =
-    activeTab?.type === "task" ||
-    (activeEntityId !== null && cellProperty(entity, activeTab) === null);
 
   useInspectorFlash(entity.entityId, rowRef, (rowElement, tab) => {
     const property = cellProperty(entity, tab);
