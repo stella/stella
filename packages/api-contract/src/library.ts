@@ -110,6 +110,14 @@ export const LIBRARY_UNSUPPORTED_FORMAT_CODE =
 /** Refusal code returned when a library work does not exist in the org. */
 export const LIBRARY_WORK_NOT_FOUND_CODE = "library_work_not_found" as const;
 
+/** Refusal code returned when a library edition does not exist in the org. */
+export const LIBRARY_EDITION_NOT_FOUND_CODE =
+  "library_edition_not_found" as const;
+
+/** Refusal code returned when a library section shard does not exist. */
+export const LIBRARY_SECTION_NOT_FOUND_CODE =
+  "library_section_not_found" as const;
+
 /** Refusal code returned when an uploaded library source file is empty. */
 export const LIBRARY_SOURCE_EMPTY_CODE = "library_source_empty" as const;
 

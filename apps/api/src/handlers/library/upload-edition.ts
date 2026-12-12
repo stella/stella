@@ -20,6 +20,7 @@ import {
 } from "@/api/lib/buffer-intent-reconciliation";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { processLibraryParseRevision } from "@/api/lib/library/process-revision";
 import {
   cleanupLibrarySourceObject,
   scanLibrarySourceFile,
@@ -224,6 +225,32 @@ const uploadLibraryEdition = createSafeRootHandler(
         writeState: stored.writeState,
       });
       return persisted;
+    }
+
+    const processed = await processLibraryParseRevision({
+      safeDb,
+      organizationId,
+      editionId,
+      revisionId,
+      file: scannedSource.file,
+    });
+
+    if (Result.isOk(processed)) {
+      return Result.ok({
+        edition: {
+          ...persisted.value.edition,
+          activeRevisionId:
+            processed.value.parseStatus === "ready" ? revisionId : null,
+        },
+        revision: {
+          ...persisted.value.revision,
+          parseStatus: processed.value.parseStatus,
+        },
+        job: {
+          ...persisted.value.job,
+          status: "completed" as const,
+        },
+      });
     }
 
     return Result.ok(persisted.value);

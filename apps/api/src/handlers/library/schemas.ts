@@ -24,6 +24,25 @@ export const libraryWorkParamsSchema = v.object({
   }),
 });
 
+export const libraryEditionParamsSchema = v.object({
+  editionId: resourceIdSchema("libraryEdition", {
+    description: "Library edition id",
+  }),
+});
+
+export const librarySectionParamsSchema = v.object({
+  editionId: resourceIdSchema("libraryEdition", {
+    description: "Library edition id",
+  }),
+  sectionId: resourceIdSchema("librarySection", {
+    description: "Library section shard id",
+  }),
+});
+
+export const searchLibraryEditionQuerySchema = v.object({
+  q: trimmedString(200),
+});
+
 export const createLibraryWorkBodySchema = v.object({
   title: trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH),
   authors: v.exactOptional(

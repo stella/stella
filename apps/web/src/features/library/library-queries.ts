@@ -11,6 +11,17 @@ export const libraryKeys = {
     [...libraryKeys.all(organizationId), "works", q ?? ""] as const,
   work: (organizationId: string, workId: string) =>
     [...libraryKeys.all(organizationId), "work", workId] as const,
+  edition: (organizationId: string, editionId: string) =>
+    [...libraryKeys.all(organizationId), "edition", editionId] as const,
+  section: (organizationId: string, editionId: string, sectionId: string) =>
+    [
+      ...libraryKeys.all(organizationId),
+      "section",
+      editionId,
+      sectionId,
+    ] as const,
+  editionSearch: (organizationId: string, editionId: string, q: string) =>
+    [...libraryKeys.all(organizationId), "search", editionId, q] as const,
 };
 
 export const libraryWorksOptions = (organizationId: string, q?: string) =>
@@ -36,4 +47,61 @@ export const libraryWorkOptions = (organizationId: string, workId: string) =>
           .get({ fetch: { signal } }),
       ),
     staleTime: STALE_TIME.FIVE.MINUTES,
+  });
+
+export const libraryEditionOptions = (
+  organizationId: string,
+  editionId: string,
+) =>
+  queryOptions({
+    queryKey: libraryKeys.edition(organizationId, editionId),
+    queryFn: async ({ signal }) =>
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .get({ fetch: { signal } }),
+      ),
+    staleTime: STALE_TIME.FIVE.MINUTES,
+  });
+
+export const librarySectionOptions = ({
+  organizationId,
+  editionId,
+  sectionId,
+}: {
+  organizationId: string;
+  editionId: string;
+  sectionId: string;
+}) =>
+  queryOptions({
+    queryKey: libraryKeys.section(organizationId, editionId, sectionId),
+    queryFn: async ({ signal }) =>
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+          .get({ fetch: { signal } }),
+      ),
+    staleTime: STALE_TIME.FIVETEEN.MINUTES,
+  });
+
+export const libraryEditionSearchOptions = ({
+  organizationId,
+  editionId,
+  q,
+}: {
+  organizationId: string;
+  editionId: string;
+  q: string;
+}) =>
+  queryOptions({
+    queryKey: libraryKeys.editionSearch(organizationId, editionId, q),
+    queryFn: async ({ signal }) =>
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .search.get({ query: { q }, fetch: { signal } }),
+      ),
+    enabled: q.trim().length > 0,
+    staleTime: STALE_TIME.ONE.MINUTE,
   });
