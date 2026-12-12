@@ -25,6 +25,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
+import { useConsultDisclosure } from "@/components/chat/chat-consult-disclosure";
 import {
   LOCAL_HARNESS_DISPLAY_NAME,
   LOCAL_HARNESS_PROVIDER,
@@ -231,6 +232,7 @@ export const ChatConsultCard = ({
 }: ChatConsultCardProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const { openWorkerIds, setWorkerOpen } = useConsultDisclosure();
 
   return (
     <SubagentsCardShell>
@@ -252,7 +254,17 @@ export const ChatConsultCard = ({
               worker.message.trim().length > 0);
           return (
             <li key={worker.id}>
-              <Accordion hiddenUntilFound={false}>
+              <Accordion
+                hiddenUntilFound={false}
+                onValueChange={(value) => {
+                  setWorkerOpen(worker.id, value.includes(worker.id));
+                }}
+                value={
+                  hasExpandableBody && openWorkerIds.has(worker.id)
+                    ? [worker.id]
+                    : []
+                }
+              >
                 <AccordionItem value={worker.id}>
                   <AccordionTrigger disabled={!hasExpandableBody}>
                     <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
