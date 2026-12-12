@@ -1048,15 +1048,6 @@ const useLibraryReaderTextAnchors = ({
   });
 };
 
-const lastSectionByEdition = new Map<string, string>();
-
-const readLastSectionId = (editionId: string): string | null =>
-  lastSectionByEdition.get(editionId) ?? null;
-
-const saveLastSectionId = (editionId: string, sectionId: string): void => {
-  lastSectionByEdition.set(editionId, sectionId);
-};
-
 const clearDomSelection = () => {
   window.getSelection()?.removeAllRanges();
 };
@@ -1177,7 +1168,7 @@ const useLibraryReaderSectionSelection = ({
 }) => {
   const queryClient = useQueryClient();
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(
-    () => readLastSectionId(editionId),
+    null,
   );
   const resolvedSelectedId =
     selectedSectionId !== null &&
@@ -1199,7 +1190,6 @@ const useLibraryReaderSectionSelection = ({
 
   const selectSection = (sectionId: string) => {
     setSelectedSectionId(sectionId);
-    saveLastSectionId(editionId, sectionId);
     onSectionChanged();
     const idx = sections.findIndex((s) => s.id === sectionId);
     const adjacent = sections.at(idx + 1);

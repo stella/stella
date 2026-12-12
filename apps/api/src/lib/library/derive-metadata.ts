@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { unzipSync } from "fflate";
+import { inflateRawSync } from "node:zlib";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { compareCodeUnit } from "@stll/collation";
@@ -123,7 +123,7 @@ export type LibraryImportPlan = {
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 const PUBLISHER_LABEL_PATTERN =
-  /(?:^|\n)\s*(?:Publisher|Vydavatel|Nakladatelství|Vydalo|Verlag|Éditeur|Editorial)\s*:\s*([^\n]{2,100})/iu;
+  /(?:^|\n)[ \t]{0,8}(?:Publisher|Vydavatel|Nakladatelství|Vydalo|Verlag|Éditeur|Editorial)[ \t]{0,4}:[ \t]{0,4}([^\n]{2,100})/iu;
 
 const ROMAN_NUMERALS: ReadonlyMap<string, number> = new Map([
   ["I", 1],
@@ -141,20 +141,21 @@ const ROMAN_NUMERALS: ReadonlyMap<string, number> = new Map([
 ]);
 
 const ISBN_CANDIDATE_PATTERN =
-  /\b(?:ISBN(?:-1[03])?:?\s*)?((?:97[89][-\s]?)?(?:\d[-\s]?){9}[\dXx])\b/gu;
+  /\b(?:ISBN(?:-1[03])?:?[ \t]{0,4})?([0-9][0-9 -]{8,16}[0-9Xx])\b/gu;
 
 const EDITION_PATTERN =
-  /\b(\d{1,2})\.\s*(?:vydání|vyd\.|Auflage|Aufl\.)|\b(\d{1,2})(?:st|nd|rd|th)\s+(?:edition|ed\.)/iu;
+  /\b(\d{1,2})\.[ \t]{0,4}(?:vydání|vyd\.|Auflage|Aufl\.)|\b(\d{1,2})(?:st|nd|rd|th)[ \t]{1,4}(?:edition|ed\.)/iu;
 
 const YEAR_PATTERN = /\b(19\d{2}|20[0-3]\d)\b/u;
 
 const VOLUME_PATTERN =
-  /\b(Svazek|Sv\.|Díl|Vol\.?|Volume|Band|Bd\.?|Tome|Part)\s*([IVX]{1,4}|\d{1,3})\b/iu;
+  /\b(Svazek|Sv\.|Díl|Vol\.?|Volume|Band|Bd\.?|Tome|Part)[ \t]{1,4}([IVX]{1,4}|\d{1,3})\b/iu;
 
 const CHAPTER_NUMBER_PATTERN =
-  /(?:^|[\s._-])(?:kapitola|kap|chapter|ch|cast|part|par|§)?[\s._-]*(\d{1,4})(?:[\s._-]|$)/iu;
+  /(?:^|[\s._-])(?:(?:kapitola|kap|chapter|ch|cast|part|par|§)[\s._-]?)?(\d{1,4})(?:[\s._-]|$)/iu;
 
-const SECTION_RANGE_PATTERN = /§+\s*\d+[a-z]?(?:\s*[-–]\s*\d+[a-z]?)?/iu;
+const SECTION_RANGE_PATTERN =
+  /§{1,2}[ \t]{0,2}\d{1,5}[a-z]?(?:[ \t]{0,2}[-–][ \t]{0,2}\d{1,5}[a-z]?)?/iu;
 
 const ROOTFILE_PATH_PATTERN = /full-path=["']([^"']+)["']/iu;
 
@@ -173,42 +174,69 @@ const decodeXmlEntities = (value: string): string =>
     .replaceAll("&apos;", "'");
 
 const readXmlTagValues = (xml: string, localName: string): string[] => {
-  const pattern = new RegExp(
-    `<(?:[a-z0-9_-]+:)?${localName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[a-z0-9_-]+:)?${localName}>`,
-    "giu",
-  );
+  const lower = xml.toLowerCase();
+  const target = localName.toLowerCase();
   const values: string[] = [];
-  for (const match of xml.matchAll(pattern)) {
-    const raw = match[1];
-    if (raw !== undefined) {
-      const cleaned = normalizeWhitespace(
-        decodeXmlEntities(raw.replaceAll(/<[^>]+>/gu, " ")),
-      );
-      if (cleaned.length > 0) {
-        values.push(cleaned);
-      }
+  let cursor = 0;
+  while (cursor < xml.length) {
+    const lt = lower.indexOf("<", cursor);
+    if (lt === -1) {
+      break;
     }
+    const gt = lower.indexOf(">", lt + 1);
+    if (gt === -1) {
+      break;
+    }
+    const openTag = lower.slice(lt + 1, gt).trim();
+    if (openTag.startsWith("/") || openTag.endsWith("/")) {
+      cursor = gt + 1;
+      continue;
+    }
+    const tagToken = openTag.split(/\s/u)[0] ?? "";
+    const colonIdx = tagToken.indexOf(":");
+    const tagLocal = colonIdx === -1 ? tagToken : tagToken.slice(colonIdx + 1);
+    if (tagLocal !== target) {
+      cursor = gt + 1;
+      continue;
+    }
+    const closeToken = `</${tagToken}>`;
+    const closeIdx = lower.indexOf(closeToken, gt + 1);
+    if (closeIdx === -1) {
+      cursor = gt + 1;
+      continue;
+    }
+    const raw = xml.slice(gt + 1, closeIdx);
+    const cleaned = normalizeWhitespace(
+      decodeXmlEntities(raw.replaceAll(/<[^<>]+>/gu, " ")),
+    );
+    if (cleaned.length > 0) {
+      values.push(cleaned);
+    }
+    cursor = closeIdx + closeToken.length;
   }
   return values;
 };
+
+const asciiDigit = (str: string, idx: number): number =>
+  (str.codePointAt(idx) ?? 48) - 48;
 
 export const validateIsbnChecksum = (raw: string): string | null => {
   const digits = raw.replaceAll(/[-\s]/gu, "").toUpperCase();
   if (digits.length === 13 && /^\d{13}$/u.test(digits)) {
     let sum = 0;
     for (let index = 0; index < 12; index += 1) {
-      const digit = Number(digits[index]);
+      const digit = asciiDigit(digits, index);
       sum += index % 2 === 0 ? digit : digit * 3;
     }
     const check = (10 - (sum % 10)) % 10;
-    return check === Number(digits[12]) ? digits : null;
+    return check === asciiDigit(digits, 12) ? digits : null;
   }
   if (digits.length === 10 && /^\d{9}[\dX]$/u.test(digits)) {
     let sum = 0;
     for (let index = 0; index < 9; index += 1) {
-      sum += Number(digits[index]) * (10 - index);
+      sum += asciiDigit(digits, index) * (10 - index);
     }
-    const last = digits[9] === "X" ? 10 : Number(digits[9]);
+    const last = digits[9] === "X" ? 10 : asciiDigit(digits, 9);
     return (sum + last) % 11 === 0 ? digits : null;
   }
   return null;
@@ -325,16 +353,25 @@ const extractFilenameSignals = (filename: string) => {
       ? normalizeWhitespace(sectionMatch[0])
       : (volumeLabel ?? readable);
 
-  const commonStem = normalizeWhitespace(
-    readable
-      .replace(VOLUME_PATTERN, "")
-      .replace(
-        /(?:^|\s)(?:kapitola|kap|chapter|ch|part|par|§)?\s*\d{1,4}\b/giu,
-        "",
-      )
-      .replaceAll(/[-–]+$/gu, "")
-      .replaceAll(/^[-–]+/gu, ""),
-  );
+  const stripped = readable
+    .replace(VOLUME_PATTERN, "")
+    .replace(
+      /(?:^| )(?:(?:kapitola|kap|chapter|ch|part|par|§) )?\d{1,4}\b/giu,
+      "",
+    )
+    .trim();
+  let start = 0;
+  let end = stripped.length;
+  while (start < end && (stripped[start] === "-" || stripped[start] === "–")) {
+    start += 1;
+  }
+  while (
+    end > start &&
+    (stripped[end - 1] === "-" || stripped[end - 1] === "–")
+  ) {
+    end -= 1;
+  }
+  const commonStem = normalizeWhitespace(stripped.slice(start, end));
 
   return {
     readable,
@@ -350,8 +387,74 @@ const extractFilenameSignals = (filename: string) => {
 const decodeUtf8Safe = (bytes: Uint8Array): string | null =>
   Result.try(() => UTF8_DECODER.decode(bytes)).unwrapOr(null);
 
+const ZIP_EOCD_SIG = 0x06_05_4b_50;
+const ZIP_CD_SIG = 0x02_01_4b_50;
+const ZIP_LOCAL_SIG = 0x04_03_4b_50;
+const MAX_METADATA_UNZIP_BYTES = 2 * 1024 * 1024;
+
 const unzipSafe = (bytes: Uint8Array): Record<string, Uint8Array> | null =>
-  Result.try(() => unzipSync(bytes)).unwrapOr(null);
+  Result.try(() => {
+    if (bytes.byteLength < 22) {
+      return null;
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let eocdOffset = -1;
+    const minSearch = Math.max(0, bytes.byteLength - 65_557);
+    for (let offset = bytes.byteLength - 22; offset >= minSearch; offset -= 1) {
+      if (view.getUint32(offset, true) === ZIP_EOCD_SIG) {
+        eocdOffset = offset;
+        break;
+      }
+    }
+    if (eocdOffset === -1) {
+      return null;
+    }
+    const entryCount = view.getUint16(eocdOffset + 10, true);
+    let cdOffset = view.getUint32(eocdOffset + 16, true);
+    const entries = new Map<string, Uint8Array>();
+    for (
+      let i = 0;
+      i < entryCount && cdOffset + 46 <= bytes.byteLength;
+      i += 1
+    ) {
+      if (view.getUint32(cdOffset, true) !== ZIP_CD_SIG) {
+        break;
+      }
+      const method = view.getUint16(cdOffset + 10, true);
+      const compSize = view.getUint32(cdOffset + 20, true);
+      const uncompSize = view.getUint32(cdOffset + 24, true);
+      const nameLen = view.getUint16(cdOffset + 28, true);
+      const extraLen = view.getUint16(cdOffset + 30, true);
+      const commentLen = view.getUint16(cdOffset + 32, true);
+      const localOffset = view.getUint32(cdOffset + 42, true);
+      const name = UTF8_DECODER.decode(
+        bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen),
+      );
+      cdOffset += 46 + nameLen + extraLen + commentLen;
+      if (
+        uncompSize > MAX_METADATA_UNZIP_BYTES ||
+        localOffset + 30 > bytes.byteLength ||
+        view.getUint32(localOffset, true) !== ZIP_LOCAL_SIG
+      ) {
+        continue;
+      }
+      const localNameLen = view.getUint16(localOffset + 26, true);
+      const localExtraLen = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+      const slice = bytes.subarray(dataStart, dataStart + compSize);
+      if (method === 0) {
+        entries.set(name, slice);
+      } else if (method === 8) {
+        entries.set(
+          name,
+          inflateRawSync(slice, {
+            maxOutputLength: Math.max(1, uncompSize),
+          }),
+        );
+      }
+    }
+    return Object.fromEntries(entries);
+  }).unwrapOr(null);
 
 type FormatSpecificMetadata = {
   title: DerivedField<string> | null;
@@ -668,7 +771,7 @@ export const toDerivedMetadataSnapshot = (
   derived: DerivedLibraryFileMetadata,
 ): LibraryDerivedMetadataSnapshot => ({
   title: derived.title?.value ?? null,
-  authors: derived.authors?.value ?? [],
+  authors: derived.authors ? [...derived.authors.value] : [],
   editionLabel: derived.editionLabel?.value ?? null,
   publicationYear: derived.publicationYear?.value ?? null,
   publisher: derived.publisher?.value ?? null,
@@ -843,10 +946,10 @@ const extractGroupBibliography = (sorted: readonly IndexedDerivedFile[]) => {
       ? first?.commonStem || bestTitleField.value
       : (bestTitleField?.value ?? "Untitled work");
 
-  const authors =
-    firstPresent(sorted, (m) =>
-      m.authors && m.authors.value.length > 0 ? m.authors.value : null,
-    ) ?? [];
+  const foundAuthors = firstPresent(sorted, (m) =>
+    m.authors && m.authors.value.length > 0 ? m.authors.value : null,
+  );
+  const authors = foundAuthors ? [...foundAuthors] : [];
   const publicationYear = firstPresent(
     sorted,
     (m) => m.publicationYear?.value ?? null,

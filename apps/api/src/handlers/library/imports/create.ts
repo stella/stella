@@ -135,7 +135,7 @@ const config = {
 } satisfies HandlerConfig;
 
 const parseManifest = (raw: string) => {
-  const jsonResult = Result.try(() => JSON.parse(raw) as unknown);
+  const jsonResult = Result.try((): unknown => JSON.parse(raw));
   if (Result.isError(jsonResult)) {
     return Result.err(
       new HandlerError({
@@ -390,7 +390,7 @@ const commitLibraryImport = createSafeRootHandler(
           id: targetWorkId,
           organizationId,
           title: manifest.title ?? firstPart.safeFilename,
-          authors: manifest.authors ?? [],
+          authors: manifest.authors ? [...manifest.authors] : [],
           workKind: manifest.workKind ?? "commentary",
           language: manifest.language ?? null,
           jurisdiction: manifest.jurisdiction ?? null,

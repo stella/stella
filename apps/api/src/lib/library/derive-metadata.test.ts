@@ -1,11 +1,66 @@
 import { describe, expect, test } from "bun:test";
-import { strToU8, zipSync } from "fflate";
 
 import {
   deriveLibraryFileMetadata,
   planLibraryImport,
   validateIsbnChecksum,
 } from "@/api/lib/library/derive-metadata";
+
+const buildStoredZip = (entries: Record<string, string>): Uint8Array => {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const cdParts: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const [name, content] of Object.entries(entries)) {
+    const nameBytes = encoder.encode(name);
+    const dataBytes = encoder.encode(content);
+
+    const local = new Uint8Array(30 + nameBytes.length + dataBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04_03_4b_50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint32(18, dataBytes.length, true);
+    lv.setUint32(22, dataBytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(dataBytes, 30 + nameBytes.length);
+    localParts.push(local);
+
+    const cd = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02_01_4b_50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint32(20, dataBytes.length, true);
+    cv.setUint32(24, dataBytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    cd.set(nameBytes, 46);
+    cdParts.push(cd);
+
+    offset += local.length;
+  }
+
+  const cdSize = cdParts.reduce((acc, part) => acc + part.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06_05_4b_50, true);
+  ev.setUint16(8, cdParts.length, true);
+  ev.setUint16(10, cdParts.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+
+  const total = new Uint8Array(offset + cdSize + eocd.length);
+  let pos = 0;
+  for (const part of [...localParts, ...cdParts, eocd]) {
+    total.set(part, pos);
+    pos += part.length;
+  }
+  return total;
+};
 
 describe("deriveLibraryFileMetadata & planLibraryImport", () => {
   test("validates ISBN-13 and ISBN-10 checksums and rejects invalid digits", () => {
@@ -16,15 +71,13 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
   });
 
   test("extracts DOCX core properties, ISBN, edition, publisher, and dominant statute ELI", () => {
-    const docxBytes = zipSync({
-      "docProps/core.xml": strToU8(
-        `<?xml version="1.0" encoding="UTF-8"?>
+    const docxBytes = buildStoredZip({
+      "docProps/core.xml": `<?xml version="1.0" encoding="UTF-8"?>
         <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
           <dc:title>Občanský zákoník: Komentář</dc:title>
-          <dc:creator>Jan Novák; Petr Svoboda</dc:creator>
+          <dc:creator>Karel Dvořák; Eva Králová</dc:creator>
           <dc:language>cs</dc:language>
         </cp:coreProperties>`,
-      ),
     });
 
     const derived = deriveLibraryFileMetadata({
@@ -39,7 +92,7 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
 
     expect(derived.title?.value).toBe("Občanský zákoník: Komentář");
     expect(derived.title?.source).toBe("docx_properties");
-    expect(derived.authors?.value).toEqual(["Jan Novák", "Petr Svoboda"]);
+    expect(derived.authors?.value).toEqual(["Karel Dvořák", "Eva Králová"]);
     expect(derived.editionLabel?.value).toBe("2. vydání");
     expect(derived.publicationYear?.value).toBe(2024);
     expect(derived.publisher?.value).toBe("Právní nakladatelství Praha");

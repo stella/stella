@@ -780,7 +780,6 @@
     "searchTab": "Search",
     "searching": "Searching…",
     "sectionProgress": "{current} / {total}",
-    "sectionsCount": "{count, plural, =1 {1 section} other {# sections}}",
     "sortTitle": "Title A–Z",
     "sortUpdated": "Recently updated",
     "sortYear": "Publication year",

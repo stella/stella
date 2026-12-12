@@ -12,6 +12,7 @@ import {
 } from "@/api/db/schema";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { transitionLifecycle } from "@/api/lib/db/transitions";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type {
   IngestedLibraryBook,
@@ -24,6 +25,11 @@ import {
   markRevisionParseFailed,
   type ProcessedLibraryRevision,
 } from "@/api/lib/library/process-revision";
+import {
+  LIBRARY_INGESTION_JOB_LIFECYCLE,
+  LIBRARY_REVISION_PARSE_LIFECYCLE,
+  NOOP_LIBRARY_TRANSITION_AUDIT,
+} from "@/api/lib/library/revision-transitions";
 
 export type MultiPartRevisionInput = {
   sourceFileId: SafeId<"librarySourceFile">;
@@ -120,23 +126,24 @@ const commitAssembledRevision = async ({
       );
     }
 
-    await tx
-      .update(libraryRevisions)
-      .set({
+    await transitionLifecycle({
+      tx,
+      spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
+      id: revisionId,
+      moves: {
+        parseStatus: { from: ["queued", "processing"], to: parseStatus },
+      },
+      guard: eq(libraryRevisions.organizationId, organizationId),
+      set: {
         processorVersion: maxProcessorVersion,
-        parseStatus,
         completenessManifest,
         toc: combinedToc,
         errorCode: null,
         errorMessage: null,
         updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(libraryRevisions.id, revisionId),
-          eq(libraryRevisions.organizationId, organizationId),
-        ),
-      );
+      },
+      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+    });
 
     if (parseStatus === "ready") {
       await tx
@@ -150,21 +157,21 @@ const commitAssembledRevision = async ({
         );
     }
 
-    await tx
-      .update(libraryIngestionJobs)
-      .set({
-        status: "completed",
+    await transitionLifecycle({
+      tx,
+      spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+      id: revisionId,
+      moves: {
+        status: { from: ["queued", "processing"], to: "completed" },
+      },
+      guard: sql`${libraryIngestionJobs.stage} = 'parse' AND ${libraryIngestionJobs.organizationId} = ${organizationId}`,
+      set: {
         lastErrorCode: null,
         lastErrorMessage: null,
         updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(libraryIngestionJobs.revisionId, revisionId),
-          eq(libraryIngestionJobs.stage, "parse"),
-          eq(libraryIngestionJobs.organizationId, organizationId),
-        ),
-      );
+      },
+      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+    });
   });
 
 /**

@@ -11,6 +11,7 @@ import {
   librarySectionAnnotationsOptions,
 } from "@/features/library/library-queries";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -31,11 +32,13 @@ export const useLibrarySectionAnnotations = ({
   sectionId,
 }: UseLibrarySectionAnnotationsOptions) => {
   const queryClient = useQueryClient();
+  const userId = useAuthenticatedUser().id;
   const effectiveSectionId = sectionId ?? PLACEHOLDER_SECTION_ID;
 
   const annotationsQuery = useQuery({
     ...librarySectionAnnotationsOptions({
       organizationId,
+      userId,
       editionId,
       sectionId: effectiveSectionId,
     }),
@@ -50,6 +53,7 @@ export const useLibrarySectionAnnotations = ({
     await queryClient.invalidateQueries({
       queryKey: libraryKeys.sectionAnnotations(
         organizationId,
+        userId,
         editionId,
         sectionId,
       ),

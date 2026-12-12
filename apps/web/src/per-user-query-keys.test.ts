@@ -21,6 +21,7 @@ import { chatKeys } from "@/features/chat/chat-query-contract";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { lawHistoryKeys } from "@/features/law-search-history/law-search-history-query";
+import { libraryKeys } from "@/features/library/library-queries";
 import {
   sharepointAccessOptions,
   sharepointChildrenOptions,
@@ -547,6 +548,14 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     keys: () => [entityViewKeys.all(ORG, USER)],
   },
   "expenses/list.ts": { kind: "not-per-user", reason: JOINS_NAMES },
+  "library/editions/annotations/list.ts": {
+    kind: "keyed",
+    calls: ["api.library.editions().sections().annotations.get"],
+    files: ["features/library/library-queries.ts"],
+    keys: () => [
+      libraryKeys.sectionAnnotations(ORG, USER, "edition-1", "section-1"),
+    ],
+  },
   "legal-reader/annotations/list.ts": {
     kind: "keyed",
     calls: ["api.reader.annotations.get"],

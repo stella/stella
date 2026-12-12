@@ -12,7 +12,7 @@ CREATE TABLE "library_source_files" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"organization_id" text NOT NULL,
 	"object_key" varchar(512) NOT NULL,
-	"scan_state" text DEFAULT 'scanned' NOT NULL,
+	"scan_state" text DEFAULT 'unscanned' NOT NULL,
 	"sha256_hex" varchar(64) NOT NULL,
 	"mime" varchar(128) NOT NULL,
 	"filename" varchar(256) NOT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE "library_source_files" (
 	"derived_metadata" jsonb,
 	"created_by" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "library_source_files_scan_state_check" CHECK ("library_source_files"."scan_state" IN ('scanned', 'quarantined')),
+	CONSTRAINT "library_source_files_scan_state_check" CHECK ("library_source_files"."scan_state" IN ('scanned', 'unscanned')),
 	CONSTRAINT "library_source_files_object_key_org_check" CHECK (starts_with("library_source_files"."object_key", "library_source_files"."organization_id" || '/')),
 	CONSTRAINT "library_source_files_byte_size_positive_check" CHECK ("library_source_files"."byte_size" > 0)
 );
@@ -65,20 +65,20 @@ CREATE INDEX "library_revision_parts_org_source_file_idx" ON "library_revision_p
 --> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "library_source_files" TO stella;
 --> statement-breakpoint
-CREATE POLICY "org_select" ON "library_source_files" AS PERMISSIVE FOR SELECT TO "stella" USING ("library_source_files"."organization_id" = current_setting('app.current_organization_id', true));
+CREATE POLICY "organization_select" ON "library_source_files" AS PERMISSIVE FOR SELECT TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));
 --> statement-breakpoint
-CREATE POLICY "org_insert" ON "library_source_files" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK ("library_source_files"."organization_id" = current_setting('app.current_organization_id', true));
+CREATE POLICY "organization_insert" ON "library_source_files" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK (organization_id = (SELECT current_setting('app.organization_id', true)));
 --> statement-breakpoint
-CREATE POLICY "org_update" ON "library_source_files" AS PERMISSIVE FOR UPDATE TO "stella" USING ("library_source_files"."organization_id" = current_setting('app.current_organization_id', true)) WITH CHECK ("library_source_files"."organization_id" = current_setting('app.current_organization_id', true));
+CREATE POLICY "organization_update" ON "library_source_files" AS PERMISSIVE FOR UPDATE TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));
 --> statement-breakpoint
-CREATE POLICY "org_delete" ON "library_source_files" AS PERMISSIVE FOR DELETE TO "stella" USING ("library_source_files"."organization_id" = current_setting('app.current_organization_id', true));
+CREATE POLICY "organization_delete" ON "library_source_files" AS PERMISSIVE FOR DELETE TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));
 --> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "library_revision_parts" TO stella;
 --> statement-breakpoint
-CREATE POLICY "org_select" ON "library_revision_parts" AS PERMISSIVE FOR SELECT TO "stella" USING ("library_revision_parts"."organization_id" = current_setting('app.current_organization_id', true));
+CREATE POLICY "organization_select" ON "library_revision_parts" AS PERMISSIVE FOR SELECT TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));
 --> statement-breakpoint
-CREATE POLICY "org_insert" ON "library_revision_parts" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK ("library_revision_parts"."organization_id" = current_setting('app.current_organization_id', true));
+CREATE POLICY "organization_insert" ON "library_revision_parts" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK (organization_id = (SELECT current_setting('app.organization_id', true)));
 --> statement-breakpoint
-CREATE POLICY "org_update" ON "library_revision_parts" AS PERMISSIVE FOR UPDATE TO "stella" USING ("library_revision_parts"."organization_id" = current_setting('app.current_organization_id', true)) WITH CHECK ("library_revision_parts"."organization_id" = current_setting('app.current_organization_id', true));
+CREATE POLICY "organization_update" ON "library_revision_parts" AS PERMISSIVE FOR UPDATE TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));
 --> statement-breakpoint
-CREATE POLICY "org_delete" ON "library_revision_parts" AS PERMISSIVE FOR DELETE TO "stella" USING ("library_revision_parts"."organization_id" = current_setting('app.current_organization_id', true));
+CREATE POLICY "organization_delete" ON "library_revision_parts" AS PERMISSIVE FOR DELETE TO "stella" USING (organization_id = (SELECT current_setting('app.organization_id', true)));

@@ -4638,7 +4638,6 @@
   "internalLibrary.searchTab": "Search",
   "internalLibrary.searching": "Searching…",
   "internalLibrary.sectionProgress": "{current} / {total}",
-  "internalLibrary.sectionsCount": "{count, plural, =1 {1 section} other {# sections}}",
   "internalLibrary.sortTitle": "Title A–Z",
   "internalLibrary.sortUpdated": "Recently updated",
   "internalLibrary.sortYear": "Publication year",
