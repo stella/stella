@@ -654,6 +654,7 @@ const loadNextChunk = async (
         chunkMs: tried.chunkMs,
         gateHoldMs: tried.loaded.timings.gateHoldMs,
       });
+      const { phases, ...timings } = tried.loaded.timings;
       context.log("case_law.bulk_load.chunk_committed", {
         shardId: shard.key.shardId,
         fromRecord,
@@ -661,7 +662,16 @@ const loadNextChunk = async (
         inserted: tried.loaded.inserted,
         excepted: tried.loaded.exceptions.length,
         chunkMs: Math.round(tried.chunkMs),
-        ...tried.loaded.timings,
+        ...timings,
+        phaseObservationOrderMs: phases.observationOrderMs,
+        phaseClaimMs: phases.claimMs,
+        phaseProjectionLockMs: phases.projectionLockMs,
+        phaseGenerationRefusalMs: phases.generationRefusalMs,
+        phasePrecheckMs: phases.precheckMs,
+        phaseWriteMs: phases.writeMs,
+        phaseDependentsMs: phases.dependentsMs,
+        phaseRecordMs: phases.recordMs,
+        phaseCommitMs: phases.commitMs,
         ...counters,
         walBytesPerDecision: delta === null ? null : delta.walBytes / decisions,
         tuplesInsertedPerDecision:
