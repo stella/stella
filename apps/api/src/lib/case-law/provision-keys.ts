@@ -94,7 +94,7 @@ export const provisionKey = (
 
 /** The bytes of a key as the projection sends it: JSON-encoded. */
 const encodedByteLength = (value: string): number =>
-  new TextEncoder().encode(JSON.stringify(value)).length;
+  Buffer.byteLength(JSON.stringify(value), "utf-8");
 
 const compareText = (left: string, right: string): number => {
   if (left < right) {

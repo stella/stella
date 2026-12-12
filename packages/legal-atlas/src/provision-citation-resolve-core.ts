@@ -373,6 +373,7 @@ type CompiledResolver = {
   acts: readonly {
     spelling: string;
     key: string;
+    pattern: RegExp;
     caseSensitive: boolean;
     entry: ActTitleSpec;
   }[];
@@ -570,27 +571,41 @@ const compile = (profile: ReadableProfile): CompiledResolver => ({
     // An alias is case-sensitive (`ZP` is not `zp`); one with lowercase
     // letters (`zák. práce`) is also read without diacritics.
     ...profile.aliases.flatMap((entry) =>
-      entry.spellings.flatMap((spelling) => [
-        { spelling, key: spelling, caseSensitive: true, entry },
-        ...(/\p{Ll}/u.test(spelling)
-          ? [
-              {
-                spelling,
-                key: foldKey(spelling),
-                caseSensitive: false,
-                entry,
-              },
-            ]
-          : []),
-      ]),
+      entry.spellings.flatMap((spelling) => {
+        const foldedKey = foldKey(spelling);
+        return [
+          {
+            spelling,
+            key: spelling,
+            pattern: compileWordPattern(spelling),
+            caseSensitive: true,
+            entry,
+          },
+          ...(/\p{Ll}/u.test(spelling)
+            ? [
+                {
+                  spelling,
+                  key: foldedKey,
+                  pattern: compileWordPattern(foldedKey),
+                  caseSensitive: false,
+                  entry,
+                },
+              ]
+            : []),
+        ];
+      }),
     ),
     ...profile.titles.flatMap((entry) =>
-      entry.spellings.map((spelling) => ({
-        spelling,
-        key: foldKey(spelling),
-        caseSensitive: false,
-        entry,
-      })),
+      entry.spellings.map((spelling) => {
+        const foldedKey = foldKey(spelling);
+        return {
+          spelling,
+          key: foldedKey,
+          pattern: compileWordPattern(foldedKey),
+          caseSensitive: false,
+          entry,
+        };
+      }),
     ),
   ].toSorted((left, right) => right.spelling.length - left.spelling.length),
 });
@@ -615,14 +630,11 @@ const inWindow = (entry: ActTitleSpec, citedOn: string) =>
   (entry.citedFrom === undefined || citedOn >= entry.citedFrom) &&
   (entry.citedUntil === undefined || citedOn < entry.citedUntil);
 
-/** Whole-word occurrence; folded matching ignores case and diacritics. */
-const occurs = (haystack: string, needle: string) => {
-  const pattern = new RegExp(
+const compileWordPattern = (needle: string): RegExp =>
+  new RegExp(
     String.raw`(?<![\p{L}\p{N}])${regExpEscape(needle)}(?![\p{L}\p{N}])`,
     "u",
   );
-  return pattern.exec(haystack);
-};
 
 type ActRead =
   | { kind: "none" }
@@ -698,9 +710,7 @@ const matchNamedActs = (
   const folded = foldKey(rest);
   const accepted: NamedActMatch[] = [];
   for (const act of resolver.acts) {
-    const found = act.caseSensitive
-      ? occurs(rest, act.key)
-      : occurs(folded, act.key);
+    const found = act.pattern.exec(act.caseSensitive ? rest : folded);
     if (found === null) {
       continue;
     }

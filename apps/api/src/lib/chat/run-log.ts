@@ -124,7 +124,7 @@ const offsetSequence = (offset: string): bigint => {
 };
 
 const chunkBytes = (chunk: StreamChunk): number =>
-  new TextEncoder().encode(JSON.stringify(chunk)).byteLength;
+  Buffer.byteLength(JSON.stringify(chunk), "utf-8");
 
 const canonicalChunk = (chunk: StreamChunk): string =>
   JSON.stringify(chunk, (_key, value: unknown) => {
@@ -1383,10 +1383,12 @@ const appendRunLogBatch = async ({
   organizationId,
   runId,
   batch,
+  isRetry,
   chunks,
   bytes,
 }: Omit<ChatRunLogOptions, "resumeOffset"> & {
   batch: { id: string };
+  isRetry: boolean;
   chunks: StreamChunk[];
   bytes: number[];
 }): Promise<RunLogAppendOutcome> =>
@@ -1414,6 +1416,7 @@ const appendRunLogBatch = async ({
         bytesUsed: chatRunLogs.bytesUsed,
         closedAt: chatRunLogs.closedAt,
         nextSeq: chatRunLogs.nextSeq,
+        referenceSummary: chatRunLogs.referenceSummary,
         turnId: chatRunLogs.turnId,
       })
       .from(chatRunLogs)
@@ -1427,39 +1430,41 @@ const appendRunLogBatch = async ({
     ) {
       return { type: "refused", reason: "closed" };
     }
-    const alreadyStored = await tx
-      .select({
-        chunk: chatRunLogEntries.chunk,
-        seq: chatRunLogEntries.seq,
-      })
-      .from(chatRunLogEntries)
-      .where(
-        and(
-          entryKey(organizationId, runId),
-          eq(chatRunLogEntries.batchId, batch.id),
-        ),
-      )
-      .orderBy(asc(chatRunLogEntries.batchIndex))
-      .limit(chunks.length + 1);
-    if (alreadyStored.length > 0) {
-      // The batch id is minted per fingerprint above, so its stored rows
-      // can only be this exact batch.
-      if (
-        alreadyStored.length !== chunks.length ||
-        alreadyStored.some((row, index) => {
-          const chunk = chunks.at(index);
-          return (
-            chunk === undefined ||
-            canonicalChunk(row.chunk) !== canonicalChunk(chunk)
-          );
+    if (isRetry) {
+      const alreadyStored = await tx
+        .select({
+          chunk: chatRunLogEntries.chunk,
+          seq: chatRunLogEntries.seq,
         })
-      ) {
-        panic("Chat run log retry differs from stored batch");
+        .from(chatRunLogEntries)
+        .where(
+          and(
+            entryKey(organizationId, runId),
+            eq(chatRunLogEntries.batchId, batch.id),
+          ),
+        )
+        .orderBy(asc(chatRunLogEntries.batchIndex))
+        .limit(chunks.length + 1);
+      if (alreadyStored.length > 0) {
+        // The batch id is minted per fingerprint above, so its stored rows
+        // can only be this exact batch.
+        if (
+          alreadyStored.length !== chunks.length ||
+          alreadyStored.some((row, index) => {
+            const chunk = chunks.at(index);
+            return (
+              chunk === undefined ||
+              canonicalChunk(row.chunk) !== canonicalChunk(chunk)
+            );
+          })
+        ) {
+          panic("Chat run log retry differs from stored batch");
+        }
+        return {
+          type: "stored",
+          offsets: alreadyStored.map((row) => row.seq.toString()),
+        };
       }
-      return {
-        type: "stored",
-        offsets: alreadyStored.map((row) => row.seq.toString()),
-      };
     }
     const nextBytes =
       log.bytesUsed + BigInt(bytes.reduce((sum, size) => sum + size, 0));
@@ -1469,15 +1474,8 @@ const appendRunLogBatch = async ({
     if (nextBytes > BigInt(budget)) {
       return { type: "refused", reason: "run-too-large" };
     }
-    const [reference] = await tx
-      .select({ state: chatRunLogs.referenceSummary })
-      .from(chatRunLogs)
-      .where(logKey(organizationId, runId))
-      .limit(1);
-    const previous =
-      reference?.state ?? panic("Locked run log reference state disappeared");
     const referenceSummary = nextRunReferenceState({
-      state: previous,
+      state: log.referenceSummary,
       chunks,
       firstSeq: log.nextSeq,
     });
@@ -1533,6 +1531,7 @@ export const createChatRunLog = ({
       }
       const bytes = chunks.map(chunkBytes);
       const startedAt = performance.now();
+      const isRetry = pendingBatch !== null;
       const outcome: RunLogAppendOutcome = bytes.some(
         (size) => size > MAX_CHUNK_BYTES,
       )
@@ -1543,6 +1542,7 @@ export const createChatRunLog = ({
             organizationId,
             runId,
             batch: (pendingBatch ??= { id: Bun.randomUUIDv7(), fingerprint }),
+            isRetry,
             chunks,
             bytes,
           });
