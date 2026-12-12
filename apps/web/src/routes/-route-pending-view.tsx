@@ -115,6 +115,22 @@ const leafPageRoute = (
   return undefined;
 };
 
+// TanStack Router wraps code-split `pendingComponent` exports in
+// `lazyRouteComponent(...)`, which does not copy the `framePendingView`
+// symbol onto the wrapper function. Every page route's `pendingComponent`
+// is enforced to be a `framePendingView` by the `route-pending-component`
+// lint rule; the own `preload` property distinguishes a router-split lazy
+// wrapper from an unmarked inline component (and survives minification and
+// post-load `preload = undefined` cleanup).
+type SplitLazyPendingComponent = RouteComponent & {
+  preload?: (() => Promise<void>) | undefined;
+};
+
+const isSplitLazyPendingComponent = (
+  value: unknown,
+): value is SplitLazyPendingComponent =>
+  typeof value === "function" && Object.hasOwn(value, "preload");
+
 /**
  * The pending view of the page the matched routes lead to: the leaf route's
  * own `pendingComponent`, or, for a route that only redirects, its target's.
@@ -127,7 +143,10 @@ const leafPendingView = (
   const pendingComponent = leafPageRoute(routesById, matches)?.options
     .pendingComponent;
   // Only a view that keeps the contract is safe before the providers.
-  return isFramePendingView(pendingComponent) ? pendingComponent : undefined;
+  return isFramePendingView(pendingComponent) ||
+    isSplitLazyPendingComponent(pendingComponent)
+    ? pendingComponent
+    : undefined;
 };
 
 // A route's parent, which the router types loosely on a route read from its
@@ -223,7 +242,9 @@ export function LeafPendingView({
 }
 
 /** Renders a route's pending view: a component the route declared, not one
- *  made during render. */
+ *  made during render. No inner Suspense fallback wraps the view so SSR waits
+ *  for a code-split pending chunk and emits full loading landmarks into the
+ *  initial HTML, matching client hydration. */
 export const PendingViewOf = ({ view: View }: { view: RouteComponent }) => (
   <View />
 );
