@@ -1930,6 +1930,13 @@
   },
   {
     "access": "read",
+    "command": ["capability", "library", "editions-sections-citations-list"],
+    "description": "List statutory provisions and court decisions cited in a single internal library section shard.",
+    "name": "capability:library.editions.sections.citations.list",
+    "title": "library.editions.sections.citations.list"
+  },
+  {
+    "access": "read",
     "command": ["capability", "library", "editions-sections-get"],
     "description": "Read one bounded section shard of a library edition with its AST blocks, shard notes, page provenance, and neighbor section ids for prefetching.",
     "name": "capability:library.editions.sections.get",

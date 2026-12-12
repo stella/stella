@@ -5,8 +5,10 @@ import { LIBRARY_EDITION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import {
   libraryEditions,
+  libraryRevisionParts,
   libraryRevisions,
   librarySections,
+  librarySourceFiles,
   libraryWorks,
 } from "@/api/db/schema";
 import { libraryEditionParamsSchema } from "@/api/handlers/library/schemas";
@@ -116,7 +118,40 @@ const getLibraryEdition = createSafeRootHandler(
               .limit(MAX_SECTIONS_PER_EDITION_OUTLINE)
           : [];
 
-        return { work, edition, revision, sections };
+        const parts = revision
+          ? await tx
+              .select({
+                id: libraryRevisionParts.id,
+                logicalPartId: libraryRevisionParts.logicalPartId,
+                ordinal: libraryRevisionParts.ordinal,
+                partLabel: libraryRevisionParts.partLabel,
+                volumeLabel: libraryRevisionParts.volumeLabel,
+                filename: librarySourceFiles.filename,
+                mime: librarySourceFiles.mime,
+                byteSize: librarySourceFiles.byteSize,
+              })
+              .from(libraryRevisionParts)
+              .innerJoin(
+                librarySourceFiles,
+                and(
+                  eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
+                  eq(
+                    librarySourceFiles.organizationId,
+                    libraryRevisionParts.organizationId,
+                  ),
+                ),
+              )
+              .where(
+                and(
+                  eq(libraryRevisionParts.revisionId, revision.id),
+                  eq(libraryRevisionParts.organizationId, organizationId),
+                ),
+              )
+              .orderBy(asc(libraryRevisionParts.ordinal))
+              .limit(200)
+          : [];
+
+        return { work, edition, revision, sections, parts };
       }),
     );
 
