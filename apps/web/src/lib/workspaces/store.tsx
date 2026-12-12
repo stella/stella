@@ -1,8 +1,11 @@
+import { enableMapSet } from "immer";
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 
 import type { BoundingBox } from "@/lib/api-contract";
 import type { JustificationId, WorkspaceJustification } from "@/lib/types";
+
+enableMapSet();
 
 type ActiveJustification = {
   id: string;
