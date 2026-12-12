@@ -106,6 +106,7 @@ test("tear model files require a tear test collector reached from test", () => {
   const files = [
     "packages/a/src/cache.tear.ts",
     "packages/b/src/gov.tear.ts",
+    "packages/b/src/other.tear.ts",
     "packages/c/src/orphan.tear.ts",
   ];
   const packages = [
@@ -120,8 +121,7 @@ test("tear model files require a tear test collector reached from test", () => {
       dir: "packages/b",
       scripts: {
         test: "bun test src && bun run test:tear",
-        "test:tear":
-          "bun --bun tear test src/gov.tear.ts --seed 20260901 --runs 100",
+        "test:tear": "bun ../../scripts/run-tear.ts src/gov.tear.ts",
       },
     },
     {
@@ -138,7 +138,7 @@ test("tear model files require a tear test collector reached from test", () => {
       collectorsFor: (workspace) =>
         scriptCollectors(workspace, "test", workspace.dir),
     }),
-  ).toEqual(["packages/c/src/orphan.tear.ts"]);
+  ).toEqual(["packages/b/src/other.tear.ts", "packages/c/src/orphan.tear.ts"]);
 });
 
 const LEDGER = "scripts/ungated-workspace-tests-ledger.json";

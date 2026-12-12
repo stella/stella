@@ -286,6 +286,9 @@
     "packages/template-conditions": {
       "entry": ["src/**/*.test.ts"]
     },
+    "packages/test-policy": {
+      "entry": ["src/**/*.test.ts"]
+    },
     "packages/test-state": {
       "entry": ["src/**/*.test.ts"]
     },

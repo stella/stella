@@ -7076,7 +7076,7 @@ test("parity predicates follow GitHub precedence and reject malformed expression
 test("property suites and their budgets select required PR checks", () => {
   for (const file of [
     "packages/property-testing/src/index.ts",
-    "packages/property-testing/src/run-factor.ts",
+    "packages/test-policy/src/index.ts",
     "packages/property-testing/src/preload.ts",
     "packages/property-testing/property-seeds.json",
     "packages/property-testing/src/index.test.ts",

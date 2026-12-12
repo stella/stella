@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { REPLAY_PATH_PATTERN } from "@stll/test-policy";
+
 import { PropertyTestConfigError } from "./property-test-config-error";
 
 const PROPERTY_SEEDS_PATH = path.resolve(
@@ -10,7 +12,6 @@ const PROPERTY_SEEDS_PATH = path.resolve(
 );
 export const PROPERTY_SEEDS_FILE =
   "packages/property-testing/property-seeds.json";
-export const REPLAY_PATH_PATTERN = /^\d+(:\d+)*$/u;
 
 export type PinnedSeed = {
   seed: number;

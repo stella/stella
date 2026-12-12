@@ -20,6 +20,7 @@
         "@stll/portable-path": "workspace:*",
         "@stll/property-testing": "workspace:*",
         "@stll/sha256": "workspace:^",
+        "@stll/test-policy": "workspace:*",
         "@stll/test-state": "workspace:*",
         "@stll/typescript-config": "workspace:^0.0.0",
         "@tanstack/eslint-plugin-query": "catalog:",
@@ -224,6 +225,7 @@
         "@stll/playwright-tools": "workspace:*",
         "@stll/property-testing": "workspace:*",
         "@stll/test-kit": "0.4.5",
+        "@stll/test-policy": "workspace:*",
         "@stll/test-state": "workspace:*",
         "@stll/typescript-config": "workspace:*",
         "@types/d3-scale": "catalog:",
@@ -1670,6 +1672,7 @@
         "@happy-dom/global-registrator": "21.0.4",
         "@stll/portable-path": "workspace:*",
         "@stll/sha256": "workspace:*",
+        "@stll/test-policy": "workspace:*",
         "better-result": "catalog:",
         "fast-check": "catalog:",
         "react-dom": "catalog:react19",
@@ -1921,6 +1924,14 @@
         "better-result": "catalog:",
         "valibot": "catalog:",
       },
+      "devDependencies": {
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
+      },
+    },
+    "packages/test-policy": {
+      "name": "@stll/test-policy",
+      "version": "0.0.0",
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
@@ -3966,6 +3977,8 @@
     "@stll/template-packs": ["@stll/template-packs@workspace:packages/template-packs"],
 
     "@stll/test-kit": ["@stll/test-kit@0.4.5", "", { "dependencies": { "@stll/time": "0.5.0", "better-result": "3.0.1" }, "peerDependencies": { "drizzle-orm": ">=1.0.0-rc.4 <2" }, "optionalPeers": ["drizzle-orm"] }, "sha512-mqohq8SYHTTFT13dlDD8lMIcEZrvhPm8M6vvxfNF5GIJtACIwtQ1YfIDNJQSKXvrsbOxWsptEd2KFNzmI9+9wA=="],
+
+    "@stll/test-policy": ["@stll/test-policy@workspace:packages/test-policy"],
 
     "@stll/test-state": ["@stll/test-state@workspace:packages/test-state"],
 

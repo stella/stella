@@ -158,6 +158,9 @@ export const scriptCollectors = (
     if (words[0] !== "bun") {
       return [];
     }
+    if (words[1] === "../../scripts/run-tear.ts") {
+      return [{ type: "tear-test", args: words.slice(2) }];
+    }
     if (words[1] === "--bun" && words[2] === "tear" && words[3] === "test") {
       return [{ type: "tear-test", args: words.slice(4) }];
     }
