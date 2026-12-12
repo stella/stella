@@ -28,32 +28,27 @@ type UseLibrarySectionAnnotationsOptions = {
 
 const PLACEHOLDER_SECTION_ID = "00000000-0000-0000-0000-000000000000";
 
-type CreateLibraryAnnotationPayload = Parameters<
-  ReturnType<
-    ReturnType<typeof api.library.editions>["sections"]
-  >["annotations"]["post"]
->[0];
-
-const postLibrarySectionAnnotation = async (
+const patchLibraryAnnotationVisibilityRequest = async (
   editionId: string,
-  sectionId: string,
-  payload: CreateLibraryAnnotationPayload,
-  idempotencyKey: string,
+  annotationId: string,
+  visibility: ReaderAnnotationVisibility,
 ) => {
   await invokeCapability(
-    "library.editions.annotations.create",
+    "library.editions.annotations.update",
     async (request) =>
       unwrapApiResponse(
         await api.library
           .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-          .annotations.post(payload, {
-            ...request,
-            headers: {
-              "Idempotency-Key": idempotencyKey,
-              ...request.headers,
+          .annotations({
+            annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
+          })
+          .patch(
+            {
+              change: "visibility",
+              visibility,
             },
-          }),
+            request,
+          ),
       ),
   );
 };
@@ -111,90 +106,75 @@ export const useLibrarySectionAnnotations = ({
     });
   };
 
-  const createHighlightMutation = useResourceMutation({
+  const createAnnotationMutation = useResourceMutation({
     resource: {
       type: "none",
       reason:
-        "Creates a library section highlight and invalidates libraryKeys.sectionAnnotations in onSuccess.",
+        "Creates a library section highlight or comment and invalidates libraryKeys.sectionAnnotations in onSuccess.",
     },
-    mutationFn: async ({
-      color,
-      spans,
-      visibility,
-    }: {
-      color: ReaderAnnotationColor;
-      spans: SelectionAnchor[];
-      visibility: ReaderAnnotationVisibility;
-    }) => {
+    mutationFn: async (
+      input:
+        | {
+            kind: "highlight";
+            color: ReaderAnnotationColor;
+            spans: SelectionAnchor[];
+            visibility: ReaderAnnotationVisibility;
+          }
+        | {
+            kind: "comment";
+            body: string;
+            spans: SelectionAnchor[];
+            visibility: ReaderAnnotationVisibility;
+          },
+    ) => {
       if (sectionId === null) {
         return;
       }
-      const body = {
-        kind: "highlight" as const,
-        color,
-        style: "highlight" as const,
-        visibility,
-        spans,
-      };
+      const body =
+        input.kind === "highlight"
+          ? {
+              kind: "highlight" as const,
+              color: input.color,
+              style: "highlight" as const,
+              visibility: input.visibility,
+              spans: input.spans,
+            }
+          : {
+              kind: "comment" as const,
+              body: input.body,
+              visibility: input.visibility,
+              spans: input.spans,
+            };
       await submit.run({
-        operation: `library.annotations.highlight:${editionId}:${sectionId}`,
+        operation: `library.annotations.${input.kind}:${editionId}:${sectionId}`,
         body,
-        send: async (payload, replayRequest) => {
-          await postLibrarySectionAnnotation(
-            editionId,
-            sectionId,
-            payload,
-            replayRequest.headers["Idempotency-Key"],
-          );
-        },
+        send: async (payload, replayRequest) =>
+          await invokeCapability(
+            "library.editions.annotations.create",
+            async (request) =>
+              unwrapApiResponse(
+                await api.library
+                  .editions({
+                    editionId: toSafeId<"libraryEdition">(editionId),
+                  })
+                  .sections({
+                    sectionId: toSafeId<"librarySection">(sectionId),
+                  })
+                  .annotations.post(payload, {
+                    ...request,
+                    headers: {
+                      "Idempotency-Key":
+                        replayRequest.headers["Idempotency-Key"],
+                      ...request.headers,
+                    },
+                  }),
+              ),
+          ),
       });
     },
     onSuccess: invalidate,
     onError: (error) => {
-      notifyUserError(error, "Failed to save highlight");
-    },
-  });
-
-  const createCommentMutation = useResourceMutation({
-    resource: {
-      type: "none",
-      reason:
-        "Creates a library section comment and invalidates libraryKeys.sectionAnnotations in onSuccess.",
-    },
-    mutationFn: async ({
-      body,
-      spans,
-      visibility,
-    }: {
-      body: string;
-      spans: SelectionAnchor[];
-      visibility: ReaderAnnotationVisibility;
-    }) => {
-      if (sectionId === null) {
-        return;
-      }
-      const payloadBody = {
-        kind: "comment" as const,
-        body,
-        visibility,
-        spans,
-      };
-      await submit.run({
-        operation: `library.annotations.comment:${editionId}:${sectionId}`,
-        body: payloadBody,
-        send: async (payload, replayRequest) => {
-          await postLibrarySectionAnnotation(
-            editionId,
-            sectionId,
-            payload,
-            replayRequest.headers["Idempotency-Key"],
-          );
-        },
-      });
-    },
-    onSuccess: invalidate,
-    onError: (error) => {
-      notifyUserError(error, "Failed to save comment");
+      notifyUserError(error, "Failed to save annotation");
     },
   });
 
@@ -211,23 +191,10 @@ export const useLibrarySectionAnnotations = ({
       annotationId: string;
       visibility: ReaderAnnotationVisibility;
     }) => {
-      await invokeCapability(
-        "library.editions.annotations.update",
-        async (request) =>
-          unwrapApiResponse(
-            await api.library
-              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-              .annotations({
-                annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
-              })
-              .patch(
-                {
-                  change: "visibility",
-                  visibility,
-                },
-                request,
-              ),
-          ),
+      await patchLibraryAnnotationVisibilityRequest(
+        editionId,
+        annotationId,
+        visibility,
       );
     },
     onSuccess: invalidate,
@@ -254,13 +221,20 @@ export const useLibrarySectionAnnotations = ({
   return {
     items: annotationsView.type === "items" ? annotationsView.items.items : [],
     view: annotationsView,
-    createHighlight: createHighlightMutation.mutate,
-    createComment: createCommentMutation.mutate,
+    createHighlight: (args: {
+      color: ReaderAnnotationColor;
+      spans: SelectionAnchor[];
+      visibility: ReaderAnnotationVisibility;
+    }) => createAnnotationMutation.mutate({ kind: "highlight", ...args }),
+    createComment: (args: {
+      body: string;
+      spans: SelectionAnchor[];
+      visibility: ReaderAnnotationVisibility;
+    }) => createAnnotationMutation.mutate({ kind: "comment", ...args }),
     toggleVisibility: toggleVisibilityMutation.mutate,
     deleteAnnotation: deleteMutation.mutate,
     isPending:
-      createHighlightMutation.isPending ||
-      createCommentMutation.isPending ||
+      createAnnotationMutation.isPending ||
       toggleVisibilityMutation.isPending ||
       deleteMutation.isPending,
   };
