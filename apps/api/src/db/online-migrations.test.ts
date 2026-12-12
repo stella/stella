@@ -3863,11 +3863,10 @@ const createHarness = ({
         },
         query: async (query: string, params: readonly unknown[] = []) => {
           statements.push(`${query}\n-- params ${JSON.stringify(params)}`);
-          // Maintenance admission: the population owner is not installed.
           if (
-            query.includes("to_regclass('public.case_law_population_deltas')")
+            query.includes("public.case_law_population_maintenance_backlog(")
           ) {
-            return [{ installed: false }];
+            return [{ pending: 0 }];
           }
           if (query.includes("FROM drizzle.__drizzle_migrations")) {
             return [{ name: newestAppliedMigration }];
