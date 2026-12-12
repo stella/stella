@@ -224,7 +224,11 @@ type MutableIndex = {
   maxAliasTokens: number;
 };
 
-const addCourt = (index: MutableIndex, court: CitedCourt): void => {
+const addCourt = (
+  index: MutableIndex,
+  court: CitedCourt,
+  sharedByAlias?: ReadonlyMap<string, ReadonlySet<string>>,
+): void => {
   index.courts.set(court.key, court);
   for (const alias of court.aliases) {
     const tokens = foldCourtText(alias);
@@ -232,9 +236,18 @@ const addCourt = (index: MutableIndex, court: CitedCourt): void => {
       continue;
     }
     const key = tokens.join(" ");
-    const keys = index.byAlias.get(key) ?? new Set<string>();
+    const existing = index.byAlias.get(key);
+    let keys: Set<string>;
+    if (existing === undefined) {
+      keys = new Set<string>();
+      index.byAlias.set(key, keys);
+    } else if (sharedByAlias?.get(key) === existing) {
+      keys = new Set(existing);
+      index.byAlias.set(key, keys);
+    } else {
+      keys = existing;
+    }
     keys.add(court.key);
-    index.byAlias.set(key, keys);
     index.maxAliasTokens = Math.max(index.maxAliasTokens, tokens.length);
   }
   for (const code of court.ecliCodes) {
@@ -247,9 +260,14 @@ const addCourt = (index: MutableIndex, court: CitedCourt): void => {
   }
 };
 
-const directoryIndexes = new Map<string, MutableIndex>();
+type CachedDirectoryIndex = {
+  index: MutableIndex;
+  directoryByKey: ReadonlyMap<string, DirectoryCourt>;
+};
 
-const directoryIndex = (country: string): MutableIndex => {
+const directoryIndexes = new Map<string, CachedDirectoryIndex>();
+
+const cachedDirectoryIndex = (country: string): CachedDirectoryIndex => {
   const cached = directoryIndexes.get(country);
   if (cached !== undefined) {
     return cached;
@@ -260,17 +278,21 @@ const directoryIndex = (country: string): MutableIndex => {
     byCode: new Map(),
     maxAliasTokens: 0,
   };
+  const directoryByKey = new Map<string, DirectoryCourt>();
   const { courts } = grammarFor(country);
   for (const court of courts) {
+    const key = `${country}:${court.name}`;
+    directoryByKey.set(key, court);
     addCourt(index, {
-      key: `${country}:${court.name}`,
+      key,
       name: court.name,
       aliases: directoryCourtAliases(country, court),
       ecliCodes: court.ecliCodes,
     });
   }
-  directoryIndexes.set(country, index);
-  return index;
+  const entry: CachedDirectoryIndex = { index, directoryByKey };
+  directoryIndexes.set(country, entry);
+  return entry;
 };
 
 /**
@@ -282,7 +304,7 @@ export const courtCitationIndex = (
   country: string,
   storedNames: readonly string[] = [],
 ): CourtCitationIndex => {
-  const base = directoryIndex(country);
+  const { index: base } = cachedDirectoryIndex(country);
   const unread = [...new Set(storedNames)].filter((name) => {
     const folded = foldedKey(name);
     return folded !== "" && !base.byAlias.has(folded);
@@ -292,9 +314,7 @@ export const courtCitationIndex = (
   }
   const index: MutableIndex = {
     courts: new Map(base.courts),
-    byAlias: new Map(
-      [...base.byAlias].map(([alias, keys]) => [alias, new Set(keys)]),
-    ),
+    byAlias: new Map(base.byAlias),
     byCode: new Map(base.byCode),
     maxAliasTokens: base.maxAliasTokens,
   };
@@ -303,12 +323,16 @@ export const courtCitationIndex = (
     if (index.byAlias.has(folded)) {
       continue;
     }
-    addCourt(index, {
-      key: `${country}:stored:${folded}`,
-      name,
-      aliases: storedCourtAliases(country, name),
-      ecliCodes: [],
-    });
+    addCourt(
+      index,
+      {
+        key: `${country}:stored:${folded}`,
+        name,
+        aliases: storedCourtAliases(country, name),
+        ecliCodes: [],
+      },
+      base.byAlias,
+    );
   }
   return { country, ...index };
 };
@@ -324,13 +348,19 @@ export const directoryCourtsNamed = (
   country: string,
   name: string,
 ): readonly DirectoryCourt[] => {
-  const keys = directoryIndex(country).byAlias.get(foldedKey(name));
+  const { index, directoryByKey } = cachedDirectoryIndex(country);
+  const keys = index.byAlias.get(foldedKey(name));
   if (keys === undefined) {
     return [];
   }
-  return grammarFor(country).courts.filter((court) =>
-    keys.has(`${country}:${court.name}`),
-  );
+  const matched: DirectoryCourt[] = [];
+  for (const key of keys) {
+    const court = directoryByKey.get(key);
+    if (court !== undefined) {
+      matched.push(court);
+    }
+  }
+  return matched;
 };
 
 const ECLI_COURT_SEGMENT_RE =
