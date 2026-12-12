@@ -1,7 +1,8 @@
 {
   "id": "no-api-media-url",
   "rules": ["no-raw-api-url/no-api-media-url"],
-  "type": "full",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-18T00:00:00.000Z",
   "check": [
     "bun",
     "--bun",

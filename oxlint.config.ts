@@ -595,7 +595,7 @@ const fixtureRuleOverrides = [
     "no-raw-api-url/no-direct-api-env",
     "no-raw-api-url/no-raw-api-url",
   ]),
-  fixtureRuleOverride("no-api-media-url.fixture.tsx", [
+  fixtureRuleOverride("no-raw-api-url.fixture.media.fixture.tsx", [
     "no-raw-api-url/no-api-media-url",
   ]),
   fixtureRuleOverride("no-raw-resource-uri.fixture.ts", [
