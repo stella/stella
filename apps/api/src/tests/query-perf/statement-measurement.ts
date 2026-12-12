@@ -18,8 +18,10 @@ import {
 
 type Statement = { text: string; params: unknown[] };
 
+// A parenthesised query, such as `(SELECT ...) UNION ALL (SELECT ...)`, is
+// classified by its first keyword.
 const leadingKeyword = (text: string) =>
-  /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*([a-z]+)/iu.exec(text);
+  /^(?:\s|\(|--[^\n]*\n|\/\*[\s\S]*?\*\/)*([a-z]+)/iu.exec(text);
 const CONTROL_KEYWORDS: ReadonlySet<string> = new Set([
   "set",
   "reset",
@@ -37,7 +39,7 @@ const PLAN_KEYWORDS: ReadonlySet<string> = new Set([
   "delete",
 ]);
 
-const statementKind = (text: string): "control" | "plan" => {
+export const statementKind = (text: string): "control" | "plan" => {
   const match = leadingKeyword(text);
   const keyword = match?.at(1)?.toLowerCase() ?? "";
   if (CONTROL_KEYWORDS.has(keyword)) {

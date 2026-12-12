@@ -8,7 +8,7 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import plannerSettings from "./planner-settings.json" with { type: "json" };
-import { measureJobStatements } from "./statement-measurement";
+import { measureJobStatements, statementKind } from "./statement-measurement";
 
 const scenario = "coverage fixture";
 
@@ -42,6 +42,22 @@ const fixture = () => {
     options: { database, label: scenario, overTimeAllowance: () => false },
   };
 };
+
+test.each([
+  ["(SELECT 'a' AS generation) UNION ALL (SELECT 'b')", "plan"],
+  ["/* walk */ ((WITH held AS (SELECT 1) SELECT * FROM held))", "plan"],
+  ["SAVEPOINT a", "control"],
+  ["ROLLBACK TO SAVEPOINT a", "control"],
+] as const)("%s is a %s statement", (text, kind) => {
+  expect(statementKind(text)).toBe(kind);
+});
+
+test.each(["", "(", "ROLLBACK", "VACUUM t"])(
+  "%p has no query-perf measurement",
+  (text) => {
+    expect(() => statementKind(text)).toThrow("No query-perf measurement");
+  },
+);
 
 test("savepoint controls execute in order without plan samples", async () => {
   const { calls, execute, options } = fixture();
