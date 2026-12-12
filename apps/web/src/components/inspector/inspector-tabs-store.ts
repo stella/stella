@@ -1,3 +1,4 @@
+import { enableMapSet } from "immer";
 import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 
@@ -15,6 +16,8 @@ import {
   isGenericInspectorTab,
 } from "@/components/inspector/inspector-tabs-slice";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
+
+enableMapSet();
 
 export type {
   ChatTab,
