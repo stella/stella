@@ -435,20 +435,6 @@
   },
   {
     "access": "read",
-    "command": ["library", "search"],
-    "description": "Search the organization's internal library of commentaries, monographs, and reference books by free-text query, or find library sections that cover or cite a statutory provision (exact, descendant, or ancestor anchor) or a public court decision. Call alongside read_statute or read_case_law_decision to surface internal commentary on the same provision or judgment. Call with no filters to browse available works. Pair with read_library_passage to read full section text.",
-    "name": "search_library",
-    "title": "Search internal library"
-  },
-  {
-    "access": "read",
-    "command": ["library", "read"],
-    "description": "Read the bounded text and attached footnotes/endnotes of one section shard from the organization's internal library, using edition_id and section_id returned by search_library. Returns prevSectionId and nextSectionId for reading adjacent chapters.",
-    "name": "read_library_passage",
-    "title": "Read library passage"
-  },
-  {
-    "access": "read",
     "command": ["annotation", "list"],
     "description": "List visible highlights and comments on a decision or statute version, oldest first. Passages give quoted words and their current block anchor when placed; orphaned passages have quote_not_found or quote_ambiguous. Report orphaned passages by quote, never at an anchor.",
     "name": "list_reader_annotations",
