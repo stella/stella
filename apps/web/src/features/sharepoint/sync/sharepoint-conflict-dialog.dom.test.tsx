@@ -1,8 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_SYNC_AVAILABILITY,
   SHAREPOINT_SYNC_CONFLICT_DECISION,
   SHAREPOINT_SYNC_CONFLICT_REASON,
   SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT,
@@ -23,7 +26,11 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
-const { SharepointConflictDialog } =
+const { stellaToast } = await import("@stll/ui/toast");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { SharepointConflictDialog, SharepointEditorNotice } =
   await import("./sharepoint-conflict-dialog");
 
 afterEach(async () => {
@@ -64,9 +71,11 @@ type Recorded = { pathname: string; body: unknown };
 const mount = ({
   open = conflict(),
   resolveRefusal = null,
+  resolveResult = SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
 }: {
   open?: ReturnType<typeof conflict> | null;
   resolveRefusal?: { status: number; code: string } | null;
+  resolveResult?: (typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT)[keyof typeof SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT];
 }) => {
   const writes: Recorded[] = [];
   const openChanges: boolean[] = [];
@@ -104,7 +113,7 @@ const mount = ({
             );
           }
           return Response.json({
-            result: SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
+            result: resolveResult,
             conflict: { ...open, status: "resolved", decisions: [] },
             keptDocument: null,
           });
@@ -201,19 +210,43 @@ test("offers only the decisions the API takes now", async () => {
   ).toBeNull();
 });
 
-test("a locked file offers nothing to decide yet", async () => {
+test("a locked file offers what needs no comparison", async () => {
   mount({
     open: conflict({
       reason: SHAREPOINT_SYNC_CONFLICT_REASON.remoteLocked,
       remoteVersionId: null,
       filePropertyId: null,
-      decisions: [],
+      decisions: [
+        SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth,
+        SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
+      ],
     }),
   });
 
   expect(await screen.findByText(copy.locked)).toBeDefined();
-  expect(screen.queryByRole("button", { name: copy.keepBoth })).toBeNull();
-  expect(screen.queryByRole("button", { name: copy.dismiss })).toBeNull();
+  expect(screen.getByRole("button", { name: copy.keepBoth })).toBeDefined();
+  expect(screen.getByRole("button", { name: copy.dismiss })).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: messages.fileDetail.compare }),
+  ).toBeNull();
+});
+
+test("a decision another member took first is not reported as this one", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    const server = mount({
+      resolveResult: SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved,
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: copy.keepBoth }));
+
+    await waitFor(() => expect(server.openChanges).toEqual([false]));
+    expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+      { type: "info", title: copy.nothingOpen },
+    ]);
+  } finally {
+    toasts.mockRestore();
+  }
 });
 
 test("a refused decision keeps the dialog open", async () => {
@@ -235,4 +268,99 @@ test("a conflict settled elsewhere leaves nothing to decide", async () => {
   mount({ open: null });
 
   expect(await screen.findByText(copy.nothingOpen)).toBeDefined();
+});
+
+const EDITOR_ENTITY_ID = "019a0000-0000-7000-8000-000000000003";
+
+const mountEditorNotice = (status: string) => {
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/sharepoint/connection")) {
+        return Response.json({
+          connection: {
+            id: "connection",
+            status: "connected",
+            scope: "Files.Read.All",
+            accountLabel: "lawyer@example.test",
+            expiresAt: null,
+            lastUsedAt: null,
+            createdAt: "2026-10-01T09:00:00Z",
+          },
+          sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+        });
+      }
+      if (
+        pathname.endsWith(
+          `/sharepoint/links/${WORKSPACE_ID}/${EDITOR_ENTITY_ID}`,
+        )
+      ) {
+        return Response.json({
+          link: {
+            entityId: EDITOR_ENTITY_ID,
+            driveId: "b!engagementLetters",
+            itemId: "01LETTER",
+            webUrl: "https://contoso.sharepoint.com/Engagement%20letter.docx",
+            mode: SHAREPOINT_FILE_LINK_MODE.synced,
+            syncUserId: "user",
+            status,
+            seenAt: "2026-12-01T09:00:00Z",
+            observedAt: "2026-12-07T09:00:00Z",
+            failureCode: null,
+          },
+        });
+      }
+      if (
+        pathname.endsWith(
+          `/sharepoint/conflicts/${WORKSPACE_ID}/${EDITOR_ENTITY_ID}`,
+        )
+      ) {
+        return Response.json({ conflicts: [] });
+      }
+      return Response.json(
+        { message: `Unexpected request: ${pathname}` },
+        { status: 500 },
+      );
+    },
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  queryClient.setQueryData(roleOptions.queryKey, "member");
+  render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider
+            user={{
+              activeOrganizationId: "organization-fixture",
+              email: "lawyer@example.test",
+              id: "user",
+              image: null,
+              name: "Lawyer",
+              preferredName: null,
+              timezoneId: "Europe/Prague",
+              wordEditShortcut: null,
+            }}
+          >
+            <TooltipProvider>
+              <SharepointEditorNotice
+                conflictPrompt={{ open: false, onOpenChange: () => {} }}
+                entityId={EDITOR_ENTITY_ID}
+                workspaceId={WORKSPACE_ID}
+              />
+            </TooltipProvider>
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+};
+
+test("a linked file changed in SharePoint is announced while no conflict is open", async () => {
+  mountEditorNotice(SHAREPOINT_FILE_LINK_STATUS.remoteAhead);
+
+  expect(await screen.findByText(copy.changedInSharepoint)).toBeDefined();
+  expect(screen.queryByText(copy.notice)).toBeNull();
 });

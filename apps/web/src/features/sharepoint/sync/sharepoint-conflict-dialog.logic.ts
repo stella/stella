@@ -123,26 +123,18 @@ const CHOICE_ORDER = [
   SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed,
 ] as const satisfies readonly SharepointSyncConflictDecision[];
 
-export const SHAREPOINT_CONFLICT_PROMPT = {
-  /** SharePoint's file is not a version of the document yet. */
-  waiting: "waiting",
-  decide: "decide",
-} as const;
+type SharepointConflictPrompt = {
+  messageKey: TranslationKey;
+  choices: readonly SharepointConflictChoice[];
+};
 
-export type SharepointConflictPrompt =
-  | {
-      type: typeof SHAREPOINT_CONFLICT_PROMPT.waiting;
-      messageKey: TranslationKey;
-    }
-  | {
-      type: typeof SHAREPOINT_CONFLICT_PROMPT.decide;
-      messageKey: TranslationKey;
-      choices: readonly SharepointConflictChoice[];
-    };
-
-const waitingMessageKey = (
+const promptMessageKey = (
   reason: SharepointSyncConflictReason,
+  remoteVersionId: string | null,
 ): TranslationKey => {
+  if (remoteVersionId !== null) {
+    return "sharepoint.conflict.changed";
+  }
   switch (reason) {
     case SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged:
       return "sharepoint.conflict.waiting";
@@ -155,9 +147,9 @@ const waitingMessageKey = (
 };
 
 /**
- * What the dialog offers for an open conflict: the decisions the API takes
- * on it now, in a fixed order, or a wait while SharePoint's file is not in
- * the document yet.
+ * What the dialog offers for an open conflict: what happened, and the
+ * decisions the API takes on it now, in a fixed order. Comparing waits
+ * until SharePoint's file is a version of the document.
  */
 export const sharepointConflictPrompt = ({
   reason,
@@ -167,25 +159,18 @@ export const sharepointConflictPrompt = ({
   reason: SharepointSyncConflictReason;
   remoteVersionId: string | null;
   decisions: readonly SharepointSyncConflictDecision[];
-}): SharepointConflictPrompt =>
-  remoteVersionId === null
-    ? {
-        type: SHAREPOINT_CONFLICT_PROMPT.waiting,
-        messageKey: waitingMessageKey(reason),
-      }
-    : {
-        type: SHAREPOINT_CONFLICT_PROMPT.decide,
-        messageKey: "sharepoint.conflict.changed",
-        choices: CHOICE_ORDER.filter((decision) =>
-          decisions.includes(decision),
-        ).map((decision) => CHOICE[decision]),
-      };
+}): SharepointConflictPrompt => ({
+  messageKey: promptMessageKey(reason, remoteVersionId),
+  choices: CHOICE_ORDER.filter((decision) => decisions.includes(decision)).map(
+    (decision) => CHOICE[decision],
+  ),
+});
 
 export const SHAREPOINT_EDITOR_NOTICE = {
   none: "none",
   /** SharePoint holds a newer file the document takes once editing ends. */
   changed: "changed",
-  /** A version SharePoint refused waits for a decision. */
+  /** A version saved here did not reach SharePoint and waits for a decision. */
   conflict: "conflict",
 } as const;
 
