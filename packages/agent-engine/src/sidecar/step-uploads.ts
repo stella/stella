@@ -207,6 +207,121 @@ export type StepUploads = {
   close: () => Promise<void>;
 };
 
+/**
+ * Keep at most `max` markers in `pendingDir`, drop every other entry, count
+ * them, and hand the folder over as `awaitedDir` when it still holds a marker.
+ */
+const handOverMarkers = async ({
+  pendingDir,
+  awaitedDir,
+  max,
+}: {
+  pendingDir: string;
+  awaitedDir: string;
+  max: number;
+}): Promise<ChatLocalRunStepsAwaited> => {
+  await mkdir(pendingDir, { recursive: true, mode: PRIVATE_FOLDER_MODE });
+  const stepKeys: string[] = [];
+  let more = 0;
+  for await (const entry of await opendir(pendingDir)) {
+    const isMarker =
+      entry.isFile() && v.is(chatLocalRunStepKeySchema, entry.name);
+    if (isMarker && stepKeys.length < max) {
+      stepKeys.push(entry.name);
+      continue;
+    }
+    more += isMarker ? 1 : 0;
+    await rm(path.join(pendingDir, entry.name), {
+      recursive: true,
+      force: true,
+    });
+  }
+  if (stepKeys.length > 0) {
+    // A run's id is its own: nothing else is ever handed over there.
+    await rm(awaitedDir, { recursive: true, force: true });
+    await rename(pendingDir, awaitedDir);
+  } else {
+    await rm(pendingDir, { recursive: true, force: true });
+  }
+  return { stepKeys, more };
+};
+
+/** Publish a step marker atomically so concurrent scans never read a partial write. */
+const publishMarker = async ({
+  pendingDir,
+  stepKey,
+  kind,
+  seq,
+}: {
+  pendingDir: string;
+  stepKey: string;
+  kind: ChatLocalRunStepContentKind;
+  seq: number;
+}): Promise<Result<void, UnhandledException>> =>
+  await Result.tryPromise(async () => {
+    await mkdir(pendingDir, { recursive: true, mode: PRIVATE_FOLDER_MODE });
+    const tempPath = path.join(pendingDir, `.${stepKey}.${String(seq)}.tmp`);
+    const published = await Result.tryPromise(async () => {
+      await writeFile(tempPath, kind, { mode: PRIVATE_FILE_MODE });
+      await rename(tempPath, path.join(pendingDir, stepKey));
+    });
+    if (Result.isError(published)) {
+      await rm(tempPath, { force: true });
+      await Promise.reject(published.error);
+    }
+  });
+
+/** Send the step one marker names; `retry` leaves the marker. */
+const sendOneMarker = async ({
+  markerPath,
+  stepKey,
+  keptFile,
+  upload,
+  closedSignal,
+}: {
+  markerPath: string;
+  stepKey: string;
+  keptFile: (stepKey: string) => string;
+  upload: StepUploadsOptions["upload"];
+  closedSignal: AbortSignal;
+}): Promise<StepUploadOutcome> => {
+  const marker = await readFile(markerPath, "utf-8");
+  const kind = v.safeParse(kindSchema, marker.trim());
+  if (!kind.success) {
+    // Not a marker written here: nothing to send for it.
+    return "done";
+  }
+  const kept = await readKeptStepOutput(keptFile(stepKey));
+  switch (kept.type) {
+    case "none":
+      // A marker that names no kept step.
+      return "done";
+    case "unreadable":
+      return "retry";
+    case "kept":
+      if (closedSignal.aborted) {
+        return "away";
+      }
+      return await upload(
+        {
+          stepKey,
+          kind: kind.output,
+          totalBytes: kept.totalBytes,
+          // An image is kept whole or not at all: none kept is one past
+          // its cap.
+          content:
+            kind.output === "image" && kept.bytes.length === 0
+              ? null
+              : kept.bytes,
+        },
+        AbortSignal.any([closedSignal, AbortSignal.timeout(UPLOAD_TIMEOUT_MS)]),
+      );
+    default:
+      kept satisfies never;
+      return panic("Unhandled kept step output");
+  }
+};
+
 /** Sends a run's kept steps, one at a time, from a folder of markers. */
 export const createStepUploads = ({
   pendingDir,
@@ -217,6 +332,12 @@ export const createStepUploads = ({
   timer: after = systemTimer,
 }: StepUploadsOptions): StepUploads => {
   const closed = new AbortController();
+  const isClosed = () => closed.signal.aborted;
+  /** Marker writes currently in flight, so `leave` and `close` wait for them. */
+  const marking = new Set<Promise<unknown>>();
+  let markerSeq = 0;
+  /** Serializes `leave` and `close` so `close` never deletes `pendingDir` mid-handover. */
+  let ending: Promise<void> = Promise.resolve();
   /** The sending that is running, if any. */
   let flight: Promise<void> | null = null;
   /** Set by each request to send: a marker may have been written meanwhile. */
@@ -230,51 +351,15 @@ export const createStepUploads = ({
 
   const markerOf = (stepKey: string) => path.join(pendingDir, stepKey);
 
-  /** Send the step one marker names; `retry` leaves the marker. */
-  const sendOne = async (stepKey: string): Promise<StepUploadOutcome> => {
-    const marker = await readFile(markerOf(stepKey), "utf-8");
-    const kind = v.safeParse(kindSchema, marker.trim());
-    if (!kind.success) {
-      // Not a marker written here: nothing to send for it.
-      return "done";
-    }
-    const kept = await readKeptStepOutput(keptFile(stepKey));
-    switch (kept.type) {
-      case "none":
-        // A marker that names no kept step.
-        return "done";
-      case "unreadable":
-        return "retry";
-      case "kept":
-        return await upload(
-          {
-            stepKey,
-            kind: kind.output,
-            totalBytes: kept.totalBytes,
-            // An image is kept whole or not at all: none kept is one past
-            // its cap.
-            content:
-              kind.output === "image" && kept.bytes.length === 0
-                ? null
-                : kept.bytes,
-          },
-          AbortSignal.any([
-            closed.signal,
-            AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-          ]),
-        );
-      default:
-        kept satisfies never;
-        return panic("Unhandled kept step output");
-    }
-  };
-
   /**
    * One pass over the folder, one step at a time. Answers how many steps
    * left it, or how the step that could not be sent ended: the rest wait
    * for the next request to send.
    */
   const pass = async (): Promise<number | "retry" | "away"> => {
+    if (isClosed()) {
+      return "away";
+    }
     await mkdir(pendingDir, { recursive: true, mode: PRIVATE_FOLDER_MODE });
     let sent = 0;
     for await (const entry of await opendir(pendingDir)) {
@@ -284,7 +369,13 @@ export const createStepUploads = ({
       if (!v.is(chatLocalRunStepKeySchema, entry.name)) {
         continue;
       }
-      const outcome = await sendOne(entry.name);
+      const outcome = await sendOneMarker({
+        markerPath: markerOf(entry.name),
+        stepKey: entry.name,
+        keptFile,
+        upload,
+        closedSignal: closed.signal,
+      });
       if (outcome !== "done") {
         return outcome;
       }
@@ -346,7 +437,9 @@ export const createStepUploads = ({
     );
     stops.addEventListener("abort", stop, { once: true });
     if (stops.aborted) {
-      stop();
+      deadline.cancel();
+      stops.removeEventListener("abort", stop);
+      return;
     }
     const ends = [deadline.promise, stopped.promise];
     for (;;) {
@@ -372,45 +465,46 @@ export const createStepUploads = ({
     stops.removeEventListener("abort", stop);
   };
 
-  /**
-   * Keep at most `max` markers, drop every other entry, count them, and hand
-   * the folder over when it still holds a marker.
-   */
-  const leftIn = async (max: number): Promise<ChatLocalRunStepsAwaited> => {
-    await mkdir(pendingDir, { recursive: true, mode: PRIVATE_FOLDER_MODE });
-    const stepKeys: string[] = [];
-    let more = 0;
-    for await (const entry of await opendir(pendingDir)) {
-      const isMarker =
-        entry.isFile() && v.is(chatLocalRunStepKeySchema, entry.name);
-      if (isMarker && stepKeys.length < max) {
-        stepKeys.push(entry.name);
-        continue;
-      }
-      more += isMarker ? 1 : 0;
-      await rm(markerOf(entry.name), { recursive: true, force: true });
+  const serializeEnd = async <T>(work: () => Promise<T>): Promise<T> => {
+    closed.abort();
+    const prior = ending;
+    let finishEnding: () => void = () => undefined;
+    ending = new Promise<void>((resolve) => {
+      finishEnding = resolve;
+    });
+    const outcome = await Result.tryPromise(async () => {
+      await prior;
+      await Promise.all([...marking]);
+      await flight;
+      return await work();
+    });
+    finishEnding();
+    if (Result.isError(outcome)) {
+      return await Promise.reject(outcome.error);
     }
-    if (stepKeys.length > 0) {
-      // A run's id is its own: nothing else is ever handed over there.
-      await rm(awaitedDir, { recursive: true, force: true });
-      await rename(pendingDir, awaitedDir);
-    } else {
-      await rm(pendingDir, { recursive: true, force: true });
-    }
-    return { stepKeys, more };
+    return outcome.value;
   };
 
   return {
     send: async ({ stepKey, kind }, waitMs) => {
-      if (closed.signal.aborted) {
+      if (isClosed()) {
         return;
       }
-      const marked = await Result.tryPromise(async () => {
-        await mkdir(pendingDir, { recursive: true, mode: PRIVATE_FOLDER_MODE });
-        await writeFile(markerOf(stepKey), kind, { mode: PRIVATE_FILE_MODE });
+      const mark = publishMarker({
+        pendingDir,
+        stepKey,
+        kind,
+        seq: ++markerSeq,
+      });
+      marking.add(mark);
+      const marked = await mark.finally(() => {
+        marking.delete(mark);
       });
       if (Result.isError(marked)) {
         log("a step's content could not be queued for sending");
+        return;
+      }
+      if (isClosed()) {
         return;
       }
       const sent = sending();
@@ -427,18 +521,20 @@ export const createStepUploads = ({
       }
     },
     drain,
-    leave: async (max) => {
-      closed.abort();
-      await flight;
-      return await Result.tryPromise(async () => await leftIn(max));
-    },
+    leave: async (max) =>
+      await serializeEnd(
+        async () =>
+          await Result.tryPromise(
+            async () => await handOverMarkers({ pendingDir, awaitedDir, max }),
+          ),
+      ),
     withdraw: async () => {
       await rm(awaitedDir, { recursive: true, force: true });
     },
     close: async () => {
-      closed.abort();
-      await flight;
-      await rm(pendingDir, { recursive: true, force: true });
+      await serializeEnd(async () => {
+        await rm(pendingDir, { recursive: true, force: true });
+      });
     },
   };
 };
