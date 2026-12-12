@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
+import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   libraryCitationOccurrences,
@@ -16,7 +18,6 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resolvePublishedDecisionIdsByKeys } from "@/api/lib/case-law/resolve-decision-ids-by-keys";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 import {
   extractLibraryRevisionCitations,
