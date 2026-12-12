@@ -4,7 +4,8 @@
  * The limiter's client runs with the offline queue disabled, so a command
  * issued before the socket is up rejects at once. This suite pins that the
  * first increment starts and awaits the connection, then is answered by the
- * peer rather than the fallback. `redis-outage.test.ts` covers the unreachable
+ * peer rather than the fallback, and that a peer whose handshake stalled is
+ * used again once it answers. `redis-outage.test.ts` covers the unreachable
  * side.
  */
 
@@ -21,11 +22,15 @@ const PEER_TTL_MS = 60_000;
 // Speaks just enough RESP to complete a handshake and answer the increment
 // script with a fixed counter reply, so the client reaches a genuinely
 // connected state and the limiter parses a real EVAL result.
+let peerState: "answering" | "stalled" = "answering";
 const peer = Bun.listen({
   hostname: "127.0.0.1",
   port: 0,
   socket: {
     data(socket, data) {
+      if (peerState === "stalled") {
+        return;
+      }
       const isEval = data.toString().includes("EVAL");
       socket.write(
         isEval ? `*2\r\n:${PEER_COUNT}\r\n:${PEER_TTL_MS}\r\n` : "+OK\r\n",
@@ -80,6 +85,45 @@ describe("rate limiter cold start against a reachable Valkey", () => {
 
     expect(redisErrors).toEqual([]);
     expect(first.count).toBe(PEER_COUNT);
+    context.kill();
+  });
+
+  test("a client that closed on a stalled handshake is replaced, and the peer counts again", async () => {
+    peerState = "stalled";
+    const closures: Promise<undefined>[] = [];
+    const context = new RedisRateLimitContext({
+      createRedis: () => {
+        const client = new RedisClient(`redis://127.0.0.1:${peer.port}`, {
+          connectionTimeout: 100,
+          enableOfflineQueue: false,
+        });
+        const closed = Promise.withResolvers<undefined>();
+        closures.push(closed.promise);
+        Reflect.set(client, "onclose", () => closed.resolve(undefined));
+        return {
+          close: () => client.close(),
+          connect: async () => await client.connect(),
+          onClose: (handler) => {
+            void closed.promise.then(handler);
+          },
+          send: async (command, args): Promise<unknown> =>
+            await client.send(command, args),
+        };
+      },
+      failurePolicy: "fail_open_local",
+      onRedisError: () => undefined,
+      replaceClosedAfterMs: 0,
+    });
+    context.init(RATE_LIMIT_OPTIONS);
+
+    const stalled = await context.increment("stalled", RATE_LIMIT_WINDOW_MS);
+    expect(stalled.count).toBe(1);
+
+    await Promise.all(closures);
+    peerState = "answering";
+    const recovered = await context.increment("stalled", RATE_LIMIT_WINDOW_MS);
+    expect(recovered.count).toBe(PEER_COUNT);
+    expect(closures).toHaveLength(2);
     context.kill();
   });
 });

@@ -21,6 +21,7 @@ import { settledWithin } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { envBase } from "@/api/env-base";
+import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import type { RateLimitOptions } from "@/api/lib/rate-limit/contracts";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 
@@ -174,6 +175,38 @@ describe("rate limiting during a Valkey outage", () => {
     // A refund against an unreachable Valkey must also settle, not throw into
     // the request that is already failing.
     expect((await settle(context.decrement("outage-open"))).status).toBe("ok");
+    context.kill();
+  });
+
+  test("one client lasts the outage, so later commands stop waiting for a connection", async () => {
+    const clients: ReturnType<typeof createRedisClient>[] = [];
+    const errors: unknown[] = [];
+    const context = new RedisRateLimitContext({
+      createRedis: () => {
+        const client = createRedisClient({
+          storeClass: "durable-coordination",
+          overrides: { connectionTimeout: 500, enableOfflineQueue: false },
+        });
+        clients.push(client);
+        return client;
+      },
+      failurePolicy: "fail_open_local",
+      onRedisError: (error) => {
+        errors.push(error);
+      },
+    });
+    context.init(RATE_LIMIT_OPTIONS);
+
+    for (let request = 0; request < 6; request += 1) {
+      const result = await settle(
+        context.increment("outage-lasting", RATE_LIMIT_WINDOW_MS),
+      );
+      expect(result.status).toBe("ok");
+    }
+
+    expect(clients).toHaveLength(1);
+    expect(errors).toHaveLength(6);
+    expect(TimeoutError.is(errors.at(-1))).toBe(false);
     context.kill();
   });
 
