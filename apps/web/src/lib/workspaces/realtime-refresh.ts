@@ -36,31 +36,48 @@ export const createRealtimeRefreshScheduler = (
 ): RealtimeRefreshScheduler => {
   const pending = new Map<object, Map<string, PendingRefresh>>();
   const queryCache = queryClient.getQueryCache();
-  const isCurrent = ({ queryKey, context }: PendingRefresh) =>
+  const isCurrent = ({ context }: PendingRefresh) =>
     (context.owner === undefined ||
       isObservedSessionQueryOwner(queryClient, context.owner)) &&
     (context.query === undefined ||
-      queryCache.find({ queryKey, exact: true }) === context.query);
-  const isFetching = ({ queryKey, context }: PendingRefresh) =>
-    queryCache
+      queryCache.get(context.query.queryHash) === context.query);
+  const isFetching = ({ queryKey, context }: PendingRefresh) => {
+    if (context.match === "exact" && context.query !== undefined) {
+      const exactQuery = queryCache.get(context.query.queryHash);
+      return (
+        exactQuery !== undefined &&
+        canRefreshResourceQuery(queryClient, exactQuery, context) &&
+        exactQuery.state.fetchStatus === "fetching"
+      );
+    }
+    return queryCache
       .findAll({ queryKey, exact: context.match === "exact" })
       .some(
         (query) =>
           canRefreshResourceQuery(queryClient, query, context) &&
           query.state.fetchStatus === "fetching",
       );
+  };
   const retain = (refresh: PendingRefresh) => {
     const identity = resourceRefreshIdentity(refresh.context);
     const entries = pending.get(identity) ?? new Map<string, PendingRefresh>();
     entries.set(hashKey(refresh.queryKey), refresh);
     pending.set(identity, entries);
   };
-  const awaitsAuthority = ({ queryKey, context }: PendingRefresh) =>
-    queryCache
+  const awaitsAuthority = ({ queryKey, context }: PendingRefresh) => {
+    if (context.match === "exact" && context.query !== undefined) {
+      const exactQuery = queryCache.get(context.query.queryHash);
+      return (
+        exactQuery !== undefined &&
+        isResourceQueryAwaitingAuthority(queryClient, exactQuery, context)
+      );
+    }
+    return queryCache
       .findAll({ queryKey, exact: context.match === "exact" })
       .some((query) =>
         isResourceQueryAwaitingAuthority(queryClient, query, context),
       );
+  };
   const markStale = async ({ queryKey, context }: PendingRefresh) => {
     await queryClient.invalidateQueries({
       queryKey,
