@@ -98,6 +98,7 @@ export const requireAnnotationTargetType = (
     case "statute":
     case "verification-claim":
     case "matter-document":
+    case "library-edition":
       return value;
     default:
       return panic(`Invalid annotation target type: ${value}`);
@@ -221,6 +222,32 @@ export const createAnnotationBodySchema = v.union([
 
 export type CreateAnnotationBody = v.InferOutput<
   typeof createAnnotationBodySchema
+>;
+
+/**
+ * Body for creating a highlight or comment on a library section shard, where
+ * the route path already supplies the edition and section IDs.
+ */
+export const createLibraryAnnotationBodySchema = v.union([
+  v.object({
+    kind: v.literal("highlight"),
+    color: annotationColorSchema,
+    style: annotationStyleSchema,
+    requestId: v.optional(resourceIdSchema("legalReaderAnnotation")),
+    visibility: v.optional(annotationVisibilitySchema),
+    spans: spansSchema,
+  }),
+  v.object({
+    kind: v.literal("comment"),
+    body: annotationCommentTextSchema,
+    requestId: v.optional(resourceIdSchema("legalReaderAnnotation")),
+    visibility: v.optional(annotationVisibilitySchema),
+    spans: spansSchema,
+  }),
+]);
+
+export type CreateLibraryAnnotationBody = v.InferOutput<
+  typeof createLibraryAnnotationBodySchema
 >;
 
 type WithTargetType<TBody, TTarget> = TBody extends unknown

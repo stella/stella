@@ -22,6 +22,17 @@ export const libraryKeys = {
     ] as const,
   editionSearch: (organizationId: string, editionId: string, q: string) =>
     [...libraryKeys.all(organizationId), "search", editionId, q] as const,
+  sectionAnnotations: (
+    organizationId: string,
+    editionId: string,
+    sectionId: string,
+  ) =>
+    [
+      ...libraryKeys.all(organizationId),
+      "annotations",
+      editionId,
+      sectionId,
+    ] as const,
 };
 
 export const libraryWorksOptions = (organizationId: string, q?: string) =>
@@ -103,5 +114,30 @@ export const libraryEditionSearchOptions = ({
           .search.get({ query: { q }, fetch: { signal } }),
       ),
     enabled: q.trim().length > 0,
+    staleTime: STALE_TIME.ONE.MINUTE,
+  });
+
+export const librarySectionAnnotationsOptions = ({
+  organizationId,
+  editionId,
+  sectionId,
+}: {
+  organizationId: string;
+  editionId: string;
+  sectionId: string;
+}) =>
+  queryOptions({
+    queryKey: libraryKeys.sectionAnnotations(
+      organizationId,
+      editionId,
+      sectionId,
+    ),
+    queryFn: async ({ signal }) =>
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+          .annotations.get({ query: {}, fetch: { signal } }),
+      ),
     staleTime: STALE_TIME.ONE.MINUTE,
   });

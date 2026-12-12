@@ -1,0 +1,177 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import type {
+  ReaderAnnotationColor,
+  ReaderAnnotationVisibility,
+} from "@stll/api-contract/legal-reader-annotations";
+
+import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
+import {
+  libraryKeys,
+  librarySectionAnnotationsOptions,
+} from "@/features/library/library-queries";
+import { api } from "@/lib/api";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { queryView } from "@/lib/query-view.logic";
+import { toSafeId } from "@/lib/safe-id";
+
+type UseLibrarySectionAnnotationsOptions = {
+  editionId: string;
+  organizationId: string;
+  sectionId: string | null;
+};
+
+const PLACEHOLDER_SECTION_ID = "00000000-0000-0000-0000-000000000000";
+
+export const useLibrarySectionAnnotations = ({
+  editionId,
+  organizationId,
+  sectionId,
+}: UseLibrarySectionAnnotationsOptions) => {
+  const queryClient = useQueryClient();
+  const effectiveSectionId = sectionId ?? PLACEHOLDER_SECTION_ID;
+
+  const annotationsQuery = useQuery({
+    ...librarySectionAnnotationsOptions({
+      organizationId,
+      editionId,
+      sectionId: effectiveSectionId,
+    }),
+    enabled: sectionId !== null,
+  });
+  const annotationsView = queryView(annotationsQuery);
+
+  const invalidate = async () => {
+    if (sectionId === null) {
+      return;
+    }
+    await queryClient.invalidateQueries({
+      queryKey: libraryKeys.sectionAnnotations(
+        organizationId,
+        editionId,
+        sectionId,
+      ),
+    });
+  };
+
+  const createHighlightMutation = useMutation({
+    mutationFn: async ({
+      color,
+      spans,
+      visibility,
+    }: {
+      color: ReaderAnnotationColor;
+      spans: SelectionAnchor[];
+      visibility: ReaderAnnotationVisibility;
+    }) => {
+      if (sectionId === null) {
+        return;
+      }
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+          .annotations.post({
+            kind: "highlight",
+            color,
+            style: "highlight",
+            visibility,
+            spans,
+          }),
+      );
+    },
+    onSuccess: invalidate,
+    onError: (error) => {
+      notifyUserError(error, "Failed to save highlight");
+    },
+  });
+
+  const createCommentMutation = useMutation({
+    mutationFn: async ({
+      body,
+      spans,
+      visibility,
+    }: {
+      body: string;
+      spans: SelectionAnchor[];
+      visibility: ReaderAnnotationVisibility;
+    }) => {
+      if (sectionId === null) {
+        return;
+      }
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+          .annotations.post({
+            kind: "comment",
+            body,
+            visibility,
+            spans,
+          }),
+      );
+    },
+    onSuccess: invalidate,
+    onError: (error) => {
+      notifyUserError(error, "Failed to save comment");
+    },
+  });
+
+  const toggleVisibilityMutation = useMutation({
+    mutationFn: async ({
+      annotationId,
+      visibility,
+    }: {
+      annotationId: string;
+      visibility: ReaderAnnotationVisibility;
+    }) => {
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .annotations({
+            annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
+          })
+          .patch({
+            change: "visibility",
+            visibility,
+          }),
+      );
+    },
+    onSuccess: invalidate,
+    onError: (error) => {
+      notifyUserError(error, "Failed to update visibility");
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (annotationId: string) => {
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .annotations({
+            annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
+          })
+          .delete(),
+      );
+    },
+    onSuccess: invalidate,
+    onError: (error) => {
+      notifyUserError(error, "Failed to delete annotation");
+    },
+  });
+
+  return {
+    items: annotationsView.type === "items" ? annotationsView.items.items : [],
+    view: annotationsView,
+    createHighlight: createHighlightMutation.mutate,
+    createComment: createCommentMutation.mutate,
+    toggleVisibility: toggleVisibilityMutation.mutate,
+    deleteAnnotation: deleteMutation.mutate,
+    isPending:
+      createHighlightMutation.isPending ||
+      createCommentMutation.isPending ||
+      toggleVisibilityMutation.isPending ||
+      deleteMutation.isPending,
+  };
+};

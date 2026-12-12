@@ -32,6 +32,7 @@ import {
   user,
 } from "./common";
 import { workspaces } from "./contacts";
+import { librarySections } from "./library";
 
 const sqlValues = (values: readonly string[]) =>
   values.map((value) => sql.raw(`'${value}'`));
@@ -183,6 +184,10 @@ export const legalReaderAnnotations = p.pgTable(
      * point at these words.
      */
     pageTextSha256: p.varchar("page_text_sha256", { length: 64 }),
+    /** The parsed revision a library-edition mark sits on; null on other targets. */
+    libraryRevisionId: safeUuid<"libraryRevision">("library_revision_id"),
+    /** The section shard a library-edition mark sits on; null on other targets. */
+    librarySectionId: safeUuid<"librarySection">("library_section_id"),
     /**
      * Ties the rows of one mark that spans several paragraphs; null for a
      * mark inside one. A change to the mark reaches every row of the group.
@@ -272,6 +277,37 @@ export const legalReaderAnnotations = p.pgTable(
       .index(`${LEGAL_READER_ANNOTATIONS}_matter_document_idx`)
       .on(t.workspaceId, t.entityId, t.createdAt, t.id)
       .where(isNotNull(t.entityId)),
+    // A library-edition mark carries its revision and section, and no matter
+    // columns; nothing else carries revision or section.
+    p.check(
+      `${LEGAL_READER_ANNOTATIONS}_library_edition_shape`,
+      sql`(${t.targetType} = 'library-edition') = (${t.libraryRevisionId} IS NOT NULL AND ${t.librarySectionId} IS NOT NULL)
+        AND (${t.targetType} <> 'library-edition' OR (${t.workspaceId} IS NULL AND ${t.verificationRunId} IS NULL AND ${t.verificationClaimId} IS NULL AND ${t.entityId} IS NULL AND ${t.pageTextSha256} IS NULL))`,
+    ),
+    // Holds a library-edition mark to a real section of that org's edition and
+    // revision, and cascades when the work, edition, revision, or section goes.
+    p
+      .foreignKey({
+        name: `${LEGAL_READER_ANNOTATIONS}_library_section_fk`,
+        columns: [
+          t.organizationId,
+          t.targetId,
+          t.libraryRevisionId,
+          t.librarySectionId,
+        ],
+        foreignColumns: [
+          librarySections.organizationId,
+          librarySections.editionId,
+          librarySections.revisionId,
+          librarySections.id,
+        ],
+      })
+      .onDelete("cascade"),
+    // Lists one section shard's marks oldest first, and serves section cascade.
+    p
+      .index(`${LEGAL_READER_ANNOTATIONS}_library_section_idx`)
+      .on(t.organizationId, t.targetId, t.librarySectionId, t.createdAt, t.id)
+      .where(isNotNull(t.librarySectionId)),
     p
       .index(`${LEGAL_READER_ANNOTATIONS}_group_idx`)
       .on(t.organizationId, t.groupId)
