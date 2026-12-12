@@ -357,12 +357,64 @@ const compactSteerArguments = (
   };
 };
 
-const stripHistoricalThinking = (message: ModelMessage): ModelMessage => {
-  if (message.role !== "assistant" || !("thinking" in message)) {
-    return message;
+/**
+ * Uniformly project historical messages to portable transcript fields before
+ * either size path: strips provider reasoning (`thinking`), duplicate
+ * `structuredOutput`, and UI metadata, removes steer delivery receipts, and
+ * enforces call/result referential integrity (dropping leading or interior
+ * orphan `tool` results whose `toolCallId` has no preceding assistant call).
+ */
+const sanitizeHistoricalTranscript = (
+  history: readonly ModelMessage[],
+): readonly ModelMessage[] => {
+  const steerCallIds = steerCallIdsOf(history);
+  const seenCallIds = new Set<string>();
+  const sanitized: ModelMessage[] = [];
+  for (const message of history) {
+    if (message.role === "user") {
+      sanitized.push({
+        role: "user",
+        content: message.content,
+      });
+      continue;
+    }
+    if (message.role === "assistant") {
+      const toolCalls = message.toolCalls?.map((toolCall) => {
+        if (toolCall.id !== "" && steeredText(toolCall) === null) {
+          seenCallIds.add(toolCall.id);
+        }
+        return {
+          id: toolCall.id,
+          type: toolCall.type,
+          function: {
+            name: toolCall.function.name,
+            arguments: toolCall.function.arguments,
+          },
+        };
+      });
+      sanitized.push({
+        role: "assistant",
+        content: message.content,
+        ...(toolCalls === undefined ? {} : { toolCalls }),
+      });
+      continue;
+    }
+    // `tool` role: drop steer receipts and orphan results without a matching call.
+    if (
+      message.toolCallId === undefined ||
+      steerCallIds.has(message.toolCallId) ||
+      !seenCallIds.has(message.toolCallId)
+    ) {
+      continue;
+    }
+    sanitized.push({
+      role: "tool",
+      content: message.content,
+      toolCallId: message.toolCallId,
+      ...(message.name === undefined ? {} : { name: message.name }),
+    });
   }
-  const { thinking: _droppedThinking, ...rest } = message;
-  return rest;
+  return sanitized;
 };
 
 const compactHistoricalMessage = (
@@ -508,22 +560,20 @@ export const boundHarnessTranscript = ({
   }
   const limit = Math.max(1, Math.floor(maxMessages));
   const history = messages.slice(0, -1);
-  // Always strip provider reasoning (`thinking`) from historical assistant
-  // messages so encrypted signatures and chain-of-thought never cross the wire.
-  const sanitizedHistory = history.map(stripHistoricalThinking);
+  // Uniformly sanitize historical messages (portable fields + call/result
+  // integrity) before either the fast path or compaction so small and large
+  // transcripts obey identical sanitization rules.
+  const sanitizedHistory = sanitizeHistoricalTranscript(history);
   const sanitizedMessages = [...sanitizedHistory, latest];
   if (sanitizedMessages.length <= limit && fits(sanitizedMessages)) {
     return { messages: sanitizedMessages, trimmed: false };
   }
-  if (history.length === 0 || limit === 1 || !fits([latest])) {
-    return { messages: [latest], trimmed: history.length > 0 };
+  if (sanitizedHistory.length === 0 || limit === 1 || !fits([latest])) {
+    return { messages: [latest], trimmed: sanitizedHistory.length > 0 };
   }
   const steerCallIds = steerCallIdsOf(sanitizedHistory);
   const compactedGroups: CompactedTurnGroup[] = [];
   const rawGroups = groupHistoricalTurns(sanitizedHistory);
-  const droppedOrphanTool =
-    rawGroups.reduce((sum, group) => sum + group.length, 0) <
-    sanitizedHistory.length;
   for (const group of rawGroups) {
     const kept: ModelMessage[] = [];
     let changed = false;
@@ -569,7 +619,6 @@ export const boundHarnessTranscript = ({
   const keptGroups = eligibleGroups.slice(eligibleGroups.length - lo);
   const selected = [...keptGroups.flatMap((group) => group.messages), latest];
   const trimmed =
-    droppedOrphanTool ||
     droppedByCount ||
     lo < eligibleGroups.length ||
     keptGroups.some((group) => group.changed);
