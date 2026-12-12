@@ -626,8 +626,16 @@ export const ingestDocxDocument = (
     return section;
   };
 
+  let truncated = false;
   const appendBodyBlock = (block: Block, noteRefs: readonly NoteRef[]) => {
     const blockBytes = estimateBlockBytes(block);
+    if (blockBytes > maxBytesPerShard) {
+      truncated = true;
+      warnings.push(
+        `Skipped block ${block.anchorId} exceeding the ${String(maxBytesPerShard)}-byte shard budget.`,
+      );
+      return;
+    }
     let target = rawSections.at(-1) ?? startNewSection("Front Matter", 1);
     if (
       target.blocks.length >= maxBlocksPerShard ||
@@ -663,15 +671,24 @@ export const ingestDocxDocument = (
             plainText: text,
             inlines,
           };
+          const headingBytes = estimateBlockBytes(headingBlock);
+          if (headingBytes > maxBytesPerShard) {
+            truncated = true;
+            warnings.push(
+              `Skipped heading ${anchorId} exceeding the ${String(maxBytesPerShard)}-byte shard budget.`,
+            );
+            continue;
+          }
           const existing = rawSections.at(-1);
           const target =
             headingLevel <= 2 ||
             existing === undefined ||
-            existing.blocks.length >= maxBlocksPerShard
+            existing.blocks.length >= maxBlocksPerShard ||
+            existing.byteSize + headingBytes > maxBytesPerShard
               ? startNewSection(text, headingLevel)
               : existing;
           target.blocks.push(headingBlock);
-          target.byteSize += estimateBlockBytes(headingBlock);
+          target.byteSize += headingBytes;
           for (const ref of noteRefs) {
             target.noteIds.add(ref.noteId);
           }
@@ -750,7 +767,7 @@ export const ingestDocxDocument = (
     blockCount: totalBlocks,
     footnoteCount: footnotesMap.size,
     endnoteCount: endnotesMap.size,
-    truncated: false,
+    truncated,
     warnings,
   };
 

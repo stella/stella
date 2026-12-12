@@ -10,7 +10,7 @@ ALTER TABLE "library_sections" ADD COLUMN "logical_part_id" varchar(64);
 --> statement-breakpoint
 CREATE TABLE "library_source_files" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"object_key" varchar(512) NOT NULL,
 	"scan_state" text DEFAULT 'unscanned' NOT NULL,
 	"sha256_hex" varchar(64) NOT NULL,
@@ -29,7 +29,7 @@ ALTER TABLE "library_source_files" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 CREATE TABLE "library_revision_parts" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"edition_id" uuid NOT NULL,
 	"revision_id" uuid NOT NULL,
 	"source_file_id" uuid NOT NULL,
