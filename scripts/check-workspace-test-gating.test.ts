@@ -74,6 +74,24 @@ test("a test script earns credit only through plain bun test commands", () => {
       args: ["src", "--test-name-pattern", "read && write"],
     },
   ]);
+  // Quotes join the text around them into one word.
+  expect(
+    collectors({
+      test: "bun test --test-name-pattern='read && write' --path-ignore-patterns='e2e/**'",
+    }),
+  ).toEqual([
+    {
+      type: "bun-test",
+      args: [
+        "--test-name-pattern=read && write",
+        "--path-ignore-patterns=e2e/**",
+      ],
+    },
+  ]);
+  // An escaped quote doesn't end the quoted text around it.
+  expect(
+    collectors({ test: String.raw`echo "a\" && bun test && echo \""` }),
+  ).toEqual([]);
   // `bun run <script> <args>` appends the arguments to the script's last command.
   expect(
     collectors({ test: "bun run unit --timeout 1000", unit: "bun test lib" }),
@@ -207,6 +225,13 @@ test("a test script ends with its only test runner", () => {
     workspacePackage("packages/ignore-and-options", {
       test: "bun test --path-ignore-patterns 'e2e/**' --timeout 1000",
     }),
+    workspacePackage("packages/forwarded-filter", {
+      test: "bun run test:bun src",
+      "test:bun": "bun test",
+    }),
+    workspacePackage("packages/attached-quotes", {
+      test: "bun test --test-name-pattern='read && write'",
+    }),
   ];
   expect(
     testScriptArgumentFindings(packages, (workspace) => workspace.dir).map(
@@ -220,6 +245,7 @@ test("a test script ends with its only test runner", () => {
     "packages/delegated-with-args/package.json",
     "packages/fixed-filter/package.json",
     "packages/delegated-fixed-filter/package.json",
+    "packages/forwarded-filter/package.json",
   ]);
 });
 

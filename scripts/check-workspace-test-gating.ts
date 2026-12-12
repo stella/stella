@@ -123,11 +123,57 @@ const PACKAGE_RUNNERS = new Map<
   ],
 ]);
 
-/** Splits on whitespace, honouring single and double quotes. */
-const shellWords = (command: string): readonly string[] =>
-  [...command.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/gu)].map(
-    (match) => match[1] ?? match[2] ?? match[3] ?? "",
-  );
+/** Characters a backslash escapes inside double quotes. */
+const DOUBLE_QUOTE_ESCAPES = new Set(['"', "\\", "$", "`"]);
+
+/**
+ * Splits a command into the words the shell passes on: quotes join the text
+ * around them (`--name='a b'` is one word) and a backslash escapes the next
+ * character.
+ */
+const shellWords = (command: string): readonly string[] => {
+  const words: string[] = [];
+  let word: string | undefined;
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index] ?? "";
+    const next = command[index + 1];
+    if (quote === "'") {
+      quote = char === "'" ? undefined : quote;
+      word = char === "'" ? word : `${word ?? ""}${char}`;
+    } else if (quote === '"') {
+      if (char === '"') {
+        quote = undefined;
+      } else if (
+        char === "\\" &&
+        next !== undefined &&
+        DOUBLE_QUOTE_ESCAPES.has(next)
+      ) {
+        word = `${word ?? ""}${next}`;
+        index += 1;
+      } else {
+        word = `${word ?? ""}${char}`;
+      }
+    } else if (/\s/u.test(char)) {
+      if (word !== undefined) {
+        words.push(word);
+      }
+      word = undefined;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+      word ??= "";
+    } else if (char === "\\" && next !== undefined) {
+      word = `${word ?? ""}${next}`;
+      index += 1;
+    } else {
+      word = `${word ?? ""}${char}`;
+    }
+  }
+  if (word !== undefined) {
+    words.push(word);
+  }
+  return words;
+};
 
 /**
  * A segment earns credit only as a plain command: any pipe, list, redirect,
@@ -148,8 +194,13 @@ const andList = (command: string): readonly string[] => {
   let start = 0;
   for (let index = 0; index < command.length; index += 1) {
     const char = command[index];
-    if (quote !== undefined) {
-      quote = char === quote ? undefined : quote;
+    if (quote === "'") {
+      quote = char === "'" ? undefined : quote;
+    } else if (char === "\\") {
+      // Outside single quotes a backslash escapes the next character.
+      index += 1;
+    } else if (quote === '"') {
+      quote = char === '"' ? undefined : quote;
     } else if (char === "'" || char === '"') {
       quote = char;
     } else if (char === "&" && command[index + 1] === "&") {
@@ -294,7 +345,7 @@ const endsWithOnlyRunner = (
   pkg: WorkspacePackage,
   scriptName: string,
   packageRoot: string,
-  depth: number,
+  { depth = 0, forwarded = [] }: ScriptCall = {},
 ): boolean => {
   const command = pkg.scripts[scriptName];
   if (command === undefined || depth > MAX_SCRIPT_DEPTH) {
@@ -302,8 +353,11 @@ const endsWithOnlyRunner = (
   }
   const segments = andList(command);
   const collecting = segments.map(
-    (segment) =>
-      segmentCollectors(pkg, segment, packageRoot, { depth }).length > 0,
+    (segment, index) =>
+      segmentCollectors(pkg, segment, packageRoot, {
+        depth,
+        forwarded: index === segments.length - 1 ? forwarded : [],
+      }).length > 0,
   );
   const runners = collecting.filter(Boolean).length;
   if (runners === 0) {
@@ -312,14 +366,16 @@ const endsWithOnlyRunner = (
   if (runners !== 1 || collecting.at(-1) !== true) {
     return false;
   }
-  const last = segments.at(-1) ?? "";
-  const delegate = delegation(shellWords(last.trim()));
+  const words = [...shellWords((segments.at(-1) ?? "").trim()), ...forwarded];
+  const delegate = delegation(words);
   if (delegate !== undefined) {
-    return endsWithOnlyRunner(pkg, delegate.script, packageRoot, depth + 1);
+    return endsWithOnlyRunner(pkg, delegate.script, packageRoot, {
+      depth: depth + 1,
+      forwarded: delegate.args,
+    });
   }
   // Bun runs every file any filter matches, so a fixed filter keeps a
   // forwarded file from narrowing the run. A package runner selects its own.
-  const words = shellWords(last.trim());
   return (
     words[0] !== "bun" ||
     words[1] !== "test" ||
@@ -339,7 +395,7 @@ export const testScriptArgumentFindings = (
   rootOf: (pkg: WorkspacePackage) => string,
 ): readonly string[] =>
   packages.flatMap((pkg) =>
-    endsWithOnlyRunner(pkg, "test", rootOf(pkg), 0)
+    endsWithOnlyRunner(pkg, "test", rootOf(pkg))
       ? []
       : [
           `${pkg.dir}/package.json: the \`test\` script must end with its only test runner, with no fixed path filter, because \`bun run test <file>\` passes the file to the last command and Bun runs every file any filter matches. Run other suites, such as test:tear, as their own turbo task that \`test\` depends on, and keep files out with --path-ignore-patterns.`,

@@ -200,7 +200,7 @@ system sans serif stands in. The document page uses Tailwind's `font-serif`.
 
 ```sh
 bun run build       # tsdown, one output module per source module
-bun run test        # bun test src
+bun run test        # bun test; pass a file to run only that file
 bun run typecheck
 bun run lint
 ```
