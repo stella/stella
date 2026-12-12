@@ -696,7 +696,7 @@ const RESTRICTED_IMPORT_RULES = {
         hit: EXPORT_HIT.binding,
       },
       owners: [
-        "apps/web/src/app-providers.tsx",
+        "apps/web/src/components/app-hotkeys-provider.tsx",
         "apps/desktop/src/mainview/main.tsx",
         "packages/mcp-apps/src/case-law-results/app.tsx",
         "packages/mcp-apps/src/decision-reader/app.tsx",
