@@ -90,7 +90,9 @@ describe("handler contexts require explicit collaborators", () => {
       promptCachingEnabled: true,
     });
     expect(defaults).not.toHaveProperty("orgAIConfig");
-    expect(defaults.getOrgAISettings()).toBe(defaults.getOrgAISettings());
+    expect(await defaults.getOrgAISettings()).toBe(
+      await defaults.getOrgAISettings(),
+    );
     expect(await defaults.getOrgAISettings()).toEqual({
       orgAIConfig: null,
       orgAIConfigStatus: "ok",

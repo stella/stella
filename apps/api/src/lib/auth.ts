@@ -4983,7 +4983,7 @@ export const resolveValidateAuth = async ({
 
   // Resolve lazily on first AI consumer so non-AI authenticated requests avoid
   // loading organization AI settings, member AI eligibility, and instance-model checks.
-  const getOrgAISettings = createOrgAISettingsGetter(
+  const orgSettings = createOrgAISettingsGetter(
     async () =>
       await loadOrgSettingsForAuth(rootDb, {
         organizationId: activeOrganizationId,
@@ -5116,7 +5116,7 @@ export const resolveValidateAuth = async ({
     safeDb,
     memberRole,
     featureAccessSnapshot,
-    getOrgAISettings,
+    getOrgAISettings: orgSettings,
     recordAuditEvent: createAuditRecorder(recorderBindings),
     createAuditRecorder: (opts) =>
       createAuditRecorder({
