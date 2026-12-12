@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.114.0
+
+### Minor Changes
+
+- [#10914](https://github.com/stella/stella/pull/10914) [`cbf1810`](https://github.com/stella/stella/commit/cbf18106cd67c5e00f4905b4f583b41527dcd784) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `KANBAN_CARD_DRAG_MIME`, exported from `@stll/ui` and `@stll/ui/kanban`, is renamed `KANBAN_CARD_DRAG_MIME_TYPE`, matching the `*_MIME_TYPE` naming of every other MIME type constant.
+
 ## 0.113.0
 
 ### Minor Changes
