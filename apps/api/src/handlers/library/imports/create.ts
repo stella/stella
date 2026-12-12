@@ -51,6 +51,7 @@ import {
   validateLibrarySourceFormat,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 const MAX_IMPORT_BATCH_FILES = 100;
@@ -58,14 +59,14 @@ const MAX_IMPORT_BATCH_FILES = 100;
 const trimmedString = (maxLength: number) =>
   v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxLength));
 
-const importPartManifestSchema = v.object({
+const importPartManifestSchema = v.strictObject({
   fileIndex: v.pipe(v.number(), v.integer(), v.minValue(0)),
   logicalPartId: trimmedString(64),
   partLabel: trimmedString(256),
   volumeLabel: v.optional(v.nullable(trimmedString(128))),
 });
 
-const importCommitManifestSchema = v.object({
+const importCommitManifestSchema = v.strictObject({
   mode: v.picklist(["new_work", "new_edition", "append_parts"]),
   workId: v.optional(resourceIdSchema("libraryWork")),
   editionId: v.optional(resourceIdSchema("libraryEdition")),
@@ -95,7 +96,7 @@ const importCommitManifestSchema = v.object({
 
 type ImportCommitManifest = v.InferOutput<typeof importCommitManifestSchema>;
 
-const commitLibraryImportBodySchema = v.object({
+const commitLibraryImportBodySchema = v.strictObject({
   manifestJson: v.pipe(v.string(), v.minLength(2), v.maxLength(200_000)),
   files: v.union([
     fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.document }),
@@ -110,6 +111,9 @@ const commitLibraryImportBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  realtime: noResourceSetUpdates(
+    "Internal library mutations invalidate organization-scoped library queries after a successful write.",
+  ),
   aggregateMutation: {
     type: "independent",
     reason:

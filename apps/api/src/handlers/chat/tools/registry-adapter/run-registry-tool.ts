@@ -32,7 +32,6 @@ import {
 import { KNOWLEDGE_TOOL_HANDLERS } from "@/api/mcp/knowledge-tools";
 import { LEGAL_RESOLVE_TOOL_HANDLERS } from "@/api/mcp/legal-resolve-tools";
 import { LEGISLATION_TOOL_HANDLERS } from "@/api/mcp/legislation-tools";
-import { LIBRARY_TOOL_HANDLERS } from "@/api/mcp/library-tools";
 import { MATTER_TOOL_HANDLERS } from "@/api/mcp/matter-tools";
 import { READER_ANNOTATION_TOOL_HANDLERS } from "@/api/mcp/reader-annotation-tools";
 import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
@@ -110,8 +109,6 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
   lookup_court_proceeding: MATTER_TOOL_HANDLERS.lookup_court_proceeding,
   list_clauses: KNOWLEDGE_TOOL_HANDLERS.list_clauses,
   list_playbooks: KNOWLEDGE_TOOL_HANDLERS.list_playbooks,
-  search_library: LIBRARY_TOOL_HANDLERS.search_library,
-  read_library_passage: LIBRARY_TOOL_HANDLERS.read_library_passage,
   list_reader_annotations:
     READER_ANNOTATION_TOOL_HANDLERS.list_reader_annotations,
   list_time_entries: BILLING_TOOL_HANDLERS.list_time_entries,

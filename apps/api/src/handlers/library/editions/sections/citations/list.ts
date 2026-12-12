@@ -74,7 +74,12 @@ const config = {
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
-  mcp: { type: "covered", by: "read_library_passage" },
+  mcp: {
+    type: "capability",
+    reason: "knowledge_library_admin",
+    consumesServices: false,
+    readClass: "tenant",
+  },
   params: librarySectionParamsSchema,
 } satisfies HandlerConfig;
 

@@ -22,6 +22,7 @@ import {
   validateLibrarySourceFormat,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const MAX_IMPORT_BATCH_FILES = 100;
 
@@ -34,13 +35,16 @@ const singleOrManyFilesSchema = v.union([
   ),
 ]);
 
-const inspectLibraryImportBodySchema = v.object({
+const inspectLibraryImportBodySchema = v.strictObject({
   files: singleOrManyFilesSchema,
 });
 
 const config = {
   effect: "unverified",
   contract: "patch",
+  realtime: noResourceSetUpdates(
+    "Internal library mutations invalidate organization-scoped library queries after a successful write.",
+  ),
   aggregateMutation: {
     type: "independent",
     reason:

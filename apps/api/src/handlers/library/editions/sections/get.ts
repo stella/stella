@@ -60,7 +60,12 @@ const config = {
     "Read one bounded section shard of a library edition with its AST blocks, shard notes, page provenance, and neighbor section ids for prefetching.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: { type: "covered", by: "read_library_passage" },
+  mcp: {
+    type: "capability",
+    reason: "knowledge_library_admin",
+    consumesServices: false,
+    readClass: "tenant",
+  },
   access: "read",
   params: librarySectionParamsSchema,
 } satisfies HandlerConfig;

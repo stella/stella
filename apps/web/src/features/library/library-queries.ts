@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 export const libraryKeys = {
   all: (organizationId: string) => ["library", organizationId] as const,
@@ -70,32 +71,38 @@ export const libraryKeys = {
 };
 
 export const libraryWorksOptions = (organizationId: string, q?: string) =>
-  queryOptions({
-    queryKey: libraryKeys.works(organizationId, q),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library.works.get({
-          query: q && q.trim().length > 0 ? { q: q.trim() } : {},
-          fetch: { signal },
-        }),
-      ),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.works(organizationId, q),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library.works.get({
+            query: q && q.trim().length > 0 ? { query: q.trim() } : {},
+            fetch: { signal },
+          }),
+        ),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const libraryEditionOptions = (
   organizationId: string,
   editionId: string,
 ) =>
-  queryOptions({
-    queryKey: libraryKeys.edition(organizationId, editionId),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .get({ fetch: { signal } }),
-      ),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.edition(organizationId, editionId),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library
+            .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+            .get({ fetch: { signal } }),
+        ),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const librarySectionOptions = ({
   organizationId,
@@ -106,17 +113,20 @@ export const librarySectionOptions = ({
   editionId: string;
   sectionId: string;
 }) =>
-  queryOptions({
-    queryKey: libraryKeys.section(organizationId, editionId, sectionId),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-          .get({ fetch: { signal } }),
-      ),
-    staleTime: STALE_TIME.FIVETEEN.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.section(organizationId, editionId, sectionId),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library
+            .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+            .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+            .get({ fetch: { signal } }),
+        ),
+      staleTime: STALE_TIME.FIVETEEN.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const libraryEditionSearchOptions = ({
   organizationId,
@@ -127,45 +137,54 @@ export const libraryEditionSearchOptions = ({
   editionId: string;
   q: string;
 }) =>
-  queryOptions({
-    queryKey: libraryKeys.editionSearch(organizationId, editionId, q),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .search.get({ query: { q }, fetch: { signal } }),
-      ),
-    enabled: q.trim().length > 0,
-    staleTime: STALE_TIME.ONE.MINUTE,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.editionSearch(organizationId, editionId, q),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library
+            .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+            .search.get({ query: { query: q }, fetch: { signal } }),
+        ),
+      enabled: q.trim().length > 0,
+      staleTime: STALE_TIME.ONE.MINUTE,
+    }),
+    { type: "independent" },
+  );
 
 export const librarySectionAnnotationsOptions = ({
   organizationId,
   userId,
   editionId,
   sectionId,
+  enabled = true,
 }: {
   organizationId: string;
   userId: string;
   editionId: string;
   sectionId: string;
+  enabled?: boolean;
 }) =>
-  queryOptions({
-    queryKey: libraryKeys.sectionAnnotations(
-      organizationId,
-      userId,
-      editionId,
-      sectionId,
-    ),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-          .annotations.get({ query: {}, fetch: { signal } }),
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.sectionAnnotations(
+        organizationId,
+        userId,
+        editionId,
+        sectionId,
       ),
-    staleTime: STALE_TIME.ONE.MINUTE,
-  });
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library
+            .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+            .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+            .annotations.get({ query: {}, fetch: { signal } }),
+        ),
+      enabled,
+      staleTime: STALE_TIME.ONE.MINUTE,
+    }),
+    { type: "independent" },
+  );
 
 export const librarySectionCitationsOptions = ({
   organizationId,
@@ -176,21 +195,24 @@ export const librarySectionCitationsOptions = ({
   editionId: string;
   sectionId: string;
 }) =>
-  queryOptions({
-    queryKey: libraryKeys.sectionCitations(
-      organizationId,
-      editionId,
-      sectionId,
-    ),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-          .citations.get({ fetch: { signal } }),
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.sectionCitations(
+        organizationId,
+        editionId,
+        sectionId,
       ),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library
+            .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+            .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+            .citations.get({ fetch: { signal } }),
+        ),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const libraryProvisionBacklinksOptions = ({
   organizationId,
@@ -203,22 +225,25 @@ export const libraryProvisionBacklinksOptions = ({
   eli: string;
   anchor: string;
 }) =>
-  queryOptions({
-    queryKey: libraryKeys.provisionBacklinks(
-      organizationId,
-      jurisdiction,
-      eli,
-      anchor,
-    ),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library.backlinks.provision.get({
-          query: { jurisdiction, eli, anchor },
-          fetch: { signal },
-        }),
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.provisionBacklinks(
+        organizationId,
+        jurisdiction,
+        eli,
+        anchor,
       ),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library.backlinks.provision.get({
+            query: { jurisdiction, eli, anchor },
+            fetch: { signal },
+          }),
+        ),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
 
 export const libraryDecisionBacklinksOptions = ({
   organizationId,
@@ -227,13 +252,16 @@ export const libraryDecisionBacklinksOptions = ({
   organizationId: string;
   decisionId: string;
 }) =>
-  queryOptions({
-    queryKey: libraryKeys.decisionBacklinks(organizationId, decisionId),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library.backlinks
-          .decision({ decisionId })
-          .get({ query: {}, fetch: { signal } }),
-      ),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.decisionBacklinks(organizationId, decisionId),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.library.backlinks
+            .decision({ decisionId })
+            .get({ query: {}, fetch: { signal } }),
+        ),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );

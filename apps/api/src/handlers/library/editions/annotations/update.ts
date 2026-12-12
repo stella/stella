@@ -1,12 +1,16 @@
 import { libraryEditionAnnotationParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { updateAnnotationBodySchema } from "@/api/lib/legal-search/reader-annotations/schema";
+import { updateLibraryAnnotationBodySchema } from "@/api/lib/legal-search/reader-annotations/schema";
 import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
   effect: "write",
   contract: "patch",
+  realtime: noResourceSetUpdates(
+    "Internal library mutations invalidate organization-scoped library queries after a successful write.",
+  ),
   aggregateMutation: {
     type: "independent",
     reason: "Updates the caller's own reader annotation on a library edition.",
@@ -21,7 +25,7 @@ const config = {
     consumesServices: false,
   },
   params: libraryEditionAnnotationParamsSchema,
-  body: updateAnnotationBodySchema,
+  body: updateLibraryAnnotationBodySchema,
 } satisfies HandlerConfig;
 
 const updateLibraryEditionAnnotation = createSafeRootHandler(

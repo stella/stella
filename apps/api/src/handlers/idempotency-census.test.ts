@@ -51,6 +51,45 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/library/editions/:editionId/annotations/:annotationId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/library/works/:workId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PATCH /v1/library/editions/:editionId/annotations/:annotationId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/library/editions/:editionId/sections/:sectionId/annotations": {
+    type: "replay",
+  },
+  "POST /v1/library/imports/commit": {
+    type: "non-replay",
+    reason: "external-effect",
+  },
+  "POST /v1/library/imports/inspect": {
+    type: "non-replay",
+    reason: "read",
+  },
+  "POST /v1/library/works/:workId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/library/works/:workId/editions": {
+    type: "non-replay",
+    reason: "external-effect",
+  },
+  "PUT /v1/library/editions/:editionId/coverages": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/library/works": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/chat/browser-site-grants/:grantId": {
     type: "non-replay",
     reason: "current-state",

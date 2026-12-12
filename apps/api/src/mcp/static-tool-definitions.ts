@@ -21,7 +21,6 @@ import { FEEDBACK_TOOL_SET } from "@/api/mcp/feedback-tools";
 import { KNOWLEDGE_TOOL_SET } from "@/api/mcp/knowledge-tools";
 import { LEGAL_RESOLVE_TOOL_SET } from "@/api/mcp/legal-resolve-tools";
 import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
-import { LIBRARY_TOOL_SET } from "@/api/mcp/library-tools";
 import { MATTER_TOOL_SET } from "@/api/mcp/matter-tools";
 import { READER_ANNOTATION_TOOL_SET } from "@/api/mcp/reader-annotation-tools";
 import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
@@ -66,7 +65,6 @@ type DefaultMcpToolSets = readonly [
   typeof DOCUMENT_TOOL_SET,
   typeof MATTER_TOOL_SET,
   typeof KNOWLEDGE_TOOL_SET,
-  typeof LIBRARY_TOOL_SET,
   typeof READER_ANNOTATION_TOOL_SET,
   typeof SITE_NOTES_TOOL_SET,
   typeof BILLING_TOOL_SET,
@@ -89,7 +87,6 @@ export const DEFAULT_MCP_TOOL_SETS: DefaultMcpToolSets = [
   DOCUMENT_TOOL_SET,
   MATTER_TOOL_SET,
   KNOWLEDGE_TOOL_SET,
-  LIBRARY_TOOL_SET,
   READER_ANNOTATION_TOOL_SET,
   SITE_NOTES_TOOL_SET,
   BILLING_TOOL_SET,
@@ -135,7 +132,6 @@ export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[
     ...DOCUMENT_TOOL_SET.definitions,
     ...MATTER_TOOL_SET.definitions,
     ...KNOWLEDGE_TOOL_SET.definitions,
-    ...LIBRARY_TOOL_SET.definitions,
     ...READER_ANNOTATION_TOOL_SET.definitions,
     ...SITE_NOTES_TOOL_SET.definitions,
     ...BILLING_TOOL_SET.definitions,
