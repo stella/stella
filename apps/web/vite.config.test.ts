@@ -63,7 +63,7 @@ describe("vite config", () => {
       source,
     )?.[1];
 
-    expect(defaultBehavior).toBe('[["component"]]');
+    expect(defaultBehavior).toBe('[["loader"], ["component"]]');
     expect(defaultBehavior).not.toContain("errorComponent");
     expect(defaultBehavior).not.toContain("notFoundComponent");
     expect(defaultBehavior).not.toContain("pendingComponent");
