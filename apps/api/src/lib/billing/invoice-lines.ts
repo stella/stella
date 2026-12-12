@@ -1041,7 +1041,9 @@ export const recalculateInvoiceTotals = async (
   );
   const [stored] = await tx
     .select({
+      billingMode: invoices.billingMode,
       documentType: invoices.documentType,
+      flatFeeAmount: invoices.flatFeeAmount,
       originalInvoiceId: invoices.originalInvoiceId,
       currency: invoices.currency,
       netAmount: invoices.netAmount,
@@ -1088,6 +1090,7 @@ export const recalculateInvoiceTotals = async (
     const billing = await checkInvoiceBillingArrangement(tx, {
       invoiceId: scope.invoiceId,
       workspaceId,
+      invoiceSnapshot: stored,
     });
     if (billing.isErr()) {
       return Result.err(billing.error);

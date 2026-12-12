@@ -166,7 +166,7 @@ export const buildOrganizationAuditArchive = async ({
               resourceId:
                 row.resourceId ?? panic("Audit row requires its resource id"),
               changes: row.changes,
-              metadata: row.metadata,
+              metadataOperation: row.metadataOperation,
             }
           : {
               createdAt: row.createdAt,

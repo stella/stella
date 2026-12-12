@@ -37,7 +37,7 @@ export const Route = createFileRoute("/knowledge")({
   beforeLoad: async (args) =>
     guarded ? await loadProtectedContext(args) : { user: undefined },
   loader: async (args) => {
-    if (guarded) {
+    if (isKnowledgeSignedInOnly()) {
       await prefetchProtectedShell(args);
     }
   },

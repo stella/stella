@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "Add @stll/test-kit to apps/desktop devDependencies for retryLoopbackRequest in desktop-csp browser helper"
+}

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -78,67 +78,66 @@ export const readPublicLegislationHandler = async (
   surface: PublicCountrySurface,
   window: DocumentWindowKind = DOCUMENT_WINDOW_KIND.whole,
 ) => {
-  const [document] = await legislationDb(
-    async (tx) =>
-      await tx
-        .select({
-          // `id` first, as the response has always carried it; the Postgres
-          // payload copies it brings along are only projected for a row
-          // object storage does not serve, since for a large code they are
-          // megabytes the reader would discard.
-          ...versionAstColumns(),
-          ...versionTextColumns(),
-          sourceId: legislationDocuments.sourceId,
-          eli: legislationDocuments.eli,
-          slug: readerOwnedLegislationSlug(legislationDocuments),
-          title: legislationDocuments.title,
-          country: legislationDocuments.country,
-          language: legislationDocuments.language,
-          documentType: legislationDocuments.documentType,
-          status: legislationDocumentStatusToday,
-          effectiveDate: legislationDocuments.effectiveDate,
-          versionValidFrom: legislationDocuments.versionValidFrom,
-          versionValidTo: legislationDocuments.versionValidTo,
-          ...legislationExpressionLabelColumns,
-          sections: legislationDocuments.sections,
-          sourceUrl: legislationDocuments.sourceUrl,
-          documentUrl: legislationDocuments.documentUrl,
-          createdAt: legislationDocuments.createdAt,
-          updatedAt: legislationDocuments.updatedAt,
-          citationCaseCount: statuteCitationCaseCount.as("citation_case_count"),
-          // Whether the publisher permits AI use of this wording, read off
-          // the joined source in the same row rather than by a second query.
-          // Displaying source wording and feeding it to a model are separate
-          // permissions, so a reader that only renders the text ignores this
-          // while an agent read withholds the text when it is false.
-          allowsDerivedAi: derivedAiLegislationSource,
-        })
-        .from(legislationDocuments)
-        .innerJoin(
-          legislationSources,
-          eq(legislationSources.id, legislationDocuments.sourceId),
-        )
-        .leftJoin(
-          caseLawStatuteCitationCountState,
-          statuteCitationCountStateJoin,
-        )
-        .where(
-          and(
-            eq(legislationDocuments.id, documentId),
-            publishedLegislationDocumentFor(surface),
-          ),
-        )
-        .limit(1),
-  );
+  const isWholeWindow = window === DOCUMENT_WINDOW_KIND.whole;
+  const loaded = await legislationDb(async (tx) => {
+    const [document] = await tx
+      .select({
+        // `id` first, as the response has always carried it; the Postgres
+        // payload copies it brings along are only projected for a row
+        // object storage does not serve, since for a large code they are
+        // megabytes the reader would discard.
+        ...versionAstColumns(),
+        ...versionTextColumns(),
+        sourceId: legislationDocuments.sourceId,
+        eli: legislationDocuments.eli,
+        slug: readerOwnedLegislationSlug(legislationDocuments),
+        title: legislationDocuments.title,
+        country: legislationDocuments.country,
+        language: legislationDocuments.language,
+        documentType: legislationDocuments.documentType,
+        status: legislationDocumentStatusToday,
+        effectiveDate: legislationDocuments.effectiveDate,
+        versionValidFrom: legislationDocuments.versionValidFrom,
+        versionValidTo: legislationDocuments.versionValidTo,
+        ...legislationExpressionLabelColumns,
+        // Head reads always project `sections: null`, so avoid transferring
+        // potentially megabyte-sized section JSONB payloads from Postgres.
+        sections: isWholeWindow
+          ? legislationDocuments.sections
+          : sql<null>`null`,
+        sourceUrl: legislationDocuments.sourceUrl,
+        documentUrl: legislationDocuments.documentUrl,
+        createdAt: legislationDocuments.createdAt,
+        updatedAt: legislationDocuments.updatedAt,
+        citationCaseCount: statuteCitationCaseCount.as("citation_case_count"),
+        // Whether the publisher permits AI use of this wording, read off
+        // the joined source in the same row rather than by a second query.
+        // Displaying source wording and feeding it to a model are separate
+        // permissions, so a reader that only renders the text ignores this
+        // while an agent read withholds the text when it is false.
+        allowsDerivedAi: derivedAiLegislationSource,
+      })
+      .from(legislationDocuments)
+      .innerJoin(
+        legislationSources,
+        eq(legislationSources.id, legislationDocuments.sourceId),
+      )
+      .leftJoin(caseLawStatuteCitationCountState, statuteCitationCountStateJoin)
+      .where(
+        and(
+          eq(legislationDocuments.id, documentId),
+          publishedLegislationDocumentFor(surface),
+        ),
+      )
+      .limit(1);
 
-  // The published-read filter admits public countries only, so a row outside
-  // the list is as unpublished as a missing one.
-  if (!document || !isPublicCountry(document.country)) {
-    return status(404, { message: "Legislation document not found" });
-  }
-  const { country } = document;
+    // The published-read filter admits public countries only, so a row outside
+    // the list is as unpublished as a missing one.
+    if (!document || !isPublicCountry(document.country)) {
+      return null;
+    }
 
-  const pendingChanges = await legislationDb(async (tx) => {
+    const { country } = document;
     const work = {
       sourceId: document.sourceId,
       eli: document.eli,
@@ -146,7 +145,7 @@ export const readPublicLegislationHandler = async (
     };
     const snapshot = await readLegislationAmendmentSnapshot(tx, work);
     if (snapshot === null) {
-      return null;
+      return { document, pendingChanges: null };
     }
     const page = await readLegislationAmendments(tx, {
       work,
@@ -159,8 +158,16 @@ export const readPublicLegislationHandler = async (
       page.items.map((row) => row.amendingEli),
       document.language,
     );
-    return projectStatuteAmendments({ page, snapshot, addresses });
+    return {
+      document,
+      pendingChanges: projectStatuteAmendments({ page, snapshot, addresses }),
+    };
   });
+
+  if (loaded === null) {
+    return status(404, { message: "Legislation document not found" });
+  }
+  const { document, pendingChanges } = loaded;
 
   const {
     sourceId: _sourceId,

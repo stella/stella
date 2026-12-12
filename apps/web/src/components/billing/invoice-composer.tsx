@@ -260,14 +260,16 @@ export const InvoiceComposer = ({
     includedExpenseCount: includedExpenses.length,
   });
 
+  const includedEntryIdSet = new Set(includedEntryIds);
+  const includedExpenseIdSet = new Set(includedExpenses);
   const invoiceWorkspaceId =
     client?.matters.find(
       (matter) =>
         matter.prefill.timeEntries.some((entry) =>
-          includedEntryIds.includes(entry.id),
+          includedEntryIdSet.has(entry.id),
         ) ||
         matter.prefill.expenses.some((expense) =>
-          includedExpenses.includes(expense.id),
+          includedExpenseIdSet.has(expense.id),
         ),
     )?.workspaceId ?? workspaceId;
   const submit = useComposerSubmit({
@@ -397,6 +399,33 @@ export const InvoiceComposer = ({
               return next;
             })
           }
+          onToggleMatter={(matterEntries, matterExpenses, included) => {
+            if (matterEntries.length > 0) {
+              setChoices((current) => {
+                const next = new Map(current);
+                for (const entry of matterEntries) {
+                  next.set(entry.id, {
+                    ...entryChoice(current, entry),
+                    included,
+                  });
+                }
+                return next;
+              });
+            }
+            if (matterExpenses.length > 0) {
+              setIncludedExpenseIds((current) => {
+                const next = new Set(current);
+                for (const expense of matterExpenses) {
+                  if (included) {
+                    next.add(expense.id);
+                  } else {
+                    next.delete(expense.id);
+                  }
+                }
+                return next;
+              });
+            }
+          }}
           prefill={{ ...prefill, vat }}
         />
       )}
@@ -484,6 +513,8 @@ export const useComposerSubmit = ({
             }),
           );
         }
+        const selectedTimeEntryIds = new Set(body.timeEntryIds);
+        const selectedExpenseIds = new Set(body.expenseIds);
         return unwrapApiResponse(
           await submit.run({
             operation: `client-invoices.${client.clientId}.create`,
@@ -491,15 +522,11 @@ export const useComposerSubmit = ({
               ...clientInvoiceDetails(body),
               matters: client.matters.flatMap((matter) => {
                 const timeEntryIds = matter.prefill.timeEntries
-                  .filter((entry) =>
-                    body.timeEntryIds.includes(toSafeId<"timeEntry">(entry.id)),
-                  )
-                  .map((entry) => toSafeId<"timeEntry">(entry.id));
+                  .map((entry) => toSafeId<"timeEntry">(entry.id))
+                  .filter((id) => selectedTimeEntryIds.has(id));
                 const expenseIds = matter.prefill.expenses
-                  .filter((expense) =>
-                    body.expenseIds?.includes(toSafeId<"expense">(expense.id)),
-                  )
-                  .map((expense) => toSafeId<"expense">(expense.id));
+                  .map((expense) => toSafeId<"expense">(expense.id))
+                  .filter((id) => selectedExpenseIds.has(id));
                 return timeEntryIds.length + expenseIds.length === 0
                   ? []
                   : [
@@ -656,6 +683,11 @@ type ItemsStepProps = {
   includedExpenseIds: ReadonlySet<string>;
   onChoice: (entry: PrefillEntry, change: Partial<EntryChoice>) => void;
   onExpense: (expense: PrefillExpense, included: boolean) => void;
+  onToggleMatter?: (
+    matterEntries: readonly PrefillEntry[],
+    matterExpenses: readonly PrefillExpense[],
+    included: boolean,
+  ) => void;
 };
 
 const ItemsStep = ({
@@ -669,18 +701,31 @@ const ItemsStep = ({
   includedExpenseIds,
   onChoice,
   onExpense,
+  onToggleMatter,
 }: ItemsStepProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const flatFee = prefill.billingMode === "flat_fee";
   if (client !== undefined) {
+    const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+    const expenseById = new Map(
+      expenses.map((expense) => [expense.id, expense]),
+    );
     const groups = client.matters.map((matter) => {
-      const matterEntries = entries.filter((entry) =>
-        matter.prefill.timeEntries.some((item) => item.id === entry.id),
-      );
-      const matterExpenses = expenses.filter((expense) =>
-        matter.prefill.expenses.some((item) => item.id === expense.id),
-      );
+      const matterEntries: PrefillEntry[] = [];
+      for (const item of matter.prefill.timeEntries) {
+        const entry = entryById.get(item.id);
+        if (entry !== undefined) {
+          matterEntries.push(entry);
+        }
+      }
+      const matterExpenses: PrefillExpense[] = [];
+      for (const item of matter.prefill.expenses) {
+        const expense = expenseById.get(item.id);
+        if (expense !== undefined) {
+          matterExpenses.push(expense);
+        }
+      }
       const totals = composeTotals({
         entries: matterEntries,
         choices,
@@ -716,6 +761,10 @@ const ItemsStep = ({
                   })}
                   checked={allIncluded}
                   onCheckedChange={(included) => {
+                    if (onToggleMatter) {
+                      onToggleMatter(matterEntries, matterExpenses, included);
+                      return;
+                    }
                     for (const entry of matterEntries) {
                       onChoice(entry, { included });
                     }

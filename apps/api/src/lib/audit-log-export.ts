@@ -4,6 +4,7 @@ import { member, user } from "@/api/db/auth-schema";
 import { auditLogs } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
+  auditMetadataOperationSql,
   auditReadChangesSql,
   projectAuditReadChanges,
 } from "@/api/lib/audit-log-details";
@@ -42,7 +43,7 @@ export const auditLogExportColumns = (context: AuditReadContext) => ({
   resourceType: auditLogs.resourceType,
   resourceId: auditLogs.resourceId,
   changes: auditReadChangesSql(context),
-  metadata: auditLogs.metadata,
+  metadataOperation: auditMetadataOperationSql(),
 });
 
 /**
@@ -53,6 +54,7 @@ export const auditLogExportColumns = (context: AuditReadContext) => ({
  */
 export const auditLogArchiveColumns = (context: AuditReadContext) => {
   const changes = auditReadChangesSql(context);
+  const metadataOperation = auditMetadataOperationSql();
   return {
     createdAt: auditLogs.createdAt,
     userId: auditLogs.userId,
@@ -67,10 +69,9 @@ export const auditLogArchiveColumns = (context: AuditReadContext) => {
       string,
       unknown
     > | null>`case when ${auditLogMatterReadable} then ${changes} end`,
-    metadata: sql<Record<
-      string,
-      unknown
-    > | null>`case when ${auditLogMatterReadable} then ${auditLogs.metadata} end`,
+    metadataOperation: sql<
+      string | null
+    >`case when ${auditLogMatterReadable} then ${metadataOperation} end`,
     matterReadable: auditLogMatterReadable,
   };
 };
@@ -90,7 +91,8 @@ export type AuditLogExportRow =
       resourceType: string;
       resourceId: string;
       changes: Record<string, unknown> | null;
-      metadata: Record<string, unknown> | null;
+      metadata?: Record<string, unknown> | null;
+      metadataOperation?: string | null;
       matterReadable?: true;
     }
   | {
@@ -161,6 +163,7 @@ export const auditLogExportCsvLine = ({
     resourceType: row.resourceType,
     changes: row.changes,
     metadata: row.metadata,
+    operation: row.metadataOperation,
     featureAccessSnapshot,
     principal,
   });

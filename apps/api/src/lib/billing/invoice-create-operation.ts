@@ -491,23 +491,37 @@ const applyEntryAdjustments = async (
         row.noCharge !== entry.noCharge)
     );
   });
-  for (const entry of changed) {
-    // db-await-in-loop: one keyed update per changed entry, bounded by the 500-entry body limit
+  if (changed.length > 0) {
+    const billedMinutesCase = sql.join(
+      changed.map(
+        (entry) =>
+          sql`WHEN ${timeEntries.id} = ${entry.timeEntryId} THEN ${entry.billedMinutes}::integer`,
+      ),
+      sql` `,
+    );
+    const noChargeCase = sql.join(
+      changed.map(
+        (entry) =>
+          sql`WHEN ${timeEntries.id} = ${entry.timeEntryId} THEN ${entry.noCharge}::boolean`,
+      ),
+      sql` `,
+    );
     await tx
       .update(timeEntries)
       .set({
-        billedMinutes: entry.billedMinutes,
-        noCharge: entry.noCharge,
+        billedMinutes: sql<number>`CASE ${billedMinutesCase} ELSE ${timeEntries.billedMinutes} END`,
+        noCharge: sql<boolean>`CASE ${noChargeCase} ELSE ${timeEntries.noCharge} END`,
         updatedAt: now,
       })
       .where(
         and(
           eq(timeEntries.workspaceId, workspaceId),
-          eq(timeEntries.id, entry.timeEntryId),
+          inArray(
+            timeEntries.id,
+            changed.map((entry) => entry.timeEntryId),
+          ),
         ),
       );
-  }
-  if (changed.length > 0) {
     await recordAuditEvent(
       tx,
       changed.map((entry) => {

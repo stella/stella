@@ -532,8 +532,15 @@ export const stampedDownloadHandler = async ({
   if (scrubbed !== null && scrubbed.status !== "scrubbed") {
     return status(422);
   }
-  const renditionBytes =
-    scrubbed === null ? new Uint8Array(stamped) : scrubbed.bytes;
+  let body: ArrayBuffer = stamped;
+  if (scrubbed !== null) {
+    body =
+      scrubbed.bytes.buffer instanceof ArrayBuffer &&
+      scrubbed.bytes.byteOffset === 0 &&
+      scrubbed.bytes.byteLength === scrubbed.bytes.buffer.byteLength
+        ? scrubbed.bytes.buffer
+        : scrubbed.bytes.slice().buffer;
+  }
 
   // Record the access only once the requested rendition exists, matching the
   // presigned-download path's DOWNLOAD audit row. A failed read or transform
@@ -558,9 +565,6 @@ export const stampedDownloadHandler = async ({
   if (delivery === LIVE_VERSION_DELIVERY.withdrawn) {
     return status(404);
   }
-
-  const body = new ArrayBuffer(renditionBytes.byteLength);
-  new Uint8Array(body).set(renditionBytes);
 
   return secureDocumentResponse({
     body,

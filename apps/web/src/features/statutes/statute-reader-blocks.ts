@@ -46,7 +46,18 @@ export const provisionCitationCountByBlockAnchor = (
   counts: readonly ProvisionCitationCount[],
 ): ReadonlyMap<string, number> => {
   const byAnchor = new Map<string, number>();
+  if (counts.length === 0) {
+    return byAnchor;
+  }
+  const exactAnchors = new Set<string>();
+  for (const block of statute.blocks) {
+    exactAnchors.add(block.anchorId);
+  }
   for (const count of counts) {
+    if (exactAnchors.has(count.anchor)) {
+      byAnchor.set(count.anchor, count.decisionCount);
+      continue;
+    }
     const resolved = resolveDocumentAnchor(statute, count.anchor);
     if (resolved !== null) {
       byAnchor.set(resolved.anchorId, count.decisionCount);

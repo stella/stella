@@ -1159,6 +1159,7 @@ const handleSearchAcrossMattersTool: TypedMcpToolHandler<
     organizationId: context.organizationId,
     workspaceIds: context.accessibleWorkspaceIds,
     limit,
+    resultMode: "hits_and_total",
     ...(cursor === undefined ? {} : { cursor }),
   });
 

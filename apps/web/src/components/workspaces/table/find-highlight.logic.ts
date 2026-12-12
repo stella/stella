@@ -1,4 +1,7 @@
-import { findPostgresSearchFoldRanges } from "@stll/text-normalize/postgres-search-fold";
+import {
+  findPostgresSearchFoldRanges,
+  foldLikePostgresSearch,
+} from "@stll/text-normalize/postgres-search-fold";
 
 /**
  * Splitting rendered text on a find term, without React.
@@ -61,5 +64,13 @@ export const splitByMatch = (text: string, term: string): TextSegment[] => {
  * this to decide which rows stay and the same splitter to mark them, so a row
  * survives exactly when a mark is drawn in it.
  */
-export const containsMatch = (text: string, term: string): boolean =>
-  splitByMatch(text, term).some((segment) => segment.matched);
+export const containsMatch = (text: string, term: string): boolean => {
+  if (term === "" || text === "") {
+    return false;
+  }
+  const foldedTerm = foldLikePostgresSearch(term);
+  if (foldedTerm === "") {
+    return false;
+  }
+  return foldLikePostgresSearch(text).includes(foldedTerm);
+};

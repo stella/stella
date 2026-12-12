@@ -12253,6 +12253,7 @@ describe("OpenAI-compatible MCP tools", () => {
       limit: 10,
       organizationId: toSafeId<"organization">("org_1"),
       query: "share purchase",
+      resultMode: "hits_and_total",
       workspaceIds: [
         toSafeId<"workspace">(WORKSPACE_ID),
         toSafeId<"workspace">(WORKSPACE_ID_3),

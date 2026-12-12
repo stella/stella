@@ -216,7 +216,9 @@ const downloadZipHandler = async function* ({
         tx
           .select({
             entityId: entityVersions.entityId,
-            content: fields.content,
+            fileId: sql<string | null>`${fields.content}->>'id'`,
+            fileName: sql<string | null>`${fields.content}->>'fileName'`,
+            mimeType: sql<string | null>`${fields.content}->>'mimeType'`,
           })
           .from(fields)
           .innerJoin(
@@ -231,18 +233,23 @@ const downloadZipHandler = async function* ({
               eq(entities.workspaceId, workspaceId),
             ),
           )
-          .where(inArray(entityVersions.entityId, descendantIds)),
+          .where(
+            and(
+              inArray(entityVersions.entityId, descendantIds),
+              sql`${fields.content}->>'type' = 'file'`,
+            ),
+          ),
       ),
     );
     const uploadedFiles = fieldRows.flatMap((row) =>
-      row.content.type === "file"
+      row.fileId !== null && row.fileName !== null && row.mimeType !== null
         ? [
             {
               entityId: String(row.entityId),
               content: {
-                fileId: row.content.id,
-                fileName: row.content.fileName,
-                mimeType: row.content.mimeType,
+                fileId: row.fileId,
+                fileName: row.fileName,
+                mimeType: row.mimeType,
               },
             },
           ]

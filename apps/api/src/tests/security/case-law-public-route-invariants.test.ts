@@ -975,7 +975,7 @@ describe("public case-law route boundary", () => {
       readLanguageAlternatesSource(),
     ]);
 
-    expect(listSource).toContain("readPublicDecisionLanguageAlternatesByGroup");
+    expect(listSource).toContain("readPublicDecisionLanguageAlternatesInTx");
     expect(languageAlternatesSource).toContain("redistributableCaseLawSource,");
     expect(languageAlternatesSource).toContain(
       "LIMITS.caseLawLanguageAlternatesPerGroupMax",

@@ -229,19 +229,24 @@ const document = (
   const totals = record.totals;
   const subtotals = new Map<
     string,
-    { category: string; vatRateBps: number; base: number; vat: number }
+    {
+      category: string;
+      vatRateBps: number;
+      base: number;
+      vat: number;
+      exemptionReason: string | null;
+    }
   >();
   for (const item of record.lines) {
-    const category = vatCategoryOf(
-      item.vatTreatment,
-      effectiveVatRateBps(item),
-    );
-    const key = `${category}:${effectiveVatRateBps(item)}`;
+    const rateBps = effectiveVatRateBps(item);
+    const category = vatCategoryOf(item.vatTreatment, rateBps);
+    const key = `${category}:${rateBps}`;
     const current = subtotals.get(key) ?? {
       category,
-      vatRateBps: effectiveVatRateBps(item),
+      vatRateBps: rateBps,
       base: 0,
       vat: 0,
+      exemptionReason: item.exemptionReason ?? null,
     };
     current.base += item.netAmountMinor;
     current.vat += item.vatAmountMinor;
@@ -378,15 +383,7 @@ const document = (
             category: subtotal.category,
             vatRateBps: subtotal.vatRateBps,
             withReason: true,
-            exemptionReason:
-              record.lines.find(
-                (itemLine) =>
-                  vatCategoryOf(
-                    itemLine.vatTreatment,
-                    effectiveVatRateBps(itemLine),
-                  ) === subtotal.category &&
-                  effectiveVatRateBps(itemLine) === subtotal.vatRateBps,
-              )?.exemptionReason ?? null,
+            exemptionReason: subtotal.exemptionReason,
             exemptionReasonCodes: options.exemptionReasonCodes ?? false,
           }),
         ]),

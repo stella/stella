@@ -250,10 +250,12 @@ export function ContactsPage() {
         return panic("Unhandled contacts query state");
     }
   })();
+  const selectedIdSet = new Set(selectedIds);
   const columns = contactColumns(canDeleteContact);
   const columnDefs = contactColumnDefs({
     columns,
     selectedIds,
+    selectedIdSet,
     setSelectedIds,
   });
 
@@ -290,13 +292,12 @@ export function ContactsPage() {
       {canDeleteContact && (
         <BulkDeleteContacts
           contactIds={selectedIds}
-          onResolved={(resolvedIds) =>
+          onResolved={(resolvedIds) => {
+            const resolvedSet = new Set(resolvedIds);
             setSelectedIds((currentIds) =>
-              currentIds.filter(
-                (contactId) => !resolvedIds.includes(contactId),
-              ),
-            )
-          }
+              currentIds.filter((contactId) => !resolvedSet.has(contactId)),
+            );
+          }}
           organizationId={activeOrganizationId}
         />
       )}
@@ -493,6 +494,7 @@ type ContactCellProps = {
   columnId: ContactColumnId;
   contact: ContactItem;
   selectedIds: readonly string[];
+  selectedIdSet: ReadonlySet<string>;
   setSelectedIds: (ids: readonly string[]) => void;
 };
 
@@ -502,6 +504,7 @@ const ContactCell = ({
   columnId,
   contact,
   selectedIds,
+  selectedIdSet,
   setSelectedIds,
 }: ContactCellProps) => {
   const t = useTranslations();
@@ -512,7 +515,7 @@ const ContactCell = ({
           aria-label={t("contacts.selectContact", {
             name: contact.displayName,
           })}
-          checked={selectedIds.includes(contact.id)}
+          checked={selectedIdSet.has(contact.id)}
           onCheckedChange={(checked) =>
             setSelectedIds(
               checked
@@ -574,10 +577,12 @@ const MatterCount = ({ count }: { count: number }) => {
 const contactColumnDefs = ({
   columns,
   selectedIds,
+  selectedIdSet,
   setSelectedIds,
 }: {
   columns: readonly ContactColumn[];
   selectedIds: readonly string[];
+  selectedIdSet: ReadonlySet<string>;
   setSelectedIds: (ids: readonly string[]) => void;
 }) =>
   columns.map((column) =>
@@ -588,6 +593,7 @@ const contactColumnDefs = ({
           columnId={column.id}
           contact={row.original}
           selectedIds={selectedIds}
+          selectedIdSet={selectedIdSet}
           setSelectedIds={setSelectedIds}
         />
       ),
