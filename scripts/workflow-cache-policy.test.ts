@@ -7,12 +7,15 @@ import * as v from "valibot";
 
 import { CACHE_SAVE_REVISION } from "./ci-store-save";
 import { storeSaverCensus } from "./ci-store-save-policy";
+import { guardEnforcesLine } from "./guard-rollouts";
 import { mainHeavyJobs } from "./main-heavy-plan";
 import {
   BUN_SETUP_EXEMPTIONS,
   CACHE_SAVE_EXEMPTIONS,
   jobCachePolicy,
+  jobLines,
   MAIN_ONLY_BUN_CACHE_SAVE,
+  MAIN_ONLY_CACHE_SAVE_GUARD,
   usedBunSetupExemptions,
   usedCacheSaveExemptions,
   workflowCacheProblems,
@@ -207,6 +210,10 @@ test("raw pinned Bun setup is allowed only alongside the scoped install owner", 
 });
 
 test("all committed workflows and composite actions obey the shared cache policy", () => {
+  const enforcesSaves = (file: string, source: string) => (job: string) =>
+    jobLines(source, job).some((line) =>
+      guardEnforcesLine({ guard: MAIN_ONLY_CACHE_SAVE_GUARD, file, line }),
+    );
   const root = fileURLToPath(new URL("../", import.meta.url));
   const files = [
     ...new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync({ cwd: root }),
@@ -215,14 +222,15 @@ test("all committed workflows and composite actions obey the shared cache policy
   const exemptions: string[] = [];
   const saveExemptions: string[] = [];
   const problems = files.flatMap((file) => {
-    const workflow: unknown = Bun.YAML.parse(
-      readFileSync(`${root}/${file}`, "utf-8"),
-    );
+    const source = readFileSync(`${root}/${file}`, "utf-8");
+    const workflow: unknown = Bun.YAML.parse(source);
     exemptions.push(...usedBunSetupExemptions(file, workflow));
     saveExemptions.push(...usedCacheSaveExemptions(file, workflow));
-    return workflowCacheProblems(workflow, file).map(
-      (problem) => `${file}: ${problem}`,
-    );
+    return workflowCacheProblems(
+      workflow,
+      file,
+      enforcesSaves(file, source),
+    ).map((problem) => `${file}: ${problem}`);
   });
   const actions = [
     ...new Bun.Glob(".github/actions/**/action.{yml,yaml}").scanSync({
@@ -230,9 +238,8 @@ test("all committed workflows and composite actions obey the shared cache policy
     }),
   ];
   for (const file of actions) {
-    const action: unknown = Bun.YAML.parse(
-      readFileSync(`${root}/${file}`, "utf-8"),
-    );
+    const source = readFileSync(`${root}/${file}`, "utf-8");
+    const action: unknown = Bun.YAML.parse(source);
     if (typeof action !== "object" || action === null) {
       continue;
     }
@@ -250,7 +257,7 @@ test("all committed workflows and composite actions obey the shared cache policy
     exemptions.push(...usedBunSetupExemptions(file, workflow));
     saveExemptions.push(...usedCacheSaveExemptions(file, workflow));
     problems.push(
-      ...workflowCacheProblems(workflow, file).map(
+      ...workflowCacheProblems(workflow, file, enforcesSaves(file, source)).map(
         (problem) => `${file}: ${problem}`,
       ),
     );
@@ -259,6 +266,43 @@ test("all committed workflows and composite actions obey the shared cache policy
   // A listed exemption that no committed job needs any more must go.
   expect(exemptions.toSorted()).toEqual(BUN_SETUP_EXEMPTIONS.toSorted());
   expect(saveExemptions.toSorted()).toEqual(CACHE_SAVE_EXEMPTIONS.toSorted());
+});
+
+test("the main-only rollout reads a job's own lines and narrows no other rule", () => {
+  const source = [
+    "on: [pull_request]",
+    "jobs:",
+    "  first:",
+    "    steps:",
+    "      - uses: actions/cache/save@fixture",
+    "",
+    "  # A note between jobs.",
+    "  second:",
+    "    steps:",
+    "      - uses: actions/cache/save@fixture",
+    "",
+  ].join("\n");
+  expect(jobLines(source, "first")).toEqual([3, 4, 5, 6, 7]);
+  expect(jobLines(source, "second")).toEqual([8, 9, 10, 11]);
+  const action = "runs:\n  using: composite\n  steps: []";
+  expect(jobLines(action, "composite")).toEqual([1, 2, 3]);
+
+  const saves: unknown = Bun.YAML.parse(source);
+  expect(workflowCacheProblems(saves)).toHaveLength(2);
+  expect(
+    workflowCacheProblems(saves, undefined, (job) => job === "second"),
+  ).toEqual([expect.stringContaining("job 'second'")]);
+  const bunStore = {
+    uses: "actions/cache/save@fixture",
+    with: { path: "~/.bun/install/cache" },
+  };
+  expect(
+    workflowCacheProblems(
+      { on: ["pull_request"], jobs: { fixture: { steps: [bunStore] } } },
+      undefined,
+      () => false,
+    ),
+  ).toEqual(["job 'fixture': Bun install cache saves must be main-only"]);
 });
 
 const COMBINED_CACHE_PROBLEM =

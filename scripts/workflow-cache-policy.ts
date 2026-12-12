@@ -488,9 +488,37 @@ export const usedCacheSaveExemptions = (file: string, workflow: unknown) =>
           : [],
       );
 
+/** The rollout that holds main-only saves to changed jobs first. */
+export const MAIN_ONLY_CACHE_SAVE_GUARD = "main-only-cache-saves";
+
+/**
+ * The lines of a job's block in a workflow, or of the whole file for a
+ * composite action, which is one job here.
+ */
+export const jobLines = (source: string, name: string): number[] => {
+  const lines = source.split("\n");
+  const all = lines.map((_, index) => index + 1);
+  const jobs = lines.findIndex((line) => /^jobs:/u.test(line));
+  const start = lines.findIndex(
+    (line, index) => index > jobs && line.trimEnd() === `  ${name}:`,
+  );
+  if (jobs === -1 || start === -1) {
+    return all;
+  }
+  const end = lines.findIndex(
+    (line, index) => index > start && /^ {0,2}[^\s#]/u.test(line),
+  );
+  return all.slice(start, end === -1 ? undefined : end);
+};
+
+/**
+ * `enforcesCacheSaves` narrows only the main-only rule for ordinary jobs, by
+ * job id, while it rolls out; every other rule always applies.
+ */
 export const workflowCacheProblems = (
   workflow: unknown,
   file?: string,
+  enforcesCacheSaves: (job: string) => boolean = () => true,
 ): string[] => {
   if (!isRecord(workflow) || !isRecord(workflow["jobs"])) {
     return [];
@@ -572,7 +600,10 @@ export const workflowCacheProblems = (
       }
       if (policy === "install-cache") {
         // reviewBunSetup owns raw Bun setup in ordinary jobs.
-        return reviewCacheSave({ name, job, step, file }).problems;
+        const { problems } = reviewCacheSave({ name, job, step, file });
+        return problems.length === 0 || enforcesCacheSaves(name)
+          ? problems
+          : [];
       }
       if (policy === "publish-chain") {
         return /setup-bun-cached@|^actions\/cache(?:\/[^@]+)?@/u.test(uses)

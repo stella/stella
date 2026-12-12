@@ -1,5 +1,6 @@
 {
   "id": "main-only-cache-saves",
-  "type": "full",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-20T00:00:00.000Z",
   "check": ["bun", "test", "scripts/workflow-cache-policy.test.ts"]
 }
