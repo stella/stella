@@ -262,18 +262,25 @@ export const GenerationCandidatesReview = ({
     listId,
     runId,
   });
-  const filesQuery = useQuery(workspaceFilesOptions(workspaceId));
-  const filesView = queryView(filesQuery);
-  // Until the files load (or if they cannot), a source shows as "Document".
-  const documentName = (entityId: string): string | null => {
-    if (filesView.type !== "items") {
-      return null;
-    }
-    const file = filesView.items.find((entry) => entry.entityId === entityId);
-    return file === undefined ? null : (file.name ?? file.fileName);
-  };
-
   const open = reviewableCandidates(candidates);
+  const needsFileNames = open.some((candidate) => candidate.sources.length > 0);
+  const filesQuery = useQuery({
+    ...workspaceFilesOptions(workspaceId),
+    enabled: needsFileNames,
+  });
+  const filesView = queryView(filesQuery);
+  const fileNameByEntityId = new Map<string, string>();
+  if (filesView.type === "items") {
+    for (const entry of filesView.items) {
+      if (!fileNameByEntityId.has(entry.entityId)) {
+        fileNameByEntityId.set(entry.entityId, entry.name ?? entry.fileName);
+      }
+    }
+  }
+  // Until the files load (or if they cannot), a source shows as "Document".
+  const documentName = (entityId: string): string | null =>
+    fileNameByEntityId.get(entityId) ?? null;
+
   if (open.length === 0) {
     return null;
   }
