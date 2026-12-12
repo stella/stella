@@ -7,6 +7,7 @@ import { checkPoolRegistryPath } from "./ci-check-pool-registry";
 import { GENERATORS } from "./generated-files";
 import {
   buildRootInputs,
+  isPackageChangelog,
   LANDING_PACKAGE,
   parseLockfile,
   workspaceClosure,
@@ -1329,6 +1330,30 @@ const finalizeMarkdownReaders = ({
   }
   return readers;
 };
+type ReaderPathOptions = Omit<GlobPathOptions, "target"> & {
+  callee: string;
+  isGlob: boolean;
+  directoryInputs: readonly string[] | undefined;
+};
+
+const resolveReaderPath = ({
+  callee,
+  isGlob,
+  directoryInputs,
+  ...options
+}: ReaderPathOptions): GlobPathResult => {
+  if (
+    (callee === "readdir" || callee === "readdirSync") &&
+    directoryInputs !== undefined
+  ) {
+    return { kind: "declared", inputs: directoryInputs };
+  }
+  const resolved = pathExpression(options);
+  return isGlob && resolved.kind === "repository"
+    ? globPath({ ...options, target: resolved.value })
+    : resolved;
+};
+
 const collectMarkdownReaders = (
   root: string,
   sourceFileOrder: readonly string[] | undefined,
@@ -1373,6 +1398,22 @@ const collectMarkdownReaders = (
     const code = maskSourceNonCode(source);
     const temporaryFactories = temporaryPathFactories(code);
     const reads = filesystemReadBindings(source, code);
+    // A directory listing can discover modules without consuming every file.
+    // Only an explicit readdir declaration replaces inferred subtrees. Literal
+    // file reads and globs still contribute their own inputs.
+    const directoryDeclaration = markdownReaderInputNames(code).find((name) =>
+      name.startsWith("CI_MARKDOWN_READER_INPUTS_READDIR_"),
+    );
+    const directoryInputs =
+      directoryDeclaration === undefined
+        ? undefined
+        : declaredMarkdownInputs({
+            expression: directoryDeclaration,
+            code,
+            source,
+            file,
+            temporaryFactories,
+          });
     readStringLiterals(source, (callee, call, start) => {
       if (callee === undefined) {
         return;
@@ -1391,25 +1432,18 @@ const collectMarkdownReaders = (
           isDirectory,
           reads,
         })) {
-          let resolved: GlobPathResult = pathExpression({
+          const resolved = resolveReaderPath({
             expression: argument,
-            code,
+            callee,
+            isGlob,
+            directoryInputs,
+            call,
+            start,
             source,
+            code,
             file,
             temporaryFactories,
           });
-          if (isGlob && resolved.kind === "repository") {
-            resolved = globPath({
-              expression: argument,
-              target: resolved.value,
-              call,
-              start,
-              source,
-              code,
-              file,
-              temporaryFactories,
-            });
-          }
           if (resolved.kind === "declared") {
             for (const input of resolved.inputs) {
               inputs.add(input);
@@ -1697,9 +1731,12 @@ export const requiresLandingBuild = ({
     }
     return changed.some(
       (file) =>
-        [...closure.workspaceDirectories].some(
-          (directory) => file === directory || file.startsWith(`${directory}/`),
-        ) || inputs.some((input) => matches(file, input)),
+        (!isPackageChangelog(file) &&
+          [...closure.workspaceDirectories].some(
+            (directory) =>
+              file === directory || file.startsWith(`${directory}/`),
+          )) ||
+        inputs.some((input) => matches(file, input)),
     );
   } catch (error) {
     console.error("Landing scope unavailable; building landing", error);

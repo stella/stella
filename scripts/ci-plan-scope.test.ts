@@ -1798,3 +1798,60 @@ test("a fork pull request leaves the private-image jobs to the merge queue, and 
     ).toEqual(planned);
   }
 }, 30_000);
+
+test("release notes select only their documentation and landing consumers", () => {
+  const ui = "packages/ui/CHANGELOG.md";
+  const site = "docs/changelog/vX.md";
+  for (const changedFiles of [
+    [ui],
+    [site],
+    [
+      ui,
+      "packages/conditions/CHANGELOG.md",
+      "packages/calculations/CHANGELOG.md",
+      site,
+    ],
+  ]) {
+    const landing = changedFiles.includes(site);
+    const scope = computeChangedFileScope(
+      { ...detectorInput("pull_request"), changedFiles },
+      { ...DEFAULT_DETECTORS, landingDeploy: () => landing },
+    );
+    const queue = computeChangedFileScope(
+      { ...detectorInput("merge_group"), suiteDepth: "full", changedFiles },
+      { ...DEFAULT_DETECTORS, landingDeploy: () => landing },
+    );
+    expect(queue.ci_browser_scope_required).toBe("false");
+    expect(queue.desktop_browser_required).toBe("false");
+    expect(queue.e2e_landing_required).toBe(String(landing));
+    expect(scope.changed_files).toBe(JSON.stringify(changedFiles));
+    expect(scope.docs_changed_files).toBe(
+      JSON.stringify(landing ? [] : changedFiles),
+    );
+    expect(
+      Object.entries(scope)
+        .filter(([, value]) => value === "true")
+        .map(([key]) => key),
+      changedFiles.join(", "),
+    ).toEqual(
+      landing
+        ? ["e2e_landing_required", "package_checks_required"]
+        : ["docs_checks_required"],
+    );
+  }
+});
+
+test("package notes retain source selection when a reader cannot resolve", () => {
+  const changedFiles = ["packages/ui/CHANGELOG.md"];
+  const scope = computeChangedFileScope(
+    { ...detectorInput("pull_request"), changedFiles },
+    detectors({
+      packageChecks: () => {
+        throw new Error("unresolved reader");
+      },
+    }),
+  );
+  expect(scope.package_checks_required).toBe("true");
+  expect(scope.ci_browser_scope_required).toBe("true");
+  expect(scope.mobile_build_required).toBe("true");
+});

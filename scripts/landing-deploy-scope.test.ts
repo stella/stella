@@ -419,3 +419,10 @@ test("a workspace closure follows optional peers, and a package closure only req
       : closure,
   ).toEqual(["site", "styles"]);
 });
+
+test("package release notes alone do not change the landing preview", () => {
+  expect(decideFor(["packages/ui/CHANGELOG.md"])).toBe(false);
+  expect(decideFor(["packages/ui/CHANGELOG.md", "docs/changelog/vX.md"])).toBe(
+    true,
+  );
+});

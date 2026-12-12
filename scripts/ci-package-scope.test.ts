@@ -1935,3 +1935,41 @@ test("desktop browser scope fails closed on missing or malformed graph and input
     );
   });
 });
+
+test("package release notes leave package and desktop checks to source inputs", () => {
+  const changed = ["packages/ui/CHANGELOG.md"];
+  expect(requiresPackageChecks({ changed })).toBe(false);
+  expect(requiresDesktopBrowser({ changed })).toBe(false);
+  expect(requiresLandingBuild({ changed })).toBe(false);
+  expect(markdownChecks({ changed })).toContainEqual([
+    "bun",
+    "scripts/prepare-maintenance-release.ts",
+    "--check-inputs",
+  ]);
+});
+
+test("site release notes feed the landing build without desktop browsers", () => {
+  const changed = ["docs/changelog/vX.md"];
+  expect(requiresPackageChecks({ changed })).toBe(true);
+  expect(requiresLandingBuild({ changed })).toBe(true);
+  expect(requiresDesktopBrowser({ changed })).toBe(false);
+});
+
+test("directory declarations narrow listings but retain literal reads and globs", () => {
+  repository((root, write) => {
+    const reader = "scripts/discover.ts";
+    write(
+      reader,
+      `import { readdirSync, readFileSync } from "node:fs";
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_DISCOVER = [];
+      readdirSync("packages");
+      readFileSync("packages/example/README.md");
+      new Bun.Glob("packages/*/notes/*.md");`,
+    );
+    expect(markdownReaders(root)).toContainEqual({
+      file: reader,
+      kind: "unresolved",
+      inputs: ["packages/example/README.md", "packages/*/notes/*.md"],
+    });
+  });
+});
