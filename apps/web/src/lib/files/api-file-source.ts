@@ -76,11 +76,33 @@ export const userFileOf = (
   return fileId === null ? null : { type: "user_file", fileId, rendition };
 };
 
+/**
+ * A URL an element loads as it is. Its private field makes the type nominal,
+ * so a `{ type: "url" }` source is built only by `urlMediaSource`, where the
+ * `no-api-media-url` lint checks what it is given.
+ */
+class MediaUrl {
+  readonly #href: string;
+  constructor(href: string) {
+    this.#href = href;
+  }
+  get href(): string {
+    return this.#href;
+  }
+}
+
 /** Where an image, audio or video element loads from. */
 export type MediaSource =
   | { type: "api_file"; file: ApiFile }
   /** A `data:` or `blob:` URL the page holds, or a public URL. */
-  | { type: "url"; url: string };
+  | { type: "url"; url: MediaUrl };
+
+/** A source the element loads from `url` as it is: never an API URL, which
+ * loads as `{ type: "api_file" }` through its storage link. */
+export const urlMediaSource = (url: string): MediaSource => ({
+  type: "url",
+  url: new MediaUrl(url),
+});
 
 type MediaLoad =
   { type: "direct"; url: string } | { type: "storage_link"; file: ApiFile };
@@ -99,7 +121,7 @@ export const mediaLoadFor = (
 ): MediaLoad => {
   switch (source.type) {
     case "url":
-      return { type: "direct", url: source.url };
+      return { type: "direct", url: source.url.href };
     case "api_file":
       switch (origin) {
         case "same-origin":

@@ -38,15 +38,19 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 //     followed through what can become it: same-file bindings and functions,
 //     the property read from an object literal, conditional and logical
 //     branches; every candidate of a `srcset` is checked
-//   - a `{ type: "url", url }` object with such a `url` where it is a
-//     `MediaSource`: handed to `useMediaSource`, passed as a component prop,
-//     or declared, asserted or returned as `MediaSource`
+//     (the effective one: a later attribute or property, or a spread object
+//     known to supply it, hides an earlier one); a `.src` assignment unless
+//     its receiver is a plain object or array literal
+//   - such a URL handed to `urlMediaSource`, the only way to build a
+//     `{ type: "url" }` media source
 //   - an API URL built for a user file rendition or a matter file thumbnail
 //     outside their owner, `lib/files/api-file-source.ts`
 import type { Context } from "@oxlint/plugins";
+import { panic } from "better-result";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
-  everyNode,
+  filenameForContext,
   getCalleeName,
   getPropertyName,
   isAstNode,
@@ -142,18 +146,21 @@ const API_PATH_BUILDERS: ReadonlySet<string> = new Set([
   "browserApiRootUrl",
 ]);
 
-// Intrinsic elements that fetch their own source, and the attributes naming it.
-const MEDIA_SOURCE_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
-  audio: ["src"],
-  embed: ["src"],
-  iframe: ["src"],
-  image: ["href", "xlinkHref"],
-  img: ["src", "srcSet"],
-  input: ["src"],
-  source: ["src", "srcSet"],
-  track: ["src"],
-  video: ["src", "poster"],
-};
+// Intrinsic elements that fetch their own source, and the attributes naming
+// it. A map, so a tag such as `constructor` finds nothing inherited.
+const MEDIA_SOURCE_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map(
+  [
+    ["audio", ["src"]],
+    ["embed", ["src"]],
+    ["iframe", ["src"]],
+    ["image", ["href", "xlinkHref"]],
+    ["img", ["src", "srcSet"]],
+    ["input", ["src"]],
+    ["source", ["src", "srcSet"]],
+    ["track", ["src"]],
+    ["video", ["src", "poster"]],
+  ],
+);
 const MEDIA_SOURCE_PROPERTIES: ReadonlySet<string> = new Set([
   "poster",
   "src",
@@ -162,9 +169,10 @@ const MEDIA_SOURCE_PROPERTIES: ReadonlySet<string> = new Set([
 
 const API_FILE_OWNER = "apps/web/src/lib/files/api-file-source.ts";
 // `apiUrl` paths (or `browserApiRootUrl` paths with their version) of the
-// files `useMediaSource` loads, with each interpolation read as one segment.
+// files `useMediaSource` loads, with each interpolation read as one segment
+// (`*`); an interpolated rendition may be either.
 const API_FILE_PATH =
-  /^(?:\/v1)?\/(?:user-files\/[^/]+\/(?:content|thumbnail)|files\/[^/]+\/thumbnail\/[^/]+)(?:[?#]|$)/u;
+  /^(?:\/v1)?\/(?:user-files\/[^/]+\/(?:content|thumbnail|\*)|files\/[^/]+\/thumbnail\/[^/]+)(?:[?#]|$)/u;
 
 // A template's static shape: quasis joined with `*` for each interpolation.
 const pathShape = (node: unknown): string | null => {
@@ -194,8 +202,10 @@ const pathShape = (node: unknown): string | null => {
 const API_URL_MODULE =
   /(?:^|\/)lib\/(?:api-url|api-origins|files\/api-file-source)$/u;
 
-// Whether `callee` is one of the `names` builders: spelled so (`apiUrl`,
-// `api.apiUrl`), imported under another name, or a same-file alias of one.
+// Whether `callee` is one of the `names` builders: imported from its owner
+// under any name, a same-file alias of one, or, unresolved, spelled so
+// (`apiUrl`, `api.apiUrl`). An import from another module is not one,
+// whatever its name.
 const calleeIsOneOf = (
   context: Context,
   callee: unknown,
@@ -207,15 +217,15 @@ const calleeIsOneOf = (
     return false;
   }
   seen.add(expression);
-  const name = getCalleeName(expression);
-  if (name !== null && names.has(name.split(".").at(-1) ?? "")) {
-    return true;
-  }
   const imported = resolveImport(context, expression);
   if (imported !== null) {
     return (
       names.has(imported.imported) && API_URL_MODULE.test(imported.moduleId)
     );
+  }
+  const name = getCalleeName(expression);
+  if (name !== null && names.has(name.split(".").at(-1) ?? "")) {
+    return true;
   }
   if (!isIdentifierReference(expression)) {
     return false;
@@ -302,36 +312,51 @@ const returnedValues = (fn: AstNode): unknown[] => {
 
 // The values `object.key` can hold when `object` is an object literal,
 // directly or through a same-file binding: the property spelled `key`, or
-// that property of an object it spreads. A URL object's `href` is the URL it
-// was built from. Any other object yields nothing to inspect.
-const propertyValues = (
+// that property of an object it spreads. Read right to left, so a later
+// property that is known to supply `key` hides everything before it; a spread
+// of an object not known here may or may not, so reading goes on past it.
+// Each value comes with the entry of the outermost literal that supplies it:
+// the property itself, or the spread it comes through.
+type PropertyValue = { value: unknown; entry: AstNode };
+type PropertyRead = { values: PropertyValue[]; supplied: boolean };
+
+const propertyRead = (
   context: Context,
   object: unknown,
   key: string,
   seen = new Set<unknown>(),
-): unknown[] => {
+): PropertyRead => {
   const value = boundValue(context, object);
-  if (value === null || seen.has(value)) {
-    return [];
+  if (value?.type !== "ObjectExpression" || seen.has(value)) {
+    return { values: [], supplied: false };
   }
   seen.add(value);
-  if (value.type !== "ObjectExpression") {
-    return key === "href" ? [value] : [];
-  }
   const properties = Array.isArray(value.properties) ? value.properties : [];
-  return properties.flatMap((property: unknown) => {
+  const values: PropertyValue[] = [];
+  for (const property of properties.toReversed()) {
     if (!isAstNode(property)) {
-      return [];
+      continue;
     }
     if (property.type === "SpreadElement") {
-      return propertyValues(context, property.argument, key, seen);
+      const spread = propertyRead(context, property.argument, key, seen);
+      for (const { value: spreadValue } of spread.values) {
+        values.push({ value: spreadValue, entry: property });
+      }
+      if (spread.supplied) {
+        return { values, supplied: true };
+      }
+      continue;
     }
-    return property.type === "Property" &&
+    if (
+      property.type === "Property" &&
       property.computed !== true &&
       getPropertyName(property.key) === key
-      ? [property.value]
-      : [];
-  });
+    ) {
+      values.push({ value: property.value, entry: property });
+      return { values, supplied: true };
+    }
+  }
+  return { values, supplied: false };
 };
 
 type ConcatPart =
@@ -373,39 +398,86 @@ const concatParts = (node: AstNode): ConcatPart[] | null => {
   return null;
 };
 
-// The start of each comma-separated `srcset` candidate: the URL text it
-// begins with (`*` for an interpolation right after it), or the value it
-// begins with.
+// The start of each `srcset` candidate, as the HTML parser splits them: a
+// URL runs to whitespace (a comma inside it is part of it; trailing commas
+// end the candidate), then descriptors run to a comma outside parentheses.
+// A candidate starts with its URL's text (`*` for each interpolation in it),
+// or with the value it is led by.
 const srcsetCandidateStarts = (parts: readonly ConcatPart[]): ConcatPart[] => {
   const starts: ConcatPart[] = [];
-  let atStart = true;
-  for (const [partIndex, part] of parts.entries()) {
+  let state: "between" | "url" | "descriptors" = "between";
+  let url = "";
+  let valueLed = false;
+  let inParentheses = false;
+  // Ends the URL and says whether its trailing comma also ends the candidate.
+  const endUrl = (): boolean => {
+    if (!valueLed) {
+      let end = url.length;
+      while (end > 0 && url.at(end - 1) === ",") {
+        end--;
+      }
+      starts.push({ type: "text", text: url.slice(0, end) });
+    }
+    const endsCandidate = url.endsWith(",");
+    url = "";
+    valueLed = false;
+    return endsCandidate;
+  };
+  for (const part of parts) {
     if (part.type === "value") {
-      if (atStart) {
+      if (state === "between") {
         starts.push(part);
-        atStart = false;
+        valueLed = true;
+        state = "url";
+      } else if (state === "url") {
+        url += "*";
       }
       continue;
     }
-    const segments = part.text.split(",");
-    for (const [index, segment] of segments.entries()) {
-      if (index > 0) {
-        atStart = true;
+    for (const char of part.text) {
+      const space = /\s/u.test(char);
+      switch (state) {
+        case "between":
+          if (!space && char !== ",") {
+            url = char;
+            state = "url";
+          }
+          break;
+        case "url":
+          if (space) {
+            state = endUrl() ? "between" : "descriptors";
+          } else {
+            url += char;
+          }
+          break;
+        case "descriptors":
+          if (char === "(") {
+            inParentheses = true;
+          } else if (char === ")") {
+            inParentheses = false;
+          } else if (char === "," && !inParentheses) {
+            state = "between";
+          }
+          break;
+        default:
+          state satisfies never;
+          return panic("Unhandled srcset parser state");
       }
-      const trimmed = segment.trimStart();
-      if (!atStart || trimmed === "") {
-        continue;
-      }
-      const interpolated =
-        index === segments.length - 1 &&
-        parts.at(partIndex + 1)?.type === "value";
-      const url =
-        (interpolated ? `${trimmed}*` : trimmed).split(/\s/u).at(0) ?? "";
-      starts.push({ type: "text", text: url });
-      atStart = false;
     }
   }
+  if (state === "url") {
+    endUrl();
+  }
   return starts;
+};
+
+// Whether a URL string brings its own origin (`https://…`, `//host/…`), so a
+// base `new URL` is given does not apply to it.
+const SCHEME_OR_HOST = /^(?:[a-z][a-z\d+.-]*:|\/\/)/iu;
+const suppliesOwnOrigin = (context: Context, node: unknown): boolean => {
+  const value = boundValue(context, node);
+  const lead = value === null ? null : concatParts(value)?.at(0);
+  return lead?.type === "text" && SCHEME_OR_HOST.test(lead.text.trimStart());
 };
 
 const isApiUrlValue = (context: Context, node: AstNode): boolean =>
@@ -487,7 +559,8 @@ const yieldsApiUrl = (
       break;
     }
     if (item.type === "property") {
-      for (const next of propertyValues(context, item.object, item.key)) {
+      for (const { value: next } of propertyRead(context, item.object, item.key)
+        .values) {
         follow(next, item.mode);
       }
       continue;
@@ -561,13 +634,23 @@ const yieldsApiUrl = (
             mode: item.mode,
           });
         }
+        // A URL object's `href` is the URL it was built from.
+        if (
+          key === "href" &&
+          boundValue(context, node.object)?.type !== "ObjectExpression"
+        ) {
+          follow(node.object, item.mode);
+        }
         break;
       }
       case "NewExpression":
-        // `new URL(path, base)` is on the API when either is.
+        // `new URL(path, base)` is on the API when the path is, or when the
+        // base is and the path takes its origin.
         if (isIdentifier(node.callee, "URL") && Array.isArray(node.arguments)) {
           follow(node.arguments.at(0), "url");
-          follow(node.arguments.at(1), "url");
+          if (!suppliesOwnOrigin(context, node.arguments.at(0))) {
+            follow(node.arguments.at(1), "url");
+          }
         }
         break;
       case "CallExpression":
@@ -580,132 +663,63 @@ const yieldsApiUrl = (
   return false;
 };
 
-// Whether a type annotation names `MediaSource`.
-const namesMediaSource = (annotation: unknown): boolean =>
-  everyNode(annotation).some(
-    (node) =>
-      node.type === "TSTypeReference" &&
-      isIdentifier(node.typeName, "MediaSource"),
-  );
-
-// A component (`<Card>`, `<Chat.Card>`), not an intrinsic element.
-const isComponentElement = (opening: unknown): boolean =>
-  isAstNode(opening) &&
-  isAstNode(opening.name) &&
-  (opening.name.type === "JSXMemberExpression" ||
-    /^[A-Z]/u.test(jsxName(opening.name) ?? ""));
-
-// Whether a value at `node` is used as a `MediaSource`: handed to
-// `useMediaSource`, passed as a component prop, or typed `MediaSource` where
-// it is declared, asserted or returned. A binding is followed to its reads.
-const flowsIntoMediaSource = (
-  context: Context,
-  node: AstNode,
-  seen = new Set<unknown>(),
-): boolean => {
-  let current = node;
-  for (;;) {
-    const parent = current.parent;
-    if (!isAstNode(parent) || seen.has(parent)) {
-      return false;
-    }
-    seen.add(parent);
-    switch (parent.type) {
-      case "AwaitExpression":
-      case "ChainExpression":
-      case "LogicalExpression":
-      case "ParenthesizedExpression":
-      case "TSNonNullExpression":
-        break;
-      case "ConditionalExpression":
-        if (parent.test === current) {
-          return false;
-        }
-        break;
-      case "TSAsExpression":
-      case "TSSatisfiesExpression":
-        if (namesMediaSource(parent.typeAnnotation)) {
-          return true;
-        }
-        break;
-      case "CallExpression":
-        return (
-          parent.callee !== current &&
-          getCalleeName(parent.callee)?.split(".").at(-1) === "useMediaSource"
-        );
-      case "JSXExpressionContainer":
-        return (
-          isAstNode(parent.parent) &&
-          parent.parent.type === "JSXAttribute" &&
-          isComponentElement(parent.parent.parent)
-        );
-      case "ArrowFunctionExpression":
-        return parent.body === current && namesMediaSource(parent.returnType);
-      case "ReturnStatement": {
-        let fn: unknown = parent.parent;
-        while (isAstNode(fn) && !FUNCTION_TYPES.has(fn.type)) {
-          fn = fn.parent;
-        }
-        return isAstNode(fn) && namesMediaSource(fn.returnType);
-      }
-      case "VariableDeclarator": {
-        if (parent.init !== current || !isIdentifierReference(parent.id)) {
-          return false;
-        }
-        if (namesMediaSource(parent.id.typeAnnotation)) {
-          return true;
-        }
-        const variable = resolveVariable(context, parent.id);
-        return (
-          variable?.references.some(
-            (reference) =>
-              !reference.isWrite() &&
-              isAstNode(reference.identifier) &&
-              flowsIntoMediaSource(context, reference.identifier, seen),
-          ) ?? false
-        );
-      }
-      default:
-        return false;
-    }
-    current = parent;
-  }
-};
-
-// The property `key` of an object literal, or null when it has none spelled
-// statically.
-const objectProperty = (object: unknown, key: string): AstNode | null => {
-  if (!isAstNode(object) || object.type !== "ObjectExpression") {
-    return null;
-  }
-  const properties = Array.isArray(object.properties) ? object.properties : [];
-  for (const property of properties) {
-    if (
-      isAstNode(property) &&
-      property.type === "Property" &&
-      property.computed !== true &&
-      getPropertyName(property.key) === key
-    ) {
-      return property;
-    }
-  }
-  return null;
-};
-
 // A `srcset` names a candidate list; every other source attribute one URL.
 const sourceMode = (name: string): ValueMode =>
   name.toLowerCase() === "srcset" ? "srcset" : "url";
 
-const mediaSourceValue = (attribute: AstNode, element: string): unknown => {
-  const names = MEDIA_SOURCE_ATTRIBUTES[element];
-  const name = jsxName(attribute.name);
-  if (names === undefined || name === null || !names.includes(name)) {
-    return null;
-  }
+// The value of a JSX attribute: its expression, or its literal.
+const attributeValue = (attribute: AstNode): unknown => {
   const value = attribute.value;
   return isAstNode(value) && value.type === "JSXExpressionContainer"
     ? value.expression
     : value;
+};
+
+// What sets a media element's source attribute `name`: the attribute itself,
+// or the property of a spread object. Read right to left, so a later
+// attribute or a spread known to supply it hides what comes before.
+const jsxSourceValues = (
+  context: Context,
+  attributes: readonly unknown[],
+  name: string,
+): { node: AstNode; value: unknown }[] => {
+  const found: { node: AstNode; value: unknown }[] = [];
+  for (const attribute of attributes.toReversed()) {
+    if (!isAstNode(attribute)) {
+      continue;
+    }
+    if (attribute.type === "JSXAttribute") {
+      if (jsxName(attribute.name) === name) {
+        found.push({ node: attribute, value: attributeValue(attribute) });
+        return found;
+      }
+      continue;
+    }
+    if (attribute.type === "JSXSpreadAttribute") {
+      const spread = propertyRead(context, attribute.argument, name);
+      for (const { value } of spread.values) {
+        found.push({ node: attribute, value });
+      }
+      if (spread.supplied) {
+        return found;
+      }
+    }
+  }
+  return found;
+};
+
+// Builds a `{ type: "url" }` media source: what its argument names, the
+// element loads as it is.
+const URL_MEDIA_SOURCE: ReadonlySet<string> = new Set(["urlMediaSource"]);
+
+// Receivers whose `.src` is a plain field, not a media element's: an object
+// or array literal, directly or through a same-file binding. Any other
+// receiver may be an element.
+const isPlainRecord = (context: Context, receiver: unknown): boolean => {
+  const value = boundValue(context, receiver);
+  return (
+    value?.type === "ObjectExpression" || value?.type === "ArrayExpression"
+  );
 };
 
 export default eslintCompatPlugin({
@@ -750,21 +764,48 @@ export default eslintCompatPlugin({
       },
       createOnce(context) {
         let ownsApiFiles = false;
-        // `createElement("img", { src })`: the same source as `<img src>`.
+        // A dated changed-lines rollout (scripts/guard-rollouts).
+        const report = (
+          node: AstNode,
+          messageId: "apiMediaUrl" | "apiFilePath",
+        ) => {
+          if (
+            guardEnforcesLine({
+              guard: "no-api-media-url",
+              file: filenameForContext(context),
+              line: context.sourceCode.getLocFromIndex(node.range[0]).line,
+            })
+          ) {
+            context.report({ node, messageId });
+          }
+        };
+        // `createElement("img", props)`: the same source as `<img {...props}>`.
         const reportCreatedMediaSource = (call: AstNode) => {
           const [type, props] = Array.isArray(call.arguments)
             ? call.arguments
             : [];
           const element = isStringLiteral(type) ? type.value : null;
-          const names =
-            element === null ? undefined : MEDIA_SOURCE_ATTRIBUTES[element];
-          for (const name of names ?? []) {
-            const property = objectProperty(props, name);
-            if (
-              property !== null &&
-              yieldsApiUrl(context, property.value, sourceMode(name))
-            ) {
-              context.report({ node: property, messageId: "apiMediaUrl" });
+          if (!isAstNode(props)) {
+            return;
+          }
+          // Written in the call, the diagnostic is on the entry that sets
+          // the source, the line an edit touches; read through a binding,
+          // on the props argument. One per node.
+          const literal = unwrapExpression(props)?.type === "ObjectExpression";
+          const reported = new Set<AstNode>();
+          for (const name of (element === null
+            ? undefined
+            : MEDIA_SOURCE_ATTRIBUTES.get(element)) ?? []) {
+            for (const { value, entry } of propertyRead(context, props, name)
+              .values) {
+              const node = literal ? entry : props;
+              if (
+                !reported.has(node) &&
+                yieldsApiUrl(context, value, sourceMode(name))
+              ) {
+                reported.add(node);
+                report(node, "apiMediaUrl");
+              }
             }
           }
         };
@@ -780,17 +821,24 @@ export default eslintCompatPlugin({
             if (name?.split(".").at(-1) === "createElement") {
               reportCreatedMediaSource(node);
             }
-            if (ownsApiFiles) {
+            const args: unknown[] = Array.isArray(node.arguments)
+              ? node.arguments
+              : [];
+            if (
+              calleeIsOneOf(context, node.callee, URL_MEDIA_SOURCE) &&
+              yieldsApiUrl(context, args.at(0))
+            ) {
+              report(node, "apiMediaUrl");
+            }
+            if (
+              ownsApiFiles ||
+              !calleeIsOneOf(context, node.callee, API_PATH_BUILDERS)
+            ) {
               return;
             }
-            if (!calleeIsOneOf(context, node.callee, API_PATH_BUILDERS)) {
-              return;
-            }
-            const path = Array.isArray(node.arguments)
-              ? pathShape(boundValue(context, node.arguments.at(0)))
-              : null;
+            const path = pathShape(boundValue(context, args.at(0)));
             if (path !== null && API_FILE_PATH.test(path)) {
-              context.report({ node, messageId: "apiFilePath" });
+              report(node, "apiFilePath");
             }
           },
           JSXOpeningElement(node: unknown) {
@@ -798,37 +846,20 @@ export default eslintCompatPlugin({
               return;
             }
             const element = jsxName(node.name);
-            if (element === null) {
-              return;
-            }
-            for (const attribute of node.attributes) {
-              if (!isAstNode(attribute) || attribute.type !== "JSXAttribute") {
-                continue;
+            const names =
+              element === null
+                ? undefined
+                : MEDIA_SOURCE_ATTRIBUTES.get(element);
+            for (const name of names ?? []) {
+              for (const { node: source, value } of jsxSourceValues(
+                context,
+                node.attributes,
+                name,
+              )) {
+                if (yieldsApiUrl(context, value, sourceMode(name))) {
+                  report(source, "apiMediaUrl");
+                }
               }
-              const value = mediaSourceValue(attribute, element);
-              const name = jsxName(attribute.name) ?? "";
-              if (
-                value !== null &&
-                yieldsApiUrl(context, value, sourceMode(name))
-              ) {
-                context.report({ node: attribute, messageId: "apiMediaUrl" });
-              }
-            }
-          },
-          // A `{ type: "url", url }` media source loads `url` as it is.
-          ObjectExpression(node: unknown) {
-            const type = objectProperty(node, "type");
-            const url = objectProperty(node, "url");
-            if (
-              isAstNode(node) &&
-              type !== null &&
-              url !== null &&
-              isStringLiteral(type.value) &&
-              type.value.value === "url" &&
-              yieldsApiUrl(context, url.value) &&
-              flowsIntoMediaSource(context, node)
-            ) {
-              context.report({ node: url, messageId: "apiMediaUrl" });
             }
           },
           AssignmentExpression(node: unknown) {
@@ -839,13 +870,14 @@ export default eslintCompatPlugin({
               MEDIA_SOURCE_PROPERTIES.has(
                 (getPropertyName(node.left.property) ?? "").toLowerCase(),
               ) &&
+              !isPlainRecord(context, node.left.object) &&
               yieldsApiUrl(
                 context,
                 node.right,
                 sourceMode(getPropertyName(node.left.property) ?? ""),
               )
             ) {
-              context.report({ node, messageId: "apiMediaUrl" });
+              report(node, "apiMediaUrl");
             }
           },
         };

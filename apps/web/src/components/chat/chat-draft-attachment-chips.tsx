@@ -24,6 +24,7 @@ import {
 import { DocumentIcon } from "@/components/document-icon";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
+import { urlMediaSource } from "@/lib/files/api-file-source";
 import type { PDFViewerCode, PDFViewerError } from "@/lib/pdf/pdf-errors";
 import { renderPdfFirstPagePreview } from "@/lib/pdf/pdf-first-page-preview";
 import { getDevicePixelRatio } from "@/lib/pdf/utils";
@@ -273,7 +274,7 @@ const ChatDraftPdfAttachment = ({
           }}
           thumbnail={
             current.type === "rendered"
-              ? { type: "url", url: current.src }
+              ? urlMediaSource(current.src)
               : undefined
           }
         />

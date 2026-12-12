@@ -53,6 +53,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import {
   EAGER_MEDIA_LOADING,
+  urlMediaSource,
   useMediaSource,
   USER_FILE_RENDITION,
   userFileOf,
@@ -121,7 +122,7 @@ export const toRenderableMediaSource = (
       ) {
         return null;
       }
-      return { type: "url", url: `data:${mimeType};base64,${source.value}` };
+      return urlMediaSource(`data:${mimeType};base64,${source.value}`);
     case "url": {
       if (mimeType && !mimeType.startsWith(mimePrefix)) {
         return null;
@@ -138,7 +139,7 @@ export const toRenderableMediaSource = (
       }
       const { protocol } = new URL(source.value);
       return protocol === "http:" || protocol === "https:"
-        ? { type: "url", url: source.value }
+        ? urlMediaSource(source.value)
         : null;
     }
     // A provider file handle has no browser URL.

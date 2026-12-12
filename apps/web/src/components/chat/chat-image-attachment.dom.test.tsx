@@ -12,6 +12,7 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { ChatImageAttachment } = await import("./chat-image-attachment");
+const { urlMediaSource } = await import("@/lib/files/api-file-source");
 const en = (await import("@/i18n/langs/en.json")).default;
 
 afterEach(() => {
@@ -32,9 +33,9 @@ test("a sent image whose thumbnail fails still opens its full picture", async ()
         <TooltipProvider>
           <ChatImageAttachment
             alt={ALT}
-            full={{ type: "url", url: FULL_URL }}
+            full={urlMediaSource(FULL_URL)}
             mimeType="image/png"
-            thumbnail={{ type: "url", url: THUMBNAIL_URL }}
+            thumbnail={urlMediaSource(THUMBNAIL_URL)}
           />
         </TooltipProvider>
       </IntlProvider>

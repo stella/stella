@@ -118,7 +118,7 @@ const thumbnail = apiUrl(\`/files/\${workspaceId}/thumbnail/\${fieldId}\`);`,
 });
 
 // Sampled from the shapes a media source takes besides JSX: a created element
-// and a `{ type: "url" }` source handed to useMediaSource.
+// and a `{ type: "url" }` source built by urlMediaSource.
 test("rejects an API URL in created media elements and URL media sources", async () => {
   expect(
     await lintSingleRule(
@@ -126,7 +126,7 @@ test("rejects an API URL in created media elements and URL media sources", async
       `const a = createElement("img", { alt: "", src: apiUrl("/exports/chart") });
 const b = React.createElement("video", { poster: toBrowserApiUrl(link), src: clip });
 const stored = apiFileUrl({ type: "user_file", fileId, rendition: "content" });
-const c = useMediaSource({ type: "url", url: stored }, EAGER_MEDIA_LOADING);
+const c = useMediaSource(urlMediaSource(stored), EAGER_MEDIA_LOADING);
 const d = createElement("source", { srcSet: \`\${apiUrl("/exports/chart")} 2x\` });`,
       MEDIA_RULE,
     ),
@@ -139,7 +139,7 @@ test("accepts created elements and URL media sources that are not API URLs", asy
       "no-api-media-url",
       `const a = createElement("img", { alt: "", src: objectUrl });
 const b = createElement("a", { href: apiUrl("/exports/chart") });
-const c = useMediaSource({ type: "url", url: draft.src }, EAGER_MEDIA_LOADING);
+const c = useMediaSource(urlMediaSource(draft.src), EAGER_MEDIA_LOADING);
 const d = { type: "link", url: apiUrl("/exports/chart") };`,
       MEDIA_RULE,
     ),
@@ -247,19 +247,156 @@ const g = <img alt="" src={cached ?? apiUrl("/exports/chart")} />;`,
   ).toEqual([8, 11, 13, 14]);
 });
 
-test("reads a URL source object as a media source only where it is one", async () => {
+test("reads a URL media source from its constructor, not from an object's shape", async () => {
   expect(
     await lintSingleRule(
       "no-api-media-url",
-      `const a: MediaSource = { type: "url", url: apiUrl("/exports/chart") };
-const b = <Card thumbnail={ready ? { type: "url", url: apiUrl("/exports/chart") } : undefined} />;
-const held = { type: "url", url: apiUrl("/exports/chart") };
-const c = useMediaSource(held, EAGER_MEDIA_LOADING);
-const sourceOf = (): MediaSource | null => ({ type: "url", url: apiUrl("/exports/chart") });
-const part = { type: "url", url: apiUrl("/exports/chart") };
-messages.push(part);
-const d = <img alt="" src={objectUrl} data-part={{ type: "url", url: apiUrl("/exports/chart") }} />;`,
+      `import { urlMediaSource } from "@/lib/files/api-file-source";
+import { urlMediaSource as other } from "@/lib/feeds/sources";
+const a = urlMediaSource(apiUrl("/exports/chart"));
+const held = ready ? apiUrl("/exports/chart") : placeholderUrl;
+const b = <Card thumbnail={urlMediaSource(held)} />;
+const c = <AuditRow item={{ type: "url", url: apiUrl("/exports/chart") }} />;
+const d = other(apiUrl("/exports/chart"));
+const e = urlMediaSource(objectUrl);`,
       MEDIA_RULE,
     ),
-  ).toEqual([1, 2, 3, 5]);
+  ).toEqual([3, 5]);
+});
+
+test("ignores a tag that is only an inherited object key", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = createElement("constructor", null);
+const b = createElement("toString", { src: apiUrl("/exports/chart") });
+const c = <constructor src={apiUrl("/exports/chart")} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([]);
+});
+
+test("rejects an interpolated user file rendition outside the owner", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = apiUrl(\`/user-files/\${fileId}/\${file.rendition}\`);
+const b = apiUrl(\`/user-files/\${fileId}/metadata\`);`,
+      {
+        plugin: "no-raw-api-url",
+        sourcePath: "apps/web/src/lib/user-files.ts",
+      },
+    ),
+  ).toEqual([1]);
+});
+
+test("takes a builder imported from another module as that module's, under any name", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `import { apiUrl } from "@/lib/other-service";
+import { apiUrl as aliased } from "@/lib/other-service";
+const a = <img alt="" src={apiUrl("/exports/chart")} />;
+const b = <img alt="" src={aliased("/exports/chart")} />;
+const c = apiUrl(\`/user-files/\${fileId}/content\`);`,
+      {
+        plugin: "no-raw-api-url",
+        sourcePath: "apps/web/src/lib/user-files.tsx",
+      },
+    ),
+  ).toEqual([]);
+});
+
+test("reads the property a later one does not replace", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const base = { src: apiUrl("/exports/chart") };
+const replaced = { ...base, src: cdnUrl };
+const a = <img alt="" src={replaced.src} />;
+const kept = { src: cdnUrl, ...base };
+const b = <img alt="" src={kept.src} />;
+const open = { src: apiUrl("/exports/chart"), ...unknownProps };
+const c = <img alt="" src={open.src} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([5, 7]);
+});
+
+test("splits a srcset where the HTML parser does", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <img alt="" srcSet="/cdn/a.png?pick=1,/api/x 2x" />;
+const b = <img alt="" srcSet="/cdn/a.png 1x, /api/x 2x" />;
+const c = <img alt="" srcSet="/cdn/a.png 1x,/v1/b.png 2x" />;
+const d = <img alt="" srcSet="/cdn/a.png,, /api/x 2x" />;
+const e = <img alt="" srcSet={\`/cdn/a.png (max-width: 1px, 2px) 1x, \${cdnUrl} 2x\`} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([2, 3, 4]);
+});
+
+test("resolves a URL against an API base only when it takes the base's origin", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = <img alt="" src={new URL("https://cdn.example.test/image.png", externalApiOrigin()).href} />;
+const b = <img alt="" src={new URL("//cdn.example.test/image.png", externalApiOrigin()).href} />;
+const c = <img alt="" src={new URL("v1/image", externalApiOrigin()).href} />;
+const d = <img alt="" src={new URL(path, externalApiOrigin()).href} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([3, 4]);
+});
+
+test("checks a media source spread from known props", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const props = { alt: "", src: apiUrl("/exports/chart") };
+const a = <img {...props} />;
+const b = createElement("img", props);
+const c = <img {...props} src={cdnUrl} />;
+const d = <img src={cdnUrl} {...props} />;
+const e = createElement("img", { ...props, src: cdnUrl });
+const f = <img {...unknownProps} />;`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([2, 3, 5]);
+});
+
+test("reports a created element's source on the line that sets it, once per node", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const a = createElement("img", {
+  alt: "",
+  src: apiUrl("/exports/chart"),
+});
+const props = { src: apiUrl("/exports/clip"), poster: apiUrl("/exports/still") };
+const b = createElement("video", props);
+const c = createElement("video", {
+  ...props,
+  controls: true,
+});`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([3, 6, 8]);
+});
+
+test("reads a source assignment as a request only on what may be an element", async () => {
+  expect(
+    await lintSingleRule(
+      "no-api-media-url",
+      `const draft = { src: "" };
+draft.src = apiUrl("/exports/chart");
+const image = new Image();
+image.src = apiUrl("/exports/chart");
+element.src = apiUrl("/exports/chart");
+const rows = [];
+rows.src = apiUrl("/exports/chart");`,
+      MEDIA_RULE,
+    ),
+  ).toEqual([4, 5]);
 });

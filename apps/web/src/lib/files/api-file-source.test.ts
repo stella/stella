@@ -10,9 +10,10 @@ import {
   mediaLoadFor,
   storageLinkFreshMs,
   storageLinkOptions,
+  urlMediaSource,
   USER_FILE_RENDITION,
 } from "@/lib/files/api-file-source";
-import type { ApiFile, MediaSource } from "@/lib/files/api-file-source";
+import type { ApiFile } from "@/lib/files/api-file-source";
 
 const thumbnail: ApiFile = {
   type: "user_file",
@@ -45,7 +46,7 @@ describe("how an element loads a source", () => {
   });
 
   test("a URL the page holds loads as it is on either origin", () => {
-    const source: MediaSource = { type: "url", url: "blob:local-preview" };
+    const source = urlMediaSource("blob:local-preview");
     const direct = { type: "direct", url: "blob:local-preview" } as const;
     expect(mediaLoadFor(source, "same-origin")).toEqual(direct);
     expect(mediaLoadFor(source, "cross-origin")).toEqual(direct);

@@ -25,6 +25,7 @@ import type { AttachmentChipOpen } from "@/components/chat/attachment-chip";
 import { DocumentIcon } from "@/components/document-icon";
 import {
   EAGER_MEDIA_LOADING,
+  urlMediaSource,
   useMediaSource,
 } from "@/lib/files/api-file-source";
 import type { MediaSource, MediaView } from "@/lib/files/api-file-source";
@@ -427,7 +428,7 @@ export const ChatDraftImageAttachment = ({
   const t = useTranslations();
   const previewSrc = useObjectUrl(file);
   const preview: MediaSource | undefined =
-    previewSrc === undefined ? undefined : { type: "url", url: previewSrc };
+    previewSrc === undefined ? undefined : urlMediaSource(previewSrc);
 
   return (
     <ChatThumbnailCard

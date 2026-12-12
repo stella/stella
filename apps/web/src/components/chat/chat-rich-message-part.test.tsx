@@ -82,12 +82,13 @@ describe("rich chat message parts", () => {
   });
 
   test("creates playable sources only for matching safe media", () => {
-    expect(
-      toRenderableMediaSource({
-        type: "audio",
-        source: { type: "data", value: "Zm9v", mimeType: "audio/mpeg" },
-      }),
-    ).toEqual({ type: "url", url: "data:audio/mpeg;base64,Zm9v" });
+    const inline = toRenderableMediaSource({
+      type: "audio",
+      source: { type: "data", value: "Zm9v", mimeType: "audio/mpeg" },
+    });
+    expect(inline?.type === "url" ? inline.url.href : inline).toBe(
+      "data:audio/mpeg;base64,Zm9v",
+    );
     // A stored file loads through its owner, not as a bare API URL.
     expect(
       toRenderableMediaSource({
