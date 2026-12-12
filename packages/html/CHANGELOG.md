@@ -1,5 +1,11 @@
 # @stll/html
 
+## 0.1.3
+
+### Patch Changes
+
+- [#10842](https://github.com/stella/stella/pull/10842) [`638631c`](https://github.com/stella/stella/commit/638631cb7e690267a40085e63a2a79c8e327428f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce per-node allocations in HTML serialization and selector option handling.
+
 ## 0.1.2
 
 ### Patch Changes
