@@ -2830,6 +2830,9 @@ const installPopulationBacklogFunction = async (db: PgliteSchemaDb) => {
       "migration.sql",
     ),
   ).filter((statement) => !executableSql(statement).startsWith("SET LOCAL"));
+  if (backlog.length !== 3) {
+    panic("Expected the backlog function, its PUBLIC revoke and its grant");
+  }
   for (const statement of backlog) {
     await db.execute(sql.raw(statement));
   }
