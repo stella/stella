@@ -19,7 +19,7 @@ import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limit
 
 import {
   notificationCursor,
-  readUnreadCount,
+  readUnreadCountInTx,
   toNotificationListItem,
 } from "./read-model";
 
@@ -87,9 +87,9 @@ const listNotifications = createSafeRootHandler(
       }
     }
 
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const { rows, unreadCount } = yield* Result.await(
+      safeDb(async (tx) => {
+        const pageRows = await tx
           .select({
             id: notifications.id,
             kind: notifications.kind,
@@ -105,16 +105,14 @@ const listNotifications = createSafeRootHandler(
           .from(notifications)
           .where(and(...conditions))
           .orderBy(desc(notifications.createdAt), desc(notifications.id))
-          .limit(limit + 1),
-      ),
-    );
-
-    // Counted server-side on every page so the badge is the truth for the
-    // whole history, not for the page the client happens to hold.
-    const unreadCount = yield* Result.await(
-      readUnreadCount(safeDb, {
-        organizationId: session.activeOrganizationId,
-        userId: user.id,
+          .limit(limit + 1);
+        // Counted server-side on every page so the badge is the truth for the
+        // whole history, not for the page the client happens to hold.
+        const unread = await readUnreadCountInTx(tx, {
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+        });
+        return { rows: pageRows, unreadCount: unread };
       }),
     );
 
