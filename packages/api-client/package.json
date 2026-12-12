@@ -16,13 +16,19 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/api-client"
   },
   "dependencies": {
-    "@stll/api-contract": "workspace:*",
-    "@stll/errors": "workspace:*",
-    "better-result": "catalog:"
+    "@stll/http-wire": "workspace:*"
   },
   "devDependencies": {
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
+    "better-result": "catalog:",
     "bun-types": "catalog:"
+  },
+  "files": [
+    "src/index.ts",
+    "src/scoped-response.ts"
+  ],
+  "peerDependencies": {
+    "better-result": "^3.0.1"
   }
 }

@@ -34,6 +34,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/png-encode/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
+  "packages/http-wire/src/**/*.ts",
   "apps/api/src/lib/data-sources/**/*.ts",
   "apps/api/src/db/online-migration-entries/**/*.ts",
   "packages/playwright-tools/src/**/*.ts",

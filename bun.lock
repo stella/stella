@@ -119,6 +119,7 @@
         "@stll/folio-core": "catalog:",
         "@stll/heic-decoder": "workspace:*",
         "@stll/html": "workspace:*",
+        "@stll/http-wire": "workspace:*",
         "@stll/infosoud": "workspace:*",
         "@stll/invoicing": "workspace:*",
         "@stll/legal-ast": "workspace:*",
@@ -869,14 +870,16 @@
       "name": "@stll/api-client",
       "version": "0.0.0",
       "dependencies": {
-        "@stll/api-contract": "workspace:*",
-        "@stll/errors": "workspace:*",
-        "better-result": "catalog:",
+        "@stll/http-wire": "workspace:*",
       },
       "devDependencies": {
         "@stll/property-testing": "workspace:*",
         "@stll/typescript-config": "workspace:*",
+        "better-result": "catalog:",
         "bun-types": "catalog:",
+      },
+      "peerDependencies": {
+        "better-result": "^3.0.1",
       },
     },
     "packages/api-contract": {
@@ -887,6 +890,7 @@
         "@stll/aho-corasick": "catalog:",
         "@stll/anonymize-chat": "workspace:*",
         "@stll/errors": "workspace:*",
+        "@stll/http-wire": "workspace:*",
         "@stll/legal-ast": "workspace:*",
         "@stll/template-conditions": "workspace:*",
         "@stll/text-normalize": "workspace:*",
@@ -1393,6 +1397,23 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "tsdown": "catalog:",
+      },
+    },
+    "packages/http-wire": {
+      "name": "@stll/http-wire",
+      "version": "0.0.0",
+      "dependencies": {
+        "@standard-schema/spec": "^1.1.0",
+      },
+      "devDependencies": {
+        "@stll/typescript-config": "workspace:*",
+        "better-result": "catalog:",
+        "bun-types": "catalog:",
+        "valibot": "catalog:",
+      },
+      "peerDependencies": {
+        "better-result": "^3.0.1",
+        "valibot": "^1.4.2",
       },
     },
     "packages/infosoud": {
@@ -3853,6 +3874,8 @@
     "@stll/heic-decoder": ["@stll/heic-decoder@workspace:packages/heic-decoder"],
 
     "@stll/html": ["@stll/html@workspace:packages/html"],
+
+    "@stll/http-wire": ["@stll/http-wire@workspace:packages/http-wire"],
 
     "@stll/infosoud": ["@stll/infosoud@workspace:packages/infosoud"],
 
