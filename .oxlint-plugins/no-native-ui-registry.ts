@@ -228,6 +228,10 @@ export const NO_NATIVE_UI_REGISTRY = {
     roles: ["dialog"],
     attributes: [{ name: "aria-modal" }],
   }),
+  "dialog-context": owned(
+    nativeRuleId("dialog"),
+    "dialog focus context provider; native dialogs are the dialog rule's",
+  ),
   "directional-icon": noNative("mirrors an icon under a right-to-left UI"),
   "document-identity-badge": noNative("a domain badge for a document"),
   "document-mark": noNative("file format artwork drawn as SVG"),
@@ -417,6 +421,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "a sheet is an edge-anchored dialog; native dialogs are the dialog rule's",
   ),
   sidebar: noNative("app navigation chrome"),
+  "sidebar-sizing": notComponent("shared sidebar width and cookie constants"),
   skeleton: owned(
     LOADER_RULE,
     "hand-rolled pulsing placeholders are reported there",
@@ -667,6 +672,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   ),
   dialog: webOnly(
     "a phone presents modal content as a page sheet (@stll/ui/sheet), which owns the platform's Modal",
+  ),
+  "dialog-context": webOnly(
+    "web dialog focus context; the phone uses native Modal via @stll/ui/sheet",
   ),
   "directional-icon": webOnly(
     "React Native mirrors layout for right-to-left itself",
