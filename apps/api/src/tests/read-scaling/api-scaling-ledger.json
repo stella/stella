@@ -1877,6 +1877,18 @@
       }
     },
     {
+      "id": "DELETE /v1/library/editions/:editionId/annotations/:annotationId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "DELETE /v1/library/works/:workId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "DELETE /v1/mcp/connections/:connectionId",
       "reason": {
         "type": "awaits-write-harness"
@@ -2243,13 +2255,6 @@
       }
     },
     {
-      "id": "POST /v1/clauses/export",
-      "reason": {
-        "type": "awaits-write-harness",
-        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
-      }
-    },
-    {
       "id": "GET /v1/contacts/export",
       "reason": {
         "type": "awaits-write-harness",
@@ -2541,6 +2546,12 @@
     },
     {
       "id": "PATCH /v1/invoices/:workspaceId/:invoiceId/lines/:lineId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PATCH /v1/library/editions/:editionId/annotations/:annotationId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3078,6 +3089,13 @@
       }
     },
     {
+      "id": "POST /v1/clauses/export",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
       "id": "POST /v1/clauses/import",
       "reason": {
         "type": "awaits-write-harness"
@@ -3566,6 +3584,30 @@
     },
     {
       "id": "POST /v1/invoices/:workspaceId/export",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/library/editions/:editionId/sections/:sectionId/annotations",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/library/imports/commit",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/library/works/:workId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/library/works/:workId/editions",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4917,6 +4959,18 @@
       }
     },
     {
+      "id": "PUT /v1/library/editions/:editionId/coverages",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PUT /v1/library/works",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PUT /v1/lists/:workspaceId",
       "reason": {
         "type": "awaits-write-harness"
@@ -4941,6 +4995,20 @@
       }
     },
     {
+      "id": "PUT /v1/organization-settings/ai-clients/members/:memberId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New member AI assistant access route; one member's rows by key, pending write scaling harness coverage."
+      }
+    },
+    {
+      "id": "PUT /v1/organization-settings/ai-clients/policy",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New AI assistant policy route; one policy row by key, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "PUT /v1/organization-settings/anonymization-blacklist",
       "reason": {
         "type": "awaits-write-harness"
@@ -4957,20 +5025,6 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "New SSO policy update route; pending write scaling harness coverage."
-      }
-    },
-    {
-      "id": "PUT /v1/organization-settings/ai-clients/members/:memberId",
-      "reason": {
-        "type": "awaits-write-harness",
-        "note": "New member AI assistant access route; one member's rows by key, pending write scaling harness coverage."
-      }
-    },
-    {
-      "id": "PUT /v1/organization-settings/ai-clients/policy",
-      "reason": {
-        "type": "awaits-write-harness",
-        "note": "New AI assistant policy route; one policy row by key, pending write scaling harness coverage."
       }
     },
     {

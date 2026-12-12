@@ -770,6 +770,16 @@ export const TRANSITIONS = {
         terminal: [],
       },
     },
+    options: {
+      stateIndependentColumns: [
+        "noteId",
+        "targetJurisdiction",
+        "targetEli",
+        "targetProvisionAnchor",
+        "targetDecisionId",
+        "targetReferenceLabel",
+      ],
+    },
   }),
   libraryEditions: defineLifecycle({
     table: libraryEditions,
@@ -782,6 +792,17 @@ export const TRANSITIONS = {
         },
         terminal: ["scanned"],
       },
+    },
+    options: {
+      stateIndependentColumns: [
+        "publicationYear",
+        "publisher",
+        "isbn",
+        "primaryActEliOverride",
+        "editorialCutoffDate",
+        "activeRevisionId",
+        "updatedBy",
+      ],
     },
   }),
   libraryIngestionJobs: LIBRARY_INGESTION_JOB_LIFECYCLE,
@@ -809,6 +830,14 @@ export const TRANSITIONS = {
         terminal: [],
       },
     },
+    options: {
+      stateIndependentColumns: [
+        "extractorVersion",
+        "completenessManifest",
+        "errorCode",
+        "errorMessage",
+      ],
+    },
   }),
   librarySourceFiles: defineLifecycle({
     table: librarySourceFiles,
@@ -821,6 +850,9 @@ export const TRANSITIONS = {
         },
         terminal: ["scanned"],
       },
+    },
+    options: {
+      stateIndependentColumns: ["derivedMetadata"],
     },
   }),
   sanctionsContactScreenings: SCREENING_COVERAGE_TRANSITIONS,

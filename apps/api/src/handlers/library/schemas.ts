@@ -21,7 +21,7 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 
 const trimmedString = (maxLength: number) =>
-  v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxLength));
+  v.pipe(v.string(), v.maxLength(maxLength), v.trim(), v.minLength(1));
 
 const nullableTrimmedString = (maxLength: number) =>
   v.nullable(trimmedString(maxLength));
@@ -67,8 +67,8 @@ export const listLibraryAnnotationsQuerySchema = v.strictObject({
 
 export const provisionBacklinksQuerySchema = v.strictObject({
   jurisdiction: trimmedString(16),
-  eli: trimmedString(LIBRARY_ELI_MAX_LENGTH),
-  anchor: trimmedString(256),
+  eli: trimmedString(128),
+  anchor: trimmedString(64),
   limit: v.optional(numberFromString(paginationLimitSchema(50))),
 });
 
@@ -128,7 +128,7 @@ export const updateLibraryWorkBodySchema = v.strictObject({
 });
 
 export const listLibraryWorksQuerySchema = v.strictObject({
-  query: v.exactOptional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
+  query: v.exactOptional(v.pipe(v.string(), v.maxLength(200), v.trim())),
 });
 
 export const uploadEditionMetadataFields = {

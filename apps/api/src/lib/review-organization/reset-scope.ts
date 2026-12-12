@@ -310,8 +310,11 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
     ],
     // Independent search history deletion barriers under one owner policy.
     ["search_history_country_clears", "search_history_tombstones"],
-    // Organization-wide internal library tables, removed together in one statement.
+    // Legal reader and organization-wide internal library tables, removed
+    // together in one statement.
     [
+      "legal_reader_annotations",
+      "legal_reader_answers",
       "library_citation_occurrences",
       "library_editions",
       "library_editorial_coverages",

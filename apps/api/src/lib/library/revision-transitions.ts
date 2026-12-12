@@ -52,6 +52,15 @@ export const LIBRARY_INGESTION_JOB_LIFECYCLE = defineLifecycle({
       terminal: [],
     },
   },
+  options: {
+    stateIndependentColumns: [
+      "leaseToken",
+      "leaseExpiresAt",
+      "nextAttemptAt",
+      "lastErrorCode",
+      "lastErrorMessage",
+    ],
+  },
 });
 
 export const findLibraryParseJobId = async ({
