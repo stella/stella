@@ -51,6 +51,10 @@ export const createBoundedIndicatorQuery = <Transaction>({
 const INDICATOR_WARNING_INTERVAL_MS = 10 * 60_000;
 const indicatorWarnings = new Map<string, number>();
 
+export const resetIndicatorWarningsForTesting = () => {
+  indicatorWarnings.clear();
+};
+
 export type IndicatorFailureCause =
   | "function_missing"
   | "execute_denied"

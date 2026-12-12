@@ -1,14 +1,17 @@
-import { expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
 
 import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
 
 import { CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL } from "@/api/db/corpus-schema-lane";
+import { resetIndicatorWarningsForTesting } from "@/api/db/indicator-query";
 import {
   createReconcileCaseLawDecisionIdentifiersTask,
   DECISION_IDENTIFIER_RECONCILIATION_PAGES_PER_RUN,
 } from "@/api/lib/scheduler/tasks/case-law-decision-identifier-reconciliation";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+beforeEach(resetIndicatorWarningsForTesting);
 
 const verdictOf = (kind: VerdictKind): Verdict => ({ kind, signals: [] });
 

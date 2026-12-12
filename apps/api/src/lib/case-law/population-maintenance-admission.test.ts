@@ -1,6 +1,10 @@
-import { expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
+
+import { resetIndicatorWarningsForTesting } from "@/api/db/indicator-query";
 
 import { admitCaseLawPopulationMaintenance } from "./population-maintenance-admission";
+
+beforeEach(resetIndicatorWarningsForTesting);
 
 test.each([
   { pending: 8193, expected: "stop" },
@@ -43,7 +47,7 @@ test("a missing function holds after one bounded call and warns once", async () 
   const verdict = await admitCaseLawPopulationMaintenance({
     warn,
     tableName: "case_law_decisions",
-    clock: () => -600_000,
+    clock: () => 0,
     verdict: { kind: "normal", signals: [] },
     query,
   });
@@ -80,7 +84,7 @@ test.each(failures)(
     const verdict = await admitCaseLawPopulationMaintenance({
       warn,
       tableName: "case_law_decisions",
-      clock: () => failures.indexOf(failure) * 600_000,
+      clock: () => 0,
       verdict: { kind: "normal", signals: [] },
       query: async () => {
         switch (failure) {
@@ -136,7 +140,7 @@ test("a missing function preserves an injected stop verdict", async () => {
   const verdict = await admitCaseLawPopulationMaintenance({
     warn: mock(() => undefined),
     tableName: "case_law_decisions",
-    clock: () => failures.length * 600_000,
+    clock: () => 0,
     verdict: { kind: "stop", signals: [] },
     query: async () => {
       throw Object.assign(new TypeError("undefined function"), {
