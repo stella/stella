@@ -24,6 +24,7 @@ import {
 import { DocumentIcon } from "@/components/document-icon";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
+import { urlMediaSource } from "@/lib/files/api-file-source";
 import type { PDFViewerCode, PDFViewerError } from "@/lib/pdf/pdf-errors";
 import { renderPdfFirstPagePreview } from "@/lib/pdf/pdf-first-page-preview";
 import { getDevicePixelRatio } from "@/lib/pdf/utils";
@@ -271,7 +272,11 @@ const ChatDraftPdfAttachment = ({
             label: t("common.remove"),
             onRemove: () => onRemove(item.id),
           }}
-          thumbnailSrc={current.type === "rendered" ? current.src : undefined}
+          thumbnail={
+            current.type === "rendered"
+              ? urlMediaSource(current.src)
+              : undefined
+          }
         />
       );
     default:

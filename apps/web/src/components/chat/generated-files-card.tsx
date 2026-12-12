@@ -31,8 +31,12 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import {
+  apiFileUrl,
+  USER_FILE_RENDITION,
+  userFileOf,
+} from "@/lib/files/api-file-source";
 import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
-import { getUserFileContentUrl } from "@/lib/user-files";
 import { downloadFile } from "@/lib/utils";
 
 const FALLBACK_ZIP_NAME = "stella-files.zip";
@@ -60,9 +64,13 @@ const resolveGeneratedFiles = (
     const title = filename ?? fallbackLabel;
     const mimeType = getPartMimeType(part);
     const url = part.source.value;
-    const contentUrl = url.startsWith(DATA_URL_PREFIX)
-      ? url
-      : getUserFileContentUrl(url);
+    const content = userFileOf(url, USER_FILE_RENDITION.content);
+    let contentUrl: string | null = null;
+    if (url.startsWith(DATA_URL_PREFIX)) {
+      contentUrl = url;
+    } else if (content !== null) {
+      contentUrl = apiFileUrl(content);
+    }
     return {
       key: `${filename ?? "file"}-${String(index)}`,
       title,

@@ -1,3 +1,5 @@
+import { signedObjectOrigin } from "@stll/api-contract/s3-addressing";
+
 import { createRandomValue } from "@/lib/uuid";
 
 export type ContentSecurityPolicyEnvironment = {
@@ -13,23 +15,6 @@ export type ContentSecurityPolicyEnvironment = {
 };
 
 const origin = (url: string): string => new URL(url).origin;
-
-const isAwsS3Endpoint = (endpoint: string): boolean => {
-  const hostname = new URL(endpoint).hostname.toLowerCase();
-  return hostname.includes("s3") && hostname.endsWith(".amazonaws.com");
-};
-
-export const documentsBucketOrigin = (
-  endpoint: string,
-  bucket: string,
-): string => {
-  const parsed = new URL(endpoint);
-  if (!isAwsS3Endpoint(endpoint)) {
-    return parsed.origin;
-  }
-  parsed.hostname = `${bucket}.${parsed.hostname}`;
-  return parsed.origin;
-};
 
 export const createContentSecurityPolicyNonce = (): string =>
   createRandomValue();
@@ -66,10 +51,10 @@ export const buildContentSecurityPolicy = (
   const collabOrigin = environment.collabUrl
     ? origin(environment.collabUrl)
     : null;
-  const documentOrigin = documentsBucketOrigin(
-    environment.documentsEndpoint,
-    environment.documentsBucket,
-  );
+  const documentOrigin = signedObjectOrigin({
+    endpoint: environment.documentsEndpoint,
+    bucket: environment.documentsBucket,
+  });
   const sandboxOrigins = [...new Set(environment.sandboxUrls.map(origin))];
   const connectSources = [
     "'self'",
@@ -95,7 +80,10 @@ export const buildContentSecurityPolicy = (
     `connect-src ${[...new Set(connectSources)].join(" ")}`,
     "worker-src 'self' blob:",
     `frame-src 'self' blob: ${sandboxOrigins.join(" ")}`,
-    "media-src 'self' blob: data:",
+    // A stored file the page shows loads from its storage link (an API on
+    // another origin answers the link, `useMediaSource`); same-origin, the
+    // API redirects there.
+    `media-src 'self' blob: data: ${documentOrigin}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

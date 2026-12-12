@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 
 import { ENTITY_KINDS } from "@stll/api-contract";
@@ -69,26 +70,29 @@ describe("EntityKindIcon thumbnails", () => {
     fileThumbnail: typeof thumbnail | null,
   ) =>
     renderToStaticMarkup(
-      <EntityKindIcon
-        className="size-4 shrink-0"
-        fileName="file"
-        kind="document"
-        mimeType={mimeType}
-        thumbnail={fileThumbnail}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <EntityKindIcon
+          className="size-4 shrink-0"
+          fileName="file"
+          kind="document"
+          mimeType={mimeType}
+          thumbnail={fileThumbnail}
+        />
+      </QueryClientProvider>,
     );
 
   // The image sits next to the file name, so it takes the icon's box and
-  // adds no second accessible name to the row.
-  test("an image with a preview draws it, decorative, in the icon's box", () => {
+  // adds no second accessible name to the row. The test API is on another
+  // origin than the page, so the server draws the box and the browser asks
+  // for the storage link (`file-thumbnail.dom.test.tsx`).
+  test("an image with a preview holds the icon's box for it, decorative", () => {
     const markup = documentIcon("image/png", thumbnail);
 
-    expect(markup).toStartWith("<img");
-    expect(markup).toContain('alt=""');
-    expect(markup).toContain('loading="lazy"');
-    expect(markup).toContain('decoding="async"');
-    expect(markup).toContain("/files/matter-1/thumbnail/field-1");
+    expect(markup).toStartWith("<span");
+    expect(markup).toContain('data-thumbnail="pending"');
     expect(markup).toContain("size-4 shrink-0");
+    expect(markup).not.toContain("<svg");
+    expect(markup).not.toContain("/files/matter-1/thumbnail/field-1");
   });
 
   test("an image without a preview keeps its type icon", () => {

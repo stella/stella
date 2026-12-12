@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 
-import { USER_FILE_DELIVERY } from "@stll/api-contract/user-file-url";
+import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { createTestState } from "@stll/test-state";
 
@@ -123,7 +123,7 @@ const contextFor = <T>(
     ...fields,
   });
 
-const REDIRECT_QUERY = { delivery: USER_FILE_DELIVERY.redirect };
+const REDIRECT_QUERY = { delivery: LINK_DELIVERY.redirect };
 
 const expectResponse = (value: unknown) => {
   expect(value).toBeInstanceOf(Response);
