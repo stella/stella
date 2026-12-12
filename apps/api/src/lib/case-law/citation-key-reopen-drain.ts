@@ -60,7 +60,6 @@ export const claimNextKeyReopen = async (
     order: sql`next_attempt_at, id`,
     ready: keyIndexReady,
   });
-  // audit: skip — reservation only, the scheduler records page outcomes
   const claimed = await asIngestionRole(
     tx,
     async () =>

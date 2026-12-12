@@ -59,7 +59,6 @@ export const claimNextHostReopen = async (
     queue: caseLawCitationHostReopens,
     order: sql`last_stepped_at NULLS FIRST, id`,
   });
-  // audit: skip — reservation only, the scheduler records page outcomes
   const claimed = await asIngestionRole(
     tx,
     async () =>

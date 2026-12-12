@@ -11,7 +11,7 @@ import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import {
   type CitationReopenDrainOptions,
   createCitationReopenDrainTask,
-} from "./case-law-citation-reopen-drain";
+} from "./case-law-citation-host-reopen-drain";
 
 export const DRAIN_CASE_LAW_CITATION_KEY_REOPENS_TASK =
   "caseLaw.drainCitationKeyReopens" as const;
