@@ -779,114 +779,56 @@ const LibraryCatalogueHeader = ({
   const format = useFormatter();
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
-      <nav
-        aria-label={t("internalLibrary.title")}
-        className="flex flex-wrap items-center gap-1"
-      >
-        {(
-          [
-            {
-              id: "all",
-              label: t("internalLibrary.allBooks"),
-              count: allWorksCount,
-            },
-            {
-              id: "commentaries",
-              label: t("internalLibrary.commentariesTab"),
-              count: commentariesCount,
-            },
-            {
-              id: "references",
-              label: t("internalLibrary.referencesTab"),
-              count: referencesCount,
-            },
-            ...(processingCount > 0
-              ? [
-                  {
-                    id: "processing" as const,
-                    label: t("internalLibrary.processingTab"),
-                    count: processingCount,
-                  },
-                ]
-              : []),
-          ] as const
-        ).map((tab) => (
-          <Button
-            key={tab.id}
-            onClick={() => onTabChange(tab.id)}
-            size="xs"
-            variant={activeTab === tab.id ? "secondary" : "ghost"}
-          >
-            <span>{tab.label}</span>
-            <span className="text-muted-foreground text-2xs tabular-nums">
-              {format.number(tab.count)}
-            </span>
-          </Button>
-        ))}
-      </nav>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="w-52 lg:w-64">
-          <Input
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder={t("internalLibrary.searchBooksPlaceholder")}
-            size="sm"
-            value={searchQuery}
-          />
-        </div>
-
-        {jurisdictions.length > 1 ? (
-          <Select
-            onValueChange={(val) => {
-              if (typeof val === "string") {
-                onJurisdictionChange(val);
-              }
-            }}
-            value={jurisdictionFilter}
-          >
-            <SelectTrigger size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="all">
-                {t("internalLibrary.allJurisdictions")}
-              </SelectItem>
-              {jurisdictions.map((jur) => (
-                <SelectItem key={jur} value={jur}>
-                  {jur}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        ) : null}
-
-        <Select
-          onValueChange={(val) => {
-            if (val === "updated" || val === "title" || val === "year") {
-              onSortChange(val);
-            }
-          }}
-          value={sortBy}
+    <header className="flex flex-col gap-2 border-b px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <nav
+          aria-label={t("internalLibrary.title")}
+          className="flex flex-wrap items-center gap-1"
         >
-          <SelectTrigger size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="updated">
-              {t("internalLibrary.sortUpdated")}
-            </SelectItem>
-            <SelectItem value="title">
-              {t("internalLibrary.sortTitle")}
-            </SelectItem>
-            <SelectItem value="year">
-              {t("internalLibrary.sortYear")}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
+          {(
+            [
+              {
+                id: "all",
+                label: t("internalLibrary.allBooks"),
+                count: allWorksCount,
+              },
+              {
+                id: "commentaries",
+                label: t("internalLibrary.commentariesTab"),
+                count: commentariesCount,
+              },
+              {
+                id: "references",
+                label: t("internalLibrary.referencesTab"),
+                count: referencesCount,
+              },
+              ...(processingCount > 0
+                ? [
+                    {
+                      id: "processing" as const,
+                      label: t("internalLibrary.processingTab"),
+                      count: processingCount,
+                    },
+                  ]
+                : []),
+            ] as const
+          ).map((tab) => (
+            <Button
+              key={tab.id}
+              onClick={() => onTabChange(tab.id)}
+              size="xs"
+              variant={activeTab === tab.id ? "secondary" : "ghost"}
+            >
+              <span>{tab.label}</span>
+              <span className="text-muted-foreground text-2xs tabular-nums">
+                {format.number(tab.count)}
+              </span>
+            </Button>
+          ))}
+        </nav>
 
         {canCreate ? (
-          <>
+          <div className="flex shrink-0 items-center gap-1.5">
             <Button
               disabled={isInspecting}
               disabledReason={t("internalLibrary.inspecting")}
@@ -917,8 +859,72 @@ const LibraryCatalogueHeader = ({
                 </MenuItem>
               </MenuPopup>
             </Menu>
-          </>
+          </div>
         ) : null}
+      </div>
+
+      <div className="flex items-center gap-2">
+        <div className="min-w-48 flex-1 sm:max-w-sm">
+          <Input
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder={t("internalLibrary.searchBooksPlaceholder")}
+            size="sm"
+            value={searchQuery}
+          />
+        </div>
+
+        {jurisdictions.length > 1 ? (
+          <div className="w-28 shrink-0">
+            <Select
+              onValueChange={(val) => {
+                if (typeof val === "string") {
+                  onJurisdictionChange(val);
+                }
+              }}
+              value={jurisdictionFilter}
+            >
+              <SelectTrigger size="sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="all">
+                  {t("internalLibrary.allJurisdictions")}
+                </SelectItem>
+                {jurisdictions.map((jur) => (
+                  <SelectItem key={jur} value={jur}>
+                    {jur}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        ) : null}
+
+        <div className="w-44 shrink-0">
+          <Select
+            onValueChange={(val) => {
+              if (val === "updated" || val === "title" || val === "year") {
+                onSortChange(val);
+              }
+            }}
+            value={sortBy}
+          >
+            <SelectTrigger size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="updated">
+                {t("internalLibrary.sortUpdated")}
+              </SelectItem>
+              <SelectItem value="title">
+                {t("internalLibrary.sortTitle")}
+              </SelectItem>
+              <SelectItem value="year">
+                {t("internalLibrary.sortYear")}
+              </SelectItem>
+            </SelectPopup>
+          </Select>
+        </div>
       </div>
     </header>
   );
