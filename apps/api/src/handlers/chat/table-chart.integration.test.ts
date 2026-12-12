@@ -4,9 +4,9 @@ import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { TableChartDecisionCaller } from "@/api/handlers/chat/table-chart-plan";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -64,10 +64,7 @@ const runTableChart = async (decide: TableChartDecisionCaller) =>
       getAccessibleWorkspaces: async () => [],
       getWorkspaceAccess: async () => null,
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu" as const,
-      promptCachingEnabled: false,
+      getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
       recordAuditEvent: noopAuditRecorder,
       request: new Request("http://localhost/v1/chat/table-chart"),
       route: "/v1/chat/table-chart" satisfies ApiRoutePath,

@@ -932,10 +932,17 @@ const readChatStream = async ({
   // Kept outside the request so a stream that breaks part way still reports
   // the last event it delivered.
   let lastId = lastEventId;
+  const isAborted = () => signal.aborted;
   const ended = await withAccessToken(source, async (token) => {
+    if (isAborted()) {
+      return Result.ok({ lastEventId: lastId });
+    }
     const connectMs = streamConnectTimeout(body?.length ?? 0);
     const attempts: ChatAttempt[] = [];
     const open = async (deadlineMs: number) => {
+      if (isAborted()) {
+        return await Promise.reject(new DOMException("Aborted", "AbortError"));
+      }
       const controller = new AbortController();
       const abort = () => {
         controller.abort();
@@ -973,10 +980,13 @@ const readChatStream = async ({
         : (await openChatCommand({ connectMs, open, signal })).mapError(
             ({ error }) => error,
           );
-    const release = () => {
-      for (const { abort, deadline } of attempts) {
-        clearTimeout(deadline);
-        signal.removeEventListener("abort", abort);
+    const release = (winner?: ChatAttempt) => {
+      for (const entry of attempts) {
+        clearTimeout(entry.deadline);
+        signal.removeEventListener("abort", entry.abort);
+        if (entry !== winner) {
+          entry.abort();
+        }
       }
     };
     if (Result.isError(opened)) {
@@ -1063,7 +1073,7 @@ const readChatStream = async ({
               cause,
             }),
     });
-    release();
+    release(attempt);
     if (Result.isError(read)) {
       return signal.aborted
         ? Result.ok({ lastEventId: lastId })

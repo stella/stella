@@ -1081,11 +1081,11 @@ const generateDecisionAnalysis = createSafeRootHandler(
     query,
     session,
     scopedDb,
-    orgAIConfig,
-    orgAIConfigStatus,
-    promptCachingEnabled,
     user,
+    getOrgAISettings,
   }) {
+    const { orgAIConfig, orgAIConfigStatus, promptCachingEnabled } =
+      await getOrgAISettings();
     // AI availability is enforced inside generateAnalysis, after its stored
     // and in-flight branches, so finished analyses stay readable when the
     // fast model role is unavailable.

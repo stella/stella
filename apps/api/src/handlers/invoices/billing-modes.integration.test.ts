@@ -22,7 +22,6 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import {
@@ -34,6 +33,7 @@ import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   removeIssuingSeller,
   seedIssuingSeller,
@@ -167,9 +167,7 @@ const context = <TContext extends SafeHandlerLogContext>(
     getAccessibleWorkspaces: async () => [{ id: ids.wsA2, status: "active" }],
     recordAuditEvent,
     createAuditRecorder: () => recordAuditEvent,
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
   });
 const seedEntry = async (billable = true) => {
   const id = createSafeId<"timeEntry">();

@@ -140,7 +140,7 @@ const callArgumentsFit = (body: unknown) => {
   return (
     Result.isOk(serialized) &&
     typeof serialized.value === "string" &&
-    new TextEncoder().encode(serialized.value).byteLength <=
+    Buffer.byteLength(serialized.value) <=
       STELLA_MCP_APP_LIMITS.callArgumentsBytes
   );
 };

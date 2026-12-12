@@ -6,6 +6,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { TimerWorkspaceChange } from "@/api/lib/push/timer-activity-queue";
 import { aggregateRecorder } from "@/api/tests/fixtures/aggregate-lock-order";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -27,7 +28,7 @@ const createContext = ({
     safeDb,
     scopedDb,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     request: new Request("https://api.example.test/v1/workspaces/ws_test123"),
     route: "/v1/workspaces/:workspaceId" satisfies ApiRoutePath,
     session: {

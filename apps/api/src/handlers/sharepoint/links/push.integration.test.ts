@@ -30,6 +30,7 @@ import { createTestState } from "@stll/test-state";
 
 import {
   entities,
+  fields,
   organizationSettings,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
   sharepointConnections,
@@ -67,8 +68,10 @@ import {
 import {
   connectSharepointMember,
   currentDocumentFile,
+  documentVersionCount,
   importSharepointDocument,
   SHAREPOINT_TEST_ACCESS_TOKEN,
+  writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
@@ -93,6 +96,8 @@ const ITEM_ID = "01LETTER";
 const TAGS = {
   original: { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' },
   edited: { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' },
+  // A rename or a move: a new ETag over the same content.
+  renamed: { eTag: '"{7A3C},3"', cTag: '"c:{7A3C},1"' },
 } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
 const ACCESS_TOKEN = v.parse(secretSchema, SHAREPOINT_TEST_ACCESS_TOKEN);
@@ -201,10 +206,16 @@ const push = async (
       ),
   );
 
-/** The push library call, with the given way of recognising a write. */
-const pushWith = async (
+/**
+ * The push library call for the document as it stands, with the given way of
+ * recognising a write; it runs inside the caller's fetch scope. `afterRead`
+ * runs once the push has read the link and the document, as a request that
+ * lands in between would.
+ */
+const pushCallWith = async (
   entityId: SafeId<"entity">,
   recognise: RecognisePush,
+  afterRead: () => Promise<void> = async () => {},
 ) => {
   const safeDb = safeDbOf();
   const found =
@@ -217,27 +228,35 @@ const pushWith = async (
   const link =
     syncedPushableLink(found) ?? panic("The document's link is not synced");
   const { versionId } = await currentDocumentFile(fixture, entityId);
-  return (
-    await withTestFetch(
-      graph.fetch,
-      async () =>
-        await pushLinkedDocument({
-          accessToken: ACCESS_TOKEN,
-          link,
-          version: { id: versionId, bytes: fakeGraphBytes(TAGS.original.cTag) },
-          writer: {
-            safeDb,
-            organizationId: ids.orgA,
-            workspaceId: ids.wsA1,
-            userId: ids.userA1,
-            recordAuditEvent,
-          },
-          recognise,
-          now: new Date(testClock.now()),
-        }),
-    )
-  ).unwrap();
+  await afterRead();
+  return async () =>
+    (
+      await pushLinkedDocument({
+        accessToken: ACCESS_TOKEN,
+        link,
+        version: { id: versionId, bytes: fakeGraphBytes(TAGS.original.cTag) },
+        writer: {
+          safeDb,
+          organizationId: ids.orgA,
+          workspaceId: ids.wsA1,
+          userId: ids.userA1,
+          recordAuditEvent,
+        },
+        recognise,
+        now: new Date(testClock.now()),
+      })
+    ).unwrap();
 };
+
+const pushWith = async (
+  entityId: SafeId<"entity">,
+  recognise: RecognisePush,
+  afterRead?: () => Promise<void>,
+) =>
+  await withTestFetch(
+    graph.fetch,
+    await pushCallWith(entityId, recognise, afterRead),
+  );
 
 const refusalOf = (answer: unknown) => {
   if (!(answer instanceof HttpStatusResponse)) {
@@ -408,7 +427,7 @@ describe("pushing a document to its file", () => {
     expect(operations()).toContain("sharepoint_file_pushed");
   });
 
-  test("a file changed in SharePoint is never overwritten; the link keeps its status", async () => {
+  test("a file changed in SharePoint is never overwritten; the link waits for a person", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
     graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
@@ -423,15 +442,154 @@ describe("pushing a document to its file", () => {
     expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(TAGS.edited.eTag);
     expect(graph.writes()).toBe(0);
     expect(await storedLink(entityId)).toMatchObject({
-      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      status: SHAREPOINT_FILE_LINK_STATUS.pushRefused,
       syncedVersionId: before.syncedVersionId,
     });
     expect(await attemptsOf(entityId)).toMatchObject([
       { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused },
     ]);
+
+    const again = refusalOf(await push(entityId));
+
+    expect(again.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    expect(graph.writes()).toBe(0);
   });
 
-  test("a locked file refuses the push; once it is closed the push writes it", async () => {
+  test("a refusal over a file that only moved is lifted by a re-import, and the newer version is then written", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    // The link holds the imported version; a newer one waits to be pushed.
+    const imported = await currentDocumentFile(fixture, entityId);
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ syncedVersionId: imported.versionId })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    const local = await writeLocalVersion(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.renamed);
+
+    refusalOf(await push(entityId));
+    expect((await storedLink(entityId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+    );
+
+    // SharePoint holds the content the document last took: the import has
+    // no file to add, and the newer version stays the current one.
+    const reimported = (
+      await importSharepointDocument(fixture, {
+        graph,
+        driveId: DRIVE_ID,
+        itemId: ITEM_ID,
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      })
+    ).unwrap();
+
+    expect(reimported.status).toBe("unchanged");
+    expect(await documentVersionCount(fixture, entityId)).toBe(2);
+    expect((await currentDocumentFile(fixture, entityId)).versionId).toBe(
+      local.entityVersionId,
+    );
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: TAGS.renamed.eTag,
+    });
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(graph.writes()).toBe(1);
+    expect((await storedLink(entityId)).syncedVersionId).toBe(
+      local.entityVersionId,
+    );
+  });
+
+  test("a blocked link whose version was deleted has nothing to write and returns to in sync", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    // The blocked version is gone: the document is back at the version the
+    // file holds.
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ syncedVersionId: versionId })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    const sessions = uploadSessions();
+    events = [];
+
+    expect(await push(entityId)).toMatchObject({
+      result: "in_sync",
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+    expect(uploadSessions()).toBe(sessions);
+    expect(operations()).toEqual(["sharepoint_link_status_changed"]);
+  });
+
+  test("a version saved while the push runs keeps the link blocked", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ syncedVersionId: versionId })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+
+    // The push read the synced version as the current one; the save lands
+    // before it moves the link.
+    const outcome = await pushWith(
+      entityId,
+      recognisePushConservatively,
+      async () => {
+        await writeLocalVersion(fixture, entityId);
+      },
+    );
+
+    expect(outcome).toEqual({ type: "superseded" });
+    expect((await storedLink(entityId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
+    );
+  });
+
+  test("a document whose current version holds no file is refused before any Graph call", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await testDb.delete(fields).where(eq(fields.entityVersionId, versionId));
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.status).toBe(409);
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.noFileContent,
+    });
+    expect(graph.requests).toEqual([]);
+    expect(await attemptsOf(entityId)).toEqual([]);
+  });
+
+  test("a pushed document whose file then moved on is not reported in sync", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    await push(entityId);
+    // The background check saw the file change after the push.
+    await testDb
+      .update(sharepointFileLinks)
+      .set({
+        status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        seenEtag: TAGS.edited.eTag,
+        seenAt: new Date(testClock.now()),
+      })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    expect(uploadSessions()).toBe(1);
+  });
+
+  test("a locked file blocks the push; once it is closed the push writes it", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
     graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
@@ -443,7 +601,7 @@ describe("pushing a document to its file", () => {
       code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
     });
     expect((await storedLink(entityId)).status).toBe(
-      SHAREPOINT_FILE_LINK_STATUS.inSync,
+      SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
     );
 
     graph.refuseItem(DRIVE_ID, ITEM_ID, null);
@@ -451,6 +609,26 @@ describe("pushing a document to its file", () => {
       result: "pushed",
       link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
     });
+  });
+
+  test("a file open in an editor refuses every push as locked, and is written once closed", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.lock(DRIVE_ID, ITEM_ID, true);
+
+    const first = refusalOf(await push(entityId));
+    const second = refusalOf(await push(entityId));
+
+    expect(first.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+    });
+    expect(second.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+    });
+    expect(graph.openSessions()).toBe(0);
+
+    graph.lock(DRIVE_ID, ITEM_ID, false);
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
   });
 
   test("a full library refuses the write and leaves the link as it was", async () => {
@@ -524,9 +702,9 @@ describe("a write whose answer never came", () => {
 
     expect(graph.writes()).toBe(1);
     expect(outcome).toMatchObject({ type: "refused" });
-    expect(await attemptsOf(entityId)).toMatchObject([
-      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused },
-    ]);
+    expect((await storedLink(entityId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+    );
   });
 
   test("a lost commit answer recognised as the write settles the link on the file's tags", async () => {
@@ -602,6 +780,70 @@ describe("a write whose answer never came", () => {
       status: SHAREPOINT_FILE_LINK_STATUS.inSync,
       syncedVersionId: versionId,
       remoteEtag: TAGS.edited.eTag,
+    });
+  });
+
+  test("two pushes that find the same crashed attempt settle it once, and one writes the file", async () => {
+    const entityId = await seedUnpushedDocument();
+    await seedStartedAttempt(entityId, anHourAgo());
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    const calls = [
+      await pushCallWith(entityId, recognisePushConservatively),
+      await pushCallWith(entityId, recognisePushConservatively),
+    ];
+    // The second push to read the file waits until the first has settled the
+    // attempt and started it again; the first then holds its bytes until the
+    // second has answered.
+    const waiter = () => {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { release, released };
+    };
+    const restarted = waiter();
+    const answered = waiter();
+    let itemReads = 0;
+    const staged: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (init?.method === "PUT") {
+          await answered.released;
+        } else if (url.pathname.endsWith("/createUploadSession")) {
+          restarted.release();
+        } else if (url.hostname === "graph.microsoft.com") {
+          itemReads += 1;
+          if (itemReads === 2) {
+            await restarted.released;
+          }
+        }
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    const outcomes = await withTestFetch(staged, async () => {
+      const running = calls.map(async (call) => await call());
+      const first = await Promise.race(running);
+      answered.release();
+      return { first, all: await Promise.all(running) };
+    });
+
+    expect(outcomes.first).toEqual({ type: "superseded" });
+    expect(outcomes.all.map(({ type }) => type).toSorted()).toEqual([
+      "pushed",
+      "superseded",
+    ]);
+    expect(graph.writes()).toBe(1);
+    expect(await attemptsOf(entityId)).toMatchObject([
+      { status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed },
+    ]);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      syncedVersionId: versionId,
     });
   });
 

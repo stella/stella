@@ -44,6 +44,7 @@ import { loadAccessibleMcpWorkspaces } from "@/api/mcp/context";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -123,9 +124,7 @@ const restContext = async () => ({
     (await usableWorkspaces()).map(({ id }) => id),
   getWorkspaceAccess: async () => null,
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  promptCachingEnabled: false,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: noopAuditRecorder,
   request: new Request("https://example.test/playbooks"),
   route: "/v1/playbooks" satisfies ApiRoutePath,

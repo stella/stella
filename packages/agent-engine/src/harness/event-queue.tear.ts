@@ -129,5 +129,16 @@ export default test<Act, Record<string, never>, { queue: typeof queueHost }>({
         snap.pushedBeforeClose,
       );
     }
+    // Liveness: a parked reader cannot stay pending when unread items exist or the queue is closed.
+    if (
+      snap.pendingReads > 0 &&
+      (snap.received.length < snap.pushedBeforeClose.length || snap.closed)
+    ) {
+      assert(
+        false,
+        "parked-reader-must-wake",
+        `reader stayed parked with received=${snap.received.length}, pushed=${snap.pushedBeforeClose.length}, closed=${String(snap.closed)}`,
+      );
+    }
   },
 });

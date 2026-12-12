@@ -1,18 +1,21 @@
 import { panic } from "better-result";
 import type { BunRequest, WebSocketHandler } from "bun";
 
+import {
+  chain,
+  entryFor,
+  indexRoutes,
+  type Next,
+  type PathRoutes,
+} from "@stll/http-wire/routes";
+
 import { createResponseSet } from "@/api/http/context";
 import type { HttpServer, RequestContext } from "@/api/http/context";
 import { HTTP_FAILURE, HttpFailureError } from "@/api/http/errors";
 import { encodeResponseOutput, parseQuery, readBody } from "@/api/http/input";
 import type { QueryRecord } from "@/api/http/input";
 import { toResponse } from "@/api/http/respond";
-import type {
-  AnySchema,
-  HttpMethod,
-  Middleware,
-  RouteEntry,
-} from "@/api/http/route";
+import type { AnySchema, Middleware, RouteEntry } from "@/api/http/route";
 import { runUnderRouteEffect } from "@/api/http/route-effect-probe";
 import { HttpStatusResponse, unwrapStatus } from "@/api/http/status";
 import { apiWebSocketHandler } from "@/api/http/websocket";
@@ -24,11 +27,6 @@ export type HttpAppOptions = {
   readonly middleware: readonly Middleware[];
 };
 
-type PathRoutes = {
-  readonly pattern: string;
-  readonly byMethod: ReadonlyMap<HttpMethod, RouteEntry>;
-};
-
 type BunRouteHandler = (
   request: BunRequest,
   server: HttpServer,
@@ -36,47 +34,6 @@ type BunRouteHandler = (
 
 const isWebRequest = (value: unknown): value is Request =>
   value instanceof Request;
-
-type Next = (ctx: RequestContext) => Promise<Response>;
-
-/**
- * The stages folded into one function when the app is built, outermost
- * first. A request then runs each stage once with no per-stage wrapper of its
- * own: the pipeline is about twenty stages deep, and an awaiting wrapper per
- * stage per request was a fifth of the time of a request that never reaches a
- * handler.
- */
-const chain = (stages: readonly Middleware[], last: Next): Next => {
-  let next = last;
-  for (const stage of stages.toReversed()) {
-    const inner = next;
-    next = async (ctx) =>
-      stage(ctx, async (replacement) => inner(replacement ?? ctx));
-  }
-  return next;
-};
-
-const METHOD_BY_NAME = new Map<string, HttpMethod>(
-  Object.entries({
-    GET: "GET",
-    HEAD: "GET",
-    POST: "POST",
-    PUT: "PUT",
-    PATCH: "PATCH",
-    DELETE: "DELETE",
-    OPTIONS: "OPTIONS",
-  }),
-);
-
-const entryFor = (
-  routes: PathRoutes | undefined,
-  method: string,
-): RouteEntry | undefined => {
-  const lookup = METHOD_BY_NAME.get(method);
-  return routes === undefined || lookup === undefined
-    ? undefined
-    : routes.byMethod.get(lookup);
-};
 
 /** Bytes, streams and raw responses are sent as they are, never re-encoded. */
 const isRawAnswer = (value: unknown): boolean =>
@@ -110,23 +67,6 @@ const withoutBody = (response: Response): Response =>
     statusText: response.statusText,
     headers: response.headers,
   });
-
-const indexRoutes = (
-  routes: readonly RouteEntry[],
-): Map<string, PathRoutes> => {
-  const byPath = new Map<string, Map<HttpMethod, RouteEntry>>();
-  for (const entry of routes) {
-    const methods = byPath.get(entry.path) ?? new Map<HttpMethod, RouteEntry>();
-    if (methods.has(entry.method)) {
-      panic(`Route ${entry.method} ${entry.path} is mounted twice`);
-    }
-    methods.set(entry.method, entry);
-    byPath.set(entry.path, methods);
-  }
-  return new Map(
-    [...byPath].map(([pattern, byMethod]) => [pattern, { pattern, byMethod }]),
-  );
-};
 
 /**
  * Keep-alive idle timeout in seconds: longer than the load balancer's 60 s
@@ -162,7 +102,7 @@ export const createHttpApp = ({
 }: HttpAppOptions): HttpApp => {
   const index = indexRoutes(routes);
 
-  const routeChains = new Map<RouteEntry, Next>(
+  const routeChains = new Map<RouteEntry, Next<RequestContext>>(
     routes.map((entry) => [
       entry,
       chain(
@@ -217,7 +157,7 @@ export const createHttpApp = ({
   const handle = async (
     request: Request,
     server: HttpServer,
-    matched: PathRoutes | undefined,
+    matched: PathRoutes<RouteEntry> | undefined,
     params: Readonly<Record<string, string>>,
   ): Promise<Response> => {
     const url = new URL(request.url);

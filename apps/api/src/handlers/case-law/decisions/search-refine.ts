@@ -88,15 +88,18 @@ export const createRefineCaseLawSearch = (
     async function* ({
       modelAdmission,
       body,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
       request,
       safeDb,
       session,
       user,
+      getOrgAISettings,
     }) {
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return yield* Result.err(storedAIConfigUnreadableError());
       }

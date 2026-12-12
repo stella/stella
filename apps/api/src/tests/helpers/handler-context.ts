@@ -3,17 +3,17 @@ import { panic } from "better-result";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { createScopedDb } from "@/api/db/scoped";
 import type { RlsDatabase } from "@/api/db/scoped";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
-  ORG_AI_CONFIG_STATUS,
-  type OrgAIConfigStatus,
-} from "@/api/lib/ai-config-loader-core";
+  createOrgAISettingsGetter,
+  type OrgSettingsForAuth,
+} from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
-import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
@@ -62,11 +62,34 @@ export type BaseTestHandlerContext = {
     workspaceId: SafeId<"workspace">,
   ) => Promise<AccessibleWorkspace | null>;
   pinServerValidatedWorkspaceId: (workspaceId: SafeId<"workspace">) => boolean;
-  orgAIConfig: OrgAIConfig | null;
-  orgAIConfigStatus: OrgAIConfigStatus;
-  promptCachingEnabled: boolean;
-  managedAIResidency: ManagedAIResidency;
+  getOrgAISettings: MemberCaller["getOrgAISettings"];
 } & SafeHandlerLogContext;
+
+type TestOrgAISettingsOverrides = {
+  [K in keyof OrgSettingsForAuth]?: OrgSettingsForAuth[K] | undefined;
+};
+
+export const createTestOrgAISettingsGetter = ({
+  orgAIConfig,
+  orgAIConfigStatus,
+  promptCachingEnabled,
+  managedAIResidency,
+}: TestOrgAISettingsOverrides = {}) =>
+  createOrgAISettingsGetter(async () =>
+    orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable
+      ? {
+          orgAIConfig: null,
+          orgAIConfigStatus,
+          promptCachingEnabled: null,
+          managedAIResidency: null,
+        }
+      : {
+          orgAIConfig: orgAIConfig ?? null,
+          orgAIConfigStatus: orgAIConfigStatus ?? ORG_AI_CONFIG_STATUS.ok,
+          promptCachingEnabled: promptCachingEnabled ?? false,
+          managedAIResidency: managedAIResidency ?? "eu",
+        },
+  );
 
 /**
  * Overrides accepted by {@link createTestHandlerContext}. The base identity
@@ -84,7 +107,8 @@ export type TestHandlerContextOverrides = Partial<
   user?: Partial<BaseTestHandlerContext["user"]>;
   safeDb: SafeDb | SafeDb<TestDatabaseTransaction> | typeof NO_DB;
   scopedDb: ScopedDb | ScopedDb<TestDatabaseTransaction> | typeof NO_DB;
-} & Record<string, unknown>;
+} & TestOrgAISettingsOverrides &
+  Record<string, unknown>;
 
 const DEFAULT_WORKSPACE_ID = toSafeId<"workspace">("workspace_test");
 const DEFAULT_ORGANIZATION_ID = toSafeId<"organization">("org_test");
@@ -103,7 +127,11 @@ const unconfiguredDb = (): never =>
 
 const createBaseContext = (): Omit<
   BaseTestHandlerContext,
-  "safeDb" | "scopedDb" | "recordAuditEvent" | "createAuditRecorder"
+  | "safeDb"
+  | "scopedDb"
+  | "recordAuditEvent"
+  | "createAuditRecorder"
+  | "getOrgAISettings"
 > => ({
   workspaceId: DEFAULT_WORKSPACE_ID,
   memberRole: sessionMemberRole("owner"),
@@ -126,10 +154,6 @@ const createBaseContext = (): Omit<
   // override this alongside the accessible-workspace fields.
   pinServerValidatedWorkspaceId: (workspaceId) =>
     workspaceId === DEFAULT_WORKSPACE_ID,
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  promptCachingEnabled: false,
-  managedAIResidency: "eu",
   request: new Request("https://example.test/handler-context"),
   route: "/tests/handler-context",
 });
@@ -144,12 +168,31 @@ export const createTestHandlerContext = <TContext = BaseTestHandlerContext>(
   overrides: TestHandlerContextOverrides,
 ): TContext & SafeHandlerLogContext => {
   const base = createBaseContext();
-  const { audit, safeDb, scopedDb, createAuditRecorder, ...fields } = overrides;
+  const {
+    audit,
+    safeDb,
+    scopedDb,
+    createAuditRecorder,
+    orgAIConfig,
+    orgAIConfigStatus,
+    promptCachingEnabled,
+    managedAIResidency,
+    ...fields
+  } = overrides;
+  const getOrgAISettings =
+    fields.getOrgAISettings ??
+    createTestOrgAISettingsGetter({
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+      managedAIResidency,
+    });
   const recordAuditEvent =
     typeof audit === "function" ? audit : unconfiguredAuditRecorder;
   return asTestRaw<TContext & SafeHandlerLogContext>({
     ...base,
     ...fields,
+    getOrgAISettings,
     // Only the sentinel is replaced; any supplied double passes through as is.
     safeDb: safeDb === NO_DB ? unconfiguredDb : safeDb,
     scopedDb: scopedDb === NO_DB ? unconfiguredDb : scopedDb,

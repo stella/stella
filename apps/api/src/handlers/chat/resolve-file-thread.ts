@@ -43,13 +43,14 @@ const resolveFileThread = createSafeHandler(
   config,
   async function* ({
     body,
-    orgAIConfig,
     recordAuditEvent,
     safeDb,
     session,
     user,
     workspaceId,
+    getOrgAISettings,
   }) {
+    const { orgAIConfig } = await getOrgAISettings();
     const input: FileThreadLookupInput = {
       entityId: body.entityId,
       fieldId: body.fieldId,

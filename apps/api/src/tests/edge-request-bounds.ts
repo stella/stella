@@ -42,7 +42,7 @@ const unbounded = (reason: string): ValueBound => ({ bounded: false, reason });
 const encodedBytes = (text: string): number =>
   UNRESERVED.test(text)
     ? text.length
-    : new TextEncoder().encode(encodeURIComponent(text)).byteLength;
+    : Buffer.byteLength(encodeURIComponent(text));
 
 type SchemaLike = {
   readonly kind?: unknown;
@@ -527,7 +527,7 @@ export const routePathBound = (
 ): PathCensusRow => {
   const id = `${route.method} ${route.path}`;
   const params = objectEntries(route.definition.config.params) ?? {};
-  let total = new TextEncoder().encode(mountPrefix).byteLength;
+  let total = Buffer.byteLength(mountPrefix);
   for (const segment of route.path.split("/").slice(1)) {
     total += 1;
     if (segment === "*" || segment.startsWith("*")) {

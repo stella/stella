@@ -456,6 +456,11 @@ const isReasoningEvent = (chunk: PublicStreamChunk): boolean =>
   chunk.type === EventType.REASONING_ENCRYPTED_VALUE ||
   chunk.type === EventType.REASONING_MESSAGE_CHUNK;
 
+/** Activity ids identify standalone AG-UI activity messages, never assistant rows. */
+const isActivityEvent = (chunk: PublicStreamChunk): boolean =>
+  chunk.type === EventType.ACTIVITY_SNAPSHOT ||
+  chunk.type === EventType.ACTIVITY_DELTA;
+
 const getAssistantStartMessageId = ({
   chunk,
   getOrCreateMessageId,
@@ -463,6 +468,9 @@ const getAssistantStartMessageId = ({
   chunk: PublicStreamChunk;
   getOrCreateMessageId: () => SafeId<"chatMessage">;
 }): string | null => {
+  if (isActivityEvent(chunk)) {
+    return null;
+  }
   if (isReasoningEvent(chunk)) {
     return getOrCreateMessageId();
   }
@@ -843,7 +851,7 @@ const remapChunkMessageId = ({
       ? messageId
       : (snapshotMessageIds.get(messageId) ?? mapMessageId(messageId));
   const remappedChunk =
-    !isReasoningEvent(chunk) && hasMessageId(chunk)
+    !isReasoningEvent(chunk) && !isActivityEvent(chunk) && hasMessageId(chunk)
       ? { ...chunk, messageId: remapMessageId(chunk.messageId) }
       : chunk;
 

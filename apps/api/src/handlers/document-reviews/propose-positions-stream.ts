@@ -83,17 +83,20 @@ export const createProposePositionsStream = ({
     config,
     async function* ({
       body,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
       request,
       safeDb,
       scopedDb,
       session,
       user,
       workspaceId,
+      getOrgAISettings,
     }) {
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

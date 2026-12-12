@@ -255,7 +255,7 @@ export const createUploadSkillResource = (
         );
       }
 
-      const sizeBytes = new TextEncoder().encode(content).byteLength;
+      const sizeBytes = Buffer.byteLength(content);
 
       // Stored before the transaction that names it; abandoned (and so
       // erased by recovery) when that transaction does not commit.

@@ -581,7 +581,7 @@ const updateCurrentSkillResource = async ({
     });
   }
 
-  const nextSizeBytes = new TextEncoder().encode(content).byteLength;
+  const nextSizeBytes = Buffer.byteLength(content);
   const result = await safeDb(
     async (tx) =>
       await withAggregateSavepoint(tx, async (innerTx) => {
@@ -695,7 +695,7 @@ const createCurrentSkillResource = async ({
     });
   }
 
-  const sizeBytes = new TextEncoder().encode(content).byteLength;
+  const sizeBytes = Buffer.byteLength(content);
   const result = await safeDb(
     async (tx) =>
       await withAggregateSavepoint(tx, async (innerTx) => {

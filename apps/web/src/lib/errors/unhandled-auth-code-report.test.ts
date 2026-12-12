@@ -64,7 +64,6 @@ test.each([
       await webApiClientOptions.onScopedResponse({
         response,
         scope: {
-          type: "request",
           method: "GET",
           routeTemplate: "/v1/me/professional-use",
         },
@@ -226,7 +225,6 @@ test("an ended session on a me route reports nothing", async () => {
   await webApiClientOptions.onScopedResponse({
     response,
     scope: {
-      type: "request",
       method: "GET",
       routeTemplate: "/v1/me/professional-use",
     },

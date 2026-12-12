@@ -71,6 +71,148 @@ const MOCK_REPLY =
   "law, and liability caps are the provisions that differ most. Ask a " +
   "follow-up to open any of them at the cited passage.";
 
+// A user message containing this marker exercises multi-model consult partial
+// failure in E2E: the first consulted worker streams a paced live preview and
+// finishes, the second returns an empty completion (`empty_response`), and the
+// synthesizer produces the final answer.
+const E2E_CONSULT_PARTIAL_FAILURE_MARKER =
+  "Combine models with one worker failing please";
+const CONSULT_WORKER_SYSTEM_MARKER =
+  "You are one independent reviewer in a multi-model consultation.";
+const CONSULT_SYNTHESIS_SYSTEM_MARKER =
+  "You are synthesizing independent answers from multiple models for the user's latest question.";
+const CONSULT_LIVE_PREVIEW_DELAY_MS = 500;
+const CONSULT_FAILING_WORKER_DELAY_MS = 150;
+const CONSULT_SEEN_RUNS_LIMIT = 64;
+const consultSucceedingWorkerByPrompt = new Map<string, string>();
+
+const isFirstConsultWorkerForPrompt = (
+  promptKey: string,
+  modelId: string,
+): boolean => {
+  const existing = consultSucceedingWorkerByPrompt.get(promptKey);
+  if (existing !== undefined) {
+    return existing === modelId;
+  }
+  if (consultSucceedingWorkerByPrompt.size >= CONSULT_SEEN_RUNS_LIMIT) {
+    const oldestKey = consultSucceedingWorkerByPrompt.keys().next().value;
+    if (oldestKey !== undefined) {
+      consultSucceedingWorkerByPrompt.delete(oldestKey);
+    }
+  }
+  consultSucceedingWorkerByPrompt.set(promptKey, modelId);
+  return true;
+};
+
+const extractSystemText = (
+  systemPrompts: readonly (string | { readonly content: string })[] | undefined,
+): string => {
+  if (systemPrompts === undefined) {
+    return "";
+  }
+  return systemPrompts
+    .map((entry) => (typeof entry === "string" ? entry : entry.content))
+    .join("\n");
+};
+
+async function* consultPartialFailureChunks({
+  latestUserText,
+  systemText,
+  messageId,
+  model,
+  runId,
+  threadId,
+  timestamp,
+}: {
+  latestUserText: string;
+  systemText: string;
+  messageId: string;
+  model: string;
+  runId: string;
+  threadId: string;
+  timestamp: number;
+}): AsyncGenerator<AdapterYieldChunk, boolean> {
+  if (systemText.includes(CONSULT_WORKER_SYSTEM_MARKER)) {
+    if (isFirstConsultWorkerForPrompt(latestUserText, model)) {
+      yield {
+        type: EventType.TEXT_MESSAGE_START,
+        messageId,
+        role: "assistant",
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta: "Live preview from consulted model. ",
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+      await Bun.sleep(CONSULT_LIVE_PREVIEW_DELAY_MS);
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta: "Final consulted analysis.",
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+      yield {
+        type: EventType.TEXT_MESSAGE_END,
+        messageId,
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+    } else {
+      await Bun.sleep(CONSULT_FAILING_WORKER_DELAY_MS);
+    }
+    yield {
+      type: EventType.RUN_FINISHED,
+      runId,
+      threadId,
+      model,
+      timestamp,
+      finishReason: "stop",
+      usage: mockUsage,
+    } satisfies AdapterYieldChunk;
+    return true;
+  }
+
+  if (systemText.includes(CONSULT_SYNTHESIS_SYSTEM_MARKER)) {
+    yield {
+      type: EventType.TEXT_MESSAGE_START,
+      messageId,
+      role: "assistant",
+      model,
+      timestamp,
+    } satisfies AdapterYieldChunk;
+    yield {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId,
+      delta: "Synthesized multi-model answer.",
+      model,
+      timestamp,
+    } satisfies AdapterYieldChunk;
+    yield {
+      type: EventType.TEXT_MESSAGE_END,
+      messageId,
+      model,
+      timestamp,
+    } satisfies AdapterYieldChunk;
+    yield {
+      type: EventType.RUN_FINISHED,
+      runId,
+      threadId,
+      model,
+      timestamp,
+      finishReason: "stop",
+      usage: mockUsage,
+    } satisfies AdapterYieldChunk;
+    return true;
+  }
+
+  return false;
+}
+
 // A user message containing this marker makes the mock adapter finish the run
 // with zero output — the shape of a real provider empty completion — so specs
 // can exercise the server's ChatEmptyCompletionError path (stream-chat.ts) and
@@ -426,149 +568,75 @@ async function* createDocumentCallChunks({
   };
 }
 
-export const createMockTextAdapter = (modelId: string): AnyTextAdapter => ({
-  kind: "text",
-  name: "mock",
-  model: modelId,
-  "~types": {
-    providerOptions: {},
-    inputModalities: ["text"],
-    messageMetadataByModality: {},
-    toolCapabilities: [],
-    toolCallMetadata: {},
-    systemPromptMetadata: undefined,
-  },
-  async *chatStream(options) {
-    const { model, runId, threadId, messages } = options;
-    logger.debug("mock_ai.turn_answered", { "ai.model": model });
-    const resolvedRunId = runId ?? "mock-run";
-    const resolvedThreadId = threadId;
-    const messageId = "mock-message";
-    const timestamp = Temporal.Now.instant().epochMilliseconds;
-    const latestUserText = getLatestUserText(messages);
-    // The continuation after the client posted the draft result ends with a
-    // tool message; only the first turn of the marker prompt calls the tool.
-    const createDocumentPhase = resolveCreateDocumentPhase({
-      latestUserText,
-      messages,
-    });
-    const requestSecretPhase = resolveRequestSecretPhase({
-      latestUserText,
-      messages,
-    });
+async function* mockTextChatStream(
+  options: Parameters<AnyTextAdapter["chatStream"]>[0],
+): AsyncGenerator<AdapterYieldChunk> {
+  const { model, runId, threadId, messages } = options;
+  logger.debug("mock_ai.turn_answered", { "ai.model": model });
+  const resolvedRunId = runId ?? "mock-run";
+  const resolvedThreadId = threadId;
+  const messageId = "mock-message";
+  const timestamp = Temporal.Now.instant().epochMilliseconds;
+  const latestUserText = getLatestUserText(messages);
+  // The continuation after the client posted the draft result ends with a
+  // tool message; only the first turn of the marker prompt calls the tool.
+  const createDocumentPhase = resolveCreateDocumentPhase({
+    latestUserText,
+    messages,
+  });
+  const requestSecretPhase = resolveRequestSecretPhase({
+    latestUserText,
+    messages,
+  });
 
-    yield {
-      type: EventType.RUN_STARTED,
+  yield {
+    type: EventType.RUN_STARTED,
+    runId: resolvedRunId,
+    threadId: resolvedThreadId,
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+
+  // A marker of `MOCK_AI_STREAM_KIND_MARKERS`: stream that kind of chunk as
+  // tiny deltas (`mock-ai-stream-kinds.ts`).
+  const streamKind = mockAiStreamKindOf(latestUserText);
+  if (streamKind !== undefined) {
+    yield* mockAiStreamKindChunks(streamKind, {
+      messageId,
+      messages,
+      model,
       runId: resolvedRunId,
       threadId: resolvedThreadId,
-      model,
       timestamp,
-    } satisfies AdapterYieldChunk;
+      usage: mockUsage,
+    });
+    return;
+  }
 
-    // A marker of `MOCK_AI_STREAM_KIND_MARKERS`: stream that kind of chunk as
-    // tiny deltas (`mock-ai-stream-kinds.ts`).
-    const streamKind = mockAiStreamKindOf(latestUserText);
-    if (streamKind !== undefined) {
-      yield* mockAiStreamKindChunks(streamKind, {
-        messageId,
-        messages,
-        model,
-        runId: resolvedRunId,
-        threadId: resolvedThreadId,
-        timestamp,
-        usage: mockUsage,
-      });
-      return;
-    }
+  if (createDocumentPhase === "call") {
+    yield* createDocumentCallChunks({
+      messageId,
+      model,
+      runId: resolvedRunId,
+      streamedArguments: latestUserText.includes(E2E_STREAMED_TOOL_ARGS_MARKER),
+      threadId: resolvedThreadId,
+      timestamp,
+    });
+    return;
+  }
 
-    if (createDocumentPhase === "call") {
-      yield* createDocumentCallChunks({
-        messageId,
-        model,
-        runId: resolvedRunId,
-        streamedArguments: latestUserText.includes(
-          E2E_STREAMED_TOOL_ARGS_MARKER,
-        ),
-        threadId: resolvedThreadId,
-        timestamp,
-      });
-      return;
-    }
+  if (requestSecretPhase === "call") {
+    yield* requestSecretCallChunks({
+      messageId,
+      model,
+      runId: resolvedRunId,
+      threadId: resolvedThreadId,
+      timestamp,
+    });
+    return;
+  }
 
-    if (requestSecretPhase === "call") {
-      yield* requestSecretCallChunks({
-        messageId,
-        model,
-        runId: resolvedRunId,
-        threadId: resolvedThreadId,
-        timestamp,
-      });
-      return;
-    }
-
-    if (requestSecretPhase === "reply") {
-      yield {
-        type: EventType.TEXT_MESSAGE_START,
-        messageId,
-        role: "assistant",
-        model,
-        timestamp,
-      } satisfies AdapterYieldChunk;
-      yield {
-        type: EventType.TEXT_MESSAGE_CONTENT,
-        messageId,
-        delta: "Done.",
-        model,
-        timestamp,
-      } satisfies AdapterYieldChunk;
-      yield {
-        type: EventType.TEXT_MESSAGE_END,
-        messageId,
-        model,
-        timestamp,
-      } satisfies AdapterYieldChunk;
-      yield {
-        type: EventType.RUN_FINISHED,
-        runId: resolvedRunId,
-        threadId: resolvedThreadId,
-        model,
-        timestamp,
-        finishReason: "stop",
-        usage: mockUsage,
-      } satisfies AdapterYieldChunk;
-      return;
-    }
-
-    if (latestUserText.includes(E2E_EMPTY_CONTINUATION_MARKER)) {
-      yield* emptyContinuationChunks({
-        answered: messages.at(-1)?.role === "tool",
-        messageId,
-        model,
-        runId: resolvedRunId,
-        threadId: resolvedThreadId,
-        timestamp,
-      });
-      return;
-    }
-
-    if (latestUserText.includes(E2E_EMPTY_COMPLETION_MARKER)) {
-      // Real providers return an empty completion only after a round-trip;
-      // holding the run open briefly lets the destination surface mount and
-      // render the streaming state before the terminal event arrives, which
-      // is the window the incident's render loop lived in.
-      await Bun.sleep(EMPTY_COMPLETION_DELAY_MS);
-      yield {
-        type: EventType.RUN_FINISHED,
-        runId: resolvedRunId,
-        threadId: resolvedThreadId,
-        model,
-        timestamp,
-        finishReason: "stop",
-        usage: mockUsage,
-      } satisfies AdapterYieldChunk;
-      return;
-    }
-
+  if (requestSecretPhase === "reply") {
     yield {
       type: EventType.TEXT_MESSAGE_START,
       messageId,
@@ -576,44 +644,13 @@ export const createMockTextAdapter = (modelId: string): AnyTextAdapter => ({
       model,
       timestamp,
     } satisfies AdapterYieldChunk;
-
-    if (latestUserText.includes(MOCK_AI_CANCELLATION_MARKER)) {
-      for await (const delta of mockAiCancellationChunks(
-        mockAiCancellationSignal(options),
-      )) {
-        yield {
-          type: EventType.TEXT_MESSAGE_CONTENT,
-          messageId,
-          delta,
-          model,
-          timestamp,
-        } satisfies AdapterYieldChunk;
-      }
-    } else if (latestUserText.includes(MOCK_AI_CONTINUOUS_MARKER)) {
-      for await (const delta of mockAiContinuousChunks(
-        mockAiCancellationSignal(options),
-      )) {
-        yield {
-          type: EventType.TEXT_MESSAGE_CONTENT,
-          messageId,
-          delta,
-          model,
-          timestamp,
-        } satisfies AdapterYieldChunk;
-      }
-    } else {
-      yield {
-        type: EventType.TEXT_MESSAGE_CONTENT,
-        messageId,
-        delta:
-          createDocumentPhase === "reply"
-            ? E2E_CREATE_DOCUMENT_REPLY
-            : MOCK_REPLY,
-        model,
-        timestamp,
-      } satisfies AdapterYieldChunk;
-    }
-
+    yield {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId,
+      delta: "Done.",
+      model,
+      timestamp,
+    } satisfies AdapterYieldChunk;
     yield {
       type: EventType.TEXT_MESSAGE_END,
       messageId,
@@ -629,7 +666,129 @@ export const createMockTextAdapter = (modelId: string): AnyTextAdapter => ({
       finishReason: "stop",
       usage: mockUsage,
     } satisfies AdapterYieldChunk;
+    return;
+  }
+
+  if (latestUserText.includes(E2E_CONSULT_PARTIAL_FAILURE_MARKER)) {
+    const handled = yield* consultPartialFailureChunks({
+      latestUserText,
+      systemText: extractSystemText(options.systemPrompts),
+      messageId,
+      model,
+      runId: resolvedRunId,
+      threadId: resolvedThreadId,
+      timestamp,
+    });
+    if (handled) {
+      return;
+    }
+  }
+
+  if (latestUserText.includes(E2E_EMPTY_CONTINUATION_MARKER)) {
+    yield* emptyContinuationChunks({
+      answered: messages.at(-1)?.role === "tool",
+      messageId,
+      model,
+      runId: resolvedRunId,
+      threadId: resolvedThreadId,
+      timestamp,
+    });
+    return;
+  }
+
+  if (latestUserText.includes(E2E_EMPTY_COMPLETION_MARKER)) {
+    // Real providers return an empty completion only after a round-trip;
+    // holding the run open briefly lets the destination surface mount and
+    // render the streaming state before the terminal event arrives, which
+    // is the window the incident's render loop lived in.
+    await Bun.sleep(EMPTY_COMPLETION_DELAY_MS);
+    yield {
+      type: EventType.RUN_FINISHED,
+      runId: resolvedRunId,
+      threadId: resolvedThreadId,
+      model,
+      timestamp,
+      finishReason: "stop",
+      usage: mockUsage,
+    } satisfies AdapterYieldChunk;
+    return;
+  }
+
+  yield {
+    type: EventType.TEXT_MESSAGE_START,
+    messageId,
+    role: "assistant",
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+
+  if (latestUserText.includes(MOCK_AI_CANCELLATION_MARKER)) {
+    for await (const delta of mockAiCancellationChunks(
+      mockAiCancellationSignal(options),
+    )) {
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta,
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+    }
+  } else if (latestUserText.includes(MOCK_AI_CONTINUOUS_MARKER)) {
+    for await (const delta of mockAiContinuousChunks(
+      mockAiCancellationSignal(options),
+    )) {
+      yield {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta,
+        model,
+        timestamp,
+      } satisfies AdapterYieldChunk;
+    }
+  } else {
+    yield {
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      messageId,
+      delta:
+        createDocumentPhase === "reply"
+          ? E2E_CREATE_DOCUMENT_REPLY
+          : MOCK_REPLY,
+      model,
+      timestamp,
+    } satisfies AdapterYieldChunk;
+  }
+
+  yield {
+    type: EventType.TEXT_MESSAGE_END,
+    messageId,
+    model,
+    timestamp,
+  } satisfies AdapterYieldChunk;
+  yield {
+    type: EventType.RUN_FINISHED,
+    runId: resolvedRunId,
+    threadId: resolvedThreadId,
+    model,
+    timestamp,
+    finishReason: "stop",
+    usage: mockUsage,
+  } satisfies AdapterYieldChunk;
+}
+
+export const createMockTextAdapter = (modelId: string): AnyTextAdapter => ({
+  kind: "text",
+  name: "mock",
+  model: modelId,
+  "~types": {
+    providerOptions: {},
+    inputModalities: ["text"],
+    messageMetadataByModality: {},
+    toolCapabilities: [],
+    toolCallMetadata: {},
+    systemPromptMetadata: undefined,
   },
+  chatStream: mockTextChatStream,
   structuredOutput: async ({ outputSchema, chatOptions }) => {
     await Promise.resolve();
     const data = mockStructuredData(outputSchema, chatOptions.messages);

@@ -5,6 +5,8 @@ auto = "disable"
 [test]
 preload = [
   "./src/tests/statement-ceiling-hooks.ts",
+  # A fresh work admission after every test, failing a test that leaks work.
+  "./src/tests/work-admission-hooks.ts",
   "./src/tests/hermetic-file-deletion-preload.ts",
   # Marks every bun test process of this package as a test run, whichever
   # command started it.

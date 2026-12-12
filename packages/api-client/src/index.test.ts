@@ -447,12 +447,10 @@ test("scoped observers retain declared methods and parameter names across concur
     scopedClient.v1.items({ itemId: "second-private-id" }).patch({}),
   ]);
   expect(seen).toContainEqual({
-    type: "request",
     method: "GET",
     routeTemplate: "/v1/items/:itemId",
   });
   expect(seen).toContainEqual({
-    type: "request",
     method: "PATCH",
     routeTemplate: "/v1/items/:itemId",
   });

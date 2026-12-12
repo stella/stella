@@ -861,11 +861,11 @@ export const isSharepointFileHostUrl = (url: URL): boolean =>
   FILE_HOST_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix));
 
 type FileHostRequest = {
-  method: "GET" | "PUT";
+  method: "GET" | "PUT" | "DELETE";
   headers?: Record<string, string>;
   body?: Uint8Array;
   signal?: AbortSignal | undefined;
-  timeoutMs: number;
+  timeout: { type: "headers"; ms: number };
 };
 
 /**
@@ -875,7 +875,7 @@ type FileHostRequest = {
  */
 export const fetchSharepointFileHost = async (
   url: URL,
-  { timeoutMs, ...init }: FileHostRequest,
+  { timeout, ...init }: FileHostRequest,
 ): Promise<Result<Response, unknown>> => {
   if (!isSharepointFileHostUrl(url)) {
     return panic(
@@ -888,7 +888,7 @@ export const fetchSharepointFileHost = async (
       await fetchWithTimeout(url, {
         ...init,
         redirect: "error",
-        timeout: { type: "headers", ms: timeoutMs },
+        timeout,
       }),
     catch: (cause) => cause,
   });
@@ -946,7 +946,7 @@ export const downloadSharepointFile = async ({
       await fetchSharepointFileHost(location, {
         method: "GET",
         signal,
-        timeoutMs: GRAPH_DOWNLOAD_TIMEOUT_MS,
+        timeout: { type: "headers", ms: GRAPH_DOWNLOAD_TIMEOUT_MS },
       })
     ).mapError((cause) =>
       upstreamError("Failed to download the SharePoint file", cause),

@@ -25,7 +25,6 @@ import { routePresentation } from "@/routes/-route-presentation";
 
 import { DocumentPage } from "./-$viewId.document.page";
 import { DocumentPagePending } from "./-$viewId.document.pending";
-import { loadDocumentEntityWithChatPrefetch } from "./-document-loader";
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -60,7 +59,11 @@ export const Route = createFileRoute(
   },
   // The entity query is keyed on the `entity` search param, so the loader must
   // re-run when it changes; `field` gates whether the detail view mounts at all.
-  loaderDeps: ({ search }) => ({ entity: search.entity, field: search.field }),
+  loaderDeps: ({ search }) => ({
+    entity: search.entity,
+    field: search.field,
+    pane: search.pane,
+  }),
   loader: async ({ context, params, deps }) => {
     // Mirror the component guard: the entity query only runs when both `entity`
     // and `field` are present (otherwise the route redirects without mounting
@@ -69,29 +72,10 @@ export const Route = createFileRoute(
     if (!deps.entity || !deps.field) {
       return;
     }
-    const entityId = deps.entity;
-
-    const entityPromise = loadDocumentEntityWithChatPrefetch({
-      activeOrganizationId: context.user.activeOrganizationId,
-      captureError: (error: unknown) => {
-        getAnalytics().captureError(error, {
-          fingerprintKey:
-            "workspaces.workspaceId.viewId.document.loader:failure",
-          scope: {
-            type: "request",
-            method: "GET",
-            routeTemplate:
-              "/_protected/workspaces/$workspaceId/$viewId/document",
-          },
-        });
-      },
-      loadEntity: async () =>
-        await ensureRouteQueryData(
-          context.queryClient,
-          entityOptions(params.workspaceId, entityId),
-        ),
-      queryClient: context.queryClient,
-    });
+    const entityPromise = ensureRouteQueryData(
+      context.queryClient,
+      entityOptions(params.workspaceId, deps.entity),
+    );
 
     // Versions power the inspector and field switching. Start the request at
     // navigation time alongside the entity read so direct document links do
@@ -191,9 +175,12 @@ export const Route = createFileRoute(
         ),
         "document.prefetch",
       );
+    }
 
-      // Opening the document reads only an existing answer. Detection starts
-      // when the reviewer opens the launcher and sees "We act for".
+    // Both pane links open review immediately. Otherwise the facet reads
+    // history on mount and only its launcher asks for parties.
+    const opensReview = isDocxField && deps.pane !== undefined;
+    if (opensReview) {
       detached(
         prefetchRouteQuery(
           context.queryClient,
@@ -310,7 +297,7 @@ export const Route = createFileRoute(
       );
     }
 
-    if (isDocxField) {
+    if (opensReview) {
       // Resolve history before route commit: it seeds the latest run detail
       // and decides which review to restore. Noncritical reads above start
       // before this gate; only DOCX fields mount the review facet.

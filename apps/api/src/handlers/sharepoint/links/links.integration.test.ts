@@ -64,6 +64,7 @@ import {
   importSharepointDocument,
   openCollabRoom,
   openDesktopEditSession,
+  writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
@@ -104,6 +105,8 @@ const ITEM_ID = "01LETTER";
 const TAGS = {
   original: { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' },
   edited: { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' },
+  // A rename or a move: a new ETag over the same content.
+  renamed: { eTag: '"{7A3C},3"', cTag: '"c:{7A3C},1"' },
 } as const;
 
 let graph: FakeGraph;
@@ -696,6 +699,46 @@ describe("pulling a document's file on request", () => {
     expect(await syncLink(entityId)).toMatchObject({
       result: "in_sync",
       versionNumber: null,
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(2);
+  });
+
+  /** The document with a newer version SharePoint refused for a changed file. */
+  const seedRefusedPush = async () => {
+    const entityId = await seedDocument();
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    await writeLocalVersion(fixture, entityId);
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ status: SHAREPOINT_FILE_LINK_STATUS.pushRefused })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    return entityId;
+  };
+
+  test("a refused push is resolved by taking the changed file as the newest version", async () => {
+    const entityId = await seedRefusedPush();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    expect(await syncLink(entityId)).toMatchObject({
+      result: "pulled",
+      versionNumber: 3,
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(3);
+  });
+
+  test("a refused push over a file that only moved is lifted without a version", async () => {
+    const entityId = await seedRefusedPush();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.renamed);
+
+    // SharePoint holds the content the document last took, so there is no
+    // file to add: the newer version stays the current one, to push again.
+    expect(await syncLink(entityId)).toMatchObject({
+      result: "in_sync",
+      versionNumber: null,
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
     });
     expect(await documentVersionCount(fixture, entityId)).toBe(2);
   });

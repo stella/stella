@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.3.2
+
+### Patch Changes
+
+- [#10847](https://github.com/stella/stella/pull/10847) [`1dcc7c0`](https://github.com/stella/stella/commit/1dcc7c01b006f7d6db265eb7688029b1e0cd7694) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Defer leaf command full help description generation until help text is accessed.
+
 ## 9.3.1
 
 ### Patch Changes

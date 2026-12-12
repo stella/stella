@@ -30,6 +30,7 @@
       "ignoreDependencies": ["@stll/agent-engine"]
     },
     "apps/mobile": {
+      "entry": ["src/**/*.tear.ts"],
       "typescript": { "config": ["tsconfig*.json"] },
       // Metro requires Babel; the doctor script constructs its executable path.
       // app.config.ts turns expo-updates on for preview and production
@@ -69,6 +70,9 @@
       "entry": ["src/**/*.test.ts"]
     },
     "packages/case-law-parsers": {
+      "entry": ["src/**/*.test.ts"]
+    },
+    "packages/http-wire": {
       "entry": ["src/**/*.test.ts"]
     },
     "packages/legal-morphology": {
@@ -128,6 +132,7 @@
         "src/routes/_protected.workspaces/$workspaceId/timesheets.tsx",
         "src/**/*.test.ts",
         "src/**/*.test.tsx",
+        "src/**/*.tear.ts",
         "e2e/**/*.spec.ts",
         "e2e/**/*.ts"
       ],

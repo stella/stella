@@ -171,7 +171,7 @@ const seedMember = async (): Promise<Member> => {
   }
   // A send would refuse a member whose organization's AI settings cannot be
   // read, and an adopted turn's follow-ups skip them the same way.
-  expect(proved.caller.orgAIConfigStatus).not.toBe(
+  expect((await proved.caller.getOrgAISettings()).orgAIConfigStatus).not.toBe(
     ORG_AI_CONFIG_STATUS.unreadable,
   );
   return { organizationId, userId, safeDb: proved.caller.safeDb };

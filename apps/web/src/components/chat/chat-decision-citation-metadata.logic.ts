@@ -12,23 +12,24 @@ export type DecisionCitationRead =
   | { type: "source"; metadata: DecisionCitationMetadata }
   | { type: "query"; view: QueryView<PublicCaseLawDecision, unknown> };
 
-type SourceCitationMetadataOptions = {
-  decisionId: string;
-  sources: readonly ExternalSourceReference[];
-  appOrigins: ReadonlySet<string>;
-};
-
-export const sourceCitationMetadata = ({
-  decisionId,
-  sources,
-  appOrigins,
-}: SourceCitationMetadataOptions): DecisionCitationMetadata | null => {
+export const indexSourceCitationMetadata = (
+  sources: readonly ExternalSourceReference[],
+  appOrigins: ReadonlySet<string>,
+) => {
+  // Retain first-seen ID order for route collisions, even when a later
+  // source supplies the first usable citation for that ID.
+  const byId = new Map<string, DecisionCitationMetadata | null>();
   for (const source of sources) {
     const reference = source.caseLawDecision;
-    if (
-      reference?.decisionId !== decisionId ||
-      reference.citation === undefined
-    ) {
+    if (reference === undefined) {
+      continue;
+    }
+    const { decisionId } = reference;
+    if (byId.get(decisionId)) {
+      continue;
+    }
+    byId.set(decisionId, null);
+    if (reference.citation === undefined) {
       continue;
     }
     const links = resolveLegalCitationLinks({
@@ -39,15 +40,15 @@ export const sourceCitationMetadata = ({
     if (links.type !== "decision") {
       continue;
     }
-    return {
+    byId.set(decisionId, {
       ...reference.citation,
       decisionId,
       caseNumber: reference.caseNumber,
       readerUrl: links.url,
       originalUrl: links.source_url ?? null,
-    };
+    });
   }
-  return null;
+  return byId;
 };
 
 export const readyCitationMetadata = (

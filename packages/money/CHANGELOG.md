@@ -1,5 +1,11 @@
 # @stll/money
 
+## 0.4.1
+
+### Patch Changes
+
+- [#10873](https://github.com/stella/stella/pull/10873) [`00cac9a`](https://github.com/stella/stella/commit/00cac9ad209b27efeacd33e75df48f1059492ded) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Cache currency minor-unit digits, currency Intl.NumberFormat instances, and per-locale localized digit arrays in bounded maps.
+
 ## 0.4.0
 
 ### Minor Changes
