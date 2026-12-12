@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/library/source-upload.ts",
+  "delta": 1,
+  "reason": "Cleanup settles the bounded pending-upload intents associated with one uploaded library source object."
+}

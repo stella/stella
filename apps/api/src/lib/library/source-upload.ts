@@ -226,6 +226,7 @@ export const cleanupLibrarySourceObject = async ({
   intentIds: SafeId<"pendingUpload">[];
   writeState: S3ObjectWriteCertainty;
 }): Promise<void> => {
+  // db-await-in-loop: bounded to one or two pending-upload intents for a single S3 object key
   await Promise.all(
     intentIds.map(async (intentId) => {
       const cleaned = await cleanupObjectAfterWriter({

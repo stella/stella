@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { inArray, sql } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -210,15 +210,21 @@ export const seedInternalLibraryScaling = async (
     })),
   ]);
 
-  await db.insert(legalReaderAnnotations).values(
-    orgIds.map((organizationId, index) => ({
+  const safeDb = createSafeDb(markRlsDatabase(db), [], targetOrgId, userId);
+
+  const targetEditionId = editionIds[0] ?? panic("target editionId");
+  const targetRevisionId = revisionIds[0] ?? panic("target revisionId");
+  const targetSectionId = sectionIds[0] ?? panic("target sectionId");
+
+  const seededAnnotation = await safeDb(async (tx) => {
+    await tx.insert(legalReaderAnnotations).values({
       id: createSafeId<"legalReaderAnnotation">(),
-      organizationId,
+      organizationId: targetOrgId,
       userId,
       targetType: "library-edition" as const,
-      targetId: editionIds[index] ?? panic("editionId"),
-      libraryRevisionId: revisionIds[index] ?? panic("revisionId"),
-      librarySectionId: sectionIds[index] ?? panic("sectionId"),
+      targetId: targetEditionId,
+      libraryRevisionId: targetRevisionId,
+      librarySectionId: targetSectionId,
       kind: "highlight" as const,
       visibility: "shared" as const,
       color: "yellow" as const,
@@ -229,22 +235,22 @@ export const seedInternalLibraryScaling = async (
       quote: "Komentář",
       quotePrefix: "",
       quoteSuffix: " k předsmluvní",
-    })),
-  );
-
-  const safeDb = createSafeDb(markRlsDatabase(db), [], targetOrgId, userId);
+    });
+  });
+  if (Result.isError(seededAnnotation)) {
+    return panic(
+      `Failed to seed library scaling annotation: ${seededAnnotation.error.message}`,
+    );
+  }
 
   return {
     organizationId: targetOrgId,
     userId,
     workId: workIds[0] ?? panic("target workId"),
-    editionId: editionIds[0] ?? panic("target editionId"),
-    sectionId: sectionIds[0] ?? panic("target sectionId"),
+    editionId: targetEditionId,
+    sectionId: targetSectionId,
     safeDb,
     cleanup: async () => {
-      await db
-        .delete(legalReaderAnnotations)
-        .where(inArray(legalReaderAnnotations.organizationId, orgIds));
       await db
         .delete(libraryWorks)
         .where(inArray(libraryWorks.organizationId, orgIds));

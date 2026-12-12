@@ -364,6 +364,7 @@ const prepareImportParts = async ({
     const file = rawFiles[partDef.fileIndex];
     return file ? [{ partDef, ordinal, file }] : [];
   });
+  // db-await-in-loop: each staged part uploads and records its own pending-upload intent
   const preparedResults = await Promise.all(
     partEntries.map(
       async ({
@@ -568,6 +569,7 @@ const commitLibraryImport = createSafeRootHandler(
     });
 
     if (Result.isError(persisted)) {
+      // db-await-in-loop: each uploaded part object cleans up its own S3 key and intent on rollback
       await Promise.all(
         preparedParts.map(
           async (part) =>

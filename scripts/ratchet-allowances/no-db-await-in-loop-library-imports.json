@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/library/imports/create.ts",
+  "delta": 2,
+  "reason": "Multi-part library import stages per-part source objects with individual pending-upload intents and rolls them back on failure."
+}

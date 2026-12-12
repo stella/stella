@@ -85,6 +85,7 @@ const deleteLibraryWork = createSafeRootHandler(
       );
     }
 
+    // db-await-in-loop: each edition S3 object reserves its own cleanup intent before cascade delete
     const reservedResults = await Promise.all(
       existingKeys.map(async (objectKey) => ({
         objectKey,
@@ -169,6 +170,7 @@ const deleteLibraryWork = createSafeRootHandler(
       );
     }
 
+    // db-await-in-loop: each edition S3 object completes its own post-delete cleanup intent
     await Promise.all(
       reservedCleanup.map(
         async (item) =>
