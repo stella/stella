@@ -1,3 +1,4 @@
+// parser-output-unchanged: the judge name helpers moved to lib/case-law with the same behavior.
 // parser-output-unchanged: the parallel citation bound keeps its value 32 under its own name.
 // parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
 // parser-output-unchanged: [cz-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.

@@ -1,3 +1,4 @@
+// parser-output-unchanged: the judge name helpers moved to lib/case-law with the same behavior.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 import { panic } from "better-result";
 

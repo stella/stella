@@ -1,3 +1,4 @@
+// parser-output-unchanged: the judge name helpers moved to lib/case-law with the same behavior.
 // parser-output-unchanged: Annual count validation and sequencing do not change document parsing.
 // parser-output-unchanged: Transport status provenance changes failed count reads and preserves parsed decisions.
 // parser-output-unchanged: [cz-regional] Empty-page refusal preserves accepted listing rows and documents.
