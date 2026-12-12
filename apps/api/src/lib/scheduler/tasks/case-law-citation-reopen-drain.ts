@@ -10,6 +10,7 @@ import {
 } from "@/api/db/backfill-runtime";
 import type { Transaction } from "@/api/db/types";
 import { loadGateHealthConfig } from "@/api/env-online-index";
+import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationHostReopenFailure } from "@/api/lib/case-law/citation-host-reopen-consts";
 import { classifyHostReopenFailure } from "@/api/lib/case-law/citation-host-reopen-drain";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -74,7 +75,7 @@ type ReopenDrain<Claim> = {
   prepareDrain: () => DrainPage<Claim> | Promise<DrainPage<Claim>>;
   audit: (
     tx: Transaction,
-    runId: string,
+    runId: SafeId<"schedulerJobRun">,
     page: AppliedPage | null,
   ) => Promise<unknown>;
   claimFields: (claim: Claim) => Record<string, string>;
