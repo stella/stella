@@ -219,6 +219,7 @@
     "bun-types": "catalog:",
     "fast-check": "catalog:",
     "happy-dom": "21.0.4",
+    "icu-minify": "catalog:",
     "oxc-transform-react": "catalog:",
     "rollup-plugin-visualizer": "^7.3.0",
     "unified": "^11.0.5",
