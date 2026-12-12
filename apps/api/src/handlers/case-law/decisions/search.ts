@@ -1030,13 +1030,6 @@ export const caseLawSearchPlan = ({
     OFFSET ${offset}
   `;
 
-  const countQuery = sql`
-    WITH ${matchedCte}
-    SELECT count(*)::int AS total
-    FROM matched m
-    WHERE ${representativeFilter}
-  `;
-
   // Facets count judgments, not language versions: a multilingual decision
   // contributes one to its court however many versions matched. The language
   // facet is per version by definition, and a version is itself a decision.
@@ -1049,6 +1042,14 @@ export const caseLawSearchPlan = ({
   const facetFrom = sql`
     ${decisionFrom}
     ${publicCaseLawDecisionJoin}
+  `;
+
+  // Count distinct matched judgments directly without recomputing citation
+  // authority or ranking across every matched version.
+  const countQuery = sql`
+    SELECT ${judgmentCountSql} AS total
+    ${facetFrom}
+    WHERE ${matchedPredicate}
   `;
 
   const courtFacetQuery = sql`
