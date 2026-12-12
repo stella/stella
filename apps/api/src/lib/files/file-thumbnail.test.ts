@@ -1,6 +1,6 @@
 import { PDF, rgb } from "@libpdf/core";
 import { panic, Result } from "better-result";
-import { describe, expect, onTestFinished, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { waitFor } from "@stll/test-kit";
 
@@ -12,7 +12,6 @@ import { LIMITS } from "@/api/lib/limits";
 import {
   admitWork,
   readWorkPoolMetrics,
-  resetWorkAdmissionForTesting,
   WorkRefusal,
 } from "@/api/lib/load/work-admission";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
@@ -87,11 +86,6 @@ describe("generateFileThumbnail", () => {
   });
 
   test("a PDF refused a render slot gets no thumbnail, as a WorkRefusal", async () => {
-    // The refusal this test causes is counted by the process's pool; leave a
-    // fresh one for the files that run after it in the same process.
-    onTestFinished(() => {
-      resetWorkAdmissionForTesting();
-    });
     const pool = () => readWorkPoolMetrics()["pdf-render"];
     const release = Promise.withResolvers<undefined>();
     // Fill the slot and every waiting place with renders held open.
