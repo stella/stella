@@ -2,7 +2,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-const options = { queryKey: ["panel"], queryFn: async () => "ready" };
+const options = {
+  queryKey: ["panel"],
+  queryFn: async () => await Promise.resolve("ready"),
+};
 
 export const Flagged = ({ active }: { active: boolean }) => {
   // oxlint-disable-next-line require-panel-query-activation/require-panel-query-activation

@@ -7,8 +7,10 @@ import path from "node:path";
 import ts from "typescript6";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
-import { hasTypeScriptFlag } from "../scripts/package-api-compatibility.ts";
 import { exactModuleId, repoRelativeFilename } from "./utils.ts";
+
+const hasTypeScriptFlag = (flags: number, flag: number): boolean =>
+  Math.floor(flags / flag) % 2 === 1;
 
 const RULE_NAME = "require-panel-query-activation";
 const QUERY_MODULE = "@tanstack/react-query";
