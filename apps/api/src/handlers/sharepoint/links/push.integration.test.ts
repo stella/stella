@@ -205,10 +205,15 @@ const push = async (
       ),
   );
 
-/** The push library call, with the given way of recognising a write. */
+/**
+ * The push library call, with the given way of recognising a write.
+ * `afterRead` runs once the push has read the link and the document, as a
+ * request that lands in between would.
+ */
 const pushWith = async (
   entityId: SafeId<"entity">,
   recognise: RecognisePush,
+  afterRead: () => Promise<void> = async () => {},
 ) => {
   const safeDb = safeDbOf();
   const found =
@@ -221,6 +226,7 @@ const pushWith = async (
   const link =
     syncedPushableLink(found) ?? panic("The document's link is not synced");
   const { versionId } = await currentDocumentFile(fixture, entityId);
+  await afterRead();
   return (
     await withTestFetch(
       graph.fetch,
@@ -507,6 +513,33 @@ describe("pushing a document to its file", () => {
     });
     expect(uploadSessions()).toBe(sessions);
     expect(operations()).toEqual(["sharepoint_link_status_changed"]);
+  });
+
+  test("a version saved while the push runs keeps the link blocked", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ syncedVersionId: versionId })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+
+    // The push read the synced version as the current one; the save lands
+    // before it moves the link.
+    const outcome = await pushWith(
+      entityId,
+      recognisePushConservatively,
+      async () => {
+        await writeLocalVersion(fixture, entityId);
+      },
+    );
+
+    expect(outcome).toEqual({ type: "superseded" });
+    expect((await storedLink(entityId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
+    );
   });
 
   test("a locked file blocks the push; once it is closed the push writes it", async () => {

@@ -45,6 +45,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import type { AccessToken } from "@/api/lib/secret-brands";
@@ -472,11 +473,35 @@ const settlePushed = async ({
 const unblockSynced = async ({
   writer,
   link,
+  versionId,
 }: {
   writer: PushWriter;
   link: PushingLink;
+  /** The synced version, which the push read as the document's current one. */
+  versionId: SafeId<"entityVersion">;
 }): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    // A save moves the document's current version and not the link's
+    // generation, so the fence alone would unblock a link over a version
+    // saved since the push read the document. The document's row is held
+    // while the link moves.
+    const held = await withAggregateRowQuery({
+      tx,
+      aggregate: "entity",
+      id: { id: link.entityId, workspaceId: writer.workspaceId },
+      mode: "share",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: entities.id,
+            workspaceId: entities.workspaceId,
+            currentVersionId: entities.currentVersionId,
+          })
+          .from(entities),
+    });
+    if (held.rows.at(0)?.currentVersionId !== versionId) {
+      return SUPERSEDED;
+    }
     const moved = await transition({
       tx,
       spec: TRANSITIONS.sharepointFileLinks,
@@ -793,7 +818,7 @@ const pushOnce = async ({
   const link = pushing.value;
   if (link.syncedVersionId === version.id) {
     return link.status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked
-      ? await unblockSynced({ writer, link })
+      ? await unblockSynced({ writer, link, versionId: version.id })
       : Result.ok({ type: PUSH_OUTCOME.inSync });
   }
   const claim = await claimPush({ writer, link, versionId: version.id, now });
