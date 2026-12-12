@@ -114,10 +114,14 @@ export const readScrubbedDownload = async ({
     return status(404);
   }
 
-  // Copied into its own ArrayBuffer so the body is a plain `BodyInit`; the
-  // scrubbers return views whose backing buffer is not statically known.
-  const body = new ArrayBuffer(scrubbed.bytes.byteLength);
-  new Uint8Array(body).set(scrubbed.bytes);
+  // Reuse the backing ArrayBuffer directly when the view spans it exactly;
+  // copy only when the scrubber returned a partial or shared-buffer view.
+  const body =
+    scrubbed.bytes.buffer instanceof ArrayBuffer &&
+    scrubbed.bytes.byteOffset === 0 &&
+    scrubbed.bytes.byteLength === scrubbed.bytes.buffer.byteLength
+      ? scrubbed.bytes.buffer
+      : scrubbed.bytes.slice().buffer;
 
   return secureDocumentResponse({
     body,
