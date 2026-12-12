@@ -26,7 +26,6 @@ import { createEntitiesHandler } from "@/api/handlers/entities/create";
 import { createWorkspaceHandler } from "@/api/handlers/workspaces/create";
 import { createDuplicateWorkspace } from "@/api/handlers/workspaces/duplicate";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -40,6 +39,7 @@ import { runNumberingCopy } from "@/api/tests/helpers/document-numbering-copy";
 import { runNumberingUpload } from "@/api/tests/helpers/document-numbering-upload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -555,9 +555,7 @@ describe("numbering paths preserve issued stamps across counter state", () => {
             ids.userA1,
           ),
           memberRole: sessionMemberRole("owner"),
-          orgAIConfig: null,
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-          managedAIResidency: "eu" as const,
+          getOrgAISettings: createTestOrgAISettingsGetter(),
           request: new Request(
             `https://example.test/workspaces/${duplicateSource}/duplicate`,
           ),

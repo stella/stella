@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 
 import { documentTranslationRuns } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -11,7 +11,10 @@ import {
 import { authorizeOperation } from "@/api/lib/proofs/checked-transaction";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createTestHandlerContext,
+  createTestOrgAISettingsGetter,
+} from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -21,7 +24,9 @@ type TranslationContext = Parameters<
   ReturnType<typeof createDocumentTranslationRunHandler>["handler"]
 >[0];
 
-test("translation insertion and audit keep checked values when the original body changes during preflight", async () => {
+const checkTranslationPreflight = async (
+  engine: TranslationContext["body"]["engine"],
+) => {
   const entityId = toSafeId<"entity">("translation_entity");
   const fieldId = toSafeId<"field">("translation_field");
   const entityVersionId = toSafeId<"entityVersion">("translation_version");
@@ -29,9 +34,13 @@ test("translation insertion and audit keep checked values when the original body
   const checkedBody = {
     entityId,
     fieldId,
-    entityVersionId,
-    engine: DOCUMENT_TRANSLATION_ENGINE.AI,
-    output: DOCUMENT_TRANSLATION_OUTPUT.BILINGUAL,
+    ...(engine === DOCUMENT_TRANSLATION_ENGINE.AI
+      ? ({
+          engine,
+          entityVersionId,
+          output: DOCUMENT_TRANSLATION_OUTPUT.BILINGUAL,
+        } as const)
+      : ({ engine, output: DOCUMENT_TRANSLATION_OUTPUT.TRANSLATED } as const)),
     targetLang: "CS",
     commentPolicy: DOCUMENT_TRANSLATION_COMMENT_POLICY.ORIGINAL,
   } as const satisfies TranslationContext["body"];
@@ -121,7 +130,9 @@ test("translation insertion and audit keep checked values when the original body
       handoffs += 1;
     },
   });
+  const getOrgAISettings = mock(createTestOrgAISettingsGetter());
   const context = createTestHandlerContext<TranslationContext>({
+    getOrgAISettings,
     body: { ...checkedBody },
     safeDb,
     scopedDb,
@@ -168,4 +179,15 @@ test("translation insertion and audit keep checked values when the original body
     },
   ]);
   expect(handoffs).toBe(1);
-});
+  expect(getOrgAISettings).toHaveBeenCalledTimes(
+    engine === DOCUMENT_TRANSLATION_ENGINE.AI ? 1 : 0,
+  );
+};
+
+test.each([
+  DOCUMENT_TRANSLATION_ENGINE.AI,
+  DOCUMENT_TRANSLATION_ENGINE.DEEPL,
+] as const)(
+  "%s loads only required settings and keeps checked values during preflight",
+  checkTranslationPreflight,
+);

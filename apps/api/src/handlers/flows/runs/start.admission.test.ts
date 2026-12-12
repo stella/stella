@@ -11,7 +11,6 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import type { RouteDefinition } from "@/api/http/route";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
@@ -20,6 +19,7 @@ import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import * as queuedActionAdmission from "@/api/lib/rate-limit/queued-action-admission";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -134,17 +134,18 @@ describe("manual flow start admission response", () => {
                 memberRole: sessionMemberRole("owner"),
                 safeDb,
                 body: { definitionId, inputEntityIds: [] },
-                orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-                orgAIConfig: {
-                  providers: [{ provider: "openai", apiKey: "test-key" }],
-                  overrideModels: {
-                    chat: model,
-                    fast: model,
-                    pdf: model,
-                    reasoning: model,
+                getOrgAISettings: createTestOrgAISettingsGetter({
+                  orgAIConfig: {
+                    providers: [{ provider: "openai", apiKey: "test-key" }],
+                    overrideModels: {
+                      chat: model,
+                      fast: model,
+                      pdf: model,
+                      reasoning: model,
+                    },
+                    decision: null,
                   },
-                  decision: null,
-                },
+                }),
                 recordAuditEvent,
                 createAuditRecorder: () => recordAuditEvent,
               }),

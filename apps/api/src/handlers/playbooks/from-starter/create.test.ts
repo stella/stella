@@ -27,6 +27,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { PlaybookPositions } from "@/api/lib/workflow/playbook-positions";
 import { assertPositionsValid } from "@/api/lib/workflow/playbook-positions-validation";
 import { STARTER_PLAYBOOKS } from "@/api/lib/workflow/starter-playbooks";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -74,8 +75,7 @@ const createOrgContext = (
     createAuditRecorder: () => noopAuditRecorder,
     getActiveWorkspaceIds: async () => [],
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     recordAuditEvent: noopAuditRecorder,
     request: new Request("https://example.test/playbooks/from-starter"),
     route: "/v1/playbooks/from-starter" satisfies ApiRoutePath,

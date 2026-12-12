@@ -26,7 +26,6 @@ import voidInvoicePayment from "@/api/handlers/invoices/payments/void";
 import type exportInvoicePdf from "@/api/handlers/invoices/pdf/export";
 import { createInvoicePdfExport } from "@/api/handlers/invoices/pdf/export";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { assertInvoicePaymentRequest } from "@/api/lib/billing/invoice-pdf/payment.test-helpers";
 import type { RenderInvoicePdfOptions } from "@/api/lib/billing/invoice-pdf/render-helpers";
@@ -37,6 +36,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
 import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -167,9 +167,7 @@ const context = (
     createAuditRecorder: () => recordAuditEvent,
     recordAuditEvent,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     request: new Request("https://example.test/invoice/pdf", {
       method: "POST",
       headers: { "Accept-Language": "en" },

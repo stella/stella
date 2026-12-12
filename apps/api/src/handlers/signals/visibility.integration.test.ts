@@ -23,7 +23,6 @@ import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import getSignal from "@/api/handlers/signals/get";
 import listSignals from "@/api/handlers/signals/list";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { MemberRole } from "@/api/lib/member-roles";
@@ -33,6 +32,7 @@ import {
   SESSION_CREDENTIAL,
 } from "@/api/lib/permission-authorization";
 import type { CredentialAuthority } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -152,10 +152,7 @@ const runListAs = async ({
       getWorkspaceAccess: async () => null,
       createAuditRecorder: () => recordAuditEvent,
       memberRole: authorizedMemberRole({ role, credential }),
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu" as const,
-      promptCachingEnabled: false,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       recordAuditEvent,
       request: new Request("https://example.test/signals"),
       safeDb,

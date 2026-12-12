@@ -4,7 +4,7 @@
  * Every loader reads through the handle its caller passes: a request's scoped
  * transaction (the `organization_settings` policy admits the caller's own
  * organization), a worker's database, or the authentication boundary's
- * connection before any request scope exists. Settings use an indexed select
+ * connection for an authenticated member. Settings use an indexed select
  * on organization_id; the authorization step separately proves current
  * membership (and any applicable seat assignment) before a caller receives
  * decrypted BYOK material.
@@ -335,9 +335,8 @@ export type OrgSettingsForAuth =
     };
 
 /**
- * The AI config and prompt-caching preference for callers (the validateAuth
- * resolve, the MCP capability context) that need both on every request, in a
- * single `organization_settings` select.
+ * Read configuration and privacy preferences together on first use by an
+ * authenticated member or MCP operation, then check model eligibility.
  *
  * Failed reads retain an unavailable outcome without inventing privacy
  * preferences. Non-AI operations can continue; AI admission rejects that state.
@@ -388,4 +387,16 @@ export const loadOrgSettingsForAuth = async (
     promptCachingEnabled,
     managedAIResidency,
   };
+};
+
+/**
+ * Memoizes a single per-caller `OrgSettingsForAuth` load promise so non-AI
+ * requests perform zero settings queries and concurrent AI consumers within one
+ * request share a single load.
+ */
+export const createOrgAISettingsGetter = (
+  load: () => Promise<OrgSettingsForAuth>,
+): (() => Promise<Readonly<OrgSettingsForAuth>>) => {
+  let pending: Promise<Readonly<OrgSettingsForAuth>> | undefined;
+  return async () => await (pending ??= load());
 };

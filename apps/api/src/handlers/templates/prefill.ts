@@ -232,12 +232,12 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
     session,
     params,
     body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
+    getOrgAISettings,
     getActiveWorkspaceIds,
     user,
   } = ctx;
+  const { orgAIConfig, managedAIResidency, orgAIConfigStatus } =
+    await getOrgAISettings();
   if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
     return Result.err(storedAIConfigUnreadableError());
   }

@@ -18,7 +18,6 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import type { RouteDefinition } from "@/api/http/route";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   ActionAdmissionError,
@@ -42,6 +41,7 @@ import {
 } from "@/api/lib/rate-limit/action-kinds";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import { admitModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -250,9 +250,7 @@ describe("kill switch at an AI endpoint", () => {
           user: { id: userId },
           session: { activeOrganizationId: organizationId },
           memberRole: sessionMemberRole("owner"),
-          orgAIConfig: null,
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-          managedAIResidency: "eu",
+          getOrgAISettings: createTestOrgAISettingsGetter(),
           body: {
             prompt: "Summarize the lease",
             strategy: CHAT_PROMPT_IMPROVEMENT_STRATEGIES[0],

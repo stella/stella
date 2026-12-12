@@ -127,20 +127,23 @@ export const createProposeMessageSpanEdit = ({
   createSafeRootHandler(
     config,
     async function* ({
-      orgAIConfigStatus,
       body,
       params: { threadId, messageId },
       safeDb,
       getWorkspaceAccess,
       session,
       user,
-      orgAIConfig,
-      managedAIResidency,
       modelAdmission,
       actionSignal,
       request,
-      promptCachingEnabled,
+      getOrgAISettings,
     }) {
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

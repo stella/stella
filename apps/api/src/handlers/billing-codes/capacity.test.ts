@@ -5,6 +5,7 @@ import type { SQL } from "drizzle-orm";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
@@ -83,10 +84,7 @@ test("concurrent creates serialize the cap decision with the insert", async () =
       ],
       getWorkspaceAccess: async () => ({ id: workspaceId, status: "active" }),
       pinServerValidatedWorkspaceId: () => true,
-      orgAIConfig: null,
-      orgAIConfigStatus: "ok",
-      managedAIResidency: "eu",
-      promptCachingEnabled: false,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       recordAuditEvent: audit,
       createAuditRecorder: () => audit,
       featureAccessSnapshot: enrolledTimeBillingSnapshot({

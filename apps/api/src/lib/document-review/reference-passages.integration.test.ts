@@ -15,7 +15,6 @@ import { inArray } from "drizzle-orm";
 import { documentReviewReferencePassages } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import readDocumentReviewPassages from "@/api/handlers/document-reviews/read-passages";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -26,6 +25,7 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { PlaybookPositions } from "@/api/lib/workflow/playbook-positions";
 import { assertPositionsValid } from "@/api/lib/workflow/playbook-positions-validation";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -52,10 +52,7 @@ const rootHandlerContext = (safeDb: ReturnType<typeof createSafeDb>) => ({
   createAuditRecorder: () => noopAuditRecorder,
   getWorkspaceAccess: async () => null,
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  managedAIResidency: "eu" as const,
-  promptCachingEnabled: false,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: noopAuditRecorder,
   request: new Request("https://example.test/document-reviews/passages"),
   route: "/document-reviews/passages",

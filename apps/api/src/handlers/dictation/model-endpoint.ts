@@ -9,10 +9,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { consumeDictationLimit } from "@/api/handlers/dictation/limits";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
-import type {
-  OrgAISettings,
-  OrgSettingsForAuth,
-} from "@/api/lib/ai-config-loader";
+import type { OrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
@@ -27,6 +24,7 @@ import {
   type SafeHandlerGenerator,
   type SafeHandlerLogContext,
 } from "@/api/lib/api-handlers";
+import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -343,7 +341,7 @@ export const runDesktopDictationModelAction = async function* <
 
 /** What a signed-in member's cleanup reads from its root handler context:
  *  the organization's AI settings, unreadable ones included. */
-type MemberDictationContext = OrgSettingsForAuth & {
+type MemberDictationContext = Pick<MemberCaller, "getOrgAISettings"> & {
   safeDb: SafeDb;
   session: { activeOrganizationId: SafeId<"organization"> };
   user: { id: SafeId<"user"> };
@@ -371,7 +369,8 @@ export const runMemberDictationModelAction = async function* <
   limit?: typeof consumeDictationLimit | undefined;
   run: (admitted: AdmittedDictationContext) => SafeHandlerGenerator<TResult>;
 }): SafeHandlerGenerator<TResult> {
-  if (ctx.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+  const settings = await ctx.getOrgAISettings();
+  if (settings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
     return Result.err(storedAIConfigUnreadableError());
   }
   const organizationId = ctx.session.activeOrganizationId;
@@ -382,9 +381,9 @@ export const runMemberDictationModelAction = async function* <
       organizationId,
       userId,
       safeDb: ctx.safeDb,
-      orgAIConfig: ctx.orgAIConfig,
-      managedAIResidency: ctx.managedAIResidency,
-      promptCachingEnabled: ctx.promptCachingEnabled,
+      orgAIConfig: settings.orgAIConfig,
+      managedAIResidency: settings.managedAIResidency,
+      promptCachingEnabled: settings.promptCachingEnabled,
     },
     modelAdmission,
     actionSignal: ctx.actionSignal ?? ctx.request.signal,

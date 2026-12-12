@@ -14,10 +14,10 @@ import {
   readThreadValidationState,
 } from "@/api/handlers/chat/send-message-thread";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -77,11 +77,8 @@ const readThread = async (threadId: SafeId<"chatThread">) =>
     asTestRaw<MessagesCtx>({
       getWorkspaceAccess: async () => null,
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu",
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       params: { threadId },
-      promptCachingEnabled: false,
       query: {},
       request: new Request("http://localhost/v1/chat/threads/messages"),
       route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,

@@ -36,6 +36,7 @@ import readAIAvailability from "@/api/handlers/organization-settings/ai-availabi
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { encryptAIConfig } from "@/api/lib/ai-config-crypto";
 import {
+  createOrgAISettingsGetter,
   loadManagedAIResidency,
   loadOrgAIConfig,
   loadOrgAISettings,
@@ -50,6 +51,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
@@ -474,6 +476,33 @@ describe("organization settings under the request scope", () => {
         }),
       ),
     );
+  });
+});
+
+test("only AI consumers pay for the settings and membership reads", async () => {
+  testState.setConfig("FEATURE_ORG_ACCESS_STATE", false);
+  const load = async () =>
+    await loadOrgSettingsForAuth(testDb, {
+      organizationId: seededOrgId,
+      userId: ids.userA1,
+    });
+  const eager = await runWithMeasuredQueryCounter(async (counter) => {
+    await load();
+    return counter.count;
+  });
+  expect(eager).toBe(2);
+
+  await runWithMeasuredQueryCounter(async (counter) => {
+    const getOrgAISettings = createOrgAISettingsGetter(load);
+    expect(counter.count).toBe(0);
+    const [first, second] = await Promise.all([
+      getOrgAISettings(),
+      getOrgAISettings(),
+    ]);
+    expect(first.orgAIConfigStatus).toBe(ORG_AI_CONFIG_STATUS.ok);
+    expect(second).toBe(first);
+    expect(await getOrgAISettings()).toBe(first);
+    expect(counter.count).toBe(eager);
   });
 });
 

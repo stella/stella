@@ -6,12 +6,12 @@ import { createTestState } from "@stll/test-state";
 import { env } from "@/api/env";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createScopedDbMock,
@@ -163,11 +163,8 @@ const runDeniedTitle = async ({
             : { id: workspaceId, status: "active" };
         },
         memberRole: sessionMemberRole("owner"),
-        orgAIConfig: null,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-        managedAIResidency: "eu" as const,
+        getOrgAISettings: createTestOrgAISettingsGetter(),
         params: { threadId },
-        promptCachingEnabled: false,
         query: { workspaceId },
         request: new Request("https://example.test/title/suggest"),
         route:

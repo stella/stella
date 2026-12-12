@@ -16,13 +16,13 @@ import updatePlaybookDefinition from "@/api/handlers/playbooks/update";
 import listPlaybookVersions from "@/api/handlers/playbooks/versions/list";
 import restorePlaybookVersion from "@/api/handlers/playbooks/versions/restore";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -57,10 +57,7 @@ const createOrgContext = (
     createAuditRecorder: () => noopAuditRecorder,
     getActiveWorkspaceIds: async () => [],
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     recordAuditEvent: noopAuditRecorder,
     request: new Request("https://example.test/playbooks"),
     route: "/v1/playbooks" satisfies ApiRoutePath,

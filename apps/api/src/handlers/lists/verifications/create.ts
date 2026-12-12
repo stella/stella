@@ -331,14 +331,14 @@ const createVerification = createSafeHandler(
   async function* ({
     body,
     modelAdmission,
-    orgAIConfig,
-    orgAIConfigStatus,
     recordAuditEvent,
     safeDb,
     session,
     user,
     workspaceId,
+    getOrgAISettings,
   }) {
+    const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
     const accessError = orgAIConfigStatusError(orgAIConfigStatus);
     if (accessError) {
       return Result.err(accessError);

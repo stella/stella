@@ -16,7 +16,6 @@ import { createGetThreads } from "@/api/handlers/chat/threads/list";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -28,6 +27,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -175,11 +175,8 @@ const createContext = (): SendMessageCtx => {
     getActiveWorkspaceIds: async () => [ids.wsA1, ids.wsA2],
     getWorkspaceAccess: async () => null,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
     pinServerValidatedWorkspaceId: () => false,
-    promptCachingEnabled: false,
     recordAuditEvent: async () => {},
     request: new Request("http://localhost/v1/chat"),
     route: "/v1/chat" satisfies ApiRoutePath,
