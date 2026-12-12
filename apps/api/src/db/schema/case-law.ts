@@ -3636,6 +3636,10 @@ export const caseLawCitations = p.pgTable(
     // year form. The identifier arms key the citation's effective identity,
     // as the reopen and backfill statements read it.
     p
+      .index("case_law_citations_reopenable_match_key_page_idx")
+      .on(caseNumberMatchKeySql(t.citationKey), t.id)
+      .where(citationReopenableByKeySql(t.resolutionStatus)),
+    p
       .index("case_law_citations_reopenable_match_key_idx")
       .on(caseNumberMatchKeySql(t.citationKey))
       .where(citationReopenableByKeySql(t.resolutionStatus)),
@@ -3861,6 +3865,76 @@ export const caseLawCitationHostReopens = p.pgTable(
     ),
     ...caseLawIngestionOnlyPolicies(),
     citationHostReopenOwnerReadPolicy(),
+  ],
+);
+
+const KEY_REOPEN_PHASES = ["queued", "contest", "revive"] as const;
+
+/** One active scan and at most one waiting successor per folded key and reach. */
+export const caseLawCitationKeyReopens = p.pgTable(
+  "case_law_citation_key_reopens",
+  {
+    id: p.bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    matchKey: p.varchar("match_key", { length: 128 }).notNull(),
+    jurisdiction: p.varchar({ length: 3 }).notNull(),
+    decisionDate: p.date("decision_date"),
+    /** Historical court holdings require a dated witness even when the time bound is open. */
+    earliestKnownDate: p.date("earliest_known_date"),
+    phase: p
+      .text("phase", { enum: KEY_REOPEN_PHASES })
+      .default("queued")
+      .notNull(),
+    holderCountry: p.varchar("holder_country", { length: 3 }),
+    holderDate: p.date("holder_date"),
+    holderId: safeUuid<"caseLawDecision">("holder_id"),
+    cursorCitationId: safeUuid<"caseLawCitation">("cursor_citation_id"),
+    claimVersion: p.integer("claim_version").default(0).notNull(),
+    attempts: p.integer("attempts").default(0).notNull(),
+    lastFailure: p.text("last_failure", {
+      enum: CITATION_HOST_REOPEN_FAILURES,
+    }),
+    nextAttemptAt: timestamptz("next_attempt_at").defaultNow().notNull(),
+    lastSteppedAt: timestamptz("last_stepped_at"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p
+      .uniqueIndex("case_law_citation_key_reopens_queued_uidx")
+      .on(t.matchKey, t.jurisdiction)
+      .where(sql`${t.phase} = 'queued'`),
+    p
+      .uniqueIndex("case_law_citation_key_reopens_active_uidx")
+      .on(t.matchKey, t.jurisdiction)
+      .where(sql`${t.phase} <> 'queued'`),
+    p.index("case_law_citation_key_reopens_due_idx").on(t.nextAttemptAt, t.id),
+    p.index("case_law_citation_key_reopens_age_idx").on(t.createdAt),
+    p
+      .index("case_law_citation_key_reopens_failed_idx")
+      .on(t.id)
+      .where(isNotNull(t.lastFailure)),
+    p.check(
+      "case_law_citation_key_reopens_phase",
+      sql`CASE ${t.phase}
+        WHEN 'queued' THEN ${t.holderId} IS NULL AND ${t.holderCountry} IS NULL
+          AND ${t.holderDate} IS NULL AND ${t.cursorCitationId} IS NULL
+        WHEN 'contest' THEN ${t.holderId} IS NOT NULL AND ${t.holderCountry} IS NOT NULL
+        WHEN 'revive' THEN ${t.holderId} IS NULL AND ${t.holderCountry} IS NULL
+          AND ${t.holderDate} IS NULL AND ${t.cursorCitationId} IS NOT NULL
+        ELSE false
+      END`,
+    ),
+    p.check(
+      "case_law_citation_key_reopens_failure_values",
+      sql`${t.lastFailure} IS NULL OR ${t.lastFailure} IN (${sql.join(
+        CITATION_HOST_REOPEN_FAILURES.map((failure) => sql`${failure}`),
+        sql.raw(","),
+      )})`,
+    ),
+    p.check(
+      "case_law_citation_key_reopens_attempts_nonnegative",
+      sql`${t.attempts} >= 0`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
   ],
 );
 

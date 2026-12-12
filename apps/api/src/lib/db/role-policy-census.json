@@ -1261,6 +1261,16 @@
   },
   {
     "schema": "public",
+    "table": "case_law_citation_key_reopens",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "case_law_citation_resolution_census",
     "policy": "case_law_global_access",
     "command": "SELECT",

@@ -94,6 +94,7 @@ export { default as indexes_case_law_citations_identifier_match_key_pending_idx 
 export { default as indexes_case_law_citations_polarity_pending_idx } from "./online-migration-entries/indexes-case-law-citations-polarity-pending-idx";
 export { default as indexes_case_law_citations_reopenable_identifier_match_key_idx } from "./online-migration-entries/indexes-case-law-citations-reopenable-identifier-match-key-idx";
 export { default as indexes_case_law_citations_reopenable_match_key_idx } from "./online-migration-entries/indexes-case-law-citations-reopenable-match-key-idx";
+export { default as indexes_case_law_citations_reopenable_match_key_page_idx } from "./online-migration-entries/indexes-case-law-citations-reopenable-match-key-page-idx";
 export { default as indexes_case_law_citations_reopenable_stored_match_key_idx } from "./online-migration-entries/indexes-case-law-citations-reopenable-stored-match-key-idx";
 export { default as indexes_case_law_court_date_published_index } from "./online-migration-entries/indexes-case-law-court-date-published-index";
 export { default as indexes_case_law_coverage_index } from "./online-migration-entries/indexes-case-law-coverage-index";
