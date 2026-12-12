@@ -3,12 +3,15 @@ import { describe, expect, test } from "bun:test";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import { chunk } from "@stll/concurrency/chunk";
+
 import {
   caseLawCitationKeyReopens,
+  caseLawCitations,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { graphCitationReachFor } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import { enqueueCitationKeyReopens } from "@/api/lib/case-law/citation-key-reopen";
@@ -27,6 +30,7 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { withQueryPerfRollback } from "@/api/tests/query-perf/rollback";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -35,8 +39,12 @@ const databaseUrl = () =>
 const TEST_WAIT_MS = 10_000;
 const PLAN_TEST_TIMEOUT_MS = 60_000;
 const PAGE_SIZE = 8;
-const HOT_ROWS = 1024;
-const CORPUS_ROWS = HOT_ROWS * 8;
+const HOT_ROWS = 128;
+// One holder draws a small share of all citations. At a sixteenth, walking the
+// primary key to the first page is the cheaper plan, and the planner takes it.
+const CORPUS_ROWS = HOT_ROWS * 64;
+// Each row binds seven values, and one statement binds at most 65,535.
+const CITATION_INSERT_ROWS = 4096;
 
 const plansOf = (value: unknown): Record<string, unknown>[] => {
   if (!isRecord(value)) {
@@ -139,11 +147,13 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
           court: "Nejvyšší soud",
           decisionDate: "2020-06-01",
         });
-        await writer.execute(sql`
-          INSERT INTO case_law_citations (id, citing_decision_id, citation_text, citation_key, resolution_status)
-          VALUES (${citation}::uuid, ${citer}::uuid, '31 Cdo 7/2020', ${key},
-                  ${CITATION_RESOLUTION_STATUS.UNMATCHED})
-        `);
+        await writer.insert(caseLawCitations).values({
+          id: citation,
+          citingDecisionId: citer,
+          citationText: "31 Cdo 7/2020",
+          citationKey: citationFixtureKeyOf(key),
+          resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+        });
         await enqueue("2021-01-01");
         const first = (await claim(worker)) ?? expect.unreachable();
         expect(await runPage(first)).toMatchObject({
@@ -227,20 +237,39 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
           SELECT ${holder}::uuid, ${source.id}::uuid, '29 Cdo 6/2020', '29cdo/6/2020',
                  'CZE', 'Nejvyšší soud', 'cs', DATE '2020-01-01'
         `);
-          await tx.execute(sql`
-          INSERT INTO case_law_citations
-            (id, citing_decision_id, cited_decision_id, citation_text, citation_key, resolution_status)
-          SELECT id, id, CASE WHEN id <= ${indexedId(HOT_ROWS)}::uuid THEN ${holder}::uuid ELSE id END,
-                 '29 Cdo 6/2020', citation_key,
-                 ${CITATION_RESOLUTION_STATUS.RESOLVED}
-            FROM case_law_decisions WHERE source_id = ${source.id} AND id <> ${holder}
-          UNION ALL
-          SELECT (left(replace(id::text, '-', ''), 24) ||
-                   lpad(to_hex(row_number() OVER (ORDER BY id) + ${CORPUS_ROWS}), 8, '0'))::uuid,
-                 id, NULL, '31 Cdo 7/2020', citation_key,
-                 ${CITATION_RESOLUTION_STATUS.UNMATCHED}
-            FROM case_law_decisions WHERE source_id = ${source.id} AND id <> ${holder}
-        `);
+          const ordinals = Array.from(
+            { length: CORPUS_ROWS },
+            (_, index) => index + 1,
+          );
+          const citations = [
+            ...ordinals.map((ordinal) => ({
+              id: toSafeId<"caseLawCitation">(indexedId(ordinal)),
+              citingDecisionId: toSafeId<"caseLawDecision">(indexedId(ordinal)),
+              citedDecisionId:
+                ordinal <= HOT_ROWS
+                  ? holder
+                  : toSafeId<"caseLawDecision">(indexedId(ordinal)),
+              citationText: "29 Cdo 6/2020",
+              citationKey: citationFixtureKeyOf(
+                ordinal <= HOT_ROWS ? key : `${key}${ordinal}`,
+              ),
+              resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+            })),
+            ...ordinals.map((ordinal) => ({
+              id: toSafeId<"caseLawCitation">(indexedId(CORPUS_ROWS + ordinal)),
+              citingDecisionId: toSafeId<"caseLawDecision">(indexedId(ordinal)),
+              citedDecisionId: null,
+              citationText: "31 Cdo 7/2020",
+              citationKey: citationFixtureKeyOf(
+                ordinal <= HOT_ROWS ? key : `${key}${ordinal}`,
+              ),
+              resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+            })),
+          ];
+          for (const batch of chunk(citations, CITATION_INSERT_ROWS)) {
+            // db-await-in-loop: the bind limit bounds each fixture insert.
+            await tx.insert(caseLawCitations).values(batch);
+          }
           await tx.execute(sql`ANALYZE case_law_citations`);
           await tx.execute(sql`ANALYZE case_law_decisions`);
           const measure = async (query: SQL, index: string, deep: boolean) => {
@@ -260,7 +289,9 @@ describe.skipIf(!enabled)("citation key reopen drain (postgres)", () => {
               deep,
             );
           };
-          for (const cursor of [null, HOT_ROWS / 2, CORPUS_ROWS]) {
+          // The last position is the key's own last row, with the rest of the
+          // corpus still after it: a plan that walks on would read all of it.
+          for (const cursor of [null, HOT_ROWS / 2, HOT_ROWS]) {
             // db-await-in-loop: first, interior and exhausted plans for each seek.
             const decisionDate = "2020-06-01";
             const reach =
