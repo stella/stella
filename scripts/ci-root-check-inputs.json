@@ -658,6 +658,7 @@
       "apps/api/scripts/seed-local-scripts.ts",
       "apps/web/e2e/network-budgets/**",
       "@stll/sha256",
+      "@stll/text-normalize",
       "@stll/web"
     ],
     "Test reusable workflow permission contracts": [
