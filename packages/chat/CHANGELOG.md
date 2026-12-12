@@ -1,5 +1,13 @@
 # @stll/chat
 
+## 0.6.42
+
+### Patch Changes
+
+- [#10795](https://github.com/stella/stella/pull/10795) [`0f114b9`](https://github.com/stella/stella/commit/0f114b9953a6f5117585613f8f14466f51823b72) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reset durable chat transport reconnection state and clear the reconnecting indicator across refusal, timeout, and abort exits.
+- Updated dependencies [[`33d1b72`](https://github.com/stella/stella/commit/33d1b723f724d4b6a3a0218b4bce737224e08ea4), [`7934513`](https://github.com/stella/stella/commit/7934513c4476a389887a79815be8020b8c353585)]:
+  - @stll/ui@0.112.0
+
 ## 0.6.41
 
 ### Patch Changes
