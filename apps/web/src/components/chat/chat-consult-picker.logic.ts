@@ -224,10 +224,14 @@ export const buildConsultLinkedFolders = (
     return [];
   }
   const localWorkers =
-    workers?.filter(
-      (worker): worker is Extract<ChatConsultWorkerTarget, { kind: "local" }> =>
-        worker.kind === "local",
-    ) ?? [];
+    workers === undefined
+      ? []
+      : workers.filter(
+          (
+            worker,
+          ): worker is Extract<ChatConsultWorkerTarget, { kind: "local" }> =>
+            worker.kind === "local",
+        );
   const seen = new Set<string>();
   const out: ConsultLinkedFolderOption[] = [];
   for (const runner of readiness.runners) {
