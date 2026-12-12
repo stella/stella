@@ -16,9 +16,13 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { PublicWorkspaceShell } from "@/components/public-workspace-shell";
 import { SidebarTrigger, useSidebar } from "@/components/sidebar";
+import "@/features/case-law/case-decision-details-inspector-registration";
+import "@/features/case-law/case-decision-inspector-registration";
 import { DecisionLanguageSelect } from "@/features/case-law/components/decision-language-select";
 import { TopBarCitations } from "@/features/case-law/components/top-bar-citations";
 import { TopBarCountry } from "@/features/case-law/components/top-bar-country";
+import "@/features/statutes/provision-inspector-registration";
+import "@/features/statutes/statute-inspector-registration";
 import { ChromeHeaderActionsSlot } from "@/lib/chrome-header-actions";
 import { PublicLawInspector } from "@/routes/law/-components/public-law-inspector";
 import { useLawCrumbTrail } from "@/routes/law/-law-crumb-trail";
