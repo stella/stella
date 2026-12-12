@@ -18,20 +18,20 @@ import {
 } from "@stll/api-contract/chat-local-run-step-content-view";
 import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 
-import { SignedOutError } from "@/connection/errors";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { ApiRequestError, requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
+import {
+  USER_FILE_RENDITION,
+  type UserFileLinks,
+} from "@/state/user-file-image";
 
 /**
- * How the phone loads a stored image: the API's address for the chat file,
- * which sends the image on to storage, and the token it takes.
+ * How the phone loads a stored image: the short-lived storage link alone,
+ * which carries no token.
  */
-type StepImageSource = {
-  readonly uri: string;
-  readonly headers: { readonly Authorization: string };
-};
+type StepImageSource = { readonly uri: string };
 
 /**
  * A step's content as far as it was read. `failed`: the last read did not
@@ -81,9 +81,6 @@ export const stepContentPath = ({
 }) =>
   `/v1/chat/threads/${encodeURIComponent(threadId)}/local-run-steps/${encodeURIComponent(callId)}/content?start=${String(start)}`;
 
-const userFileContentPath = (fileId: string) =>
-  `/v1/user-files/${encodeURIComponent(fileId)}/content`;
-
 /**
  * Whether a text is read whole in one go: a subagent's conversation shows
  * only whole entries, and one entry may be longer than a window, so it is
@@ -101,12 +98,15 @@ const readsWhole = (view: LocalRunStepOutputView): boolean =>
 export const readStepContent = async ({
   callId,
   fetch,
+  links,
   read,
   source,
   threadId,
 }: {
   readonly callId: string;
   readonly fetch: Fetch;
+  /** Where a stored image's link is had. */
+  readonly links: UserFileLinks;
   readonly read: StepContentRead;
   readonly source: AccessTokenSource;
   readonly threadId: string;
@@ -129,7 +129,7 @@ export const readStepContent = async ({
     ) {
       const image = await stepImageSource({
         fileUrl: content.value.file.url,
-        source,
+        links,
       });
       // An image with no way to load it shows nothing it answered.
       return Result.isError(image)
@@ -147,30 +147,23 @@ export const readStepContent = async ({
   }
 };
 
-/** The address and token the phone loads a stored step's image with. */
+/** The storage link the phone loads a stored step's image from. */
 const stepImageSource = async ({
   fileUrl,
-  source,
+  links,
 }: {
   readonly fileUrl: string;
-  readonly source: AccessTokenSource;
-}): Promise<Result<StepImageSource, ApiError>> =>
-  await Result.gen(async function* () {
-    const fileId = userFileIdFromUrl(fileUrl);
-    if (fileId === null) {
-      return Result.err(
-        new ApiRequestError({ message: "The step's image names no file" }),
-      );
-    }
-    const token = yield* Result.await(source.accessToken());
-    const session = source.session();
-    if (session === undefined) {
-      return Result.err(
-        new SignedOutError({ message: "The session is no longer current" }),
-      );
-    }
-    return Result.ok({
-      uri: `${session.serverUrl}${userFileContentPath(fileId)}`,
-      headers: { Authorization: `Bearer ${token}` },
-    });
+  readonly links: UserFileLinks;
+}): Promise<Result<StepImageSource, ApiError>> => {
+  const fileId = userFileIdFromUrl(fileUrl);
+  if (fileId === null) {
+    return Result.err(
+      new ApiRequestError({ message: "The step's image names no file" }),
+    );
+  }
+  const link = await links.link({
+    fileId,
+    rendition: USER_FILE_RENDITION.content,
   });
+  return link.map((uri) => ({ uri }));
+};

@@ -10,7 +10,10 @@ import {
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { HARNESS_CONTINUATION_EVENT } from "@stll/agent-engine";
+import {
+  boundHarnessTranscript,
+  HARNESS_CONTINUATION_EVENT,
+} from "@stll/agent-engine";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import {
   AGENT_HARNESSES,
@@ -92,6 +95,7 @@ import {
   desktopRunnerInputEventSchema,
   desktopRunnerOutputEventSchema,
   harnessKeepsNetwork,
+  MAX_RUN_MESSAGES,
   networkAllowsApprovals,
 } from "@stll/api-contract/desktop-runner";
 import { unscannedContentReasons } from "@stll/api-contract/file-scan-warnings";
@@ -122,10 +126,12 @@ import type {
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import { appCallArgumentsHash } from "@/api/lib/desktop-runner/app-calls";
 import { questionInterruptOf } from "@/api/lib/desktop-runner/chunk";
-import type {
-  DesktopRunnerControl,
-  LocalRunAttachment,
-  StartLocalRunOutcome,
+import {
+  type DesktopRunnerControl,
+  fitsRunStartWireFrame,
+  type LocalRunAttachment,
+  type StartLocalRunInput,
+  type StartLocalRunOutcome,
 } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { announcedAwaitedSteps } from "@/api/lib/desktop-runner/step-contents";
@@ -245,6 +251,11 @@ type LocalRunStreamInput = {
    * `CHAT_TURN_RELEASED_EVENT`; the run on the computer goes on.
    */
   handOverSignal: AbortSignal;
+  /**
+   * Called when earlier history was compacted or trimmed to fit the desktop
+   * wire envelope on a standalone (`fresh` or `lost`) session.
+   */
+  onHistoryTrimmed?: () => void;
 };
 
 /**
@@ -2598,39 +2609,41 @@ async function* startLocalRun({
     yield* storeUnavailable(session.error, rewrite);
     return;
   }
-  const start = async (messages: readonly ModelMessage[]) =>
-    await control.startRun({
-      owner,
-      desktopId: destination.desktopId,
-      harness: destination.harness,
-      harnessVersion: destination.harnessVersion,
-      model: destination.model,
-      reasoningEffort: destination.reasoningEffort,
-      approvals: destination.approvals,
-      browserSiteGrants,
-      network,
-      session: session.value,
-      instructions: input.instructions,
-      // Copied to plain objects: the wire schema reads them as records.
-      messages: messages.map((message) => ({ ...message })),
-      attachments,
-      mcp: context.mcp,
-      workspaceIds: context.workspaceIds,
-      linkedFolderId: destination.linkedFolderId,
-      chat: { threadId: context.chatThreadId, turnId: input.chatTurnId },
-    });
+  const startBase: Omit<StartLocalRunInput, "messages"> = {
+    owner,
+    desktopId: destination.desktopId,
+    harness: destination.harness,
+    harnessVersion: destination.harnessVersion,
+    model: destination.model,
+    reasoningEffort: destination.reasoningEffort,
+    approvals: destination.approvals,
+    browserSiteGrants,
+    network,
+    session: session.value,
+    instructions: input.instructions,
+    attachments,
+    mcp: context.mcp,
+    workspaceIds: context.workspaceIds,
+    linkedFolderId: destination.linkedFolderId,
+    chat: { threadId: context.chatThreadId, turnId: input.chatTurnId },
+  };
+  const toWireMessages = (messages: readonly ModelMessage[]) =>
+    // Copied to plain objects: the wire schema reads them as records.
+    messages.map((message) => ({ ...message }));
+  const bounded = boundHarnessTranscript({
+    messages: input.messages,
+    maxMessages: MAX_RUN_MESSAGES,
+    fits: (candidate) =>
+      fitsRunStartWireFrame({
+        ...startBase,
+        messages: toWireMessages(candidate),
+      }),
+  });
   const sentAt = new Date(nowMs()).toISOString();
-  let started = await start(input.messages);
-  const latest = input.messages.at(-1);
-  if (
-    started.isOk() &&
-    started.value.type === "too_large" &&
-    session.value.type !== "fresh" &&
-    latest !== undefined
-  ) {
-    // The resumed or forked session already holds the history.
-    started = await start([latest]);
-  }
+  const started = await control.startRun({
+    ...startBase,
+    messages: toWireMessages(bounded.messages),
+  });
   if (started.isErr()) {
     if (started.error._tag === "DatabaseError") {
       yield opened;
@@ -2646,6 +2659,12 @@ async function* startLocalRun({
   if (outcome.type !== "assigned") {
     yield* refuse(startRefusalFailure(outcome));
     return;
+  }
+  if (
+    bounded.trimmed &&
+    (session.value.type === "fresh" || session.value.type === "lost")
+  ) {
+    input.onHistoryTrimmed?.();
   }
   yield* readRunChunks({
     context,

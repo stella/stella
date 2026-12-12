@@ -247,45 +247,50 @@ export const DictationVocabularyCard = () => {
         </p>
       )}
       <List aria-busy={list.isFetching}>
-        {words.map((word) => (
-          <ListItem key={word.id}>
-            <Checkbox
-              aria-label={t("settings.organization.dictation.selectWord", {
-                word: word.term,
-              })}
-              checked={selected.has(word.id)}
-              disabled={!canEdit}
-              onCheckedChange={(checked) => {
-                toggle(word.id, checked);
-              }}
-            />
-            <ListItemContent>
-              <ListItemTitle>
-                <BidiText>{word.term}</BidiText>
-              </ListItemTitle>
-            </ListItemContent>
-            <ListItemActions>
-              <Button
-                aria-label={t("settings.organization.dictation.deleteWord", {
+        {(() => {
+          const removingIds = remove.isPending
+            ? new Set(remove.variables)
+            : null;
+          return words.map((word) => (
+            <ListItem key={word.id}>
+              <Checkbox
+                aria-label={t("settings.organization.dictation.selectWord", {
                   word: word.term,
                 })}
+                checked={selected.has(word.id)}
                 disabled={!canEdit}
-                disabledReason={t("errors.api.forbidden")}
-                loading={remove.isPending && remove.variables.includes(word.id)}
-                onClick={() => {
-                  remove.mutate([word.id]);
+                onCheckedChange={(checked) => {
+                  toggle(word.id, checked);
                 }}
-                size="icon-sm"
-                tooltip={t("settings.organization.dictation.deleteWord", {
-                  word: word.term,
-                })}
-                variant="ghost"
-              >
-                <Trash2Icon />
-              </Button>
-            </ListItemActions>
-          </ListItem>
-        ))}
+              />
+              <ListItemContent>
+                <ListItemTitle>
+                  <BidiText>{word.term}</BidiText>
+                </ListItemTitle>
+              </ListItemContent>
+              <ListItemActions>
+                <Button
+                  aria-label={t("settings.organization.dictation.deleteWord", {
+                    word: word.term,
+                  })}
+                  disabled={!canEdit}
+                  disabledReason={t("errors.api.forbidden")}
+                  loading={removingIds !== null && removingIds.has(word.id)}
+                  onClick={() => {
+                    remove.mutate([word.id]);
+                  }}
+                  size="icon-sm"
+                  tooltip={t("settings.organization.dictation.deleteWord", {
+                    word: word.term,
+                  })}
+                  variant="ghost"
+                >
+                  <Trash2Icon />
+                </Button>
+              </ListItemActions>
+            </ListItem>
+          ));
+        })()}
         {list.isSuccess && words.length === 0 && (
           <CollectionEmpty
             filters={null}

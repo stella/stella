@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} modell",
       "activeLocalCount": "{count} helyi",
+      "allowLocalTools": "Fájlok és mappa olvasásának engedélyezése",
+      "attachedFilesOnly": "Csak csatolt fájlok",
       "cloudSection": "Felhőmodellek",
       "combineModels": "Modellek kombinálása",
       "disabledAnonymized": "A modellek kombinálása anonimizált módban nem érhető el",

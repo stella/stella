@@ -456,6 +456,41 @@ describe("AI config decrypt ownership", () => {
   });
 });
 
+// Sampled from the storage link routes: a handler that signs a link itself
+// skips the audit row `auditedDownloadLink` records.
+describe("audited download grant ownership", () => {
+  const boundary = OWNERSHIP.find(({ id }) => id === "audited-download-grant");
+  const ruleOptions = { entries: [boundary] };
+
+  test.each([
+    [
+      "the link signer",
+      'import { issueDownloadLink } from "@/api/lib/s3-presign";',
+    ],
+    [
+      "the URL signer",
+      'import { presignDownloadUrl } from "@/api/lib/s3-presign";',
+    ],
+  ])("refuses a handler importing %s", async (_label, source) => {
+    expect(
+      await lintSingleRule("confine-owner", source, {
+        ruleOptions,
+        sourcePath: "apps/api/src/handlers/user-files/read-content.ts",
+      }),
+    ).toEqual([1]);
+  });
+
+  test("admits the audited owner", async () => {
+    expect(
+      await lintSingleRule(
+        "confine-owner",
+        'import { issueDownloadLink } from "@/api/lib/s3-presign";',
+        { ruleOptions, sourcePath: "apps/api/src/lib/audited-download.ts" },
+      ),
+    ).toEqual([]);
+  });
+});
+
 test("the run actor allowlist names exactly the member-run modules", () => {
   const row = OWNERSHIP.find(({ id }) => id === "member-run-actor");
   const allowed =

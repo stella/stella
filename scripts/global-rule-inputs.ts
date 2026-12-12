@@ -24,7 +24,22 @@ export const loadGlobalRuleInputs = (
 ): GlobalRuleInputs =>
   v.parse(globalRuleInputsSchema, JSON.parse(readFileSync(file, "utf-8")));
 
+const compiledGlobsCache = new WeakMap<
+  readonly string[],
+  readonly Bun.Glob[]
+>();
+
+const compiledGlobsFor = (globs: readonly string[]): readonly Bun.Glob[] => {
+  const cached = compiledGlobsCache.get(globs);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const compiled = globs.map((glob) => new Bun.Glob(glob));
+  compiledGlobsCache.set(globs, compiled);
+  return compiled;
+};
+
 export const matchesGlobalRuleInput = (
   path: string,
   inputs: GlobalRuleInputs = loadGlobalRuleInputs(),
-) => inputs.globs.some((glob) => new Bun.Glob(glob).match(path));
+) => compiledGlobsFor(inputs.globs).some((matcher) => matcher.match(path));

@@ -7,7 +7,7 @@ import type {
   PdfBatesJustificationBlock,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import { citationTextMatches } from "@/api/lib/workflow/citation-normalize";
+import { normalizeForCitationMatch } from "@/api/lib/workflow/citation-normalize";
 
 // The stored citation shape, derived from the block type so it stays in
 // lockstep without a second import from the schema barrel.
@@ -105,14 +105,46 @@ const buildPdfBlock = (
 // accent differs from the stored block. Returns the FIRST matching block
 // so the resolved id is deterministic given a stable block order.
 type ResolvedBlock = { blockId: string; text: string };
+type NormalizedBlock = ResolvedBlock & { normalized: string };
+
+const normalizedBlocksCache = new WeakMap<
+  ReadonlyMap<string, string>,
+  readonly NormalizedBlock[]
+>();
+
+const normalizedBlocksFor = (
+  blocksById: ReadonlyMap<string, string>,
+): readonly NormalizedBlock[] => {
+  const cached = normalizedBlocksCache.get(blocksById);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const entries: NormalizedBlock[] = [];
+  for (const [blockId, text] of blocksById) {
+    entries.push({
+      blockId,
+      text,
+      normalized: normalizeForCitationMatch(text),
+    });
+  }
+  normalizedBlocksCache.set(blocksById, entries);
+  return entries;
+};
 
 const resolveQuoteToBlock = (
   quote: string,
   blocksById: ReadonlyMap<string, string>,
 ): ResolvedBlock | null => {
-  for (const [blockId, text] of blocksById) {
-    if (citationTextMatches({ quote, source: text })) {
-      return { blockId, text };
+  const normalizedQuote = normalizeForCitationMatch(quote);
+  if (normalizedQuote.length === 0) {
+    return null;
+  }
+  for (const block of normalizedBlocksFor(blocksById)) {
+    if (
+      block.normalized === normalizedQuote ||
+      block.normalized.includes(normalizedQuote)
+    ) {
+      return { blockId: block.blockId, text: block.text };
     }
   }
   return null;

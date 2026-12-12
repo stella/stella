@@ -170,11 +170,11 @@ export const gatherArchivalValidationData = async ({
   timestampChain: readonly Uint8Array[];
 }): Promise<GatheredValidationData> => {
   const embedded = new Set(
-    embeddedCertificates.map((certificate) => Buffer.from(certificate).toHex()),
+    embeddedCertificates.map((certificate) => certificate.toHex()),
   );
   const material: ValidationMaterial = {
     certificates: timestampChain.filter(
-      (certificate) => !embedded.has(Buffer.from(certificate).toHex()),
+      (certificate) => !embedded.has(certificate.toHex()),
     ),
     crls: [],
     ocspResponses: [],

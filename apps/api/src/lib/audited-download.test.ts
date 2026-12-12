@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { Temporal } from "@stll/time";
+
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
@@ -12,6 +14,10 @@ import {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const DELIVERY_ERROR = "Could not complete content delivery.";
+const FIXTURE_LINK = {
+  url: "https://example.test/fixture",
+  expiresAt: Temporal.Instant.from("2031-04-02T08:15:00Z"),
+};
 
 describe("signed content delivery", () => {
   test("a document's file is signed only under its version lock", () => {
@@ -58,7 +64,7 @@ describe("signed content delivery", () => {
               signedSourceSessionIds.push(options.source.sessionId);
             }
             markContentDeliveryIntent();
-            return "https://example.test/fixture";
+            return FIXTURE_LINK;
           },
         });
         expect(getContentDeliveryReceiptError()).toBeUndefined();
@@ -91,7 +97,7 @@ describe("signed content delivery", () => {
         expiresInSeconds: 60,
         signDownload: async () => {
           signingCalls += 1;
-          return "https://example.test/fixture";
+          return FIXTURE_LINK;
         },
       }).then(
         () => null,
@@ -126,7 +132,7 @@ describe("signed content delivery", () => {
         expiresInSeconds: 60,
         signDownload: async () => {
           signingCalls += 1;
-          return "https://example.test/fixture";
+          return FIXTURE_LINK;
         },
       });
       await started.promise;

@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} نماذج",
       "activeLocalCount": "{count} محلي",
+      "allowLocalTools": "السماح بقراءة الملفات والمجلد",
+      "attachedFilesOnly": "الملفات المرفقة فقط",
       "cloudSection": "النماذج السحابية",
       "combineModels": "دمج النماذج",
       "disabledAnonymized": "دمج النماذج غير متاح في وضع إخفاء الهوية",

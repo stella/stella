@@ -127,6 +127,13 @@ describe("provision state backfill", () => {
       "case-law-provision-citation-checks",
       "complete",
     ]);
+    expect(
+      await rows(`SELECT sum((counts->>'changedScopes')::int)::int AS scopes,
+        sum((counts->>'appliedRevisions')::int)::int AS revisions
+        FROM system_audit_runs WHERE actor = 'system:case-law-provision-admission'`),
+    ).toEqual([
+      { scopes: PROVISION_EXTRACTION_ADMISSION_SCOPES.length, revisions: 1 },
+    ]);
     const activeScopes = await rows(`SELECT country, language
       FROM case_law_provision_extraction_scopes WHERE status = 'active'`);
     expect(activeScopes).toHaveLength(

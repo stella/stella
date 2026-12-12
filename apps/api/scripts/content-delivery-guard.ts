@@ -35,7 +35,7 @@ import {
 const FACTORY =
   /^createSafe(?:Root|Session|Token|Public|PublicSubject|PublicSubjectFollowUp)?Handler$/u;
 const TERMINAL =
-  /^(?:secureDocumentResponse|auditedPresignDownload|presignDownloadUrl|readTenantS3ArrayBuffer|getS3ObjectWithSignal|readS3Object\w*|readS3ArrayBuffer)$/u;
+  /^(?:secureDocumentResponse|auditedDownloadLink|auditedPresignDownload|issueDownloadLink|presignDownloadUrl|readTenantS3ArrayBuffer|getS3ObjectWithSignal|readS3Object\w*|readS3ArrayBuffer)$/u;
 const isDeliveryOwner = (file: string) =>
   /(?:^|\/)lib\/(?:s3|s3-presign|secure-document-response|audited-download)(?:\.ts)?$/u.test(
     file,

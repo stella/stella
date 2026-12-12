@@ -98,16 +98,61 @@ const unwrapParse = <T>(result: Result<T, CompoundFileParseError>): T => {
   return result.value;
 };
 
-const collectProperties = (
-  compoundFile: CompoundFile,
-  storagePath: string[],
-): Map<string, MsgProperty> => {
-  const properties = new Map<string, MsgProperty>();
+type IndexedMsgStreams = {
+  rootStreams: CompoundFile["streamEntries"][number][];
+  directChildrenByStorage: Map<string, CompoundFile["streamEntries"][number][]>;
+  recipientStorageNames: string[];
+  attachmentStorageNames: string[];
+};
+
+const indexMsgStreams = (compoundFile: CompoundFile): IndexedMsgStreams => {
+  const rootStreams: CompoundFile["streamEntries"][number][] = [];
+  const directChildrenByStorage = new Map<
+    string,
+    CompoundFile["streamEntries"][number][]
+  >();
+  const recipientNames = new Set<string>();
+  const attachmentNames = new Set<string>();
+
   for (const streamEntry of compoundFile.streamEntries) {
-    if (!isDirectChildPath(storagePath, streamEntry.path)) {
+    const { path } = streamEntry;
+    if (path.length === 1) {
+      rootStreams.push(streamEntry);
       continue;
     }
+    const storageName = path.at(0);
+    if (storageName === undefined) {
+      continue;
+    }
+    if (storageName.startsWith(RECIPIENT_STORAGE_PREFIX)) {
+      recipientNames.add(storageName);
+    } else if (storageName.startsWith(ATTACHMENT_STORAGE_PREFIX)) {
+      attachmentNames.add(storageName);
+    }
+    if (path.length === 2) {
+      const bucket = directChildrenByStorage.get(storageName);
+      if (bucket) {
+        bucket.push(streamEntry);
+      } else {
+        directChildrenByStorage.set(storageName, [streamEntry]);
+      }
+    }
+  }
 
+  return {
+    rootStreams,
+    directChildrenByStorage,
+    recipientStorageNames: [...recipientNames].toSorted(),
+    attachmentStorageNames: [...attachmentNames].toSorted(),
+  };
+};
+
+const collectProperties = (
+  compoundFile: CompoundFile,
+  streams: readonly CompoundFile["streamEntries"][number][],
+): Map<string, MsgProperty> => {
+  const properties = new Map<string, MsgProperty>();
+  for (const streamEntry of streams) {
     const name = streamEntry.path.at(-1);
     if (!name) {
       continue;
@@ -131,18 +176,21 @@ const collectProperties = (
   return properties;
 };
 
+const EMPTY_STREAM_ENTRIES: readonly CompoundFile["streamEntries"][number][] =
+  [];
+
 const readRecipients = (
   compoundFile: CompoundFile,
+  indexed: IndexedMsgStreams,
   readAnsi: AnsiReader,
 ): OutlookMsgRecipient[] => {
-  const recipientPaths = directStoragePaths(
-    compoundFile,
-    RECIPIENT_STORAGE_PREFIX,
-  );
   const recipients: OutlookMsgRecipient[] = [];
 
-  for (const path of recipientPaths) {
-    const properties = collectProperties(compoundFile, path);
+  for (const storageName of indexed.recipientStorageNames) {
+    const properties = collectProperties(
+      compoundFile,
+      indexed.directChildrenByStorage.get(storageName) ?? EMPTY_STREAM_ENTRIES,
+    );
 
     recipients.push({
       name: getString(properties, PROPERTY_ID.displayName, readAnsi),
@@ -158,16 +206,16 @@ const readRecipients = (
 
 const readAttachments = (
   compoundFile: CompoundFile,
+  indexed: IndexedMsgStreams,
   readAnsi: AnsiReader,
 ): OutlookMsgAttachment[] => {
-  const attachmentPaths = directStoragePaths(
-    compoundFile,
-    ATTACHMENT_STORAGE_PREFIX,
-  );
   const attachments: OutlookMsgAttachment[] = [];
 
-  for (const path of attachmentPaths) {
-    const properties = collectProperties(compoundFile, path);
+  for (const storageName of indexed.attachmentStorageNames) {
+    const properties = collectProperties(
+      compoundFile,
+      indexed.directChildrenByStorage.get(storageName) ?? EMPTY_STREAM_ENTRIES,
+    );
     attachments.push({
       contentId: getString(
         properties,
@@ -183,31 +231,6 @@ const readAttachments = (
   }
 
   return attachments;
-};
-
-const directStoragePaths = (
-  compoundFile: CompoundFile,
-  storagePrefix: string,
-): string[][] => {
-  const storageNames = new Set<string>();
-  for (const streamEntry of compoundFile.streamEntries) {
-    const storageName = streamEntry.path.at(0);
-    if (streamEntry.path.length > 1 && storageName?.startsWith(storagePrefix)) {
-      storageNames.add(storageName);
-    }
-  }
-  return [...storageNames].toSorted().map((name) => [name]);
-};
-
-const isDirectChildPath = (
-  parentPath: string[],
-  childPath: string[],
-): boolean => {
-  if (childPath.length !== parentPath.length + 1) {
-    return false;
-  }
-
-  return parentPath.every((part, index) => childPath[index] === part);
 };
 
 const getProperty = (
@@ -359,10 +382,11 @@ export const parseOutlookMsg = (fileBuffer: ArrayBuffer): OutlookMsgEmail => {
   const compoundFile = unwrapParse(
     CompoundFile.parse(new Uint8Array(fileBuffer)),
   );
-  const rootProperties = collectProperties(compoundFile, []);
+  const indexed = indexMsgStreams(compoundFile);
+  const rootProperties = collectProperties(compoundFile, indexed.rootStreams);
   const readAnsi = ansiReader(rootProperties);
-  const recipients = readRecipients(compoundFile, readAnsi);
-  const attachments = readAttachments(compoundFile, readAnsi);
+  const recipients = readRecipients(compoundFile, indexed, readAnsi);
+  const attachments = readAttachments(compoundFile, indexed, readAnsi);
   const rootString = (propertyId: string) =>
     getString(rootProperties, propertyId, readAnsi);
 

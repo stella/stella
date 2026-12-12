@@ -888,8 +888,15 @@ const writeParkedReconciliationPage = async (
         )`,
       target: [table.sourceId, table.identityKey],
     },
+    result: { kind: "rows", columns: sql`1` },
   });
-  await write.execute({ kind: "drizzle", connection: tx });
+  const writtenItems = executedRows(
+    await write.execute({ kind: "drizzle", connection: tx }),
+  ).length;
+  await recordSystemAudit(tx, "system:case-law-reconciliation-listing-write", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { writtenItems },
+  });
 };
 
 const planParkedReconciliationPage = (
@@ -1581,6 +1588,14 @@ export const refreshTrackedReconciliationItems = async (
         });
         const updated = executedRows(
           await revisions.execute({ kind: "drizzle", connection: tx }),
+        );
+        await recordSystemAudit(
+          tx,
+          "system:case-law-reconciliation-listing-write",
+          {
+            subject: createSafeId<"systemScriptRun">(),
+            counts: { writtenItems: updated.length },
+          },
         );
         if (updated.length !== updates.length) {
           return {

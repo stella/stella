@@ -2,14 +2,15 @@
  * Sandboxed PDF worker.
  *
  * Runs as a standalone Bun subprocess. Inspects a PDF's encryption, extracts
- * every text line of a PDF, or renders a file stella lays out itself (an
- * image, plain text, CSV) as a PDF.
+ * every text line of a PDF, renders a PDF's first page as a PNG, or renders a
+ * file stella lays out itself (an image, plain text, CSV) as a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-lines|render [type budget]
+ * Usage:  bun run pdf-worker.ts encryption|text-lines|thumbnail|render
+ *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
  *   stdout → "true"/"false" for encryption, a JSON string array for text,
- *            the PDF bytes for render
+ *            PNG bytes for thumbnail, the PDF bytes for render
  *   stderr → error messages (captured by parent)
  *   exit 0 = success, exit 65 (EX_DATAERR) = the parser or decoder refused
  *   the bytes, exit 66 = the rendered PDF is over the derivative size
@@ -25,6 +26,7 @@ import * as v from "valibot";
 
 import { sanitizeErrorForOutput } from "@stll/errors";
 
+import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
 import { LIMITS } from "@/api/lib/limits";
@@ -59,7 +61,7 @@ Object.assign(globalThis.console, {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-lines or render\n",
+    "pdf-worker: expected encryption, text-lines, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -108,6 +110,19 @@ if (operationName === PDF_WORKER_OPERATION.render) {
     await writeWorkerStdout(rendered.value.bytes);
     process.exit(0);
   }
+}
+
+if (operationName === PDF_WORKER_OPERATION.thumbnail) {
+  // PDFium's refusal (or a page with nothing to draw) is the verdict on the
+  // file; anything that throws is a defect here and exits as Bun does (1).
+  const png = await renderPdfFirstPagePng(
+    new Uint8Array(await Bun.stdin.arrayBuffer()),
+  );
+  if (Result.isError(png)) {
+    refuse(png.error);
+  }
+  await writeWorkerStdout(png.value);
+  process.exit(0);
 }
 
 try {

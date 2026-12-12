@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} modeļi",
       "activeLocalCount": "{count} lokāli",
+      "allowLocalTools": "Atļaut lasīt failus un mapi",
+      "attachedFilesOnly": "Tikai pievienotie faili",
       "cloudSection": "Mākoņa modeļi",
       "combineModels": "Apvienot modeļus",
       "disabledAnonymized": "Modeļu apvienošana nav pieejama anonimizētajā režīmā",

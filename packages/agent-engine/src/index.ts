@@ -50,6 +50,11 @@ export {
 } from "./harness/stream-chunks";
 export { createChunkCoalescer } from "./harness/chunk-coalescer";
 export type {
+  BoundHarnessTranscriptOptions,
+  BoundHarnessTranscriptResult,
+} from "./harness/transcript-handoff";
+export { boundHarnessTranscript } from "./harness/transcript-handoff";
+export type {
   HarnessCompatibility,
   HarnessCompatibilityManifest,
   HarnessCompatibilityStatus,

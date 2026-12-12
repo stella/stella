@@ -482,7 +482,13 @@ const persistSoftLawVersions = async (
   }
   const ids = items.map((item) => item.documentId);
   const latest = await tx
-    .select()
+    .select({
+      id: softLawDocumentVersions.id,
+      documentId: softLawDocumentVersions.documentId,
+      contentHash: softLawDocumentVersions.contentHash,
+      sequence: softLawDocumentVersions.sequence,
+      observedFrom: softLawDocumentVersions.observedFrom,
+    })
     .from(softLawDocumentVersions)
     .where(
       and(
@@ -494,18 +500,6 @@ const persistSoftLawVersions = async (
   for (const row of latest) {
     byDocument.set(row.documentId, row);
   }
-  const maximumSequenceRows = await tx
-    .select({
-      documentId: softLawDocumentVersions.documentId,
-      sequence: sql<number>`max(${softLawDocumentVersions.sequence})::integer`,
-    })
-    .from(softLawDocumentVersions)
-    .where(inArray(softLawDocumentVersions.documentId, ids))
-    .groupBy(softLawDocumentVersions.documentId);
-  const maximumSequences = new Map<string, number>();
-  for (const row of maximumSequenceRows) {
-    maximumSequences.set(row.documentId, row.sequence);
-  }
   const uniqueItemsByDocument = new Map<string, (typeof items)[number]>();
   for (const item of items) {
     uniqueItemsByDocument.set(item.documentId, item);
@@ -513,6 +507,21 @@ const persistSoftLawVersions = async (
   const changes = [...uniqueItemsByDocument.values()].filter(
     (item) => byDocument.get(item.documentId)?.contentHash !== item.contentHash,
   );
+  const maximumSequences = new Map<string, number>();
+  if (changes.length > 0) {
+    const changedIds = changes.map((item) => item.documentId);
+    const maximumSequenceRows = await tx
+      .select({
+        documentId: softLawDocumentVersions.documentId,
+        sequence: sql<number>`max(${softLawDocumentVersions.sequence})::integer`,
+      })
+      .from(softLawDocumentVersions)
+      .where(inArray(softLawDocumentVersions.documentId, changedIds))
+      .groupBy(softLawDocumentVersions.documentId);
+    for (const row of maximumSequenceRows) {
+      maximumSequences.set(row.documentId, row.sequence);
+    }
+  }
   const closing = changes.flatMap((item) => {
     const old = byDocument.get(item.documentId);
     return old ? [old.id] : [];

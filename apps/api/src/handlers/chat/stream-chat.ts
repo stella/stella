@@ -192,6 +192,7 @@ import {
 import {
   createDefaultLocalConsultDeps,
   type LocalConsultAuditRecord,
+  type LocalConsultToolRunConfig,
   streamLocalConsultSynthesis,
 } from "@/api/handlers/chat/multi-model-consult-local";
 import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
@@ -283,6 +284,7 @@ import {
 import {
   type ContextNoticeStamp,
   createContextNoticeStamp,
+  HISTORY_TRIMMED_NOTICE,
   SESSION_NOT_RESUMED_NOTICE,
 } from "@/api/lib/chat/context-notice";
 import {
@@ -473,12 +475,13 @@ type StreamChatProps = {
   localRun?: LocalChatRun | undefined;
   /** One-shot multi-model consult request; never persisted on the thread. */
   consult?: ChatConsultRequest | undefined;
-  /** Org policy, attachments, and audit hooks for local harness consult participants. */
+  /** Org policy, attachments, tool-run config, and audit hooks for local harness consult participants. */
   consultLocal?:
     | {
         attachments?: readonly LocalRunAttachment[] | undefined;
         localAgentsEnabled: boolean;
         readDesktopAIActionPolicy: () => Promise<Result<string, unknown>>;
+        toolRun?: LocalConsultToolRunConfig | undefined;
         recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
       }
     | undefined;
@@ -1237,6 +1240,7 @@ export const streamChat = async ({
       localRun,
       consultPlan,
       consultLocalAttachments: consultLocal?.attachments,
+      consultLocalToolRun: consultLocal?.toolRun,
       consultLocalAudit: consultLocal?.recordAudit,
       chatTurnId: run.execution.id,
       usageLane,
@@ -2146,6 +2150,7 @@ type RunChatAttemptsProps = {
   localRun: LocalChatRun | undefined;
   consultPlan: ChatConsultPlan | undefined;
   consultLocalAttachments: readonly LocalRunAttachment[] | undefined;
+  consultLocalToolRun: LocalConsultToolRunConfig | undefined;
   consultLocalAudit:
     ((record: LocalConsultAuditRecord) => Promise<void> | void) | undefined;
   /** The turn this attempt produces for. */
@@ -2293,6 +2298,7 @@ const runConsultChatAttempt = async function* ({
   promptCacheKey,
   promptCachingEnabled,
   consultLocalAttachments,
+  consultLocalToolRun,
   consultLocalAudit,
   runId,
   safeDb,
@@ -2316,6 +2322,9 @@ const runConsultChatAttempt = async function* ({
         ...(consultLocalAttachments === undefined
           ? {}
           : { attachments: consultLocalAttachments }),
+        ...(consultLocalToolRun === undefined
+          ? {}
+          : { toolRun: consultLocalToolRun }),
         ...(consultLocalAudit === undefined
           ? {}
           : { recordAudit: consultLocalAudit }),
@@ -2483,6 +2492,7 @@ const runChatAttempts = async function* (
       // failed production. A local run has no deadline (`ChatTurnRunBound`).
       abortSignal: abortController.signal,
       handOverSignal,
+      onHistoryTrimmed: () => onContextNotice(HISTORY_TRIMMED_NOTICE),
     })) {
       if (reportsSessionNotResumed(chunk)) {
         onContextNotice(SESSION_NOT_RESUMED_NOTICE);

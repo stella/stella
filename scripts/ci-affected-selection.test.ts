@@ -26,6 +26,38 @@ const manifestSchema = v.object({
 
 // Independent oracle: walk forward through package manifests, rather than
 // reusing the selector's lockfile closure or reverse-dependent traversal.
+const manifestDepsByPackage = new Map<string, readonly string[]>();
+
+const readManifestWorkspaceDeps = (consumer: string): readonly string[] => {
+  const cached = manifestDepsByPackage.get(consumer);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const workspace = graph.packages.get(consumer);
+  if (workspace === undefined) {
+    manifestDepsByPackage.set(consumer, []);
+    return [];
+  }
+  const manifest = v.parse(
+    manifestSchema,
+    JSON.parse(
+      readFileSync(
+        path.join(root, workspace.directory, "package.json"),
+        "utf-8",
+      ),
+    ),
+  );
+  const deps = [
+    ...new Set(
+      Object.values(manifest).flatMap((field) =>
+        Object.keys(field).filter((name) => graph.packages.has(name)),
+      ),
+    ),
+  ];
+  manifestDepsByPackage.set(consumer, deps);
+  return deps;
+};
+
 const reaches = (
   consumer: string,
   dependency: string,
@@ -38,23 +70,8 @@ const reaches = (
     return false;
   }
   seen.add(consumer);
-  const workspace = graph.packages.get(consumer);
-  if (workspace === undefined) {
-    return false;
-  }
-  const manifest = v.parse(
-    manifestSchema,
-    JSON.parse(
-      readFileSync(
-        path.join(root, workspace.directory, "package.json"),
-        "utf-8",
-      ),
-    ),
-  );
-  return Object.values(manifest).some((field) =>
-    Object.keys(field).some(
-      (name) => graph.packages.has(name) && reaches(name, dependency, seen),
-    ),
+  return readManifestWorkspaceDeps(consumer).some((name) =>
+    reaches(name, dependency, seen),
   );
 };
 

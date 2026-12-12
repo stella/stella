@@ -561,7 +561,11 @@ const isDecisionSurfaceOptions = (
   "scope" in options &&
   options.scope === "decision-surface";
 
-const SCHEMA_TABLE_NAMES = readSchemaTableNames();
+let cachedSchemaTableNames: ReadonlySet<string> | null = null;
+const getSchemaTableNames = (): ReadonlySet<string> => {
+  cachedSchemaTableNames ??= readSchemaTableNames();
+  return cachedSchemaTableNames;
+};
 
 const PRIVATE_SQL_TOKEN_RE =
   /\b(?:workspace|workspaces|organization|organizations|entity|entities|field|fields|file|files|chat|user|session|account|matter|matters|task|tasks|contact|contacts)\b/iu;
@@ -1951,11 +1955,14 @@ export default eslintCompatPlugin({
                 // model which, so the name is refused and every reference
                 // is read as the table.
                 const visible = new Map(ctes);
-                for (const [name, token] of ctes) {
-                  if (SCHEMA_TABLE_NAMES.has(name)) {
-                    visible.delete(name);
-                    if (!decisionSurfaceOnly) {
-                      report(reportNode(token.owner), "shadowingCte", name);
+                if (ctes.size > 0) {
+                  const schemaTableNames = getSchemaTableNames();
+                  for (const [name, token] of ctes) {
+                    if (schemaTableNames.has(name)) {
+                      visible.delete(name);
+                      if (!decisionSurfaceOnly) {
+                        report(reportNode(token.owner), "shadowingCte", name);
+                      }
                     }
                   }
                 }

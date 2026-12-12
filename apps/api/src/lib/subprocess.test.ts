@@ -294,6 +294,45 @@ describe("spawnBinaryWorker", () => {
   });
 });
 
+describe("a worker that cannot start", () => {
+  // Bun.spawn throws for an argument with a NUL byte, as it does when the
+  // OS refuses the launch (EMFILE, EAGAIN): the same path, reachable here.
+  const UNSTARTABLE_WORKER = `${ECHO_WORKER}\0`;
+  const errorOf = (result: Result<unknown, SubprocessError>) =>
+    Result.isError(result) ? result.error : null;
+
+  test.each([
+    [
+      "spawnWorker",
+      async () =>
+        errorOf(
+          await spawnWorker({
+            workerPath: UNSTARTABLE_WORKER,
+            stdin: new Blob([""]),
+            timeoutMs: 5000,
+          }),
+        ),
+    ],
+    [
+      "spawnBinaryWorker",
+      async () =>
+        errorOf(
+          await spawnBinaryWorker({
+            workerPath: UNSTARTABLE_WORKER,
+            stdin: new Blob([""]),
+            timeoutMs: 5000,
+            maxOutputBytes: 1024,
+          }),
+        ),
+    ],
+  ])("%s returns the launch failure as its error", async (_name, run) => {
+    const error = await run();
+
+    expect(error).toBeInstanceOf(SubprocessError);
+    expect(error?.code).toBe("no_exit");
+  });
+});
+
 const GROW_WORKER = path.resolve(FIXTURES_DIR, "grow-worker.ts");
 const MIB = 1024 * 1024;
 

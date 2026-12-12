@@ -497,10 +497,11 @@ describe("which routes an API access token opens", () => {
     ).toEqual({ admitted: false, reason: "client" });
   });
 
-  test("a coding agent's step content and the image it viewed open at the chat scope only", () => {
+  test("a coding agent's step content, a chat file and its thumbnail open at the chat scope only", () => {
     for (const route of [
       "/v1/chat/threads/:threadId/local-run-steps/:callId/content",
       "/v1/user-files/:fileId/content",
+      "/v1/user-files/:fileId/thumbnail",
     ]) {
       expect(
         admitApiAccessTokenRoute({
@@ -517,19 +518,14 @@ describe("which routes an API access token opens", () => {
         }),
       ).toEqual({ admitted: false, reason: "scope" });
     }
-    // A chat file's preview and thumbnail stay with signed-in browsers.
-    for (const route of [
-      "/v1/user-files/:fileId/visual",
-      "/v1/user-files/:fileId/thumbnail",
-    ]) {
-      expect(
-        admitApiAccessTokenRoute({
-          method: "GET",
-          route,
-          scopes: MOBILE_SCOPES,
-        }),
-      ).toEqual({ admitted: false, reason: "route" });
-    }
+    // A chat file's rendered preview stays with signed-in browsers.
+    expect(
+      admitApiAccessTokenRoute({
+        method: "GET",
+        route: "/v1/user-files/:fileId/visual",
+        scopes: MOBILE_SCOPES,
+      }),
+    ).toEqual({ admitted: false, reason: "route" });
   });
 
   test("a standing approval given in a conversation is stored at the chat scope", () => {

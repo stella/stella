@@ -52,6 +52,8 @@ describe("content delivery declarations follow reachable runtime definitions", (
     'export default createSafeHandler({}, () => new Response("bytes", { headers: { "Content-Disposition": "attachment" } }));',
     'export default createSafeHandler({}, ({ set }) => { set.headers["content-disposition"] = "attachment"; return "bytes"; });',
     'export default createSafeHandler({}, () => { const headers = new Headers(); headers.set("Content-Disposition", "attachment"); return new Response("bytes", { headers }); });',
+    'import { auditedDownloadLink } from "@/api/lib/audited-download"; export default createSafeHandler({}, () => auditedDownloadLink({}));',
+    'import { issueDownloadLink } from "@/api/lib/s3-presign"; export default createSafeHandler({}, () => issueDownloadLink("key", {}));',
   ])("detects undeclared byte or signed URL delivery: %s", (source) => {
     const result = analyze({ "/routes.ts": source });
     expect(result.errors).toEqual([]);

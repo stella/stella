@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} modely",
       "activeLocalCount": "{count} lokálne",
+      "allowLocalTools": "Povoliť čítanie súborov a priečinka",
+      "attachedFilesOnly": "Len priložené súbory",
       "cloudSection": "Cloudové modely",
       "combineModels": "Kombinovať modely",
       "disabledAnonymized": "Kombinovanie modelov nie je v anonymizovanom režime dostupné",

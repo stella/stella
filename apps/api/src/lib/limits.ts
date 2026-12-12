@@ -605,6 +605,13 @@ export const LIMITS = {
   /** Hard timeout for the PDF worker rendering one image, text or CSV
    *  file as its preview PDF. */
   pdfRenderTimeoutMs: 60_000,
+  /** Hard timeout for the PDF worker rendering a PDF's first page for its
+   *  thumbnail. It runs inside a chat upload, which waits for it. */
+  pdfThumbnailTimeoutMs: 10_000,
+  /** The most resident memory the first-page render worker gets; past it
+   *  the parent kills the worker and the file gets no thumbnail. Measured
+   *  132 to 199 MB on 0.15 to 14 MB PDFs, above the chat file limit. */
+  pdfThumbnailWorkerRssMaxBytes: 384 * 1024 * 1024,
   /** Bytes at the start of a plain text or CSV file that its preview lays
    *  out, cut back to the last line break inside them. Decoding, CSV parsing
    *  and the records held grow with this, not with the file: about 230

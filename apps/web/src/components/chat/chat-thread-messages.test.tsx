@@ -51,6 +51,7 @@ import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { ChatThreadTestRouter } from "@/lib/chat-thread-test-router";
+import { PDF_MIME } from "@/lib/consts";
 import { APIError, toAPIError } from "@/lib/errors/api";
 import {
   ACTION_ADMISSION_ERROR_KEYS,
@@ -1620,6 +1621,62 @@ describe("chat thread messages", () => {
     expect(html).toContain('aria-label="Preview: evidence.png"');
     expect(html).not.toContain('target="_blank"');
     expect(html).not.toContain('href="/v1/user-files/file_test123/content"');
+  });
+
+  describe("a sent PDF", () => {
+    const pdfPart = (metadata: { filename: string; placeholder?: string }) =>
+      ({
+        type: "document",
+        source: {
+          type: "url",
+          value: "stella://file::file_lease",
+          mimeType: PDF_MIME,
+        },
+        metadata,
+      }) as const;
+    const renderSent = (part: ReturnType<typeof pdfPart>) =>
+      renderWithProviders(
+        <ChatThreadMessages
+          activitySession={{ reportedUnknownActivityTypes: new Set<string>() }}
+          messages={[{ id: "message-A", parts: [part], role: "user" }]}
+          onAskUserSubmit={() => {}}
+          onCreateDocumentResolve={() => {}}
+          onOpenCreatedDocument={() => {}}
+          streamdownComponents={{
+            a: ({ children, ...props }) => <a {...props}>{children}</a>,
+          }}
+        />,
+      );
+
+    test("with a generated first page shows it on a card that opens the file", () => {
+      const html = renderSent(
+        pdfPart({
+          filename: "Nájemní smlouva.pdf",
+          placeholder: "data:image/png;base64,AAAA",
+        }),
+      );
+
+      expect(html).toContain('data-attachment-thumbnail-card="pdf"');
+      expect(html).toMatch(
+        /<img alt="Nájemní smlouva.pdf"[^>]*src="[^"]*\/v1\/user-files\/file_lease\/thumbnail"/u,
+      );
+      expect(html).toContain("data:image/png;base64,AAAA");
+      expect(html).toMatch(
+        /<a [^>]*aria-label="Nájemní smlouva.pdf"[^>]*href="[^"]*\/v1\/user-files\/file_lease\/content"[^>]*target="_blank"/u,
+      );
+      expect(html).toContain(">PDF</span>");
+      expect(html).not.toContain('data-chip-kind="file"');
+    });
+
+    test("without a generated first page keeps its chip", () => {
+      const html = renderSent(pdfPart({ filename: "Nájemní smlouva.pdf" }));
+
+      expect(html).toContain('data-chip-kind="file"');
+      expect(html).toContain('/v1/user-files/file_lease/content"');
+      expect(html).not.toContain("data-attachment-thumbnail-card");
+      expect(html).not.toContain("/thumbnail");
+      expect(html).not.toContain("<img");
+    });
   });
 
   describe("an answer's files", () => {

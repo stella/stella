@@ -166,7 +166,7 @@ const MUTATION_METHODS = new Set(["insert", "update", "delete"]);
 // Same recorder spellings require-audit-on-mutation accepts: an audit row is a
 // row, so a rejection after one still commits it.
 const AUDIT_CALLEE_PATTERN =
-  /^(?:record[A-Z][A-Za-z0-9]*?AuditEvents?|recordAuditEvent|auditedPresignDownload)$/u;
+  /^(?:record[A-Z][A-Za-z0-9]*?AuditEvents?|recordAuditEvent|auditedPresignDownload|auditedDownloadLink)$/u;
 
 // A call that writes rows through the open transaction: `tx.insert`,
 // `tx.update`, `tx.delete`, or an audit recorder (an audit row is a row, so a
