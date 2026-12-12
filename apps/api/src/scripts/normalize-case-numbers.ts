@@ -14,9 +14,9 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  * assumption. Run that first; re-run this afterwards to pick up the rest.
  *
  * `citation_key` is cleared in the same statement, since it derives from the
- * case number and would otherwise keep pointing at the un-normalized form, and
- * the citations resolved to those decisions or keyed on that form are decided
- * again with it.
+ * case number and would otherwise keep pointing at the un-normalized form. The
+ * citations resolved to those decisions are decided again with it, and those
+ * keyed on that form are queued for the key reopen drain.
  *
  * Idempotent: a row already split no longer matches the pattern.
  *
