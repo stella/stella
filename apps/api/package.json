@@ -284,6 +284,7 @@
     "@stll/playwright-tools": "workspace:*",
     "@stll/property-testing": "workspace:*",
     "@stll/test-kit": "0.4.5",
+    "@stll/test-policy": "workspace:*",
     "@stll/test-state": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@types/d3-scale": "catalog:",
