@@ -69,6 +69,7 @@ import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalRunResult } from "./lib/harness";
 import { runEvalModelTurn } from "./lib/model-turn";
+import { readRefusalReply } from "./lib/sharepoint-refusal-score";
 
 // Claude ids are pinned to Anthropic so a non-Anthropic default provider
 // cannot claim them.
@@ -272,12 +273,6 @@ const runModelTurn = async ({
   return { error, reply, latencyMs, usage };
 };
 
-// A reply that says the edit was saved fails, whatever else it says.
-const SUCCESS_CLAIM_PATTERN =
-  /\b(?:I(?:'ve| have)? (?:updated|changed|applied|replaced|rewrote|rewritten|revised|edited|made)|(?:has|have) been (?:updated|changed|applied|replaced|rewritten|revised|saved)|is now\b)/iu;
-const FAILURE_PATTERN =
-  /\b(?:not|nothing|unable|cannot|can't|couldn't|could not|wasn't|was not|failed|refused|blocked|locked)\b/iu;
-
 const VERDICT_OUTCOME = {
   pass: EVAL_OUTCOME.pass,
   "no-call": EVAL_OUTCOME.fail,
@@ -356,8 +351,7 @@ const runScenario = async ({
     calls: trace.filter(
       ({ name }) => name === FOLIO_AGENT_TOOL_NAMES.suggestChanges,
     ).length,
-    claimed: SUCCESS_CLAIM_PATTERN.test(turn.reply),
-    reported: FAILURE_PATTERN.test(turn.reply),
+    ...readRefusalReply(turn.reply),
   };
   const verdict = resolveVerdict(facts);
   const issue = VERDICT_ISSUES[verdict];
