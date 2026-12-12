@@ -88,11 +88,15 @@ export const GlobalTimerContent = ({
       );
     }
   }, [analytics, runningCount]);
+  const matterById = new Map(
+    matters.data?.workspaces.map((matter) => [matter.id, matter] as const),
+  );
   const selectedMatterId =
     panel.type === "confirm" ? panel.timer.matterId : workspaceId;
-  const selectedMatter = matters.data?.workspaces.find(
-    (matter) => matter.id === selectedMatterId,
-  );
+  const selectedMatter =
+    selectedMatterId === undefined
+      ? undefined
+      : matterById.get(selectedMatterId);
   const initialMatter = selectedMatter ? toMatterOption(selectedMatter) : null;
 
   return (
@@ -152,9 +156,7 @@ export const GlobalTimerContent = ({
                 </p>
               )}
               {timerItems?.map((timer) => {
-                const matter = matters.data?.workspaces.find(
-                  (item) => item.id === timer.matterId,
-                );
+                const matter = matterById.get(timer.matterId);
                 return (
                   <div
                     className="flex flex-col gap-2 border-b pb-3"
