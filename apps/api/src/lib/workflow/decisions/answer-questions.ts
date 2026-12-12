@@ -289,11 +289,25 @@ const integerCandidates = ({
   const candidates: Candidate[] = [];
   const seen = new Set<string>();
   for (const source of sources) {
-    const inDate = dateSpans(source.text);
+    const inDate = dateSpans(source.text).toSorted(
+      ([startA], [startB]) => startA - startB,
+    );
+    let dateIndex = 0;
+    let maxDateEnd = -1;
     for (const match of source.text.matchAll(NUMBER_PATTERN)) {
       const number = match[0];
       const end = match.index + number.length;
-      if (inDate.some(([from, to]) => match.index >= from && end <= to)) {
+      while (dateIndex < inDate.length) {
+        const span = inDate[dateIndex];
+        if (span === undefined || span[0] > match.index) {
+          break;
+        }
+        if (span[1] > maxDateEnd) {
+          maxDateEnd = span[1];
+        }
+        dateIndex += 1;
+      }
+      if (end <= maxDateEnd) {
         continue;
       }
       const read = normalizeNumber(number, { locale: language });

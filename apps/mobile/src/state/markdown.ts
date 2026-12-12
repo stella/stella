@@ -127,25 +127,27 @@ const heading = (
 };
 
 /**
- * The index of the `]` that closes the link label opened at `open`, past
- * escaped and nested brackets; -1 when the label never closes.
+ * Maps every matched `[` index to its closing `]` index in a single O(N) pass,
+ * respecting backslash escapes and nested brackets. Unmatched `[` indices are
+ * absent from the map so repeated unmatched brackets never rescan the suffix.
  */
-const labelEnd = (text: string, open: number): number => {
-  let depth = 0;
-  for (let at = open + 1; at < text.length; at += 1) {
+const buildBracketCloseIndex = (text: string): ReadonlyMap<number, number> => {
+  const closeByOpen = new Map<number, number>();
+  const stack: number[] = [];
+  for (let at = 0; at < text.length; at += 1) {
     const char = text[at];
     if (char === "\\") {
       at += 1;
     } else if (char === "[") {
-      depth += 1;
+      stack.push(at);
     } else if (char === "]") {
-      if (depth === 0) {
-        return at;
+      const open = stack.pop();
+      if (open !== undefined) {
+        closeByOpen.set(open, at);
       }
-      depth -= 1;
     }
   }
-  return -1;
+  return closeByOpen;
 };
 
 /**
@@ -254,6 +256,7 @@ export const parseInline = (text: string, context: MarkdownContext): Span[] => {
       plain = "";
     }
   };
+  let bracketCloseIndex: ReadonlyMap<number, number> | undefined;
   let at = 0;
   while (at < text.length) {
     const char = text[at] ?? "";
@@ -300,7 +303,8 @@ export const parseInline = (text: string, context: MarkdownContext): Span[] => {
         continue;
       }
     } else if (char === "[") {
-      const close = labelEnd(text, at);
+      bracketCloseIndex ??= buildBracketCloseIndex(text);
+      const close = bracketCloseIndex.get(at) ?? -1;
       const target =
         close !== -1 && text[close + 1] === "("
           ? linkDestination(text, close + 1)
