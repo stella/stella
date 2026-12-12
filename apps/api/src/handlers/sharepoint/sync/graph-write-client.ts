@@ -419,6 +419,24 @@ const sendToUploadHost = async ({
       });
 };
 
+/**
+ * Cancels a session that ended without a commit. While a file is locked,
+ * Graph refuses a new session on it for as long as an earlier one is open,
+ * so a session left behind would turn the next write's refusal from the lock
+ * into an upstream failure. Best effort: the session expires on its own, the
+ * write's refusal stands whatever this answers, and a failure is not
+ * reported, because the upload URL carries the grant.
+ */
+const cancelUploadSession = async (uploadUrl: URL): Promise<void> => {
+  const sent = await fetchSharepointFileHost(uploadUrl, {
+    method: "DELETE",
+    timeoutMs: GRAPH_WRITE_TIMEOUT_MS,
+  });
+  if (Result.isOk(sent)) {
+    await discard(sent.value);
+  }
+};
+
 const SESSION_END = {
   committed: "committed",
   gone: "gone",
@@ -498,7 +516,8 @@ const sendFragments = async ({
  * the session started again is refused, as `remote_changed` unless Graph
  * refuses it sooner for another reason (throttling, a lock), or the write
  * gives up as `upstream`. A refusal therefore does not tell the caller that
- * its bytes did not land. No commit comes later than
+ * its bytes did not land. A session that ends refused is cancelled, so it
+ * does not stand in the way of the next write. No commit comes later than
  * `UPLOAD_COMMIT_WINDOW_MS` after the call.
  */
 export const uploadDriveItemContent = async (
@@ -523,7 +542,9 @@ export const uploadDriveItemContent = async (
       case SESSION_END.committed:
         return Result.ok(end.item);
       case SESSION_END.refused:
+        await cancelUploadSession(uploadUrl.value);
         return Result.err(end.refusal);
+      // Graph no longer knows the session: there is nothing to cancel.
       case SESSION_END.gone:
         continue;
       default:

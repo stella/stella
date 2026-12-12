@@ -73,6 +73,9 @@ const uploadHostRequests = (graph: FakeGraph) =>
       request.kind === FAKE_GRAPH_REQUEST.uploadStatus,
   );
 
+const cancels = (graph: FakeGraph) =>
+  graph.requests.filter(({ kind }) => kind === FAKE_GRAPH_REQUEST.uploadCancel);
+
 const fragmentRanges = (graph: FakeGraph) =>
   graph.requests.flatMap((request) =>
     request.kind === FAKE_GRAPH_REQUEST.fragment ? [request.contentRange] : [],
@@ -221,8 +224,49 @@ describe("writing a linked file to SharePoint", () => {
 
       expect(refusalOf(result)).toBe(kind);
       expect(graph.item(DRIVE_ID, ITEM_ID).eTag).toBe(ORIGINAL.eTag);
+      expect(graph.openSessions()).toBe(0);
     });
   }
+
+  test("a file open in an editor is refused as locked on every write, not only the first", async () => {
+    const graph = driveWith();
+    graph.lock(DRIVE_ID, ITEM_ID, true);
+
+    // Graph opens the session and refuses its fragment. A session left open
+    // would make Graph refuse the next one with 409 while the lock is held.
+    const first = await write(graph, fileOf(1019));
+    const second = await write(graph, fileOf(1019));
+
+    expect(refusalOf(first)).toBe(SHAREPOINT_WRITE_REFUSAL.remoteLocked);
+    expect(refusalOf(second)).toBe(SHAREPOINT_WRITE_REFUSAL.remoteLocked);
+    expect(graph.openSessions()).toBe(0);
+    expect(cancels(graph).map(({ authorization }) => authorization)).toEqual([
+      null,
+      null,
+    ]);
+
+    graph.lock(DRIVE_ID, ITEM_ID, false);
+    expect(refusalOf(await write(graph, fileOf(1019)))).toBe("written");
+  });
+
+  test("a cancel that fails leaves the write's refusal as it was", async () => {
+    const graph = driveWith();
+    graph.lock(DRIVE_ID, ITEM_ID, true);
+    const dropCancel: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) =>
+        init?.method === "DELETE"
+          ? await Promise.reject(new TypeError("The connection dropped"))
+          : await graph.fetch(input, init),
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    const result = await write(graph, fileOf(1019), dropCancel);
+
+    expect(refusalOf(result)).toBe(SHAREPOINT_WRITE_REFUSAL.remoteLocked);
+  });
 
   test("a lost answer resumes from the range the session still expects", async () => {
     const graph = driveWith();
@@ -267,6 +311,8 @@ describe("writing a linked file to SharePoint", () => {
       ),
     ).toEqual([ORIGINAL.eTag, ORIGINAL.eTag]);
     expect(sameBytes(graph.item(DRIVE_ID, ITEM_ID).bytes, bytes)).toBe(true);
+    // Graph no longer knew the first session: nothing was there to cancel.
+    expect(cancels(graph)).toEqual([]);
   });
 
   test("a lost answer to the committing fragment reads as a changed file, because the write landed", async () => {
@@ -426,8 +472,10 @@ describe("writing a linked file to SharePoint", () => {
             expect(sameBytes(stored.bytes, before)).toBe(true);
             expect(stored.eTag).toBe(ORIGINAL.eTag);
           }
+          // No write, however it ends, leaves a session open behind it.
+          expect(graph.openSessions()).toBe(0);
           expect(
-            uploadHostRequests(graph).every(
+            [...uploadHostRequests(graph), ...cancels(graph)].every(
               ({ authorization }) => authorization === null,
             ),
           ).toBe(true);

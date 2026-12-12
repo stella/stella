@@ -861,7 +861,7 @@ export const isSharepointFileHostUrl = (url: URL): boolean =>
   FILE_HOST_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix));
 
 type FileHostRequest = {
-  method: "GET" | "PUT";
+  method: "GET" | "PUT" | "DELETE";
   headers?: Record<string, string>;
   body?: Uint8Array;
   signal?: AbortSignal | undefined;

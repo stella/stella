@@ -611,6 +611,26 @@ describe("pushing a document to its file", () => {
     });
   });
 
+  test("a file open in an editor refuses every push as locked, and is written once closed", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.lock(DRIVE_ID, ITEM_ID, true);
+
+    const first = refusalOf(await push(entityId));
+    const second = refusalOf(await push(entityId));
+
+    expect(first.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+    });
+    expect(second.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+    });
+    expect(graph.openSessions()).toBe(0);
+
+    graph.lock(DRIVE_ID, ITEM_ID, false);
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+  });
+
   test("a full library refuses the write and leaves the link as it was", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
