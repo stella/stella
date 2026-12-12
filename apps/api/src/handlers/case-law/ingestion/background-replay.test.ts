@@ -8,6 +8,7 @@ import {
   type BackgroundReplayDependencies,
   type BackgroundReplayReservation,
   type BackgroundReplaySource,
+  type BackgroundReplayTickReport,
   runBackgroundReplayTick,
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
@@ -169,6 +170,7 @@ const fixture = (
       preview = null;
       writes += 1;
     },
+    trackReport: () => {},
     metric: () => {},
     now: () => clock,
     sleep: async (milliseconds) => {
@@ -1241,6 +1243,62 @@ test("an aborted row yields the lane and its exact reservation resumes", async (
   expect((await state.run(1)).applied).toBe(1);
   expect(rows).toEqual(["receipt-1", "receipt-1"]);
   expect(state.counts().spent).toBe(1);
+});
+
+test("a stop that arrives while either lock is released ends the tick with its row kept", async () => {
+  for (const lock of ["slot", "lane"] as const) {
+    for (const stop of ["time-limit", "killed"] as const) {
+      const state = fixture();
+      const now = state.dependencies.now;
+      let stopped = false;
+      state.dependencies.now = () =>
+        now() + (stopped && stop === "time-limit" ? 60_000 : 0);
+      state.dependencies.killRequested = async () =>
+        stopped && stop === "killed";
+      if (lock === "slot") {
+        state.dependencies.acquireHeavySlot = async () => async () => {
+          stopped = true;
+        };
+        state.dependencies.replay = async (batch) => state.success(batch);
+      } else {
+        state.dependencies.acquireBatchLane = async () => async () => {
+          stopped = true;
+        };
+      }
+      expect(await state.run(1)).toMatchObject({
+        status: stop,
+        attempted: 1,
+        applied: 1,
+      });
+    }
+  }
+});
+
+test("a lane that fails to release leaves the committed rows in the tracked report", async () => {
+  const state = fixture();
+  const failure = new Error("unlock lost its backend");
+  const tracked: BackgroundReplayTickReport[] = [];
+  let grants = 0;
+  state.dependencies.trackReport = (report) => {
+    tracked.push(report);
+  };
+  state.dependencies.acquireBatchLane = async () => {
+    grants += 1;
+    const grant = grants;
+    return async () => {
+      if (grant === 2) {
+        throw failure;
+      }
+    };
+  };
+  const result = await Result.tryPromise({
+    try: async () => await state.run(3),
+    catch: (cause) => cause,
+  });
+  expect(result.isErr() && result.error).toBe(failure);
+  expect(grants).toBe(2);
+  expect(tracked).toHaveLength(1);
+  expect(tracked.at(0)).toMatchObject({ attempted: 2, applied: 2 });
 });
 
 test("less than a millisecond left never starts a lane wait", async () => {

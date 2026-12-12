@@ -437,6 +437,7 @@ if (!databaseUrl || !enabled) {
                       : REPLAY_ROW_OUTCOME.APPLIED,
                 },
               }),
+            trackReport: () => {},
             metric: (report) => {
               state.metrics.push(report);
             },
@@ -1770,6 +1771,7 @@ if (!databaseUrl || !enabled) {
           } as const;
           const rows = readerMode === "interleaved" ? 3 : 1;
           const signal = AbortSignal.timeout(10_000);
+          const chunkStop = new AbortController();
           const order: string[] = [];
           // Neither writer yields until PostgreSQL sees its peer queued.
           const waitForQueue = async (onHolder: HolderQuery) =>
@@ -1785,7 +1787,7 @@ if (!databaseUrl || !enabled) {
             for (let chunk = 0; chunk < 2; chunk += 1) {
               const outcome = await enterCaseLawMaintenanceLane({
                 mode: "bounded",
-                signal,
+                signal: AbortSignal.any([signal, chunkStop.signal]),
                 laneWaitMs: 5000,
                 workTimeoutMs: 5000,
                 statementTimeout: 5000,
@@ -1801,7 +1803,7 @@ if (!databaseUrl || !enabled) {
             }
           };
           let chunks: Promise<Result<void, unknown>> | undefined;
-          const result = await runReplayTickFixture(signal, {
+          const replaying = runReplayTickFixture(signal, {
             enrolment,
             maxRows: rows,
             healthConfig: { busyWindows: [] },
@@ -1848,8 +1850,21 @@ if (!databaseUrl || !enabled) {
               );
             },
           });
+          const replayed = await Result.tryPromise({
+            try: async () => await replaying,
+            catch: (cause) => cause,
+          });
+          if (replayed.isErr()) {
+            chunkStop.abort(replayed.error);
+          }
+          // Joined however the replay ended: teardown never races a chunk.
+          const loaded = await chunks;
+          if (replayed.isErr()) {
+            throw replayed.error;
+          }
+          const result = replayed.value;
           if (readerMode === "interleaved") {
-            expect((await chunks)?.isOk()).toBe(true);
+            expect(loaded?.isOk()).toBe(true);
             expect(order).toEqual(["row", "chunk", "row", "chunk", "row"]);
           }
           expect(result).toMatchObject({

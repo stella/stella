@@ -271,11 +271,14 @@ describe("case-law maintenance lane", () => {
           (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
             (ts.isIdentifier(node.expression) &&
               node.expression.text === "require")) &&
-          node.arguments.some(
-            (arg) =>
-              ts.isStringLiteralLike(arg) &&
-              /\/maintenance-lane(?:\.ts)?$/u.test(arg.text),
-          )
+          // A computed specifier could name the lane: it fails closed.
+          node.arguments
+            .slice(0, 1)
+            .some(
+              (arg) =>
+                !ts.isStringLiteralLike(arg) ||
+                /\/maintenance-lane(?:\.ts)?$/u.test(arg.text),
+            )
         ) {
           unsupported.push(name);
         }

@@ -572,11 +572,13 @@ const runReplayOnSlotSession = async ({
             return lastVerdict;
           },
           ...runner,
+          trackReport: (report) => {
+            observation.report = report;
+          },
           metric: (report) => {
             if (report.source === null && report.status === "held") {
               report.heldTooLong = preflight.heldTooLong();
             }
-            observation.report = report;
             reportReplayTick(report);
           },
           now,

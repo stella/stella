@@ -153,6 +153,9 @@ export type BackgroundReplayDependencies = {
     batch: BackgroundReplayBatch,
   ) => Promise<"ready" | "retry-exhausted" | "retry-terminal" | "waiting">;
   advancePreview: (batch: BackgroundReplayBatch) => Promise<void>;
+  /** Receives the live report before any row runs, so a tick that throws
+   * still accounts for the rows it committed. */
+  trackReport: (report: BackgroundReplayTickReport) => void;
   metric: (report: BackgroundReplayTickReport) => void;
   now: () => number;
   sleep: (milliseconds: number) => Promise<void>;
@@ -617,8 +620,7 @@ const admitAndRunRow = async ({
     signal,
   });
   return (
-    replayResult.stop ??
-    (await stopRequested()) ?? {
+    replayResult.stop ?? {
       after: batch.decisionId,
       durationMs: replayResult.durationMs,
     }
@@ -748,6 +750,12 @@ const runReplayLoop = async ({
     }
     after = result.after;
     lastDurationMs = result.durationMs;
+    // Read once both locks are back: a deadline or kill that arrived during
+    // their release ends the tick before pacing or the row limit does.
+    const afterRelease = await stopRequested();
+    if (afterRelease !== null) {
+      return finish(afterRelease);
+    }
     const paced = await afterRow(plan.sleepMs);
     if (paced !== null) {
       return finish(paced);
@@ -824,6 +832,7 @@ export const runBackgroundReplayTick = async ({
     retryTerminal: 0,
     heldTooLong: false,
   };
+  dependencies.trackReport(report);
   const finish = (status: BackgroundReplayTickStatus) => {
     report.status = status;
     dependencies.metric(report);
