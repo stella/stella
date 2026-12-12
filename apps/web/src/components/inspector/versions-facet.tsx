@@ -313,9 +313,24 @@ export const useSelectedFileVersionMissing = ({
 }): boolean => {
   const queryClient = useQueryClient();
   const subscribe = useCallback(
-    (onStoreChange: () => void) =>
-      queryClient.getQueryCache().subscribe(() => onStoreChange()),
-    [queryClient],
+    (onStoreChange: () => void) => {
+      if (!enabled) {
+        return () => undefined;
+      }
+      const root = filesQueryRoot();
+      return queryClient.getQueryCache().subscribe((event) => {
+        const rawKey: unknown = event.query.queryKey;
+        if (
+          Array.isArray(rawKey) &&
+          root.every((part, index) => rawKey[index] === part) &&
+          rawKey.includes(workspaceId) &&
+          rawKey.includes(fieldId)
+        ) {
+          onStoreChange();
+        }
+      });
+    },
+    [enabled, fieldId, queryClient, workspaceId],
   );
   const getSnapshot = useCallback(() => {
     if (!enabled) {

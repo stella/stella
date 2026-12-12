@@ -232,13 +232,19 @@ export const checkMemberCapacityChange = async (
  * admitted. Current organization membership is always required; turning the
  * flag off skips only the seat-policy query.
  */
-export const memberMayUseAI = async (
+export type MemberAIAccessDecision = {
+  allowed: boolean;
+  /** Whether the member holds a seat assignment, or `null` when not queried. */
+  assigned: boolean | null;
+};
+
+export const resolveMemberAIAccess = async (
   db: Pick<Transaction, "select">,
   organizationId: SafeId<"organization">,
   userId: SafeId<"user">,
-): Promise<boolean> => {
+): Promise<MemberAIAccessDecision> => {
   if (isSyntheticPrincipal({ organizationId, userId })) {
-    return false;
+    return { allowed: false, assigned: null };
   }
   if (!isDeploymentFeatureEnabled("FEATURE_ORG_ACCESS_STATE")) {
     const currentMember = (
@@ -253,7 +259,7 @@ export const memberMayUseAI = async (
         )
         .limit(1)
     ).at(0);
-    return currentMember !== undefined;
+    return { allowed: currentMember !== undefined, assigned: null };
   }
   const rows = await db
     .select({
@@ -284,9 +290,19 @@ export const memberMayUseAI = async (
     )
     .limit(1);
   const row = rows.at(0);
-  return (
-    row !== undefined &&
-    row.accessState !== null &&
-    (!row.requiresAssignment || row.assignmentId !== null)
-  );
+  const assigned = row !== undefined && row.assignmentId !== null;
+  return {
+    allowed:
+      row !== undefined &&
+      row.accessState !== null &&
+      (!row.requiresAssignment || assigned),
+    assigned,
+  };
 };
+
+export const memberMayUseAI = async (
+  db: Pick<Transaction, "select">,
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+): Promise<boolean> =>
+  (await resolveMemberAIAccess(db, organizationId, userId)).allowed;

@@ -17,7 +17,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { getLaneCounterMicroUnits } from "@/api/lib/usage/lane-budget";
-import { memberMayUseAI } from "@/api/lib/usage/member-capacity";
+import { resolveMemberAIAccess } from "@/api/lib/usage/member-capacity";
 import {
   isEntitlementConsumableAt,
   resolveUsageConsumption,
@@ -57,7 +57,8 @@ export const decideChatUsageLane = async ({
   userId,
   asOf = new Date(),
 }: DecideChatUsageLaneInput): Promise<LaneBudgetVerdict> => {
-  if (!(await memberMayUseAI(tx, organizationId, userId))) {
+  const access = await resolveMemberAIAccess(tx, organizationId, userId);
+  if (!access.allowed) {
     return "unassigned";
   }
 
@@ -96,17 +97,21 @@ export const decideChatUsageLane = async ({
   // is not required for AI access, everyone else keeps the shared-pool
   // path (the pool check still runs downstream exactly as before
   // budgets existed).
-  const assignment = await tx
-    .select({ id: usageSeatAssignments.id })
-    .from(usageSeatAssignments)
-    .where(
-      and(
-        eq(usageSeatAssignments.organizationId, organizationId),
-        eq(usageSeatAssignments.userId, userId),
-      ),
-    )
-    .limit(1);
-  if (assignment.at(0) === undefined) {
+  const isAssigned =
+    access.assigned ??
+    (
+      await tx
+        .select({ id: usageSeatAssignments.id })
+        .from(usageSeatAssignments)
+        .where(
+          and(
+            eq(usageSeatAssignments.organizationId, organizationId),
+            eq(usageSeatAssignments.userId, userId),
+          ),
+        )
+        .limit(1)
+    ).at(0) !== undefined;
+  if (!isAssigned) {
     return "pool";
   }
 

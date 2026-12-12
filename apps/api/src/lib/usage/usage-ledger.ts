@@ -216,48 +216,43 @@ export const getRemainingUsageUnits = async ({
   organizationId,
   asOf = new Date(),
 }: BalanceInput): Promise<number> => {
-  const allocatedRow = await tx
-    .select({
-      // PostgreSQL SUM(integer) returns bigint. Do not narrow back to int4:
-      // valid organization totals can exceed a single row's int4 ceiling.
-      total: sql`COALESCE(SUM(${usageAllocations.units}), 0)`.mapWith(
-        decodeUsageUnitSum,
-      ),
-    })
-    .from(usageAllocations)
-    .where(
-      and(
-        eq(usageAllocations.organizationId, organizationId),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-        lte(usageAllocations.periodStart, asOf),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-        gt(usageAllocations.periodEnd, asOf),
-      ),
-    );
+  const balanceRow = (
+    await tx
+      .select({
+        // PostgreSQL SUM(integer) returns bigint. Do not narrow back to int4:
+        // valid organization totals can exceed a single row's int4 ceiling.
+        allocated: sql`(
+          SELECT COALESCE(SUM(${usageAllocations.units}), 0)
+          FROM ${usageAllocations}
+          WHERE ${and(
+            eq(usageAllocations.organizationId, organizationId),
+            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
+            lte(usageAllocations.periodStart, asOf),
+            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
+            gt(usageAllocations.periodEnd, asOf),
+          )}
+        )`.mapWith(decodeUsageUnitSum),
+        consumed: sql`(
+          SELECT COALESCE(SUM(${usageEvents.unitsConsumed}), 0)
+          FROM ${usageEvents}
+          WHERE ${and(
+            eq(usageEvents.organizationId, organizationId),
+            // Only pool-lane events settle against purchased units;
+            // allowance/fallback consumption is settled by the per-user
+            // lane counters instead.
+            eq(usageEvents.lane, "pool"),
+            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
+            lte(usageEvents.periodStart, asOf),
+            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
+            gt(usageEvents.periodEnd, asOf),
+          )}
+        )`.mapWith(decodeUsageUnitSum),
+      })
+      .from(sql`(VALUES (1)) AS _`)
+  ).at(0);
 
-  const consumedRow = await tx
-    .select({
-      total: sql`COALESCE(SUM(${usageEvents.unitsConsumed}), 0)`.mapWith(
-        decodeUsageUnitSum,
-      ),
-    })
-    .from(usageEvents)
-    .where(
-      and(
-        eq(usageEvents.organizationId, organizationId),
-        // Only pool-lane events settle against purchased units;
-        // allowance/fallback consumption is settled by the per-user
-        // lane counters instead.
-        eq(usageEvents.lane, "pool"),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-        lte(usageEvents.periodStart, asOf),
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-        gt(usageEvents.periodEnd, asOf),
-      ),
-    );
-
-  const allocated = allocatedRow.at(0)?.total ?? 0;
-  const consumed = consumedRow.at(0)?.total ?? 0;
+  const allocated = balanceRow?.allocated ?? 0;
+  const consumed = balanceRow?.consumed ?? 0;
   return allocated - consumed;
 };
 
