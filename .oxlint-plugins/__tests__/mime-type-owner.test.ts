@@ -33,14 +33,28 @@ describe("mime-type-owner", () => {
     const source = [
       'const TNEF = "application/vnd.ms-tnef";',
       'const LEGACY_TNEF = "application/ms-tnef";',
-      'const PART = "application/vnd.ms-tnef; name=winmail.dat";',
-      "export { TNEF, LEGACY_TNEF, PART };",
+      "export { TNEF, LEGACY_TNEF };",
     ].join("\n");
     const result = await runSingleRule("no-local-mime-type", source, {
       plugin: "mime-type-owner",
       sourcePath,
     });
     expect(result.lines).toEqual([1, 2]);
+  });
+
+  test("accepts owner references, parameterised values and other MIME types", async () => {
+    const source = [
+      'import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";',
+      "export const PROBE_CONTENT_TYPE = OCTET_STREAM_MIME_TYPE;",
+      'export const PART = "application/vnd.ms-tnef; name=winmail.dat";',
+      'export const RECASED = "Application/PDF";',
+      'export const CARD_DRAG_MIME_TYPE = "application/x-stella-card";',
+    ].join("\n");
+    const result = await runSingleRule("no-local-mime-type", source, {
+      plugin: "mime-type-owner",
+      sourcePath,
+    });
+    expect(result.lines).toEqual([]);
   });
 
   test("reports only renaming specifiers for a *_MIME name", async () => {
@@ -55,5 +69,19 @@ describe("mime-type-owner", () => {
       sourcePath,
     });
     expect(result.lines).toEqual([2, 4]);
+  });
+
+  test("accepts *_MIME_TYPE names and maps keyed by extension", async () => {
+    const source = [
+      'import { EXTENSION_MIME } from "./extension-map";',
+      'export const CARD_DRAG_MIME_TYPE = "application/x-stella-card";',
+      'export const IMAGE_EXTENSION_MIME = { png: "image/png" };',
+      "export { EXTENSION_MIME };",
+    ].join("\n");
+    const result = await runSingleRule("mime-type-suffix", source, {
+      plugin: "mime-type-owner",
+      sourcePath,
+    });
+    expect(result.lines).toEqual([]);
   });
 });
