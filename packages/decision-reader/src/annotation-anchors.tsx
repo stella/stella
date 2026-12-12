@@ -349,6 +349,35 @@ export const annotationSegments = (
   const spans = annotations.filter(
     (annotation) => annotation.endOffset > annotation.startOffset,
   );
+  if (spans.length === 0) {
+    return [];
+  }
+  // Fast path: when no two spans overlap, emit one segment per span in O(N log N)
+  // instead of evaluating O(N^2) coverage predicates across every boundary pair.
+  const sortedByStart = spans.toSorted(
+    (left, right) => left.startOffset - right.startOffset,
+  );
+  let hasOverlap = false;
+  for (let i = 1; i < sortedByStart.length; i += 1) {
+    const prev = sortedByStart[i - 1];
+    const curr = sortedByStart[i];
+    if (
+      prev !== undefined &&
+      curr !== undefined &&
+      curr.startOffset < prev.endOffset
+    ) {
+      hasOverlap = true;
+      break;
+    }
+  }
+  if (!hasOverlap) {
+    return sortedByStart.map((annotation) => ({
+      annotation,
+      overlays: [],
+      start: annotation.startOffset,
+      end: annotation.endOffset,
+    }));
+  }
   const boundaries = [
     ...new Set(
       spans.flatMap((annotation) => [

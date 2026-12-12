@@ -6,7 +6,7 @@ import {
   desktopEditSessions,
   workspaces,
 } from "@/api/db/schema";
-import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
+import { recordAuditGroups } from "@/api/lib/audit-log";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   buildExpiryAuditEvents,
@@ -180,32 +180,35 @@ export const expireDesktopEditSessions = async (
           auditEventsByActor.set(key, [auditEvent]);
         }
       }
-      for (const actorEvents of auditEventsByActor.values()) {
-        const firstEvent = actorEvents.at(0);
-        if (!firstEvent) {
-          panic("Desktop edit expiry audit group must not be empty");
-        }
-        const recordAuditEvent = createBackgroundAuditRecorder({
-          execution: {
-            performer: {
-              id: "desktop-edit-session-expiry",
-              name: "Desktop edit session expiry",
-              type: "service",
+      const auditGroups = [...auditEventsByActor.values()].map(
+        (actorEvents) => {
+          const firstEvent = actorEvents.at(0);
+          if (!firstEvent) {
+            panic("Desktop edit expiry audit group must not be empty");
+          }
+          return {
+            bindings: {
+              execution: {
+                performer: {
+                  id: "desktop-edit-session-expiry",
+                  name: "Desktop edit session expiry",
+                  type: "service" as const,
+                },
+                trigger: {
+                  source: "desktop-edit-session-expiry",
+                  type: "system" as const,
+                },
+              },
+              organizationId: firstEvent.organizationId,
+              workspaceId: null,
+              userId: firstEvent.userId,
             },
-            trigger: {
-              source: "desktop-edit-session-expiry",
-              type: "system",
-            },
-          },
-          organizationId: firstEvent.organizationId,
-          workspaceId: null,
-          userId: firstEvent.userId,
-        });
-        // db-await-in-loop: one batched audit insert per actor; the recorder binds organization and user
-        await recordAuditEvent(
-          tx,
-          actorEvents.map(({ event }) => event),
-        );
+            events: actorEvents.map(({ event }) => event),
+          };
+        },
+      );
+      if (auditGroups.length > 0) {
+        await recordAuditGroups({ tx, groups: auditGroups });
       }
 
       return selectTransitionedExpirableSessions(batch, expiredIds);

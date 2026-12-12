@@ -93,11 +93,23 @@ export const foldSearchMatchTextWithOptions = (
 export const foldSearchMatchText = (value: string): string =>
   foldSearchMatchTextWithOptions(value, {});
 
+const NON_ASCII = /[^\p{ASCII}]/u;
+
 /** `foldSearchMatchTextWithOffsets` under explicit options. */
 export const foldSearchMatchTextWithOffsetsAndOptions = (
   content: string,
   options: SearchFoldOptions,
 ): FoldedSearchText => {
+  // Fast path: pure ASCII is invariant under NFKD, combining-mark stripping,
+  // and Arabic/special folds, and lowercasing preserves 1:1 UTF-16 offsets.
+  if (!NON_ASCII.test(content)) {
+    const text = options.matchCase === true ? content : content.toLowerCase();
+    const originalRanges: SearchMatchRange[] = [];
+    for (let i = 0; i < content.length; i += 1) {
+      originalRanges.push({ start: i, end: i + 1 });
+    }
+    return { text, originalRanges };
+  }
   const units: { range: SearchMatchRange; text: string }[] = [];
   let originalOffset = 0;
 
