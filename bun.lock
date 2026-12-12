@@ -736,6 +736,7 @@
         "zustand": "^5.1.0",
       },
       "devDependencies": {
+        "@anomaly/tear": "catalog:",
         "@formatjs/icu-messageformat-parser": "3.5.23",
         "@happy-dom/global-registrator": "21.0.4",
         "@mdn/browser-compat-data": "8.1.12",
