@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -12,7 +14,6 @@ import {
 } from "@/api/lib/style-set-editor";
 import { styleSetPreviewFromEditorSchema } from "@/api/lib/style-set-editor-contract";
 import { readStyleSetPackage } from "@/api/lib/style-sets";
-import { OCTET_STREAM_MIME_TYPE } from "@/api/mime-types";
 
 const config = {
   effect: "unverified",

@@ -6,16 +6,16 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import path from "node:path";
 
-import { assertProperty } from "@stll/property-testing";
-
-import { scanFile } from "@/api/lib/file-scan/scan";
-import { isExactEncryptedOoxmlLayout } from "@/api/lib/files/encrypted-ooxml";
 import {
   DOCX_MIME_TYPE,
   PDF_MIME_TYPE,
   PPTX_MIME_TYPE,
   XLSX_MIME_TYPE,
-} from "@/api/mime-types";
+} from "@stll/api-contract/mime-types";
+import { assertProperty } from "@stll/property-testing";
+
+import { scanFile } from "@/api/lib/file-scan/scan";
+import { isExactEncryptedOoxmlLayout } from "@/api/lib/files/encrypted-ooxml";
 
 import {
   buildCompoundFile,

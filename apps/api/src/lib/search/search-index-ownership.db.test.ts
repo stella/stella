@@ -9,6 +9,8 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { organization } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import {
@@ -32,7 +34,6 @@ import type {
   SearchProjectionRepairClaim,
   SearchProjectionRepairDeps,
 } from "@/api/lib/search/projection-repair-queue";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 

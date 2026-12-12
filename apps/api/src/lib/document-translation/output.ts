@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import { DOC_MIME_TYPE, DOCX_MIME_TYPE } from "@/api/mime-types";
+import { DOC_MIME_TYPE, DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 const DOCX_EXTENSION = ".docx";
 

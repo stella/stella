@@ -29,6 +29,12 @@ import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdiction
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-capability";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
@@ -200,12 +206,6 @@ import {
   extractedWindowTextCache,
 } from "@/api/mcp/window-read-cache";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import {
-  DOCX_MIME_TYPE,
-  PDF_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import {
   BUSINESS_CORPORATIONS_ACT_ELI,

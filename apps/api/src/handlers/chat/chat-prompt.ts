@@ -31,7 +31,6 @@ import {
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
-import { resolveEmailMimeType } from "@stll/api-contract/email-mime-types";
 import type {
   ReaderAnnotationColor,
   ReaderAnnotationKind,
@@ -45,6 +44,7 @@ import type {
   LegislationWindowDisposition,
 } from "@stll/api-contract/legislation-expression";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
 import { describeSuggestChangesCapabilities } from "@stll/folio-agents";
 import { isFolioAIContentBlock } from "@stll/folio-core/server";

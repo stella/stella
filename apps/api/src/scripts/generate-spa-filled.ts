@@ -10,11 +10,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { printError } from "@stll/errors";
 
 import { fillTemplate } from "../lib/docx/patch-template";
 import { scanUpload } from "../lib/file-scan/scan-upload";
-import { DOCX_MIME_TYPE } from "../mime-types";
 
 const TEMPLATE = fileURLToPath(
   new URL(

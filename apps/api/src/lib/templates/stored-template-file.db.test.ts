@@ -19,6 +19,7 @@ import {
 import { eq } from "drizzle-orm";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -53,7 +54,6 @@ import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { readStoredTemplateFile } from "@/api/lib/templates/stored-template-file";
 import type { FillTemplateSource } from "@/api/lib/templates/template-fill-service";
 import { loadStoredTemplateSource } from "@/api/lib/templates/template-fill-service";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";

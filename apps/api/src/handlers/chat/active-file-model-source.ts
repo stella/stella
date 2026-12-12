@@ -2,11 +2,11 @@ import {
   legalFileFormat,
   signatureFormatCandidate,
 } from "@stll/api-contract/document-format";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { FieldContent } from "@/api/db/schema-validators";
 import { isNativelyRenderableMimeType } from "@/api/lib/files/pdf-derivative-policy";
 import { isOfficeDocumentMimeType } from "@/api/lib/search/extractable-mime-types";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 export type ActiveFileSourceForModel =
   | {

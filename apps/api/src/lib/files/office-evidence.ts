@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, isNull, lte } from "drizzle-orm";
 import * as v from "valibot";
 
+import { PPTX_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import {
   entities,
@@ -41,7 +43,6 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { OBJECT_READ_TIMEOUT_MS, readS3ObjectBounded } from "@/api/lib/s3";
 import { normalizeMimeType } from "@/api/lib/search/extractable-mime-types";
-import { PPTX_MIME_TYPE, XLSX_MIME_TYPE } from "@/api/mime-types";
 
 type OfficeEvidenceSource = {
   entityId: SafeId<"entity">;

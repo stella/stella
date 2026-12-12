@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   createReviewerBridge,
   executeFolioToolCall,
@@ -60,7 +61,6 @@ import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
  * `suggest_changes` in automatic apply mode: the same folio-agents tool the

@@ -1,6 +1,7 @@
 import { PDF, Standard14Font, StandardFonts } from "@libpdf/core";
 import { panic, Result } from "better-result";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { FolioAIBlock } from "@stll/folio-core/server";
 
 import {
@@ -48,7 +49,6 @@ import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
 import type { JustificationFilenames } from "@/api/lib/workflow/parse-justifications";
 import { batesStamp } from "@/api/lib/workflow/system-one-batch";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 /**
  * A file is AI-supported when it can be sent to the model in some

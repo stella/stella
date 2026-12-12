@@ -10,6 +10,7 @@ import {
 import { inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { userFiles } from "@/api/db/schema";
@@ -23,7 +24,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
-import { XLSX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

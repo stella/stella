@@ -2,6 +2,7 @@ import type { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as slimdom from "slimdom";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   createDocx,
   createEmptyDocument,
@@ -12,7 +13,6 @@ import {
 } from "@stll/folio-core/server";
 
 import { loadDocxArchive } from "@/api/lib/docx-archive";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 import {

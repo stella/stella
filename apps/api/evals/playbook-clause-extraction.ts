@@ -38,6 +38,7 @@
  */
 import { panic, Result } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { FolioAIBlock } from "@stll/folio-core/server";
 
 import type { FieldContent } from "@/api/db/schema-validators";
@@ -83,7 +84,6 @@ import {
   gradeTierMatch,
 } from "@/api/lib/workflow/verdict-engine";
 import type { VerdictTier } from "@/api/lib/workflow/verdict-tiers";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 

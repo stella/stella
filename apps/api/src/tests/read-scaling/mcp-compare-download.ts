@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -16,7 +17,6 @@ import {
   handleCompareDocumentsDownloadTool,
 } from "@/api/mcp/document-compare-tool";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { mcpToolArgs } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";

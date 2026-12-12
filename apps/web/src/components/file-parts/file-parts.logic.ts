@@ -2,7 +2,6 @@ import {
   EMAIL_TEXT_ATTACHMENT_CHARSET,
   type EmailTextAttachmentCharset,
 } from "@stll/api-contract";
-import { isEmailMimeType } from "@stll/api-contract/email-mime-types";
 import { opensToFilesInside } from "@stll/api-contract/file-part-containers";
 import {
   type ContainedFile,
@@ -12,6 +11,7 @@ import {
   isFilePartConvertedMediaType,
   isFilePartTextMediaType,
 } from "@stll/api-contract/file-parts";
+import { isEmailMimeType } from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import type { TranslationKey } from "@/i18n/types";

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 
 import {
@@ -58,7 +59,6 @@ import type {
   PlaybookPositions,
   Position,
 } from "@/api/lib/workflow/playbook-positions";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 const sampleContactId = (
   organizationId: SafeId<"organization">,

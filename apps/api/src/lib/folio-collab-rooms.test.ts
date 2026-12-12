@@ -213,7 +213,7 @@ const {
   loadFolioCollabSnapshot,
   storeFolioCollabSnapshot,
 } = await import("@/api/lib/folio-collab-rooms");
-const { DOCX_MIME_TYPE } = await import("@/api/mime-types");
+const { DOCX_MIME_TYPE } = await import("@stll/api-contract/mime-types");
 
 const createScopedDb = asTestRaw<
   NonNullable<Parameters<typeof authorizeFolioCollabRoom>[0]["createScopedDb"]>

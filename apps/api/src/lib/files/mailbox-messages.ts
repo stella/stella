@@ -5,13 +5,13 @@
  */
 import { decodeWords } from "postal-mime";
 
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
 import {
   FILE_PART_KINDS,
   filePartId,
   type FilePartUnavailableReason,
 } from "@stll/api-contract/file-parts";
 import type { MailboxMessage } from "@stll/api-contract/mailbox";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import { parseEmail } from "@/api/lib/files/email-to-html";

@@ -8,7 +8,7 @@ import {
   EML_MIME_TYPE,
   MSG_MIME_TYPE,
   resolveEmailMimeType,
-} from "@stll/api-contract/email-mime-types";
+} from "@stll/api-contract/mime-types";
 
 export const DOCX_MIME = DESKTOP_EDIT_FILE_TYPE_CONFIG.docx.mimeType;
 export const XLSX_MIME = DESKTOP_EDIT_FILE_TYPE_CONFIG.xlsx.mimeType;

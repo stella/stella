@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -15,7 +16,6 @@ import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";

@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member, organization, user } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import {
@@ -26,7 +28,6 @@ import {
   checkFileContentGrant,
   createFileContentGrant,
 } from "@/api/lib/files/file-content-grant";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import type { startFakeS3 } from "@/api/tests/helpers/fake-s3";

@@ -1,4 +1,5 @@
 import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   TEXT_CSV_MIME_TYPE,
@@ -9,7 +10,6 @@ import {
   modelAcceptsPdfDocumentInput,
   modelAcceptsTextualDocumentInput,
 } from "@/api/lib/tanstack-ai-models";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const TEXTUAL_DOCUMENT_MIME_TYPES: ReadonlySet<string> = new Set([
   TEXT_PLAIN_MIME_TYPE,

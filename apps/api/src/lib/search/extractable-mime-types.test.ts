@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
-import { EMAIL_MIME_TYPES } from "@stll/api-contract/email-mime-types";
-
 import {
   DOCX_MIME_TYPE,
+  EMAIL_MIME_TYPES,
   PDF_MIME_TYPE,
   XLSX_MIME_TYPE,
-} from "@/api/mime-types";
+} from "@stll/api-contract/mime-types";
 
 import {
   canExtractMimeType,

@@ -27,13 +27,13 @@ import {
   MAX_EMAIL_CITATION_BLOCKS,
 } from "@stll/api-contract";
 import type { CertifiedEmailEnvelope } from "@stll/api-contract/certified-email";
+import { FILE_PART_KINDS, filePartId } from "@stll/api-contract/file-parts";
 import {
   EML_MIME_TYPE,
   MSG_MIME_TYPE,
   resolveEmailMimeType,
   TNEF_MIME_TYPE,
-} from "@stll/api-contract/email-mime-types";
-import { FILE_PART_KINDS, filePartId } from "@stll/api-contract/file-parts";
+} from "@stll/api-contract/mime-types";
 import { ownEntry } from "@stll/api-contract/own-key";
 import type { Cheerio } from "@stll/html";
 import {

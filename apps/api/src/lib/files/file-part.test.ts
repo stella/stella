@@ -18,6 +18,7 @@ import {
   type LegalFileFormatKind,
   XML_FILE_FORMAT,
 } from "@stll/api-contract/legal-file-formats";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { readDataBoxPreview } from "@/api/lib/email/correspondence/data-box/read-preview";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -33,7 +34,6 @@ import {
   describeEmailAttachments,
   parseEmail,
 } from "@/api/lib/files/email-to-html";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { makeAsicFixture } from "@/api/tests/fixtures/asic";
 import {
   ciiXml,

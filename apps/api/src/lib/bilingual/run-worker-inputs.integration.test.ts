@@ -20,6 +20,8 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member } from "@/api/db/auth-schema";
 import {
   bilingualTranslationRows,
@@ -43,7 +45,6 @@ import * as versionWriter from "@/api/lib/entity-versions/create-entity-version-
 import { createFileKey } from "@/api/lib/files/utils";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedBilingualTranslationRunId } from "@/api/lib/safe-id-boundaries";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

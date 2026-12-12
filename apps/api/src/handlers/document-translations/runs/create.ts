@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import type * as v from "valibot";
 
 import { isDocumentTranslationDeepLSupportedMimeType } from "@stll/api-contract/document-translation";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { documentTranslationRuns } from "@/api/db/schema";
 import { createDocumentTranslationRunBodySchema } from "@/api/handlers/document-translations/schemas";
@@ -31,7 +32,6 @@ import {
 import type { EntityVersionFile } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const config = {
   effect: "write",

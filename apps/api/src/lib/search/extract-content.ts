@@ -16,9 +16,17 @@ import {
   legalFileFormat,
   signatureFormatCandidate,
 } from "@stll/api-contract/document-format";
-import { resolveEmailMimeType } from "@stll/api-contract/email-mime-types";
 import type { PST_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { MBOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
+import {
+  DOC_MIME_TYPE,
+  EPUB_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPT_MIME_TYPE,
+  resolveEmailMimeType,
+  RTF_MIME_TYPE,
+  XLS_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { OFFICE_ARCHIVE_FORMATS } from "@stll/docx-utils/office-formats";
 
 import { captureError } from "@/api/lib/analytics/capture";
@@ -66,14 +74,6 @@ import {
 } from "@/api/lib/search/extraction-worker-attachments";
 import { parseWorkerErrorClass } from "@/api/lib/search/extraction-worker-error";
 import { spawnBinaryWorker, spawnWorker } from "@/api/lib/subprocess";
-import {
-  DOC_MIME_TYPE,
-  EPUB_MIME_TYPE,
-  PDF_MIME_TYPE,
-  PPT_MIME_TYPE,
-  RTF_MIME_TYPE,
-  XLS_MIME_TYPE,
-} from "@/api/mime-types";
 
 const EXTRACTION_WORKER_PATH = resolveRuntimeWorkerPath({
   outputFile: RUNTIME_WORKER_FILES.extraction,

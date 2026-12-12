@@ -10,6 +10,7 @@ import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -41,7 +42,6 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 import { anonymizeTextFieldsWithDependencies } from "@/api/mcp/anonymization-core";
 import { AnonymizedFieldBoundaryError } from "@/api/mcp/field-markers";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   createRewritingAnonymizeDependencies,
   replaceFirstFieldDelimiterToken,

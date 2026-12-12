@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { PstAttachment } from "@stll/pst-reader";
 
 import {

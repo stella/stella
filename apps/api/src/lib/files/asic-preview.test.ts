@@ -5,11 +5,11 @@ import {
   ASIC_E_FILE_FORMAT,
   ASIC_S_FILE_FORMAT,
 } from "@stll/api-contract/legal-file-formats";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { readAsicPreview } from "@/api/lib/files/archive-preview";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { makeAsicFixture } from "@/api/tests/fixtures/asic";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 

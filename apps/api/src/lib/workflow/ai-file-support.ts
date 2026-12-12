@@ -1,7 +1,8 @@
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { isNativelyRenderableMimeType } from "@/api/lib/files/pdf-derivative-policy";
 import { isOfficeDocumentMimeType } from "@/api/lib/search/extractable-mime-types";
 import type { ResolvedFile } from "@/api/lib/workflow/generate-batch-shared";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 export const canPrepareExtractedTextFile = (file: ResolvedFile): boolean =>
   !file.encrypted &&

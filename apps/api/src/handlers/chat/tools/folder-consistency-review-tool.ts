@@ -3,6 +3,8 @@ import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities } from "@/api/db/schema";
 import type { UsageEventLane } from "@/api/db/schema";
@@ -34,7 +36,6 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { isAISupportedFile } from "@/api/lib/workflow/generate-batch";
 import type { ResolvedFile } from "@/api/lib/workflow/generate-batch-shared";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 const PARTIAL_READ_NOTICE =
   "This review did not read every document in full: some text was withheld because the documents together were too long, so an inconsistency in the withheld text would not appear here.";

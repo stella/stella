@@ -1,6 +1,7 @@
 import { type InferOk, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { Paragraph } from "@stll/docx-core/model";
 import {
   createDocx,
@@ -18,7 +19,6 @@ import type {
 } from "@/api/lib/entities/create-from-buffer";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";

@@ -13,7 +13,6 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { PREVIEW_UNAVAILABLE_ERROR_CODE } from "@stll/api-contract";
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
 import {
   FILE_PART_TEXT_PREVIEW_MAX_BYTES,
   parseFilePartId,
@@ -29,6 +28,11 @@ import {
   PST_FILE_FORMAT,
   XML_FILE_FORMAT,
 } from "@stll/api-contract/legal-file-formats";
+import {
+  DOCX_MIME_TYPE,
+  EML_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { SIGNED_DOSSIER_FORMATS } from "@stll/api-contract/signed-dossier-formats";
 import { STRUCTURED_DOCUMENT_FORMATS } from "@stll/api-contract/structured-document-formats";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
@@ -119,7 +123,6 @@ import {
 } from "@/api/lib/synthetic-principal/constants";
 import { readSyntheticSessionAuthority } from "@/api/lib/synthetic-principal/session-authority";
 import { createSyntheticSessionStore } from "@/api/lib/synthetic-principal/store";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { makeAsicFixture } from "@/api/tests/fixtures/asic";
 import {
   fatturaPaXml,

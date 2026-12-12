@@ -5,6 +5,8 @@ import { eq } from "drizzle-orm";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { rootDb } from "@/api/db/root";
 import { fields, justifications, properties } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
@@ -14,7 +16,6 @@ import type { FileKey } from "@/api/lib/file-key";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { configureS3ForTesting, resetS3ForTesting } from "@/api/lib/s3";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 

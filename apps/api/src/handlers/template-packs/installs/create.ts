@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { TemplatePackCatalogue } from "@stll/template-packs";
 import { TEMPLATE_PACK_SLUG_PATTERN } from "@stll/template-packs/schema";
 
@@ -18,7 +19,6 @@ import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import {
   canInstallTemplatePacks,

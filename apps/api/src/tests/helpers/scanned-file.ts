@@ -1,8 +1,9 @@
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { mintScannedFile } from "@/api/lib/file-scan/scanned-file";
 import type { ScanResult } from "@/api/lib/file-scan/types";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testFileKey } from "@/api/tests/helpers/file-key";
 
 /**

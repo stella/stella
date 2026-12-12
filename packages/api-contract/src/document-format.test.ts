@@ -7,12 +7,12 @@ import {
   signatureFormatCandidate,
 } from "./document-format";
 import type { DocumentFormatKind } from "./document-format";
-import { EML_MIME_TYPE, MSG_MIME_TYPE } from "./email-mime-types";
 import {
   ASIC_E_FILE_FORMAT,
   LEGAL_FILE_FORMATS,
   legalFileFormatProfiles,
 } from "./legal-file-formats";
+import { EML_MIME_TYPE, MSG_MIME_TYPE } from "./mime-types";
 
 const kindOf = (mimeType: string | null, fileName?: string) =>
   documentFormat(mimeType, fileName).kind;

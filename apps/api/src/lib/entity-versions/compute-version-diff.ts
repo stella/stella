@@ -1,5 +1,7 @@
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
@@ -8,7 +10,6 @@ import { countVersionDiffWords } from "@/api/lib/entity-versions/version-diff-wo
 import { compareScannedDocxVersions } from "@/api/lib/file-scan/document-parsers";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const VERSION_DIFF_STATS_SCOPES = ["text"] as const;
 

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import * as Y from "yjs";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { serveCanonicalYjsRoom } from "@stll/folio-core/controller/canonicalYjsRoom";
 import { extractDocxText, FolioDocxReviewer } from "@stll/folio-core/server";
 
@@ -13,7 +14,6 @@ import {
   FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME,
   loadPersistedFolioSnapshot,
 } from "@/api/lib/files/folio-collab-snapshot-loader";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 const savedVersionId = toSafeId<"entityVersion">("ev_saved");

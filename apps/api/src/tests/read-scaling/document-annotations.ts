@@ -2,6 +2,8 @@ import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { eq } from "drizzle-orm";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
   entities,
@@ -29,7 +31,6 @@ import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
 import { createFileKey } from "@/api/lib/files/utils";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import {

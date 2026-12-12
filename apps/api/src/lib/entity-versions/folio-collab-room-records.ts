@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 
 import { FOLIO_COLLAB_RECORD_REFUSAL } from "@stll/api-contract/folio-collab";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   workspaceAcceptsWrites,
   type WorkspaceStatus,
@@ -26,7 +27,6 @@ import {
   readFolioCollabSeedDocxKey,
 } from "@/api/lib/folio-collab-rooms";
 import { isMissingS3ObjectError } from "@/api/lib/s3";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 export const FOLIO_COLLAB_RECORDS_MAX_BATCH = 256;
 export const FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES = 2 * 1024 * 1024;

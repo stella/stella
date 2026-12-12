@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -13,7 +14,6 @@ import {
 } from "@/api/mcp/reformat-into-template-tool";
 import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   reformatSourceFixture,
   reformatTemplateFixture,

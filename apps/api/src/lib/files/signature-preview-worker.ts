@@ -1,6 +1,14 @@
 import { Result, type UnhandledException } from "better-result";
 
 import type { SignatureFileFormatKind } from "@stll/api-contract/legal-file-formats";
+import {
+  DOCX_MIME_TYPE,
+  ODP_MIME_TYPE,
+  ODS_MIME_TYPE,
+  ODT_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import type { PreviewText } from "@stll/api-contract/preview-text";
 
 import type {
@@ -20,14 +28,6 @@ import {
   sanitizeFilename,
   sanitizeFilenamePreservingExtension,
 } from "@/api/lib/sanitize-filename";
-import {
-  DOCX_MIME_TYPE,
-  ODP_MIME_TYPE,
-  ODS_MIME_TYPE,
-  ODT_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 
 const SIGNATURE_SUFFIX = /(?:\.(?:p7s|sig|xades|xml))+$/iu;
 const XML_MIME_TYPE = "application/xml";

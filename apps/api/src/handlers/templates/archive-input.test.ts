@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import uploadSkill from "@/api/handlers/skills/upload";
@@ -9,7 +10,6 @@ import fillTemplate from "@/api/handlers/templates/fill";
 import prepareTemplate from "@/api/handlers/templates/prepare";
 import { DocxArchiveError, validateDocxArchive } from "@/api/lib/docx-archive";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   createTestHandlerContext,
   NO_AUDIT,

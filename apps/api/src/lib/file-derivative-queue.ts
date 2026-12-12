@@ -5,6 +5,7 @@ import type { SQL } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import type { ConversionRefusal } from "@stll/api-contract/conversion-refusal";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { Temporal } from "@stll/time";
 
@@ -105,7 +106,6 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { processExtraction } from "@/api/lib/search/process-extraction";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const QUEUE_NAME = "file-derivatives";
 const CONSUMPTION_TOGGLE_FAILED_SINK = failureSink({

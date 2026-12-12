@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { isTemplateData } from "@stll/docx-engine/types";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
@@ -39,7 +40,6 @@ import { fillTemplateDocx } from "@/api/lib/templates/template-fill-service";
 import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { scanTemplateOutput } from "@/api/lib/templates/validate-template-output";
 import { isRecord } from "@/api/lib/type-guards";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 const fillBodySchema = v.object({
   file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
+import { PPTX_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { FieldContent } from "@/api/db/schema-validators";
-import { PPTX_MIME_TYPE, XLSX_MIME_TYPE } from "@/api/mime-types";
 
 import { decidePdfDerivativeAction } from "./file-derivative-decision";
 

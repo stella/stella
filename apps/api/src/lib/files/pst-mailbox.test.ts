@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
 import { FILE_PART_MAX_INDEX } from "@stll/api-contract/file-parts";
 import { MAILBOX_MAX_MESSAGES } from "@stll/api-contract/mailbox";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   LAW_FIRM_MAILBOX_NAME,

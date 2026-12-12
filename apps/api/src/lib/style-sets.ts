@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { styleSets } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -19,7 +21,6 @@ import {
 } from "@/api/lib/file-scan/stored-object";
 import type { ScannedObject } from "@/api/lib/file-scan/stored-object";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const DOCX_EXTENSION = ".docx";
 export const STYLE_SET_DOWNLOAD_TTL_SECONDS = 15 * 60;

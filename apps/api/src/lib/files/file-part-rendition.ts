@@ -10,6 +10,7 @@ import { Result } from "better-result";
 
 import { PREVIEW_UNAVAILABLE_ERROR_CODE } from "@stll/api-contract";
 import { isFilePartConvertedMediaType } from "@stll/api-contract/file-parts";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -27,7 +28,6 @@ import {
   PdfRenderError,
 } from "@/api/lib/files/gotenberg";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 /** The name a part's PDF rendition is delivered under. */
 const pdfRenditionFileName = (fileName: string): string => {

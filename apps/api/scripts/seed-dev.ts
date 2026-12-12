@@ -34,7 +34,7 @@ import type {
   TimeEntryStatus,
   WorkspaceContactRole,
 } from "@stll/api-contract";
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { ConditionNode } from "@stll/conditions";

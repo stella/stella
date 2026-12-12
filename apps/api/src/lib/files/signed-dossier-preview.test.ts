@@ -7,12 +7,12 @@ import {
   XADES_ZEP_FILE_FORMAT,
   ZEP_FILE_FORMAT,
 } from "@stll/api-contract/legal-file-formats";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { readSignedDossierPreview } from "@/api/lib/files/archive-preview";
 import { readPartOfFile } from "@/api/lib/files/file-part";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import {
   makeEAktaFixture,
   makeXadesZepFixture,

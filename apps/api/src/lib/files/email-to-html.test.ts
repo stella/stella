@@ -7,7 +7,7 @@ import { MAX_EMAIL_CITATION_BLOCKS } from "@stll/api-contract";
 import {
   EML_MIME_TYPE,
   resolveEmailMimeType,
-} from "@stll/api-contract/email-mime-types";
+} from "@stll/api-contract/mime-types";
 import { load } from "@stll/html";
 
 import {

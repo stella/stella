@@ -1,6 +1,8 @@
 import { PDF } from "@libpdf/core";
 import { describe, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   SUBPROCESS_TERMINATION_REASON,
   SubprocessError,
@@ -23,7 +25,6 @@ import {
   PDF_WORKER_PARSE_ERROR_EXIT_CODE,
 } from "@/api/lib/files/pdf-utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";

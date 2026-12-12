@@ -1,3 +1,29 @@
+export const PDF_MIME_TYPE = "application/pdf";
+/** Content type for binary endpoint responses consumed through the API
+ *  client, which decodes `application/octet-stream` as an `ArrayBuffer`.
+ *  The concrete type travels in the Content-Disposition filename and is
+ *  reattached client-side. */
+export const OCTET_STREAM_MIME_TYPE = "application/octet-stream";
+export const DOC_MIME_TYPE = "application/msword";
+export const DOCX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const DOCM_MIME_TYPE =
+  "application/vnd.ms-word.document.macroEnabled.12";
+export const XLS_MIME_TYPE = "application/vnd.ms-excel";
+export const XLSX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const XLSB_MIME_TYPE =
+  "application/vnd.ms-excel.sheet.binary.macroEnabled.12";
+export const PPT_MIME_TYPE = "application/vnd.ms-powerpoint";
+export const PPTX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+export const PPSX_MIME_TYPE =
+  "application/vnd.openxmlformats-officedocument.presentationml.slideshow";
+export const ODT_MIME_TYPE = "application/vnd.oasis.opendocument.text";
+export const ODS_MIME_TYPE = "application/vnd.oasis.opendocument.spreadsheet";
+export const ODP_MIME_TYPE = "application/vnd.oasis.opendocument.presentation";
+export const RTF_MIME_TYPE = "application/rtf";
+export const EPUB_MIME_TYPE = "application/epub+zip";
 export const EML_MIME_TYPE = "message/rfc822";
 export const MSG_MIME_TYPE = "application/vnd.ms-outlook";
 /**

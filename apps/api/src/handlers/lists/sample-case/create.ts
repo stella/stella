@@ -15,6 +15,7 @@ import {
   LIST_ITEM_TYPE,
   TASK_STATUS,
 } from "@stll/api-contract/entity-options";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import type { Transaction } from "@/api/db/root";
@@ -70,7 +71,6 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { ensureFileProperty } from "@/api/lib/properties/ensure-file-property";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import { SAMPLE_FACTS } from "./sample-case.data";
 import sampleDocumentPath from "./whitfield-witness-statement.docx" with { type: "file" };

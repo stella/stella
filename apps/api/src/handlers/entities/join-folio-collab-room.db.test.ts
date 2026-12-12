@@ -10,6 +10,7 @@ import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import * as yjs from "yjs";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { serveCanonicalYjsRoom } from "@stll/folio-core/controller/canonicalYjsRoom";
 import {
   createDocx,
@@ -74,7 +75,6 @@ import {
 } from "@/api/lib/synthetic-principal/constants";
 import { readSyntheticSessionAuthority } from "@/api/lib/synthetic-principal/session-authority";
 import { createSyntheticSessionStore } from "@/api/lib/synthetic-principal/store";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

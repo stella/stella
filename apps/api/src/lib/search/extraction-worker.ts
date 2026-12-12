@@ -26,11 +26,6 @@ import type { cadesPreviewSchema } from "@stll/api-contract/cades";
 import { legalFileFormat } from "@stll/api-contract/document-format";
 import type { EInvoicePreview } from "@stll/api-contract/e-invoice";
 import {
-  EMAIL_MIME_TYPES,
-  EML_MIME_TYPE,
-  MSG_MIME_TYPE,
-} from "@stll/api-contract/email-mime-types";
-import {
   FILE_PART_KINDS,
   filePartId,
   parseFilePartId,
@@ -41,6 +36,26 @@ import {
   SIGNATURE_FILE_KINDS,
   type SignatureFileFormatKind,
 } from "@stll/api-contract/legal-file-formats";
+import {
+  DOC_MIME_TYPE,
+  DOCM_MIME_TYPE,
+  DOCX_MIME_TYPE,
+  EMAIL_MIME_TYPES,
+  EML_MIME_TYPE,
+  EPUB_MIME_TYPE,
+  MSG_MIME_TYPE,
+  ODP_MIME_TYPE,
+  ODS_MIME_TYPE,
+  ODT_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPSX_MIME_TYPE,
+  PPT_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  RTF_MIME_TYPE,
+  XLS_MIME_TYPE,
+  XLSB_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import type {
   PreviewText,
   PreviewTextFormat,
@@ -164,23 +179,6 @@ import {
   getWorkerErrorClass,
 } from "@/api/lib/search/extraction-worker-error";
 import { writeWorkerStdout } from "@/api/lib/subprocess";
-import {
-  DOC_MIME_TYPE,
-  DOCM_MIME_TYPE,
-  DOCX_MIME_TYPE,
-  EPUB_MIME_TYPE,
-  ODP_MIME_TYPE,
-  ODS_MIME_TYPE,
-  ODT_MIME_TYPE,
-  PDF_MIME_TYPE,
-  PPSX_MIME_TYPE,
-  PPT_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  RTF_MIME_TYPE,
-  XLS_MIME_TYPE,
-  XLSB_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 
 /**
  * The code page this run reads ZIP names that tie in, for every archive it

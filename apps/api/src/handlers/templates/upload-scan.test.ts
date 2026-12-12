@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import createTemplate from "@/api/handlers/templates/create";
@@ -10,7 +11,6 @@ import saveTemplateDocument from "@/api/handlers/templates/document/update";
 import { fillHandler } from "@/api/handlers/templates/fill";
 import prepareTemplate from "@/api/handlers/templates/prepare";
 import { toSafeId } from "@/api/lib/branded-types";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   createTestHandlerContext,
   NO_AUDIT,

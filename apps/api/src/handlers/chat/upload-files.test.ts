@@ -7,6 +7,11 @@ import {
   CHAT_INPUT_REFUSAL_CODE,
 } from "@stll/api-contract";
 import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
+import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
@@ -30,11 +35,6 @@ import { toDataUrl } from "@/api/lib/data-url";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import {
-  DOCX_MIME_TYPE,
-  PDF_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 import { FIXTURE_MESSAGE, zfoFile } from "@/api/tests/fixtures/zfo";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";

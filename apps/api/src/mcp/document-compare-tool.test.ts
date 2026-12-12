@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, onTestFinished, test } from "bun:test";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { CompareResult } from "@stll/folio-core";
 
 import type {
@@ -25,7 +26,6 @@ import type {
 import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import { notFoundResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";

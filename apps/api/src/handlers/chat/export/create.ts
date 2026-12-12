@@ -18,6 +18,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocument } from "@stll/docx-authoring/markdown";
 import { Temporal } from "@stll/time";
 
@@ -58,7 +59,6 @@ import { extractLangFromRequest } from "@/api/lib/locale";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** How long the presigned download stays valid (seconds). Short: the URL is
  *  handed straight to the browser to fetch, not stored. */

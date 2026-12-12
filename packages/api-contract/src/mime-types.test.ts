@@ -7,7 +7,7 @@ import {
   MSG_MIME_TYPE,
   resolveEmailMimeType,
   TNEF_MIME_TYPE,
-} from "./email-mime-types";
+} from "./mime-types";
 
 describe("an email's media type", () => {
   test.each([

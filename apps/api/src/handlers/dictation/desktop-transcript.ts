@@ -12,6 +12,7 @@ import {
   desktopDictationTranscriptSavedSchema,
   MAX_DESKTOP_DICTATION_TRANSCRIPT_AUDIO_BYTES,
 } from "@stll/api-contract/desktop-dictation-transcription";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   cleanedTranscriptDocx,
   transcriptDocx,
@@ -51,7 +52,6 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { reservePresignedUpload } from "@/api/lib/uploads/reserve-presigned-upload";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import { createTranscriptFolder } from "./transcript-folder";
 

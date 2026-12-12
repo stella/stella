@@ -1,7 +1,8 @@
 import { isUtf8 } from "node:buffer";
 
+import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
-import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@/api/mime-types";
 
 export const OPAQUE_EMBEDDED_MIME_TYPE = "application/octet-stream";
 

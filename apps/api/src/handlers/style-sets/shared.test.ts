@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
   createDocx,
@@ -14,7 +15,6 @@ import {
   styleSetExportFileName,
   validateStyleSource,
 } from "@/api/lib/style-sets";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 describe("style set source extraction", () => {
   test("normalizes names and rejects whitespace-only input", () => {

@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { documentTranslationRuns } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -9,7 +11,6 @@ import {
   DOCUMENT_TRANSLATION_OUTPUT,
 } from "@/api/lib/document-translation/contract";
 import { authorizeOperation } from "@/api/lib/proofs/checked-transaction";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,

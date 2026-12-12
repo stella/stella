@@ -9,6 +9,11 @@ import {
 } from "bun:test";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
+import {
+  DOCX_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { fileSecurityRejection } from "@/api/lib/file-scan/rejection";
@@ -20,11 +25,6 @@ import {
 } from "@/api/lib/file-scan/scan-upload";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { yaraScanner, yaraWindowedRules } from "@/api/lib/file-scan/yara";
-import {
-  DOCX_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 import {
   largeDocx,
   largeXlsx,
