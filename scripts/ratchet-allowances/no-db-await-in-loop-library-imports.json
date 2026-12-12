@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/handlers/library/imports/create.ts",
-  "delta": 2,
-  "reason": "Multi-file library import scans, uploads, and rolls back each part sequentially to bound memory to one file at a time."
-}

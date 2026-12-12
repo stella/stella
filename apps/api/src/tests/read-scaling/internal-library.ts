@@ -221,6 +221,8 @@ export const seedInternalLibraryScaling = async (
       librarySectionId: sectionIds[index] ?? panic("sectionId"),
       kind: "highlight" as const,
       visibility: "shared" as const,
+      color: "yellow" as const,
+      style: "highlight" as const,
       blockAnchorId: "b-1",
       startOffset: 0,
       endOffset: 8,
