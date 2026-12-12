@@ -2620,7 +2620,7 @@
     // Seeded models are deterministic, so a cached pass replays like the
     // `test` task it gates.
     "test:tear": {
-      "dependsOn": [],
+      "dependsOn": ["transit"],
       "inputs": ["$TURBO_DEFAULT$"]
     },
     "clean": {

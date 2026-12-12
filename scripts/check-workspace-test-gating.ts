@@ -206,12 +206,49 @@ export const packageTestCollectors = (
   tasks: TurboTasks,
 ): readonly Collector[] => [
   ...scriptCollectors(pkg, "test", packageRoot),
-  ...(turboRunsTearWithTest(tasks, pkg.name)
+  // Turbo schedules `test:tear` as a dependency only of a package with `test`.
+  ...(pkg.scripts["test"] !== undefined &&
+  turboRunsTearWithTest(tasks, pkg.name)
     ? scriptCollectors(pkg, "test:tear", packageRoot).filter(
         (collector) => collector.type === "tear-test",
       )
     : []),
 ];
+
+/**
+ * Whether a script ends with its only test runner, following a final
+ * `bun run <script>` into the script it delegates to.
+ */
+const endsWithOnlyRunner = (
+  pkg: WorkspacePackage,
+  scriptName: string,
+  packageRoot: string,
+  depth: number,
+): boolean => {
+  const command = pkg.scripts[scriptName];
+  if (command === undefined || depth > MAX_SCRIPT_DEPTH) {
+    return true;
+  }
+  const segments = command.split("&&");
+  const collecting = segments.map(
+    (segment) => segmentCollectors(pkg, segment, packageRoot, depth).length > 0,
+  );
+  const runners = collecting.filter(Boolean).length;
+  if (runners === 0) {
+    return true;
+  }
+  if (runners !== 1 || collecting.at(-1) !== true) {
+    return false;
+  }
+  const words = shellWords(segments.at(-1)?.trim() ?? "");
+  const delegate =
+    words.length === 3 && words[0] === "bun" && words[1] === "run"
+      ? words[2]
+      : undefined;
+  return delegate === undefined
+    ? true
+    : endsWithOnlyRunner(pkg, delegate, packageRoot, depth + 1);
+};
 
 /**
  * `bun run test <file>` appends `<file>` to the script's last command, so a
@@ -222,23 +259,13 @@ export const testScriptArgumentFindings = (
   packages: readonly WorkspacePackage[],
   rootOf: (pkg: WorkspacePackage) => string,
 ): readonly string[] =>
-  packages.flatMap((pkg) => {
-    const command = pkg.scripts["test"];
-    if (command === undefined) {
-      return [];
-    }
-    const collecting = command
-      .split("&&")
-      .map(
-        (segment) => segmentCollectors(pkg, segment, rootOf(pkg), 0).length > 0,
-      );
-    const runners = collecting.filter(Boolean).length;
-    return runners === 0 || (runners === 1 && collecting.at(-1) === true)
+  packages.flatMap((pkg) =>
+    endsWithOnlyRunner(pkg, "test", rootOf(pkg), 0)
       ? []
       : [
           `${pkg.dir}/package.json: the \`test\` script must end with its only test runner, because \`bun run test <file>\` passes the file to the last command. Run other suites, such as test:tear, as their own turbo task that \`test\` depends on.`,
-        ];
-  });
+        ],
+  );
 
 const compiledIgnoreGlobs = new Map<string, Bun.Glob>();
 

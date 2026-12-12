@@ -166,6 +166,11 @@ test("a test script ends with its only test runner", () => {
       "test:bun": "bun test src",
     }),
     workspacePackage("packages/no-runner", { test: "bash cargo.sh" }),
+    workspacePackage("packages/delegated-tear-after", {
+      test: "bun run test:bun",
+      "test:bun": "bun test src && bun run test:tear",
+      "test:tear": "bun --bun tear test --seed 1 --runs 1",
+    }),
   ];
   expect(
     testScriptArgumentFindings(packages, (workspace) => workspace.dir).map(
@@ -175,6 +180,7 @@ test("a test script ends with its only test runner", () => {
     "packages/tear-after/package.json",
     "packages/cargo-after/package.json",
     "packages/two-runners/package.json",
+    "packages/delegated-tear-after/package.json",
   ]);
 });
 
@@ -210,6 +216,22 @@ test("turbo's test:tear edge collects tear models outside the test script", () =
       "@fixture/a#test": { dependsOn: ["test:tear"] },
     }),
   ).toEqual([]);
+  // Without a `test` script turbo never schedules the dependency.
+  expect(
+    uncollectedTestFiles({
+      files: [tear],
+      packages: [
+        {
+          ...fixture,
+          scripts: { "test:tear": fixture.scripts["test:tear"] ?? "" },
+        },
+      ],
+      collectorsFor: (workspace) =>
+        packageTestCollectors(workspace, workspace.dir, {
+          test: { dependsOn: ["test:tear"] },
+        }),
+    }),
+  ).toEqual([tear]);
 });
 
 const LEDGER = "scripts/ungated-workspace-tests-ledger.json";
