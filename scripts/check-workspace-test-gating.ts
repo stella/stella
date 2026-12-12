@@ -135,20 +135,68 @@ const shellWords = (command: string): readonly string[] =>
  */
 const SHELL_CONTROL = /[|;&<>()`$\\]/u;
 
+/**
+ * Quoted text the shell passes on literally: anything in single quotes, and
+ * double-quoted text with nothing the shell would expand.
+ */
+const LITERAL_QUOTES = /'[^']*'|"[^"$`\\]*"/gu;
+
+/** Splits a command into its `&&` list, leaving quoted `&&` in its argument. */
+const andList = (command: string): readonly string[] => {
+  const segments: string[] = [];
+  let quote: string | undefined;
+  let start = 0;
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index];
+    if (quote !== undefined) {
+      quote = char === quote ? undefined : quote;
+    } else if (char === "'" || char === '"') {
+      quote = char;
+    } else if (char === "&" && command[index + 1] === "&") {
+      segments.push(command.slice(start, index));
+      index += 1;
+      start = index + 1;
+    }
+  }
+  segments.push(command.slice(start));
+  return segments;
+};
+
+/** The script `bun run <script> [args...]` delegates to, and its arguments. */
+const delegation = (
+  words: readonly string[],
+): { script: string; args: readonly string[] } | undefined =>
+  words[0] === "bun" && words[1] === "run" && words[2] !== undefined
+    ? { script: words[2], args: words.slice(3) }
+    : undefined;
+
+/**
+ * How a script is reached: its nesting depth, and the arguments a
+ * `bun run <script> <args>` caller appends to the script's last command.
+ */
+type ScriptCall = {
+  readonly depth?: number;
+  readonly forwarded?: readonly string[];
+};
+
 /** The collectors a package script reaches through `&&`-chained commands. */
 export const scriptCollectors = (
   pkg: WorkspacePackage,
   scriptName: string,
   packageRoot: string,
-  depth = 0,
+  { depth = 0, forwarded = [] }: ScriptCall = {},
 ): readonly Collector[] => {
   const command = pkg.scripts[scriptName];
   if (command === undefined || depth > MAX_SCRIPT_DEPTH) {
     return [];
   }
-  return command
-    .split("&&")
-    .flatMap((segment) => segmentCollectors(pkg, segment, packageRoot, depth));
+  const segments = andList(command);
+  return segments.flatMap((segment, index) =>
+    segmentCollectors(pkg, segment, packageRoot, {
+      depth,
+      forwarded: index === segments.length - 1 ? forwarded : [],
+    }),
+  );
 };
 
 /** The collectors one `&&`-separated command reaches. */
@@ -156,17 +204,17 @@ const segmentCollectors = (
   pkg: WorkspacePackage,
   rawSegment: string,
   packageRoot: string,
-  depth: number,
+  { depth = 0, forwarded = [] }: ScriptCall,
 ): readonly Collector[] => {
   const segment = rawSegment.trim();
-  if (SHELL_CONTROL.test(segment.replaceAll(/'[^']*'/gu, "''"))) {
+  if (SHELL_CONTROL.test(segment.replaceAll(LITERAL_QUOTES, "''"))) {
     return [];
   }
   const runner = PACKAGE_RUNNERS.get(`${pkg.dir}: ${segment}`);
   if (runner !== undefined) {
     return runner(packageRoot);
   }
-  const words = shellWords(segment);
+  const words = [...shellWords(segment), ...forwarded];
   if (
     words[0] === "NODE_ENV=test" &&
     words[1] === "STELLA_LOCAL_DEV=1" &&
@@ -198,10 +246,13 @@ const segmentCollectors = (
   if (words[1] === "test") {
     return [{ type: "bun-test", args: words.slice(2) }];
   }
-  if (words[1] === "run" && words.length === 3 && words[2] !== undefined) {
-    return scriptCollectors(pkg, words[2], packageRoot, depth + 1);
-  }
-  return [];
+  const delegate = delegation(words);
+  return delegate === undefined
+    ? []
+    : scriptCollectors(pkg, delegate.script, packageRoot, {
+        depth: depth + 1,
+        forwarded: delegate.args,
+      });
 };
 
 type TurboTasks = Readonly<
@@ -227,9 +278,8 @@ export const packageTestCollectors = (
   tasks: TurboTasks,
 ): readonly Collector[] => [
   ...scriptCollectors(pkg, "test", packageRoot),
-  // Turbo schedules `test:tear` as a dependency only of a package with `test`.
-  ...(pkg.scripts["test"] !== undefined &&
-  turboRunsTearWithTest(tasks, pkg.name)
+  // Turbo schedules the edge even for a package without a `test` script.
+  ...(turboRunsTearWithTest(tasks, pkg.name)
     ? scriptCollectors(pkg, "test:tear", packageRoot).filter(
         (collector) => collector.type === "tear-test",
       )
@@ -250,9 +300,10 @@ const endsWithOnlyRunner = (
   if (command === undefined || depth > MAX_SCRIPT_DEPTH) {
     return true;
   }
-  const segments = command.split("&&");
+  const segments = andList(command);
   const collecting = segments.map(
-    (segment) => segmentCollectors(pkg, segment, packageRoot, depth).length > 0,
+    (segment) =>
+      segmentCollectors(pkg, segment, packageRoot, { depth }).length > 0,
   );
   const runners = collecting.filter(Boolean).length;
   if (runners === 0) {
@@ -261,20 +312,27 @@ const endsWithOnlyRunner = (
   if (runners !== 1 || collecting.at(-1) !== true) {
     return false;
   }
-  const words = shellWords(segments.at(-1)?.trim() ?? "");
-  const delegate =
-    words.length === 3 && words[0] === "bun" && words[1] === "run"
-      ? words[2]
-      : undefined;
-  return delegate === undefined
-    ? true
-    : endsWithOnlyRunner(pkg, delegate, packageRoot, depth + 1);
+  const last = segments.at(-1) ?? "";
+  const delegate = delegation(shellWords(last.trim()));
+  if (delegate !== undefined) {
+    return endsWithOnlyRunner(pkg, delegate.script, packageRoot, depth + 1);
+  }
+  // Bun runs every file any filter matches, so a fixed filter keeps a
+  // forwarded file from narrowing the run. A package runner selects its own.
+  const words = shellWords(last.trim());
+  return (
+    words[0] !== "bun" ||
+    words[1] !== "test" ||
+    bunTestSelection(words.slice(2)).filters.length === 0
+  );
 };
 
 /**
  * `bun run test <file>` appends `<file>` to the script's last command, so a
- * `test` script must end with its only test runner. Anything chained after
- * it receives the arguments instead and the runner runs everything.
+ * `test` script must end with its only test runner, and that runner must not
+ * fix a path filter. Anything chained after it receives the arguments instead,
+ * and a fixed filter still matches every other file: either way the runner runs
+ * everything.
  */
 export const testScriptArgumentFindings = (
   packages: readonly WorkspacePackage[],
@@ -284,7 +342,7 @@ export const testScriptArgumentFindings = (
     endsWithOnlyRunner(pkg, "test", rootOf(pkg), 0)
       ? []
       : [
-          `${pkg.dir}/package.json: the \`test\` script must end with its only test runner, because \`bun run test <file>\` passes the file to the last command. Run other suites, such as test:tear, as their own turbo task that \`test\` depends on.`,
+          `${pkg.dir}/package.json: the \`test\` script must end with its only test runner, with no fixed path filter, because \`bun run test <file>\` passes the file to the last command and Bun runs every file any filter matches. Run other suites, such as test:tear, as their own turbo task that \`test\` depends on, and keep files out with --path-ignore-patterns.`,
         ],
   );
 
@@ -306,17 +364,10 @@ const matchesIgnorePattern = (pattern: string, file: string): boolean => {
  * as a substring of the relative path, and drops `--path-ignore-patterns`
  * globs.
  */
-export const bunTestCollects = (
+/** `bun test` arguments as positional filters and ignore globs; option values are neither. */
+const bunTestSelection = (
   args: readonly string[],
-  file: string,
-): boolean => {
-  if (
-    file
-      .split("/")
-      .some((part) => part.startsWith(".") || part === "node_modules")
-  ) {
-    return false;
-  }
+): { filters: readonly string[]; ignores: readonly string[] } => {
   const filters: string[] = [];
   const ignores: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -338,6 +389,21 @@ export const bunTestCollects = (
     }
     filters.push(arg);
   }
+  return { filters, ignores };
+};
+
+export const bunTestCollects = (
+  args: readonly string[],
+  file: string,
+): boolean => {
+  if (
+    file
+      .split("/")
+      .some((part) => part.startsWith(".") || part === "node_modules")
+  ) {
+    return false;
+  }
+  const { filters, ignores } = bunTestSelection(args);
   if (ignores.some((pattern) => matchesIgnorePattern(pattern, file))) {
     return false;
   }
