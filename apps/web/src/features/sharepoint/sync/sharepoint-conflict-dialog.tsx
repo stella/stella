@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import {
   SHAREPOINT_SYNC_CONFLICT_DECISION,
+  SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT,
   type SharepointSyncConflictDecision,
 } from "@stll/api-contract/sharepoint";
 import { Button } from "@stll/ui/button";
@@ -137,9 +138,22 @@ const useConflictDecision = (onDecided: () => void) => {
               .resolve.post({ resolution: decision }, request),
           ),
       );
-      return { decision, comparedVersion, keptDocument: resolved.keptDocument };
+      return {
+        decision,
+        result: resolved.result,
+        comparedVersion,
+        keptDocument: resolved.keptDocument,
+      };
     },
-    onSuccess: ({ decision, comparedVersion }) => {
+    onSuccess: ({ decision, result, comparedVersion }) => {
+      if (result === SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved) {
+        stellaToast.add({
+          type: "info",
+          title: t("sharepoint.conflict.nothingOpen"),
+        });
+        onDecided();
+        return;
+      }
       switch (decision) {
         case SHAREPOINT_SYNC_CONFLICT_DECISION.compared:
           stellaToast.add({
@@ -348,12 +362,15 @@ const LinkedEditorNotice = ({
     }),
   );
   useQueryViewError(conflicts, "SharepointEditorNotice:conflicts");
-  if (linked === null || conflicts.type !== "items") {
+  if (
+    linked === null ||
+    (conflicts.type !== "items" && conflicts.type !== "empty")
+  ) {
     return null;
   }
   const notice = sharepointEditorNotice({
     status: linked.status,
-    openConflicts: conflicts.items.length,
+    openConflicts: conflicts.type === "items" ? conflicts.items.length : 0,
   });
   return (
     <>

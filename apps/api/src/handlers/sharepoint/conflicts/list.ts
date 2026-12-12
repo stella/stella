@@ -46,7 +46,7 @@ const config = {
     workspaceId: resourceIdSchema("workspace"),
     entityId: resourceIdSchema("entity"),
   }),
-  query: v.object({
+  query: v.strictObject({
     cursor: v.optional(paginationCursorSchema()),
   }),
 } satisfies WorkspaceHandlerConfig;

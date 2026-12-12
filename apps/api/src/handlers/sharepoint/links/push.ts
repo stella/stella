@@ -281,7 +281,10 @@ const pushSharepointLink = createSafeHandler(
           // A refusal can move the link's status, and only a successful
           // answer is announced for the route: open views read the link
           // again.
-          broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.ENTITY);
+          broadcastWorkspaceResourceSetUpdated(
+            workspaceId,
+            RESOURCE_TYPE.ENTITY,
+          );
         }
         return pushed;
       });
@@ -309,11 +312,12 @@ const pushSharepointLink = createSafeHandler(
       const relinked = await safeDb(
         async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
       );
-      // A link removed or replaced meanwhile has moved on.
+      // A link removed, replaced, or turned into a snapshot meanwhile has moved on.
       if (
         Result.isError(relinked) ||
         relinked.value === null ||
-        relinked.value.id !== link.id
+        relinked.value.id !== link.id ||
+        syncedPushableLink(relinked.value) === null
       ) {
         return relinked.map(() => null);
       }
