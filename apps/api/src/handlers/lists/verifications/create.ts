@@ -353,7 +353,13 @@ const createVerification = createSafeHandler(
           with: {
             currentVersion: {
               columns: { id: true },
-              with: { fields: { columns: { id: true, content: true } } },
+              with: {
+                fields: {
+                  where: { id: { eq: fileFieldId } },
+                  columns: { id: true, content: true },
+                  limit: 1,
+                },
+              },
             },
           },
         });
@@ -365,9 +371,7 @@ const createVerification = createSafeHandler(
       }),
     );
     const version = target.entity?.currentVersion;
-    const field = version?.fields.find(
-      (candidate) => candidate.id === fileFieldId,
-    );
+    const field = version?.fields.at(0);
     if (
       target.list === undefined ||
       version === undefined ||
