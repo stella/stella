@@ -1099,7 +1099,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.44",
+      "version": "0.6.45",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
