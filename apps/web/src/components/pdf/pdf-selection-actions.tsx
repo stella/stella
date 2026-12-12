@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { AddCommentIcon } from "@stll/ui/icons";
@@ -72,8 +73,7 @@ const parsePx = (value: string): number | null => {
   if (!value.endsWith("px")) {
     return null;
   }
-  const parsed = Number.parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  return parseDecimalToken(value.slice(0, -2)).unwrapOr(null);
 };
 
 const hitTestLayerBoxes = (
