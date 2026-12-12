@@ -1,3 +1,5 @@
+import "./zod-jitless";
+
 import type { Interrupt } from "@ag-ui/core";
 import { InterruptSchema } from "@ag-ui/core/schemas";
 import * as v from "valibot";

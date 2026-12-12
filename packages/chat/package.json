@@ -24,7 +24,9 @@
     "README.md"
   ],
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/zod-jitless.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./composer": "./src/composer.tsx",
