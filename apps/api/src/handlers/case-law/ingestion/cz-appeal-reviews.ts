@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-reviews] Reuse identical patterns and flags with matchAll and non-global exec.
 import { panic } from "better-result";
 import * as v from "valibot";
 
