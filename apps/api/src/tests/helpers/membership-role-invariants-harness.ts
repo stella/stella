@@ -11,7 +11,7 @@ import type { MemberRole } from "@/api/lib/member-roles";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-export const productRoles = Object.keys(roles).filter(isMemberRole);
+const productRoles = Object.keys(roles).filter(isMemberRole);
 
 export const createMembershipTestOrganization = async () => {
   const owner = await signInHuman(
@@ -29,7 +29,7 @@ export const createMembershipTestOrganization = async () => {
   return { auth, owner, organization };
 };
 
-export const MEMBERSHIP_ASSIGNMENT_POLICY_SHARD_COUNT = 3;
+const MEMBERSHIP_ASSIGNMENT_POLICY_SHARD_COUNT = 3;
 
 export const defineMembershipAssignmentPolicyShardTests = ({
   shardIndex,
