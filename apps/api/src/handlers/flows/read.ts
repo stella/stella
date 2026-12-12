@@ -47,43 +47,43 @@ export const listFlowDefinitionsHandler = async function* ({
   );
   const conditions = [eq(flowDefinitions.organizationId, organizationId)];
 
+  let cursor: SafeId<"flowDefinition"> | undefined;
   if (query.cursor) {
-    const cursor = decodeFlowDefinitionCursor(query.cursor);
-    if (!cursor) {
+    const decoded = decodeFlowDefinitionCursor(query.cursor);
+    if (!decoded) {
       return Result.err(
         new HandlerError({ status: 400, message: "Invalid cursor" }),
       );
     }
-    const boundary = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.flowDefinitions.findFirst({
+    cursor = decoded;
+  }
+
+  const rows = yield* Result.await(
+    safeDb(async (tx) => {
+      if (cursor) {
+        const boundary = await tx.query.flowDefinitions.findFirst({
           where: {
             id: { eq: cursor },
             organizationId: { eq: organizationId },
           },
           columns: { id: true },
-        }),
-      ),
-    );
-    if (!boundary) {
-      return Result.err(
-        new HandlerError({ status: 400, message: "Invalid cursor" }),
-      );
-    }
-    conditions.push(
-      sql`(${flowDefinitions.createdAt}, ${flowDefinitions.id}) < (select b.created_at, b.id from flow_definitions b where b.id = ${cursor} and b.organization_id = ${organizationId})`,
-    );
-  }
-
-  const rows = yield* Result.await(
-    safeDb((tx) =>
-      tx
+        });
+        if (!boundary) {
+          return null;
+        }
+        conditions.push(
+          sql`(${flowDefinitions.createdAt}, ${flowDefinitions.id}) < (select b.created_at, b.id from flow_definitions b where b.id = ${cursor} and b.organization_id = ${organizationId})`,
+        );
+      }
+      return await tx
         .select({
           id: flowDefinitions.id,
           name: flowDefinitions.name,
           description: flowDefinitions.description,
-          steps: flowDefinitions.steps,
-          trigger: flowDefinitions.trigger,
+          stepCount: sql<number>`jsonb_array_length(${flowDefinitions.steps})::integer`,
+          triggerType: sql<
+            (typeof flowDefinitions.$inferSelect)["trigger"]["type"]
+          >`${flowDefinitions.trigger} ->> 'type'`,
           enabled: flowDefinitions.enabled,
           createdAt: flowDefinitions.createdAt,
           updatedAt: flowDefinitions.updatedAt,
@@ -91,9 +91,15 @@ export const listFlowDefinitionsHandler = async function* ({
         .from(flowDefinitions)
         .where(and(...conditions))
         .orderBy(desc(flowDefinitions.createdAt), desc(flowDefinitions.id))
-        .limit(limit + 1),
-    ),
+        .limit(limit + 1);
+    }),
   );
+
+  if (rows === null) {
+    return Result.err(
+      new HandlerError({ status: 400, message: "Invalid cursor" }),
+    );
+  }
 
   const page = createCursorPage({
     rows,
@@ -108,8 +114,8 @@ export const listFlowDefinitionsHandler = async function* ({
       name: row.name,
       description: row.description,
       enabled: row.enabled,
-      triggerType: row.trigger.type,
-      stepCount: row.steps.length,
+      triggerType: row.triggerType,
+      stepCount: row.stepCount,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     })),
