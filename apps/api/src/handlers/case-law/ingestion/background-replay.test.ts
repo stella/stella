@@ -1106,7 +1106,9 @@ test("lane refusal spends only the remaining tick time and resumes without anoth
   const state = fixture();
   const waits: number[] = [];
   const reports: string[] = [];
-  state.dependencies.metric = ({ status }) => reports.push(status);
+  state.dependencies.metric = ({ status }) => {
+    reports.push(status);
+  };
   state.dependencies.acquireBatchLane = async (ms) => {
     waits.push(ms);
     if (waits.length === 2) {
@@ -1192,7 +1194,7 @@ test("each grant rechecks slot and lease before charging another reservation", a
       throw new DOMException("ownership lost", "AbortError");
     }
   };
-  const result = await Result.tryPromise(() => state.run());
+  const result = await Result.tryPromise(async () => await state.run());
   expect(result.isErr()).toBe(true);
   expect(held).toBe(false);
   expect(state.counts()).toMatchObject({

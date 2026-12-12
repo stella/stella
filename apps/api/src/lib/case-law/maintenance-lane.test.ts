@@ -253,7 +253,7 @@ describe("case-law maintenance lane", () => {
           ts.isImportDeclaration(node) &&
           ts.isStringLiteral(node.moduleSpecifier) &&
           /\/maintenance-lane(?:\.ts)?$/u.test(node.moduleSpecifier.text) &&
-          !node.importClause?.isTypeOnly
+          node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
         ) {
           const bindings = node.importClause?.namedBindings;
           if (bindings && ts.isNamedImports(bindings)) {

@@ -335,6 +335,14 @@ if (!databaseUrl || !enabled) {
       onReplay,
     }: TickOptions) => {
       let lease: CaseLawSourceIngestionLease | null = null;
+      if (canonical !== undefined) {
+        // The source lease reads this row and the runner holds each batch to
+        // it, as the scheduled chooser's sources always agree with their rows.
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: state.source.adapterKey })
+          .where(eq(caseLawSources.id, state.source.id));
+      }
       const runner =
         canonical === undefined
           ? {}
