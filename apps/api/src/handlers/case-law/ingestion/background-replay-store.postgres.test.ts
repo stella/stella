@@ -3766,6 +3766,27 @@ if (!databaseUrl || !enabled) {
       ).toHaveLength(1);
     });
 
+    test("a preview reset between lane grants supersedes the last row in memory", async () => {
+      const { source: enrolled } = await fixture(10);
+      const source = { ...enrolled, mode: "dry-run" } as const;
+      let clock = Date.UTC(2026, 9, 1);
+      const store = createBackgroundReplayStore({ db, now: () => clock });
+      const first = await store.previewBatch(source, null);
+      if (first.type !== "reserved") {
+        panic("Expected first preview");
+      }
+      await store.advancePreview(first.batch);
+      await store.resetDryRunCursor(source);
+      // Cross midnight so yesterday's charge cannot hide the selected row.
+      clock += DAY_IN_MS;
+      expect(
+        await store.previewBatch(source, first.batch.decisionId),
+      ).toMatchObject({
+        type: "reserved",
+        batch: { decisionId: first.batch.decisionId },
+      });
+    });
+
     test("dry-run cursor resumes across fresh stores while receipts never enter apply recovery", async () => {
       const { source: enrolled, ids } = await fixture(10);
       const source = { ...enrolled, mode: "dry-run" } as const;

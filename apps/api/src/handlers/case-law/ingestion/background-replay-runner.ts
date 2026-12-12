@@ -376,6 +376,8 @@ export const createBackgroundReplayRunner = ({
     batch: Parameters<BackgroundReplayDependencies["replay"]>[0],
   ) => `${batch.id}:${batch.claimReadmission}`;
   const runner = {
+    assertBatchOwnership: async (source) =>
+      await fenceReplayCompletion({ signal, assertSlot, getLease, source }),
     replay: async (batch, { apply }) => {
       signal?.throwIfAborted();
       reports.delete(reportKey(batch));
@@ -491,9 +493,6 @@ export const createBackgroundReplayRunner = ({
           });
           return preview.report;
         }
-        if (getLease() === null) {
-          return panic("Background replay apply has no ingestion lease");
-        }
         const claimed = getLease();
         if (claimed === null) {
           return panic("Replay apply lost its source lease");
@@ -562,7 +561,11 @@ export const createBackgroundReplayRunner = ({
     },
   } satisfies Pick<
     BackgroundReplayDependencies,
-    "replay" | "replayFailureEvidence" | "completeBatch" | "recordFailure"
+    | "assertBatchOwnership"
+    | "replay"
+    | "replayFailureEvidence"
+    | "completeBatch"
+    | "recordFailure"
   >;
   return runner;
 };

@@ -8,6 +8,7 @@ import {
   type BackgroundReplayDependencies,
   type BackgroundReplayReservation,
   type BackgroundReplaySource,
+  type BackgroundReplayTickReport,
   runBackgroundReplayTick,
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
@@ -102,6 +103,8 @@ const fixture = (
         leased = false;
       };
     },
+    acquireBatchLane: async () => async () => {},
+    assertBatchOwnership: async () => {},
     acquireHeavySlot: async () => {
       if (slotted) {
         return null;
@@ -167,6 +170,7 @@ const fixture = (
       preview = null;
       writes += 1;
     },
+    trackReport: () => {},
     metric: () => {},
     now: () => clock,
     sleep: async (milliseconds) => {
@@ -533,9 +537,37 @@ test("a halted replay without visited rows never completes its reservation", asy
 test("higher priority work can claim the heavy slot at the next batch boundary", async () => {
   const state = fixture();
   const acquire = state.dependencies.acquireHeavySlot;
-  state.dependencies.acquireHeavySlot = async () =>
-    state.counts().completed === 0 ? acquire() : null;
+  const order: string[] = [];
+  state.dependencies.acquireBatchLane = async () => {
+    order.push("lane");
+    return async () => {
+      order.push("release lane");
+    };
+  };
+  state.dependencies.acquireHeavySlot = async () => {
+    order.push("slot");
+    if (state.counts().completed !== 0) {
+      return null;
+    }
+    const release = await acquire();
+    if (release === null) {
+      return null;
+    }
+    return async () => {
+      order.push("release slot");
+      await release();
+    };
+  };
   expect((await state.run()).status).toBe("slot-unavailable");
+  expect(order).toEqual([
+    "lane",
+    "slot",
+    "release slot",
+    "release lane",
+    "lane",
+    "slot",
+    "release lane",
+  ]);
   expect(state.counts().completed).toBe(1);
   expect(state.counts().spent).toBe(1);
   expect(state.counts().leased).toBe(false);
@@ -1023,4 +1055,264 @@ test("dry-run ticks share a durable UTC-day budget with apply reservations", asy
   expect(state.counts().spent).toBe(3);
   state.nextDay();
   expect((await state.run(2)).applied).toBe(2);
+});
+
+test("a waiting chunk runs between every pair of replay batches, including previews", async () => {
+  for (const mode of ["enrolled", "dry-run"] as const) {
+    const state = fixture();
+    state.source.mode = mode;
+    const order: string[] = [];
+    let held = false;
+    state.dependencies.acquireBatchLane = async () => {
+      expect(held).toBe(false);
+      held = true;
+      return async () => {
+        held = false;
+        order.push("chunk");
+      };
+    };
+    const { reserveBatch, previewBatch, completeBatch, advancePreview } =
+      state.dependencies;
+    state.dependencies.reserveBatch = async (...args) => {
+      expect(held).toBe(true);
+      return await reserveBatch(...args);
+    };
+    state.dependencies.previewBatch = async (...args) => {
+      expect(held).toBe(true);
+      return await previewBatch(...args);
+    };
+    state.dependencies.completeBatch = async (...args) => {
+      expect(held).toBe(true);
+      return await completeBatch(...args);
+    };
+    state.dependencies.advancePreview = async (batch) => {
+      expect(held).toBe(true);
+      await advancePreview(batch);
+    };
+    const replay = state.dependencies.replay;
+    state.dependencies.replay = async (...args) => {
+      order.push("row");
+      return await replay(...args);
+    };
+    const gate = state.dependencies.gate;
+    state.dependencies.gate = async () => {
+      expect(held).toBe(false);
+      return await gate();
+    };
+    expect((await state.run(3)).attempted).toBe(3);
+    expect(order).toEqual(["row", "chunk", "row", "chunk", "row", "chunk"]);
+  }
+});
+
+test("lane refusal spends only the remaining tick time and resumes without another charge", async () => {
+  const state = fixture();
+  const waits: number[] = [];
+  const reports: string[] = [];
+  state.dependencies.metric = ({ status }) => {
+    reports.push(status);
+  };
+  state.dependencies.acquireBatchLane = async (ms) => {
+    waits.push(ms);
+    if (waits.length === 2) {
+      await state.dependencies.sleep(ms);
+      return null;
+    }
+    await state.dependencies.sleep(1000);
+    return async () => {};
+  };
+  expect(await state.run(2)).toMatchObject({
+    status: "time-limit",
+    applied: 1,
+  });
+  expect(waits).toEqual([60_000, 59_000]);
+  expect(reports).toEqual(["time-limit"]);
+  expect(state.counts()).toMatchObject({
+    spent: 1,
+    completed: 1,
+    leased: false,
+    slotted: false,
+  });
+  expect(await state.run(2)).toMatchObject({ applied: 2 });
+  expect(state.counts().spent).toBe(3);
+});
+
+test("a kill or deadline at lane grant releases before slot acquisition or preview admission", async () => {
+  for (const mode of ["dry-run", "enrolled"] as const) {
+    for (const stop of ["killed", "time-limit"] as const) {
+      const state = fixture();
+      state.source.mode = mode;
+      let released = false;
+      let slotRequests = 0;
+      state.dependencies.acquireHeavySlot = async () => {
+        slotRequests += 1;
+        return null;
+      };
+      state.dependencies.acquireBatchLane = async (ms) => {
+        if (stop === "killed") {
+          state.dependencies.killRequested = async () => true;
+        } else {
+          await state.dependencies.sleep(ms);
+        }
+        return async () => {
+          released = true;
+        };
+      };
+      expect((await state.run()).status).toBe(stop);
+      expect(released).toBe(true);
+      expect(slotRequests).toBe(0);
+      expect(state.counts().spent).toBe(0);
+    }
+  }
+});
+
+test("a kill between rows stops before joining the lane again", async () => {
+  const state = fixture();
+  let entries = 0;
+  let killed = false;
+  state.dependencies.killRequested = async () => killed;
+  state.dependencies.acquireBatchLane = async () => {
+    entries += 1;
+    return async () => {
+      killed = true;
+    };
+  };
+  expect((await state.run()).status).toBe("killed");
+  expect(entries).toBe(1);
+});
+
+test("each grant rechecks slot and lease before charging another reservation", async () => {
+  const state = fixture();
+  let held = false;
+  state.dependencies.acquireBatchLane = async () => {
+    held = true;
+    return async () => {
+      held = false;
+    };
+  };
+  state.dependencies.assertBatchOwnership = async () => {
+    expect(held).toBe(true);
+    expect(state.counts()).toMatchObject({ leased: true, slotted: true });
+    if (state.counts().completed > 0) {
+      throw new DOMException("ownership lost", "AbortError");
+    }
+  };
+  const result = await Result.tryPromise(async () => await state.run());
+  expect(result.isErr()).toBe(true);
+  expect(held).toBe(false);
+  expect(state.counts()).toMatchObject({
+    spent: 1,
+    completed: 1,
+    leased: false,
+    slotted: false,
+  });
+});
+
+test("an aborted row yields the lane and its exact reservation resumes", async () => {
+  const state = fixture();
+  const controller = new AbortController();
+  const rows: string[] = [];
+  let held = false;
+  let session = controller;
+  // Cancellation terminates the dedicated backend and rejects further SQL.
+  controller.signal.addEventListener("abort", () => {
+    held = false;
+  });
+  state.dependencies.acquireBatchLane = async () => {
+    expect(held).toBe(false);
+    held = true;
+    const signal = session.signal;
+    return async () => {
+      signal.throwIfAborted();
+      held = false;
+    };
+  };
+  state.dependencies.replay = async (batch) => {
+    rows.push(batch.id);
+    controller.abort();
+    return state.success(batch);
+  };
+  const report = await runBackgroundReplayTick({
+    dependencies: state.dependencies,
+    maxRows: 1,
+    maxDurationMs: 60_000,
+    signal: controller.signal,
+  });
+  expect(report.status).toBe("time-limit");
+  expect(held).toBe(false);
+  session = new AbortController();
+  expect((await state.run(1)).applied).toBe(1);
+  expect(rows).toEqual(["receipt-1", "receipt-1"]);
+  expect(state.counts().spent).toBe(1);
+});
+
+test("a stop that arrives while either lock is released ends the tick with its row kept", async () => {
+  for (const lock of ["slot", "lane"] as const) {
+    for (const stop of ["time-limit", "killed"] as const) {
+      const state = fixture();
+      const now = state.dependencies.now;
+      let stopped = false;
+      state.dependencies.now = () =>
+        now() + (stopped && stop === "time-limit" ? 60_000 : 0);
+      state.dependencies.killRequested = async () =>
+        stopped && stop === "killed";
+      if (lock === "slot") {
+        state.dependencies.acquireHeavySlot = async () => async () => {
+          stopped = true;
+        };
+        state.dependencies.replay = async (batch) => state.success(batch);
+      } else {
+        state.dependencies.acquireBatchLane = async () => async () => {
+          stopped = true;
+        };
+      }
+      expect(await state.run(1)).toMatchObject({
+        status: stop,
+        attempted: 1,
+        applied: 1,
+      });
+    }
+  }
+});
+
+test("a lane that fails to release leaves the committed rows in the tracked report", async () => {
+  const state = fixture();
+  const failure = new Error("unlock lost its backend");
+  const tracked: BackgroundReplayTickReport[] = [];
+  let grants = 0;
+  state.dependencies.trackReport = (report) => {
+    tracked.push(report);
+  };
+  state.dependencies.acquireBatchLane = async () => {
+    grants += 1;
+    const grant = grants;
+    return async () => {
+      if (grant === 2) {
+        throw failure;
+      }
+    };
+  };
+  const result = await Result.tryPromise({
+    try: async () => await state.run(3),
+    catch: (cause) => cause,
+  });
+  expect(result.isErr() && result.error).toBe(failure);
+  expect(grants).toBe(2);
+  expect(tracked).toHaveLength(1);
+  expect(tracked.at(0)).toMatchObject({ attempted: 2, applied: 2 });
+});
+
+test("less than a millisecond left never starts a lane wait", async () => {
+  const state = fixture();
+  let requests = 0;
+  state.dependencies.acquireBatchLane = async () => {
+    requests += 1;
+    return null;
+  };
+  const report = await runBackgroundReplayTick({
+    dependencies: state.dependencies,
+    maxRows: 1,
+    maxDurationMs: 0.5,
+  });
+  expect(report.status).toBe("time-limit");
+  expect(requests).toBe(0);
 });

@@ -63,6 +63,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import {
   acquireCaseLawSourceIngestionLease,
   type CaseLawSourceIngestionLease,
@@ -81,6 +82,10 @@ import {
   insertProjectedFixtureDecisions,
 } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  countHeldLockWaiters,
+  type HolderQuery,
+} from "@/api/tests/helpers/held-lock-waiters";
 import { OFF_REPLAY_ENROLMENT_FIXTURE } from "@/api/tests/helpers/replay-enrolment";
 import { runReplayTickFixture } from "@/api/tests/helpers/replay-tick";
 
@@ -289,7 +294,10 @@ if (!databaseUrl || !enabled) {
       await db.transaction(async (tx) => {
         await tx
           .update(caseLawDecisions)
-          .set({ parserVersion: batch.targetParserVersion })
+          .set({
+            parserVersion: batch.targetParserVersion,
+            sharedTextRuleEpoch: batch.targetSharedTextRuleEpoch,
+          })
           .where(eq(caseLawDecisions.id, batch.decisionId));
         await tx
           .update(caseLawDecisions)
@@ -330,6 +338,14 @@ if (!databaseUrl || !enabled) {
       onReplay,
     }: TickOptions) => {
       let lease: CaseLawSourceIngestionLease | null = null;
+      if (canonical !== undefined) {
+        // The source lease reads this row and the runner holds each batch to
+        // it, as the scheduled chooser's sources always agree with their rows.
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: state.source.adapterKey })
+          .where(eq(caseLawSources.id, state.source.id));
+      }
       const runner =
         canonical === undefined
           ? {}
@@ -362,70 +378,83 @@ if (!databaseUrl || !enabled) {
                 }
               },
             });
-      return await runBackgroundReplayTick({
-        maxRows,
-        ...(signal === undefined ? {} : { signal }),
-        maxDurationMs: 60_000,
-        healthConfig: { ...defaultConfig, minSleepMs: 0 },
-        dependencies: {
-          ...state.store,
-          chooseSource: async () => state.source,
-          reserveBatch: async (source, day) =>
-            await state.store.reserveBatch(source, day, healthy()),
-          killRequested: async () => false,
-          acquireLease: async (source) => {
-            lease = await acquireCaseLawSourceIngestionLease({
-              scopedDb,
-              sourceId: source.id,
-            });
-            if (lease === null) {
-              return null;
-            }
-            return lease.release;
+      try {
+        return await runBackgroundReplayTick({
+          maxRows,
+          ...(signal === undefined ? {} : { signal }),
+          maxDurationMs: 60_000,
+          healthConfig: { ...defaultConfig, minSleepMs: 0 },
+          dependencies: {
+            ...state.store,
+            chooseSource: async () => state.source,
+            reserveBatch: async (source, day) =>
+              await state.store.reserveBatch(source, day, healthy()),
+            killRequested: async () => false,
+            acquireLease: async (source) => {
+              lease = await acquireCaseLawSourceIngestionLease({
+                scopedDb,
+                sourceId: source.id,
+              });
+              if (lease === null) {
+                return null;
+              }
+              return lease.release;
+            },
+            acquireBatchLane: async () => async () => {},
+            assertBatchOwnership: async () => {},
+            acquireHeavySlot: async () => {
+              const result = await slot.tryAcquire();
+              if (result.isErr()) {
+                throw result.error;
+              }
+              return result.value ? slot.release : null;
+            },
+            gate,
+            replay: async (batch) => {
+              await beforeReplay?.();
+              onReplay?.(batch.decisionId);
+              if (lease === null) {
+                panic("Fixture replay requires an ingestion lease");
+              }
+              await lease.beforeDatabaseMark();
+              if (held?.has(batch.decisionId) === true) {
+                return heldUntilComplete(batch);
+              }
+              await persistParsedFixture(batch);
+              return applied(batch);
+            },
+            completeBatch: async (batch, completion) =>
+              await state.store.completeBatch(batch, {
+                ...completion,
+                report: {
+                  id: batch.decisionId,
+                  ...replayedKeyOf(batch.sourceRawS3Key),
+                  caseNumber: "fixture",
+                  language: "cs",
+                  outcome:
+                    held?.has(batch.decisionId) === true
+                      ? REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE
+                      : REPLAY_ROW_OUTCOME.APPLIED,
+                },
+              }),
+            trackReport: () => {},
+            metric: (report) => {
+              state.metrics.push(report);
+            },
+            now: state.now,
+            sleep: async () => {},
+            ...runner,
           },
-          acquireHeavySlot: async () => {
-            const result = await slot.tryAcquire();
-            if (result.isErr()) {
-              throw result.error;
-            }
-            return result.value ? slot.release : null;
-          },
-          gate,
-          replay: async (batch) => {
-            await beforeReplay?.();
-            onReplay?.(batch.decisionId);
-            if (lease === null) {
-              panic("Fixture replay requires an ingestion lease");
-            }
-            await lease.beforeDatabaseMark();
-            if (held?.has(batch.decisionId) === true) {
-              return heldUntilComplete(batch);
-            }
-            await persistParsedFixture(batch);
-            return applied(batch);
-          },
-          completeBatch: async (batch, completion) =>
-            await state.store.completeBatch(batch, {
-              ...completion,
-              report: {
-                id: batch.decisionId,
-                ...replayedKeyOf(batch.sourceRawS3Key),
-                caseNumber: "fixture",
-                language: "cs",
-                outcome:
-                  held?.has(batch.decisionId) === true
-                    ? REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE
-                    : REPLAY_ROW_OUTCOME.APPLIED,
-              },
-            }),
-          metric: (report) => {
-            state.metrics.push(report);
-          },
-          now: state.now,
-          sleep: async () => {},
-          ...runner,
-        },
-      });
+        });
+      } finally {
+        if (canonical !== undefined) {
+          // The adapter key is unique: give it back for the next fixture.
+          await db
+            .update(caseLawSources)
+            .set({ adapterKey: `engine-${state.source.id}` })
+            .where(eq(caseLawSources.id, state.source.id));
+        }
+      }
     };
     /** The kinds that hold a session slot; refresh reads never do. */
     type SessionSlotKind = Parameters<typeof createHeavyWorkSlot>[0]["kind"];
@@ -1687,7 +1716,7 @@ if (!databaseUrl || !enabled) {
       });
     });
 
-    test.each(["injected", "real"] as const)(
+    test.each(["injected", "real", "interleaved"] as const)(
       "the scheduled wiring uses %s indicators and stored raw on its dedicated ingestion session",
       async (readerMode) => {
         expect(envBase.DATABASE_URL).toBe(databaseUrl);
@@ -1740,43 +1769,109 @@ if (!databaseUrl || !enabled) {
               reviewedDryRun: "fixture",
             },
           } as const;
-          const result = await runReplayTickFixture(
-            AbortSignal.timeout(10_000),
-            {
-              enrolment,
-              maxRows: 1,
-              healthConfig: { busyWindows: [] },
-              adapterFor: () => canonical.adapter,
-              ...(readerMode === "injected"
-                ? {
-                    readStoredRaw: async () =>
-                      new TextEncoder().encode(
-                        "<html>stored fixture judgment</html>",
-                      ),
-                    gate: async () => healthy(),
-                  }
-                : {}),
-              onIngestionTransaction: async (tx) => {
-                roles.push(
-                  (
-                    await tx.execute<{ role: string }>(
-                      sql`SELECT current_user AS role`,
-                    )
-                  ).at(0)?.role ?? "missing",
-                );
-              },
-              onRootTransaction: async (tx) => {
-                rootRoles.push(
-                  (
-                    await tx.execute<{ role: string }>(
-                      sql`SELECT current_user AS role`,
-                    )
-                  ).at(0)?.role ?? "missing",
-                );
-              },
+          const rows = readerMode === "interleaved" ? 3 : 1;
+          const signal = AbortSignal.timeout(10_000);
+          const chunkStop = new AbortController();
+          const order: string[] = [];
+          // Neither writer yields until PostgreSQL sees its peer queued.
+          const waitForQueue = async (onHolder: HolderQuery) =>
+            await waitForExternalState({
+              description: "the next writer queues on the maintenance lane",
+              read: async () =>
+                (await countHeldLockWaiters(onHolder, {
+                  locktypes: ["advisory"],
+                })) > 0,
+            });
+          let awaitingChunk = false;
+          const loadChunks = async () => {
+            for (let chunk = 0; chunk < 2; chunk += 1) {
+              const outcome = await enterCaseLawMaintenanceLane({
+                mode: "bounded",
+                signal: AbortSignal.any([signal, chunkStop.signal]),
+                laneWaitMs: 5000,
+                workTimeoutMs: 5000,
+                statementTimeout: 5000,
+                lockTimeout: 5000,
+                work: async ({ rootDb }) => {
+                  order.push("chunk");
+                  await waitForQueue(
+                    async (text) => await rootDb.execute(sql.raw(text)),
+                  );
+                },
+              });
+              expect(outcome.status).toBe("ran");
+            }
+          };
+          let chunks: Promise<Result<void, unknown>> | undefined;
+          const replaying = runReplayTickFixture(signal, {
+            enrolment,
+            maxRows: rows,
+            healthConfig: { busyWindows: [] },
+            adapterFor: () => canonical.adapter,
+            ...(readerMode !== "real"
+              ? {
+                  readStoredRaw: async () => {
+                    if (readerMode === "interleaved") {
+                      order.push("row");
+                      if (order.length === 1) {
+                        chunks = Result.tryPromise(loadChunks);
+                      }
+                      awaitingChunk = order.length < 5;
+                    }
+                    return new TextEncoder().encode(
+                      "<html>stored fixture judgment</html>",
+                    );
+                  },
+                  gate: async () => healthy(),
+                }
+              : {}),
+            onIngestionTransaction: async (tx) => {
+              roles.push(
+                (
+                  await tx.execute<{ role: string }>(
+                    sql`SELECT current_user AS role`,
+                  )
+                ).at(0)?.role ?? "missing",
+              );
             },
-          );
-          expect(result).toMatchObject({ applied: 1, blocked: 0, errors: 0 });
+            onRootTransaction: async (tx) => {
+              if (awaitingChunk) {
+                await waitForQueue(
+                  async (text) => await tx.execute(sql.raw(text), "objects"),
+                );
+                awaitingChunk = false;
+              }
+              rootRoles.push(
+                (
+                  await tx.execute<{ role: string }>(
+                    sql`SELECT current_user AS role`,
+                  )
+                ).at(0)?.role ?? "missing",
+              );
+            },
+          });
+          const replayed = await Result.tryPromise({
+            try: async () => await replaying,
+            catch: (cause) => cause,
+          });
+          if (replayed.isErr()) {
+            chunkStop.abort(replayed.error);
+          }
+          // Joined however the replay ended: teardown never races a chunk.
+          const loaded = await chunks;
+          if (replayed.isErr()) {
+            throw replayed.error;
+          }
+          const result = replayed.value;
+          if (readerMode === "interleaved") {
+            expect(loaded?.isOk()).toBe(true);
+            expect(order).toEqual(["row", "chunk", "row", "chunk", "row"]);
+          }
+          expect(result).toMatchObject({
+            applied: rows,
+            blocked: 0,
+            errors: 0,
+          });
           if (readerMode === "real") {
             expect(
               fake.requests.some(
