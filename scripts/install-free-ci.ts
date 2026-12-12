@@ -1280,21 +1280,30 @@ const classifyBunBuild = ({
   args,
   context,
   cwd,
+  preloads,
 }: {
   readonly args: readonly string[];
   readonly context: ClassifyContext;
   readonly cwd: string;
+  /** `--preload` flags before `build`, which a bundle never loads. */
+  readonly preloads: readonly string[];
 }): Classification => {
+  if (preloads.length > 0) {
+    return unclassified("bun build takes no --preload");
+  }
   const entries: string[] = [];
-  let outfiles = 0;
+  const outfiles: string[] = [];
+  let targets = 0;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? "";
     if (arg === "--target=bun") {
+      targets++;
       continue;
     }
     if (arg === "--outfile" || arg.startsWith("--outfile=")) {
-      outfiles++;
-      index += arg === "--outfile" ? 1 : 0;
+      const value =
+        arg === "--outfile" ? args[++index] : arg.slice("--outfile=".length);
+      outfiles.push(value ?? "");
       continue;
     }
     if (arg.startsWith("-")) {
@@ -1305,8 +1314,20 @@ const classifyBunBuild = ({
     entries.push(arg);
   }
   const [entry] = entries;
-  if (entries.length !== 1 || entry === undefined || outfiles !== 1) {
-    return unclassified("bun build bundles one entry file into one --outfile");
+  const [outfile] = outfiles;
+  // Only the Bun target resolves node: and bun: imports as built-ins.
+  if (
+    entries.length !== 1 ||
+    entry === undefined ||
+    outfiles.length !== 1 ||
+    outfile === undefined ||
+    outfile === "" ||
+    outfile.startsWith("-") ||
+    targets !== 1
+  ) {
+    return unclassified(
+      "bun build bundles one entry file into one --outfile with --target=bun",
+    );
   }
   const file = resolveRepoPath({
     cwd,
@@ -1381,7 +1402,9 @@ const classifyBun = ({
     return single(classifyBunTest({ args: rest, context, cwd: dir, preloads }));
   }
   if (!viaRun && subcommand === "build") {
-    return single(classifyBunBuild({ args: rest, context, cwd: dir }));
+    return single(
+      classifyBunBuild({ args: rest, context, cwd: dir, preloads }),
+    );
   }
   if (!viaRun && BUN_BUILTIN_SUBCOMMANDS.has(subcommand)) {
     return single(unclassified(`bun ${subcommand} is not classified`));
