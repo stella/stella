@@ -438,6 +438,29 @@ describe("pushing a document to its file", () => {
     expect(graph.writes()).toBe(0);
   });
 
+  test("a blocked link whose version was deleted has nothing to write and returns to in sync", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    // The blocked version is gone: the document is back at the version the
+    // file holds.
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ syncedVersionId: versionId })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    const sessions = uploadSessions();
+    events = [];
+
+    expect(await push(entityId)).toMatchObject({
+      result: "in_sync",
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+    expect(uploadSessions()).toBe(sessions);
+    expect(operations()).toEqual(["sharepoint_link_status_changed"]);
+  });
+
   test("a locked file blocks the push; once it is closed the push writes it", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();

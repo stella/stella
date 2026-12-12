@@ -464,6 +464,47 @@ const settlePushed = async ({
       : SUPERSEDED;
   });
 
+/**
+ * A blocked link whose document is back at the version the file holds (the
+ * blocked version was deleted) has nothing left to write: it returns to
+ * `in_sync`, so the background check reads the file again.
+ */
+const unblockSynced = async ({
+  writer,
+  link,
+}: {
+  writer: PushWriter;
+  link: PushingLink;
+}): Promise<Result<PushOutcome, SafeDbError>> =>
+  await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    const moved = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointFileLinks,
+      id: link.id,
+      options: {
+        from: [link.status],
+        to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        fence: link.generation,
+        nextFence: link.generation + 1,
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        await writer.recordAuditEvent(
+          auditTx,
+          linkStatusAuditEvent({
+            workspaceId: writer.workspaceId,
+            entityId: link.entityId,
+            linkId: link.id,
+            from: link.status,
+            to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+          }),
+        );
+      },
+    });
+    return moved.type === "transitioned"
+      ? { type: PUSH_OUTCOME.inSync }
+      : SUPERSEDED;
+  });
+
 type RefuseOptions = {
   writer: PushWriter;
   link: PushingLink;
@@ -751,7 +792,9 @@ const pushOnce = async ({
   }
   const link = pushing.value;
   if (link.syncedVersionId === version.id) {
-    return Result.ok({ type: PUSH_OUTCOME.inSync });
+    return link.status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked
+      ? await unblockSynced({ writer, link })
+      : Result.ok({ type: PUSH_OUTCOME.inSync });
   }
   const claim = await claimPush({ writer, link, versionId: version.id, now });
   if (Result.isError(claim)) {
