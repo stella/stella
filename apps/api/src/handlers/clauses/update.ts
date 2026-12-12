@@ -99,54 +99,7 @@ export const updateClauseHandler = async function* ({
     yield* validateClauseBodyDirectives(body.body);
   }
 
-  const existing = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.clauses.findFirst({
-        where: {
-          id: { eq: clauseId },
-          organizationId: { eq: organizationId },
-        },
-        columns: {
-          id: true,
-          title: true,
-          description: true,
-          usageNotes: true,
-          language: true,
-          categoryId: true,
-          metadata: true,
-          body: true,
-          currentVersion: true,
-        },
-      }),
-    ),
-  );
-
-  if (!existing) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Clause not found" }),
-    );
-  }
-
   const categoryId = body.categoryId;
-  if (categoryId) {
-    const category = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.clauseCategories.findFirst({
-          where: {
-            id: { eq: categoryId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true },
-        }),
-      ),
-    );
-
-    if (!category) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Category not found" }),
-      );
-    }
-  }
 
   const updates: Partial<{
     title: string;
@@ -184,6 +137,18 @@ export const updateClauseHandler = async function* ({
         .for("update");
       if (!locked) {
         return { ok: false as const, reason: "missing" as const };
+      }
+      if (categoryId) {
+        const category = await tx.query.clauseCategories.findFirst({
+          where: {
+            id: { eq: categoryId },
+            organizationId: { eq: organizationId },
+          },
+          columns: { id: true },
+        });
+        if (!category) {
+          return { ok: false as const, reason: "category_missing" as const };
+        }
       }
       if (
         body.expectedBody !== undefined &&
@@ -303,7 +268,15 @@ export const updateClauseHandler = async function* ({
         changes,
       });
 
-      return { ok: true as const, row };
+      return {
+        ok: true as const,
+        row,
+        searchSource: {
+          title: locked.title,
+          description: locked.description,
+          body: locked.body,
+        },
+      };
     }),
   );
 
@@ -320,6 +293,10 @@ export const updateClauseHandler = async function* ({
       case "missing":
         return Result.err(
           new HandlerError({ status: 404, message: "Clause not found" }),
+        );
+      case "category_missing":
+        return Result.err(
+          new HandlerError({ status: 404, message: "Category not found" }),
         );
       case "limit":
         return Result.err(
@@ -350,12 +327,12 @@ export const updateClauseHandler = async function* ({
     const searchVectorResult = await updateSearchVector({
       safeDb,
       clauseId,
-      title: body.title ?? existing.title,
+      title: body.title ?? updated.searchSource.title,
       description:
         body.description !== undefined
           ? body.description
-          : existing.description,
-      body: body.body ?? existing.body,
+          : updated.searchSource.description,
+      body: body.body ?? updated.searchSource.body,
     });
     if (Result.isError(searchVectorResult)) {
       captureError(

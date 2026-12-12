@@ -111,7 +111,7 @@ if (!databaseUrl || !runPostgresTests) {
             let secondCalls = 0;
             const firstDb: SafeDb = async (run, retry) => {
               firstCalls += 1;
-              const isWrite = firstCalls === 2;
+              const isWrite = firstCalls === 1;
               if (isWrite && !firstWins) {
                 held.resolve(undefined);
                 await secondHeld.promise;
@@ -130,7 +130,7 @@ if (!databaseUrl || !runPostgresTests) {
             };
             const secondDb: SafeDb = async (run, retry) => {
               secondCalls += 1;
-              const isWrite = secondCalls === 2;
+              const isWrite = secondCalls === 1;
               return await secondBase(async (tx) => {
                 if (isWrite && firstWins) {
                   await probeLock(tx);
