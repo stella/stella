@@ -8,8 +8,9 @@
  */
 
 import type { PGlite } from "@electric-sql/pglite";
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, getColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
@@ -22,6 +23,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import {
+  printedDecisionJudgesForStorage,
   relinkUnmatchedDecisionJudgesPage,
   replaceDecisionJudges,
 } from "@/api/handlers/case-law/judges/decision-judges";
@@ -385,4 +387,47 @@ test("a declined bench is stored under the roster's names, and a name it cannot 
       position: 0,
     },
   ]);
+});
+
+test("text no name column can hold is left out, and the names beside it are stored", async () => {
+  const columns = getColumns(caseLawDecisionJudges);
+  const width =
+    Math.min(columns.nameAsPrinted.length ?? 0, columns.nameKey.length ?? 0) ||
+    panic("Judge name columns state no width");
+  // Each character is two UTF-16 units: the width counts characters.
+  const longest = "\u{10400}".repeat(width);
+  const judge = (nameAsPrinted: string) => ({
+    role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
+    nameAsPrinted,
+  });
+  // The printed text fits, but its key decomposes each syllable and does not.
+  const expanding = "\uAC00".repeat(width);
+  expect(Array.from(judgeNameKey(expanding)).length).toBeGreaterThan(width);
+  const judges = [
+    judge("x".repeat(width + 1)),
+    judge("Milan Hulmák"),
+    judge(`${longest}x`),
+    judge(expanding),
+    judge(longest),
+  ];
+
+  await inTx(replaceDecisionJudges)({ decisionId: benchDecisionId, judges });
+
+  const stored = await storedJudges(benchDecisionId);
+  expect(stored.map(({ name, position }) => ({ name, position }))).toEqual([
+    { name: "Milan Hulmák", position: 0 },
+    { name: longest, position: 1 },
+  ]);
+  // A refresh compares against this list, so it must state what was stored.
+  expect(
+    printedDecisionJudgesForStorage(benchDecisionId, judges)?.map(
+      ({ nameAsPrinted }) => nameAsPrinted,
+    ),
+  ).toEqual(stored.map(({ name }) => name));
+
+  await inTx(replaceDecisionJudges)({
+    decisionId: benchDecisionId,
+    judges: [judge("x".repeat(width + 1))],
+  });
+  expect(await storedJudges(benchDecisionId)).toEqual([]);
 });

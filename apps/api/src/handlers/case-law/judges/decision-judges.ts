@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, eq, getColumns, inArray, not, or, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -110,15 +110,30 @@ const decisionJudgeRows = <Name extends string>(
   });
 };
 
+/** PostgreSQL counts a varchar's width in characters, not UTF-16 units. */
+const fitsColumn = (
+  column: { length: number | undefined; name: string },
+  value: string,
+): boolean =>
+  Array.from(value).length <=
+  (column.length ?? panic(`Column ${column.name} states no width`));
+
+/**
+ * The judge a printed name states, or none where the text is longer than a
+ * stored name can be. Such text is left out whole, never cut to a name the
+ * publisher did not print; the decision's raw record still holds it.
+ */
 const keyedPrintedJudge = <Name extends string>({
   role,
   nameAsPrinted,
-}: PrintedJudge<Name>): KeyedDecisionJudge<Name> => ({
-  role,
-  nameAsPrinted,
-  nameKey: judgeNameKey(nameAsPrinted),
-  judgeId: null,
-});
+}: PrintedJudge<Name>): KeyedDecisionJudge<Name>[] => {
+  const columns = getColumns(caseLawDecisionJudges);
+  const nameKey = judgeNameKey(nameAsPrinted);
+  return fitsColumn(columns.nameAsPrinted, nameAsPrinted) &&
+    fitsColumn(columns.nameKey, nameKey)
+    ? [{ role, nameAsPrinted, nameKey, judgeId: null }]
+    : [];
+};
 
 /** The printed statements a stored bench exposes in role and position order. */
 export const printedDecisionJudgesForStorage = <Name extends string>(
@@ -133,7 +148,7 @@ export const printedDecisionJudgesForStorage = <Name extends string>(
   ) {
     return null;
   }
-  return decisionJudgeRows(decisionId, judges.map(keyedPrintedJudge)).map(
+  return decisionJudgeRows(decisionId, judges.flatMap(keyedPrintedJudge)).map(
     ({ role, nameAsPrinted }) => ({ role, nameAsPrinted }),
   );
 };
@@ -200,7 +215,7 @@ const courtRoster = async (
 const keyedJudges = async (
   tx: DecisionJudgeWriter,
   decisionCourt: DecisionCourt,
-  judges: readonly DecisionJudgeInput[],
+  { decisionId, judges }: ReplaceDecisionJudgesOptions,
 ): Promise<KeyedDecisionJudge[]> => {
   const roster = judges.some((judge) => judge.czechDeclinedName !== undefined)
     ? await courtRoster(tx, decisionCourt)
@@ -208,7 +223,17 @@ const keyedJudges = async (
 
   return judges.flatMap((judge): KeyedDecisionJudge[] => {
     if (judge.czechDeclinedName === undefined) {
-      return [keyedPrintedJudge(judge)];
+      const keyed = keyedPrintedJudge(judge);
+      if (keyed.length === 0) {
+        logger.warn("case_law.judge_unstorable", {
+          country: decisionCourt.country,
+          court: decisionCourt.court,
+          decisionId,
+          role: judge.role,
+          textLength: judge.nameAsPrinted.length,
+        });
+      }
+      return keyed;
     }
     const match = matchCzechDeclinedName(judge.czechDeclinedName, roster);
     switch (match.type) {
@@ -244,7 +269,8 @@ const keyedJudges = async (
  * A printed name is stored whether or not the court's roster has been
  * imported: an unmatched one keeps `judge_id` null and is linked by
  * {@link relinkUnmatchedDecisionJudgesPage} once the roster arrives. A declined
- * name is stored only once the roster places it (see {@link keyedJudges}). The
+ * name is stored only once the roster places it (see {@link keyedJudges}), and
+ * text too long to be a stored name is left out. Either
  * miss is reported, never swallowed: a court whose names never match is a
  * parser or roster defect, and silence is what would hide it.
  */
@@ -262,7 +288,7 @@ export const replaceDecisionJudges = async (
   const decisionCourt = await readDecisionCourt(tx, decisionId);
   const rows = decisionJudgeRows(
     decisionId,
-    await keyedJudges(tx, decisionCourt, judges),
+    await keyedJudges(tx, decisionCourt, { decisionId, judges }),
   );
   const unlinked = rows.filter(({ judgeId }) => judgeId === null);
   const rosterIds = await rosterIdsByNameKey(
