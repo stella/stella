@@ -8,7 +8,7 @@ import { createDedicatedSession } from "@/api/db/long-running-connection";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-test("each reservation checks the login, releases locks, restores settings and retires on abort", async () => {
+const openFixture = async () => {
   const client = await createTestPglite();
   const dialect = new PgDialect();
   const logs = installRecordingLogger();
@@ -16,6 +16,7 @@ test("each reservation checks the login, releases locks, restores settings and r
     logs.records.filter(
       ({ message }) => message === "startup.database_login_posture",
     ).length;
+  const batches: string[] = [];
   let opens = 0;
   let closes = 0;
   const session = createDedicatedSession(async (signal) => {
@@ -37,22 +38,43 @@ test("each reservation checks the login, releases locks, restores settings and r
         },
         signal,
       },
-      batch: async (statement) => await client.exec(statement),
+      batch: async (statement) => {
+        batches.push(statement);
+        return await client.exec(statement);
+      },
       close: async () => {
         closes++;
-        await client.exec("RESET SESSION AUTHORIZATION");
+        await client.exec("ROLLBACK; RESET SESSION AUTHORIZATION");
       },
     };
   });
-  const first = new AbortController();
-  const second = new AbortController();
-  try {
-    await client.exec(`
+  await client.exec(`
       CREATE ROLE lane_owner NOSUPERUSER NOBYPASSRLS;
       CREATE TABLE lane_probe (id int);
       ALTER TABLE lane_probe ENABLE ROW LEVEL SECURITY;
       ALTER TABLE lane_probe OWNER TO lane_owner;
     `);
+  return {
+    client,
+    session,
+    checks,
+    batches,
+    opens: () => opens,
+    closes: () => closes,
+    dispose: async () => {
+      logs.restore();
+      await session.close();
+      await client.close();
+    },
+  };
+};
+
+test("each reservation checks the login, releases locks, restores settings and retires on abort", async () => {
+  const { client, session, checks, opens, closes, dispose } =
+    await openFixture();
+  const first = new AbortController();
+  const second = new AbortController();
+  try {
     const settings = async () =>
       (await client.query("SHOW application_name")).rows;
     const baseline = await settings();
@@ -68,7 +90,7 @@ test("each reservation checks the login, releases locks, restores settings and r
     const result = await rejectionOf(
       session.run(second.signal, async ({ signal }) => {
         expect(signal.aborted).toBe(false);
-        expect(opens).toBe(1);
+        expect(opens()).toBe(1);
         expect(checks()).toBe(1);
         expect(await settings()).toEqual(baseline);
         expect(
@@ -79,22 +101,91 @@ test("each reservation checks the login, releases locks, restores settings and r
       }),
     );
     expect(result).toBe(failure);
-    expect(closes).toBe(1);
+    expect(closes()).toBe(1);
     const next = new AbortController().signal;
     await session.run(next, async ({ signal }) => {
       expect(signal.aborted).toBe(false);
-      expect(opens).toBe(2);
+      expect(opens()).toBe(2);
       expect(checks()).toBe(2);
     });
     await session.close();
-    expect(closes).toBe(2);
+    expect(closes()).toBe(2);
     expect(
       await rejectionOf(session.run(next, async () => "unexpected")),
     ).toBeInstanceOf(Error);
-    expect(opens).toBe(2);
+    expect(opens()).toBe(2);
   } finally {
-    logs.restore();
-    await session.close();
-    await client.close();
+    await dispose();
+  }
+});
+
+test("reuse clears temporary tables with a standalone discard and closes held cursors and listeners", async () => {
+  const { client, session, batches, dispose } = await openFixture();
+  const signal = new AbortController().signal;
+  try {
+    await session.run(signal, async () => {
+      await client.exec(
+        "CREATE TEMP TABLE scratch (id int); DECLARE retained CURSOR WITH HOLD FOR SELECT 1; LISTEN updates",
+      );
+    });
+    await session.run(signal, async (_, entry) => {
+      expect(entry.state).toBe("reused");
+      expect(
+        (
+          await client.query(`SELECT to_regclass('pg_temp.scratch') AS scratch,
+        EXISTS (SELECT FROM pg_cursors WHERE name = 'retained') AS cursor_open,
+        EXISTS (SELECT FROM pg_listening_channels()) AS listening`)
+        ).rows,
+      ).toEqual([{ scratch: null, cursor_open: false, listening: false }]);
+      expect(batches).toContain("DISCARD TEMP");
+    });
+  } finally {
+    await dispose();
+  }
+});
+
+test("an open transaction fails reset and forces a freshly checked reservation", async () => {
+  const { client, session, checks, closes, dispose } = await openFixture();
+  const signal = new AbortController().signal;
+  try {
+    const failure = await rejectionOf(
+      session.run(signal, async () => {
+        await client.exec("BEGIN");
+      }),
+    );
+    expect(failure).toMatchObject({ code: "2D000" });
+    expect(closes()).toBe(1);
+    await session.run(signal, async (_, entry) => {
+      expect(entry.state).toBe("fresh");
+      expect(checks()).toBe(2);
+    });
+  } finally {
+    await dispose();
+  }
+});
+
+test("a work error retires the reservation and concurrent closes share completion", async () => {
+  const { session, checks, closes, dispose } = await openFixture();
+  const signal = new AbortController().signal;
+  try {
+    const failure = new RangeError("outside range");
+    expect(
+      await rejectionOf(
+        session.run(signal, async () => {
+          throw failure;
+        }),
+      ),
+    ).toBe(failure);
+    expect(closes()).toBe(1);
+    await session.run(signal, async (_, entry) => {
+      expect(entry.state).toBe("fresh");
+      expect(checks()).toBe(2);
+    });
+    const closing = session.close();
+    expect(session.close()).toBe(closing);
+    await closing;
+    expect(closes()).toBe(2);
+  } finally {
+    await dispose();
   }
 });

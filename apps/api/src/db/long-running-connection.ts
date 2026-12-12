@@ -318,7 +318,7 @@ export const createDedicatedSession = <T extends Reservation>(
   let controller = new AbortController();
   let current: T | undefined;
   let active: Promise<void> | undefined;
-  let closed = false;
+  let closing: Promise<void> | undefined;
   const discard = async () => {
     const previous = current;
     current = undefined;
@@ -332,7 +332,7 @@ export const createDedicatedSession = <T extends Reservation>(
     ) => Promise<R>,
     lifetime: "single" | "reusable" = "reusable",
   ): Promise<R> => {
-    if (closed || active) {
+    if (closing || active) {
       return panic("Dedicated session closed or in use");
     }
     signal.throwIfAborted();
@@ -358,10 +358,15 @@ export const createDedicatedSession = <T extends Reservation>(
         },
       });
       signal.throwIfAborted();
-      if (!closed && !retired && lifetime === "reusable") {
+      if (!closing && !retired && lifetime === "reusable") {
         const { RESET_DEDICATED_SESSION_SQL } =
           await import("@/api/lib/db/aggregate-lock");
         await current.batch(RESET_DEDICATED_SESSION_SQL);
+        await current.batch("DISCARD TEMP");
+        // DISCARD TEMP is transactional. A standalone DO can roll back its
+        // own empty transaction only when the borrower left no block open.
+        await current.batch("DO $$ BEGIN ROLLBACK; END $$");
+        await current.batch("CLOSE ALL; UNLISTEN *");
         signal.throwIfAborted();
         reusable = true;
       }
@@ -383,10 +388,9 @@ export const createDedicatedSession = <T extends Reservation>(
   };
   return {
     run,
-    close: async () => {
-      closed = true;
-      await active;
-      await discard();
+    close: () => {
+      closing ??= Promise.resolve(active).then(discard);
+      return closing;
     },
   };
 };

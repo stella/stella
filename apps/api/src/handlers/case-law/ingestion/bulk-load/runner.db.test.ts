@@ -219,18 +219,36 @@ const plannedDocuments = () =>
     .toSorted();
 
 test("committed chunks report the pre-write intervals from the clock and lane", async () => {
+  let now = 1_000_000;
   const run = runOptions({
-    write: async (work) => ({
-      type: "ran",
-      value: await work(scopedDb, new AbortController().signal),
-      timings: { laneMs: 7, sessionOpenMs: 13 },
-    }),
+    governor: {
+      ...runOptions().governor,
+      clock: () => now,
+      readVerdict: async () => {
+        now += 3;
+        return NORMAL;
+      },
+    },
+    write: async (work) => {
+      now += 7;
+      const value = await work(scopedDb, new AbortController().signal);
+      now += 11;
+      return { type: "ran", value, timings: { laneMs: 7, sessionOpenMs: 13 } };
+    },
   });
   expect((await runBulkLoadPart(run)).type).toBe("loaded");
   const chunks = run.logs.filter(
     ({ event }) => event === "case_law.bulk_load.chunk_committed",
   );
   expect(chunks.length).toBeGreaterThan(1);
+  expect(chunks.at(0)?.fields).toMatchObject({
+    admissionMs: 3,
+    interChunkMs: null,
+  });
+  expect(chunks.at(1)?.fields).toMatchObject({
+    admissionMs: 3,
+    interChunkMs: 24,
+  });
   for (const { fields } of chunks) {
     expect(fields).toMatchObject({ laneMs: 7, sessionOpenMs: 13 });
     for (const key of [

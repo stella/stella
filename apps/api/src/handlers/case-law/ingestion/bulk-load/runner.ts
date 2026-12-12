@@ -356,6 +356,7 @@ type ChunkAttempt =
         | PopulationFoldSummary
         | { outcome: "failed" }
         | { outcome: "cancelled" };
+      interChunkMs: number | null;
       prepareMs: number;
       laneMs: number;
       sessionOpenMs: number;
@@ -473,22 +474,18 @@ const foldCommittedChunk = async (
   return { outcome: "failed" };
 };
 
+type ChunkAttemptOptions = {
+  key: BulkLoadShardKey;
+  members: Uint8Array;
+  records: BulkChunkInput["records"];
+  fromRecord: number;
+  toRecord: number;
+};
+
 /** One try of one chunk: prepare it from the shard, then load it. */
 const attemptChunk = async (
   context: RunContext,
-  {
-    key,
-    members,
-    records,
-    fromRecord,
-    toRecord,
-  }: {
-    key: BulkLoadShardKey;
-    members: Uint8Array;
-    records: BulkChunkInput["records"];
-    fromRecord: number;
-    toRecord: number;
-  },
+  { key, members, records, fromRecord, toRecord }: ChunkAttemptOptions,
 ): Promise<ChunkAttempt> => {
   // Prepared again on every try: a refused chunk's reservations hold its
   // decision ids until their lease ends.
@@ -545,6 +542,10 @@ const attemptChunk = async (
             attempt: { type: "resize" as const, size: admission.size },
           };
         }
+        const interChunkMs =
+          context.previousCommitAt === undefined
+            ? null
+            : Math.max(0, clock() - context.previousCommitAt);
         const started = performance.now();
         const load = await Result.tryPromise({
           try: async () =>
@@ -570,6 +571,7 @@ const attemptChunk = async (
           context.previousCommitAt = clock();
           // A lane deadline during the fold cannot undo the acknowledged commit.
           const committed: CommittedChunk = {
+            interChunkMs,
             prepareMs,
             recheckMs,
             laneMs: Math.max(0, checking - entering),
@@ -721,7 +723,7 @@ const loadNextChunk = async (
   let attempt = 0;
   for (;;) {
     context.signal?.throwIfAborted();
-    const since = context.previousCommitAt ?? governor.clock();
+    const since = governor.clock();
     const admission = await context.chunks.admit();
     const admissionMs = Math.max(0, governor.clock() - since);
     if (admission.type === "stopped") {
@@ -806,6 +808,7 @@ const loadNextChunk = async (
         inserted: tried.loaded.inserted,
         excepted: tried.loaded.exceptions.length,
         admissionMs,
+        interChunkMs: tried.interChunkMs,
         prepareMs: tried.prepareMs,
         laneMs: tried.laneMs,
         sessionOpenMs: tried.sessionOpenMs,
