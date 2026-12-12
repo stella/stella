@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 
+import { LibraryDecisionBacklinksSection } from "@/components/legal-reader/library-backlinks-section";
 import type { CitedDecisionAddress } from "@/features/case-law/citation-treatment";
 import {
   citationSummaryIsCapped,
@@ -16,7 +17,6 @@ import { DecisionCitationList } from "@/features/case-law/components/case-viewer
 import { ProvisionsCited } from "@/features/case-law/components/case-viewer/provisions-cited";
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionProvisionsInfiniteOptions } from "@/features/case-law/queries/provisions";
-import { LibraryDecisionBacklinksSection } from "@/features/library/components/library-backlinks-section";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useFormatter } from "@/i18n/formatting-context";
 import { optionalArray } from "@/lib/arrays";

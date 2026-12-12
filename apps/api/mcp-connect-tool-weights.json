@@ -446,6 +446,14 @@
       "estimatedTokens": 337
     },
     {
+      "name": "read_library_passage",
+      "nameChars": 20,
+      "descriptionChars": 247,
+      "inputSchemaChars": 597,
+      "totalChars": 864,
+      "estimatedTokens": 338
+    },
+    {
       "name": "read_provision_history",
       "nameChars": 22,
       "descriptionChars": 677,
@@ -654,6 +662,14 @@
       "estimatedTokens": 1310
     },
     {
+      "name": "search_library",
+      "nameChars": 14,
+      "descriptionChars": 471,
+      "inputSchemaChars": 1290,
+      "totalChars": 1775,
+      "estimatedTokens": 700
+    },
+    {
       "name": "set_field_value",
       "nameChars": 15,
       "descriptionChars": 299,
@@ -719,7 +735,7 @@
     }
   ],
   "totals": {
-    "characters": 157427,
-    "estimatedTokens": 62674
+    "characters": 160066,
+    "estimatedTokens": 63712
   }
 }

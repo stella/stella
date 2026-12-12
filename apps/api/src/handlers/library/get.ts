@@ -11,6 +11,7 @@ import {
 } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import { libraryWorkParamsSchema } from "./schemas";
@@ -116,7 +117,7 @@ const getLibraryWork = createSafeRootHandler(
 
     const jobsByRevision = new Map<string, (typeof data.jobs)[number][]>();
     for (const job of data.jobs) {
-      const bucket = jobsByRevision.get(job.revisionId) ?? [];
+      const bucket = arrayOrEmpty(jobsByRevision.get(job.revisionId));
       bucket.push(job);
       jobsByRevision.set(job.revisionId, bucket);
     }
@@ -128,10 +129,10 @@ const getLibraryWork = createSafeRootHandler(
       })[]
     >();
     for (const revision of data.revisions) {
-      const bucket = revisionsByEdition.get(revision.editionId) ?? [];
+      const bucket = arrayOrEmpty(revisionsByEdition.get(revision.editionId));
       bucket.push({
         ...revision,
-        jobs: jobsByRevision.get(revision.id) ?? [],
+        jobs: arrayOrEmpty(jobsByRevision.get(revision.id)),
       });
       revisionsByEdition.set(revision.editionId, bucket);
     }
@@ -140,7 +141,7 @@ const getLibraryWork = createSafeRootHandler(
       ...data.work,
       editions: data.editions.map((edition) => ({
         ...edition,
-        revisions: revisionsByEdition.get(edition.id) ?? [],
+        revisions: arrayOrEmpty(revisionsByEdition.get(edition.id)),
       })),
     });
   },

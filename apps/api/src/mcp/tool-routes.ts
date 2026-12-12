@@ -69,6 +69,7 @@ const ROUTE_ENTITIES = [
   "filled template",
   "guidance",
   "house style",
+  "internal library",
   "invoice",
   "legal corpus",
   "legislation",
@@ -392,7 +393,7 @@ export const TOOL_ROUTES = {
       intent: {
         verb: "search",
         entity: "internal library",
-        selector: "provision",
+        selector: "anchor",
       },
       request:
         "Which commentaries in our internal library discuss § 1729 of the Civil Code?",

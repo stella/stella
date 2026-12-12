@@ -8,6 +8,7 @@ import {
 } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { arrayOrEmpty } from "@/api/lib/array";
 import { escapeLike } from "@/api/lib/escape-like";
 
 import { listLibraryWorksQuerySchema } from "./schemas";
@@ -123,7 +124,7 @@ const listLibraryWorks = createSafeRootHandler(
       })[]
     >();
     for (const edition of editions) {
-      const bucket = editionsByWork.get(edition.workId) ?? [];
+      const bucket = arrayOrEmpty(editionsByWork.get(edition.workId));
       bucket.push({
         ...edition,
         latestRevision: latestRevisionByEdition.get(edition.id) ?? null,
@@ -134,7 +135,7 @@ const listLibraryWorks = createSafeRootHandler(
     return Result.ok({
       items: works.map((work) => ({
         ...work,
-        editions: editionsByWork.get(work.id) ?? [],
+        editions: arrayOrEmpty(editionsByWork.get(work.id)),
       })),
     });
   },

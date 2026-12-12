@@ -11,6 +11,7 @@ import {
   librarySectionAnnotationsOptions,
 } from "@/features/library/library-queries";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
@@ -68,17 +69,24 @@ export const useLibrarySectionAnnotations = ({
       if (sectionId === null) {
         return;
       }
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-          .annotations.post({
-            kind: "highlight",
-            color,
-            style: "highlight",
-            visibility,
-            spans,
-          }),
+      await invokeCapability(
+        "library.editions.annotations.create",
+        async (request) =>
+          unwrapApiResponse(
+            await api.library
+              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+              .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+              .annotations.post(
+                {
+                  kind: "highlight",
+                  color,
+                  style: "highlight",
+                  visibility,
+                  spans,
+                },
+                request,
+              ),
+          ),
       );
     },
     onSuccess: invalidate,
@@ -100,16 +108,23 @@ export const useLibrarySectionAnnotations = ({
       if (sectionId === null) {
         return;
       }
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-          .annotations.post({
-            kind: "comment",
-            body,
-            visibility,
-            spans,
-          }),
+      await invokeCapability(
+        "library.editions.annotations.create",
+        async (request) =>
+          unwrapApiResponse(
+            await api.library
+              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+              .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+              .annotations.post(
+                {
+                  kind: "comment",
+                  body,
+                  visibility,
+                  spans,
+                },
+                request,
+              ),
+          ),
       );
     },
     onSuccess: invalidate,
@@ -126,16 +141,23 @@ export const useLibrarySectionAnnotations = ({
       annotationId: string;
       visibility: ReaderAnnotationVisibility;
     }) => {
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .annotations({
-            annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
-          })
-          .patch({
-            change: "visibility",
-            visibility,
-          }),
+      await invokeCapability(
+        "library.editions.annotations.update",
+        async (request) =>
+          unwrapApiResponse(
+            await api.library
+              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+              .annotations({
+                annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
+              })
+              .patch(
+                {
+                  change: "visibility",
+                  visibility,
+                },
+                request,
+              ),
+          ),
       );
     },
     onSuccess: invalidate,
@@ -146,13 +168,17 @@ export const useLibrarySectionAnnotations = ({
 
   const deleteMutation = useMutation({
     mutationFn: async (annotationId: string) => {
-      unwrapApiResponse(
-        await api.library
-          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-          .annotations({
-            annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
-          })
-          .delete(),
+      await invokeCapability(
+        "library.editions.annotations.delete",
+        async (request) =>
+          unwrapApiResponse(
+            await api.library
+              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+              .annotations({
+                annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
+              })
+              .delete(undefined, request),
+          ),
       );
     },
     onSuccess: invalidate,

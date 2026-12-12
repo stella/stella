@@ -1,0 +1,5 @@
+{
+  "metric": "lib-to-handler-imports",
+  "delta": 1,
+  "reason": "apps/api/src/lib/library/extract-citations.ts reuses the existing citation-extractor module under apps/api/src/handlers/case-law/ingestion/ rather than duplicating statutory and case-law citation parsing."
+}
