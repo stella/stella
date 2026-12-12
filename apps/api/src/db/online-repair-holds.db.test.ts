@@ -20,6 +20,7 @@ import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "../lib/decision-date-b
 import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import { withGatedTestClients } from "../tests/gated-test-database";
+import { installPopulationBacklogRead } from "../tests/pglite-schema";
 import { createCorpusProjectionDeleteReceiptRepair } from "./corpus-projection-delete-receipt-repair";
 import { createDecisionDateCeilingRepair } from "./decision-date-ceiling-repair";
 import type {
@@ -132,7 +133,7 @@ const withScratch = async (
       await withGatedTestClients(
         url.toString(),
         async ({ openClient: openScratchClient }) => {
-          const client = openScratchClient().sql;
+          const { sql: client, db } = openScratchClient();
           const version = (
             await client.unsafe<{ version: number }[]>(
               "SELECT current_setting('server_version_num')::int AS version",
@@ -149,6 +150,7 @@ const withScratch = async (
           for (const statement of migration.split("--> statement-breakpoint")) {
             await client.unsafe(statement);
           }
+          await installPopulationBacklogRead(db);
           await work(client, () => openScratchClient().sql);
         },
       );
