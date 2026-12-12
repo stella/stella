@@ -269,13 +269,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@aws-sdk/client-s3"],
   },
   {
-    path: "apps/api/src/lib/email/sns-queue-drain.ts",
-    class: "vendor-sdk",
-    reason:
-      "Reads inbound mail and delivery event queue messages from the configured AWS account.",
-    transports: ["module:@aws-sdk/client-sqs"],
-  },
-  {
     path: "apps/api/src/lib/email/smtp.ts",
     class: "operator-configured-infrastructure",
     reason: "Sends email through the configured SMTP relay.",
