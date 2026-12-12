@@ -97,13 +97,15 @@ import {
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   fitsDecisionSearchCandidateRow,
-  markListingOnly,
   observedDocketOf,
+  storedCaseNumberOf,
+} from "@/api/lib/legal-search/decision-storage-fields";
+import type { ObservedDocket } from "@/api/lib/legal-search/decision-storage-fields";
+import {
+  markListingOnly,
   partialObservationFromMetadata,
   sanitizeResult,
-  storedCaseNumberOf,
 } from "@/api/lib/legal-search/ingestion-normalization";
-import type { ObservedDocket } from "@/api/lib/legal-search/ingestion-normalization";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { executeChangingNothing } from "@/api/tests/helpers/decision-resolution-snapshot-double";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";

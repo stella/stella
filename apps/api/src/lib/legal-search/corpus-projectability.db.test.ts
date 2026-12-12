@@ -269,16 +269,33 @@ test("a decision's new content hash advances its states, and a refused compare-a
     "erase",
   ]);
 
+  // A wider input object must not repoint the decision outside settlement.
+  const columns = {
+    contentHash: HASH,
+    textS3Key: "corpus/text",
+    normalizedS3Key: "corpus/sections",
+    astS3Key: "corpus/ast",
+  };
   const written = await inTx(
     async (tx) =>
       await writeProjectedCorpusColumnsTx(tx, {
         family: "case_law",
         id: decisionId(1),
-        columns: { contentHash: HASH },
+        columns,
         where: undefined,
       }),
   );
   expect(written).toBe(true);
+  expect(
+    await db
+      .select({
+        text: caseLawDecisions.textS3Key,
+        sections: caseLawDecisions.normalizedS3Key,
+        ast: caseLawDecisions.astS3Key,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, decisionId(1))),
+  ).toEqual([{ text: null, sections: null, ast: null }]);
   expect(await statesOf(decisionId(1))).toEqual([
     { generation: "case_law_v5", action: "upsert" },
     { generation: "case_law_v6", action: "upsert" },

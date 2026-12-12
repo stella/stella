@@ -37,6 +37,7 @@ import { createSha256 } from "@stll/sha256/node";
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  caseLawCorpusPackRefs,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -75,6 +76,7 @@ import {
   reconcileCaseLawRawSweeps,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { lockActiveCorpusProjectionSourceTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   RAW_SOURCE_FAMILY,
   rawDocumentPrefix,
@@ -1192,6 +1194,38 @@ describe("the raw object census", () => {
 });
 
 describe("moving decisions out of the older layout", () => {
+  test("a layout move retires a stale raw pack reference", async () => {
+    const sourceId = await createSource();
+    const { decisionId } = await legacyDecision({
+      sourceId,
+      caseNumber: "VII. ÚS 74/2026",
+      listing: "{}",
+      file: "%PDF decision",
+    });
+    // The walk skips packed pointers. Model a ref left by a previous repoint.
+    const packKey = "case-law/packs/legacy.stlpack";
+    await db.insert(caseLawCorpusPackRefs).values({
+      decisionId,
+      kind: "raw",
+      packKey,
+      location: formatCorpusLocation({
+        type: "packed",
+        packKey,
+        offset: 0,
+        length: 10,
+        sha256: "a".repeat(64),
+      }),
+    });
+    const refs = async () =>
+      await db
+        .select()
+        .from(caseLawCorpusPackRefs)
+        .where(eq(caseLawCorpusPackRefs.decisionId, decisionId));
+    expect(await refs()).toHaveLength(1);
+    expect((await migrateSource(sourceId)).counts.migrated).toBe(1);
+    expect(await refs()).toEqual([]);
+  });
+
   test("gives each decision its own copy and moves its pointer, once", async () => {
     const sourceId = await createSource();
     const a = await legacyDecision({

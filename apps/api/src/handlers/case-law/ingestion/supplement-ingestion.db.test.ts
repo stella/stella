@@ -34,6 +34,7 @@ import type { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitations,
+  caseLawCorpusPackRefs,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSupplements,
@@ -79,6 +80,7 @@ import {
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { sweepCaseLawRawDecision } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
@@ -1287,6 +1289,44 @@ test("the crawl places a page's reasons after its decisions, from the payload it
 });
 
 describe("the reasons' stored payload", () => {
+  test("absorption releases the standalone decision's raw pack reference", async () => {
+    const fixture = await newSource();
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    const { id } = await decisionBy(fixture.sourceId, "339001");
+    const location = formatCorpusLocation({
+      type: "packed",
+      packKey: "case-law/packs/reasons.stlpack",
+      offset: 0,
+      length: 10,
+      sha256: "a".repeat(64),
+    });
+    await scopedDb(async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({ sourceRawS3Key: location })
+        .where(eq(caseLawDecisions.id, id));
+      await recordCorpusPackRefsTx(tx, [id]);
+    });
+    const rawRefs = async () =>
+      await db
+        .select({ location: caseLawCorpusPackRefs.location })
+        .from(caseLawCorpusPackRefs)
+        .where(
+          and(
+            eq(caseLawCorpusPackRefs.decisionId, id),
+            eq(caseLawCorpusPackRefs.kind, "raw"),
+          ),
+        );
+    expect(await rawRefs()).toEqual([{ location }]);
+
+    await ingestDecision(fixture, decisionOf(RULING));
+
+    expect(
+      (await decisionBy(fixture.sourceId, "339001")).sourceRawS3Key,
+    ).toBeNull();
+    expect(await rawRefs()).toEqual([]);
+  });
+
   test("a packed supplement keeps its address when rehomed", async () => {
     const fixture = await newSource();
     await ingestDecision(fixture, decisionOf(RULING));
