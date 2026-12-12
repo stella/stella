@@ -390,9 +390,26 @@ const timingLogFields = ({ loaded }: CommittedChunk) => {
   };
 };
 
+const foldSummaryOf = (
+  fold: CommittedChunk["fold"],
+): PopulationFoldSummary | null => {
+  switch (fold.outcome) {
+    case "done":
+    case "contended":
+    case "bounded":
+      return fold;
+    case "failed":
+    case "cancelled":
+      return null;
+    default: {
+      fold satisfies never;
+      return panic("Unhandled population fold outcome", fold);
+    }
+  }
+};
+
 const foldLogFields = ({ fold, foldMs }: CommittedChunk) => {
-  const summary =
-    fold.outcome === "failed" || fold.outcome === "cancelled" ? null : fold;
+  const summary = foldSummaryOf(fold);
   return {
     foldMs,
     foldOutcome: fold.outcome,
