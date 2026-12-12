@@ -1,0 +1,138 @@
+import { Result } from "better-result";
+import { and, asc, desc, eq } from "drizzle-orm";
+
+import { LIBRARY_EDITION_NOT_FOUND_CODE } from "@stll/api-contract/library";
+
+import {
+  libraryEditions,
+  libraryRevisions,
+  librarySections,
+  libraryWorks,
+} from "@/api/db/schema";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+
+import { libraryEditionParamsSchema } from "./schemas";
+
+const MAX_SECTIONS_PER_EDITION_OUTLINE = 5000;
+
+const config = {
+  effect: "unverified",
+  contract: "patch",
+  description:
+    "Read a library edition's work metadata, active revision outline (TOC), completeness manifest, and ordered section summaries without loading section bodies.",
+  permissions: { workspace: ["read"] },
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  mcp: {
+    type: "capability",
+    reason: "knowledge_library_admin",
+    consumesServices: false,
+    readClass: "tenant",
+  },
+  access: "read",
+  params: libraryEditionParamsSchema,
+} satisfies HandlerConfig;
+
+const getLibraryEdition = createSafeRootHandler(
+  config,
+  async function* ({ safeDb, session, params }) {
+    const organizationId = session.activeOrganizationId;
+    const { editionId } = params;
+
+    const data = yield* Result.await(
+      safeDb(async (tx) => {
+        const [edition] = await tx
+          .select()
+          .from(libraryEditions)
+          .where(
+            and(
+              eq(libraryEditions.id, editionId),
+              eq(libraryEditions.organizationId, organizationId),
+            ),
+          )
+          .limit(1);
+
+        if (!edition) {
+          return null;
+        }
+
+        const [work] = await tx
+          .select()
+          .from(libraryWorks)
+          .where(
+            and(
+              eq(libraryWorks.id, edition.workId),
+              eq(libraryWorks.organizationId, organizationId),
+            ),
+          )
+          .limit(1);
+
+        if (!work) {
+          return null;
+        }
+
+        const revisionRows = edition.activeRevisionId
+          ? await tx
+              .select()
+              .from(libraryRevisions)
+              .where(
+                and(
+                  eq(libraryRevisions.id, edition.activeRevisionId),
+                  eq(libraryRevisions.organizationId, organizationId),
+                ),
+              )
+              .limit(1)
+          : await tx
+              .select()
+              .from(libraryRevisions)
+              .where(
+                and(
+                  eq(libraryRevisions.editionId, edition.id),
+                  eq(libraryRevisions.organizationId, organizationId),
+                ),
+              )
+              .orderBy(desc(libraryRevisions.revisionNumber))
+              .limit(1);
+
+        const revision = revisionRows.at(0) ?? null;
+
+        const sections = revision
+          ? await tx
+              .select({
+                id: librarySections.id,
+                sectionIndex: librarySections.sectionIndex,
+                slug: librarySections.slug,
+                title: librarySections.title,
+                headingLevel: librarySections.headingLevel,
+              })
+              .from(librarySections)
+              .where(
+                and(
+                  eq(librarySections.revisionId, revision.id),
+                  eq(librarySections.organizationId, organizationId),
+                ),
+              )
+              .orderBy(asc(librarySections.sectionIndex))
+              .limit(MAX_SECTIONS_PER_EDITION_OUTLINE)
+          : [];
+
+        return { work, edition, revision, sections };
+      }),
+    );
+
+    if (!data) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: LIBRARY_EDITION_NOT_FOUND_CODE,
+          message: "Library edition not found",
+        }),
+      );
+    }
+
+    return Result.ok(data);
+  },
+);
+
+export default getLibraryEdition;

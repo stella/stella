@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import {
@@ -497,9 +498,22 @@ const MemberLibraryPage = () => {
                         key={edition.id}
                         className="bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-1.5 text-xs"
                       >
-                        <span className="font-medium">
-                          {edition.editionLabel} · {edition.sourceFilename}
-                        </span>
+                        {edition.activeRevisionId ? (
+                          <Link
+                            className="font-medium underline-offset-4 hover:underline"
+                            params={{
+                              editionId: edition.id,
+                              workId: work.id,
+                            }}
+                            to="/knowledge/library/$workId/$editionId"
+                          >
+                            {edition.editionLabel} · {edition.sourceFilename}
+                          </Link>
+                        ) : (
+                          <span className="font-medium">
+                            {edition.editionLabel} · {edition.sourceFilename}
+                          </span>
+                        )}
                         {edition.latestRevision ? (
                           <div className="flex items-center gap-1.5">
                             <Badge>{edition.latestRevision.parseStatus}</Badge>
