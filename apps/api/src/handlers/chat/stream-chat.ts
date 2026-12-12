@@ -2349,6 +2349,7 @@ const runConsultChatAttempt = async function* ({
       traceId: runId,
     }),
     localDeps,
+    baseSystemChars: surfaces.system.length,
   });
   let next = await workerStream.next();
   while (!next.done) {

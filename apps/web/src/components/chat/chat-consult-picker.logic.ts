@@ -83,11 +83,12 @@ export const buildLocalConsultCandidates = (
         continue;
       }
       for (const model of harness.models) {
+        // Leave `desktopId` unpinned so the backend can choose the best ready
+        // desktop (including attachment capability and usage-limit failover).
         const target: Extract<ChatConsultWorkerTarget, { kind: "local" }> = {
           kind: "local",
           harness: harness.id,
           modelId: model.id,
-          desktopId: runner.desktopId,
         };
         const key = consultTargetKey(target);
         if (seen.has(key)) {
@@ -222,28 +223,40 @@ export const buildConsultLinkedFolders = (
   if (readiness?.status !== "enabled") {
     return [];
   }
-  const pinnedDesktopIds = new Set<string>();
-  if (workers !== undefined) {
-    for (const worker of workers) {
-      if (worker.kind === "local" && worker.desktopId !== undefined) {
-        pinnedDesktopIds.add(worker.desktopId);
-      }
-    }
-  }
+  const localWorkers =
+    workers?.filter(
+      (worker): worker is Extract<ChatConsultWorkerTarget, { kind: "local" }> =>
+        worker.kind === "local",
+    ) ?? [];
   const seen = new Set<string>();
   const out: ConsultLinkedFolderOption[] = [];
   for (const runner of readiness.runners) {
     if (!runner.connected) {
       continue;
     }
-    if (pinnedDesktopIds.size > 0 && !pinnedDesktopIds.has(runner.desktopId)) {
-      continue;
-    }
-    const hasPlanHarness = runner.harnesses.some(
-      (harness) =>
-        harness.state === "ready" && harness.approvalModes.includes("plan"),
-    );
-    if (!hasPlanHarness) {
+    const runnerSupportsAllSelected =
+      localWorkers.length === 0
+        ? runner.harnesses.some(
+            (harness) =>
+              harness.state === "ready" &&
+              harness.approvalModes.includes("plan"),
+          )
+        : localWorkers.every((worker) => {
+            if (
+              worker.desktopId !== undefined &&
+              worker.desktopId !== runner.desktopId
+            ) {
+              return false;
+            }
+            return runner.harnesses.some(
+              (harness) =>
+                harness.id === worker.harness &&
+                harness.state === "ready" &&
+                harness.approvalModes.includes("plan") &&
+                harness.models.some((model) => model.id === worker.modelId),
+            );
+          });
+    if (!runnerSupportsAllSelected) {
       continue;
     }
     for (const folder of runner.linkedFolders) {
