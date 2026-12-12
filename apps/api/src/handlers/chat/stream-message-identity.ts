@@ -842,8 +842,11 @@ const remapChunkMessageId = ({
     existingMessageIds.has(messageId)
       ? messageId
       : (snapshotMessageIds.get(messageId) ?? mapMessageId(messageId));
+  const isActivityEvent =
+    chunk.type === EventType.ACTIVITY_SNAPSHOT ||
+    chunk.type === EventType.ACTIVITY_DELTA;
   const remappedChunk =
-    !isReasoningEvent(chunk) && hasMessageId(chunk)
+    !isReasoningEvent(chunk) && !isActivityEvent && hasMessageId(chunk)
       ? { ...chunk, messageId: remapMessageId(chunk.messageId) }
       : chunk;
 

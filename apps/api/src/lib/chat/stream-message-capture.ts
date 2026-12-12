@@ -26,7 +26,10 @@ type CreateStreamMessageCaptureOptions<TMessage> = {
   /** The history the run starts from: the messages it may continue. */
   initialMessages: UIMessage[];
   /** Runs once, when the stream ends, on the message it produced. */
-  capture: (message: UIMessage) => TMessage | null;
+  capture: (
+    message: UIMessage,
+    allMessages: readonly UIMessage[],
+  ) => TMessage | null;
 };
 
 export const createStreamMessageCapture = <TMessage>({
@@ -44,7 +47,7 @@ export const createStreamMessageCapture = <TMessage>({
     initialMessages,
     events: {
       onStreamEnd: (message) => {
-        captured.message = capture(message);
+        captured.message = capture(message, processor.getMessages());
       },
     },
   });

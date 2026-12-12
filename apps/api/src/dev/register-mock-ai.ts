@@ -78,9 +78,9 @@ const MOCK_REPLY =
 const E2E_CONSULT_PARTIAL_FAILURE_MARKER =
   "Combine models with one worker failing please";
 const CONSULT_WORKER_SYSTEM_MARKER =
-  "You are one of several models independently answering a user question.";
+  "You are one independent reviewer in a multi-model consultation.";
 const CONSULT_SYNTHESIS_SYSTEM_MARKER =
-  "Multiple models were consulted independently for this turn.";
+  "You are synthesizing independent answers from multiple models for the user's latest question.";
 const CONSULT_LIVE_PREVIEW_DELAY_MS = 500;
 const CONSULT_FAILING_WORKER_DELAY_MS = 150;
 const CONSULT_SEEN_RUNS_LIMIT = 64;
