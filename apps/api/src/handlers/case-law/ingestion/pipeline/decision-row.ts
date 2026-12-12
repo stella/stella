@@ -19,6 +19,7 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
+import { refreshCaseLawDecisionSlugTx } from "@/api/handlers/case-law/decisions/slug-backfill";
 import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
@@ -325,7 +326,11 @@ const insertDecisionRowsTx = async (
 
 type RowUpdate = Pick<
   Awaited<ReturnType<typeof describeRowUpdateTx>>,
-  "set" | "where" | "staleDatePolicyBasis" | "endsWithdrawalAt"
+  | "set"
+  | "where"
+  | "staleDatePolicyBasis"
+  | "endsWithdrawalAt"
+  | "replacedState"
 >;
 
 /**
@@ -338,7 +343,13 @@ const refreshDecisionRowTx = async (
   write: DecisionRowWrite,
   {
     existing,
-    update: { set, where, staleDatePolicyBasis, endsWithdrawalAt },
+    update: {
+      set,
+      where,
+      staleDatePolicyBasis,
+      endsWithdrawalAt,
+      replacedState,
+    },
     payloadNeedsGuard,
     projectionLock,
   }: {
@@ -360,11 +371,22 @@ const refreshDecisionRowTx = async (
   // A stale date basis takes the same path as an update that matched no row.
   const updated = staleDatePolicyBasis
     ? []
-    : await tx
-        .update(caseLawDecisions)
-        .set(set)
-        .where(where)
-        .returning({ id: caseLawDecisions.id });
+    : await tx.update(caseLawDecisions).set(set).where(where).returning({
+        id: caseLawDecisions.id,
+        caseNumber: caseLawDecisions.caseNumber,
+        slug: caseLawDecisions.slug,
+      });
+  const updatedRow = updated.at(0);
+  // A changed identity commits even when the payload guard leaves the
+  // stored document in place. Only authoritative writes may also repair a
+  // stale slug without changing the docket.
+  if (
+    updatedRow !== undefined &&
+    !preservesExistingDetail &&
+    (!payloadNeedsGuard || updatedRow.caseNumber !== replacedState?.caseNumber)
+  ) {
+    await refreshCaseLawDecisionSlugTx(tx, updatedRow);
+  }
 
   await releaseEndedWithdrawalHolds(tx, {
     updated: updated.length > 0,
@@ -735,7 +757,13 @@ const writeDecisionRow = async (
         async (rowTx) => ({
           value: await refreshDecisionRowTx(rowTx, write, {
             existing,
-            update: { set, where, staleDatePolicyBasis, endsWithdrawalAt },
+            update: {
+              set,
+              where,
+              staleDatePolicyBasis,
+              endsWithdrawalAt,
+              replacedState,
+            },
             payloadNeedsGuard,
             projectionLock,
           }),

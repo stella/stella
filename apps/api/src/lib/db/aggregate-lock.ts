@@ -3578,6 +3578,7 @@ export const lockCaseLawDecisionSnapshot = async ({
 }: CaseLawDecisionSnapshotOptions) =>
   await tx
     .select({
+      caseNumber: decisions.caseNumber,
       citationKey: decisions.citationKey,
       country: decisions.country,
       court: decisions.court,
