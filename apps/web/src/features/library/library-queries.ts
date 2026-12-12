@@ -24,12 +24,14 @@ export const libraryKeys = {
     [...libraryKeys.all(organizationId), "search", editionId, q] as const,
   sectionAnnotations: (
     organizationId: string,
+    userId: string,
     editionId: string,
     sectionId: string,
   ) =>
     [
       ...libraryKeys.all(organizationId),
       "annotations",
+      userId,
       editionId,
       sectionId,
     ] as const,
@@ -151,16 +153,19 @@ export const libraryEditionSearchOptions = ({
 
 export const librarySectionAnnotationsOptions = ({
   organizationId,
+  userId,
   editionId,
   sectionId,
 }: {
   organizationId: string;
+  userId: string;
   editionId: string;
   sectionId: string;
 }) =>
   queryOptions({
     queryKey: libraryKeys.sectionAnnotations(
       organizationId,
+      userId,
       editionId,
       sectionId,
     ),

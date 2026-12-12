@@ -11,9 +11,8 @@ import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 
+import { createCaseDecisionViewTab } from "@/components/inspector/case-decision-view";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
-import { createStatuteViewTab } from "@/features/statutes/statute-inspector.logic";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
 
 export type LibraryStatuteTarget = {
@@ -50,35 +49,40 @@ export type LibraryCitationOccurrenceItem = {
 
 export const useOpenLibraryCitation = () => {
   const openView = useInspectorTabsStore((s) => s.openView);
-  const openDecisionTab = useOpenDecisionTab();
 
   const openStatute = (
     target: LibraryStatuteTarget,
     anchorId?: string | null,
   ) => {
-    openView(
-      createStatuteViewTab({
-        anchorId: anchorId ?? undefined,
+    openView({
+      type: "statute",
+      id: `statute:${target.documentId}`,
+      label: target.title,
+      payload: {
         country: target.country,
         documentId: target.documentId,
         eli: target.eli,
         slug: target.slug,
         statuteTitle: target.title,
         versionValidFrom: target.versionValidFrom,
-      }),
-    );
+        citedAnchorIds: [],
+        ...(anchorId ? { anchorId } : {}),
+      },
+    });
   };
 
   const openDecision = (target: LibraryDecisionTarget) => {
-    openDecisionTab.open({
-      decisionId: target.id,
-      caseNumber: target.caseNumber,
-      court: target.court,
-      country: target.country,
-      language: target.language,
-      slug: target.slug,
-      languageAlternates: null,
-    });
+    openView(
+      createCaseDecisionViewTab({
+        decisionId: target.id,
+        caseNumber: target.caseNumber,
+        court: target.court,
+        country: target.country,
+        language: target.language,
+        slug: target.slug,
+        languageAlternates: null,
+      }),
+    );
   };
 
   return { openStatute, openDecision };
@@ -347,15 +351,15 @@ export const buildLibraryReaderTextAnchors = ({
     if (!piece) {
       continue;
     }
-    const pieceAnnotations = annotationsByAnchor.get(anchorId) ?? [];
-    const pieceOccurrences = occurrencesByAnchor.get(anchorId) ?? [];
+    const pieceAnnotations = annotationsByAnchor.get(anchorId);
+    const pieceOccurrences = occurrencesByAnchor.get(anchorId);
 
     const annAnchors =
-      pieceAnnotations.length > 0
+      pieceAnnotations && pieceAnnotations.length > 0
         ? annotationTextAnchors(pieceAnnotations, piece.text)
         : [];
     const citeAnchors =
-      pieceOccurrences.length > 0
+      pieceOccurrences && pieceOccurrences.length > 0
         ? buildPieceCitationAnchors({
             occurrences: pieceOccurrences,
             textLength: piece.text.length,

@@ -97,16 +97,6 @@ type LibraryReaderInspectorProps = {
   parts: readonly ReaderEditionPart[];
 };
 
-const formatAnchorLabel = (anchor: string | null): string => {
-  if (!anchor) {
-    return "";
-  }
-  return anchor
-    .replace(/^par_/iu, "§ ")
-    .replace(/-odst_/iu, " odst. ")
-    .replace(/-pism_/iu, " písm. ");
-};
-
 const BookDetailsTab = ({
   work,
   edition,
@@ -293,9 +283,6 @@ const CitationsTab = ({
           <ul className="flex flex-col gap-1.5">
             {statutes.map((statute) => {
               const chip = formatStatuteEliChip(statute.targetEli);
-              const anchorText = formatAnchorLabel(
-                statute.targetProvisionAnchor,
-              );
               const firstAnchor = statute.blockAnchorIds.at(0);
               const target = statute.statuteTarget ?? null;
               return (
@@ -315,12 +302,10 @@ const CitationsTab = ({
                   >
                     <div className="min-w-0 flex-1 py-0.5">
                       <TruncatedText className="text-foreground text-xs font-medium">
-                        {anchorText
-                          ? `${anchorText} · ${chip ?? statute.targetEli}`
-                          : (chip ?? statute.targetEli)}
+                        {statute.rawText}
                       </TruncatedText>
                       <TruncatedText className="text-muted-foreground text-2xs">
-                        {statute.rawText}
+                        {chip ?? statute.targetEli}
                       </TruncatedText>
                     </div>
                     <Badge>{format.number(statute.occurrenceCount)}</Badge>
@@ -632,9 +617,6 @@ export const LibraryReaderInspector = ({
           <div className="p-3.5">
             <QueryViewFeedback
               message={t("common.unexpectedError")}
-              onRetry={async () => {
-                await citationsQuery.refetch();
-              }}
               view={citationsView}
             />
           </div>
