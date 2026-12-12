@@ -6,7 +6,7 @@ const MATCH_KEY = caseNumberMatchKeyDdl('"citation_key"');
 
 export default {
   id: "indexes-case-law-citations-reopenable-match-key-page-idx",
-  revision: 1659,
+  introducedBy: "20261212103000_case_law_citation_key_reopens",
   lifecycle: "pending",
   type: "indexes",
   values: [
