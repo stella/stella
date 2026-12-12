@@ -2,7 +2,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "indexes-legal-reader-annotations-library-section-idx",
-  introducedBy: "20261212010858_reader_annotation_library_editions",
+  introducedBy: "20261212061504_reader_annotation_library_editions",
   lifecycle: "pending",
   type: "indexes",
   values: [
