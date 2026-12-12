@@ -303,10 +303,6 @@ export const serializeToolResult = (
   toolName?: string,
 ): CallToolResult => {
   if (result.status === "success") {
-    const serializedData = stringifyJson(result.data);
-    if (typeof serializedData !== "string") {
-      panic("Internal tool success data must be JSON-serializable");
-    }
     // A host shows the model either the text or `structuredContent`, so the
     // one text block is the JSON of the same validated object.
     const structuredContent = successStructuredContent(
@@ -314,16 +310,12 @@ export const serializeToolResult = (
       outputContract,
       toolName,
     );
+    const text = stringifyJson(structuredContent ?? result.data);
+    if (typeof text !== "string") {
+      panic("Internal tool success data must be JSON-serializable");
+    }
     return {
-      content: [
-        {
-          type: "text",
-          text:
-            structuredContent === undefined
-              ? serializedData
-              : JSON.stringify(structuredContent),
-        },
-      ],
+      content: [{ type: "text", text }],
       ...(structuredContent === undefined ? {} : { structuredContent }),
     };
   }
