@@ -42,7 +42,13 @@ const OPF_NS = "http://www.idpf.org/2007/opf";
 const MAX_PACKAGE_XML_BYTES = 4 * 1024 * 1024;
 const MAX_CHAPTER_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_READ_BYTES = 256 * 1024 * 1024;
-const BLOCK_SELECTOR = "h1, h2, h3, h4, h5, h6, p, blockquote, li, table";
+const BLOCK_SELECTOR =
+  "h1, h2, h3, h4, h5, h6, p, blockquote, li, table, div, section, article";
+const CONTAINER_TAGS: ReadonlySet<string> = new Set([
+  "div",
+  "section",
+  "article",
+]);
 const CHAPTER_TYPES: ReadonlySet<string> = new Set([
   "application/xhtml+xml",
   "text/html",
@@ -248,6 +254,9 @@ const extractBlocksFromChapterHtml = (
     }
 
     if (tag === "blockquote" && node.children("p").length > 0) {
+      return;
+    }
+    if (CONTAINER_TAGS.has(tag) && node.find(BLOCK_SELECTOR).length > 0) {
       return;
     }
     const text = normalizeSpace(node.text());

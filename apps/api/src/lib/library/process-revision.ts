@@ -20,6 +20,7 @@ import { resolvePublishedDecisionIdsByKeys } from "@/api/lib/case-law/resolve-de
 import { transitionLifecycle } from "@/api/lib/db/transitions";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
+  findLibraryParseJobId,
   LIBRARY_INGESTION_JOB_LIFECYCLE,
   LIBRARY_REVISION_CITATION_LIFECYCLE,
   LIBRARY_REVISION_PARSE_LIFECYCLE,
@@ -140,7 +141,7 @@ export const extractAndPersistCitations = async ({
     resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
   });
 
-  if (Result.isError(extracted)) {
+  const markCitationFailed = async () => {
     await safeDb(async (tx) => {
       // audit: skip - background citation extraction failure state; user upload already audited
       await transitionLifecycle({
@@ -155,11 +156,15 @@ export const extractAndPersistCitations = async ({
         recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
       });
     });
+  };
+
+  if (Result.isError(extracted)) {
+    await markCitationFailed();
     return;
   }
 
   const occurrences = extracted.value;
-  await safeDb(async (tx) => {
+  const persisted = await safeDb(async (tx) => {
     // audit: skip - background citation extraction publication; user upload already audited
     const CHUNK_SIZE = 250;
     for (let i = 0; i < occurrences.length; i += CHUNK_SIZE) {
@@ -208,6 +213,9 @@ export const extractAndPersistCitations = async ({
       recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
     });
   });
+  if (Result.isError(persisted)) {
+    await markCitationFailed();
+  }
 };
 
 export type ProcessedLibraryRevision = {
@@ -247,21 +255,28 @@ export const markRevisionParseFailed = async ({
       },
       recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
     });
-    await transitionLifecycle({
+    const jobId = await findLibraryParseJobId({
       tx,
-      spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
-      id: revisionId,
-      moves: {
-        status: { from: ["queued", "processing"], to: "failed" },
-      },
-      guard: sql`${libraryIngestionJobs.stage} = 'parse' AND ${libraryIngestionJobs.organizationId} = ${organizationId}`,
-      set: {
-        lastErrorCode: errorCode,
-        lastErrorMessage: errorMessage,
-        updatedAt: new Date(),
-      },
-      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      organizationId,
+      revisionId,
     });
+    if (jobId !== null) {
+      await transitionLifecycle({
+        tx,
+        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+        id: jobId,
+        moves: {
+          status: { from: ["queued", "processing"], to: "failed" },
+        },
+        guard: eq(libraryIngestionJobs.organizationId, organizationId),
+        set: {
+          lastErrorCode: errorCode,
+          lastErrorMessage: errorMessage,
+          updatedAt: new Date(),
+        },
+        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      });
+    }
   });
 };
 
@@ -296,20 +311,27 @@ export const processLibraryParseRevision = async ({
       set: { updatedAt: new Date() },
       recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
     });
-    await transitionLifecycle({
+    const jobId = await findLibraryParseJobId({
       tx,
-      spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
-      id: revisionId,
-      moves: {
-        status: { from: ["queued", "failed"], to: "processing" },
-      },
-      guard: sql`${libraryIngestionJobs.stage} = 'parse' AND ${libraryIngestionJobs.organizationId} = ${organizationId}`,
-      set: {
-        attemptCount: sql`${libraryIngestionJobs.attemptCount} + 1`,
-        updatedAt: new Date(),
-      },
-      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      organizationId,
+      revisionId,
     });
+    if (jobId !== null) {
+      await transitionLifecycle({
+        tx,
+        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+        id: jobId,
+        moves: {
+          status: { from: ["queued", "failed"], to: "processing" },
+        },
+        guard: eq(libraryIngestionJobs.organizationId, organizationId),
+        set: {
+          attemptCount: sql`${libraryIngestionJobs.attemptCount} + 1`,
+          updatedAt: new Date(),
+        },
+        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      });
+    }
   });
   if (Result.isError(started)) {
     return started;
@@ -397,21 +419,28 @@ export const processLibraryParseRevision = async ({
         );
     }
 
-    await transitionLifecycle({
+    const jobId = await findLibraryParseJobId({
       tx,
-      spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
-      id: revisionId,
-      moves: {
-        status: { from: ["queued", "processing"], to: "completed" },
-      },
-      guard: sql`${libraryIngestionJobs.stage} = 'parse' AND ${libraryIngestionJobs.organizationId} = ${organizationId}`,
-      set: {
-        lastErrorCode: null,
-        lastErrorMessage: null,
-        updatedAt: new Date(),
-      },
-      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      organizationId,
+      revisionId,
     });
+    if (jobId !== null) {
+      await transitionLifecycle({
+        tx,
+        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+        id: jobId,
+        moves: {
+          status: { from: ["queued", "processing"], to: "completed" },
+        },
+        guard: eq(libraryIngestionJobs.organizationId, organizationId),
+        set: {
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          updatedAt: new Date(),
+        },
+        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      });
+    }
   });
 
   if (Result.isError(committed)) {

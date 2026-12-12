@@ -1,4 +1,8 @@
+import { and, eq } from "drizzle-orm";
+
 import { libraryIngestionJobs, libraryRevisions } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { defineLifecycle } from "@/api/lib/db/transitions";
 
 export const LIBRARY_REVISION_PARSE_LIFECYCLE = defineLifecycle({
@@ -36,7 +40,7 @@ export const LIBRARY_REVISION_CITATION_LIFECYCLE = defineLifecycle({
 
 export const LIBRARY_INGESTION_JOB_LIFECYCLE = defineLifecycle({
   table: libraryIngestionJobs,
-  key: "revisionId",
+  key: "id",
   graphs: {
     status: {
       edges: {
@@ -49,6 +53,29 @@ export const LIBRARY_INGESTION_JOB_LIFECYCLE = defineLifecycle({
     },
   },
 });
+
+export const findLibraryParseJobId = async ({
+  tx,
+  organizationId,
+  revisionId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  revisionId: SafeId<"libraryRevision">;
+}): Promise<SafeId<"libraryIngestionJob"> | null> => {
+  const [row] = await tx
+    .select({ id: libraryIngestionJobs.id })
+    .from(libraryIngestionJobs)
+    .where(
+      and(
+        eq(libraryIngestionJobs.revisionId, revisionId),
+        eq(libraryIngestionJobs.stage, "parse"),
+        eq(libraryIngestionJobs.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  return row?.id ?? null;
+};
 
 /** No-op transition audit recorder for background library ingestion bookkeeping. */
 export const NOOP_LIBRARY_TRANSITION_AUDIT = async (): Promise<void> => {

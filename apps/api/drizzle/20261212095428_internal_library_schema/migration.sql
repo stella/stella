@@ -3,7 +3,7 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 CREATE TABLE "library_works" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"title" varchar(512) NOT NULL,
 	"authors" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"work_kind" text DEFAULT 'commentary' NOT NULL,
@@ -43,7 +43,7 @@ CREATE POLICY "organization_delete" ON "library_works" AS PERMISSIVE FOR DELETE 
 
 CREATE TABLE "library_editions" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"work_id" uuid NOT NULL,
 	"edition_label" varchar(128) NOT NULL,
 	"publication_year" integer,
@@ -93,7 +93,7 @@ CREATE POLICY "organization_delete" ON "library_editions" AS PERMISSIVE FOR DELE
 
 CREATE TABLE "library_revisions" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"edition_id" uuid NOT NULL,
 	"revision_number" integer NOT NULL,
 	"processor_version" integer DEFAULT 1 NOT NULL,
@@ -135,7 +135,7 @@ CREATE POLICY "organization_delete" ON "library_revisions" AS PERMISSIVE FOR DEL
 
 CREATE TABLE "library_ingestion_jobs" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"edition_id" uuid NOT NULL,
 	"revision_id" uuid NOT NULL,
 	"stage" text NOT NULL,
@@ -177,7 +177,7 @@ CREATE POLICY "organization_delete" ON "library_ingestion_jobs" AS PERMISSIVE FO
 
 CREATE TABLE "library_sections" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"edition_id" uuid NOT NULL,
 	"revision_id" uuid NOT NULL,
 	"section_index" integer NOT NULL,
@@ -223,7 +223,7 @@ CREATE POLICY "organization_delete" ON "library_sections" AS PERMISSIVE FOR DELE
 
 CREATE TABLE "library_editorial_coverages" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"edition_id" uuid NOT NULL,
 	"section_slug" varchar(256) NOT NULL,
 	"target_jurisdiction" varchar(16) NOT NULL,
@@ -261,7 +261,7 @@ CREATE POLICY "organization_delete" ON "library_editorial_coverages" AS PERMISSI
 
 CREATE TABLE "library_citation_occurrences" (
 	"id" uuid PRIMARY KEY NOT NULL,
-	"organization_id" text NOT NULL,
+	"organization_id" varchar(128) NOT NULL,
 	"edition_id" uuid NOT NULL,
 	"revision_id" uuid NOT NULL,
 	"section_id" uuid NOT NULL,

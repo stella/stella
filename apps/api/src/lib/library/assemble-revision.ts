@@ -26,6 +26,7 @@ import {
   type ProcessedLibraryRevision,
 } from "@/api/lib/library/process-revision";
 import {
+  findLibraryParseJobId,
   LIBRARY_INGESTION_JOB_LIFECYCLE,
   LIBRARY_REVISION_PARSE_LIFECYCLE,
   NOOP_LIBRARY_TRANSITION_AUDIT,
@@ -157,21 +158,28 @@ const commitAssembledRevision = async ({
         );
     }
 
-    await transitionLifecycle({
+    const jobId = await findLibraryParseJobId({
       tx,
-      spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
-      id: revisionId,
-      moves: {
-        status: { from: ["queued", "processing"], to: "completed" },
-      },
-      guard: sql`${libraryIngestionJobs.stage} = 'parse' AND ${libraryIngestionJobs.organizationId} = ${organizationId}`,
-      set: {
-        lastErrorCode: null,
-        lastErrorMessage: null,
-        updatedAt: new Date(),
-      },
-      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      organizationId,
+      revisionId,
     });
+    if (jobId !== null) {
+      await transitionLifecycle({
+        tx,
+        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+        id: jobId,
+        moves: {
+          status: { from: ["queued", "processing"], to: "completed" },
+        },
+        guard: eq(libraryIngestionJobs.organizationId, organizationId),
+        set: {
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          updatedAt: new Date(),
+        },
+        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+      });
+    }
   });
 
 /**
