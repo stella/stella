@@ -1,6 +1,6 @@
 import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { failureGradeOf, readFailureBrand } from "@stll/errors";
@@ -20,7 +20,10 @@ import {
   shouldGeneratePdfDerivative,
 } from "@/api/lib/files/gotenberg";
 import { LIMITS } from "@/api/lib/limits";
-import { readWorkPoolMetrics } from "@/api/lib/load/work-admission";
+import {
+  readWorkPoolMetrics,
+  resetWorkAdmissionForTesting,
+} from "@/api/lib/load/work-admission";
 import { logger } from "@/api/lib/observability/logger";
 import {
   DOCX_MIME_TYPE,
@@ -681,6 +684,12 @@ describe("images, plain text and CSV are rendered by stella, never the converter
   });
 
   test("renders run one at a time; the others wait for the slot", async () => {
+    // The pool and its refusal counts are the process's: start from a fresh
+    // one, so a refusal an earlier file caused is not counted as this test's.
+    resetWorkAdmissionForTesting();
+    onTestFinished(() => {
+      resetWorkAdmissionForTesting();
+    });
     const pool = () => readWorkPoolMetrics()["pdf-render"];
     const minutes = (index: number) =>
       new TextEncoder().encode(
