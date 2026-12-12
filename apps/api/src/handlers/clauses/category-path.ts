@@ -33,8 +33,8 @@ export const buildClauseCategoryPath = (
     if (!cat) {
       break;
     }
-    path.unshift(cat.name);
+    path.push(cat.name);
     current = cat.parentId;
   }
-  return path.length > 0 ? path : null;
+  return path.length > 0 ? path.toReversed() : null;
 };

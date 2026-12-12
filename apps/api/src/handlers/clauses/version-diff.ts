@@ -33,49 +33,65 @@ export const loadClauseVersionDiffSources = async ({
   clauseId,
   versionId,
 }: DiffSourcesProps): Promise<ClauseVersionDiffSources> => {
-  const clause = await scopedDb((tx) =>
-    tx.query.clauses.findFirst({
+  const loaded = await scopedDb(async (tx) => {
+    const clause = await tx.query.clauses.findFirst({
       where: { id: { eq: clauseId }, organizationId: { eq: organizationId } },
-      columns: { currentVersion: true, body: true },
-    }),
-  );
-  if (!clause) {
-    return { type: "not-found" };
-  }
+      columns: { currentVersion: true },
+    });
+    if (!clause) {
+      return null;
+    }
 
-  const version = await scopedDb((tx) =>
-    tx.query.clauseVersions.findFirst({
+    const version = await tx.query.clauseVersions.findFirst({
       where: {
         id: { eq: versionId },
         clauseId: { eq: clauseId },
         organizationId: { eq: organizationId },
       },
       columns: { body: true },
-    }),
-  );
-  if (!version) {
-    return { type: "not-found" };
-  }
+    });
+    if (!version) {
+      return null;
+    }
 
-  const currentSnapshot = await scopedDb((tx) =>
-    tx.query.clauseVersions.findFirst({
+    const currentSnapshot = await tx.query.clauseVersions.findFirst({
       where: {
         clauseId: { eq: clauseId },
         version: clause.currentVersion,
         organizationId: { eq: organizationId },
       },
       columns: { body: true },
-    }),
-  );
+    });
 
-  // The current-version snapshot should always exist after creation;
-  // fall back to the clause head only as a last resort so the diff
-  // endpoint stays usable on legacy rows.
-  const currentBody = currentSnapshot?.body ?? clause.body;
+    // The current-version snapshot should always exist after creation;
+    // fall back to the clause head only as a last resort so the diff
+    // endpoint stays usable on legacy rows.
+    const currentBody =
+      currentSnapshot?.body ??
+      (
+        await tx.query.clauses.findFirst({
+          where: {
+            id: { eq: clauseId },
+            organizationId: { eq: organizationId },
+          },
+          columns: { body: true },
+        })
+      )?.body;
+
+    if (!currentBody) {
+      return null;
+    }
+
+    return { prevBody: version.body, currentBody };
+  });
+
+  if (loaded === null) {
+    return { type: "not-found" };
+  }
 
   return {
     type: "ok",
-    prevText: clauseBodyToPlainText(version.body),
-    currentText: clauseBodyToPlainText(currentBody),
+    prevText: clauseBodyToPlainText(loaded.prevBody),
+    currentText: clauseBodyToPlainText(loaded.currentBody),
   };
 };
