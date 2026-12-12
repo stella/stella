@@ -1,4 +1,5 @@
 // parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
+// parser-output-unchanged: [eu-ecj] Buffer.byteLength preserves exact UTF-8 byte length calculation; parser output is unchanged.
 // parser-output-unchanged: [eu-ecj] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Listing and notice checks retain the existing parsers for served payloads and mark unread notice parts pending.
 // parser-output-unchanged: Manifestation reads match main and accepted Formex documents retain their original bytes.
