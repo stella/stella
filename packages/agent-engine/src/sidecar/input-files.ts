@@ -146,7 +146,11 @@ const HIDDEN_OBJECTS = /\/(?:ObjStm|Encrypt)(?=[\s/<>[\]()%{}]|$)/u;
  * nothing is decompressed to enforce a provider's limit.
  */
 const pdfPages = (bytes: Uint8Array): number | null => {
-  const text = Buffer.from(bytes).toString("latin1");
+  const text = Buffer.from(
+    bytes.buffer,
+    bytes.byteOffset,
+    bytes.byteLength,
+  ).toString("latin1");
   if (HIDDEN_OBJECTS.test(text)) {
     return null;
   }

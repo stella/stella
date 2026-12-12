@@ -82,24 +82,21 @@ const listMemories = createSafeRootHandler(
     safeDb,
     session,
   }) {
-    const accessibleWorkspaces = yield* Result.await(
-      Result.tryPromise(async () => await getAccessibleWorkspaces()),
-    );
-    const readableWorkspaceIds = accessibleWorkspaces
-      .filter(({ status: workspaceStatus }) =>
-        workspaceIsVisible(workspaceStatus),
-      )
-      .map(({ id }) => id);
     const limit = normalizeTenantPageLimit(requestedLimit ?? DEFAULT_LIMIT);
-    const workspaceId = requestedWorkspaceId
-      ? readableWorkspaceIds.find(
-          (readableWorkspaceId) => readableWorkspaceId === requestedWorkspaceId,
-        )
-      : undefined;
-    if (requestedWorkspaceId && !workspaceId) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Workspace not found" }),
+    let workspaceId: typeof requestedWorkspaceId;
+    if (requestedWorkspaceId) {
+      const accessibleWorkspaces = yield* Result.await(
+        Result.tryPromise(async () => await getAccessibleWorkspaces()),
       );
+      workspaceId = accessibleWorkspaces.find(
+        ({ id, status: workspaceStatus }) =>
+          id === requestedWorkspaceId && workspaceIsVisible(workspaceStatus),
+      )?.id;
+      if (!workspaceId) {
+        return Result.err(
+          new HandlerError({ status: 404, message: "Workspace not found" }),
+        );
+      }
     }
 
     const cursor = encodedCursor ? memoryCursor.decode(encodedCursor) : null;

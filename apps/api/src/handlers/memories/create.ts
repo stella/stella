@@ -53,9 +53,12 @@ const createMemory = createSafeRootHandler(
     user,
   }) {
     const { content, pinned, language } = body;
-    const accessibleWorkspaces = yield* Result.await(
-      Result.tryPromise(async () => await getAccessibleWorkspaces()),
-    );
+    const accessibleWorkspaces =
+      body.scope === "workspace"
+        ? yield* Result.await(
+            Result.tryPromise(async () => await getAccessibleWorkspaces()),
+          )
+        : [];
     // The body's workspace id only becomes the row's owner after it matches
     // one of the session's own accessible, active workspaces.
     const scope = yield* resolveMemoryWriteScope({
