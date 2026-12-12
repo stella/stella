@@ -134,17 +134,34 @@ export const MattersTable = ({
       })}
     >
       {groups && groups.length > 0
-        ? groups.map((group) => (
-            <MattersTableGroup
-              collapsed={collapsedGroups.includes(group.groupId)}
-              columns={columns}
-              focusIndex={focusIndex}
-              group={group}
-              key={group.groupId}
-              onToggle={() => onToggleGroup(group.groupId)}
-              workspaces={workspaces}
-            />
-          ))
+        ? (() => {
+            const collapsedSet = new Set(collapsedGroups);
+            const indexedGroups: {
+              group: WorkspaceGroup;
+              collapsed: boolean;
+              baseIndex: number;
+            }[] = [];
+            let offset = 0;
+            for (const group of groups) {
+              const collapsed = collapsedSet.has(group.groupId);
+              const baseIndex = collapsed ? -1 : offset;
+              if (!collapsed) {
+                offset += group.workspaces.length;
+              }
+              indexedGroups.push({ group, collapsed, baseIndex });
+            }
+            return indexedGroups.map(({ group, collapsed, baseIndex }) => (
+              <MattersTableGroup
+                baseIndex={baseIndex}
+                collapsed={collapsed}
+                columns={columns}
+                focusIndex={focusIndex}
+                group={group}
+                key={group.groupId}
+                onToggle={() => onToggleGroup(group.groupId)}
+              />
+            ));
+          })()
         : workspaces.map((ws, i) => (
             <MattersTableRow
               columns={columns}
@@ -365,7 +382,7 @@ const MATTERS_TABLE_CELLS = {
 
 type MattersTableGroupProps = {
   group: WorkspaceGroup;
-  workspaces: Workspace[];
+  baseIndex: number;
   columns: readonly ColumnDef[];
   focusIndex: number;
   collapsed: boolean;
@@ -374,7 +391,7 @@ type MattersTableGroupProps = {
 
 const MattersTableGroup = ({
   group,
-  workspaces,
+  baseIndex,
   columns,
   focusIndex,
   collapsed,
@@ -382,13 +399,11 @@ const MattersTableGroup = ({
 }: MattersTableGroupProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const firstWs = group.workspaces.at(0);
 
-  if (!firstWs) {
+  if (group.workspaces.length === 0) {
     return null;
   }
 
-  const baseIndex = workspaces.indexOf(firstWs);
   const groupName =
     group.type === "personal"
       ? t("workspaces.parties.personalLabel")

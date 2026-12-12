@@ -670,7 +670,7 @@ export const ChatThreadMessages = ({
       >
         <Message from={message.role} data-chat-message-id={message.id}>
           <ChatMessageActionsScope
-            canExport={getMessageText(message) !== ""}
+            canExport={hasNonBlankTextPart(message)}
             canFork={canFork}
             contextMatterIds={branchSource?.contextMatterIds}
             exportArtifact={
@@ -2935,8 +2935,22 @@ const carriesAnswerNotice = (message: ChatUIMessage): boolean =>
   // Only an earlier answer is asked, whose turn no longer runs.
   shownLocalRunNotices(message.metadata, false).length > 0;
 
-const hasVisibleAssistantParts = (parts: readonly ChatUIPart[]): boolean =>
-  toAssistantPartRenderEntries(parts).some((entry) => {
+const hasNonBlankTextPart = (message: ChatUIMessage): boolean =>
+  message.parts.some(
+    (part) => part.type === "text" && part.content.trim().length > 0,
+  );
+
+const visibleAssistantPartsCache = new WeakMap<
+  readonly ChatUIPart[],
+  boolean
+>();
+
+const hasVisibleAssistantParts = (parts: readonly ChatUIPart[]): boolean => {
+  const cached = visibleAssistantPartsCache.get(parts);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const visible = toAssistantPartRenderEntries(parts).some((entry) => {
     if (entry.type !== "standard") {
       return isVisibleProcessEntry(entry);
     }
@@ -2952,6 +2966,9 @@ const hasVisibleAssistantParts = (parts: readonly ChatUIPart[]): boolean =>
     }
     return isVisibleProcessEntry(entry);
   });
+  visibleAssistantPartsCache.set(parts, visible);
+  return visible;
+};
 
 const isVisibleProcessEntry = (entry: AssistantPartRenderEntry): boolean => {
   switch (entry.type) {

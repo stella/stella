@@ -23,7 +23,6 @@ import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
-import { ClientInvoiceComposer } from "@/routes/_protected.contacts/-components/client-invoice-composer";
 import { ContactCommunicationEditor } from "@/routes/_protected.contacts/-components/contact-communication-editor";
 import { ContactCustomFieldsEditor } from "@/routes/_protected.contacts/-components/contact-custom-fields-editor";
 import { ContactNotesEditor } from "@/routes/_protected.contacts/-components/contact-notes-editor";
@@ -53,6 +52,12 @@ import {
 import type { ContactDetailSection } from "./-contact-detail.pending";
 
 const CONTACT_ROUTE_ID = "/_protected/contacts/$contactId";
+
+const ClientInvoiceComposer = lazy(async () => {
+  const module =
+    await import("@/routes/_protected.contacts/-components/client-invoice-composer");
+  return { default: module.ClientInvoiceComposer };
+});
 
 const RateManagementDialog = lazy(async () => {
   const module = await import("@/components/billing/rate-management-dialog");
@@ -484,13 +489,15 @@ export function ContactDetailPage() {
         ))}
       </ContactDetailShell>
 
-      {canCreateInvoice && (
-        <ClientInvoiceComposer
-          clientId={contactId}
-          clientName={contact.displayName}
-          open={invoiceComposerOpen}
-          onOpenChange={setInvoiceComposerOpen}
-        />
+      {canCreateInvoice && invoiceComposerOpen && (
+        <Suspense fallback={null}>
+          <ClientInvoiceComposer
+            clientId={contactId}
+            clientName={contact.displayName}
+            open
+            onOpenChange={setInvoiceComposerOpen}
+          />
+        </Suspense>
       )}
       {canManageRateCard && rateCardOpen && (
         <Suspense fallback={null}>
