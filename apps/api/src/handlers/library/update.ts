@@ -9,6 +9,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { libraryEdit } from "@/api/lib/library/last-editor";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 import {
   libraryWorkParamsSchema,
@@ -18,6 +19,9 @@ import {
 const config = {
   effect: "write",
   contract: "patch",
+  realtime: noResourceSetUpdates(
+    "Internal library mutations invalidate organization-scoped library queries after a successful write.",
+  ),
   aggregateMutation: {
     type: "independent",
     reason:

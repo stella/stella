@@ -79,7 +79,8 @@ const listLibraryWorks = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, query }) {
     const organizationId = session.activeOrganizationId;
-    const search = query.q && query.q.length > 0 ? query.q : undefined;
+    const search =
+      query.query && query.query.length > 0 ? query.query : undefined;
 
     const works = yield* Result.await(
       safeDb(async (tx) => {

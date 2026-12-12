@@ -613,18 +613,6 @@
     }
   },
   {
-    "id": "mcp:search_library",
-    "reason": {
-      "type": "tenant-unmeasured"
-    }
-  },
-  {
-    "id": "mcp:read_library_passage",
-    "reason": {
-      "type": "tenant-unmeasured"
-    }
-  },
-  {
     "id": "mcp:create_reader_annotation",
     "reason": {
       "type": "tenant-unmeasured"

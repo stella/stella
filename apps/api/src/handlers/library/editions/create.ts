@@ -32,8 +32,9 @@ import {
   storeLibraryEditionSource,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
-const uploadLibraryEditionBodySchema = v.object({
+const uploadLibraryEditionBodySchema = v.strictObject({
   ...uploadEditionMetadataFields,
   source: fileSchema({
     maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument,
@@ -43,6 +44,9 @@ const uploadLibraryEditionBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  realtime: noResourceSetUpdates(
+    "Internal library mutations invalidate organization-scoped library queries after a successful write.",
+  ),
   aggregateMutation: {
     type: "independent",
     reason: "Creates a new library edition and revision under a single work.",

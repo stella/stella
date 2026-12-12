@@ -85,18 +85,6 @@
       }
     },
     {
-      "id": "search_library",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "read_library_passage",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "list_tasks",
       "reason": {
         "type": "awaits-read-scenario"

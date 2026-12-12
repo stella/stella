@@ -179,12 +179,6 @@ const TOOL_COVERAGE = {
   write_capability: excluded(
     "dispatches an HTTP request to the API router, which this test does not serve",
   ),
-  search_library: excluded(
-    "requires a parsed internal library edition; covered by library.db.test.ts",
-  ),
-  read_library_passage: excluded(
-    "requires a parsed internal library edition; covered by library.db.test.ts",
-  ),
 } as const satisfies Record<DefaultMcpToolName, ToolCoverage>;
 
 type RunToolName = {

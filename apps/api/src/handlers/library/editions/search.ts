@@ -22,7 +22,12 @@ const config = {
     "Server-side full-text search across all section shards of an edition's active revision.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: { type: "covered", by: "search_library" },
+  mcp: {
+    type: "capability",
+    reason: "knowledge_library_admin",
+    consumesServices: false,
+    readClass: "tenant",
+  },
   access: "read",
   params: libraryEditionParamsSchema,
   query: searchLibraryEditionQuerySchema,
@@ -33,7 +38,7 @@ const searchLibraryEdition = createSafeRootHandler(
   async function* ({ safeDb, session, params, query }) {
     const organizationId = session.activeOrganizationId;
     const { editionId } = params;
-    const term = query.q;
+    const term = query.query;
 
     const result = yield* Result.await(
       safeDb(async (tx) => {

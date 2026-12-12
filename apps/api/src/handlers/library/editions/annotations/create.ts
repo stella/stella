@@ -11,10 +11,14 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
 import { createLibraryAnnotationBodySchema } from "@/api/lib/legal-search/reader-annotations/schema";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
   effect: "write",
   contract: "patch",
+  realtime: noResourceSetUpdates(
+    "Internal library mutations invalidate organization-scoped library queries after a successful write.",
+  ),
   aggregateMutation: {
     type: "independent",
     reason:

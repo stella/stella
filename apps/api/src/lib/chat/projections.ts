@@ -28,10 +28,6 @@ import {
   READER_ANNOTATION_STYLES,
   READER_ANNOTATION_VISIBILITIES,
 } from "@stll/api-contract/legal-reader-annotations";
-import {
-  LIBRARY_NOTE_KINDS,
-  LIBRARY_WORK_KINDS,
-} from "@stll/api-contract/library";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { publicCountryUnavailableSchema } from "@stll/api-contract/public-country-capability";
 import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
@@ -3192,63 +3188,6 @@ export const CREATE_READER_ANNOTATION_PROJECTION = v.strictObject({
 export const UPDATE_READER_ANNOTATION_PROJECTION = v.strictObject({
   annotationId: passthroughId(),
   updated: v.literal(true),
-});
-
-/** search_library: matching internal library commentary or reference sections. */
-export const SEARCH_LIBRARY_PROJECTION = v.strictObject({
-  hits: v.array(
-    v.strictObject({
-      workId: passthroughId(),
-      workTitle: contentText(),
-      workKind: v.picklist(LIBRARY_WORK_KINDS),
-      authors: v.array(v.string()),
-      editionId: passthroughId(),
-      editionLabel: contentText(),
-      publicationYear: v.nullable(v.number()),
-      editorialCutoffDate: v.nullable(v.string()),
-      sectionId: passthroughId(),
-      sectionSlug: contentText(),
-      sectionTitle: contentText(),
-      matchKind: v.picklist([
-        "editorial_coverage",
-        "heading_commentary",
-        "citation_occurrence",
-        "full_text",
-        "catalog",
-      ]),
-      snippet: v.nullable(contentText()),
-      matchedAnchor: v.nullable(v.string()),
-      occurrenceCount: v.number(),
-    }),
-  ),
-  totalReturned: v.number(),
-});
-
-/** read_library_passage: bounded full text and notes of one library section shard. */
-export const READ_LIBRARY_PASSAGE_PROJECTION = v.strictObject({
-  workId: passthroughId(),
-  workTitle: contentText(),
-  workKind: v.picklist(LIBRARY_WORK_KINDS),
-  authors: v.array(v.string()),
-  editionId: passthroughId(),
-  editionLabel: contentText(),
-  publicationYear: v.nullable(v.number()),
-  editorialCutoffDate: v.nullable(v.string()),
-  sectionId: passthroughId(),
-  sectionSlug: contentText(),
-  sectionTitle: contentText(),
-  prevSectionId: v.nullable(passthroughId()),
-  nextSectionId: v.nullable(passthroughId()),
-  text: contentText(),
-  truncated: v.boolean(),
-  notes: v.array(
-    v.strictObject({
-      noteId: v.string(),
-      kind: v.picklist(LIBRARY_NOTE_KINDS),
-      label: v.string(),
-      text: contentText(),
-    }),
-  ),
 });
 
 /** save_contact: both branches return `{ contactId }`. */

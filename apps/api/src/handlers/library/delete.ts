@@ -11,6 +11,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { reserveObjectCleanupIntentsForKey } from "@/api/lib/buffer-intent-reconciliation";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cleanupLibrarySourceObject } from "@/api/lib/library/source-upload";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 
 import { libraryWorkParamsSchema } from "./schemas";
@@ -18,6 +19,9 @@ import { libraryWorkParamsSchema } from "./schemas";
 const config = {
   effect: "write",
   contract: "patch",
+  realtime: noResourceSetUpdates(
+    "Internal library mutations invalidate organization-scoped library queries after a successful write.",
+  ),
   aggregateMutation: {
     type: "independent",
     reason:

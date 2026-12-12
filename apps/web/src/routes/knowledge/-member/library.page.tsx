@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -83,6 +83,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import { LibraryPending } from "@/routes/knowledge/-member/library.pending";
 
@@ -107,7 +108,12 @@ const CreateWorkDialog = ({
   const [jurisdiction, setJurisdiction] = useState("CZE");
   const [primaryActEli, setPrimaryActEli] = useState("");
 
-  const createWorkMutation = useMutation({
+  const createWorkMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Creates an internal library work and invalidates organization-scoped libraryKeys in onSuccess.",
+    },
     mutationFn: async ({
       trimmedTitle,
       authors,
@@ -291,7 +297,12 @@ const UploadEditionDialog = ({
     onClose();
   };
 
-  const uploadEditionMutation = useMutation({
+  const uploadEditionMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Uploads a library edition source file and invalidates organization-scoped libraryKeys in onSuccess.",
+    },
     mutationFn: async ({
       workId,
       trimmedLabel,
@@ -920,7 +931,12 @@ const MemberLibraryPage = () => {
     });
   };
 
-  const inspectDropMutation = useMutation({
+  const inspectDropMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Read-only staging preview of dropped files; no durable state is mutated.",
+    },
     mutationFn: async (files: File[]) => {
       const supported = files.filter((file) =>
         /\.(?:docx|pdf|epub)$/iu.test(file.name),
@@ -978,7 +994,12 @@ const MemberLibraryPage = () => {
     });
   };
 
-  const deleteWorkMutation = useMutation({
+  const deleteWorkMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Deletes an internal library work and invalidates organization-scoped libraryKeys in onSuccess.",
+    },
     mutationFn: async (workId: string) => {
       await invokeCapability("library.delete", async (request) =>
         unwrapApiResponse(

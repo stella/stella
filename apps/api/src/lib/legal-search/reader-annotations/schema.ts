@@ -224,25 +224,57 @@ export type CreateAnnotationBody = v.InferOutput<
   typeof createAnnotationBodySchema
 >;
 
+const strictSpanSchema = v.strictObject({
+  blockAnchorId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  startOffset: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  endOffset: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  quote: v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(READER_ANNOTATION_QUOTE_MAX_LENGTH),
+  ),
+  quotePrefix: v.optional(quoteContextSchema, ""),
+  quoteSuffix: v.optional(quoteContextSchema, ""),
+});
+
+const strictSpansSchema = v.pipe(
+  v.array(strictSpanSchema),
+  v.minLength(1),
+  v.maxLength(READER_ANNOTATION_MAX_SPANS),
+);
+
 /**
  * Body for creating a highlight or comment on a library section shard, where
  * the route path already supplies the edition and section IDs.
  */
 export const createLibraryAnnotationBodySchema = v.union([
-  v.object({
+  v.strictObject({
     kind: v.literal("highlight"),
     color: annotationColorSchema,
     style: annotationStyleSchema,
     requestId: v.optional(resourceIdSchema("legalReaderAnnotation")),
     visibility: v.optional(annotationVisibilitySchema),
-    spans: spansSchema,
+    spans: strictSpansSchema,
   }),
-  v.object({
+  v.strictObject({
     kind: v.literal("comment"),
     body: annotationCommentTextSchema,
     requestId: v.optional(resourceIdSchema("legalReaderAnnotation")),
     visibility: v.optional(annotationVisibilitySchema),
-    spans: spansSchema,
+    spans: strictSpansSchema,
+  }),
+]);
+
+export const updateLibraryAnnotationBodySchema = v.union([
+  v.strictObject({
+    change: v.literal("body"),
+    body: annotationCommentTextSchema,
+  }),
+  v.strictObject({ change: v.literal("color"), color: annotationColorSchema }),
+  v.strictObject({ change: v.literal("style"), style: annotationStyleSchema }),
+  v.strictObject({
+    change: v.literal("visibility"),
+    visibility: annotationVisibilitySchema,
   }),
 ]);
 

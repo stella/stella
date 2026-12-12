@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 
-import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@stll/ui/badge";
@@ -47,6 +46,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 
 export type StagedImportPreview = {
   files: File[];
@@ -664,7 +664,12 @@ export const LibraryImportStagingDialog = ({
   );
   const [parts, setParts] = useState(initial.parts);
 
-  const commitMutation = useMutation({
+  const commitMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Commits an internal library import batch; caller invalidates organization-scoped libraryKeys in onImported.",
+    },
     mutationFn: async () => {
       if (!preview || parts.length === 0) {
         return null;

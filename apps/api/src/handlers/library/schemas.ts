@@ -25,19 +25,19 @@ const trimmedString = (maxLength: number) =>
 const nullableTrimmedString = (maxLength: number) =>
   v.nullable(trimmedString(maxLength));
 
-export const libraryWorkParamsSchema = v.object({
+export const libraryWorkParamsSchema = v.strictObject({
   workId: resourceIdSchema("libraryWork", {
     description: "Library work id",
   }),
 });
 
-export const libraryEditionParamsSchema = v.object({
+export const libraryEditionParamsSchema = v.strictObject({
   editionId: resourceIdSchema("libraryEdition", {
     description: "Library edition id",
   }),
 });
 
-export const librarySectionParamsSchema = v.object({
+export const librarySectionParamsSchema = v.strictObject({
   editionId: resourceIdSchema("libraryEdition", {
     description: "Library edition id",
   }),
@@ -46,7 +46,7 @@ export const librarySectionParamsSchema = v.object({
   }),
 });
 
-export const libraryEditionAnnotationParamsSchema = v.object({
+export const libraryEditionAnnotationParamsSchema = v.strictObject({
   editionId: resourceIdSchema("libraryEdition", {
     description: "Library edition id",
   }),
@@ -55,7 +55,7 @@ export const libraryEditionAnnotationParamsSchema = v.object({
   }),
 });
 
-export const listLibraryAnnotationsQuerySchema = v.object({
+export const listLibraryAnnotationsQuerySchema = v.strictObject({
   cursor: v.optional(paginationCursorSchema()),
   limit: v.optional(
     numberFromString(
@@ -64,25 +64,25 @@ export const listLibraryAnnotationsQuerySchema = v.object({
   ),
 });
 
-export const provisionBacklinksQuerySchema = v.object({
+export const provisionBacklinksQuerySchema = v.strictObject({
   jurisdiction: trimmedString(16),
   eli: trimmedString(LIBRARY_ELI_MAX_LENGTH),
   anchor: trimmedString(256),
   limit: v.optional(numberFromString(paginationLimitSchema(50))),
 });
 
-export const decisionBacklinksParamsSchema = v.object({
+export const decisionBacklinksParamsSchema = v.strictObject({
   decisionId: uuidSchema,
 });
 
-export const decisionBacklinksQuerySchema = v.object({
+export const decisionBacklinksQuerySchema = v.strictObject({
   limit: v.optional(numberFromString(paginationLimitSchema(50))),
 });
 
-export const setLibraryEditorialCoveragesBodySchema = v.object({
+export const setLibraryEditorialCoveragesBodySchema = v.strictObject({
   items: v.pipe(
     v.array(
-      v.object({
+      v.strictObject({
         sectionSlug: trimmedString(256),
         targetJurisdiction: trimmedString(16),
         targetEli: trimmedString(LIBRARY_ELI_MAX_LENGTH),
@@ -94,11 +94,11 @@ export const setLibraryEditorialCoveragesBodySchema = v.object({
   ),
 });
 
-export const searchLibraryEditionQuerySchema = v.object({
-  q: trimmedString(200),
+export const searchLibraryEditionQuerySchema = v.strictObject({
+  query: trimmedString(200),
 });
 
-export const createLibraryWorkBodySchema = v.object({
+export const createLibraryWorkBodySchema = v.strictObject({
   title: trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH),
   authors: v.exactOptional(
     v.pipe(
@@ -112,7 +112,7 @@ export const createLibraryWorkBodySchema = v.object({
   primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
 });
 
-export const updateLibraryWorkBodySchema = v.object({
+export const updateLibraryWorkBodySchema = v.strictObject({
   title: v.exactOptional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
   authors: v.exactOptional(
     v.pipe(
@@ -126,8 +126,8 @@ export const updateLibraryWorkBodySchema = v.object({
   primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
 });
 
-export const listLibraryWorksQuerySchema = v.object({
-  q: v.exactOptional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
+export const listLibraryWorksQuerySchema = v.strictObject({
+  query: v.exactOptional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
 });
 
 export const uploadEditionMetadataFields = {
@@ -145,10 +145,7 @@ export const uploadEditionMetadataFields = {
     v.pipe(
       v.string(),
       v.trim(),
-      v.regex(
-        /^\d{4}-\d{2}-\d{2}$/u,
-        "Editorial cutoff date must be YYYY-MM-DD",
-      ),
+      v.isoDate("Editorial cutoff date must be YYYY-MM-DD"),
     ),
   ),
 };

@@ -15,7 +15,12 @@ const config = {
     "Find internal library sections in the caller's organization that cite a public court decision.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: { type: "covered", by: "search_library" },
+  mcp: {
+    type: "capability",
+    reason: "knowledge_library_admin",
+    consumesServices: false,
+    readClass: "tenant",
+  },
   access: "read",
   params: decisionBacklinksParamsSchema,
   query: decisionBacklinksQuerySchema,

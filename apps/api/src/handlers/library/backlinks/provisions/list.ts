@@ -12,7 +12,12 @@ const config = {
     "Find internal library commentaries and sections in the caller's organization that cover or cite a statutory provision (exact, descendant, or ancestor anchor).",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: { type: "covered", by: "search_library" },
+  mcp: {
+    type: "capability",
+    reason: "knowledge_library_admin",
+    consumesServices: false,
+    readClass: "tenant",
+  },
   access: "read",
   query: provisionBacklinksQuerySchema,
 } satisfies HandlerConfig;

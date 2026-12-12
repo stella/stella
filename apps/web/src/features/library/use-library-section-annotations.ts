@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type {
   ReaderAnnotationColor,
@@ -18,6 +18,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 
 type UseLibrarySectionAnnotationsOptions = {
   editionId: string;
@@ -26,6 +27,36 @@ type UseLibrarySectionAnnotationsOptions = {
 };
 
 const PLACEHOLDER_SECTION_ID = "00000000-0000-0000-0000-000000000000";
+
+type CreateLibraryAnnotationPayload = Parameters<
+  ReturnType<
+    ReturnType<typeof api.library.editions>["sections"]
+  >["annotations"]["post"]
+>[0];
+
+const postLibrarySectionAnnotation = async (
+  editionId: string,
+  sectionId: string,
+  payload: CreateLibraryAnnotationPayload,
+  idempotencyKey: string,
+) => {
+  await invokeCapability(
+    "library.editions.annotations.create",
+    async (request) =>
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+          .annotations.post(payload, {
+            ...request,
+            headers: {
+              "Idempotency-Key": idempotencyKey,
+              ...request.headers,
+            },
+          }),
+      ),
+  );
+};
 
 const deleteLibraryAnnotationRequest = async (
   editionId: string,
@@ -55,15 +86,15 @@ export const useLibrarySectionAnnotations = ({
   const submit = useIdempotentSubmit();
   const effectiveSectionId = sectionId ?? PLACEHOLDER_SECTION_ID;
 
-  const annotationsQuery = useQuery({
-    ...librarySectionAnnotationsOptions({
+  const annotationsQuery = useQuery(
+    librarySectionAnnotationsOptions({
       organizationId,
       userId,
       editionId,
       sectionId: effectiveSectionId,
+      enabled: sectionId !== null,
     }),
-    enabled: sectionId !== null,
-  });
+  );
   const annotationsView = queryView(annotationsQuery);
 
   const invalidate = async () => {
@@ -80,7 +111,12 @@ export const useLibrarySectionAnnotations = ({
     });
   };
 
-  const createHighlightMutation = useMutation({
+  const createHighlightMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Creates a library section highlight and invalidates libraryKeys.sectionAnnotations in onSuccess.",
+    },
     mutationFn: async ({
       color,
       spans,
@@ -103,28 +139,14 @@ export const useLibrarySectionAnnotations = ({
       await submit.run({
         operation: `library.annotations.highlight:${editionId}:${sectionId}`,
         body,
-        send: async (payload, replayRequest) =>
-          await invokeCapability(
-            "library.editions.annotations.create",
-            async (request) =>
-              unwrapApiResponse(
-                await api.library
-                  .editions({
-                    editionId: toSafeId<"libraryEdition">(editionId),
-                  })
-                  .sections({
-                    sectionId: toSafeId<"librarySection">(sectionId),
-                  })
-                  .annotations.post(payload, {
-                    ...request,
-                    headers: {
-                      "Idempotency-Key":
-                        replayRequest.headers["Idempotency-Key"],
-                      ...request.headers,
-                    },
-                  }),
-              ),
-          ),
+        send: async (payload, replayRequest) => {
+          await postLibrarySectionAnnotation(
+            editionId,
+            sectionId,
+            payload,
+            replayRequest.headers["Idempotency-Key"],
+          );
+        },
       });
     },
     onSuccess: invalidate,
@@ -133,7 +155,12 @@ export const useLibrarySectionAnnotations = ({
     },
   });
 
-  const createCommentMutation = useMutation({
+  const createCommentMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Creates a library section comment and invalidates libraryKeys.sectionAnnotations in onSuccess.",
+    },
     mutationFn: async ({
       body,
       spans,
@@ -155,28 +182,14 @@ export const useLibrarySectionAnnotations = ({
       await submit.run({
         operation: `library.annotations.comment:${editionId}:${sectionId}`,
         body: payloadBody,
-        send: async (payload, replayRequest) =>
-          await invokeCapability(
-            "library.editions.annotations.create",
-            async (request) =>
-              unwrapApiResponse(
-                await api.library
-                  .editions({
-                    editionId: toSafeId<"libraryEdition">(editionId),
-                  })
-                  .sections({
-                    sectionId: toSafeId<"librarySection">(sectionId),
-                  })
-                  .annotations.post(payload, {
-                    ...request,
-                    headers: {
-                      "Idempotency-Key":
-                        replayRequest.headers["Idempotency-Key"],
-                      ...request.headers,
-                    },
-                  }),
-              ),
-          ),
+        send: async (payload, replayRequest) => {
+          await postLibrarySectionAnnotation(
+            editionId,
+            sectionId,
+            payload,
+            replayRequest.headers["Idempotency-Key"],
+          );
+        },
       });
     },
     onSuccess: invalidate,
@@ -185,7 +198,12 @@ export const useLibrarySectionAnnotations = ({
     },
   });
 
-  const toggleVisibilityMutation = useMutation({
+  const toggleVisibilityMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Updates library annotation visibility and invalidates libraryKeys.sectionAnnotations in onSuccess.",
+    },
     mutationFn: async ({
       annotationId,
       visibility,
@@ -218,7 +236,12 @@ export const useLibrarySectionAnnotations = ({
     },
   });
 
-  const deleteMutation = useMutation({
+  const deleteMutation = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "Deletes a library annotation and invalidates libraryKeys.sectionAnnotations in onSuccess.",
+    },
     mutationFn: async (annotationId: string) => {
       await deleteLibraryAnnotationRequest(editionId, annotationId);
     },
