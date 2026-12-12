@@ -41,6 +41,7 @@ type DrainHarness = {
   maxConcurrentRuns: number;
   startedRunCount: number;
   completedRunCount: number;
+  runOutcomes: ("fulfilled" | "rejected")[];
   nextTicketId: number;
   tickets: TrackedTicket[];
   settlementFailures: number;
@@ -56,6 +57,7 @@ type Snap = {
   maxConcurrentRuns: number;
   startedRunCount: number;
   completedRunCount: number;
+  runOutcomes: ("fulfilled" | "rejected")[];
   settlementFailures: number;
   tickets: {
     ticketId: number;
@@ -79,6 +81,7 @@ const drainHost = host<DrainHarness, Act, Reply, Snap>({
       maxConcurrentRuns: 0,
       startedRunCount: 0,
       completedRunCount: 0,
+      runOutcomes: [],
       nextTicketId: 1,
       tickets: [],
       settlementFailures: 0,
@@ -142,6 +145,7 @@ const drainHost = host<DrainHarness, Act, Reply, Snap>({
       return { op: "finishRun", ok: false };
     }
     h.completedRunCount += 1;
+    h.runOutcomes.push(a.outcome);
     if (a.outcome === "fulfilled") {
       run.resolve();
     } else {
@@ -158,6 +162,7 @@ const drainHost = host<DrainHarness, Act, Reply, Snap>({
     maxConcurrentRuns: h.maxConcurrentRuns,
     startedRunCount: h.startedRunCount,
     completedRunCount: h.completedRunCount,
+    runOutcomes: [...h.runOutcomes],
     settlementFailures: h.settlementFailures,
     tickets: h.tickets.map((t) => ({ ...t })),
   }),
@@ -200,6 +205,15 @@ export default test<Act, Record<string, never>, { drain: typeof drainHost }>({
           ticket.settledAtRunCount >= ticket.minExpectedRunCount,
           "ticket-waited-for-run",
           `ticket ${ticket.ticketId} settled at run ${ticket.settledAtRunCount} before expected run ${ticket.minExpectedRunCount}`,
+        );
+        const runOutcome = snap.runOutcomes.at(ticket.settledAtRunCount - 1);
+        assert(
+          runOutcome !== undefined,
+          "ticket-settled-run-exists",
+          `missing outcome for run ${ticket.settledAtRunCount}`,
+        );
+        expect(ticket.settled, "ticket-matches-run-outcome").toEqual(
+          runOutcome,
         );
       }
     }

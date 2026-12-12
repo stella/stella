@@ -128,6 +128,7 @@
         "src/routes/_protected.workspaces/$workspaceId/timesheets.tsx",
         "src/**/*.test.ts",
         "src/**/*.test.tsx",
+        "src/**/*.tear.ts",
         "e2e/**/*.spec.ts",
         "e2e/**/*.ts"
       ],

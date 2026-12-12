@@ -67,6 +67,20 @@ export const hedgedAttempts = async <T>({
   wait = waitUnlessAborted,
 }: HedgedAttemptsOptions<T>): Promise<Result<T, HedgedAttemptsFailure>> => {
   const pending = new Map<number, Promise<AttemptEnd<T>>>();
+  const settled: AttemptEnd<T>[] = [];
+  let wake: (() => void) | null = null;
+  const enqueue = (end: AttemptEnd<T>) => {
+    settled.push(end);
+    const notify = wake;
+    wake = null;
+    notify?.();
+  };
+  const waitNextSettled = async () =>
+    await new Promise<"settled">((resolve) => {
+      wake = () => {
+        resolve("settled");
+      };
+    });
   /** Answers that arrived before the operation was decided, unused yet. */
   const arrived = new Map<number, T>();
   let decided = false;
@@ -96,31 +110,48 @@ export const hedgedAttempts = async <T>({
     pending.set(
       index,
       attempt().then(
-        (answer) => answered(index, answer),
-        (error: unknown): AttemptEnd<T> => ({
-          index,
-          type: isLost(error) ? "lost" : "ended",
-          error,
-        }),
+        (answer) => {
+          const end = answered(index, answer);
+          enqueue(end);
+          return end;
+        },
+        (error: unknown): AttemptEnd<T> => {
+          const end: AttemptEnd<T> = {
+            index,
+            type: isLost(error) ? "lost" : "ended",
+            error,
+          };
+          enqueue(end);
+          return end;
+        },
       ),
     );
   };
   const mayRetry = () => started <= maxRetries;
   start();
-  while (pending.size > 0) {
-    const hedge = new AbortController();
-    const unanswered = mayRetry()
-      ? [
-          wait(hedgeAfterMs, hedge.signal).then(
-            () => ({ type: "unanswered" }) as const,
-          ),
-        ]
-      : [];
-    const next = await Promise.race([...pending.values(), ...unanswered]);
-    hedge.abort();
-    if (next.type === "unanswered") {
-      start();
-      continue;
+  while (pending.size > 0 || settled.length > 0) {
+    let next = settled.shift();
+    if (next === undefined) {
+      const hedge = new AbortController();
+      const races: Promise<"settled" | "unanswered">[] = [waitNextSettled()];
+      if (mayRetry()) {
+        races.push(
+          wait(hedgeAfterMs, hedge.signal).then(() => "unanswered" as const),
+        );
+      }
+      const event = await Promise.race(races);
+      wake = null;
+      hedge.abort();
+      if (event === "unanswered") {
+        if (settled.length === 0) {
+          start();
+        }
+        continue;
+      }
+      next = settled.shift();
+      if (next === undefined) {
+        continue;
+      }
     }
     pending.delete(next.index);
     switch (next.type) {
