@@ -670,7 +670,7 @@ test("a committed chunk times each phase within the graph hold", async () => {
     writeMs: 12 + 13 + 14,
     dependentsMs: 13,
     recordMs: 16,
-    commitMs: 18,
+    commitMs: 17,
   });
   for (const duration of Object.values(phases)) {
     expect(Number.isFinite(duration)).toBe(true);

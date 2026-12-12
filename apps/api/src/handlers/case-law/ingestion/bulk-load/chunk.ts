@@ -683,6 +683,7 @@ export const loadBulkChunk = async ({
             inserted: written.inserted.length,
             exceptions,
           });
+          const recorded = clock();
           return {
             progress,
             inserted: written.inserted.length,
@@ -696,9 +697,9 @@ export const loadBulkChunk = async ({
               precheckMs: prechecked - generationChecked,
               writeMs,
               dependentsMs,
-              recordMs: clock() - recordStarted,
+              recordMs: recorded - recordStarted,
             },
-            commitStarted: clock(),
+            commitStarted: recorded,
           };
         },
       ),
