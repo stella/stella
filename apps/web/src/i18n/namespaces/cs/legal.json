@@ -686,8 +686,12 @@
     "whenLabel": "Kdy to použít:"
   },
   "internalLibrary": {
+    "addComment": "Přidat poznámku",
+    "annotationsEmpty": "Označte libovolný text v této sekci pro zvýraznění nebo poznámku.",
+    "annotationsHeading": "Zvýraznění a poznámky",
     "authorsLabel": "Autoři",
     "authorsPlaceholder": "Jména autorů oddělená čárkou",
+    "commentPlaceholder": "Napište poznámku k označené pasáži…",
     "deleteConfirmDescription": "Odstraní publikaci i všechna nahraná vydání z knihovny vaší organizace.",
     "deleteConfirmTitle": "Smazat publikaci?",
     "description": "Interní komentáře, monografie a odborné publikace vaší organizace.",
@@ -697,9 +701,11 @@
     "empty": "V knihovně zatím nemáte žádné publikace.",
     "newWork": "Přidat publikaci",
     "noEditions": "Zatím nebylo nahráno žádné vydání.",
+    "orphanedAnnotations": "Některé uložené značky nebylo možné ukotvit v textu této revize.",
     "primaryActEliLabel": "ELI hlavního předpisu",
     "title": "Knihovna",
     "uploadEdition": "Nahrát vydání",
+    "visibilityPrivate": "Soukromé",
     "workTitlePlaceholder": "Komentář k občanskému zákoníku"
   },
   "knowledge": {

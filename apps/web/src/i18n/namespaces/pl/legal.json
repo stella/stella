@@ -686,8 +686,12 @@
     "whenLabel": "Kiedy tego użyć:"
   },
   "internalLibrary": {
+    "addComment": "Dodaj notatkę",
+    "annotationsEmpty": "Zaznacz dowolny tekst w tej sekcji, aby go wyróżnić lub dodać notatkę.",
+    "annotationsHeading": "Wyróżnienia i notatki",
     "authorsLabel": "Autorzy",
     "authorsPlaceholder": "Imiona i nazwiska autorów rozdzielone przecinkami",
+    "commentPlaceholder": "Napisz notatkę do zaznaczonego fragmentu…",
     "deleteConfirmDescription": "Spowoduje to usunięcie publikacji oraz wszystkich przesłanych wydań z biblioteki organizacji.",
     "deleteConfirmTitle": "Usunąć publikację?",
     "description": "Wewnętrzne komentarze, monografie i publikacje prawnicze Twojej organizacji.",
@@ -697,9 +701,11 @@
     "empty": "W bibliotece nie ma jeszcze żadnych publikacji.",
     "newWork": "Dodaj publikację",
     "noEditions": "Nie przesłano jeszcze żadnego wydania.",
+    "orphanedAnnotations": "Niektórych zapisanych zaznaczeń nie udało się powiązać z tekstem tej rewizji.",
     "primaryActEliLabel": "ELI głównego aktu prawnego",
     "title": "Biblioteka",
     "uploadEdition": "Prześlij wydanie",
+    "visibilityPrivate": "Prywatne",
     "workTitlePlaceholder": "Komentarz do Kodeksu cywilnego"
   },
   "knowledge": {

@@ -47,10 +47,21 @@ export type MatterDocumentRef = {
 };
 
 /**
+ * One library section shard of a parsed edition, already verified to belong to
+ * the caller's organization by the library route.
+ */
+export type LibrarySectionRef = {
+  editionId: SafeId<"libraryEdition">;
+  revisionId: SafeId<"libraryRevision">;
+  sectionId: SafeId<"librarySection">;
+};
+
+/**
  * Where a new mark lands beyond what its request names: nothing more on a
  * public-law document; on matter content, the row its matter route read
  * under the caller's scope, and for a document the digest of each marked
- * page's text, by the page's block anchor.
+ * page's text, by the page's block anchor; on a library edition, the verified
+ * edition, revision, and section shard.
  */
 export type AnnotationPlacement =
   | { type: "public-law" }
@@ -58,7 +69,8 @@ export type AnnotationPlacement =
   | ({
       type: "matter-document";
       pageTextSha256ByAnchorId: ReadonlyMap<string, string>;
-    } & MatterDocumentRef);
+    } & MatterDocumentRef)
+  | ({ type: "library-edition" } & LibrarySectionRef);
 
 export const PUBLIC_LAW_ANNOTATION_PLACEMENT = {
   type: "public-law",
@@ -68,8 +80,8 @@ export const PUBLIC_LAW_ANNOTATION_PLACEMENT = {
  * Which marks an operation by annotation id may reach. The public-law routes
  * and the agent tools reach only document marks; a claim's comment is
  * changed through its matter's route, which carries the matter and the
- * verification feature gate, and a matter document's mark through the
- * document's route.
+ * verification feature gate, a matter document's mark through the document's
+ * route, and a library edition's mark through the library edition's route.
  */
 export type AnnotationReach =
   | { type: "document" }
@@ -78,6 +90,10 @@ export type AnnotationReach =
       type: "matter-document";
       entityId: SafeId<"entity">;
       workspaceId: SafeId<"workspace">;
+    }
+  | {
+      type: "library-edition";
+      editionId: SafeId<"libraryEdition">;
     };
 
 export const DOCUMENT_ANNOTATION_REACH = {
@@ -105,6 +121,8 @@ type AnnotationAuditSubject = {
 /** The stored columns that say what a mark sits on. */
 export type AnnotationTargetRow = {
   entityId: SafeId<"entity"> | null;
+  libraryRevisionId: SafeId<"libraryRevision"> | null;
+  librarySectionId: SafeId<"librarySection"> | null;
   targetId: string;
   targetType: ReaderAnnotationTargetType;
   verificationClaimId: string | null;
@@ -118,11 +136,15 @@ export type AnnotationTargetRow = {
  * reviewer actions on the same claim, with the comment and claim named in the
  * metadata and never the comment's words. A matter document's mark is its own
  * resource in its matter, naming the document and the file it sits on and
- * never the quoted words or the comment.
+ * never the quoted words or the comment. A library edition mark is filed under
+ * the edition resource, naming annotation, revision, and section ids without
+ * quoted text or comment body.
  */
 export const annotationAuditSubject = ({
   annotationId,
   entityId,
+  libraryRevisionId,
+  librarySectionId,
   targetId,
   targetType,
   verificationClaimId,
@@ -164,6 +186,16 @@ export const annotationAuditSubject = ({
         workspaceId,
       };
     }
+    case "library-edition": {
+      if (libraryRevisionId === null || librarySectionId === null) {
+        return panic("A library edition mark lacks its revision or section");
+      }
+      return {
+        metadata: { annotationId, libraryRevisionId, librarySectionId },
+        resourceId: targetId,
+        resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
+      };
+    }
     default: {
       targetType satisfies never;
       return panic(`Unhandled annotation target: ${String(targetType)}`);
@@ -175,6 +207,8 @@ export const annotationAuditSubject = ({
 export const ANNOTATION_TARGET_RETURNING = {
   id: legalReaderAnnotations.id,
   entityId: legalReaderAnnotations.entityId,
+  libraryRevisionId: legalReaderAnnotations.libraryRevisionId,
+  librarySectionId: legalReaderAnnotations.librarySectionId,
   targetId: legalReaderAnnotations.targetId,
   targetType: legalReaderAnnotations.targetType,
   verificationClaimId: legalReaderAnnotations.verificationClaimId,
@@ -194,6 +228,8 @@ export const returnedAnnotationAuditSubject = (
   annotationAuditSubject({
     annotationId,
     entityId: row.entityId,
+    libraryRevisionId: row.libraryRevisionId,
+    librarySectionId: row.librarySectionId,
     targetId: row.targetId,
     targetType: requireAnnotationTargetType(row.targetType),
     verificationClaimId: row.verificationClaimId,

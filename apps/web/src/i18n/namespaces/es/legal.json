@@ -686,8 +686,12 @@
     "whenLabel": "Cuándo usarlo:"
   },
   "internalLibrary": {
+    "addComment": "Añadir nota",
+    "annotationsEmpty": "Seleccione cualquier texto en esta sección para resaltar o añadir una nota.",
+    "annotationsHeading": "Resaltados y notas",
     "authorsLabel": "Autores",
     "authorsPlaceholder": "Nombres de autores separados por comas",
+    "commentPlaceholder": "Escriba una nota sobre el pasaje seleccionado…",
     "deleteConfirmDescription": "Esto elimina la obra y todas las ediciones subidas de la biblioteca de la organización.",
     "deleteConfirmTitle": "¿Eliminar la obra?",
     "description": "Comentarios internos, monografías y obras de referencia de la organización.",
@@ -697,9 +701,11 @@
     "empty": "Todavía no hay obras de referencia en la biblioteca.",
     "newWork": "Añadir obra",
     "noEditions": "Todavía no se ha subido ninguna edición.",
+    "orphanedAnnotations": "Algunas marcas guardadas no pudieron anclarse al texto de esta revisión.",
     "primaryActEliLabel": "ELI de la norma principal",
     "title": "Biblioteca",
     "uploadEdition": "Subir edición",
+    "visibilityPrivate": "Privado",
     "workTitlePlaceholder": "Comentario al Código Civil"
   },
   "knowledge": {

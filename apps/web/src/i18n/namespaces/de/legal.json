@@ -686,8 +686,12 @@
     "whenLabel": "Wann einsetzen:"
   },
   "internalLibrary": {
+    "addComment": "Notiz hinzufügen",
+    "annotationsEmpty": "Markieren Sie beliebigen Text in diesem Abschnitt für Hervorhebungen oder Notizen.",
+    "annotationsHeading": "Hervorhebungen & Notizen",
     "authorsLabel": "Autoren",
     "authorsPlaceholder": "Durch Kommas getrennte Autorennamen",
+    "commentPlaceholder": "Notiz zur markierten Passage schreiben…",
     "deleteConfirmDescription": "Dadurch werden das Werk und alle hochgeladenen Auflagen aus der Bibliothek Ihrer Organisation entfernt.",
     "deleteConfirmTitle": "Werk löschen?",
     "description": "Interne Kommentare, Monographien und Nachschlagewerke Ihrer Organisation.",
@@ -697,9 +701,11 @@
     "empty": "Noch keine Werke in Ihrer Bibliothek.",
     "newWork": "Werk hinzufügen",
     "noEditions": "Noch keine Auflagen hochgeladen.",
+    "orphanedAnnotations": "Einige gespeicherte Markierungen konnten im Text dieser Revision nicht verankert werden.",
     "primaryActEliLabel": "ELI des Hauptgesetzes",
     "title": "Bibliothek",
     "uploadEdition": "Auflage hochladen",
+    "visibilityPrivate": "Privat",
     "workTitlePlaceholder": "Kommentar zum BGB"
   },
   "knowledge": {

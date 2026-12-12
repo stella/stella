@@ -686,8 +686,12 @@
     "whenLabel": "Kad to izmantot:"
   },
   "internalLibrary": {
+    "addComment": "Pievienot piezīmi",
+    "annotationsEmpty": "Atlasiet tekstu šajā sadaļā, lai izceltu vai pievienotu piezīmi.",
+    "annotationsHeading": "Izcēlumi un piezīmes",
     "authorsLabel": "Autori",
     "authorsPlaceholder": "Ar komatiem atdalīti autoru vārdi",
+    "commentPlaceholder": "Uzrakstiet piezīmi par atlasīto fragmentu…",
     "deleteConfirmDescription": "Tas noņems darbu un visus augšupielādētos izdevumus no jūsu organizācijas bibliotēkas.",
     "deleteConfirmTitle": "Dzēst darbu?",
     "description": "Jūsu organizācijas iekšējie komentāri, monogrāfijas un uzziņu grāmatas.",
@@ -697,9 +701,11 @@
     "empty": "Jūsu bibliotēkā vēl nav neviena darba.",
     "newWork": "Pievienot darbu",
     "noEditions": "Vēl nav augšupielādēts neviens izdevums.",
+    "orphanedAnnotations": "Dažas saglabātās atzīmes nevarēja piesaistīt šīs revīzijas tekstam.",
     "primaryActEliLabel": "Galvenā tiesību akta ELI",
     "title": "Bibliotēka",
     "uploadEdition": "Augšupielādēt izdevumu",
+    "visibilityPrivate": "Privāts",
     "workTitlePlaceholder": "Civillikuma komentārs"
   },
   "knowledge": {

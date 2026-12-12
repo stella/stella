@@ -686,8 +686,12 @@
     "whenLabel": "When to use it:"
   },
   "internalLibrary": {
+    "addComment": "Add note",
+    "annotationsEmpty": "Select any text in this section to highlight or add a note.",
+    "annotationsHeading": "Highlights & notes",
     "authorsLabel": "Authors",
     "authorsPlaceholder": "Comma-separated author names",
+    "commentPlaceholder": "Write a note on the selected passage…",
     "deleteConfirmDescription": "This removes the work and all uploaded editions from your organization's library.",
     "deleteConfirmTitle": "Delete reference work?",
     "description": "Internal commentaries, monographs, and reference books for your organization.",
@@ -697,9 +701,11 @@
     "empty": "No reference works in your library yet.",
     "newWork": "Add work",
     "noEditions": "No editions uploaded yet.",
+    "orphanedAnnotations": "Some saved marks could not be anchored to this revision's text.",
     "primaryActEliLabel": "Primary statute ELI",
     "title": "Library",
     "uploadEdition": "Upload edition",
+    "visibilityPrivate": "Private",
     "workTitlePlaceholder": "Civil Code Commentary"
   },
   "knowledge": {

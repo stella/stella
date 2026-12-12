@@ -686,8 +686,12 @@
     "whenLabel": "Kedy to použiť:"
   },
   "internalLibrary": {
+    "addComment": "Pridať poznámku",
+    "annotationsEmpty": "Označte ľubovoľný text v tejto sekcii na zvýraznenie alebo pridanie poznámky.",
+    "annotationsHeading": "Zvýraznenia a poznámky",
     "authorsLabel": "Autori",
     "authorsPlaceholder": "Mená autorov oddelené čiarkou",
+    "commentPlaceholder": "Napíšte poznámku k označenej pasáži…",
     "deleteConfirmDescription": "Odstráni publikáciu aj všetky nahrané vydania z knižnice vašej organizácie.",
     "deleteConfirmTitle": "Zmazať publikáciu?",
     "description": "Interné komentáre, monografie a odborné publikácie vašej organizácie.",
@@ -697,9 +701,11 @@
     "empty": "V knižnici zatiaľ nemáte žiadne publikácie.",
     "newWork": "Pridať publikáciu",
     "noEditions": "Zatím nebolo nahrané žiadne vydanie.",
+    "orphanedAnnotations": "Niektoré uložené značky sa nepodarilo ukotviť v texte tejto revízie.",
     "primaryActEliLabel": "ELI hlavného predpisu",
     "title": "Knižnica",
     "uploadEdition": "Nahrať vydanie",
+    "visibilityPrivate": "Súkromné",
     "workTitlePlaceholder": "Komentár k Občianskemu zákonníku"
   },
   "knowledge": {

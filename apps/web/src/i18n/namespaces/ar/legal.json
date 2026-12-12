@@ -686,8 +686,12 @@
     "whenLabel": "متى تستخدمه:"
   },
   "internalLibrary": {
+    "addComment": "إضافة ملاحظة",
+    "annotationsEmpty": "حدد أي نص في هذا القسم للتظليل أو إضافة ملاحظة.",
+    "annotationsHeading": "التظليلات والملاحظات",
     "authorsLabel": "المؤلفون",
     "authorsPlaceholder": "أسماء المؤلفين مفصولة بفواصل",
+    "commentPlaceholder": "اكتب ملاحظة حول المقطع المحدد…",
     "deleteConfirmDescription": "سيؤدي هذا إلى إزالة المؤلف وجميع الطبعات المرفوعة من مكتبة مؤسستك.",
     "deleteConfirmTitle": "حذف المؤلف المرجعي؟",
     "description": "الشروحات الداخلية والدراسات والكتب المرجعية الخاصة بمؤسستك.",
@@ -697,9 +701,11 @@
     "empty": "لا توجد مؤلفات مرجعية في مكتبتك بعد.",
     "newWork": "إضافة مؤلف",
     "noEditions": "لم يتم رفع أي طبعة بعد.",
+    "orphanedAnnotations": "تعذر ربط بعض العلامات المحفوظة بنص هذه المراجعة.",
     "primaryActEliLabel": "معرّف ELI للتشريع الرئيسي",
     "title": "المكتبة",
     "uploadEdition": "رفع طبعة",
+    "visibilityPrivate": "خاص",
     "workTitlePlaceholder": "شرح القانون المدني"
   },
   "knowledge": {

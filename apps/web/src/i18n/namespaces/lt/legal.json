@@ -686,8 +686,12 @@
     "whenLabel": "Kada naudoti:"
   },
   "internalLibrary": {
+    "addComment": "Pridėti pastabą",
+    "annotationsEmpty": "Pažymėkite tekstą šiame skyriuje, kad paryškintumėte arba pridėtumėte pastabą.",
+    "annotationsHeading": "Paryškinimai ir pastabos",
     "authorsLabel": "Autoriai",
     "authorsPlaceholder": "Kableliais atskirti autorių vardai",
+    "commentPlaceholder": "Parašykite pastabą apie pažymėtą ištrauką…",
     "deleteConfirmDescription": "Tai pašalins leidinį ir visus įkeltus leidimus iš jūsų organizacijos bibliotekos.",
     "deleteConfirmTitle": "Ištrinti leidinį?",
     "description": "Vidiniai jūsų organizacijos komentarai, monografijos ir žinynai.",
@@ -697,9 +701,11 @@
     "empty": "Jūsų bibliotekoje dar nėra leidinių.",
     "newWork": "Pridėti leidinį",
     "noEditions": "Dar neįkeltas nė vienas leidimas.",
+    "orphanedAnnotations": "Kai kurių išsaugotų žymių nepavyko susieti su šios versijos tekstu.",
     "primaryActEliLabel": "Pagrindinio akto ELI",
     "title": "Biblioteka",
     "uploadEdition": "Įkelti leidimą",
+    "visibilityPrivate": "Privatus",
     "workTitlePlaceholder": "Civilinio kodekso komentaras"
   },
   "knowledge": {

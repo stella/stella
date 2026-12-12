@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { numberFromString } from "@stll/api-contract/http-input";
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
   LIBRARY_ELI_MAX_LENGTH,
@@ -10,7 +11,12 @@ import {
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
 
-import { resourceIdSchema } from "@/api/lib/custom-schema";
+import {
+  paginationCursorSchema,
+  paginationLimitSchema,
+  resourceIdSchema,
+} from "@/api/lib/custom-schema";
+import { LIMITS } from "@/api/lib/limits";
 
 const trimmedString = (maxLength: number) =>
   v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxLength));
@@ -37,6 +43,24 @@ export const librarySectionParamsSchema = v.object({
   sectionId: resourceIdSchema("librarySection", {
     description: "Library section shard id",
   }),
+});
+
+export const libraryEditionAnnotationParamsSchema = v.object({
+  editionId: resourceIdSchema("libraryEdition", {
+    description: "Library edition id",
+  }),
+  annotationId: resourceIdSchema("legalReaderAnnotation", {
+    description: "Reader annotation id",
+  }),
+});
+
+export const listLibraryAnnotationsQuerySchema = v.object({
+  cursor: v.optional(paginationCursorSchema()),
+  limit: v.optional(
+    numberFromString(
+      paginationLimitSchema(LIMITS.readerAnnotationsPageSizeMax),
+    ),
+  ),
 });
 
 export const searchLibraryEditionQuerySchema = v.object({

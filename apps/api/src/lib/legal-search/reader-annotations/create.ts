@@ -55,6 +55,7 @@ const PLACEMENT_BY_TARGET_TYPE = {
   statute: "public-law",
   "verification-claim": "verification-claim",
   "matter-document": "matter-document",
+  "library-edition": "library-edition",
 } as const satisfies Record<
   ReaderAnnotationTargetType,
   AnnotationPlacement["type"]
@@ -72,6 +73,9 @@ const placedTargetId = (placement: AnnotationPlacement): string | null => {
     case "matter-document": {
       return placement.fieldId;
     }
+    case "library-edition": {
+      return placement.editionId;
+    }
     default: {
       placement satisfies never;
       return panic(`Unhandled annotation placement: ${String(placement)}`);
@@ -79,7 +83,7 @@ const placedTargetId = (placement: AnnotationPlacement): string | null => {
   }
 };
 
-/** The matter columns one row of the mark carries, on the given block. */
+/** The placement columns one row of the mark carries, on the given block. */
 const placementColumns = (
   placement: AnnotationPlacement,
   blockAnchorId: string,
@@ -92,6 +96,8 @@ const placementColumns = (
         verificationClaimId: null,
         entityId: null,
         pageTextSha256: null,
+        libraryRevisionId: null,
+        librarySectionId: null,
       };
     }
     case "verification-claim": {
@@ -101,6 +107,8 @@ const placementColumns = (
         verificationClaimId: placement.claimId,
         entityId: null,
         pageTextSha256: null,
+        libraryRevisionId: null,
+        librarySectionId: null,
       };
     }
     case "matter-document": {
@@ -112,6 +120,19 @@ const placementColumns = (
         pageTextSha256:
           placement.pageTextSha256ByAnchorId.get(blockAnchorId) ??
           panic("A placed document span has no page digest"),
+        libraryRevisionId: null,
+        librarySectionId: null,
+      };
+    }
+    case "library-edition": {
+      return {
+        workspaceId: null,
+        verificationRunId: null,
+        verificationClaimId: null,
+        entityId: null,
+        pageTextSha256: null,
+        libraryRevisionId: placement.revisionId,
+        librarySectionId: placement.sectionId,
       };
     }
     default: {

@@ -686,8 +686,12 @@
     "whenLabel": "Mikor használja:"
   },
   "internalLibrary": {
+    "addComment": "Jegyzet hozzáadása",
+    "annotationsEmpty": "Jelöljön ki szöveget ebben a szakaszban kiemeléshez vagy jegyzeteléshez.",
+    "annotationsHeading": "Kiemelések és jegyzetek",
     "authorsLabel": "Szerzők",
     "authorsPlaceholder": "Vesszővel elválasztott szerzőnevek",
+    "commentPlaceholder": "Írjon jegyzetet a kijelölt részhez…",
     "deleteConfirmDescription": "Ez eltávolítja a művet és az összes feltöltött kiadást a szervezet könyvtárából.",
     "deleteConfirmTitle": "Törli a művet?",
     "description": "A szervezet belső kommentárjai, monográfiái és szakkönyvei.",
@@ -697,9 +701,11 @@
     "empty": "Még nincs mű a könyvtárban.",
     "newWork": "Mű hozzáadása",
     "noEditions": "Még nincs feltöltött kiadás.",
+    "orphanedAnnotations": "Néhány mentett jelölést nem sikerült ehhez a szövegváltozathoz rögzíteni.",
     "primaryActEliLabel": "Elsődleges jogszabály ELI",
     "title": "Könyvtár",
     "uploadEdition": "Kiadás feltöltése",
+    "visibilityPrivate": "Privát",
     "workTitlePlaceholder": "Polgári Törvénykönyv kommentár"
   },
   "knowledge": {

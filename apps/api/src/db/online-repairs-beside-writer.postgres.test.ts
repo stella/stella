@@ -1907,6 +1907,12 @@ const SEEDS = {
   legal_reader_annotations_matter_document_shape: annotationNoRowSeed(
     "legal_reader_annotations_matter_document_shape",
   ),
+  legal_reader_annotations_library_edition_shape: annotationNoRowSeed(
+    "legal_reader_annotations_library_edition_shape",
+  ),
+  legal_reader_annotations_library_section_fk: annotationNoRowSeed(
+    "legal_reader_annotations_library_section_fk",
+  ),
   legal_reader_answer_messages_error_code_values: noRowSeed(
     "legal_reader_answer_messages",
     "legal_reader_answer_messages_error_code_values",

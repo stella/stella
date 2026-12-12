@@ -5,6 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { LIBRARY_UNSUPPORTED_FORMAT_CODE } from "@stll/api-contract/library";
 
 import {
+  legalReaderAnnotations,
   libraryCitationOccurrences,
   libraryEditions,
   libraryEditorialCoverages,
@@ -13,13 +14,17 @@ import {
   librarySections,
   libraryWorks,
 } from "@/api/db/schema";
-import { createScopedDb } from "@/api/db/scoped";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   provisionAnchorLineage,
   provisionAnchorSubtreeSql,
 } from "@/api/lib/case-law/provision-anchor-lineage";
+import { createReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/create";
+import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/delete";
+import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-annotations/list";
+import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-annotations/update";
 import { validateLibrarySourceFormat } from "@/api/lib/library/source-upload";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
@@ -379,5 +384,162 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
     if (Result.isError(epubRes)) {
       expect(epubRes.error.code).toBe(LIBRARY_UNSUPPORTED_FORMAT_CODE);
     }
+  });
+
+  test("supports section-scoped library-edition annotations with org RLS, visibility, and work cascade", async () => {
+    const graph = await seedFullWorkGraph();
+    const noopAudit = async () => undefined;
+
+    const safeDbA1 = createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
+    const safeDbA2 = createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA2);
+    const safeDbB1 = createSafeDb(testDb, [ids.wsB1], ids.orgB, ids.userB1);
+
+    const createdPrivate = await Result.gen(async function* () {
+      return yield* createReaderAnnotationHandler({
+        body: {
+          kind: "highlight",
+          color: "yellow",
+          style: "highlight",
+          visibility: "private",
+          targetId: graph.editionId,
+          targetType: "library-edition",
+          spans: [
+            {
+              blockAnchorId: "b-1",
+              startOffset: 0,
+              endOffset: 5,
+              quote: "Komen",
+              quotePrefix: "",
+              quoteSuffix: "tář",
+            },
+          ],
+        },
+        organizationId: ids.orgA,
+        placement: {
+          type: "library-edition",
+          editionId: graph.editionId,
+          revisionId: graph.revisionId,
+          sectionId: graph.sectionId,
+        },
+        recordAuditEvent: noopAudit,
+        replayIdentity: "spans",
+        safeDb: safeDbA1,
+        userId: ids.userA1,
+      });
+    });
+    expect(Result.isOk(createdPrivate)).toBe(true);
+    const privateId = Result.isOk(createdPrivate)
+      ? createdPrivate.value.id
+      : createSafeId<"legalReaderAnnotation">();
+
+    // Author sees their private highlight; colleague in org A does not yet.
+    const listA1Before = await Result.gen(async function* () {
+      return yield* listReaderAnnotationsHandler({
+        librarySection: {
+          editionId: graph.editionId,
+          revisionId: graph.revisionId,
+          sectionId: graph.sectionId,
+        },
+        organizationId: ids.orgA,
+        query: { targetId: graph.editionId, targetType: "library-edition" },
+        safeDb: safeDbA1,
+        userId: ids.userA1,
+      });
+    });
+    expect(Result.isOk(listA1Before)).toBe(true);
+    if (Result.isOk(listA1Before)) {
+      expect(listA1Before.value.items).toHaveLength(1);
+    }
+
+    const listA2Before = await Result.gen(async function* () {
+      return yield* listReaderAnnotationsHandler({
+        librarySection: {
+          editionId: graph.editionId,
+          revisionId: graph.revisionId,
+          sectionId: graph.sectionId,
+        },
+        organizationId: ids.orgA,
+        query: { targetId: graph.editionId, targetType: "library-edition" },
+        safeDb: safeDbA2,
+        userId: ids.userA2,
+      });
+    });
+    expect(Result.isOk(listA2Before)).toBe(true);
+    if (Result.isOk(listA2Before)) {
+      expect(listA2Before.value.items).toHaveLength(0);
+    }
+
+    // Sharing makes it visible to colleagues in org A, never to org B.
+    const sharedUpdate = await Result.gen(async function* () {
+      return yield* updateReaderAnnotationHandler({
+        annotationId: privateId,
+        change: { change: "visibility", visibility: "shared" },
+        organizationId: ids.orgA,
+        reach: { type: "library-edition", editionId: graph.editionId },
+        recordAuditEvent: noopAudit,
+        safeDb: safeDbA1,
+        userId: ids.userA1,
+      });
+    });
+    expect(Result.isOk(sharedUpdate)).toBe(true);
+
+    const listA2After = await Result.gen(async function* () {
+      return yield* listReaderAnnotationsHandler({
+        librarySection: {
+          editionId: graph.editionId,
+          revisionId: graph.revisionId,
+          sectionId: graph.sectionId,
+        },
+        organizationId: ids.orgA,
+        query: { targetId: graph.editionId, targetType: "library-edition" },
+        safeDb: safeDbA2,
+        userId: ids.userA2,
+      });
+    });
+    expect(Result.isOk(listA2After)).toBe(true);
+    if (Result.isOk(listA2After)) {
+      expect(listA2After.value.items).toHaveLength(1);
+    }
+
+    const listOrgB = await Result.gen(async function* () {
+      return yield* listReaderAnnotationsHandler({
+        librarySection: {
+          editionId: graph.editionId,
+          revisionId: graph.revisionId,
+          sectionId: graph.sectionId,
+        },
+        organizationId: ids.orgB,
+        query: { targetId: graph.editionId, targetType: "library-edition" },
+        safeDb: safeDbB1,
+        userId: ids.userB1,
+      });
+    });
+    expect(Result.isOk(listOrgB)).toBe(true);
+    if (Result.isOk(listOrgB)) {
+      expect(listOrgB.value.items).toHaveLength(0);
+    }
+
+    // Colleague cannot delete author's shared highlight.
+    const rogueDelete = await Result.gen(async function* () {
+      return yield* deleteReaderAnnotationHandler({
+        annotationId: privateId,
+        organizationId: ids.orgA,
+        reach: { type: "library-edition", editionId: graph.editionId },
+        recordAuditEvent: noopAudit,
+        safeDb: safeDbA2,
+        userId: ids.userA2,
+      });
+    });
+    expect(Result.isError(rogueDelete)).toBe(true);
+
+    // Deleting the parent library work cascades to legal_reader_annotations.
+    await scopedDbA()(async (tx) => {
+      await tx.delete(libraryWorks).where(eq(libraryWorks.id, graph.workId));
+    });
+    const remaining = await testDb
+      .select({ id: legalReaderAnnotations.id })
+      .from(legalReaderAnnotations)
+      .where(eq(legalReaderAnnotations.id, privateId));
+    expect(remaining).toHaveLength(0);
   });
 });
