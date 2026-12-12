@@ -724,7 +724,7 @@ const CONSULT_PREVIEW_FLUSH_MS = 350;
 const CONSULT_PREVIEW_BYTE_BUDGET = 2 * 1024 * 1024;
 
 const previewEncoder = new TextEncoder();
-const previewDecoder = new TextDecoder();
+const previewDecoder = new TextDecoder("utf-8", { fatal: true });
 
 /**
  * Rolling-tail UTF-8 byte bound for live plain-text worker previews. Never
