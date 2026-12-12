@@ -8,7 +8,7 @@ import { createDedicatedSession } from "@/api/db/long-running-connection";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-const openFixture = async () => {
+const openFixture = async ({ closeFailure }: { closeFailure?: Error } = {}) => {
   const client = await createTestPglite();
   const dialect = new PgDialect();
   const logs = installRecordingLogger();
@@ -45,6 +45,9 @@ const openFixture = async () => {
       close: async () => {
         closes++;
         await client.exec("ROLLBACK; RESET SESSION AUTHORIZATION");
+        if (closeFailure !== undefined) {
+          throw closeFailure;
+        }
       },
     };
   });
@@ -187,5 +190,38 @@ test("a work error retires the reservation and concurrent closes share completio
     expect(closes()).toBe(2);
   } finally {
     await dispose();
+  }
+});
+
+test("a close waiting on a run reports the backend release, not the work", async () => {
+  const failure = new Error("backend kept");
+  const failing = await openFixture({ closeFailure: failure });
+  const signal = new AbortController().signal;
+  try {
+    const gate = Promise.withResolvers<undefined>();
+    const running = failing.session.run(signal, async () => await gate.promise);
+    const closing = failing.session.close();
+    gate.resolve(undefined);
+    expect(await rejectionOf(running)).toBe(failure);
+    expect(await rejectionOf(closing)).toBe(failure);
+    expect(failing.closes()).toBe(1);
+  } finally {
+    await failing.client.close();
+  }
+  const healthy = await openFixture();
+  try {
+    const gate = Promise.withResolvers<undefined>();
+    const workError = new RangeError("outside range");
+    const running = healthy.session.run(signal, async () => {
+      await gate.promise;
+      throw workError;
+    });
+    const closing = healthy.session.close();
+    gate.resolve(undefined);
+    expect(await rejectionOf(running)).toBe(workError);
+    expect(await closing).toBeUndefined();
+    expect(healthy.closes()).toBe(1);
+  } finally {
+    await healthy.dispose();
   }
 });

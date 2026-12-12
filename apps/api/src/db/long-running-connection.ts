@@ -309,6 +309,8 @@ const reserveLongRunningConnection = async ({
   }
 };
 
+type Release = { released: true } | { released: false; error: unknown };
+
 type Reservation = {
   handle: { db: Parameters<typeof assertDatabaseLoginPosture>[0] };
   close: () => Promise<void>;
@@ -322,12 +324,22 @@ export const createDedicatedSession = <T extends Reservation>(
 ) => {
   let controller = new AbortController();
   let current: T | undefined;
-  let active: Promise<void> | undefined;
+  /** How the last borrow released its backend, for a close() that waited. */
+  let active: Promise<Release> | undefined;
   let closing: Promise<void> | undefined;
   const discard = async () => {
     const previous = current;
     current = undefined;
     await previous?.close();
+  };
+  const releaseBackend = async (): Promise<Release> => {
+    const discarded = await Result.tryPromise({
+      try: discard,
+      catch: (error: unknown) => error,
+    });
+    return discarded.isOk()
+      ? { released: true }
+      : { released: false, error: discarded.error };
   };
   const run = async <R>(
     signal: AbortSignal,
@@ -341,7 +353,7 @@ export const createDedicatedSession = <T extends Reservation>(
       return panic("Dedicated session closed or in use");
     }
     signal.throwIfAborted();
-    const done = Promise.withResolvers<undefined>();
+    const done = Promise.withResolvers<Release>();
     active = done.promise;
     const cancel = () => controller.abort(signal.reason);
     signal.addEventListener("abort", cancel, { once: true });
@@ -381,23 +393,31 @@ export const createDedicatedSession = <T extends Reservation>(
       return result;
     } finally {
       signal.removeEventListener("abort", cancel);
-      try {
-        if (!reusable) {
-          await discard();
-        }
-      } finally {
-        if (controller.signal.aborted) {
-          controller = new AbortController();
-        }
-        active = undefined;
-        done.resolve(undefined);
+      // Only the backend's own release decides a waiting close(); a work
+      // error is the borrower's and never fails the close.
+      const release: Release = reusable
+        ? { released: true }
+        : await releaseBackend();
+      if (controller.signal.aborted) {
+        controller = new AbortController();
+      }
+      active = undefined;
+      done.resolve(release);
+      if (!release.released) {
+        await Promise.reject(release.error);
       }
     }
   };
   return {
     run,
     close: () => {
-      closing ??= Promise.resolve(active).then(discard);
+      closing ??= (async () => {
+        const waited = await active;
+        if (waited?.released === false) {
+          return await Promise.reject(waited.error);
+        }
+        await discard();
+      })();
       return closing;
     },
   };
