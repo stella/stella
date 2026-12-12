@@ -21,32 +21,25 @@ export const getSelectAllState = ({
   selectableRowIds,
   rowSelection,
 }: SelectAllStateInput): SelectAllState => {
-  let selectedCount = 0;
+  let hasSelected = false;
+  let hasUnselected = false;
 
   for (const rowId of selectableRowIds) {
     if (rowSelection[rowId]) {
-      selectedCount += 1;
+      hasSelected = true;
+    } else {
+      hasUnselected = true;
+    }
+    if (hasSelected && hasUnselected) {
+      return { checked: false, indeterminate: true, key: "some" };
     }
   }
 
-  const checked =
-    selectableRowIds.length > 0 && selectedCount === selectableRowIds.length;
-  const indeterminate =
-    selectedCount > 0 && selectedCount < selectableRowIds.length;
+  if (hasSelected) {
+    return { checked: true, indeterminate: false, key: "all" };
+  }
 
-  return {
-    checked,
-    indeterminate,
-    key: (() => {
-      if (checked) {
-        return "all";
-      }
-      if (indeterminate) {
-        return "some";
-      }
-      return "none";
-    })(),
-  };
+  return { checked: false, indeterminate: false, key: "none" };
 };
 
 export const getNextSelectAllRowSelection = ({
