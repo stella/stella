@@ -272,10 +272,11 @@ export const measureJobStatements = async <T>({
   });
   try {
     const value = await run(measuredDatabase);
-    assertMeasurementOutcome(label, value);
+    // A retained probe failure is the root cause of any Err it produced.
     if (failures.length > 0) {
       throw failures[0];
     }
+    assertMeasurementOutcome(label, value);
     return { value, issued, executed, statements };
   } finally {
     restore();
