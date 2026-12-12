@@ -6,10 +6,19 @@
  */
 import { panic } from "better-result";
 
+/** The type an item's metadata reports, which a pull stores the file as. */
+type FakeGraphFileType = { extension: string; mimeType: string };
+
+const FAKE_GRAPH_TEXT_FILE: FakeGraphFileType = {
+  extension: "txt",
+  mimeType: "text/plain",
+};
+
 type FakeItem = {
   eTag: string;
   cTag: string | null;
   bytes: Uint8Array;
+  fileType: FakeGraphFileType;
   /** The size the item reports; its bytes' length unless set. */
   size: number;
   /** `deleted` answers 404, `denied` answers 403. */
@@ -147,12 +156,12 @@ export const createFakeGraph = () => {
 
   const itemBody = (driveId: string, itemId: string, item: FakeItem) => ({
     id: itemId,
-    name: `${itemId}.txt`,
+    name: `${itemId}.${item.fileType.extension}`,
     size: item.size,
-    webUrl: `https://contoso.sharepoint.com/${itemId}.txt`,
+    webUrl: `https://contoso.sharepoint.com/${itemId}.${item.fileType.extension}`,
     eTag: item.eTag,
     ...(item.cTag === null ? {} : { cTag: item.cTag }),
-    file: { mimeType: "text/plain" },
+    file: { mimeType: item.fileType.mimeType },
     parentReference: { driveId },
   });
 
@@ -191,6 +200,7 @@ export const createFakeGraph = () => {
       eTag: `"{${session.itemId}},write-${writes}"`,
       cTag: `"c:{${session.itemId}},write-${writes}"`,
       bytes,
+      fileType: item.fileType,
       size: bytes.byteLength,
       state: "present",
     };
@@ -404,7 +414,7 @@ export const createFakeGraph = () => {
     requests,
     /**
      * Puts the item in the drive, or changes it. Its bytes follow its cTag
-     * unless given.
+     * unless given; it is a text file unless given another type.
      */
     put: (
       driveId: string,
@@ -414,17 +424,20 @@ export const createFakeGraph = () => {
         cTag,
         bytes = fakeGraphBytes(cTag),
         size = bytes.byteLength,
+        fileType = FAKE_GRAPH_TEXT_FILE,
       }: {
         eTag: string;
         cTag: string | null;
         bytes?: Uint8Array;
         size?: number;
+        fileType?: FakeGraphFileType;
       },
     ) => {
       items.set(keyOf(driveId, itemId), {
         eTag,
         cTag,
         bytes,
+        fileType,
         size,
         state: "present",
       });

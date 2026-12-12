@@ -17,6 +17,7 @@ import type { Transaction } from "@/api/db/root";
 import { rootDb } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { abortableTx, safeDbFromScoped } from "@/api/db/safe-db";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { FolioCollabTokenPermissions } from "@/api/db/schema";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
@@ -28,8 +29,10 @@ import {
   folioCollabRoomTokens,
   workspaces,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -78,8 +81,11 @@ import {
 } from "@/api/lib/folio-collab-room-contract";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import {
+  readBucketObjectBoundedIfPresent,
   readS3ObjectIfPresent,
   S3_OBJECT_WRITE_CERTAINTY,
   writeS3ObjectWithRetry,
@@ -94,6 +100,10 @@ import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspac
 
 const FOLIO_COLLAB_TOKEN_CLEANUP_BATCH_SIZE = 100;
 const FOLIO_COLLAB_SNAPSHOT_CLEANUP_GRACE_MS = 60_000;
+const SAVED_ROOM_READ_FAILURE_SINK = failureSink({
+  event: "folio_collab.saved_room_read",
+  expected: [],
+});
 const FOLIO_COLLAB_S3_DELETE_TIMEOUT_MS = 10_000;
 
 export {
@@ -889,6 +899,253 @@ const recoverRefusedFolioSnapshot = async ({
     } as const;
   }
   return { status: "replaced" } as const;
+};
+
+/** The pointer a room move compares against: what was read is still there. */
+type SavedFolioCollabRoom = Pick<
+  typeof folioCollabRooms.$inferSelect,
+  | "id"
+  | "generation"
+  | "baseVersionId"
+  | "docxCheckpointFileId"
+  | "docxCheckpointUpdatedAt"
+  | "yjsSnapshotFileId"
+  | "yjsSnapshotRevision"
+  | "yjsSnapshotUpdatedAt"
+>;
+
+type ReadSavedFolioCollabRoomOptions = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  propertyId: SafeId<"property">;
+};
+
+/**
+ * The file's collaboration room when everything it holds is saved in the
+ * version it edits, so a version written outside it can move it on without
+ * losing a change; null when there is no such room. Read before that write
+ * and outside its transaction, because the room's state is a stored object.
+ */
+export const readSavedFolioCollabRoom = async ({
+  safeDb,
+  organizationId,
+  workspaceId,
+  entityId,
+  propertyId,
+}: ReadSavedFolioCollabRoomOptions): Promise<
+  Result<SavedFolioCollabRoom | null, SafeDbError>
+> => {
+  const rooms = await safeDb(
+    async (tx) =>
+      await tx
+        .select({
+          id: folioCollabRooms.id,
+          generation: folioCollabRooms.generation,
+          baseVersionId: folioCollabRooms.baseVersionId,
+          sourceVersionId: folioCollabRooms.sourceVersionId,
+          savedSnapshotCut: folioCollabRooms.savedSnapshotCut,
+          seededAt: folioCollabRooms.seededAt,
+          savedVersionCreatedAt: entityVersions.createdAt,
+          docxCheckpointFileId: folioCollabRooms.docxCheckpointFileId,
+          docxCheckpointUpdatedAt: folioCollabRooms.docxCheckpointUpdatedAt,
+          yjsSnapshotFileId: folioCollabRooms.yjsSnapshotFileId,
+          yjsSnapshotRevision: folioCollabRooms.yjsSnapshotRevision,
+          yjsSnapshotUpdatedAt: folioCollabRooms.yjsSnapshotUpdatedAt,
+        })
+        .from(folioCollabRooms)
+        .innerJoin(
+          entityVersions,
+          and(
+            eq(entityVersions.id, folioCollabRooms.baseVersionId),
+            eq(entityVersions.workspaceId, folioCollabRooms.workspaceId),
+          ),
+        )
+        .where(
+          and(
+            eq(folioCollabRooms.workspaceId, workspaceId),
+            eq(folioCollabRooms.entityId, entityId),
+            eq(folioCollabRooms.propertyId, propertyId),
+            // A native record log stays bound to its source version.
+            eq(folioCollabRooms.authorityTerm, 0),
+          ),
+        )
+        .limit(1),
+  );
+  if (Result.isError(rooms)) {
+    return Result.err(rooms.error);
+  }
+  const room = rooms.value.at(0);
+  if (room === undefined) {
+    return Result.ok(null);
+  }
+  const {
+    sourceVersionId,
+    savedSnapshotCut,
+    seededAt,
+    savedVersionCreatedAt,
+    ...pointer
+  } = room;
+  // Nothing stored beyond the version the room was seeded from.
+  if (room.yjsSnapshotUpdatedAt === null) {
+    return Result.ok(pointer);
+  }
+  const snapshot = await Result.tryPromise({
+    try: async () =>
+      await readBucketObjectBoundedIfPresent({
+        bucket: envBase.S3_BUCKET,
+        key: createFileKey({
+          fileId: room.yjsSnapshotFileId,
+          mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+          organizationId,
+          workspaceId,
+        }),
+        maxBytes: FOLIO_COLLAB_SNAPSHOT_MAX_BYTES,
+        signal: AbortSignal.timeout(10_000),
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(snapshot)) {
+    // The room keeps its version, as if it held unsaved changes.
+    observeFailure(snapshot.error, {
+      sink: SAVED_ROOM_READ_FAILURE_SINK,
+      ctx: { organizationId, workspaceId, entityId },
+    });
+    return Result.ok(null);
+  }
+  // A snapshot replaced since the read cannot be told saved.
+  if (snapshot.value === null) {
+    return Result.ok(null);
+  }
+  const state = decideFolioSnapshotRecoveryState({
+    savedSnapshotCut,
+    savedVersionId: room.baseVersionId,
+    snapshotSha256Hex: hashSha256Hex(snapshot.value),
+    snapshotUpdatedAt: room.yjsSnapshotUpdatedAt,
+    savedVersionCreatedAt,
+    seededAt,
+    historicalBaseline:
+      sourceVersionId === room.baseVersionId ? "initial-seed" : "publication",
+  });
+  return Result.ok(state === "saved" ? pointer : null);
+};
+
+type MoveSavedFolioCollabRoomOptions = {
+  tx: Transaction;
+  room: SavedFolioCollabRoom;
+  versionId: SafeId<"entityVersion">;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Moves a saved room onto a version written outside it, inside that
+ * version's transaction: the next editor seeds the room from that version,
+ * and its next publish follows it. A room that stored state or published
+ * since it was read stays as it is; its next publish is refused as base
+ * changed, with its checkpoint kept. Returns whether the room moved.
+ */
+export const moveSavedFolioCollabRoom = async ({
+  tx,
+  room,
+  versionId,
+  organizationId,
+  workspaceId,
+  recordAuditEvent,
+}: MoveSavedFolioCollabRoomOptions): Promise<boolean> => {
+  const generation = room.generation + 1;
+  const now = new Date();
+  const changed = await transitionScopedCount({
+    tx,
+    spec: FOLIO_COLLAB_SEED_TRANSITIONS,
+    where:
+      and(
+        eq(folioCollabRooms.id, room.id),
+        eq(folioCollabRooms.workspaceId, workspaceId),
+        eq(folioCollabRooms.generation, room.generation),
+        eq(folioCollabRooms.authorityTerm, 0),
+        eq(folioCollabRooms.baseVersionId, room.baseVersionId),
+        eq(folioCollabRooms.docxCheckpointFileId, room.docxCheckpointFileId),
+        eq(folioCollabRooms.yjsSnapshotFileId, room.yjsSnapshotFileId),
+        eq(folioCollabRooms.yjsSnapshotRevision, room.yjsSnapshotRevision),
+      ) ?? panic("A room move requires a room predicate"),
+    options: {
+      from: ["empty", "claimed", "seeded"],
+      to: "empty",
+      set: {
+        generation,
+        updatedAt: now,
+        seedClaimedAt: null,
+        seedClaimedBy: null,
+        seededAt: null,
+        baseVersionId: versionId,
+        sourceVersionId: versionId,
+        docxCheckpointFileId: createSafeId<"userFile">(),
+        docxCheckpointSha256Hex: null,
+        docxCheckpointSnapshotSha256Hex: null,
+        docxCheckpointSizeBytes: null,
+        docxCheckpointScanWarnings: null,
+        docxCheckpointUpdatedAt: null,
+        ...retireFolioCollabSnapshot({
+          snapshotFileId: createSafeId<"userFile">(),
+          now,
+          state: "saved",
+        }),
+      },
+    },
+    recordTransitionAuditEvent: async (auditTx) => {
+      const retiredKeys = [
+        ...(room.yjsSnapshotUpdatedAt === null
+          ? []
+          : [
+              createFileKey({
+                fileId: room.yjsSnapshotFileId,
+                mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+                organizationId,
+                workspaceId,
+              }),
+            ]),
+        ...(room.docxCheckpointUpdatedAt === null
+          ? []
+          : [
+              createFileKey({
+                fileId: room.docxCheckpointFileId,
+                mimeType: DOCX_MIME_TYPE,
+                organizationId,
+                workspaceId,
+              }),
+            ]),
+      ];
+      if (retiredKeys.length > 0) {
+        await auditTx.insert(bufferObjectCleanupIntents).values(
+          retiredKeys.map((objectKey) => ({
+            id: createSafeId<"pendingUpload">(),
+            nextAttemptAt: new Date(
+              Temporal.Now.instant().epochMilliseconds +
+                FOLIO_COLLAB_SNAPSHOT_CLEANUP_GRACE_MS,
+            ),
+            objectKey,
+            organizationId,
+            status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+            workspaceId,
+          })),
+        );
+      }
+      await recordAuditEvent(auditTx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.FOLIO_COLLAB_ROOM,
+        resourceId: room.id,
+        changes: {
+          generation: { old: room.generation, new: generation },
+          baseVersionId: { old: room.baseVersionId, new: versionId },
+        },
+        metadata: { kind: "base-replaced" },
+      });
+    },
+  });
+  return changed > 0;
 };
 
 export const loadFolioCollabSnapshotBytes = async (

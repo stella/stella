@@ -53,6 +53,10 @@ import {
 } from "@/api/lib/entities/buffer-write-authority";
 import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  moveSavedFolioCollabRoom,
+  readSavedFolioCollabRoom,
+} from "@/api/lib/folio-collab-rooms";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 
 /** The link as the pull read it; every write is fenced on `generation`. */
@@ -440,6 +444,56 @@ const inspectFailureOutcome = async (
   return Result.ok({ type: PULL_OUTCOME.retry, error });
 };
 
+/** SharePoint's file holds the content the link last matched. */
+const settleUnchanged = async (
+  writer: PullWriter,
+  link: PullableLink,
+  remote: RemoteRecord,
+): Promise<Result<PullOutcome, SafeDbError>> => {
+  const settled = await writer.safeDb(async (tx) => {
+    await authorizeBufferWrite(writer.authority, tx);
+    return await settleInSync({ tx, writer, link, remote, version: null });
+  });
+  return settled.map((inSync) =>
+    inSync ? { type: PULL_OUTCOME.inSync } : SUPERSEDED,
+  );
+};
+
+/**
+ * A collaboration room idle on the version a pull replaces moves on with
+ * it, so its next editor starts from SharePoint's file and can publish
+ * again. The room is read before the write; the step this returns runs in
+ * the version's transaction.
+ */
+const readRoomMove = async (
+  writer: PullWriter,
+  link: PullableLink,
+  propertyId: SafeId<"property">,
+) => {
+  const room = await readSavedFolioCollabRoom({
+    safeDb: writer.safeDb,
+    organizationId: writer.organizationId,
+    workspaceId: writer.workspaceId,
+    entityId: link.entityId,
+    propertyId,
+  });
+  return room.map(
+    (saved) => async (tx: Transaction, versionId: SafeId<"entityVersion">) => {
+      if (saved === null) {
+        return;
+      }
+      await moveSavedFolioCollabRoom({
+        tx,
+        room: saved,
+        versionId,
+        organizationId: writer.organizationId,
+        workspaceId: writer.workspaceId,
+        recordAuditEvent: writer.recordAuditEvent,
+      });
+    },
+  );
+};
+
 /** The version's transaction was rolled back: the link moved meanwhile. */
 const ROLLED_BACK_SUPERSEDED = Symbol("rolled-back-superseded");
 
@@ -558,16 +612,7 @@ export const pullLink = async ({
   const contentHash = sha256Hex(bytes.value);
   const remote = { remoteEtag: eTag, remoteCtag: cTag, webUrl };
   if (contentHash === link.remoteContentHash) {
-    const settled = await writer.safeDb(async (tx) => {
-      await authorizeBufferWrite(writer.authority, tx);
-      return await settleInSync({ tx, writer, link, remote, version: null });
-    });
-    if (Result.isError(settled)) {
-      return Result.err(settled.error);
-    }
-    return Result.ok(
-      settled.value ? { type: PULL_OUTCOME.inSync } : SUPERSEDED,
-    );
+    return await settleUnchanged(writer, link, remote);
   }
 
   const inspected = await inspectDriveItemBytes({
@@ -590,6 +635,10 @@ export const pullLink = async ({
     webUrl,
     contentHash,
   } satisfies SharepointSource;
+  const moveRoom = await readRoomMove(writer, link, writable.filePropertyId);
+  if (Result.isError(moveRoom)) {
+    return Result.err(moveRoom.error);
+  }
   const rolledBack = { superseded: false };
   const written = await storeOrFail(
     DRIVE_ITEM_SURFACE.pull,
@@ -628,6 +677,7 @@ export const pullLink = async ({
             localVersionId: writable.expectedCurrentVersionId,
             remoteVersionId: entityVersionId,
           });
+          await moveRoom.value(tx, entityVersionId);
         },
       }),
     // The writer's safeDb reports the hook's rollback as an unhandled

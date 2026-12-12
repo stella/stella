@@ -15,6 +15,7 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
@@ -44,6 +45,8 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import { envBase } from "@/api/env-base";
+import joinFolioCollabRoom from "@/api/handlers/entities/join-folio-collab-room";
 import resolveSharepointConflict from "@/api/handlers/sharepoint/conflicts/resolve";
 import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
 import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
@@ -55,10 +58,20 @@ import {
   recognisePushConservatively,
   syncedPushableLink,
 } from "@/api/handlers/sharepoint/sync/push-link";
+import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { delegatedReadScopes } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { reserveObjectCleanupIntent } from "@/api/lib/buffer-intent-reconciliation";
+import {
+  loadPublicationPreliminary,
+  publishCheckpointInTransaction,
+} from "@/api/lib/entity-versions/publish-folio-collab-checkpoint";
+import { createFileKey } from "@/api/lib/file-key";
+import { allocateFileObject } from "@/api/lib/files/file-object-ids";
+import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { secretSchema } from "@/api/lib/secret-brands";
 import {
   createFakeGraph,
@@ -68,6 +81,7 @@ import {
 } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -82,6 +96,7 @@ import {
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -128,14 +143,27 @@ testState.beforeAll(async () => {
   ids = fixture.ids;
 });
 
+type FakeGraphItem = Parameters<FakeGraph["put"]>[2];
+
+/** A Word file, which the collaborative editor opens, holding `text`. */
+const wordItem = async (
+  tags: (typeof TAGS)[keyof typeof TAGS],
+  text: string,
+): Promise<FakeGraphItem> => ({
+  ...tags,
+  bytes: await minimalDocx(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`),
+  fileType: { extension: "docx", mimeType: DOCX_MIME_TYPE },
+});
+
 /**
  * A linked document (synced unless told otherwise) whose current version its
  * file does not hold yet: the link names no synced version.
  */
 const seedUnpushedDocument = async (
   mode: SharepointFileLinkMode = SHAREPOINT_FILE_LINK_MODE.synced,
+  original: FakeGraphItem = TAGS.original,
 ): Promise<SafeId<"entity">> => {
-  graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
+  graph.put(DRIVE_ID, ITEM_ID, original);
   const imported = (
     await importSharepointDocument(fixture, {
       graph,
@@ -292,6 +320,109 @@ const pushWith = async (
     graph.fetch,
     await pushCallWith(entityId, recognise, afterRead),
   );
+
+const roomOf = async (entityId: SafeId<"entity">) =>
+  (
+    await testDb
+      .select()
+      .from(folioCollabRooms)
+      .where(eq(folioCollabRooms.entityId, entityId))
+  ).at(0) ?? panic("The document has no collaboration room");
+
+/** Member A1 opens the document in the editor, joining its room. */
+const joinRoom = async (
+  entityId: SafeId<"entity">,
+  propertyId: SafeId<"property">,
+) =>
+  await joinFolioCollabRoom.handler(
+    createTestHandlerContext<Parameters<typeof joinFolioCollabRoom.handler>[0]>(
+      {
+        ...callAsA1(entityId),
+        body: { entityId, propertyId },
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1, email: "editor@example.test" },
+        memberRole: sessionMemberRole("owner"),
+        request: new Request("https://example.test/join"),
+        route:
+          "/v1/entities/:workspaceId/folio-collab-rooms/join" satisfies ApiRoutePath,
+      },
+    ),
+  );
+
+/** Publishes a checkpoint of the room at `generation`, as its editor does. */
+const publishRoom = async (
+  roomId: SafeId<"folioCollabRoom">,
+  generation: number,
+) => {
+  const checkpointHash = "c".repeat(64);
+  const checkpointFileId = createSafeId<"userFile">();
+  const sourceFileId = allocateFileObject();
+  const fileKey = (fileId: string) =>
+    createFileKey({
+      fileId,
+      mimeType: DOCX_MIME_TYPE,
+      organizationId: ids.orgA,
+      workspaceId: ids.wsA1,
+    });
+  const safeDb = safeDbOf();
+  const cleanupIntentId = (
+    await reserveObjectCleanupIntent({
+      objectKey: fileKey(sourceFileId),
+      organizationId: ids.orgA,
+      safeDb,
+      workspaceId: ids.wsA1,
+    })
+  ).unwrap();
+  await testDb
+    .update(folioCollabRooms)
+    .set({
+      docxCheckpointFileId: checkpointFileId,
+      docxCheckpointSha256Hex: checkpointHash,
+      docxCheckpointSizeBytes: 1,
+      docxCheckpointUpdatedAt: new Date(testClock.now()),
+    })
+    .where(eq(folioCollabRooms.id, roomId));
+  const cut = {
+    roomId,
+    expectedGeneration: generation,
+    expectedSha256Hex: checkpointHash,
+    idempotencyKey: Bun.randomUUIDv7(),
+  };
+  return (
+    await safeDb(async (scopedTx) => {
+      const tx =
+        asTestRaw<Parameters<typeof publishCheckpointInTransaction>[0]["tx"]>(
+          scopedTx,
+        );
+      const preliminary = await loadPublicationPreliminary({
+        cut,
+        tx,
+        workspaceId: ids.wsA1,
+      });
+      if (preliminary.status !== "checkpoint") {
+        return panic("The room holds no checkpoint", { preliminary });
+      }
+      return await publishCheckpointInTransaction({
+        body: cut,
+        checkpointKey: fileKey(checkpointFileId),
+        checkpointRoom: preliminary.room,
+        organizationId: ids.orgA,
+        recordAuditEvent,
+        source: {
+          cleanupIntentId,
+          fileId: sourceFileId,
+          key: fileKey(sourceFileId),
+          organizationId: ids.orgA,
+        },
+        storedSha256Hex: checkpointHash,
+        storedSizeBytes: 1,
+        tx,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+      });
+    })
+  ).unwrap();
+};
 
 const refusalOf = (answer: unknown) => {
   if (!(answer instanceof HttpStatusResponse)) {
@@ -591,6 +722,111 @@ describe("pushing a document to its file", () => {
         status: "open",
       },
     ]);
+  });
+
+  test("a room idle on the refused version moves to SharePoint's: the next editor starts from it and can publish", async () => {
+    const entityId = await seedUnpushedDocument(
+      SHAREPOINT_FILE_LINK_MODE.synced,
+      await wordItem(TAGS.original, "Engagement letter"),
+    );
+    await grantWrite();
+    const { versionId: refusedVersionId, propertyId } =
+      await currentDocumentFile(fixture, entityId);
+    await openCollabRoom(fixture, entityId);
+    const before = await roomOf(entityId);
+    graph.put(
+      DRIVE_ID,
+      ITEM_ID,
+      await wordItem(TAGS.edited, "Engagement letter, edited in SharePoint"),
+    );
+    refusalOf(await push(entityId));
+
+    await testDb
+      .update(folioCollabRooms)
+      .set({ lastActivityAt: new Date(0) })
+      .where(eq(folioCollabRooms.entityId, entityId));
+    await checkForChanges(entityId);
+
+    const { versionId: pulledVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    expect(pulledVersionId).not.toBe(refusedVersionId);
+    expect(await roomOf(entityId)).toMatchObject({
+      baseVersionId: pulledVersionId,
+      sourceVersionId: pulledVersionId,
+      seedState: "empty",
+      generation: before.generation + 1,
+    });
+
+    const joined = await joinRoom(entityId, propertyId);
+    expect(joined).toMatchObject({
+      roomId: before.id,
+      baseVersionId: pulledVersionId,
+      shouldSeed: true,
+      snapshotRecovery: "none",
+    });
+    const generation =
+      "generation" in joined
+        ? joined.generation
+        : panic("The editor could not join the room", { joined });
+
+    const published = await publishRoom(before.id, generation);
+    const publishedVersionId =
+      published.status === "created"
+        ? published.versionId
+        : panic("The room's checkpoint was not published", { published });
+    expect(await currentDocumentFile(fixture, entityId)).toMatchObject({
+      versionId: publishedVersionId,
+    });
+  });
+
+  test("a room holding changes no version saved keeps its version when SharePoint's file replaces the refused one", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await openCollabRoom(fixture, entityId);
+    const before = await roomOf(entityId);
+    // Edits stored after the room's seed, idle since, and never published.
+    s3.put(
+      envBase.S3_BUCKET,
+      createFileKey({
+        fileId: before.yjsSnapshotFileId,
+        mimeType: FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+      }),
+      new Uint8Array([1, 2, 3]),
+      FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE,
+    );
+    await testDb
+      .update(folioCollabRooms)
+      .set({
+        seedState: "seeded",
+        seedClaimedAt: new Date(0),
+        seededAt: new Date(0),
+        yjsSnapshotRevision: 1,
+        yjsSnapshotSizeBytes: 3,
+        yjsSnapshotUpdatedAt: sql`now() + interval '1 minute'`,
+        lastActivityAt: new Date(0),
+      })
+      .where(eq(folioCollabRooms.id, before.id));
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    refusalOf(await push(entityId));
+
+    expect(await currentDocumentFile(fixture, entityId)).not.toMatchObject({
+      versionId: refusedVersionId,
+    });
+    expect(await roomOf(entityId)).toMatchObject({
+      baseVersionId: refusedVersionId,
+      generation: before.generation,
+      yjsSnapshotFileId: before.yjsSnapshotFileId,
+      yjsSnapshotRevision: 1,
+    });
   });
 
   test("a conflict decided while it waits is not opened again when SharePoint's version arrives", async () => {
