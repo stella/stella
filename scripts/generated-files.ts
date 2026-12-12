@@ -230,6 +230,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/scripts/lib/*",
     "apps/api/scripts/seed-content/*",
     "apps/api/src/agent-auth/*",
+    "apps/api/src/env-aws.ts",
     "apps/api/src/lib/auth/feature-access/route.ts",
     "apps/api/src/lib/aws/*",
     "apps/api/src/lib/bbox/*",

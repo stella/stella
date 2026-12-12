@@ -412,9 +412,6 @@ type ResolveAwsRuntimeCredentialsOptions = {
 
 export type AwsRuntimeCredentials = S3Credentials;
 
-export const readAwsRuntimeEnv = (): Record<string, string | undefined> =>
-  process.env;
-
 export const resolveAwsRuntimeCredentials = async ({
   fetchImpl = fetch,
   runtimeEnv,
