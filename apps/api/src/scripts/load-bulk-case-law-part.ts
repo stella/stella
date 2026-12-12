@@ -27,10 +27,12 @@ import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
 import { runBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { foldCaseLawPopulationAfterChunk } from "@/api/lib/case-law/population-fold";
 import {
   fenceCaseLawBulkLoadWrites,
   tryHoldCaseLawBulkLoadRun,
@@ -147,6 +149,7 @@ await runScriptWithErrorOutput(async () => {
     clock,
     warn: logger.warn,
   });
+  const subject = createSafeId<"systemScriptRun">();
   const outcome = await runBulkLoadPart({
     objects: s3.objects,
     tagLoaded: s3.tagLoaded,
@@ -172,9 +175,16 @@ await runScriptWithErrorOutput(async () => {
         workTimeoutMs: CORPUS_UPLOAD_INTENT_LEASE_MS,
         // Checked after the lane wait, right before the chunk writes; each
         // write transaction then holds the key itself.
-        work: async ({ ingestionDb }, signal) => {
+        work: async ({ ingestionDb, rootDb }, signal) => {
           await assertCaseLawBulkLoadRunHeld(mark);
-          return await work(fenceCaseLawBulkLoadWrites(ingestionDb), signal);
+          return await work(fenceCaseLawBulkLoadWrites(ingestionDb), signal, {
+            foldPopulation: async () =>
+              await foldCaseLawPopulationAfterChunk({
+                rootDb,
+                subject,
+                signal,
+              }),
+          });
         },
       });
       return ran.status === "ran"

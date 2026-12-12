@@ -1,5 +1,4 @@
-import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { Result } from "better-result";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
@@ -8,7 +7,7 @@ import {
 } from "@/api/db/backfill-runtime";
 import { loadGateHealthConfig } from "@/api/env-online-index";
 import { CASE_LAW_POPULATION_FOLD_BATCH_LIMIT } from "@/api/lib/case-law/population-count-limits";
-import { executedRows } from "@/api/lib/db/executed-rows";
+import { foldCaseLawPopulationStep } from "@/api/lib/case-law/population-fold";
 import {
   logSchedulerBackfillStatus,
   SCHEDULER_BACKFILL_IDS,
@@ -18,8 +17,6 @@ import {
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
-import { recordSystemAudit } from "@/api/lib/system-audit/record";
-import { isRecord } from "@/api/lib/type-guards";
 
 export const FOLD_CASE_LAW_POPULATION_COUNTS_TASK =
   "caseLaw.foldPopulationCounts" as const;
@@ -86,41 +83,15 @@ export const createCaseLawPopulationFoldTask =
             boundedSignal.throwIfAborted();
             const result = await runtime.step(async ({ tx, size }) => {
               boundedSignal.throwIfAborted();
-              // The calendar queue is folded beside the population queue, by
-              // its own lock, in the same bounded transaction.
-              const row = executedRows(
-                await tx.execute(sql`
-              SELECT population.folded AS population,
-                calendar.folded AS calendar,
-                population.done AND calendar.done AS done,
-                calendar.busy AS busy
-              FROM public.fold_case_law_population_counts(${size}) population,
-                public.fold_case_law_calendar_counts(${size}) calendar
-            `),
-              ).find(isRecord);
-              if (
-                !row ||
-                typeof row["population"] !== "number" ||
-                typeof row["calendar"] !== "number" ||
-                typeof row["done"] !== "boolean" ||
-                typeof row["busy"] !== "boolean"
-              ) {
-                return panic("Invalid case-law population fold result");
-              }
-              await recordSystemAudit(tx, "system:case-law-population-fold", {
-                subject: runId,
-                counts: {
-                  deltas: row["population"],
-                  calendarDeltas: row["calendar"],
-                },
-              });
+              const { population, calendar, done, busy } =
+                await foldCaseLawPopulationStep(tx, { size, subject: runId });
               return {
                 cursor: null,
-                done: row["done"],
+                done,
                 value: {
-                  folded: row["population"] + row["calendar"],
-                  done: row["done"],
-                  busy: row["busy"],
+                  folded: population + calendar,
+                  done,
+                  busy,
                 },
               };
             });

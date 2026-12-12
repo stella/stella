@@ -28,7 +28,7 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-sitemap-files",
   "apps/api/src/lib/legal-search/statute-sitemap-shard-refresh.ts":
     "system:statute-sitemap-refresh",
-  "apps/api/src/lib/scheduler/tasks/case-law-population-fold.ts":
+  "apps/api/src/lib/case-law/population-fold.ts":
     "system:case-law-population-fold",
   "apps/api/src/lib/scheduler/tasks/corpus-projection-revision-sweep.ts":
     "system:corpus-projection-revision-sweep",

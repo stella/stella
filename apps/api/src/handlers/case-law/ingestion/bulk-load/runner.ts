@@ -52,12 +52,20 @@ import {
 import type { BulkPartClaim } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { SETTLED_DECISION_CHUNK_MAX } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { PopulationFoldSummary } from "@/api/lib/case-law/population-fold";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
-import { isPgError, PG_ERROR, pgCancellation } from "@/api/lib/pg-error";
+import {
+  getPgErrorCode,
+  isPgError,
+  PG_ERROR,
+  pgCancellation,
+} from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
+
+type BulkLoadLane = { foldPopulation: () => Promise<PopulationFoldSummary> };
 
 /**
  * The write door: each call runs its work with write handles, holding the
@@ -66,7 +74,11 @@ import { isRecord } from "@/api/lib/type-guards";
  * held past the door's wait.
  */
 export type BulkLoadWriteDoor = <T>(
-  work: (scopedDb: ScopedDb, laneSignal: AbortSignal) => Promise<T>,
+  work: (
+    scopedDb: ScopedDb,
+    laneSignal: AbortSignal,
+    lane: BulkLoadLane,
+  ) => Promise<T>,
 ) => Promise<{ type: "ran"; value: T } | { type: "busy" }>;
 
 /** How chunks are sized and retried. */
@@ -331,6 +343,11 @@ type ChunkAttempt =
   | {
       type: "committed";
       loaded: LoadedBulkChunk;
+      foldMs: number;
+      fold:
+        | PopulationFoldSummary
+        | { outcome: "failed" }
+        | { outcome: "cancelled" };
       chunkMs: number;
       sleepMs: number;
     }
@@ -354,6 +371,95 @@ const operatorCancelled = (
   type: "stopped",
   stop: { type: "operator-cancelled", shardId, fromRecord, phase },
 });
+
+type CommittedChunk = Extract<ChunkAttempt, { type: "committed" }>;
+
+const timingLogFields = ({ loaded }: CommittedChunk) => {
+  const { phases, ...timings } = loaded.timings;
+  return {
+    ...timings,
+    phaseObservationOrderMs: phases.observationOrderMs,
+    phaseClaimMs: phases.claimMs,
+    phaseProjectionLockMs: phases.projectionLockMs,
+    phaseGenerationRefusalMs: phases.generationRefusalMs,
+    phasePrecheckMs: phases.precheckMs,
+    phaseWriteMs: phases.writeMs,
+    phaseDependentsMs: phases.dependentsMs,
+    phaseRecordMs: phases.recordMs,
+    phaseCommitMs: phases.commitMs,
+  };
+};
+
+const foldSummaryOf = (
+  fold: CommittedChunk["fold"],
+): PopulationFoldSummary | null => {
+  switch (fold.outcome) {
+    case "done":
+    case "contended":
+    case "bounded":
+      return fold;
+    case "failed":
+    case "cancelled":
+      return null;
+    default: {
+      fold satisfies never;
+      return panic("Unhandled population fold outcome", fold);
+    }
+  }
+};
+
+const foldLogFields = ({ fold, foldMs }: CommittedChunk) => {
+  const summary = foldSummaryOf(fold);
+  return {
+    foldMs,
+    foldOutcome: fold.outcome,
+    foldDeltas: summary?.deltas ?? null,
+    foldCalendarDeltas: summary?.calendarDeltas ?? null,
+    foldSteps: summary?.steps ?? null,
+  };
+};
+
+const foldCommittedChunk = async (
+  context: RunContext,
+  {
+    lane,
+    signal,
+    shardId,
+    fromRecord,
+  }: {
+    lane: BulkLoadLane;
+    signal: AbortSignal;
+    shardId: string;
+    fromRecord: number;
+  },
+): Promise<CommittedChunk["fold"]> => {
+  const fold = await Result.tryPromise({
+    try: async () => await lane.foldPopulation(),
+    catch: (cause: unknown) => cause,
+  });
+  if (fold.isOk()) {
+    return fold.value;
+  }
+  signal.throwIfAborted();
+  context.signal?.throwIfAborted();
+  const cause = fold.error;
+  const cancellation = pgCancellation(cause);
+  if (cancellation === "user_request") {
+    return { outcome: "cancelled" };
+  }
+  if (cancellation === "unknown") {
+    return panic("A bulk load fold was cancelled", cause);
+  }
+  // The ledger already advanced. A fold timeout must never resize
+  // or replay this chunk. The scheduler can drain what remains.
+  context.log("case_law.bulk_load.population_fold_failed", {
+    shardId,
+    fromRecord,
+    errorClass: errorTag(cause),
+    sqlState: getPgErrorCode(cause),
+  });
+  return { outcome: "failed" };
+};
 
 /** One try of one chunk: prepare it from the shard, then load it. */
 const attemptChunk = async (
@@ -385,12 +491,12 @@ const attemptChunk = async (
     return { type: "stopped", stop: refusedStop(prepared.error) };
   }
   const settled: {
-    chunk?: Extract<ChunkAttempt, { type: "committed" }>;
+    chunk?: CommittedChunk;
     signal?: AbortSignal;
   } = {};
   const ran = await Result.tryPromise({
     try: async () =>
-      await context.write(async (scopedDb, signal) => {
+      await context.write(async (scopedDb, signal, lane) => {
         signal.throwIfAborted();
         const admission = await context.chunks.recheck();
         signal.throwIfAborted();
@@ -443,14 +549,28 @@ const attemptChunk = async (
         const loaded = load.value;
         const chunkMs = performance.now() - started;
         if (loaded.isOk()) {
-          const committed = {
-            type: "committed" as const,
+          // A lane deadline during the fold cannot undo the acknowledged commit.
+          const committed: CommittedChunk = {
+            type: "committed",
             loaded: loaded.value,
             chunkMs,
             sleepMs: admission.sleepMs,
+            foldMs: 0,
+            fold: { outcome: "failed" },
           };
           settled.chunk = committed;
           settled.signal = signal;
+          const foldStarted = performance.now();
+          try {
+            committed.fold = await foldCommittedChunk(context, {
+              lane,
+              signal,
+              shardId: key.shardId,
+              fromRecord,
+            });
+          } finally {
+            committed.foldMs = Math.round(performance.now() - foldStarted);
+          }
           return committed;
         }
         signal.throwIfAborted();
@@ -654,7 +774,6 @@ const loadNextChunk = async (
         chunkMs: tried.chunkMs,
         gateHoldMs: tried.loaded.timings.gateHoldMs,
       });
-      const { phases, ...timings } = tried.loaded.timings;
       context.log("case_law.bulk_load.chunk_committed", {
         shardId: shard.key.shardId,
         fromRecord,
@@ -662,16 +781,8 @@ const loadNextChunk = async (
         inserted: tried.loaded.inserted,
         excepted: tried.loaded.exceptions.length,
         chunkMs: Math.round(tried.chunkMs),
-        ...timings,
-        phaseObservationOrderMs: phases.observationOrderMs,
-        phaseClaimMs: phases.claimMs,
-        phaseProjectionLockMs: phases.projectionLockMs,
-        phaseGenerationRefusalMs: phases.generationRefusalMs,
-        phasePrecheckMs: phases.precheckMs,
-        phaseWriteMs: phases.writeMs,
-        phaseDependentsMs: phases.dependentsMs,
-        phaseRecordMs: phases.recordMs,
-        phaseCommitMs: phases.commitMs,
+        ...timingLogFields(tried),
+        ...foldLogFields(tried),
         ...counters,
         walBytesPerDecision: delta === null ? null : delta.walBytes / decisions,
         tuplesInsertedPerDecision:
@@ -679,6 +790,9 @@ const loadNextChunk = async (
         tuplesUpdatedPerDecision:
           delta === null ? null : delta.tuplesUpdated / decisions,
       });
+      if (tried.fold.outcome === "cancelled") {
+        return operatorCancelled(shard.key.shardId, fromRecord, "chunk");
+      }
       if (stop !== null) {
         return { type: "stopped", stop };
       }
