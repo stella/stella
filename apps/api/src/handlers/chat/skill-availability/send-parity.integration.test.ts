@@ -31,7 +31,6 @@ import { SEARCH_ALL_PAST_CHATS_TOOL_NAME } from "@/api/handlers/chat/tools/past-
 import { WEB_SEARCH_TOOL_NAME } from "@/api/handlers/chat/tools/web-search-tools";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -41,6 +40,7 @@ import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import {
   createTestHandlerContext,
+  createTestOrgAISettingsGetter,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -200,7 +200,7 @@ const callerContext = () => ({
   getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
     workspaces().find(({ id }) => id === workspaceId) ?? null,
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig,
+  getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
   safeDb,
   scopedDb,
   set: { headers: {}, status: 200 },
@@ -328,10 +328,7 @@ const sendAccepts = async (chat: Chat): Promise<ReadonlySet<string>> => {
         data: forwardedProps,
       },
       createAuditRecorder: () => async () => undefined,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu" as const,
       pinServerValidatedWorkspaceId: () => false,
-      promptCachingEnabled: false,
       recordAuditEvent: async () => undefined,
       request: new Request("http://localhost/v1/chat"),
       route: "/v1/chat" satisfies ApiRoutePath,

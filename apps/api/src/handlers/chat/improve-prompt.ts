@@ -62,18 +62,21 @@ export const createImprovePrompt = (
   createSafeRootHandler(
     config,
     async function* ({
-      orgAIConfigStatus,
       actionSignal,
       body,
-      orgAIConfig,
-      managedAIResidency,
       modelAdmission,
-      promptCachingEnabled,
       request,
       safeDb,
       session,
       user,
+      getOrgAISettings,
     }) {
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

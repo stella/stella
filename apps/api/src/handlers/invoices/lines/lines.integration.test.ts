@@ -42,7 +42,6 @@ import { exportPdfHandler } from "@/api/handlers/time-entries/pdf/export";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import {
   AUDIT_ACTION,
@@ -57,6 +56,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { cents, type CentsAmount } from "@/api/lib/money";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   ISSUABLE_BUYER_PARTICULARS,
   ISSUABLE_SELLER_PARTICULARS,
@@ -1603,11 +1603,8 @@ const contextFor = <TContext extends SafeHandlerLogContext>(
     body,
     createAuditRecorder: () => recordAuditEvent,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     params,
-    promptCachingEnabled: false,
     recordAuditEvent,
     request: new Request(`https://example.test/workspaces/${ids.wsA1}`),
     route: invoiceRouteForHandler(_handler),

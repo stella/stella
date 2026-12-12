@@ -87,10 +87,10 @@ describe("the context a capability handler receives", () => {
       recordAuditEvent: async () => undefined,
     });
 
-  const handlerContext = async (
+  const handlerContext = (
     credentialPermissions: AuthorizedMcpRequestContext["credentialPermissions"],
   ) =>
-    await capabilityHandlerContext({
+    capabilityHandlerContext({
       capabilityId: "views.create",
       context: contextWith(credentialPermissions),
       input: { body: {}, params: {}, query: {} },
@@ -100,8 +100,8 @@ describe("the context a capability handler receives", () => {
 
   // Every handler-level decision reads this field, so carrying the credential
   // here is what keeps a narrowed key narrow inside compound handlers.
-  test("carries a narrowed credential's own set", async () => {
-    const handlerCtx = await handlerContext({ view: ["create"] });
+  test("carries a narrowed credential's own set", () => {
+    const handlerCtx = handlerContext({ view: ["create"] });
 
     expect(shape(readAuthorizedMemberRole(handlerCtx))).toEqual({
       role: "owner",
@@ -109,8 +109,8 @@ describe("the context a capability handler receives", () => {
     });
   });
 
-  test("carries a session credential when the credential has no set", async () => {
-    const handlerCtx = await handlerContext(undefined);
+  test("carries a session credential when the credential has no set", () => {
+    const handlerCtx = handlerContext(undefined);
 
     expect(shape(readAuthorizedMemberRole(handlerCtx))).toEqual({
       role: "owner",

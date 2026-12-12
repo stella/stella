@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   type SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_REFUSAL_CODE,
@@ -42,6 +43,7 @@ import {
   resolveEntityVersionFile,
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 type SharepointLinkPushResult =
   (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT];
@@ -221,13 +223,21 @@ const pushSharepointLink = createSafeHandler(
               recognise: recognisePushConservatively,
               now: new Date(),
             })
-          ).andThen((pushed) =>
+          ).andThen((pushed) => {
+            if (pushed.type !== PUSH_OUTCOME.refused) {
+              return Result.ok(pushed);
+            }
+            // A refusal can move the link's status, and only a successful
+            // answer is announced for the route: open views read the link
+            // again.
+            broadcastWorkspaceResourceSetUpdated(
+              workspaceId,
+              RESOURCE_TYPE.ENTITY,
+            );
             // A refusal fails the call, so a revoked grant marks the
             // connection for reconnect.
-            pushed.type === PUSH_OUTCOME.refused
-              ? Result.err(writeRefusalError(pushed.refusal))
-              : Result.ok(pushed),
-          ),
+            return Result.err(writeRefusalError(pushed.refusal));
+          }),
       }),
     );
     switch (outcome.type) {

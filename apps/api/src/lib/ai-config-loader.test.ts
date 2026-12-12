@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { withoutContentEncryptionKeyForTesting } from "@/api/env-content-encryption";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
@@ -9,18 +11,22 @@ import {
   unreadableOrgAIConfig,
 } from "@/api/lib/ai-config-crypto";
 import {
+  createOrgAISettingsGetter,
   installDiscardedProviderErrorObserverForTest,
   loadOrgAIConfig,
   loadOrgAISettings,
   loadOrgSettingsForAuth,
+  type OrgSettingsForAuth,
 } from "@/api/lib/ai-config-loader";
 import {
   decryptOrgAIConfigRow,
+  ORG_AI_CONFIG_STATUS,
   resolvePromptCachingPreference,
 } from "@/api/lib/ai-config-loader-core";
 import * as aiConfigLoaderCore from "@/api/lib/ai-config-loader-core";
 import * as captureModule from "@/api/lib/analytics/capture";
 import { toSafeId } from "@/api/lib/branded-types";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -56,11 +62,82 @@ const decryptAIConfigMock = mock(async () => Result.ok(decryptedAIConfig));
 
 beforeEach(() => {
   decryptAIConfigMock.mockClear();
-  decryptAIConfigMock.mockClear();
 });
 
 const organizationId = toSafeId<"organization">("org_loader_test");
 const userId = toSafeId<"user">("user_loader_test");
+
+describe("createOrgAISettingsGetter", () => {
+  test("loads lazily and reuses the result for sequential and concurrent consumers", async () => {
+    const settings = {
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      promptCachingEnabled: false,
+      managedAIResidency: "eu",
+    } satisfies OrgSettingsForAuth;
+    const load = mock(async () => settings);
+    const getSettings = createOrgAISettingsGetter(load);
+
+    expect(load).not.toHaveBeenCalled();
+    const [firstResult, concurrentResult] = await Promise.all([
+      getSettings(),
+      getSettings(),
+    ]);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(firstResult).toBe(concurrentResult);
+    expect(await getSettings()).toBe(firstResult);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  test("memoizes unreadable settings and rejected loads", async () => {
+    const unreadable = {
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+      promptCachingEnabled: null,
+      managedAIResidency: null,
+    } as const;
+    const loadUnreadable = mock(async () => unreadable);
+    const getUnreadable = createOrgAISettingsGetter(loadUnreadable);
+    expect(await getUnreadable()).toBe(unreadable);
+    expect(await getUnreadable()).toBe(unreadable);
+    expect(loadUnreadable).toHaveBeenCalledTimes(1);
+
+    const failure = new DatabaseError({ message: "settings unavailable" });
+    const loadRejected = mock(async () => await Promise.reject(failure));
+    const getRejected = createOrgAISettingsGetter(loadRejected);
+    const [firstError, secondError] = await Promise.all([
+      rejectionOf(getRejected()),
+      rejectionOf(getRejected()),
+    ]);
+    expect(firstError).toBe(failure);
+    expect(secondError).toBe(failure);
+    expect(await rejectionOf(getRejected())).toBe(failure);
+    expect(loadRejected).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps independent callers isolated", async () => {
+    const loadFirst = mock(async () => ({
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      promptCachingEnabled: false,
+      managedAIResidency: "eu" as const,
+    }));
+    const loadSecond = mock(async () => ({
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      promptCachingEnabled: true,
+      managedAIResidency: "us" as const,
+    }));
+    const getFirst = createOrgAISettingsGetter(loadFirst);
+    const getSecond = createOrgAISettingsGetter(loadSecond);
+
+    const [first, second] = await Promise.all([getFirst(), getSecond()]);
+    expect(first.promptCachingEnabled).toBe(false);
+    expect(second.promptCachingEnabled).toBe(true);
+    expect(loadFirst).toHaveBeenCalledTimes(1);
+    expect(loadSecond).toHaveBeenCalledTimes(1);
+  });
+});
 
 type SettingsRow = {
   aiConfigEncrypted: Buffer | null;

@@ -29,11 +29,11 @@ import voidPayment from "@/api/handlers/invoices/payments/void";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import updateInvoice from "@/api/handlers/invoices/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   removeIssuingSeller,
   seedIssuingSeller,
@@ -127,10 +127,7 @@ const contextFor = <TContext extends SafeHandlerLogContext>(
     params: options.params,
     createAuditRecorder: () => recordAuditEvent,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     recordAuditEvent,
     request: new Request(`https://example.test/workspaces/${ids.wsA1}`),
     route:

@@ -152,6 +152,8 @@ const SHAREPOINT_FILE_LINK_STATUSES = [
   SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
   SHAREPOINT_FILE_LINK_STATUS.accessLost,
   SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+  SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
+  SHAREPOINT_FILE_LINK_STATUS.pushRefused,
 ] as const;
 const SHAREPOINT_FILE_LINK_FAILURES = [
   SHAREPOINT_FILE_LINK_FAILURE.notAFile,
@@ -360,6 +362,22 @@ export const sharepointFileLinks = p.pgTable(
         pull_failed: {
           required: [table.seenEtag, table.seenAt, table.failureCode],
           absent: [table.observedAt],
+        },
+        push_blocked: {
+          absent: [
+            table.seenEtag,
+            table.seenAt,
+            table.observedAt,
+            table.failureCode,
+          ],
+        },
+        push_refused: {
+          absent: [
+            table.seenEtag,
+            table.seenAt,
+            table.observedAt,
+            table.failureCode,
+          ],
         },
       },
     }),

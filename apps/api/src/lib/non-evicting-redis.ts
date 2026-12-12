@@ -5,10 +5,17 @@ import type {
   ValkeySendCall,
   ValkeySendOf,
 } from "@stll/redis-config/commands";
+import {
+  readStorePolicyReply,
+  type StorePolicyObservation,
+} from "@stll/redis-config/store-policy";
 
 import { detached } from "@/api/lib/analytics/capture";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
-import { RedisClientClosedError } from "@/api/lib/errors/tagged-errors";
+import {
+  RedisClientClosedError,
+  TimeoutError,
+} from "@/api/lib/errors/tagged-errors";
 import { withCommandTimeout } from "@/api/lib/rate-limit/redis-command-timeout";
 
 const POLICY_COMMAND_TIMEOUT_MS = 250;
@@ -24,13 +31,11 @@ type RedisCommands = {
 
 type CheckedConnection = {
   client: RedisCommands;
-  policy: StorePolicyObservation;
+  /** `pending` until the connection's first inspection settles. */
+  policy: StorePolicyObservation | { status: "pending" };
   checking: Promise<void> | undefined;
   generation: number;
 };
-
-export type StorePolicyObservation =
-  { status: "allowed" } | { status: "unknown" } | { status: "refused" };
 
 export type NonEvictingRedisClient = {
   type: "checked";
@@ -82,35 +87,30 @@ export const nonEvictingRedis = ({
           return;
         }
         const generation = state.generation;
-        const reply = await Result.tryPromise(
-          async () =>
+        const reply = await Result.tryPromise({
+          try: async () =>
             await withCommandTimeout({
               command: state.client.send("INFO", ["memory"]),
               commandTimeoutMs: POLICY_COMMAND_TIMEOUT_MS,
               label: "admission-store-policy",
             }),
-        );
+          catch: (cause: unknown) => cause,
+        });
         if (current !== state) {
           return;
         }
         if (generation !== state.generation) {
           continue;
         }
-        const reported =
-          Result.isOk(reply) && typeof reply.value === "string"
-            ? /^maxmemory_policy:([^\r\n]+)\r?$/mu
-                .exec(reply.value)
-                ?.at(1)
-                ?.trim()
-            : undefined;
-        // Proxies and managed services may deny INFO or omit the field. That
-        // cannot establish an unsafe policy; warn without blocking deployments.
-        if (reported === undefined || reported.length === 0) {
-          state.policy = { status: "unknown" };
-        } else if (reported === "noeviction") {
-          state.policy = { status: "allowed" };
+        // A store that does not answer, or denies INFO, cannot establish an
+        // unsafe policy; the observation says which, without blocking admission.
+        if (Result.isError(reply)) {
+          state.policy = {
+            status: "unknown",
+            reason: TimeoutError.is(reply.error) ? "timeout" : "inspect-failed",
+          };
         } else {
-          state.policy = { status: "refused" };
+          state.policy = readStorePolicyReply(reply.value);
         }
         observe(state.policy);
         return;
@@ -129,7 +129,7 @@ export const nonEvictingRedis = ({
       cancelReconnect?.();
       current = {
         client,
-        policy: { status: "unknown" },
+        policy: { status: "pending" },
         checking: undefined,
         generation: 0,
       };
@@ -175,7 +175,9 @@ export const nonEvictingRedis = ({
               }),
             );
           case "allowed":
+          case "pending":
           case "unknown":
+          case "unreadable":
             return await Result.tryPromise({
               try: async () => await client.send(...call),
               catch: (cause) =>

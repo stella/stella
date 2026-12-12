@@ -43,7 +43,10 @@ export const createDictationModelsEndpoint = ({
   readDeployment = readTranscriptionDeployment,
 }: { readDeployment?: typeof readTranscriptionDeployment } = {}) =>
   createSafeRootHandler(config, async function* (ctx) {
-    const configurationError = orgAIConfigStatusError(ctx.orgAIConfigStatus);
+    const settings = await ctx.getOrgAISettings();
+    const configurationError = orgAIConfigStatusError(
+      settings.orgAIConfigStatus,
+    );
     if (configurationError !== null) {
       return yield* Result.err(configurationError);
     }
@@ -51,7 +54,7 @@ export const createDictationModelsEndpoint = ({
     // The member's decision changes the list only where the organization has a
     // region and the deployment has a model whose provider keeps the audio.
     const decisionMatters =
-      ctx.managedAIResidency !== null &&
+      settings.managedAIResidency !== null &&
       Object.keys(TRANSCRIPTION_MODELS)
         .filter(isTranscriptionModelId)
         .some((modelId) => transcriptionRetainsData(deployment, modelId));
@@ -59,7 +62,7 @@ export const createDictationModelsEndpoint = ({
       decisionMatters &&
       (yield* Result.await(readRetainingModelsDecision(ctx)));
     return Result.ok(
-      listDictationModels(ctx, {
+      listDictationModels(settings, {
         deployment,
         labeled: true,
         retention: true,

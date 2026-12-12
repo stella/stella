@@ -27,7 +27,6 @@ import { createSafeDb } from "@/api/db/scoped";
 import createPlaybookFromRun from "@/api/handlers/playbooks/from-run/create";
 import getPlaybookDefinition from "@/api/handlers/playbooks/get";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -38,6 +37,7 @@ import type {
   DocumentReviewRunStatus,
 } from "@/api/lib/document-review/run-contract";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -149,10 +149,7 @@ const orgContext = () => ({
       ? { id: ids.wsA1, status: "active" as const }
       : null,
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  managedAIResidency: "eu" as const,
-  promptCachingEnabled: false,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: noopAuditRecorder,
   request: new Request("https://example.test/playbooks/from-run"),
   route: "/v1/playbooks/from-run" satisfies ApiRoutePath,

@@ -42,15 +42,18 @@ const updatePlaybookDefinition = createSafeRootHandler(
     params,
     body,
     recordAuditEvent,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    promptCachingEnabled,
     getActiveWorkspaceIds,
+    getOrgAISettings,
   }) {
     const accessibleWorkspaceIds = yield* Result.await(
       Result.tryPromise(async () => await getActiveWorkspaceIds()),
     );
+    const {
+      managedAIResidency,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
     return yield* updatePlaybookDefinitionHandler({
       admitModelAction: createModelActionAdmitter({
         organizationId: session.activeOrganizationId,

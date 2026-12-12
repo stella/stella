@@ -16,6 +16,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
+  createTestOrgAISettingsGetter,
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
@@ -80,6 +81,44 @@ const checkRequiredInvocationScope = (request: Request) => {
 void checkRequiredInvocationScope;
 
 describe("handler contexts require explicit collaborators", () => {
+  test("settings overrides remain local to the constructed caller", async () => {
+    const collaborators = { audit: NO_AUDIT, safeDb: NO_DB, scopedDb: NO_DB };
+    const defaults = createTestHandlerContext(collaborators);
+    const configured = createTestHandlerContext({
+      ...collaborators,
+      managedAIResidency: "us",
+      promptCachingEnabled: true,
+    });
+    expect(defaults).not.toHaveProperty("orgAIConfig");
+    expect(await defaults.getOrgAISettings()).toBe(
+      await defaults.getOrgAISettings(),
+    );
+    expect(await defaults.getOrgAISettings()).toEqual({
+      orgAIConfig: null,
+      orgAIConfigStatus: "ok",
+      promptCachingEnabled: false,
+      managedAIResidency: "eu",
+    });
+    expect(await configured.getOrgAISettings()).toMatchObject({
+      managedAIResidency: "us",
+      promptCachingEnabled: true,
+    });
+    const getOrgAISettings = createTestOrgAISettingsGetter({
+      orgAIConfigStatus: "unreadable",
+    });
+    const unavailable = createTestHandlerContext({
+      ...collaborators,
+      getOrgAISettings,
+    });
+    expect(unavailable.getOrgAISettings).toBe(getOrgAISettings);
+    expect(await unavailable.getOrgAISettings()).toEqual({
+      orgAIConfig: null,
+      orgAIConfigStatus: "unreadable",
+      promptCachingEnabled: null,
+      managedAIResidency: null,
+    });
+  });
+
   test.each(["direct", "scoped"] as const)(
     "NO_AUDIT refuses an event through the %s recorder",
     async (type) => {

@@ -366,6 +366,8 @@
         "inSync": "Synchronisé",
         "nobody": "Non vérifié",
         "paused": "En pause jusqu’à ce que vous reconnectiez votre compte Microsoft.",
+        "pushBlocked": "La version plus récente n’a pas été enregistrée dans SharePoint, car le fichier était verrouillé ou SharePoint était occupé. Elle doit y être enregistrée à nouveau.",
+        "pushRefused": "Le fichier a été modifié dans SharePoint, et la version plus récente d’ici n’y a peut-être pas été enregistrée. La recherche de modifications ajoute le fichier de SharePoint comme version la plus récente.",
         "remoteAhead": "Une version plus récente attend d’être ajoutée.",
         "remoteUnavailable": "Le compte Microsoft qui maintient ce document à jour ne trouve pas le fichier. Il a peut-être été déplacé, supprimé ou n’est plus partagé."
       },

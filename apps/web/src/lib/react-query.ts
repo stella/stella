@@ -2,6 +2,7 @@ import {
   CancelledError,
   defaultShouldDehydrateQuery,
   InfiniteQueryObserver,
+  matchQuery,
   MutationCache,
   QueryCache,
   QueryClient,
@@ -415,3 +416,26 @@ export const createAppQueryClient = () => {
   endReadsWithRequest(queryClient);
   return queryClient;
 };
+
+type SubscribeQueryCacheKeyOptions = {
+  queryClient: QueryClient;
+  queryKey: QueryKey;
+  onStoreChange: () => void;
+  exact?: boolean;
+};
+
+/**
+ * Subscribe a `useSyncExternalStore` listener to TanStack Query cache events
+ * matching `queryKey`, ignoring unrelated queries in the shared cache.
+ */
+export const subscribeQueryCacheKey = ({
+  queryClient,
+  queryKey,
+  onStoreChange,
+  exact = false,
+}: SubscribeQueryCacheKeyOptions): (() => void) =>
+  queryClient.getQueryCache().subscribe((event) => {
+    if (matchQuery({ queryKey, exact }, event.query)) {
+      onStoreChange();
+    }
+  });

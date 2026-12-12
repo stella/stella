@@ -365,9 +365,7 @@ const sanitizeBodyHtml = (
   if (!html) {
     return Result.ok(null);
   }
-  if (
-    new TextEncoder().encode(html).byteLength > INBOUND_MAIL_LIMITS.bodyBytes
-  ) {
+  if (Buffer.byteLength(html) > INBOUND_MAIL_LIMITS.bodyBytes) {
     return fail("bodyTooLarge");
   }
   const parsed = {
@@ -581,11 +579,8 @@ const normalizeMessage = ({
     if (
       text.length > INBOUND_MAIL_LIMITS.bodyCharacters ||
       (html !== null && html.length > INBOUND_MAIL_LIMITS.bodyCharacters) ||
-      new TextEncoder().encode(text).byteLength >
-        INBOUND_MAIL_LIMITS.bodyBytes ||
-      (html &&
-        new TextEncoder().encode(html).byteLength >
-          INBOUND_MAIL_LIMITS.bodyBytes)
+      Buffer.byteLength(text) > INBOUND_MAIL_LIMITS.bodyBytes ||
+      (html && Buffer.byteLength(html) > INBOUND_MAIL_LIMITS.bodyBytes)
     ) {
       return fail("bodyTooLarge");
     }

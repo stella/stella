@@ -75,10 +75,8 @@ export const createConditionPreviewHandler = ({
       session,
       params,
       body,
-      orgAIConfig,
-      orgAIConfigStatus,
       request,
-      managedAIResidency,
+      getOrgAISettings,
     }) {
       const decided = yield* Result.await(
         templateDecideConditionsLogic({
@@ -88,6 +86,8 @@ export const createConditionPreviewHandler = ({
           body,
           abortSignal: request.signal,
           runDecisions: async ({ fields, values, abortSignal }) => {
+            const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
+              await getOrgAISettings();
             if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
               return Result.err(storedAIConfigUnreadableError());
             }

@@ -52,8 +52,8 @@ const startFlowRunHandler = createSafeHandler(
     session,
     body,
     user,
-    orgAIConfig,
     recordAuditEvent,
+    getOrgAISettings,
   }) {
     const organizationId = session.activeOrganizationId;
 
@@ -97,6 +97,7 @@ const startFlowRunHandler = createSafeHandler(
         // prompt is bounded by the executor's caps, so the estimate is an
         // upper bound. Large runs need the client to restate it.
         admit: async ({ steps }) => {
+          const { orgAIConfig } = await getOrgAISettings();
           const stepModel = getTanStackTextModelInfoForTask(
             "chat",
             orgAIConfig,

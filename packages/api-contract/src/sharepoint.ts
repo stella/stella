@@ -82,6 +82,18 @@ export const SHAREPOINT_FILE_LINK_STATUS = {
    * the scan, unreadable). Tried again once SharePoint holds another version.
    */
   pullFailed: "pull_failed",
+  /**
+   * The document's newer version could not be written: the file was locked
+   * or Graph asked to wait. The next push writes it.
+   */
+  pushBlocked: "push_blocked",
+  /**
+   * The document's newer version was not confirmed written because the file
+   * changed first. A check for changes or a re-import resolves it: the file
+   * becomes the newest version, unless it holds the content the document
+   * last took (a rename or a move), which leaves the newer version to push.
+   */
+  pushRefused: "push_refused",
 } as const;
 export type SharepointFileLinkStatus =
   (typeof SHAREPOINT_FILE_LINK_STATUS)[keyof typeof SHAREPOINT_FILE_LINK_STATUS];

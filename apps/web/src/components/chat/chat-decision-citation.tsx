@@ -21,17 +21,17 @@ import {
   UnreadInlineCitation,
 } from "@/components/chat/chat-decision-citation-feedback";
 import {
+  indexSourceCitationMetadata,
   readyCitationMetadata,
-  sourceCitationMetadata,
 } from "@/components/chat/chat-decision-citation-metadata.logic";
 import type { DecisionCitationRead } from "@/components/chat/chat-decision-citation-metadata.logic";
 import {
+  analyzeChatAnswerMarkdown,
   chatAnswerDecisionTargets,
-  chatAnswerMarkdownDocuments,
 } from "@/components/chat/chat-decision-citations.logic";
 import type { ChatUIMessage } from "@/components/chat/chat-ui-tools-types";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
-import { collectSourceChipEntries } from "@/components/chat/source-chips.logic";
+import { collectAnswerExternalSources } from "@/components/chat/source-chips.logic";
 import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
 import { env } from "@/env";
@@ -239,28 +239,19 @@ export const ChatAnswerDecisionProvider = ({
 }) => {
   const storedSources = useExternalSourceStore((state) => state.sourcesByUrl);
   const appOrigins = chatAppOrigins();
-  const { uniqueExternalSources } = collectSourceChipEntries({
-    appOrigins,
-    parts: message.parts,
-  });
+  const uniqueExternalSources = collectAnswerExternalSources(message.parts);
   const sources = [...uniqueExternalSources, ...Object.values(storedSources)];
   const targets = chatAnswerDecisionTargets({
-    markdownDocuments: chatAnswerMarkdownDocuments(message, isAwaitingUser),
+    hrefs: analyzeChatAnswerMarkdown(message, isAwaitingUser),
     sources,
     appOrigins,
   });
   const reads = new Map<string, DecisionCitationRead>();
   const routes = new Map<string, DecisionCitationRead>();
-  for (const source of sources) {
-    const id = source.caseLawDecision?.decisionId;
-    if (id === undefined || reads.has(id)) {
-      continue;
-    }
-    const metadata = sourceCitationMetadata({
-      decisionId: id,
-      sources,
-      appOrigins,
-    });
+  for (const [id, metadata] of indexSourceCitationMetadata(
+    sources,
+    appOrigins,
+  )) {
     if (metadata !== null) {
       const read = {
         type: "source",

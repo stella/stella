@@ -4,12 +4,12 @@ import type {
   ApiValidationConstraint,
   ApiValidationIssue,
 } from "@stll/api-contract";
+import { collectEntries } from "@stll/http-wire/fields";
 
 import { HTTP_FAILURE, HttpFailureError } from "@/api/http/errors";
 import { hasRequestBody } from "@/api/http/request-body";
 
-/** Keys that would walk up the prototype chain if written onto an object. */
-const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+export { parseQuery, type QueryRecord } from "@stll/http-wire/fields";
 
 /** One rejected request answers with a bounded list of failing fields. */
 const MAX_VALIDATION_ISSUES = 20;
@@ -20,40 +20,8 @@ const MAX_VALIDATION_ISSUES = 20;
  */
 export const MAX_BYTES_ISSUE = "byte size over its limit";
 
-type QueryValue = string | string[];
-export type QueryRecord = Record<string, QueryValue>;
-
 type FormValue = string | File;
 type FormRecord = Record<string, FormValue | FormValue[]>;
-
-/**
- * Flat key/value pairs to a record: values pass through untouched and a key
- * sent more than once collects into an array in wire order. Nested key syntax
- * (`a.b`, `a[0]`) is not expanded and nothing is JSON-parsed: a schema that
- * wants structure in a field says so with a transform.
- */
-const collectEntries = <TValue>(
-  entries: Iterable<[string, TValue]>,
-): Record<string, TValue | TValue[]> => {
-  const fields = new Map<string, TValue | TValue[]>();
-  for (const [key, value] of entries) {
-    if (DANGEROUS_KEYS.has(key)) {
-      continue;
-    }
-    const existing = fields.get(key);
-    if (existing === undefined) {
-      fields.set(key, value);
-    } else if (Array.isArray(existing)) {
-      existing.push(value);
-    } else {
-      fields.set(key, [existing, value]);
-    }
-  }
-  return Object.fromEntries(fields);
-};
-
-export const parseQuery = (url: URL): QueryRecord =>
-  url.search === "" ? {} : collectEntries(url.searchParams.entries());
 
 /** A request's form, as `Request.formData()` reads it. */
 type RequestFormData = Awaited<ReturnType<Request["formData"]>>;

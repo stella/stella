@@ -60,6 +60,8 @@ export const observeLink = (
         case SHAREPOINT_FILE_LINK_STATUS.inSync:
         case SHAREPOINT_FILE_LINK_STATUS.remoteAhead:
         case SHAREPOINT_FILE_LINK_STATUS.pullFailed:
+        case SHAREPOINT_FILE_LINK_STATUS.pushBlocked:
+        case SHAREPOINT_FILE_LINK_STATUS.pushRefused:
           return UNCHANGED;
         // The item is back, still at the content the document holds.
         case SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable:
@@ -74,7 +76,7 @@ export const observeLink = (
           return panic("Unhandled SharePoint link status");
       }
     case REMOTE_OBSERVATION.current:
-      return observeCurrent(link, observation);
+      return awaitsWrite(link) ? UNCHANGED : observeCurrent(link, observation);
     case REMOTE_OBSERVATION.unavailable:
       return link.status === SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable
         ? UNCHANGED
@@ -88,6 +90,16 @@ export const observeLink = (
       return panic("Unhandled SharePoint item observation");
   }
 };
+
+/**
+ * The document holds a newer version the write path owns: a pull now would
+ * bury it under SharePoint's file. A blocked write that meets the changed
+ * file is refused; a refused one waits for its resolution. A file that is
+ * gone still moves the link, since no write can land on it.
+ */
+const awaitsWrite = ({ status }: ObservedLink): boolean =>
+  status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked ||
+  status === SHAREPOINT_FILE_LINK_STATUS.pushRefused;
 
 /**
  * The item carries an ETag the link has not seen. With the content tag the

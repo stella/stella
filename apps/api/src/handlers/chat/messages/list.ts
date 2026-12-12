@@ -241,12 +241,12 @@ const getMessages = createSafeRootHandler(
   config,
   async function* ({
     getWorkspaceAccess,
-    orgAIConfig,
     params: { threadId },
     query: { allowMissingThread, workspaceId },
     safeDb,
     session,
     user,
+    getOrgAISettings,
   }) {
     const scope = yield* resolveChatScope({
       admitted: "active-or-archived",
@@ -258,6 +258,7 @@ const getMessages = createSafeRootHandler(
       userId: user.id,
     };
 
+    const { orgAIConfig } = await getOrgAISettings();
     // The next-send context estimate the meter renders, built for every
     // response — an existing thread, a brand-new empty one, or a draft that
     // has no row yet. With no messages and no summary the estimate collapses

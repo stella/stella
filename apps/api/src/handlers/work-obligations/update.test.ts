@@ -9,13 +9,13 @@ import {
   workspaceMembers,
 } from "@/api/db/schema";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   authorizedMemberRole,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -104,9 +104,7 @@ describe("updateWorkObligation", () => {
         body: { ownerUserId: nextOwnerUserId, reason: "Coverage handoff" },
         createAuditRecorder: () => recordAuditEvent,
         memberRole: sessionMemberRole("owner"),
-        orgAIConfig: null,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-        managedAIResidency: "eu" as const,
+        getOrgAISettings: createTestOrgAISettingsGetter(),
         params: { workspaceId, entityId },
         recordAuditEvent,
         request,
@@ -239,9 +237,7 @@ describe("updateWorkObligation", () => {
         body: { workingTargetDate: "2026-08-21" },
         createAuditRecorder: () => recordAuditEvent,
         memberRole: sessionMemberRole("owner"),
-        orgAIConfig: null,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-        managedAIResidency: "eu" as const,
+        getOrgAISettings: createTestOrgAISettingsGetter(),
         params: { workspaceId, entityId },
         recordAuditEvent,
         request,
@@ -367,9 +363,7 @@ describe("updateWorkObligation", () => {
           body: { ownerUserId: actorUserId, reason: "Taking this over" },
           createAuditRecorder: () => recordAuditEvent,
           memberRole: authority,
-          orgAIConfig: null,
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-          managedAIResidency: "eu" as const,
+          getOrgAISettings: createTestOrgAISettingsGetter(),
           params: { workspaceId, entityId },
           recordAuditEvent,
           request,

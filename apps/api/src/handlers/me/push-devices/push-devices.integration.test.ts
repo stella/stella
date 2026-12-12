@@ -23,13 +23,13 @@ import registerPushDevice from "@/api/handlers/me/push-devices/register";
 import unregisterPushDevice from "@/api/handlers/me/push-devices/unregister";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { deletePushDevices } from "@/api/lib/account-deletion-steps";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   listDeliverableDevices,
   removeDeadPushDevices,
 } from "@/api/lib/push/push-devices";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -80,10 +80,7 @@ const contextFor = (actor: Actor, route: ApiRoutePath) => {
     getActiveWorkspaceIds: async () => [],
     getAccessibleWorkspaces: async () => [],
     getWorkspaceAccess: async () => null,
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     createAuditRecorder: () => recordAuditEvent,
     recordAuditEvent,
     request: new Request(`https://example.test${route}`),

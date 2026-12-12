@@ -34,13 +34,13 @@ import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-
 import type { ChatPart } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -327,11 +327,8 @@ const createContext = ({
     getActiveWorkspaceIds: async () => [ids.wsA1, ids.wsA2],
     getWorkspaceAccess: async () => null,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
     pinServerValidatedWorkspaceId: () => false,
-    promptCachingEnabled: false,
     recordAuditEvent: async () => {},
     request: new Request("http://localhost/v1/chat"),
     route: "/v1/chat" satisfies ApiRoutePath,

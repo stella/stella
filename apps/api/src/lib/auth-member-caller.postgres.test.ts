@@ -3,16 +3,21 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { createTestClock } from "@stll/test-kit";
+import { createTestState } from "@stll/test-state";
 
 import { member, organization, session, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { PROFESSIONAL_USE_ACCEPTANCE_SOURCE } from "@/api/db/schema";
+import { env } from "@/api/env";
+import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   createMemberAuthenticator,
   resolveMemberAuthorization,
   resolveValidateAuth,
 } from "@/api/lib/auth";
 import { recordAccountProfessionalUse } from "@/api/lib/auth/professional-use";
+import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
@@ -27,6 +32,7 @@ const db = rootDb;
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const clock = createTestClock();
+const testState = createTestState({ file: import.meta.path, config: env });
 
 const requestContext = () => ({
   request: new Request("http://localhost/v1/chat/threads"),
@@ -97,15 +103,44 @@ if (!databaseUrl || !enabled) {
           panic("The fixture session must be stored");
         }
 
-        const viaRequest = await createMemberAuthenticator({
+        testState.setConfig("FEATURE_ORG_ACCESS_STATE", false);
+        const authenticate = createMemberAuthenticator({
           getSession: async () => ({
             headers: new Headers(),
             response: { session: storedSession, user: storedUser },
           }),
-        })(requestContext(), {});
-        if (!viaRequest.ok) {
-          panic("The fixture member must authenticate");
-        }
+        });
+        const measureRequest = async (mode: "eager" | "non-ai" | "ai") =>
+          await runWithMeasuredQueryCounter(async (counter) => {
+            const result = await authenticate(requestContext(), {});
+            if (!result.ok) {
+              panic("The fixture member must authenticate");
+            }
+            const { caller } = result;
+            expect(caller.user.id).toBe(userId);
+            // Replay the former unconditional load with the same proven identity.
+            if (mode === "eager") {
+              await loadOrgSettingsForAuth(db, { organizationId, userId });
+            } else if (mode === "ai") {
+              const [first, second] = await Promise.all([
+                caller.getOrgAISettings(),
+                caller.getOrgAISettings(),
+              ]);
+              expect(first).toBe(second);
+              expect(first.orgAIConfigStatus).toBe(ORG_AI_CONFIG_STATUS.ok);
+            }
+            const settingsReads = [...counter.fingerprints.keys()].filter(
+              (sql) => sql.includes("ai_config_encrypted"),
+            );
+            expect(settingsReads).toHaveLength(mode === "non-ai" ? 0 : 1);
+            return { caller, statements: counter.count };
+          });
+        const eager = await measureRequest("eager");
+        const nonAI = await measureRequest("non-ai");
+        const ai = await measureRequest("ai");
+        // With access-state checks off, one settings and one membership SELECT.
+        expect(eager.statements - nonAI.statements).toBe(2);
+        expect(ai.statements).toBe(eager.statements);
 
         const authorization = await resolveMemberAuthorization(
           {
@@ -148,7 +183,7 @@ if (!databaseUrl || !enabled) {
           panic("The fixture identity must build a member context");
         }
 
-        const requestCaller = viaRequest.caller;
+        const requestCaller = ai.caller;
         const identityCaller = viaIdentity.value;
         // The two contexts name the same fields, and every value that is data
         // is equal; the readers are compared by what they read.
@@ -163,6 +198,9 @@ if (!databaseUrl || !enabled) {
             ]);
           }
         }
+        expect(await identityCaller.getOrgAISettings()).toEqual(
+          await requestCaller.getOrgAISettings(),
+        );
         expect(await identityCaller.getAccessibleWorkspaces()).toEqual(
           await requestCaller.getAccessibleWorkspaces(),
         );

@@ -35,24 +35,33 @@ export const createAdmissionRedis = (
 ) =>
   nonEvictingRedis({
     connection,
-    observe: ({ status }) => {
-      emitAdmissionStorePolicyMetric(status === "refused");
-      switch (status) {
+    observe: (observation) => {
+      emitAdmissionStorePolicyMetric(observation.status === "refused");
+      switch (observation.status) {
         case "refused":
           logger.error("admission_store.eviction_policy_refused", {
             "operator.action": NON_EVICTING_STORE_MESSAGE,
+            "store.eviction_policy": observation.policy,
           });
           return;
         case "unknown":
           logger.warn("admission_store.eviction_policy_unknown", {
             "operator.action":
-              "INFO memory did not report maxmemory_policy; ensure maxmemory-policy noeviction is configured. Admission remains enabled because the policy cannot be inspected.",
+              "The store did not answer INFO memory; admission stays enabled and the next inspection reads the policy again.",
+            "store.policy_unknown_reason": observation.reason,
+          });
+          return;
+        case "unreadable":
+          logger.error("admission_store.eviction_policy_unreadable", {
+            "operator.action":
+              "INFO memory answered in a form this release cannot read; fix the reply reader.",
+            "store.policy_unreadable_reason": observation.reason,
           });
           return;
         case "allowed":
           return;
         default:
-          status satisfies never;
+          observation satisfies never;
           panic("Unhandled admission store policy observation");
       }
     },

@@ -57,13 +57,14 @@ const createRecordingTranscriptionRun = createSafeHandler(
   config,
   async function* ({
     body,
-    orgAIConfigStatus,
     recordAuditEvent,
     safeDb,
     session,
     user,
     workspaceId,
+    getOrgAISettings,
   }) {
+    const { orgAIConfigStatus } = await getOrgAISettings();
     const accessError = memberAIAccessError(orgAIConfigStatus);
     if (accessError) {
       return Result.err(accessError);

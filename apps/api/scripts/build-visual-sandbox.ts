@@ -30,7 +30,7 @@ if (result.outputs.length !== 1 || !output) {
   panic("Visual runtime requires one output");
 }
 const source = escapeVisualScript((await output.text()).trim());
-const sourceBytes = new TextEncoder().encode(source).byteLength;
+const sourceBytes = Buffer.byteLength(source);
 if (sourceBytes > VISUAL_RUNTIME_BYTE_BUDGET) {
   panic(
     `Visual runtime is ${sourceBytes} bytes; budget is ${VISUAL_RUNTIME_BYTE_BUDGET} bytes`,

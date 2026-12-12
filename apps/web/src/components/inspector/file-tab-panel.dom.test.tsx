@@ -12,6 +12,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plugin";
 
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
+import type { FileTab } from "@/components/inspector/file-tab";
 import arabicMessages from "@/i18n/langs/ar.json";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -23,6 +24,7 @@ GlobalRegistrator.register({
 const originalFetch = globalThis.fetch;
 /** Parts asked for through the file's part link, as `field/part`. */
 const partLinkRequests: string[] = [];
+const reviewRequests: string[] = [];
 /** What a part's grant answers with; any other part is a one-line PDF. */
 const PART_BYTES: Readonly<Record<string, string>> = {
   "field-asic/member:2": "# První strana\nDruhý řádek",
@@ -35,6 +37,34 @@ const PART_LINK = /\/files\/[^/]+\/url\/([^/?]+)\?(.*)$/u;
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request) => {
     const url = input instanceof Request ? input.url : String(input);
+    if (url.endsWith("/v1/search")) {
+      return Response.json({ hits: [], nextCursor: null });
+    }
+    if (url.endsWith("/organization-settings")) {
+      return Response.json({
+        practiceJurisdictions: [],
+        declaredFeatureIds: [],
+        capabilities: {},
+        deploymentFeatures: {},
+      });
+    }
+    if (url.includes("/document-reviews/runs")) {
+      reviewRequests.push("runs");
+      return Response.json({ items: [], latest: null, nextCursor: null });
+    }
+    if (url.includes("/document-reviews/parties")) {
+      reviewRequests.push("parties");
+      return Response.json({
+        type: "not-detected",
+        entityVersionId: ENTITY_VERSION_ID,
+      });
+    }
+    if (
+      url.includes("/playbooks") ||
+      url.includes("/document-reviews/sources")
+    ) {
+      return Response.json({ items: [], nextCursor: null });
+    }
     const partLink = PART_LINK.exec(url);
     const part = new URLSearchParams(partLink?.[2] ?? "").get("part");
     if (partLink !== null && part !== null) {
@@ -377,11 +407,28 @@ afterEach(async () => {
   docxEngineCommitCount = 0;
   pdfEngineCommitCount = 0;
   partLinkRequests.length = 0;
+  reviewRequests.length = 0;
 });
 
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
+});
+
+test("an inactive full-view review waits for tab activation before loading history and parties", async () => {
+  const mounted = renderFileTab({
+    ...docxTab,
+    metadataLane: "expanded",
+    facet: "playbook",
+  });
+  const activate = await mounted.findByTestId("activate-review");
+  expect(reviewRequests).toHaveLength(0);
+  await act(async () => {
+    fireEvent.click(activate);
+  });
+  await waitFor(() => {
+    expect(reviewRequests).toEqual(["runs", "parties"]);
+  });
 });
 
 test("native DOCX keeps the host registry and editor inside the render budget", async () => {
@@ -398,6 +445,28 @@ test("native DOCX keeps the host registry and editor inside the render budget", 
     );
   }
   expect(claim.bindings.onScrollTopChange).toBeFunction();
+  expect(
+    mounted.queryClient
+      .getQueryCache()
+      .find({
+        queryKey: fileChatThreadOptions({
+          activeOrganizationId: "organization-1",
+          hasDocxEditSurface: true,
+          key: {
+            entityId: docxTab.entityId,
+            fieldId: docxTab.id,
+            userId: "user-1",
+            workspaceId: docxTab.workspaceId,
+          },
+        }).queryKey,
+      })
+      ?.getObserversCount(),
+  ).toBeGreaterThan(0);
+  expect(
+    mounted.queryClient.getQueryCache().find({
+      queryKey: mcpConnectorsOptions("organization-1").queryKey,
+    }),
+  ).toBeUndefined();
   const commitsAfterMount = docxEngineCommitCount;
 
   for (let index = 0; index < 5; index += 1) {
@@ -1742,7 +1811,8 @@ test("reads the invoice inside a signed FatturaPA file", async () => {
 });
 
 function renderFileTab(
-  tab: typeof docxTab | typeof pdfTab,
+  tab: Omit<typeof docxTab | typeof pdfTab, "metadataLane" | "facet"> &
+    Pick<FileTab, "metadataLane" | "facet">,
   seed?: (client: QueryClientInstance) => void,
   locale: "ar" | "en" = "en",
 ) {
@@ -1822,17 +1892,14 @@ function renderFileTab(
       threadId: toChatThreadId("draft-file-thread"),
     },
   );
-  queryClient.setQueryData(mcpConnectorsOptions("organization-1").queryKey, {
-    canManageCustomConnectors: false,
-    connectors: [],
-    nativeTools: [],
-  });
-
   const docxActionsRef = {
     current: new Map<string, DocxBrowserEditorActions>(),
   };
 
   const Harness = () => {
+    const [activeId, setActiveId] = React.useState<string | null>(
+      tab.metadataLane === "expanded" ? null : tab.id,
+    );
     const [, setParentRender] = React.useState(0);
     const [, setDocxCompatibilityByTab] = React.useState(new Map());
     const [docxScrollTopByTab, setDocxScrollTopByTab] = React.useState(
@@ -1892,9 +1959,18 @@ function renderFileTab(
               >
                 {englishMessages.common.retry}
               </button>
+              {activeId === null && (
+                <button
+                  type="button"
+                  data-testid="activate-review"
+                  onClick={() => setActiveId(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              )}
               {panelOpen && (
                 <FileTabPanel
-                  activeId={tab.id}
+                  activeId={activeId}
                   canUpdateEntity={false}
                   closeAll={noop}
                   commitRename={noop}

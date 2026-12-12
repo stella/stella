@@ -125,13 +125,13 @@ const updateThreadModel = createSafeRootHandler(
   async function* ({
     getWorkspaceAccess,
     body,
-    orgAIConfig,
     query: { workspaceId },
     params,
     safeDb,
     session,
     user,
     recordAuditEvent,
+    getOrgAISettings,
   }) {
     const { model } = body;
     const reasoningEffort = body.reasoningEffort ?? null;
@@ -149,6 +149,7 @@ const updateThreadModel = createSafeRootHandler(
       );
     }
     if (model !== null) {
+      const { orgAIConfig } = await getOrgAISettings();
       const decoded = decodeChatModelSelection(model);
       if (
         !decoded ||

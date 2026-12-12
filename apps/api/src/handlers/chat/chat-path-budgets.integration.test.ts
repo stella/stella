@@ -25,7 +25,6 @@ import getOlderMessages from "@/api/handlers/chat/older-messages/list";
 import { joinChatTurn, probeChatTurn } from "@/api/handlers/chat/turns/resume";
 import type { ChatPart } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { MAX_CATCHUP_BYTES, MAX_CATCHUP_CHUNKS } from "@/api/lib/chat/run-log";
@@ -42,6 +41,7 @@ import {
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -451,11 +451,8 @@ const measureSend = async ({
 
 const readerContext = (threadId: SafeId<"chatThread">) => ({
   getWorkspaceAccess: async () => await Promise.resolve(null),
-  managedAIResidency: "eu",
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  promptCachingEnabled: false,
   request: new Request(`http://localhost/v1/chat/threads/${threadId}`),
   safeDb,
   scopedDb,

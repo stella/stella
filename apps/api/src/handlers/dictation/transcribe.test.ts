@@ -25,6 +25,7 @@ import { transcribeAudio } from "@/api/handlers/dictation/provider";
 import type { TranscriptionResult } from "@/api/handlers/dictation/provider";
 import type { TranscriptionDeployment } from "@/api/handlers/dictation/transcription-deployment";
 import { HttpStatusResponse } from "@/api/http/status";
+import type { OrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -75,20 +76,28 @@ const fixture = (
   ),
   deployment: ReturnType<Dependencies["deployment"]> = OPENROUTER_ONLY,
 ) => {
-  const context = createTestHandlerContext<DictationContext>({
-    audit: NO_AUDIT,
-    safeDb: NO_DB,
-    scopedDb: NO_DB,
-    body: {
-      file: audioChunk(admittedDurationMs),
-      modelId: MODEL,
-      language: "cs",
-      vocabulary: VOCABULARY,
-    },
-    request: new Request("https://stella.test/v1/dictation/transcribe", {
-      method: "POST",
+  const context: DictationContext = {
+    ...createTestHandlerContext<
+      Omit<DictationContext, keyof OrgSettingsForAuth>
+    >({
+      audit: NO_AUDIT,
+      safeDb: NO_DB,
+      scopedDb: NO_DB,
+      body: {
+        file: audioChunk(admittedDurationMs),
+        modelId: MODEL,
+        language: "cs",
+        vocabulary: VOCABULARY,
+      },
+      request: new Request("https://stella.test/v1/dictation/transcribe", {
+        method: "POST",
+      }),
     }),
-  });
+    orgAIConfig: null,
+    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+    promptCachingEnabled: false,
+    managedAIResidency: "eu",
+  };
   context.modelAdmission = admitFixtureModelDispatch({
     userId: context.user.id,
     organizationId: context.session.activeOrganizationId,

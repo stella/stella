@@ -27,6 +27,7 @@ import {
   sharepointPushAttempts,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import {
   getSharepointDriveItem,
   type SharepointDriveFile,
@@ -44,6 +45,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import type { AccessToken } from "@/api/lib/secret-brands";
@@ -173,9 +175,11 @@ const refused = (refusal: SharepointWriteRefusal): PushOutcome => ({
   refusal,
 });
 
-/** A link a push writes through: in sync with its file. */
+/** A link in a status a push may leave. */
 type PushingLink = Omit<SyncedPushableLink, "status"> & {
-  status: typeof SHAREPOINT_FILE_LINK_STATUS.inSync;
+  status:
+    | typeof SHAREPOINT_FILE_LINK_STATUS.inSync
+    | typeof SHAREPOINT_FILE_LINK_STATUS.pushBlocked;
 };
 
 /**
@@ -188,9 +192,11 @@ const pushingLink = (
   const { status } = link;
   switch (status) {
     case SHAREPOINT_FILE_LINK_STATUS.inSync:
+    case SHAREPOINT_FILE_LINK_STATUS.pushBlocked:
       return Result.ok({ ...link, status });
     case SHAREPOINT_FILE_LINK_STATUS.remoteAhead:
     case SHAREPOINT_FILE_LINK_STATUS.pullFailed:
+    case SHAREPOINT_FILE_LINK_STATUS.pushRefused:
       return Result.err({ kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged });
     case SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable:
       return Result.err({ kind: SHAREPOINT_WRITE_REFUSAL.remoteUnavailable });
@@ -439,9 +445,19 @@ const settlePushed = async ({
           failureCode: null,
         },
       },
-      // The attempt's commit above records the push; the status stays in sync.
-      recordTransitionAuditEvent: async () => {
-        await Promise.resolve();
+      recordTransitionAuditEvent: async (auditTx) => {
+        if (link.status !== SHAREPOINT_FILE_LINK_STATUS.inSync) {
+          await writer.recordAuditEvent(
+            auditTx,
+            linkStatusAuditEvent({
+              workspaceId: writer.workspaceId,
+              entityId: link.entityId,
+              linkId: link.id,
+              from: link.status,
+              to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+            }),
+          );
+        }
       },
     });
     return moved.type === "transitioned"
@@ -449,23 +465,116 @@ const settlePushed = async ({
       : SUPERSEDED;
   });
 
+/**
+ * A blocked link whose document is back at the version the file holds (the
+ * blocked version was deleted) has nothing left to write: it returns to
+ * `in_sync`, so the background check reads the file again.
+ */
+const unblockSynced = async ({
+  writer,
+  link,
+  versionId,
+}: {
+  writer: PushWriter;
+  link: PushingLink;
+  /** The synced version, which the push read as the document's current one. */
+  versionId: SafeId<"entityVersion">;
+}): Promise<Result<PushOutcome, SafeDbError>> =>
+  await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    // A save moves the document's current version and not the link's
+    // generation, so the fence alone would unblock a link over a version
+    // saved since the push read the document. The document's row is held
+    // while the link moves.
+    const held = await withAggregateRowQuery({
+      tx,
+      aggregate: "entity",
+      id: { id: link.entityId, workspaceId: writer.workspaceId },
+      mode: "share",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: entities.id,
+            workspaceId: entities.workspaceId,
+            currentVersionId: entities.currentVersionId,
+          })
+          .from(entities),
+    });
+    if (held.rows.at(0)?.currentVersionId !== versionId) {
+      return SUPERSEDED;
+    }
+    const moved = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointFileLinks,
+      id: link.id,
+      options: {
+        from: [link.status],
+        to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        fence: link.generation,
+        nextFence: link.generation + 1,
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        await writer.recordAuditEvent(
+          auditTx,
+          linkStatusAuditEvent({
+            workspaceId: writer.workspaceId,
+            entityId: link.entityId,
+            linkId: link.id,
+            from: link.status,
+            to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+          }),
+        );
+      },
+    });
+    return moved.type === "transitioned"
+      ? { type: PUSH_OUTCOME.inSync }
+      : SUPERSEDED;
+  });
+
 type RefuseOptions = {
   writer: PushWriter;
+  link: PushingLink;
   attemptId: SafeId<"sharepointPushAttempt">;
+  /** The generation the claim took. */
+  generation: number;
   refusal: SharepointWriteRefusal;
 };
 
+/** The status a refusal leaves the link in, if it moves it. */
+const linkStatusOf = (refusal: SharepointWriteRefusal) => {
+  switch (refusal.kind) {
+    case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
+      return SHAREPOINT_FILE_LINK_STATUS.pushRefused;
+    case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
+    case SHAREPOINT_WRITE_REFUSAL.throttled:
+      return SHAREPOINT_FILE_LINK_STATUS.pushBlocked;
+    case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
+    case SHAREPOINT_WRITE_REFUSAL.accessDenied:
+    case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
+    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case SHAREPOINT_WRITE_REFUSAL.upstream:
+      // The background check owns unavailable and lost access; the rest
+      // pass and leave the link as it was.
+      return null;
+    default:
+      refusal satisfies never;
+      return panic("Unhandled SharePoint write refusal");
+  }
+};
+
 /**
- * Records a write SharePoint refused on its attempt. The link keeps its
- * status; only the caller hears why.
+ * Records a write SharePoint refused: the link records a changed file
+ * (`push_refused`) or a lock or throttling (`push_blocked`); any other
+ * refusal leaves it as it is, and only the caller hears why.
  */
 const settleRefused = async ({
   writer,
+  link,
   attemptId,
+  generation,
   refusal,
 }: RefuseOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
-    // audit: skip - a refused attempt changes nothing in SharePoint or the document
+    // audit: skip - a refused attempt changes nothing in SharePoint or the document; a link status change is audited below
     const settled = await transition({
       tx,
       spec: TRANSITIONS.sharepointPushAttempts,
@@ -479,7 +588,39 @@ const settleRefused = async ({
         await Promise.resolve();
       },
     });
-    return settled.type === "transitioned" ? refused(refusal) : SUPERSEDED;
+    if (settled.type !== "transitioned") {
+      return SUPERSEDED;
+    }
+    const to = linkStatusOf(refusal);
+    if (to === null) {
+      return refused(refusal);
+    }
+    const moved = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointFileLinks,
+      id: link.id,
+      options: {
+        from: [link.status],
+        to,
+        fence: generation,
+        nextFence: generation + 1,
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        if (link.status !== to) {
+          await writer.recordAuditEvent(
+            auditTx,
+            linkStatusAuditEvent({
+              workspaceId: writer.workspaceId,
+              entityId: link.entityId,
+              linkId: link.id,
+              from: link.status,
+              to,
+            }),
+          );
+        }
+      },
+    });
+    return moved.type === "transitioned" ? refused(refusal) : SUPERSEDED;
   });
 
 type ReadItemOptions = {
@@ -676,7 +817,9 @@ const pushOnce = async ({
   }
   const link = pushing.value;
   if (link.syncedVersionId === version.id) {
-    return Result.ok({ type: PUSH_OUTCOME.inSync });
+    return link.status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked
+      ? await unblockSynced({ writer, link, versionId: version.id })
+      : Result.ok({ type: PUSH_OUTCOME.inSync });
   }
   const claim = await claimPush({ writer, link, versionId: version.id, now });
   if (Result.isError(claim)) {

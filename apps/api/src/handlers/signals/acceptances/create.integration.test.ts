@@ -22,10 +22,10 @@ import {
 import { entities, signals } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -93,11 +93,8 @@ const accept = async (signalId: SafeId<"signal">) => {
       getActiveWorkspaceIds: async () => [ids.wsA1],
       getWorkspaceAccess: async () => ({ id: ids.wsA1, status: "active" }),
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu" as const,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       params: { signalId },
-      promptCachingEnabled: false,
       recordAuditEvent,
       request: new Request("https://example.test/signals/acceptances"),
       route: "/v1/signals/:signalId/acceptances" satisfies ApiRoutePath,

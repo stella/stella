@@ -65,27 +65,47 @@ const sameExternalSource = (
   a.caseLawDecision?.caseNumber === b.caseLawDecision?.caseNumber &&
   shallow(a.caseLawDecision?.citation, b.caseLawDecision?.citation);
 
-export const useExternalSourceStore = create<ExternalSourceState>()(
-  (set, get) => ({
+export const useExternalSourceStore = create<ExternalSourceState>()((
+  set,
+  get,
+) => {
+  let indexedSources: ExternalSourceState["sourcesByUrl"] | undefined;
+  const byDecision = new Map<string, ExternalSourceReference>();
+  return {
     sourcesByUrl: {},
     getSource: (url) => get().sourcesByUrl[sourceKey(url)],
-    getDecisionSource: (ref) =>
-      Object.values(get().sourcesByUrl).find(
-        (source) => source.caseLawDecision?.decisionId === ref,
-      ),
+    getDecisionSource: (ref) => {
+      const { sourcesByUrl } = get();
+      if (indexedSources !== sourcesByUrl) {
+        byDecision.clear();
+        for (const source of Object.values(sourcesByUrl)) {
+          const id = source.caseLawDecision?.decisionId;
+          if (id !== undefined && !byDecision.has(id)) {
+            byDecision.set(id, source);
+          }
+        }
+        indexedSources = sourcesByUrl;
+      }
+      return byDecision.get(ref);
+    },
     registerSources: (sources) => {
       if (sources.length === 0) {
         return;
       }
       set((state) => {
-        let changed = false;
-        const sourcesByUrl = new Map(Object.entries(state.sourcesByUrl));
+        // An alias can change and then return to its original value in one batch.
+        const changes = new Map<string, ExternalSourceReference>();
+        const previous = (key: string) =>
+          Object.hasOwn(state.sourcesByUrl, key)
+            ? state.sourcesByUrl[key]
+            : undefined;
+        const lookup = (key: string) => changes.get(key) ?? previous(key);
         for (const source of sources) {
           const existing =
-            sourcesByUrl.get(sourceKey(source.url)) ??
+            lookup(sourceKey(source.url)) ??
             (source.sourceUrl === undefined
               ? undefined
-              : sourcesByUrl.get(sourceKey(source.sourceUrl)));
+              : lookup(sourceKey(source.sourceUrl)));
           const merged = {
             ...existing,
             ...source,
@@ -104,17 +124,23 @@ export const useExternalSourceStore = create<ExternalSourceState>()(
           for (const url of [source.url, merged.url, merged.sourceUrl]) {
             if (url !== undefined) {
               const key = sourceKey(url);
-              if (!sameExternalSource(sourcesByUrl.get(key), merged)) {
-                sourcesByUrl.set(key, merged);
-                changed = true;
+              if (sameExternalSource(previous(key), merged)) {
+                changes.delete(key);
+              } else {
+                changes.set(key, merged);
               }
             }
           }
         }
-        return changed
-          ? { sourcesByUrl: Object.fromEntries(sourcesByUrl) }
+        return changes.size > 0
+          ? {
+              sourcesByUrl: {
+                ...state.sourcesByUrl,
+                ...Object.fromEntries(changes),
+              },
+            }
           : state;
       });
     },
-  }),
-);
+  };
+});

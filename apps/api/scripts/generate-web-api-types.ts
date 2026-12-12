@@ -481,12 +481,21 @@ const cachedCompiler = ({ checker, contractSource }: ContractProgram) => {
 };
 
 type PrinterOptions = {
+  /** The selected export defines the visible surface before type traversal. */
+  target?: {
+    readonly exportName: string;
+    readonly outputPath: string;
+  };
   program: ContractProgram;
   webDependencies: ReadonlySet<string>;
   responseDates: ResponseDates;
 };
 
 export const printContract = async ({
+  target: { exportName, outputPath } = {
+    exportName: CONTRACT_TYPE,
+    outputPath: OUTPUT_PATH,
+  },
   program,
   webDependencies,
   responseDates,
@@ -576,7 +585,7 @@ export const printContract = async ({
       fileName.slice(inPackage + packageMarker.length),
     );
     return (
-      moduleSpecifier(path.dirname(OUTPUT_PATH), target)
+      moduleSpecifier(path.dirname(outputPath), target)
         // Import a declaration file by its JavaScript twin: `x.d.mts` as `x.mjs`.
         .replace(/\.d\.([cm]?)ts$/u, ".$1js")
         .replace(/\.tsx?$/u, "")
@@ -1381,8 +1390,8 @@ export const printContract = async ({
     panic("generate-web-api-types: web-contract.ts is not a module");
   const contractSymbol =
     (await checker.getExportsOfModule(contractModule)).find(
-      (symbol) => symbol.name === CONTRACT_TYPE,
-    ) ?? panic(`generate-web-api-types: ${CONTRACT_TYPE} is not exported`);
+      (symbol) => symbol.name === exportName,
+    ) ?? panic(`generate-web-api-types: ${exportName} is not exported`);
   const contractType = await checker.getDeclaredTypeOfSymbol(contractSymbol);
   await prefetch(contractType);
   const printedDeclarations: { name: string; text: string }[] = [];

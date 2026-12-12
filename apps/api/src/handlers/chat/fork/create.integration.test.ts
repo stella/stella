@@ -31,7 +31,6 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import type { PersistedChatMessageContent } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -54,6 +53,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -902,11 +902,8 @@ test("get-messages reports the fork's provenance and loses it when the parent go
       asTestRaw<MessagesCtx>({
         getWorkspaceAccess: async () => await Promise.resolve(null),
         memberRole: sessionMemberRole("owner"),
-        orgAIConfig: null,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-        managedAIResidency: "eu" as const,
+        getOrgAISettings: createTestOrgAISettingsGetter(),
         params: { threadId: newThreadId },
-        promptCachingEnabled: false,
         query: {},
         request: new Request("http://localhost/v1/chat/threads/messages"),
         route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
@@ -970,11 +967,8 @@ test("a parent outside the reader's scope reports as unavailable, not by title",
     asTestRaw<MessagesCtx>({
       getWorkspaceAccess: async () => await Promise.resolve(null),
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu" as const,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       params: { threadId: newThreadId },
-      promptCachingEnabled: false,
       query: {},
       request: new Request("http://localhost/v1/chat/threads/messages"),
       route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
@@ -996,11 +990,8 @@ test("a thread that was never forked reports no provenance", async () => {
     asTestRaw<MessagesCtx>({
       getWorkspaceAccess: async () => await Promise.resolve(null),
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu" as const,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       params: { threadId: source.threadId },
-      promptCachingEnabled: false,
       query: {},
       request: new Request("http://localhost/v1/chat/threads/messages"),
       route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
