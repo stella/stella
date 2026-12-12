@@ -63,10 +63,11 @@ describe("vite config", () => {
       source,
     )?.[1];
 
-    expect(defaultBehavior).toBe('[["loader"], ["component"]]');
+    expect(defaultBehavior).toBe(
+      '[["loader"], ["component"], ["pendingComponent"]]',
+    );
     expect(defaultBehavior).not.toContain("errorComponent");
     expect(defaultBehavior).not.toContain("notFoundComponent");
-    expect(defaultBehavior).not.toContain("pendingComponent");
   });
 
   test("keeps opaque effect wrappers out of React compilation", () => {
