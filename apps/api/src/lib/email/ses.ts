@@ -1,9 +1,34 @@
-import { SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
-import type { SendEmailCommandInput } from "@aws-sdk/client-sesv2";
+import { Result } from "better-result";
 import { randomBytes } from "node:crypto";
+import * as v from "valibot";
 
+import { sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
 import type { EmailTransport, InlineImage } from "@/api/lib/email/transport";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
+
+export type SesSendEmailInput = {
+  FromEmailAddress: string;
+  Destination: { ToAddresses: string[] };
+  ReplyToAddresses?: string[];
+  ConfigurationSetName?: string;
+  Content: {
+    Raw?: { Data: Uint8Array };
+    Simple?: {
+      Subject: { Data: string; Charset: string };
+      Body: {
+        Html: { Data: string; Charset: string };
+        Text: { Data: string; Charset: string };
+      };
+    };
+  };
+};
+
+const SES_REQUEST_TIMEOUT_MS = 10_000;
+const SES_MAX_RESPONSE_BYTES = 64 * 1024;
+
+const sesSendEmailResponseSchema = v.object({
+  MessageId: v.optional(v.string()),
+});
 
 type SESTransportConfig = {
   region: string;
@@ -64,7 +89,7 @@ const formatSubjectHeader = (value: string): string => {
 };
 
 const wrapBase64 = (bytes: Uint8Array): string => {
-  const encoded = Buffer.from(bytes).toString("base64");
+  const encoded = bytes.toBase64();
   const lines: string[] = [];
   for (let i = 0; i < encoded.length; i += MIME_BASE64_LINE_LENGTH) {
     lines.push(encoded.slice(i, i + MIME_BASE64_LINE_LENGTH));
@@ -152,7 +177,7 @@ type BuildSesSendEmailInputOptions = {
 export const buildSesSendEmailInput = ({
   message,
   configurationSetName,
-}: BuildSesSendEmailInputOptions): SendEmailCommandInput => {
+}: BuildSesSendEmailInputOptions): SesSendEmailInput => {
   const { from, to, subject, html, text, replyTo, inlineImages } = message;
   const hasInlineImages = inlineImages !== undefined && inlineImages.length > 0;
 
@@ -203,6 +228,23 @@ export const buildSesSendEmailInput = ({
   };
 };
 
+/** Serializes a SESv2 SendEmail request body (base64-encoding `Content.Raw.Data`). */
+export const serializeSesSendEmailBody = (input: SesSendEmailInput): string =>
+  JSON.stringify({
+    FromEmailAddress: input.FromEmailAddress,
+    Destination: input.Destination,
+    ...(input.ReplyToAddresses === undefined
+      ? {}
+      : { ReplyToAddresses: input.ReplyToAddresses }),
+    ...(input.ConfigurationSetName === undefined
+      ? {}
+      : { ConfigurationSetName: input.ConfigurationSetName }),
+    Content:
+      input.Content.Raw === undefined
+        ? { Simple: input.Content.Simple }
+        : { Raw: { Data: input.Content.Raw.Data.toBase64() } },
+  });
+
 export const createSESTransport = (
   config: SESTransportConfig,
 ): EmailTransport => {
@@ -216,20 +258,14 @@ export const createSESTransport = (
     });
   }
 
-  const client = new SESv2Client({
-    region: config.region,
-    ...(config.accessKeyId &&
-      config.secretAccessKey && {
-        credentials: {
+  const credentials =
+    config.accessKeyId && config.secretAccessKey
+      ? {
           accessKeyId: config.accessKeyId,
           secretAccessKey: config.secretAccessKey,
-        },
-      }),
-    requestHandler: {
-      connectionTimeout: 10_000,
-      requestTimeout: 10_000,
-    },
-  });
+        }
+      : undefined;
+  const endpoint = `https://email.${config.region}.amazonaws.com/v2/email/outbound-emails`;
 
   return {
     async send(message) {
@@ -239,10 +275,33 @@ export const createSESTransport = (
           ? {}
           : { configurationSetName: config.configurationSetName }),
       });
-      const { MessageId } = await client.send(new SendEmailCommand(input));
-      return MessageId === undefined
+      const response = (
+        await sendSignedAwsRequest({
+          method: "POST",
+          url: endpoint,
+          region: config.region,
+          service: "ses",
+          headers: { "content-type": "application/json" },
+          body: serializeSesSendEmailBody(input),
+          maxBytes: SES_MAX_RESPONSE_BYTES,
+          timeoutMs: SES_REQUEST_TIMEOUT_MS,
+          credentials,
+        })
+      ).unwrap();
+
+      const decoded = Result.try((): unknown =>
+        JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(response.body),
+        ),
+      );
+      if (decoded.isErr()) {
+        return { type: "accepted_untracked" };
+      }
+      const parsed = v.safeParse(sesSendEmailResponseSchema, decoded.value);
+      const messageId = parsed.success ? parsed.output.MessageId : undefined;
+      return messageId === undefined
         ? { type: "accepted_untracked" }
-        : { type: "accepted", providerMessageId: MessageId };
+        : { type: "accepted", providerMessageId: messageId };
     },
   };
 };

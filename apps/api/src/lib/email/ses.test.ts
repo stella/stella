@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
-import { buildSesSendEmailInput } from "./ses";
+import { buildSesSendEmailInput, serializeSesSendEmailBody } from "./ses";
 
 /** A PNG signature: the 0x89 lead byte and CRLF are what a 7bit part breaks. */
 const PNG_SIGNATURE = new Uint8Array([
@@ -29,8 +30,8 @@ describe("buildSesSendEmailInput", () => {
     expect(input.Destination).toEqual({ ToAddresses: [baseMessage.to] });
     expect(input.ReplyToAddresses).toEqual(["support@stella.test"]);
     expect(input.ConfigurationSetName).toBe("transactional");
-    expect(input.Content?.Simple).toBeDefined();
-    expect(input.Content?.Raw).toBeUndefined();
+    expect(input.Content.Simple).toBeDefined();
+    expect(input.Content.Raw).toBeUndefined();
   });
 
   test("uses Content.Raw with multipart/related, base64 encoding, and no multipart/mixed for inline images", () => {
@@ -54,9 +55,9 @@ describe("buildSesSendEmailInput", () => {
     expect(input.Destination).toEqual({ ToAddresses: [baseMessage.to] });
     expect(input.ReplyToAddresses).toBeUndefined();
     expect(input.ConfigurationSetName).toBe("transactional");
-    expect(input.Content?.Simple).toBeUndefined();
+    expect(input.Content.Simple).toBeUndefined();
 
-    const rawBytes = input.Content?.Raw?.Data;
+    const rawBytes = input.Content.Raw?.Data;
     expect(rawBytes).toBeInstanceOf(Uint8Array);
     if (!(rawBytes instanceof Uint8Array)) {
       return;
@@ -95,7 +96,7 @@ describe("buildSesSendEmailInput", () => {
       },
     });
 
-    const rawBytes = input.Content?.Raw?.Data;
+    const rawBytes = input.Content.Raw?.Data;
     expect(rawBytes).toBeInstanceOf(Uint8Array);
     if (!(rawBytes instanceof Uint8Array)) {
       return;
@@ -124,5 +125,56 @@ describe("buildSesSendEmailInput", () => {
       .map((word) => Buffer.from(word[1] ?? "", "base64").toString("utf-8"))
       .join("");
     expect(decoded).toBe(longSubject);
+  });
+
+  test("serializes Simple and base64-encoded Raw wire payloads for SESv2", () => {
+    const simpleInput = buildSesSendEmailInput({
+      message: { ...baseMessage, replyTo: "support@stella.test" },
+      configurationSetName: "transactional",
+    });
+    const simpleWire = v.parse(
+      v.object({
+        FromEmailAddress: v.string(),
+        ReplyToAddresses: v.array(v.string()),
+        ConfigurationSetName: v.string(),
+        Content: v.object({
+          Simple: v.object({
+            Subject: v.object({ Data: v.string() }),
+          }),
+        }),
+      }),
+      JSON.parse(serializeSesSendEmailBody(simpleInput)),
+    );
+    expect(simpleWire.FromEmailAddress).toBe(baseMessage.from);
+    expect(simpleWire.ReplyToAddresses).toEqual(["support@stella.test"]);
+    expect(simpleWire.ConfigurationSetName).toBe("transactional");
+    expect(simpleWire.Content.Simple.Subject.Data).toBe(baseMessage.subject);
+
+    const rawInput = buildSesSendEmailInput({
+      message: {
+        ...baseMessage,
+        inlineImages: [
+          {
+            contentId: "sign-in-location-map",
+            filename: "sign-in-location.png",
+            contentType: "image/png",
+            content: PNG_SIGNATURE,
+          },
+        ],
+      },
+    });
+    const rawWire = v.parse(
+      v.object({
+        Content: v.object({
+          Raw: v.object({ Data: v.string() }),
+        }),
+      }),
+      JSON.parse(serializeSesSendEmailBody(rawInput)),
+    );
+    const decodedMime = Buffer.from(
+      rawWire.Content.Raw.Data,
+      "base64",
+    ).toString("utf-8");
+    expect(decodedMime).toContain("Content-ID: <sign-in-location-map>");
   });
 });
