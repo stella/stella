@@ -25,9 +25,23 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  EPUB_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@/api/mime-types";
+
+export type LibrarySourceFormat = "docx" | "pdf" | "epub";
 
 const DOCX_EXTENSION = ".docx";
+const PDF_EXTENSION = ".pdf";
+const EPUB_EXTENSION = ".epub";
+
+const MIME_BY_FORMAT = {
+  docx: DOCX_MIME_TYPE,
+  pdf: PDF_MIME_TYPE,
+  epub: EPUB_MIME_TYPE,
+} as const satisfies Record<LibrarySourceFormat, string>;
 
 const LIBRARY_CLEANUP_FAILURE = failureSink({
   event: "library.edition_object_cleanup_failed",
@@ -46,17 +60,20 @@ export const buildLibraryEditionObjectKey = ({
   `${organizationId}/library/${editionId}/${sanitizeFilenamePreservingExtension(fileName)}`;
 
 /**
- * Validate source format admission. Slices 1-5 admit DOCX only; PDF and EPUB
- * admission unlocks in Slice 6 once their ingestion adapters ship.
+ * Validate source format admission (DOCX, text-native PDF, and EPUB).
  */
 export const validateLibrarySourceFormat = (
   file: File,
-): Result<void, HandlerError> => {
-  if (
-    file.type === DOCX_MIME_TYPE ||
-    file.name.toLowerCase().endsWith(DOCX_EXTENSION)
-  ) {
-    return Result.ok();
+): Result<LibrarySourceFormat, HandlerError> => {
+  const lowerName = file.name.toLowerCase();
+  if (file.type === DOCX_MIME_TYPE || lowerName.endsWith(DOCX_EXTENSION)) {
+    return Result.ok("docx");
+  }
+  if (file.type === PDF_MIME_TYPE || lowerName.endsWith(PDF_EXTENSION)) {
+    return Result.ok("pdf");
+  }
+  if (file.type === EPUB_MIME_TYPE || lowerName.endsWith(EPUB_EXTENSION)) {
+    return Result.ok("epub");
   }
 
   return Result.err(
@@ -64,7 +81,7 @@ export const validateLibrarySourceFormat = (
       status: 400,
       code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
       message:
-        "Only DOCX uploads are currently supported in the library; PDF and EPUB support is coming next.",
+        "Unsupported library file format. Upload a DOCX, text-native PDF, or EPUB file.",
     }),
   );
 };
@@ -89,7 +106,7 @@ export const scanLibrarySourceFile = async (
   const bytes = await file.arrayBuffer();
   const scanned = await scanUploadForHandler({
     bytes,
-    declaredMimeType: DOCX_MIME_TYPE,
+    declaredMimeType: MIME_BY_FORMAT[formatValid.value],
     fileName,
   });
   if (Result.isError(scanned)) {

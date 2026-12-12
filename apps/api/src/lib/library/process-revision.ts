@@ -15,6 +15,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resolvePublishedDecisionIdsByKeys } from "@/api/lib/case-law/resolve-decision-ids-by-keys";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 import {
   extractLibraryRevisionCitations,
@@ -24,8 +25,49 @@ import {
 import {
   ingestDocxBook,
   type IngestDocxError,
+  type IngestedLibraryBook,
   LIBRARY_DOCX_PROCESSOR_VERSION,
 } from "./ingest-docx";
+import {
+  ingestEpubBook,
+  type IngestEpubError,
+  LIBRARY_EPUB_PROCESSOR_VERSION,
+} from "./ingest-epub";
+import {
+  ingestPdfBook,
+  type IngestPdfError,
+  LIBRARY_PDF_PROCESSOR_VERSION,
+} from "./ingest-pdf";
+
+type IngestBookError = IngestDocxError | IngestPdfError | IngestEpubError;
+
+const ingestLibrarySourceFile = async (
+  file: ScannedFile,
+): Promise<{
+  result: Result<IngestedLibraryBook, IngestBookError>;
+  processorVersion: number;
+  errorCode: string;
+}> => {
+  if (file.mimeType === PDF_MIME_TYPE) {
+    return {
+      result: await ingestPdfBook(file),
+      processorVersion: LIBRARY_PDF_PROCESSOR_VERSION,
+      errorCode: "pdf_parse_failed",
+    };
+  }
+  if (file.mimeType === EPUB_MIME_TYPE) {
+    return {
+      result: await ingestEpubBook(file),
+      processorVersion: LIBRARY_EPUB_PROCESSOR_VERSION,
+      errorCode: "epub_parse_failed",
+    };
+  }
+  return {
+    result: await ingestDocxBook(file),
+    processorVersion: LIBRARY_DOCX_PROCESSOR_VERSION,
+    errorCode: "docx_parse_failed",
+  };
+};
 
 const bindTocSectionIds = (
   nodes: readonly LibraryTocNode[],
@@ -175,7 +217,7 @@ export const processLibraryParseRevision = async ({
   revisionId: SafeId<"libraryRevision">;
   file: ScannedFile;
 }): Promise<
-  Result<ProcessedLibraryRevision, IngestDocxError | SafeDbError>
+  Result<ProcessedLibraryRevision, IngestBookError | SafeDbError>
 > => {
   const started = await safeDb(async (tx) => {
     // audit: skip - background ingestion worker bookkeeping; user upload already audited
@@ -207,7 +249,11 @@ export const processLibraryParseRevision = async ({
     return started;
   }
 
-  const ingested = await ingestDocxBook(file);
+  const {
+    result: ingested,
+    processorVersion,
+    errorCode,
+  } = await ingestLibrarySourceFile(file);
   if (Result.isError(ingested)) {
     await safeDb(async (tx) => {
       // audit: skip - background ingestion worker failure state; user upload already audited
@@ -215,7 +261,7 @@ export const processLibraryParseRevision = async ({
         .update(libraryRevisions)
         .set({
           parseStatus: "failed",
-          errorCode: "docx_parse_failed",
+          errorCode,
           errorMessage: ingested.error.message,
           updatedAt: new Date(),
         })
@@ -229,7 +275,7 @@ export const processLibraryParseRevision = async ({
         .update(libraryIngestionJobs)
         .set({
           status: "failed",
-          lastErrorCode: "docx_parse_failed",
+          lastErrorCode: errorCode,
           lastErrorMessage: ingested.error.message,
           updatedAt: new Date(),
         })
@@ -272,7 +318,7 @@ export const processLibraryParseRevision = async ({
           parentSectionId: null,
           blocks: section.blocks,
           notes: section.notes,
-          pageProvenance: [],
+          pageProvenance: section.pageProvenance ?? [],
           plainText: section.plainText,
           searchVector: sql`to_tsvector('simple', ${section.plainText})`,
         })),
@@ -282,7 +328,7 @@ export const processLibraryParseRevision = async ({
     await tx
       .update(libraryRevisions)
       .set({
-        processorVersion: LIBRARY_DOCX_PROCESSOR_VERSION,
+        processorVersion,
         parseStatus,
         completenessManifest,
         toc: boundToc,

@@ -287,7 +287,7 @@ const UploadEditionDialog = ({
         <DialogHeader>
           <DialogTitle>{t("internalLibrary.uploadEdition")}</DialogTitle>
           <DialogDescription>
-            {t("internalLibrary.docxOnlyHint")}
+            {t("internalLibrary.supportedFormatsHint")}
           </DialogDescription>
         </DialogHeader>
         <Form
@@ -315,7 +315,7 @@ const UploadEditionDialog = ({
             <div className="space-y-1.5">
               <Label id={fileLabelId}>{t("common.chooseFile")}</Label>
               <FileInput
-                accept=".docx"
+                accept=".docx,.pdf,.epub"
                 aria-labelledby={fileLabelId}
                 chooseLabel={t("common.chooseFile")}
                 emptyLabel={t("common.noFileChosen")}
@@ -334,7 +334,9 @@ const UploadEditionDialog = ({
                 busy || editionLabel.trim().length === 0 || sourceFile === null
               }
               disabledReason={
-                busy ? t("common.loading") : t("internalLibrary.docxOnlyHint")
+                busy
+                  ? t("common.loading")
+                  : t("internalLibrary.supportedFormatsHint")
               }
               type="submit"
             >
