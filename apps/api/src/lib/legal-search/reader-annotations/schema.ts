@@ -246,10 +246,6 @@ export const createLibraryAnnotationBodySchema = v.union([
   }),
 ]);
 
-export type CreateLibraryAnnotationBody = v.InferOutput<
-  typeof createLibraryAnnotationBodySchema
->;
-
 type WithTargetType<TBody, TTarget> = TBody extends unknown
   ? Omit<TBody, "targetType"> & { targetType: TTarget }
   : never;

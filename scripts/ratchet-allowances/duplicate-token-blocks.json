@@ -1,5 +1,5 @@
 {
   "metric": "duplicate-token-blocks",
   "delta": 4,
-  "reason": "Small shared section lookup checks in library edition annotation create/list handlers and EPUB XHTML parsing helpers shared across epub-document.ts and ingest-epub.ts."
+  "reason": "EPUB XHTML parsing helpers and revision publication helpers across epub-document.ts, ingest-epub.ts, assemble-revision.ts, and process-revision.ts."
 }

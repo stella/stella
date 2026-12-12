@@ -698,7 +698,7 @@ const handleReadLibraryPassage: TypedMcpToolHandler<
   });
 };
 
-export const LIBRARY_TOOL_DEFINITIONS = [
+const LIBRARY_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     annotations: {

@@ -29,6 +29,8 @@ export const publicRouteExceptions: ReadonlyMap<string, string> = new Map([
   ["/knowledge/clauses:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/styles:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/workflows:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
+  ["/knowledge/library:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
+  ["/knowledge/library_/$workId/$editionId:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
   ["/knowledge/company-formats/$registry/$companyId:anonymous", "KnowledgeMemberOnly redirects anonymous visitors to the Knowledge landing before its page body mounts."],
 ]);
 

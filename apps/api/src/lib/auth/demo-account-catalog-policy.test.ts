@@ -62,6 +62,7 @@ const RESOURCE_WRITE_ACCOUNT_ACCESS = {
   searchHistory: ACCOUNT_ACCESS.sandbox,
   dictationLearnedFix: ACCOUNT_ACCESS.sandbox,
   conflictCheck: ACCOUNT_ACCESS.sandbox,
+  libraryWork: ACCOUNT_ACCESS.sandbox,
 } as const satisfies Record<keyof typeof statements, AccountAccess>;
 
 const requiresStandardResourceWrite = (permissions: Record<string, string[]>) =>

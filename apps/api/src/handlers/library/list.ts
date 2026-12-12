@@ -10,8 +10,47 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { escapeLike } from "@/api/lib/escape-like";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 
 import { listLibraryWorksQuerySchema } from "./schemas";
+
+type LibraryRevisionSummaryRow = typeof libraryRevisions.$inferSelect;
+const UNPROJECTED_REVISION_SUMMARY_COLUMNS = [
+  // Catalog listing exposes only status/number; heavy TOC/manifest/error fields load in edition detail.
+  "organizationId",
+  "processorVersion",
+  "extractorVersion",
+  "toc",
+  "completenessManifest",
+  "errorCode",
+  "errorMessage",
+  "createdAt",
+] as const satisfies readonly (keyof LibraryRevisionSummaryRow)[];
+
+const REVISION_SUMMARY_COLUMNS = {
+  id: libraryRevisions.id,
+  editionId: libraryRevisions.editionId,
+  revisionNumber: libraryRevisions.revisionNumber,
+  parseStatus: libraryRevisions.parseStatus,
+  citationStatus: libraryRevisions.citationStatus,
+  updatedAt: libraryRevisions.updatedAt,
+};
+
+type MissingRevisionSummaryColumn = UnprojectedColumns<
+  LibraryRevisionSummaryRow,
+  typeof REVISION_SUMMARY_COLUMNS,
+  (typeof UNPROJECTED_REVISION_SUMMARY_COLUMNS)[number]
+>;
+type UnexpectedRevisionSummaryColumn = UnbackedProjectionKeys<
+  LibraryRevisionSummaryRow,
+  typeof REVISION_SUMMARY_COLUMNS,
+  (typeof UNPROJECTED_REVISION_SUMMARY_COLUMNS)[number]
+>;
+true satisfies MissingRevisionSummaryColumn extends never ? true : never;
+true satisfies UnexpectedRevisionSummaryColumn extends never ? true : never;
 
 const MAX_WORKS_PER_PAGE = 200;
 const MAX_EDITIONS_PER_PAGE = 1000;
@@ -85,14 +124,7 @@ const listLibraryWorks = createSafeRootHandler(
 
         const editionIds = editionRows.map((edition) => edition.id);
         const revisionRows = await tx
-          .select({
-            id: libraryRevisions.id,
-            editionId: libraryRevisions.editionId,
-            revisionNumber: libraryRevisions.revisionNumber,
-            parseStatus: libraryRevisions.parseStatus,
-            citationStatus: libraryRevisions.citationStatus,
-            updatedAt: libraryRevisions.updatedAt,
-          })
+          .select(REVISION_SUMMARY_COLUMNS)
           .from(libraryRevisions)
           .where(
             and(

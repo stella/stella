@@ -1117,6 +1117,26 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/workspaces/:workspaceId/deadlines/:deadlineId/confirmations":
     "crud",
   "POST /v1/workspaces/:workspaceId/deadlines/:deadlineId/dismissals": "crud",
+  "GET /v1/library/works": "crud",
+  "PUT /v1/library/works": "crud",
+  "GET /v1/library/works/:workId": "crud",
+  "POST /v1/library/works/:workId": "crud",
+  "DELETE /v1/library/works/:workId": "crud",
+  "POST /v1/library/works/:workId/editions": "batch",
+  "GET /v1/library/editions/:editionId": "crud",
+  "PUT /v1/library/editions/:editionId/coverages": "crud",
+  "GET /v1/library/editions/:editionId/sections/:sectionId": "crud",
+  "GET /v1/library/editions/:editionId/sections/:sectionId/citations": "crud",
+  "POST /v1/library/imports/inspect": "batch",
+  "POST /v1/library/imports/commit": "batch",
+  "GET /v1/library/editions/:editionId/sections/:sectionId/annotations": "crud",
+  "POST /v1/library/editions/:editionId/sections/:sectionId/annotations":
+    "crud",
+  "PATCH /v1/library/editions/:editionId/annotations/:annotationId": "crud",
+  "DELETE /v1/library/editions/:editionId/annotations/:annotationId": "crud",
+  "GET /v1/library/editions/:editionId/search": "search",
+  "GET /v1/library/backlinks/provision": "search",
+  "GET /v1/library/backlinks/decision/:decisionId": "search",
 } as const satisfies Record<ApiRouteKey, RequestClass>;
 
 const DECLARED_CLASSES = new Map(Object.entries(ROUTE_LATENCY_CLASSES));

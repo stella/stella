@@ -15,6 +15,11 @@ import { createLibraryAnnotationBodySchema } from "@/api/lib/legal-search/reader
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Creates a reader highlight or note scoped to one library edition section.",
+  },
   idempotency: { type: "replay" },
   permissions: { legalReaderAnnotation: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -59,7 +59,7 @@ export type ExtractedLibraryCitationOccurrence = {
   temporalBasis: LibraryTemporalBasis;
 };
 
-export type DecisionIdResolver = (
+type DecisionIdResolver = (
   normalizedKeys: readonly string[],
 ) =>
   | Result<ReadonlyMap<string, string>, unknown>

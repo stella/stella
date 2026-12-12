@@ -82,18 +82,6 @@ export const libraryWorksOptions = (organizationId: string, q?: string) =>
     staleTime: STALE_TIME.FIVE.MINUTES,
   });
 
-export const libraryWorkOptions = (organizationId: string, workId: string) =>
-  queryOptions({
-    queryKey: libraryKeys.work(organizationId, workId),
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api.library
-          .works({ workId: toSafeId<"libraryWork">(workId) })
-          .get({ fetch: { signal } }),
-      ),
-    staleTime: STALE_TIME.FIVE.MINUTES,
-  });
-
 export const libraryEditionOptions = (
   organizationId: string,
   editionId: string,

@@ -875,11 +875,12 @@ const LibraryReaderArticle = ({
             {t("internalLibrary.footnotesHeading")} (
             {format.number(notes.length)})
           </h2>
-          <ol className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2.5" role="list">
             {notes.map((note) => (
-              <li
+              <div
                 key={note.noteId}
                 className="bg-muted/25 flex items-baseline gap-2.5 rounded-md border px-3.5 py-2.5 text-xs leading-relaxed"
+                role="listitem"
               >
                 <span className="text-muted-foreground text-2xs shrink-0 font-mono font-semibold">
                   [{note.label}]
@@ -896,9 +897,9 @@ const LibraryReaderArticle = ({
                     />
                   ))}
                 </div>
-              </li>
+              </div>
             ))}
-          </ol>
+          </div>
         </section>
       ) : null}
 

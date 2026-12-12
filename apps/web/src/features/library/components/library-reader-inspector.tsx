@@ -43,7 +43,7 @@ import { queryView } from "@/lib/query-view.logic";
 
 export type ReaderInspectorTab = "notes" | "citations" | "book";
 
-export type ReaderAnnotationItem = {
+type ReaderAnnotationItem = {
   id: string;
   kind: "highlight" | "comment";
   color: string | null;
@@ -55,7 +55,7 @@ export type ReaderAnnotationItem = {
   blockAnchorId: string;
 };
 
-export type ReaderEditionPart = {
+type ReaderEditionPart = {
   id: string;
   logicalPartId: string;
   ordinal: number;

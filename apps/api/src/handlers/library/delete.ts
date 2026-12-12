@@ -18,6 +18,11 @@ import { libraryWorkParamsSchema } from "./schemas";
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Deletes an internal library work and its cascading editions, revisions, and source objects.",
+  },
   description:
     "Delete an internal library work and cascade-remove all its editions, revisions, sections, coverages, and citation occurrences.",
   permissions: { libraryWork: ["delete"] },
@@ -81,6 +86,7 @@ const deleteLibraryWork = createSafeRootHandler(
       intentIds: SafeId<"pendingUpload">[];
     }[] = [];
     for (const objectKey of existingKeys) {
+      // db-await-in-loop: each edition S3 object reserves its own cleanup intent before cascade delete
       const intentIds = yield* Result.await(
         reserveObjectCleanupIntentsForKey({
           safeDb,
@@ -155,6 +161,7 @@ const deleteLibraryWork = createSafeRootHandler(
     }
 
     for (const item of reservedCleanup) {
+      // db-await-in-loop: each edition S3 object completes its own post-delete cleanup intent
       await cleanupLibrarySourceObject({
         safeDb,
         organizationId,

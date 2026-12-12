@@ -14,6 +14,54 @@ import { librarySectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
+
+type LibraryCitationOccurrenceRow =
+  typeof libraryCitationOccurrences.$inferSelect;
+const UNPROJECTED_CITATION_OCCURRENCE_COLUMNS = [
+  // Grouping returns deduplicated target summaries; extraction provenance stays internal.
+  "organizationId",
+  "editionId",
+  "revisionId",
+  "sectionId",
+  "noteId",
+  "evidence",
+  "resolutionStatus",
+  "targetReferenceLabel",
+  "actContextBasis",
+  "temporalBasis",
+  "createdAt",
+] as const satisfies readonly (keyof LibraryCitationOccurrenceRow)[];
+
+const CITATION_OCCURRENCE_COLUMNS = {
+  id: libraryCitationOccurrences.id,
+  targetKind: libraryCitationOccurrences.targetKind,
+  targetJurisdiction: libraryCitationOccurrences.targetJurisdiction,
+  targetEli: libraryCitationOccurrences.targetEli,
+  targetProvisionAnchor: libraryCitationOccurrences.targetProvisionAnchor,
+  targetDecisionId: libraryCitationOccurrences.targetDecisionId,
+  rawText: libraryCitationOccurrences.rawText,
+  blockAnchorId: libraryCitationOccurrences.blockAnchorId,
+  startOffset: libraryCitationOccurrences.startOffset,
+  endOffset: libraryCitationOccurrences.endOffset,
+  relation: libraryCitationOccurrences.relation,
+};
+
+type MissingCitationColumn = UnprojectedColumns<
+  LibraryCitationOccurrenceRow,
+  typeof CITATION_OCCURRENCE_COLUMNS,
+  (typeof UNPROJECTED_CITATION_OCCURRENCE_COLUMNS)[number]
+>;
+type UnexpectedCitationColumn = UnbackedProjectionKeys<
+  LibraryCitationOccurrenceRow,
+  typeof CITATION_OCCURRENCE_COLUMNS,
+  (typeof UNPROJECTED_CITATION_OCCURRENCE_COLUMNS)[number]
+>;
+true satisfies MissingCitationColumn extends never ? true : never;
+true satisfies UnexpectedCitationColumn extends never ? true : never;
 
 const MAX_OCCURRENCES_PER_SECTION = 500;
 
@@ -109,20 +157,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
         }
 
         const rows = await tx
-          .select({
-            id: libraryCitationOccurrences.id,
-            targetKind: libraryCitationOccurrences.targetKind,
-            targetJurisdiction: libraryCitationOccurrences.targetJurisdiction,
-            targetEli: libraryCitationOccurrences.targetEli,
-            targetProvisionAnchor:
-              libraryCitationOccurrences.targetProvisionAnchor,
-            targetDecisionId: libraryCitationOccurrences.targetDecisionId,
-            rawText: libraryCitationOccurrences.rawText,
-            blockAnchorId: libraryCitationOccurrences.blockAnchorId,
-            startOffset: libraryCitationOccurrences.startOffset,
-            endOffset: libraryCitationOccurrences.endOffset,
-            relation: libraryCitationOccurrences.relation,
-          })
+          .select(CITATION_OCCURRENCE_COLUMNS)
           .from(libraryCitationOccurrences)
           .where(
             and(

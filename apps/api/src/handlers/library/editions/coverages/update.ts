@@ -18,6 +18,11 @@ import { normalizeLibraryEli } from "@/api/lib/library/extract-citations";
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Replaces human-reviewed editorial coverage rows for a single library edition.",
+  },
   description:
     "Update the human-reviewed editorial provision coverage mappings for a library edition.",
   permissions: { libraryWork: ["update"] },
