@@ -25,7 +25,12 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   });
 
   // Open the "Combine models" picker and select the first two available models.
-  const combineButton = page.getByRole("button", { name: "Combine models" });
+  // Exact: the prompt sent below opens with the same words, and a button that
+  // shows it would match a substring.
+  const combineButton = page.getByRole("button", {
+    name: "Combine models",
+    exact: true,
+  });
   await expect(combineButton).toBeVisible();
   await combineButton.click();
 
@@ -69,9 +74,7 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   });
 
   // One-shot consult resets after send (no "2 models" badge left active).
-  await expect(
-    page.getByRole("button", { name: "Combine models" }),
-  ).not.toContainText("2 models");
+  await expect(combineButton).not.toContainText("2 models");
 
   // One worker failed visibly and the other succeeded and expands to its full answer.
   await expect(transcript).toContainText("Failed");
