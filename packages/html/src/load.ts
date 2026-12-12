@@ -1,3 +1,4 @@
+// parser-output-unchanged: Serialize the same document children in order with the same tree adapter and parser options.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 import { panic } from "better-result";
 import { load as loadSlim } from "cheerio/slim";
