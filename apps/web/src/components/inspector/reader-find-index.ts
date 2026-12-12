@@ -111,14 +111,56 @@ export const findReaderMatches = (
   return matches;
 };
 
+const findSegmentForStart = (
+  nodes: ReaderFindMatch["piece"]["nodes"],
+  offset: number,
+) => {
+  let lo = 0;
+  let hi = nodes.length - 1;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const segment = nodes[mid];
+    if (segment === undefined) {
+      return undefined;
+    }
+    if (offset < segment.start) {
+      hi = mid - 1;
+    } else if (offset >= segment.end) {
+      lo = mid + 1;
+    } else {
+      return segment;
+    }
+  }
+  return undefined;
+};
+
+const findSegmentForEnd = (
+  nodes: ReaderFindMatch["piece"]["nodes"],
+  offset: number,
+) => {
+  let lo = 0;
+  let hi = nodes.length - 1;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const segment = nodes[mid];
+    if (segment === undefined) {
+      return undefined;
+    }
+    if (offset <= segment.start) {
+      hi = mid - 1;
+    } else if (offset > segment.end) {
+      lo = mid + 1;
+    } else {
+      return segment;
+    }
+  }
+  return undefined;
+};
+
 /** The DOM range a match covers, made when it is drawn rather than per query. */
 export const rangeOfMatch = (match: ReaderFindMatch): Range => {
-  const start = match.piece.nodes.find(
-    (segment) => match.start >= segment.start && match.start < segment.end,
-  );
-  const end = match.piece.nodes.find(
-    (segment) => match.end > segment.start && match.end <= segment.end,
-  );
+  const start = findSegmentForStart(match.piece.nodes, match.start);
+  const end = findSegmentForEnd(match.piece.nodes, match.end);
   if (start === undefined || end === undefined) {
     panic("Reader search match must map to its source text nodes");
   }

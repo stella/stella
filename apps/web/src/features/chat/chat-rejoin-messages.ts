@@ -186,27 +186,39 @@ const hasCaughtUpPart = ({
         replayed.type === "structured-output" &&
         hasCaughtUpStructuredOutput({ shown, replayed })
       );
-    case "subagent":
-      return (
-        replayed.type === "subagent" &&
-        replayed.subagent.id === shown.subagent.id &&
-        (SUBAGENT_PROGRESS[replayed.subagent.status] >=
-          SUBAGENT_PROGRESS[shown.subagent.status] ||
+    case "subagent": {
+      if (
+        replayed.type !== "subagent" ||
+        replayed.subagent.id !== shown.subagent.id ||
+        !(
+          SUBAGENT_PROGRESS[replayed.subagent.status] >=
+            SUBAGENT_PROGRESS[shown.subagent.status] ||
           (shown.subagent.status === "suspended" &&
-            replayed.subagent.status === "running")) &&
-        shown.subagent.messages.every((message) => {
-          const candidate = replayed.subagent.messages.find(
-            ({ id }) => id === message.id,
-          );
-          return (
-            candidate !== undefined &&
-            hasCaughtUpParts({
-              shown: message.parts,
-              replayed: candidate.parts,
-            })
-          );
-        })
-      );
+            replayed.subagent.status === "running")
+        )
+      ) {
+        return false;
+      }
+      const replayedById = new Map<
+        string,
+        (typeof replayed.subagent.messages)[number]
+      >();
+      for (const candidate of replayed.subagent.messages) {
+        if (!replayedById.has(candidate.id)) {
+          replayedById.set(candidate.id, candidate);
+        }
+      }
+      return shown.subagent.messages.every((message) => {
+        const candidate = replayedById.get(message.id);
+        return (
+          candidate !== undefined &&
+          hasCaughtUpParts({
+            shown: message.parts,
+            replayed: candidate.parts,
+          })
+        );
+      });
+    }
     // Activity snapshots are browser-visible atomic payloads, not text prefixes.
     case "activity":
     case "image":
