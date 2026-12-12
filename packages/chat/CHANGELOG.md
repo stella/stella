@@ -1,5 +1,11 @@
 # @stll/chat
 
+## 0.6.45
+
+### Patch Changes
+
+- [#10950](https://github.com/stella/stella/pull/10950) [`faaa6f9`](https://github.com/stella/stella/commit/faaa6f96e9c415793cf111c134c54be7e1fb0c92) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Configure Zod jitless mode directly inside `@stll/chat/resume-contract` before AG-UI interrupt schema parsing so host applications do not need to import `zod` eagerly at startup.
+
 ## 0.6.44
 
 ### Patch Changes
