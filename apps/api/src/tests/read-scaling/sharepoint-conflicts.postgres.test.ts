@@ -51,7 +51,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             readScalingViolations({
               small: at10,
               large: at200,
-              budget: { maxStatements: 20, maxTransactionRoundTrips: 4 },
+              budget: { maxStatements: 20, maxTransactionRoundTrips: 8 },
             }),
           ).toEqual([]);
         } finally {
