@@ -35,6 +35,7 @@ const inputsSchema = v.strictObject({
 const toolingPackages = [
   "@stll/scripts",
   "@stll/property-testing",
+  "@stll/test-policy",
   "@stll/collation",
   "@stll/portable-path",
 ];

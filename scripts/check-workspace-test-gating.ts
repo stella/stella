@@ -153,11 +153,23 @@ export const scriptCollectors = (
       return runner(packageRoot);
     }
     const words = shellWords(segment);
+    if (
+      words[0] === "NODE_ENV=test" &&
+      words[1] === "STELLA_LOCAL_DEV=1" &&
+      words[2] === "bun" &&
+      words[3] === "../../scripts/run-tear.ts"
+    ) {
+      return [{ type: "tear-test", args: words.slice(4) }];
+    }
     if (words[0] === "tear" && words[1] === "test") {
       return [{ type: "tear-test", args: words.slice(2) }];
     }
     if (words[0] !== "bun") {
       return [];
+    }
+    const runnerIndex = words[1] === "--env-file=.env.example" ? 2 : 1;
+    if (words[runnerIndex] === "../../scripts/run-tear.ts") {
+      return [{ type: "tear-test", args: words.slice(runnerIndex + 1) }];
     }
     const bunTearIndex = words.indexOf("tear");
     if (

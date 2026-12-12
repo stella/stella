@@ -1035,6 +1035,14 @@
       "dependsOn": ["transit"],
       "inputs": ["$TURBO_DEFAULT$"]
     },
+    "@stll/chat#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-tear.ts"]
+    },
+    "@stll/concurrency#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-tear.ts"]
+    },
     // These test scripts run the shared cargo test runner.
     "@stll/heic-decoder#test": {
       "dependsOn": ["transit"],
@@ -1334,6 +1342,7 @@
       "env": ["STELLA_REAL_HARNESS_CLIS"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/.github/workflows/agent-sandbox-canary.yml",
         "$TURBO_ROOT$/.github/workflows/scheduled-run-alerts.yml",
         // The compatibility test binds the policy to the pinned releases.
@@ -1661,6 +1670,7 @@
         "$TURBO_ROOT$/packages/start-runtime/**",
         "$TURBO_ROOT$/packages/template-conditions/**",
         "$TURBO_ROOT$/packages/template-packs/**",
+        "$TURBO_ROOT$/packages/test-policy/**",
         "$TURBO_ROOT$/packages/test-state/**",
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
@@ -1842,6 +1852,7 @@
         "$TURBO_ROOT$/packages/stable-stringify/**",
         "$TURBO_ROOT$/packages/template-conditions/**",
         "$TURBO_ROOT$/packages/template-packs/**",
+        "$TURBO_ROOT$/packages/test-policy/**",
         "$TURBO_ROOT$/packages/test-state/**",
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
@@ -1940,6 +1951,7 @@
         "$TURBO_ROOT$/packages/start-runtime/**",
         "$TURBO_ROOT$/packages/template-conditions/**",
         "$TURBO_ROOT$/packages/template-packs/**",
+        "$TURBO_ROOT$/packages/test-policy/**",
         "$TURBO_ROOT$/packages/test-state/**",
         "$TURBO_ROOT$/packages/text-normalize/**",
         "$TURBO_ROOT$/packages/transactional/**",
@@ -2340,6 +2352,7 @@
         "$TURBO_ROOT$/packages/html/src/email.ts",
         "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         "$TURBO_ROOT$/scripts/shared-test-postgres.sh",
         "$TURBO_ROOT$/packages/scripts/src/shared-test-postgres.ts",
@@ -2445,6 +2458,7 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/apps/web/src/styles/app.css",
         "$TURBO_ROOT$/apps/web/src/components/workspace-primary-nav.ts",
         "$TURBO_ROOT$/apps/web/src/components/sidebar-user-menu.tsx",
@@ -2465,6 +2479,7 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/scripts/mutation-query-invalidation-baseline.json",
         "$TURBO_ROOT$/packages/ui/src/**",
         "$TURBO_ROOT$/packages/workspace-ui/src/**",

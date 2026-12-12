@@ -21,7 +21,7 @@
     "start": "bun --bun expo start",
     "test": "bun run test:tear && bun run test:bun",
     "test:bun": "bun test",
-    "test:tear": "bun --bun tear test --seed 20260901 --runs 100",
+    "test:tear": "bun ../../scripts/run-tear.ts",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json && bun check --no-pretty --all --project=tsconfig.scripts.json",
     "web": "bun --bun expo start --web",
