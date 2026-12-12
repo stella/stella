@@ -522,7 +522,34 @@ type GrantedBatchResult =
       durationMs: number;
     };
 
-const runGrantedBatch = async ({
+const runGrantedBatch = async (
+  options: GrantedBatchOptions,
+): Promise<GrantedBatchResult> => {
+  const { source, dependencies, stopRequested } = options;
+  const afterWait = await stopRequested();
+  if (afterWait !== null) {
+    return afterWait;
+  }
+  if (source.mode !== "enrolled") {
+    return await admitAndRunRow(options);
+  }
+  const releaseSlot = await dependencies.acquireHeavySlot();
+  if (releaseSlot === null) {
+    return "slot-unavailable";
+  }
+  try {
+    const afterSlot = await stopRequested();
+    if (afterSlot !== null) {
+      return afterSlot;
+    }
+    await dependencies.assertBatchOwnership(source);
+    return await admitAndRunRow(options);
+  } finally {
+    await releaseSlot();
+  }
+};
+
+const admitAndRunRow = async ({
   source,
   dependencies,
   after,
@@ -531,13 +558,6 @@ const runGrantedBatch = async ({
   signal,
   verdict,
 }: GrantedBatchOptions): Promise<GrantedBatchResult> => {
-  const afterWait = await stopRequested();
-  if (afterWait !== null) {
-    return afterWait;
-  }
-  if (source.mode === "enrolled") {
-    await dependencies.assertBatchOwnership(source);
-  }
   const admission = await admitReplayBatch({
     source,
     dependencies,
@@ -618,139 +638,122 @@ const runReplayLoop = async ({
   healthConfig,
   signal,
 }: ReplayLoopOptions): Promise<BackgroundReplayTickReport> => {
-  let releaseSlot: (() => Promise<void>) | null = null;
-  const releaseCurrentSlot = async () => {
-    await releaseSlot?.();
-    releaseSlot = null;
+  const config = { ...healthConfig, minSize: 1, maxSize: 1 };
+  let state = await loadReplayGate({ dependencies, source, config });
+  let lastDurationMs: number | null = null;
+  let after: SafeId<"caseLawDecision"> | null = null;
+  const stopRequested = async () => {
+    if (signal?.aborted) {
+      return "time-limit" as const;
+    }
+    if (await dependencies.killRequested(source)) {
+      return "killed" as const;
+    }
+    return dependencies.now() - start >= maxDurationMs
+      ? ("time-limit" as const)
+      : null;
   };
-  try {
-    const config = { ...healthConfig, minSize: 1, maxSize: 1 };
-    let state = await loadReplayGate({ dependencies, source, config });
-    let lastDurationMs: number | null = null;
-    let after: SafeId<"caseLawDecision"> | null = null;
-    const stopRequested = async () => {
-      if (signal?.aborted) {
-        return "time-limit" as const;
-      }
-      if (await dependencies.killRequested(source)) {
-        return "killed" as const;
-      }
-      return dependencies.now() - start >= maxDurationMs
-        ? ("time-limit" as const)
-        : null;
-    };
-    const rowLimitStatus =
-      source.mode === "enrolled" && source.dailyBudget < maxRows
-        ? "budget-exhausted"
-        : "row-limit";
-    const afterRow = async (sleepMs: number) => {
-      if (report.attempted >= rowLimit) {
-        return rowLimitStatus;
-      }
-      if (sleepMs <= 0) {
-        return null;
-      }
-      if (dependencies.now() - start + sleepMs >= maxDurationMs) {
-        return "time-limit" as const;
-      }
-      await dependencies.sleep(sleepMs);
+  const rowLimitStatus =
+    source.mode === "enrolled" && source.dailyBudget < maxRows
+      ? "budget-exhausted"
+      : "row-limit";
+  const afterRow = async (sleepMs: number) => {
+    if (report.attempted >= rowLimit) {
+      return rowLimitStatus;
+    }
+    if (sleepMs <= 0) {
       return null;
-    };
-    while (report.attempted < rowLimit) {
-      const beforeHealth = await stopRequested();
-      if (beforeHealth !== null) {
-        return finish(beforeHealth);
-      }
-      if (state.holdUntil !== null && dependencies.now() < state.holdUntil) {
-        report.heldTooLong = isHeldTooLong(
-          state,
-          dependencies.now(),
-          healthConfig,
-        );
-        return finish("held");
-      }
-      const readVerdict = await Result.tryPromise(dependencies.gate);
-      const verdict = readVerdict.isOk()
-        ? readVerdict.value
-        : ({ kind: "unknown", signals: [] } satisfies Verdict);
-      const plan = nextBatch({
+    }
+    if (dependencies.now() - start + sleepMs >= maxDurationMs) {
+      return "time-limit" as const;
+    }
+    await dependencies.sleep(sleepMs);
+    return null;
+  };
+  while (report.attempted < rowLimit) {
+    const beforeHealth = await stopRequested();
+    if (beforeHealth !== null) {
+      return finish(beforeHealth);
+    }
+    if (state.holdUntil !== null && dependencies.now() < state.holdUntil) {
+      report.heldTooLong = isHeldTooLong(
         state,
-        verdict,
-        lastDurationMs,
-        config,
-        clock: dependencies.now,
-      });
-      state = plan.state;
-      if (source.mode === "enrolled") {
-        await dependencies.saveGateState(source, state);
-      }
-      if (plan.action === "hold") {
-        report.heldTooLong = isHeldTooLong(
-          state,
-          dependencies.now(),
-          healthConfig,
-        );
-        return finish("held");
-      }
-      // A kill flipped during health I/O must not reserve another row.
-      const afterHealth = await stopRequested();
-      if (afterHealth !== null) {
-        return finish(afterHealth);
-      }
-      if (source.mode === "enrolled") {
-        releaseSlot = await dependencies.acquireHeavySlot();
-        if (releaseSlot === null) {
-          return finish("slot-unavailable");
-        }
-      }
-      const afterSlot = await stopRequested();
-      if (afterSlot !== null) {
-        return finish(afterSlot);
-      }
-      const remainingMs = Math.floor(
-        maxDurationMs - (dependencies.now() - start),
+        dependencies.now(),
+        healthConfig,
       );
-      if (remainingMs <= 0) {
-        return finish("time-limit");
-      }
-      const releaseLane = await dependencies.acquireBatchLane(remainingMs);
-      if (releaseLane === null) {
-        return finish("time-limit");
-      }
-      // The store reserves one decision or evidence item. Yield even on
-      // terminal pickup, before the next health sample or pacing sleep.
-      let result;
-      try {
-        result = await runGrantedBatch({
-          source,
-          dependencies,
-          after,
-          stopRequested,
-          report,
-          signal,
-          verdict,
-        });
-      } finally {
+      return finish("held");
+    }
+    const readVerdict = await Result.tryPromise(dependencies.gate);
+    const verdict = readVerdict.isOk()
+      ? readVerdict.value
+      : ({ kind: "unknown", signals: [] } satisfies Verdict);
+    const plan = nextBatch({
+      state,
+      verdict,
+      lastDurationMs,
+      config,
+      clock: dependencies.now,
+    });
+    state = plan.state;
+    if (source.mode === "enrolled") {
+      await dependencies.saveGateState(source, state);
+    }
+    if (plan.action === "hold") {
+      report.heldTooLong = isHeldTooLong(
+        state,
+        dependencies.now(),
+        healthConfig,
+      );
+      return finish("held");
+    }
+    // A kill flipped during health I/O must not reserve another row.
+    const afterHealth = await stopRequested();
+    if (afterHealth !== null) {
+      return finish(afterHealth);
+    }
+    const remainingMs = Math.floor(
+      maxDurationMs - (dependencies.now() - start),
+    );
+    if (remainingMs <= 0) {
+      return finish("time-limit");
+    }
+    const releaseLane = await dependencies.acquireBatchLane(remainingMs);
+    if (releaseLane === null) {
+      return finish("time-limit");
+    }
+    // The store reserves one decision or evidence item. Yield even on
+    // terminal pickup, before the next health sample or pacing sleep.
+    let result;
+    try {
+      result = await runGrantedBatch({
+        source,
+        dependencies,
+        after,
+        stopRequested,
+        report,
+        signal,
+        verdict,
+      });
+    } finally {
+      // The cancelled backend releases its locks and rejects further SQL.
+      if (!signal?.aborted) {
         await releaseLane();
       }
-      await releaseCurrentSlot();
-      if (result === "skip-pacing") {
-        continue;
-      }
-      if (typeof result === "string") {
-        return finish(result);
-      }
-      after = result.after;
-      lastDurationMs = result.durationMs;
-      const paced = await afterRow(plan.sleepMs);
-      if (paced !== null) {
-        return finish(paced);
-      }
     }
-    return finish("row-limit");
-  } finally {
-    await releaseCurrentSlot();
+    if (result === "skip-pacing") {
+      continue;
+    }
+    if (typeof result === "string") {
+      return finish(result);
+    }
+    after = result.after;
+    lastDurationMs = result.durationMs;
+    const paced = await afterRow(plan.sleepMs);
+    if (paced !== null) {
+      return finish(paced);
+    }
   }
+  return finish("row-limit");
 };
 
 /** One decision per batch bounds interruption, reservation, and budget accounting. */

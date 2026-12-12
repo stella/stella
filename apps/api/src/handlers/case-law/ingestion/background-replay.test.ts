@@ -535,9 +535,37 @@ test("a halted replay without visited rows never completes its reservation", asy
 test("higher priority work can claim the heavy slot at the next batch boundary", async () => {
   const state = fixture();
   const acquire = state.dependencies.acquireHeavySlot;
-  state.dependencies.acquireHeavySlot = async () =>
-    state.counts().completed === 0 ? acquire() : null;
+  const order: string[] = [];
+  state.dependencies.acquireBatchLane = async () => {
+    order.push("lane");
+    return async () => {
+      order.push("release lane");
+    };
+  };
+  state.dependencies.acquireHeavySlot = async () => {
+    order.push("slot");
+    if (state.counts().completed !== 0) {
+      return null;
+    }
+    const release = await acquire();
+    if (release === null) {
+      return null;
+    }
+    return async () => {
+      order.push("release slot");
+      await release();
+    };
+  };
   expect((await state.run()).status).toBe("slot-unavailable");
+  expect(order).toEqual([
+    "lane",
+    "slot",
+    "release slot",
+    "release lane",
+    "lane",
+    "slot",
+    "release lane",
+  ]);
   expect(state.counts().completed).toBe(1);
   expect(state.counts().spent).toBe(1);
   expect(state.counts().leased).toBe(false);
@@ -1104,24 +1132,32 @@ test("lane refusal spends only the remaining tick time and resumes without anoth
   expect(state.counts().spent).toBe(3);
 });
 
-test("a kill or deadline at lane grant releases before preview admission", async () => {
-  for (const stop of ["killed", "time-limit"] as const) {
-    const state = fixture();
-    state.source.mode = "dry-run";
-    let released = false;
-    state.dependencies.acquireBatchLane = async (ms) => {
-      if (stop === "killed") {
-        state.dependencies.killRequested = async () => true;
-      } else {
-        await state.dependencies.sleep(ms);
-      }
-      return async () => {
-        released = true;
+test("a kill or deadline at lane grant releases before slot acquisition or preview admission", async () => {
+  for (const mode of ["dry-run", "enrolled"] as const) {
+    for (const stop of ["killed", "time-limit"] as const) {
+      const state = fixture();
+      state.source.mode = mode;
+      let released = false;
+      let slotRequests = 0;
+      state.dependencies.acquireHeavySlot = async () => {
+        slotRequests += 1;
+        return null;
       };
-    };
-    expect((await state.run()).status).toBe(stop);
-    expect(released).toBe(true);
-    expect(state.counts().spent).toBe(0);
+      state.dependencies.acquireBatchLane = async (ms) => {
+        if (stop === "killed") {
+          state.dependencies.killRequested = async () => true;
+        } else {
+          await state.dependencies.sleep(ms);
+        }
+        return async () => {
+          released = true;
+        };
+      };
+      expect((await state.run()).status).toBe(stop);
+      expect(released).toBe(true);
+      expect(slotRequests).toBe(0);
+      expect(state.counts().spent).toBe(0);
+    }
   }
 });
 
@@ -1172,10 +1208,17 @@ test("an aborted row yields the lane and its exact reservation resumes", async (
   const controller = new AbortController();
   const rows: string[] = [];
   let held = false;
+  let session = controller;
+  // Cancellation terminates the dedicated backend and rejects further SQL.
+  controller.signal.addEventListener("abort", () => {
+    held = false;
+  });
   state.dependencies.acquireBatchLane = async () => {
     expect(held).toBe(false);
     held = true;
+    const signal = session.signal;
     return async () => {
+      signal.throwIfAborted();
       held = false;
     };
   };
@@ -1192,6 +1235,7 @@ test("an aborted row yields the lane and its exact reservation resumes", async (
   });
   expect(report.status).toBe("time-limit");
   expect(held).toBe(false);
+  session = new AbortController();
   expect((await state.run(1)).applied).toBe(1);
   expect(rows).toEqual(["receipt-1", "receipt-1"]);
   expect(state.counts().spent).toBe(1);

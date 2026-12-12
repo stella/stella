@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript6";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -81,6 +82,11 @@ const CONTROL_PLANE_SCRIPTS = {
 const PERIODIC_LANE_TAKERS = {
   "eu-completion-tick.ts":
     "Bounded EU completion ticks; the next tick resumes.",
+} as const satisfies Record<string, string>;
+
+const BATCH_LANE_TAKERS = {
+  "replay-tick-command.ts":
+    "Replay keeps one reserved backend and takes the lane for each row.",
 } as const satisfies Record<string, string>;
 
 const PERIODIC_MODE = /\bmode:\s*"periodic"/u;
@@ -223,6 +229,70 @@ describe("case-law maintenance lane", () => {
         expect(rejected1.error.message).toContain("abort");
       }
     }
+  });
+
+  test("only declared batch scripts import session handles and each imports the lane acquire", () => {
+    const handles: string[] = [];
+    const acquisitions: string[] = [];
+    const unsupported: string[] = [];
+    const scripts = readdirSync(SCRIPTS_DIR, {
+      encoding: "utf-8",
+      recursive: true,
+    })
+      .filter((name) => name.endsWith(".ts") && !name.includes(".test."))
+      .toSorted();
+    for (const name of scripts) {
+      const source = readSource(name);
+      if (!source.includes("maintenance-lane")) {
+        continue;
+      }
+      const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest);
+      const imports = new Set<string>();
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isImportDeclaration(node) &&
+          ts.isStringLiteral(node.moduleSpecifier) &&
+          /\/maintenance-lane(?:\.ts)?$/u.test(node.moduleSpecifier.text) &&
+          !node.importClause?.isTypeOnly
+        ) {
+          const bindings = node.importClause?.namedBindings;
+          if (bindings && ts.isNamedImports(bindings)) {
+            for (const item of bindings.elements) {
+              if (!item.isTypeOnly) {
+                imports.add((item.propertyName ?? item.name).text);
+              }
+            }
+          } else {
+            unsupported.push(name);
+          }
+        }
+        if (
+          ts.isCallExpression(node) &&
+          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+            (ts.isIdentifier(node.expression) &&
+              node.expression.text === "require")) &&
+          node.arguments.some(
+            (arg) =>
+              ts.isStringLiteralLike(arg) &&
+              /\/maintenance-lane(?:\.ts)?$/u.test(arg.text),
+          )
+        ) {
+          unsupported.push(name);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(file);
+      if (imports.has("createMaintenanceSessionHandles")) {
+        handles.push(name);
+      }
+      if (imports.has("acquireMaintenanceBatchLane")) {
+        acquisitions.push(name);
+      }
+    }
+    const allowed = Object.keys(BATCH_LANE_TAKERS).toSorted();
+    expect(unsupported).toEqual([]);
+    expect(handles).toEqual(allowed);
+    expect(acquisitions).toEqual(allowed);
   });
 
   // The structural rule: a case-law script that can reach the database does

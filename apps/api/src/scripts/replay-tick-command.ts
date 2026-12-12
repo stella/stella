@@ -556,7 +556,14 @@ const runReplayOnSlotSession = async ({
             if (slotAttempt.isErr()) {
               throw slotAttempt.error;
             }
-            return slotAttempt.value ? slot.release : null;
+            if (!slotAttempt.value) {
+              return null;
+            }
+            return async () => {
+              if (!signal.aborted) {
+                await slot.release();
+              }
+            };
           },
           gate: async () => {
             signal.throwIfAborted();
@@ -607,7 +614,9 @@ const runReplayOnSlotSession = async ({
     try {
       await health.settle();
     } finally {
-      await slot.close();
+      if (!signal.aborted) {
+        await slot.close();
+      }
     }
   }
 };
