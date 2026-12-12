@@ -1,5 +1,11 @@
 # @stll/text-normalize
 
+## 0.9.1
+
+### Patch Changes
+
+- [#10875](https://github.com/stella/stella/pull/10875) [`cf16a6f`](https://github.com/stella/stella/commit/cf16a6f65e43b3b5ea9bb3035e0e2c007e5b72f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a pure-ASCII fast path in `foldSearchMatchTextWithOffsetsAndOptions` to avoid per-code-point NFKD normalization and temporary wrapper allocations.
+
 ## 0.9.0
 
 ### Minor Changes
