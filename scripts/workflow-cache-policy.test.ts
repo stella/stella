@@ -426,25 +426,32 @@ test("ordinary jobs restore a cache on every ref and save it on main alone", () 
 // A cache's version covers its paths, so a save whose paths drift from the
 // restore writes an entry nothing reads.
 test("a layer export to the Actions cache is empty on every ref but main", () => {
-  const problems = (cacheTo: string) =>
+  const problems = (
+    cacheTo: string,
+    uses = "docker/build-push-action@fixture",
+  ) =>
     workflowCacheProblems({
       on: ["pull_request"],
       jobs: {
         fixture: {
           steps: [
-            {
-              uses: "docker/build-push-action@fixture",
-              with: { "cache-from": "type=gha", "cache-to": cacheTo },
-            },
+            { uses, with: { "cache-from": "type=gha", "cache-to": cacheTo } },
           ],
         },
       },
     });
   const expression = (body: string) => `\${{ ${body} }}`;
   const main = "github.ref == 'refs/heads/main'";
-  expect(problems(expression(`${main} && 'type=gha,mode=max' || ''`))).toEqual(
-    [],
-  );
+  const onMain = expression(`${main} && 'type=gha,mode=max' || ''`);
+  expect(problems(onMain)).toEqual([]);
+  // The input guards a layer export only, not what another writer saves.
+  for (const uses of [
+    "actions/cache/save@fixture",
+    "./.github/actions/ci-store-save",
+    "baptiste0928/cargo-install@fixture",
+  ]) {
+    expect(problems(onMain, uses), uses).toHaveLength(1);
+  }
   for (const cacheTo of [
     "type=gha,mode=max",
     // Elsewhere this is the text "false", not an empty value.

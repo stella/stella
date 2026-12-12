@@ -216,6 +216,18 @@ const ordinaryCacheSave = (step: Record<string, unknown>): string | null => {
   return cacheSave(step);
 };
 
+/** Whether the step's one cache write is a layer export that only main makes. */
+const savesOnlyMainLayers = (step: Record<string, unknown>) => {
+  if (!isRecord(step["with"])) {
+    return false;
+  }
+  const { "cache-to": cacheTo, ...inputs } = step["with"];
+  return (
+    exportsLayersOnlyOnMain(cacheTo) &&
+    ordinaryCacheSave({ ...step, with: inputs }) === null
+  );
+};
+
 type CacheSaveReview = { problems: string[]; exemptions: string[] };
 
 type ReviewCacheSaveOptions = {
@@ -249,8 +261,7 @@ const reviewCacheSave = ({
   if (
     runsOnlyOnMain(step["if"]) ||
     runsOnlyOnMain(job["if"]) ||
-    (isRecord(step["with"]) &&
-      exportsLayersOnlyOnMain(step["with"]["cache-to"]))
+    savesOnlyMainLayers(step)
   ) {
     return { problems: [], exemptions: [] };
   }
