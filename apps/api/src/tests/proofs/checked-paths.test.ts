@@ -28,6 +28,7 @@ import type {
   ConcurrencyOnlyActionKind,
   PeriodActionKind,
 } from "@/api/lib/rate-limit/action-kinds";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { canonicalModuleId } from "../../../../../.oxlint-plugins/module-id.ts";
@@ -104,11 +105,13 @@ describe.serial("registered handler admission", () => {
             session: { activeOrganizationId: organizationId },
             user: { id: userId },
             memberRole: sessionMemberRole("owner"),
-            orgAIConfig: ownConfig,
-            orgAIConfigStatus: allowed
-              ? ORG_AI_CONFIG_STATUS.ok
-              : ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
-            managedAIResidency: "eu",
+            getOrgAISettings: createTestOrgAISettingsGetter({
+              orgAIConfig: ownConfig,
+              orgAIConfigStatus: allowed
+                ? ORG_AI_CONFIG_STATUS.ok
+                : ORG_AI_CONFIG_STATUS.memberAssignmentRequired,
+              managedAIResidency: "eu",
+            }),
             safeDb,
             scopedDb: async () => {
               throw new DatabaseError({

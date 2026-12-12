@@ -3,10 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { member } from "@/api/db/auth-schema";
 import { auditLogs, workspaceMembers } from "@/api/db/schema";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -38,9 +38,7 @@ const createContext = ({
     safeDb,
     scopedDb,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     request: recorderBindings.request,
     route: "/v1/workspaces/:workspaceId/members/:userId" satisfies ApiRoutePath,
     session: {

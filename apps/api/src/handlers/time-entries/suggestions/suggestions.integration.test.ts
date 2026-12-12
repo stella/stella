@@ -25,7 +25,6 @@ import {
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -36,6 +35,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedTimeEntryId } from "@/api/lib/safe-id-boundaries";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -242,11 +242,8 @@ const baseContext = (userId: SafeId<"user">) => ({
   getWorkspaceAccess: async () => ({ id: ids.wsA1, status: "active" }),
   createAuditRecorder: () => async () => {},
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  managedAIResidency: "eu" as const,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   params: { workspaceId: ids.wsA1 },
-  promptCachingEnabled: false,
   recordAuditEvent: async () => {},
   request: new Request(`https://example.test/workspaces/${ids.wsA1}`),
   route: "/v1/time-entries/:workspaceId/suggestions" satisfies ApiRoutePath,

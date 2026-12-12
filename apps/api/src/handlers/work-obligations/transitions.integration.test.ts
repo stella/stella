@@ -23,7 +23,6 @@ import acknowledgeWorkObligation from "@/api/handlers/work-obligations/acknowled
 import transitionWorkObligation from "@/api/handlers/work-obligations/transition";
 import updateWorkObligation from "@/api/handlers/work-obligations/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -31,6 +30,7 @@ import type { FlowStep } from "@/api/lib/flows/flow-types";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { WORK_OBLIGATION_TRANSITIONS } from "@/api/lib/work-obligations/transitions";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -178,10 +178,7 @@ const contextBase = (userId: SafeId<"user">) => {
     getWorkspaceAccess: async () => ({ id: ids.wsA1, status: "active" }),
     createAuditRecorder: () => recordAuditEvent,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     recordAuditEvent,
     request: new Request("https://example.test/work-obligations"),
     safeDb,

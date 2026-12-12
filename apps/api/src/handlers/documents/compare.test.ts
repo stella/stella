@@ -14,7 +14,6 @@ import {
   mapCompareDocxError,
 } from "@/api/handlers/documents/compare";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { DocumentSource } from "@/api/lib/document-source";
@@ -24,6 +23,7 @@ import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -329,10 +329,9 @@ const createHarness = ({
     getActiveWorkspaceIds: async () => [workspaceId],
     getAccessibleWorkspaces: async () => [],
     getWorkspaceAccess: async () => null,
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: true,
+    getOrgAISettings: createTestOrgAISettingsGetter({
+      promptCachingEnabled: true,
+    }),
   });
 
   return {

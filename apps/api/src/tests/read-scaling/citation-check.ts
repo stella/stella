@@ -9,7 +9,6 @@ import checkCitation, {
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -21,6 +20,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { grantedCitationCheckSnapshot } from "@/api/tests/helpers/citation-check-access";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import type { seedEntityReadScaling } from "./entity-fixture";
@@ -127,8 +127,7 @@ const measureCitationCheck = async (
             citation: `sp. zn. ${CITED_DOCKET}`,
             claim: "Lhůta běží znovu.",
           },
-          orgAIConfig: null,
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+          getOrgAISettings: createTestOrgAISettingsGetter(),
           session: { activeOrganizationId: organizationId },
           user: { id: userId },
           memberRole: sessionMemberRole("member"),

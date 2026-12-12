@@ -86,15 +86,18 @@ export const createRewriteSkillResource = (
       modelAdmission,
       body,
       memberRole,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
       params,
-      promptCachingEnabled,
       safeDb,
       session,
       user,
+      getOrgAISettings,
     }) {
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

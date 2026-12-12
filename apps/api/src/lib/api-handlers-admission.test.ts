@@ -9,7 +9,6 @@ import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import type { RouteDefinition } from "@/api/http/route";
 import type { HttpStatusResponse } from "@/api/http/status";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   ACCOUNT_ACCESS,
   admitFiniteAction,
@@ -29,6 +28,7 @@ import {
   currentActionCostIdentity,
 } from "@/api/lib/usage/action-costs/context";
 import { createTestDemoActionBudget } from "@/api/tests/helpers/demo-action-budget";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -43,9 +43,7 @@ const context = (signal?: AbortSignal) => ({
   user: { id: toSafeId<"user">("user_a") },
   session: { activeOrganizationId: toSafeId<"organization">("org_a") },
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  managedAIResidency: "eu" as const,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
 });
 
 const config = {

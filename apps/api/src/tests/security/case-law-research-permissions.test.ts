@@ -14,7 +14,6 @@ import listResearchColumns from "@/api/handlers/case-law/research/columns-list";
 import reorderResearchColumns from "@/api/handlers/case-law/research/columns-reorder";
 import suggestResearchColumnPrompt from "@/api/handlers/case-law/research/columns-suggest-prompt";
 import updateResearchColumn from "@/api/handlers/case-law/research/columns-update";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { MemberRole } from "@/api/lib/member-roles";
@@ -22,6 +21,7 @@ import {
   hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { discoverSafeHandlers } from "../../../scripts/lib/enumerate-safe-handlers";
@@ -80,10 +80,7 @@ const contextForRole = (role: MemberRole) => ({
   getActiveWorkspaceIds: async () => [],
   getAccessibleWorkspaces: async () => [],
   getWorkspaceAccess: async () => null,
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  managedAIResidency: "eu" as const,
-  promptCachingEnabled: false,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: async () => undefined,
   createAuditRecorder: () => async () => undefined,
 });

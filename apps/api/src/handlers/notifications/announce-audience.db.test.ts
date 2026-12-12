@@ -16,7 +16,6 @@ import {
 } from "@/api/db/scoped";
 import { createPublishAnnouncementEndpoint } from "@/api/handlers/notifications/announce";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -27,6 +26,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -191,10 +191,7 @@ describe("announcement endpoint", () => {
         getActiveWorkspaceIds: async () => [],
         getWorkspaceAccess: async () => null,
         memberRole: sessionMemberRole("member"),
-        orgAIConfig: null,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-        managedAIResidency: "eu" as const,
-        promptCachingEnabled: false,
+        getOrgAISettings: createTestOrgAISettingsGetter(),
         recordAuditEvent,
         request: new Request("https://example.test/v1/notifications/announce"),
         route: "/v1/notifications/announcements" satisfies ApiRoutePath,

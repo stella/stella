@@ -142,12 +142,13 @@ const runAdoptedTurnFollowUps = async ({
   steps: AdoptedTurnFollowUpSteps;
 }): Promise<void> => {
   const { threadId, userId, workspaceId } = context.turn;
+  if (context.turn.sendMode === CHAT_SEND_MODE.anonymized) {
+    return;
+  }
+  const settings = await caller.getOrgAISettings();
   // A send refuses outright while the organization's AI settings cannot be
   // read; the follow-ups' model choices depend on them the same way.
-  if (
-    context.turn.sendMode === CHAT_SEND_MODE.anonymized ||
-    caller.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable
-  ) {
+  if (settings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
     return;
   }
   const read = await caller.safeDb(async (tx) =>
@@ -181,12 +182,12 @@ const runAdoptedTurnFollowUps = async ({
         devModelId: undefined,
         threadChatModel: thread.chatModel,
         threadReasoningEffort: thread.chatReasoningEffort,
-        orgAIConfig: caller.orgAIConfig,
+        orgAIConfig: settings.orgAIConfig,
       }).modelId,
       messages: messagesAfterAssistantPersist,
       modelTier,
       organizationId: caller.session.activeOrganizationId,
-      orgAIConfig: caller.orgAIConfig,
+      orgAIConfig: settings.orgAIConfig,
       safeDb: caller.safeDb,
       threadId,
     });
@@ -208,9 +209,9 @@ const runAdoptedTurnFollowUps = async ({
       initialTitle: extractTitle(opening.parts),
       messages: [opening, resolvedResponseMessage],
       organizationId: caller.session.activeOrganizationId,
-      orgAIConfig: caller.orgAIConfig,
-      managedAIResidency: caller.managedAIResidency,
-      promptCachingEnabled: caller.promptCachingEnabled,
+      orgAIConfig: settings.orgAIConfig,
+      managedAIResidency: settings.managedAIResidency,
+      promptCachingEnabled: settings.promptCachingEnabled,
       recordAuditEvent: caller.recordAuditEvent,
       safeDb: caller.safeDb,
       organizationStateDb: caller.scopedDb,

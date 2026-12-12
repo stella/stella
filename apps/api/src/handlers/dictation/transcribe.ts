@@ -600,16 +600,17 @@ export const createDictationTranscribeEndpoint = ({
       // request gets the region's models only.
       const labelsShown =
         ctx.body[TRANSCRIPTION_LABELS_SHOWN_FIELD] !== undefined;
+      const caller = { ...ctx, ...(await ctx.getOrgAISettings()) };
       const result = yield* Result.await(
         executeDictation(
           labelsShown
             ? {
-                ...ctx,
+                ...caller,
                 allowOutsideRegion: true,
                 allowRetainingModels: async () =>
                   await readRetainingModelsDecision(ctx),
               }
-            : ctx,
+            : caller,
           {
             transcribe,
             organizationVocabulary,

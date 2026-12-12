@@ -84,18 +84,21 @@ export const createSuggestPrompt = (
     config,
     // oxlint-disable-next-line require-yield -- createSafeHandler mandates AsyncGenerator; no DB ops to Result.await
     async function* ({
-      orgAIConfigStatus,
       modelAdmission,
       body,
-      orgAIConfig,
-      managedAIResidency,
-      promptCachingEnabled,
       request,
       safeDb,
       session,
       user,
       workspaceId,
+      getOrgAISettings,
     }) {
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

@@ -42,15 +42,18 @@ export const createSummarizeSearchEndpoint = (
       body,
       getActiveWorkspaceIds,
       modelAdmission,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
+      getOrgAISettings,
       safeDb,
       scopedDb,
       session,
       user,
     }) {
+      const {
+        orgAIConfig,
+        managedAIResidency,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

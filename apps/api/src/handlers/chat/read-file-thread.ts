@@ -62,7 +62,15 @@ type ReadFileThreadResult = FileThreadMessagePage & {
 
 const readFileThread = createSafeHandler(
   config,
-  async function* ({ orgAIConfig, query, safeDb, session, user, workspaceId }) {
+  async function* ({
+    getOrgAISettings,
+    query,
+    safeDb,
+    session,
+    user,
+    workspaceId,
+  }) {
+    const { orgAIConfig } = await getOrgAISettings();
     const input: FileThreadLookupInput = {
       entityId: query.entityId,
       fieldId: query.fieldId,

@@ -143,19 +143,22 @@ const cellsTranslate = createSafeHandler(
   config,
   async function* ({
     body,
-    managedAIResidency,
     memberRole,
     modelAdmission,
-    orgAIConfig,
-    orgAIConfigStatus,
-    promptCachingEnabled,
     recordAuditEvent,
     request,
     safeDb,
     session,
     user,
     workspaceId,
+    getOrgAISettings,
   }) {
+    const {
+      managedAIResidency,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());
     }

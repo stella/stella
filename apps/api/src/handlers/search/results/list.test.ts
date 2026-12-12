@@ -12,6 +12,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { GlobalSearchResultType } from "@/api/lib/search/types";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import {
   clearRootDbMocks,
@@ -79,7 +80,7 @@ const restContext = (
     ...(grantedScopes === undefined ? {} : { grantedScopes }),
   },
   user: { id: userId },
-  orgAIConfig: null,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
 });
 
 const mcpContext = (grantedScopes: readonly string[]) =>

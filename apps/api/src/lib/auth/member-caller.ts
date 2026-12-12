@@ -39,7 +39,9 @@ export type AuditRecorderFactory = (opts?: {
  * session proves one for a capability call. Handlers are written against
  * this type, so both transports hand them the same thing.
  */
-export type MemberCaller = Readonly<OrgSettingsForAuth> & {
+export type MemberCaller = {
+  /** Lazily resolves organization AI settings once per caller when an AI path needs them. */
+  readonly getOrgAISettings: () => Promise<Readonly<OrgSettingsForAuth>>;
   readonly user: { readonly id: SafeId<"user">; readonly email: string };
   readonly session: {
     /** The browser session, or `null` for a credential that has none (MCP). */

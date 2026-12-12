@@ -23,7 +23,10 @@ const config = {
 } satisfies HandlerConfig;
 
 const createReaderAnswer = createSafeRootHandler(config, async function* (ctx) {
-  const request = yield* readerAnswerRequest(ctx);
+  const request = yield* readerAnswerRequest({
+    ...ctx,
+    ...(await ctx.getOrgAISettings()),
+  });
   const prepared = yield* Result.await(
     prepareReaderAnswer({
       ...request.scope,

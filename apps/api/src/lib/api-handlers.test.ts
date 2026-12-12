@@ -1,5 +1,5 @@
 import { Result, UnhandledException } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import type { ApiFileSecurityIssue } from "@stll/api-contract";
@@ -17,6 +17,7 @@ import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import { createOrgAISettingsGetter } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { AI_MEMBER_ASSIGNMENT_REQUIRED_ERROR_CODE } from "@/api/lib/ai-config-response";
@@ -34,6 +35,7 @@ import {
   errorCauseChainAttributes,
   resolveMeteringContext,
 } from "@/api/lib/api-handlers";
+import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
@@ -58,6 +60,7 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   instanceWireErrorModel,
   providerCallErrorCassettes,
@@ -317,10 +320,7 @@ describe("createSafeHandler workspace audit binding", () => {
       getAccessibleWorkspaces: async () => [],
       getWorkspaceAccess: async () => null,
       pinServerValidatedWorkspaceId: () => false,
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu" as const,
-      promptCachingEnabled: false,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       recordAuditEvent: boundRecorder,
       createAuditRecorder: () => {
         recorderFactoryCalled = true;
@@ -337,6 +337,58 @@ describe("createSafeHandler workspace audit binding", () => {
 });
 
 describe("createSafeRootHandler usage preflight", () => {
+  test("loads settings only for admitted usage branches", async () => {
+    const unusedSafeDb: SafeDb = async <T>() =>
+      Result.err<T, SafeDbError>(
+        new DatabaseError({ message: "usage ledger must not be read" }),
+      );
+    const unusedGetter = mock(createTestOrgAISettingsGetter());
+    const unmetered = createSafeRootHandler(
+      {
+        effect: "read",
+        contract: "patch",
+        permissions: { workspace: ["read"] },
+        accountAccess: ACCOUNT_ACCESS.sandbox,
+        mcp: { type: "internal", reason: "health_infra" },
+      },
+      async function* () {
+        return Result.ok({ ok: true });
+      },
+    );
+    expect(
+      await unmetered.handler(
+        createContext(unmetered, unusedSafeDb, {
+          getOrgAISettings: unusedGetter,
+        }),
+      ),
+    ).toEqual({ ok: true });
+    expect(unusedGetter).not.toHaveBeenCalled();
+
+    const skippedGetter = mock(createTestOrgAISettingsGetter());
+    const skipped = createSafeRootHandler(
+      {
+        effect: "read",
+        contract: "patch",
+        permissions: { workspace: ["read"] },
+        accountAccess: ACCOUNT_ACCESS.sandbox,
+        mcp: { type: "internal", reason: "health_infra" },
+        requiresUsage: { actionType: "chat" },
+        skipUsageForBody: () => true,
+      },
+      async function* () {
+        return Result.ok({ ok: true });
+      },
+    );
+    expect(
+      await skipped.handler(
+        createContext(skipped, unusedSafeDb, {
+          getOrgAISettings: skippedGetter,
+        }),
+      ),
+    ).toEqual({ ok: true });
+    expect(skippedGetter).not.toHaveBeenCalled();
+  });
+
   test("retains the complete static refusal response for exhausted managed usage", async () => {
     testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
     testState.setConfig("FEATURE_CONFIGURED_ACCESS", false);
@@ -463,6 +515,7 @@ describe("createSafeRootHandler usage preflight", () => {
 
     let meteredHandlerCalled = false;
     let safeDbCalled = false;
+    const getOrgAISettings = mock(createTestOrgAISettingsGetter());
     const endpoint = createSafeRootHandler(
       {
         effect: "read",
@@ -484,9 +537,12 @@ describe("createSafeRootHandler usage preflight", () => {
       );
     };
 
-    const result = await endpoint.handler(createContext(endpoint, safeDb));
+    const result = await endpoint.handler(
+      createContext(endpoint, safeDb, { getOrgAISettings }),
+    );
 
     expect(safeDbCalled).toBe(false);
+    expect(getOrgAISettings).toHaveBeenCalledTimes(1);
     expect(meteredHandlerCalled).toBe(true);
     expect(result).toEqual({ ok: true });
   });
@@ -494,7 +550,14 @@ describe("createSafeRootHandler usage preflight", () => {
   test("does not run usage preflight when the metered role uses BYOK", async () => {
     testState.setConfig("USAGE_ENFORCEMENT_ENABLED", true);
 
-    let meteredHandlerCalled = false;
+    const orgAIConfig = createOrgAIConfig();
+    const load = mock(async () => ({
+      orgAIConfig,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      managedAIResidency: "eu" as const,
+      promptCachingEnabled: false,
+    }));
+    const getOrgAISettings = mock(createOrgAISettingsGetter(load));
     let safeDbCalled = false;
     const endpoint = createSafeRootHandler(
       {
@@ -505,8 +568,8 @@ describe("createSafeRootHandler usage preflight", () => {
         mcp: { type: "internal", reason: "health_infra" },
         requiresUsage: { actionType: "chat", modelTask: "short-text" },
       },
-      async function* () {
-        meteredHandlerCalled = true;
+      async function* (ctx) {
+        expect((await ctx.getOrgAISettings()).orgAIConfig).toBe(orgAIConfig);
         return Result.ok({ ok: true });
       },
     );
@@ -519,16 +582,17 @@ describe("createSafeRootHandler usage preflight", () => {
     };
 
     const result = await endpoint.handler(
-      createContext(endpoint, safeDb, { orgAIConfig: createOrgAIConfig() }),
+      createContext(endpoint, safeDb, { getOrgAISettings }),
     );
 
     expect(safeDbCalled).toBe(false);
-    expect(meteredHandlerCalled).toBe(true);
+    expect(getOrgAISettings).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ ok: true });
   });
 });
 
-const createContext = <TContext>(
+const createContext = <TContext extends SafeHandlerLogContext>(
   _endpoint: { readonly handler: (ctx: TContext) => unknown },
   safeDb: SafeDb,
   {
@@ -536,15 +600,16 @@ const createContext = <TContext>(
     orgAIConfigStatus = ORG_AI_CONFIG_STATUS.ok,
     role = "owner",
     request = new Request("https://example.test/usage-preflight"),
+    getOrgAISettings,
   }: {
     orgAIConfig?: OrgAIConfig | null;
     orgAIConfigStatus?: OrgAIConfigStatus;
     role?: "owner" | "admin" | "member" | "intern" | "external";
     request?: Request;
+    getOrgAISettings?: ReturnType<typeof createTestOrgAISettingsGetter>;
   } = {},
 ): TContext =>
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test fixture only provides fields used before the handler body can run
-  ({
+  asTestRaw<TContext>({
     request,
     route: "/usage-preflight",
     set: { headers: {} },
@@ -564,13 +629,12 @@ const createContext = <TContext>(
     getActiveWorkspaceIds: async () => [],
     getAccessibleWorkspaces: async () => [],
     getWorkspaceAccess: async () => null,
-    orgAIConfig,
-    orgAIConfigStatus,
-    managedAIResidency: "eu",
-    promptCachingEnabled: false,
+    getOrgAISettings:
+      getOrgAISettings ??
+      createTestOrgAISettingsGetter({ orgAIConfig, orgAIConfigStatus }),
     recordAuditEvent: noopAuditRecorder,
     createAuditRecorder: () => noopAuditRecorder,
-  }) as unknown as TContext;
+  });
 
 const createOrgAIConfig = (): OrgAIConfig => ({
   providers: [{ provider: "openai", apiKey: "test-api-key" }],

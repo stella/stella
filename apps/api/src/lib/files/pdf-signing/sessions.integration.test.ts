@@ -28,7 +28,6 @@ import {
   createTenantlessDb,
 } from "@/api/db/scoped";
 import { cancelPdfSigningSession } from "@/api/handlers/entities/pdf-signing-sessions";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -58,6 +57,7 @@ import {
 } from "@/api/lib/files/pdf-signing/sessions";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -647,10 +647,7 @@ describe("pdf signing finalization attempts", () => {
                   ids.orgA,
                   ids.userA1,
                 ),
-                orgAIConfig: null,
-                orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-                managedAIResidency: "eu",
-                promptCachingEnabled: false,
+                getOrgAISettings: createTestOrgAISettingsGetter(),
                 workspaceId: ids.wsA1,
                 request,
                 route:

@@ -8,6 +8,7 @@ import {
 } from "@/api/lib/feature-access/policy";
 import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -125,7 +126,7 @@ const createContext = ({
     context: asTestRaw<ReadWorkspaceNavigationContext>({
       featureAccessSnapshot,
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig: null,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       query,
       request: new Request("https://example.test/v1/workspaces/navigation"),
       route: "/v1/workspaces/navigation" satisfies ApiRoutePath,

@@ -26,7 +26,6 @@ import registerTimerActivityDevice from "@/api/handlers/me/timer-activity-device
 import unregisterTimerActivityDevice from "@/api/handlers/me/timer-activity-devices/unregister";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { deletePushDevices } from "@/api/lib/account-deletion-steps";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { resolveMemberAuthorization } from "@/api/lib/auth";
 import { TWO_FACTOR_SETUP_REQUIRED_MESSAGE } from "@/api/lib/auth/organization-grant-guard";
 import type { OrganizationRefusalAudit } from "@/api/lib/auth/organization-refusal-audit";
@@ -39,6 +38,7 @@ import {
   listTimerActivityDevices,
   verifyTimerActivityActionKey,
 } from "@/api/lib/push/timer-activity-devices";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -105,10 +105,7 @@ const contextFor = (actor: Actor, route: ApiRoutePath) => {
     getActiveWorkspaceIds: async () => [],
     getAccessibleWorkspaces: async () => [],
     getWorkspaceAccess: async () => null,
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     createAuditRecorder: () => recordAuditEvent,
     recordAuditEvent,
     request: new Request(`https://example.test${route}`),
