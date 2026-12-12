@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 import RedisClient, { Command } from "ioredis";
 
+import { VALKEY_INFO_MEMORY_REPLY } from "@stll/redis-config/info-memory.test-support";
 import {
   type StorePolicyStatus,
   StoreUnavailableError,
@@ -81,6 +82,32 @@ test("collaboration clients apply enforced authentication and TLS settings at co
     });
   } finally {
     client.disconnect();
+  }
+});
+
+test("the INFO memory reply Valkey sends allows coordination commands", async () => {
+  const observed: StorePolicyStatus[] = [];
+  const send = spyOn(RedisClient.prototype, "sendCommand").mockImplementation(
+    async (command) => {
+      command.resolve(
+        command.name === "info" ? VALKEY_INFO_MEMORY_REPLY : "OK",
+      );
+      return command.promise;
+    },
+  );
+  const client = createCollabRedisClient({
+    redisUrl: "redis://localhost:6379",
+    storeClass: "durable-coordination",
+    onPolicyStatus: (status) => {
+      observed.push(status);
+    },
+  });
+  try {
+    expect(await client.eval("return 1", 0)).toBe("OK");
+    expect(observed).toEqual(["allowed"]);
+  } finally {
+    client.disconnect();
+    send.mockRestore();
   }
 });
 

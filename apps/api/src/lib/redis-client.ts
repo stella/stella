@@ -279,26 +279,46 @@ const createClassifiedRedisClient = (
   const raw = new ConfiguredRedisClient(url, overrides);
   const policy = createStorePolicy({
     storeClass,
-    inspect: async () => {
+    connect: async () => {
       if (!raw.connected) {
         await raw.connect();
       }
+    },
+    inspect: async () => {
       const reply: unknown = await raw.send("INFO", ["memory"]);
       return reply;
     },
-    observe: (status) => {
-      emitAdmissionStorePolicyMetric(status === "refused");
-      if (status === "refused") {
-        logger.error("coordination_store.eviction_policy_refused", {
-          "operator.action": STORE_POLICY_MESSAGE,
-          storeClass,
-        });
-      } else if (status === "unknown") {
-        logger.warn("coordination_store.eviction_policy_unknown", {
-          "operator.action":
-            "Ensure maxmemory-policy noeviction is configured; INFO memory did not report the policy.",
-          storeClass,
-        });
+    observe: (observation) => {
+      emitAdmissionStorePolicyMetric(observation.status === "refused");
+      switch (observation.status) {
+        case "allowed":
+          return;
+        case "refused":
+          logger.error("coordination_store.eviction_policy_refused", {
+            "operator.action": STORE_POLICY_MESSAGE,
+            "store.eviction_policy": observation.policy,
+            storeClass,
+          });
+          return;
+        case "unknown":
+          logger.warn("coordination_store.eviction_policy_unknown", {
+            "operator.action":
+              "The store did not answer INFO memory; the next inspection reads the policy again.",
+            "store.policy_unknown_reason": observation.reason,
+            storeClass,
+          });
+          return;
+        case "unreadable":
+          logger.error("coordination_store.eviction_policy_unreadable", {
+            "operator.action":
+              "INFO memory answered in a form this release cannot read; fix the reply reader.",
+            "store.policy_unreadable_reason": observation.reason,
+            storeClass,
+          });
+          return;
+        default:
+          observation satisfies never;
+          panic("Unhandled coordination store policy observation");
       }
     },
   });

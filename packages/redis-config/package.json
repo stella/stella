@@ -10,6 +10,7 @@
     ".": "./src/connection.ts",
     "./channels": "./src/channels.ts",
     "./commands": "./src/commands.ts",
+    "./info-memory.test-support": "./src/info-memory.test-support.ts",
     "./keys": "./src/keys.ts",
     "./keys.test-support": "./src/keys.test-support.ts",
     "./store-policy": "./src/store-policy.ts",
