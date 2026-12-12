@@ -1,3 +1,4 @@
+// parser-output-unchanged: Grouping by printed number minus page index counts the same agreeing pages, excluding the candidate itself.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
@@ -876,20 +877,6 @@ const pageNumberCandidateOf = (
   };
 };
 
-/**
- * How many pages that close on a number agree with this one: each sits as
- * many pages away as the two numbers differ.
- */
-const agreeingPagesOf = (
-  candidate: PageNumberCandidate,
-  candidates: readonly PageNumberCandidate[],
-): number =>
-  candidates.filter(
-    (other) =>
-      other !== candidate &&
-      other.value - candidate.value === other.block.page - candidate.block.page,
-  ).length;
-
 const differsFrom = (type: Typeface, body: Typeface): boolean =>
   type.size !== body.size || type.family !== body.family;
 
@@ -926,14 +913,22 @@ const pageNumbersOf = ({
       block.lines.findLast(({ text }) => text.length > 0) ?? lineBefore;
   }
   const paged = blocks.some(({ page }) => page > 0);
+  // Two candidates agree iff `a.value - b.value === a.block.page - b.block.page`,
+  // equivalently `a.value - a.block.page === b.value - b.block.page`.
+  const offsetCounts = new Map<number, number>();
+  if (paged) {
+    for (const candidate of candidates) {
+      const offset = candidate.value - candidate.block.page;
+      offsetCounts.set(offset, (offsetCounts.get(offset) ?? 0) + 1);
+    }
+  }
   const accepted = candidates.filter((candidate) => {
     if (paged) {
       // After `art.` or `poz.` one agreeing page could be chance; two
       // pin the number to the sequence.
-      return (
-        agreeingPagesOf(candidate, candidates) >=
-        (candidate.afterCitation ? 2 : 1)
-      );
+      const agreeing =
+        (offsetCounts.get(candidate.value - candidate.block.page) ?? 1) - 1;
+      return agreeing >= (candidate.afterCitation ? 2 : 1);
     }
     const [footer] = typefacesOf(candidate.block.element).values();
     return (
