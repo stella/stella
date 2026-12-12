@@ -263,6 +263,20 @@ const serveSavedBuilder = ({
       if (pathname.endsWith("/chat/tool-grants")) {
         return Response.json({ grants: [] });
       }
+      // The API is on another origin than the page (the test setup's
+      // default), so a chat file shows from the storage link it answers.
+      const storedFile =
+        /\/user-files\/(?<fileId>[^/]+)\/(?:content|thumbnail)$/u.exec(pathname)
+          ?.groups?.["fileId"];
+      if (
+        storedFile !== undefined &&
+        new URL(request.url).searchParams.get("delivery") === "link"
+      ) {
+        return Response.json({
+          url: `https://documents.example.test/${storedFile}.png`,
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        });
+      }
       if (
         rewrite !== undefined &&
         pathname.includes(`/chat/threads/${threadRef.threadId}/messages/`) &&
@@ -1262,6 +1276,7 @@ for (const original of ORIGINALS_WITH_FILES) {
     for (const text of original.expectedTexts) {
       expect(await ui.findByText(text)).toBeDefined();
     }
+    expect(unexpected).toEqual([]);
     testing.cleanup();
   });
 }
