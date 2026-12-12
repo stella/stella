@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, getColumns, inArray, not, or, sql } from "drizzle-orm";
+import { and, eq, inArray, not, or, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -18,6 +18,7 @@ import type { Transaction } from "@/api/db/types";
 import { matchCzechDeclinedName } from "@/api/handlers/case-law/judges/czech-declined-name";
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import type { SafeId } from "@/api/lib/branded-types";
+import { judgeNameStorage } from "@/api/lib/case-law/judge-name-storage";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { logger } from "@/api/lib/observability/logger";
@@ -110,28 +111,14 @@ const decisionJudgeRows = <Name extends string>(
   });
 };
 
-/** PostgreSQL counts a varchar's width in characters, not UTF-16 units. */
-const fitsColumn = (
-  column: { length: number | undefined; name: string },
-  value: string,
-): boolean =>
-  Array.from(value).length <=
-  (column.length ?? panic(`Column ${column.name} states no width`));
-
-/**
- * The judge a printed name states, or none where the text is longer than a
- * stored name can be. Such text is left out whole, never cut to a name the
- * publisher did not print; the decision's raw record still holds it.
- */
+/** The judge a printed name states, or none where it is no storable name. */
 const keyedPrintedJudge = <Name extends string>({
   role,
   nameAsPrinted,
 }: PrintedJudge<Name>): KeyedDecisionJudge<Name>[] => {
-  const columns = getColumns(caseLawDecisionJudges);
-  const nameKey = judgeNameKey(nameAsPrinted);
-  return fitsColumn(columns.nameAsPrinted, nameAsPrinted) &&
-    fitsColumn(columns.nameKey, nameKey)
-    ? [{ role, nameAsPrinted, nameKey, judgeId: null }]
+  const storage = judgeNameStorage(nameAsPrinted);
+  return storage.type === "storable"
+    ? [{ role, nameAsPrinted, nameKey: storage.nameKey, judgeId: null }]
     : [];
 };
 
@@ -223,17 +210,19 @@ const keyedJudges = async (
 
   return judges.flatMap((judge): KeyedDecisionJudge[] => {
     if (judge.czechDeclinedName === undefined) {
-      const keyed = keyedPrintedJudge(judge);
-      if (keyed.length === 0) {
+      const storage = judgeNameStorage(judge.nameAsPrinted);
+      if (storage.type === "overlong") {
         logger.warn("case_law.judge_unstorable", {
           country: decisionCourt.country,
           court: decisionCourt.court,
           decisionId,
           role: judge.role,
-          textLength: judge.nameAsPrinted.length,
+          characters: storage.characters,
+          keyCharacters: storage.keyCharacters,
         });
+        return [];
       }
-      return keyed;
+      return [{ ...judge, nameKey: storage.nameKey, judgeId: null }];
     }
     const match = matchCzechDeclinedName(judge.czechDeclinedName, roster);
     switch (match.type) {

@@ -31,6 +31,10 @@ import type { RelinkUnmatchedDecisionJudgesPage } from "@/api/handlers/case-law/
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  resetLogSinkForTesting,
+  setLogSinkForTesting,
+} from "@/api/lib/observability/logger";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -411,7 +415,31 @@ test("text no name column can hold is left out, and the names beside it are stor
     judge(longest),
   ];
 
-  await inTx(replaceDecisionJudges)({ decisionId: benchDecisionId, judges });
+  const reports: Record<string, unknown>[] = [];
+  setLogSinkForTesting(({ message, attributes }) => {
+    if (message === "case_law.judge_unstorable") {
+      reports.push({ ...attributes });
+    }
+  });
+  try {
+    await inTx(replaceDecisionJudges)({ decisionId: benchDecisionId, judges });
+  } finally {
+    resetLogSinkForTesting();
+  }
+  // The report states sizes, never the text.
+  expect(reports).toEqual(
+    [
+      { characters: width + 1, keyCharacters: width + 1 },
+      { characters: width + 1, keyCharacters: width + 1 },
+      { characters: width, keyCharacters: width * 2 },
+    ].map((sizes) => ({
+      country: COUNTRY,
+      court: COURT,
+      decisionId: benchDecisionId,
+      role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
+      ...sizes,
+    })),
+  );
 
   const stored = await storedJudges(benchDecisionId);
   expect(stored.map(({ name, position }) => ({ name, position }))).toEqual([

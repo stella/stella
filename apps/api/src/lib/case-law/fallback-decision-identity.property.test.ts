@@ -11,6 +11,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   decisionFallbackState,
+  decisionPublicationCompatible,
   decisionStorageIdentity,
   fallbackDecisionIdentity,
   fallbackDecisionIdentityKey,
@@ -265,4 +266,24 @@ test("textless same-cohort publications retain distinct stated metadata", () => 
   }
   expect(first.cohortKey).toBe(second.cohortKey);
   expect(first.contentHash).not.toBe(second.contentHash);
+});
+
+test("a listing matches its stored decision when one of its judges is no storable name", () => {
+  const judge = (nameAsPrinted: string) =>
+    ({ role: "panel-member", nameAsPrinted }) as const;
+  const stored = judge("Jana Nováková");
+  const matchesStored = (judges: ReturnType<typeof judge>[]) =>
+    decisionPublicationCompatible(
+      decisionStorageIdentity({ ...publishedDecision(""), judges }).unwrap(),
+      {
+        ...publishedDecision(""),
+        judges: [stored],
+        hasStoredDocument: true,
+      },
+    );
+
+  expect(matchesStored([stored])).toBe(true);
+  expect(matchesStored([stored, judge("x".repeat(10_000))])).toBe(true);
+  // A judge the stored row could name, and does not, still conflicts.
+  expect(matchesStored([stored, judge("Petr Svoboda")])).toBe(false);
 });
