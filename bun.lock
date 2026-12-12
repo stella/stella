@@ -870,12 +870,15 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/http-wire": "workspace:*",
-        "better-result": "catalog:",
       },
       "devDependencies": {
         "@stll/property-testing": "workspace:*",
         "@stll/typescript-config": "workspace:*",
+        "better-result": "catalog:",
         "bun-types": "catalog:",
+      },
+      "peerDependencies": {
+        "better-result": "^3.0.1",
       },
     },
     "packages/api-contract": {
@@ -1400,12 +1403,16 @@
       "version": "0.0.0",
       "dependencies": {
         "@standard-schema/spec": "^1.1.0",
-        "better-result": "catalog:",
-        "valibot": "catalog:",
       },
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
+        "better-result": "catalog:",
         "bun-types": "catalog:",
+        "valibot": "catalog:",
+      },
+      "peerDependencies": {
+        "better-result": "^3.0.1",
+        "valibot": "^1.4.2",
       },
     },
     "packages/infosoud": {

@@ -22,12 +22,12 @@
   },
   "devDependencies": {
     "@stll/typescript-config": "workspace:*",
-    "bun-types": "catalog:"
+    "better-result": "catalog:",
+    "bun-types": "catalog:",
+    "valibot": "catalog:"
   },
   "dependencies": {
-    "@standard-schema/spec": "^1.1.0",
-    "better-result": "catalog:",
-    "valibot": "catalog:"
+    "@standard-schema/spec": "^1.1.0"
   },
   "files": [
     "src/fields.ts",
@@ -35,5 +35,9 @@
     "src/route-types.ts",
     "src/routes.ts",
     "src/status.ts"
-  ]
+  ],
+  "peerDependencies": {
+    "better-result": "^3.0.1",
+    "valibot": "^1.4.2"
+  }
 }
