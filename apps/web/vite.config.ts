@@ -495,13 +495,12 @@ export default defineConfig(({ mode, command }) => {
             ),
           ],
           codeSplittingOptions: {
-            // Recovery UI must stay in the entry graph. When a deployment
-            // removes an old route chunk, a split error or pending component
-            // would fail to load from that same old graph and leave the route
-            // blank instead of presenting recovery. Loaders stay split into
-            // their own per-route chunks so every route's query/schema graph
-            // is not paid on unrelated cold visits.
-            defaultBehavior: [["loader"], ["component"]],
+            // Error and not-found recovery UI must stay in the entry graph so
+            // stale-chunk deployment failures still render recovery. Loaders
+            // and route-specific pending skeletons split into per-route chunks
+            // while DefaultPendingComponent remains eager as the instant
+            // fallback.
+            defaultBehavior: [["loader"], ["component"], ["pendingComponent"]],
           },
         },
       }),
