@@ -248,7 +248,7 @@ test("URL and metadata indexes agree with ordered source searches", () => {
     title: fc.constant("Reasons"),
   });
   assertProperty(
-    "web.chat.citations.ordered-source-index",
+    "URL and metadata indexes agree with ordered source searches",
     fc.property(fc.array(source, { size: "small" }), (entries) => {
       for (const href of aliases) {
         const match = entries.find((entry) =>
