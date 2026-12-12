@@ -496,11 +496,16 @@ export default defineConfig(({ mode, command }) => {
           ],
           codeSplittingOptions: {
             // Error and not-found recovery UI must stay in the entry graph so
-            // stale-chunk deployment failures still render recovery. Loaders
-            // and route-specific pending skeletons split into per-route chunks
-            // while DefaultPendingComponent remains eager as the instant
-            // fallback.
-            defaultBehavior: [["loader"], ["component"], ["pendingComponent"]],
+            // stale-chunk deployment failures still render recovery. In
+            // production builds, route-specific pending skeletons split into
+            // per-route chunks while DefaultPendingComponent remains eager.
+            // Dev mode keeps pendingComponent grouped with the route module so
+            // React 19 dev mode does not warn on lazyRouteComponent's inline
+            // use(load()) during un-preloaded route transitions.
+            defaultBehavior:
+              command === "build"
+                ? [["loader"], ["component"], ["pendingComponent"]]
+                : [["loader"], ["component"]],
           },
         },
       }),

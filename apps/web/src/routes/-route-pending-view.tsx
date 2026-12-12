@@ -1,13 +1,9 @@
-import { Suspense, useState } from "react";
 import type { ComponentType, ReactElement } from "react";
 
 import { Navigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type { AnyRoute, RouteComponent } from "@tanstack/react-router";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
-
 import { DefaultPendingComponent } from "@/components/default-pending";
-import { detached } from "@/lib/detached";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import type { AppFrameScope } from "@/routes/-app-frame-scope";
 import { isFramePendingView } from "@/routes/-pending-view.logic";
@@ -246,47 +242,12 @@ export function LeafPendingView({
 }
 
 /** Renders a route's pending view: a component the route declared, not one
- *  made during render. On the client, preloads an unsettled router-split
- *  pending chunk before rendering it so TanStack's `lazyRouteComponent` does
- *  not call `React.use` conditionally across renders. */
-export const PendingViewOf = ({ view: View }: { view: RouteComponent }) => {
-  const [, setSettled] = useState(0);
-  const clientPreload =
-    typeof window !== "undefined" &&
-    isSplitLazyPendingComponent(View) &&
-    typeof View.preload === "function"
-      ? View.preload
-      : undefined;
-
-  useExternalSyncEffect(() => {
-    if (clientPreload === undefined) {
-      return undefined;
-    }
-    const controller = new AbortController();
-    detached(
-      (async () => {
-        await clientPreload();
-        if (!controller.signal.aborted) {
-          setSettled((count) => count + 1);
-        }
-      })(),
-      "route-pending-view.preload",
-    );
-    return () => {
-      controller.abort();
-    };
-  }, [clientPreload]);
-
-  if (clientPreload !== undefined) {
-    return <DefaultPendingComponent announce={false} />;
-  }
-
-  return (
-    <Suspense fallback={<DefaultPendingComponent announce={false} />}>
-      <View />
-    </Suspense>
-  );
-};
+ *  made during render. No inner Suspense fallback wraps the view so SSR waits
+ *  for a code-split pending chunk and emits full loading landmarks into the
+ *  initial HTML, matching client hydration. */
+export const PendingViewOf = ({ view: View }: { view: RouteComponent }) => (
+  <View />
+);
 
 type RedirectRoute = {
   /** The route the visitor is sent to: its pending view (and its frame)
