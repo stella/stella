@@ -108,6 +108,7 @@ export type LinkedWriteRefusal =
       type: "document";
       code:
         | "current-version-changed"
+        | "document-too-large"
         | "edit-session-open"
         | "entity-read-only"
         | "workspace-not-active";

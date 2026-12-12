@@ -66,6 +66,7 @@ import {
   LinkedWriteRefusedError,
 } from "@/api/lib/entity-versions/linked-write";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { secretSchema } from "@/api/lib/secret-brands";
 import {
   createFakeGraph,
@@ -204,6 +205,7 @@ const fileTarget = async (entityId: SafeId<"entity">) => {
 const clear = async (
   entityId: SafeId<"entity">,
   workspaceId: SafeId<"workspace"> = ids.wsA1,
+  bytes: Uint8Array = EDITED,
 ) => {
   const { versionId, propertyId } = await fileTarget(entityId);
   return await withTestFetch(
@@ -214,7 +216,7 @@ const clear = async (
         entityId,
         expectedCurrentVersionId: versionId,
         filePropertyId: propertyId,
-        bytes: EDITED,
+        bytes,
         now: new Date(testClock.now()),
       }),
   );
@@ -624,6 +626,25 @@ describe("an automatic edit of a linked document", () => {
     } finally {
       await setMatterStatus(WORKSPACE_STATUS.active);
     }
+  });
+
+  test("an edit too large for a version is refused before any Graph call", async () => {
+    const entityId = await seedDocument();
+    await grantWrite();
+    // Never written to: the gate refuses on the length alone.
+    const tooLarge = new Uint8Array(FILE_SIZE_LIMIT_BYTES.document + 1);
+
+    const cleared = await clear(entityId, ids.wsA1, tooLarge);
+
+    expect(
+      refusalOf(
+        Result.isError(cleared)
+          ? { type: "refused", error: cleared.error }
+          : panic("The edit should have been refused"),
+      ),
+    ).toMatchObject({ type: "document", code: "document-too-large" });
+    expect(graph.requests).toEqual([]);
+    expect(storesTheEdit()).toBe(false);
   });
 
   test("a read-only document refuses the edit before any Graph call", async () => {

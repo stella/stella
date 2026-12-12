@@ -541,6 +541,7 @@ const runWriter = (actor: RunActor) => ({
  */
 const LINKED_WRITE_RUN_ERRORS = {
   "current-version-changed": "document_changed",
+  "document-too-large": "apply_failed",
   "edit-session-open": "apply_failed",
   "entity-read-only": "apply_failed",
   "workspace-not-active": "apply_failed",

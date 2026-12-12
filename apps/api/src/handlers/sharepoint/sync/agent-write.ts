@@ -76,6 +76,7 @@ import {
 } from "@/api/lib/entity-versions/linked-write";
 import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AccessToken } from "@/api/lib/secret-brands";
@@ -91,6 +92,7 @@ const refuse = (code: AgentWriteRefusalCode): LinkedWriteRefusedError => {
 const DOCUMENT_REFUSALS = {
   "current-version-changed":
     "The document changed since the edit was made. Nothing was written.",
+  "document-too-large": `The edited document exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte size limit. Nothing was written.`,
   "edit-session-open":
     "The document is open for editing. Nothing was written; close it before automatic edits.",
   "entity-read-only": "The document is read-only. Nothing was written.",
@@ -445,8 +447,9 @@ const unconfirmedWriteError = (cause: unknown): HandlerError<502> =>
 /**
  * Clears an automatic edit for the version writer. For a synced link the
  * edit is refused, before any Graph call, unless the document's current
- * version is the one the edit was made from and the one its file holds, and
- * no edit session is open; then the bytes are uploaded on the link's tag.
+ * version is the one the edit was made from and the one its file holds, no
+ * edit session is open, and the bytes fit a version; then they are uploaded
+ * on the link's tag.
  * A file that changed in SharePoint is pulled before the refusal returns.
  */
 export const clearLinkedAgentWrite = async ({
@@ -511,6 +514,11 @@ export const clearLinkedAgentWrite = async ({
   }
   if (link.syncedVersionId !== currentVersionId) {
     return Result.err(refuse(SHAREPOINT_REFUSAL_CODE.localVersionUnsynced));
+  }
+  // The version writer would refuse it after SharePoint took it, and the
+  // next check would refuse to pull it.
+  if (bytes.byteLength > FILE_SIZE_LIMIT_BYTES.document) {
+    return Result.err(refuseDocument("document-too-large"));
   }
 
   const uploaded = await withSharepointGraph({
