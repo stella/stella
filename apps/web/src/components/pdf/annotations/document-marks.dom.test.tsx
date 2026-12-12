@@ -419,3 +419,83 @@ test("a mark that keeps its first page lists the page it lost, with the mark's w
   // The placed comment and the lost page's entry both carry its words.
   expect(view.getAllByText("Check the delivery term.")).toHaveLength(2);
 });
+
+test("findDocumentMarkAtPoint reads at most one layer rect regardless of mark count and picks the smallest overlapping mark", async () => {
+  const { findDocumentMarkAtPoint } =
+    await import("@/components/pdf/pdf-selection-actions");
+  const root = document.createElement("div");
+  const toolbar = document.createElement("div");
+  root.append(toolbar);
+
+  let rectReads = 0;
+  const attachTrackedRect = (
+    element: HTMLElement,
+    rect: Pick<
+      DOMRect,
+      "left" | "top" | "right" | "bottom" | "width" | "height"
+    >,
+  ) => {
+    Object.defineProperty(element, "getBoundingClientRect", {
+      configurable: true,
+      value: () => {
+        rectReads += 1;
+        return { ...rect, x: rect.left, y: rect.top, toJSON: () => rect };
+      },
+    });
+  };
+
+  const makePage = (pageId: string, layerTop: number, markCount: number) => {
+    const page = document.createElement("div");
+    page.dataset["pageId"] = pageId;
+    const text = document.createElement("span");
+    page.append(text);
+    const layer = document.createElement("div");
+    layer.dataset["documentMarkLayer"] = "true";
+    attachTrackedRect(layer, {
+      left: 100,
+      top: layerTop,
+      right: 700,
+      bottom: layerTop + 800,
+      width: 600,
+      height: 800,
+    });
+    for (let i = 0; i < markCount; i += 1) {
+      const box = document.createElement("div");
+      box.setAttribute(DOCUMENT_MARK_BOX_ATTRIBUTE, `${pageId}-mark-${i}`);
+      box.style.left = "10px";
+      box.style.top = `${10 + i * 2}px`;
+      box.style.width = `${200 - i}px`;
+      box.style.height = "20px";
+      attachTrackedRect(box, {
+        left: 110,
+        top: layerTop + 10 + i * 2,
+        right: 310 - i,
+        bottom: layerTop + 30 + i * 2,
+        width: 200 - i,
+        height: 20,
+      });
+      layer.append(box);
+    }
+    page.append(layer);
+    root.append(page);
+    return { page, text };
+  };
+
+  const page1 = makePage("p1", 50, 50);
+  makePage("p2", 900, 50);
+
+  // Off-page pointer (toolbar) performs zero layout reads.
+  rectReads = 0;
+  expect(
+    findDocumentMarkAtPoint({ root, target: toolbar, x: 150, y: 70 }),
+  ).toBeNull();
+  expect(rectReads).toBe(0);
+
+  // On-page pointer over 100 mounted boxes across 2 pages performs exactly 1 layer rect read
+  // and picks the smallest overlapping box (p1-mark-5: top=20, height=20, width=195).
+  rectReads = 0;
+  expect(
+    findDocumentMarkAtPoint({ root, target: page1.text, x: 120, y: 70 }),
+  ).toBe("p1-mark-5");
+  expect(rectReads).toBe(1);
+});
