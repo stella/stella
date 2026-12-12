@@ -1,5 +1,13 @@
 # @stll/business-registries
 
+## 0.16.5
+
+### Patch Changes
+
+- Updated dependencies [[`cf16a6f`](https://github.com/stella/stella/commit/cf16a6f65e43b3b5ea9bb3035e0e2c007e5b72f5), [`638631c`](https://github.com/stella/stella/commit/638631cb7e690267a40085e63a2a79c8e327428f)]:
+  - @stll/text-normalize@0.9.1
+  - @stll/html@0.1.3
+
 ## 0.16.4
 
 ### Patch Changes
