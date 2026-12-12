@@ -30,6 +30,7 @@ import { WorkspaceEndRail } from "@stll/ui/workspace-shell";
 import { WorkspaceFrame } from "@stll/workspace-ui/workspace-frame";
 
 import { ApiVersionMismatchReporter } from "@/components/api-version-mismatch-refresh";
+import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
 import { AppSidebar } from "@/components/app-sidebar";
 import { appSidebarSurfaceOf } from "@/components/app-sidebar-surface";
 import "@/features/case-law/case-decision-details-inspector-registration";
@@ -172,6 +173,18 @@ const MobileInspectorFallback = () => (
  * that shows member pages renders it the same way for a signed-in user.
  */
 export const ProtectedAppFrame = ({
+  user,
+  children,
+}: {
+  user: AuthenticatedUser;
+  children: ReactNode;
+}) => (
+  <AppHotkeysProvider>
+    <ProtectedAppFrameInner user={user}>{children}</ProtectedAppFrameInner>
+  </AppHotkeysProvider>
+);
+
+const ProtectedAppFrameInner = ({
   user,
   children,
 }: {
