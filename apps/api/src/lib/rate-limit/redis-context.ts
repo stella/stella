@@ -29,6 +29,8 @@ import { isUnknownArray } from "@/api/lib/type-guards";
 
 const REQUEST_KEY_SEPARATOR = "\u001f";
 const REDIS_COMMAND_TIMEOUT_MS = 500;
+/** How long a closed client stays before a command connects a new one. */
+const REDIS_REPLACE_CLOSED_AFTER_MS = 5000;
 const REFUND_PROVENANCE_CLEANUP_INTERVAL_MS = 60_000;
 const LOCAL_LIMIT_EXCEEDED_COUNT = Number.MAX_SAFE_INTEGER;
 
@@ -93,6 +95,8 @@ type RedisRateLimitClient = {
   connect?: () => Promise<void>;
   /** Whether the socket is open. */
   connected?: boolean;
+  /** Runs `handler` once the client has closed and will not reconnect. */
+  onClose?: (handler: () => void) => unknown;
   send: ValkeySend;
 };
 
@@ -106,6 +110,7 @@ type RedisRateLimitContextOptions = {
   localMax?: number;
   onLocalFallback?: () => void;
   onRedisError?: (error: unknown, operation: RedisRateLimitOperation) => void;
+  replaceClosedAfterMs?: number;
   scheduleTimeout?: ScheduleTimeout;
 };
 
@@ -121,6 +126,7 @@ type RedisRateLimitBinding = Pick<RateLimitOptions, "context" | "generator">;
 
 type RedisConnection = {
   client: RedisRateLimitClient;
+  closedAt: number | null;
   ready: Promise<RedisConnectOutcome> | null;
 };
 
@@ -167,6 +173,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     error: unknown,
     operation: RedisRateLimitOperation,
   ) => void;
+  private readonly replaceClosedAfterMs: number;
   private readonly scheduleTimeout: ScheduleTimeout;
   private durationMs = 60_000;
   private redisConnection: RedisConnection | null = null;
@@ -190,6 +197,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     localMax,
     onLocalFallback,
     onRedisError,
+    replaceClosedAfterMs = REDIS_REPLACE_CLOSED_AFTER_MS,
     scheduleTimeout = defaultScheduleTimeout,
   }: RedisRateLimitContextOptions) {
     this.commandTimeoutMs = commandTimeoutMs;
@@ -211,6 +219,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
           operation,
         });
       });
+    this.replaceClosedAfterMs = replaceClosedAfterMs;
     this.scheduleTimeout = scheduleTimeout;
     this.refundProvenanceCleanupTimer = setInterval(
       () => this.evictExpiredRefundProvenance(),
@@ -468,11 +477,29 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
 
   private async getRedis() {
     let connection = this.redisConnection;
+    // Bun closes a client for good when its handshake stalls. Until it is
+    // replaced its commands reject at once, so a long stall costs one connect
+    // wait per interval rather than one per command.
+    if (
+      connection !== null &&
+      connection.closedAt !== null &&
+      Temporal.Now.instant().epochMilliseconds - connection.closedAt >=
+        this.replaceClosedAfterMs
+    ) {
+      connection = null;
+    }
     if (connection === null) {
       const client = this.createRedis();
-      const createdConnection: RedisConnection = { client, ready: null };
+      const createdConnection: RedisConnection = {
+        client,
+        closedAt: null,
+        ready: null,
+      };
       connection = createdConnection;
       this.redisConnection = createdConnection;
+      client.onClose?.(() => {
+        createdConnection.closedAt = Temporal.Now.instant().epochMilliseconds;
+      });
       if (client.connect !== undefined) {
         createdConnection.ready = withCommandTimeout({
           command: Promise.resolve().then(async () => await client.connect?.()),
