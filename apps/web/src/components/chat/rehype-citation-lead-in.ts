@@ -242,11 +242,7 @@ export const rehypeCitationLeadIn = () => (tree: Root) => {
       childIndex += 1
     ) {
       const child = parent.children[childIndex];
-      if (
-        child === undefined ||
-        child.type !== "element" ||
-        SKIPPED_ELEMENTS.has(child.tagName)
-      ) {
+      if (child?.type !== "element" || SKIPPED_ELEMENTS.has(child.tagName)) {
         continue;
       }
       ancestors.push({ parent, childIndex });
