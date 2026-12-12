@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -21,7 +22,6 @@ import { cn } from "@stll/ui/utils";
 import { MatterDocumentPicker } from "@/components/workspaces/matter-document-picker";
 import { resolveAppTimeZone } from "@/i18n/time-zone";
 import { api } from "@/lib/api";
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
@@ -48,8 +48,8 @@ type PrefillData = Exclude<
 export type PrefillSuggestionDto = PrefillData["fields"][number];
 
 const ACCEPTED_MIME_TYPES: readonly string[] = Object.freeze([
-  DOCX_MIME,
-  PDF_MIME,
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
 ]);
 
 type TemplatePrefillPanelProps = {

@@ -8,12 +8,13 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { ScopedDb } from "@/api/db/safe-db";
 import { entities, entityVersions, fields } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,

@@ -2,6 +2,7 @@ import { PDF } from "@libpdf/core";
 import { describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -18,7 +19,6 @@ import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { createMemoryPressureGate } from "@/api/lib/memory-pressure";
 import * as realtime from "@/api/lib/resource-realtime";
 import * as extraction from "@/api/lib/search/process-extraction";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { legacyWordFile } from "@/api/tests/helpers/legacy-word-fixture";
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";

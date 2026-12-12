@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 
 import { GENERATED_VISUAL_LIMITS } from "@stll/api-contract/generated-visual";
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { TEXT_PLAIN_MIME_TYPE } from "@/api/handlers/chat/attachment-validation";
 import { uploadUserFile } from "@/api/handlers/chat/upload-files";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
@@ -47,7 +47,7 @@ export const createVisualStore =
       file: {
         bytes,
         fileName: "generated-view.txt",
-        mimeType: TEXT_PLAIN_MIME_TYPE,
+        mimeType: PLAIN_TEXT_MIME_TYPE,
       },
     });
     if (stored.isErr()) {

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { Transaction } from "@/api/db/root";
 import {
   documentCounters,
@@ -147,14 +149,13 @@ const filePropertyContent: PropertyContent = { version: 1, type: "file" };
 const textPropertyContent: PropertyContent = { version: 1, type: "text" };
 
 const sourceFileId = "file-uuid-1";
-const sourceFileMimeType = "application/pdf";
 
 const fileContent: FieldContent = {
   type: "file",
   version: 1,
   id: sourceFileId,
   fileName: "Document.pdf",
-  mimeType: sourceFileMimeType,
+  mimeType: PDF_MIME_TYPE,
   sizeBytes: 1024,
   encrypted: false,
   sha256Hex: "a".repeat(64),
@@ -268,7 +269,7 @@ beforeEach(() => {
   syncWorkspaceSearchActivityMock.mockClear();
   analytics = installRecordingAnalytics();
   fake = startFakeS3();
-  seedSourceObject(sourceFileId, sourceFileMimeType);
+  seedSourceObject(sourceFileId, PDF_MIME_TYPE);
   requestNativeExtractionRunsMock.mockClear();
   enqueueDocumentProcessingRunMock.mockClear();
   enqueueEntitySearchRepairsMock.mockClear();
@@ -538,7 +539,7 @@ describe("copy-to-workspace", () => {
     });
     expect(fake.objects.get(`${envBase.S3_BUCKET}/${copiedKey}`)).toEqual({
       bytes: fileBytes,
-      contentType: sourceFileMimeType,
+      contentType: PDF_MIME_TYPE,
     });
     // The bytes never travel through the API task.
     expect(requestKeys("GET")).toEqual([]);
@@ -1339,7 +1340,7 @@ describe("copy-to-workspace", () => {
     expect(requestKeys("COPY")).toEqual([]);
     // The source object is still the only one in the store.
     expect(objectKeysInStore()).toEqual([
-      `${envBase.S3_BUCKET}/${sourceObjectKey(sourceFileId, sourceFileMimeType)}`,
+      `${envBase.S3_BUCKET}/${sourceObjectKey(sourceFileId, PDF_MIME_TYPE)}`,
     ]);
   });
 
@@ -1934,7 +1935,7 @@ describe("copy-to-workspace", () => {
     expect(new Set(deletedKeys)).toEqual(new Set(copiedKeys));
     // The store is back to the source object alone.
     expect(objectKeysInStore()).toEqual([
-      `${envBase.S3_BUCKET}/${sourceObjectKey(sourceFileId, sourceFileMimeType)}`,
+      `${envBase.S3_BUCKET}/${sourceObjectKey(sourceFileId, PDF_MIME_TYPE)}`,
     ]);
 
     // Nothing is indexed for copies that no longer exist.

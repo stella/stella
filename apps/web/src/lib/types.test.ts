@@ -1,25 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  EML_MIME,
-  isEmailFile,
-  isMarkdownFile,
-  isPlainTextFile,
-  MARKDOWN_MIME,
-  MSG_MIME,
-  PLAIN_TEXT_MIME,
-  PPTX_MIME,
-  XLSX_MIME,
-} from "@/lib/consts";
+  EML_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  MSG_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
+
+import { isEmailFile, isMarkdownFile, isPlainTextFile } from "@/lib/consts";
 import { isFileDisplayable } from "@/lib/types";
 
 describe("native office file displayability", () => {
   test("allows XLSX and PPTX files to open without a PDF derivative", () => {
     for (const mimeType of [
-      XLSX_MIME,
-      PPTX_MIME,
-      `${XLSX_MIME}; charset=binary`,
-      PPTX_MIME.toUpperCase(),
+      XLSX_MIME_TYPE,
+      PPTX_MIME_TYPE,
+      `${XLSX_MIME_TYPE}; charset=binary`,
+      PPTX_MIME_TYPE.toUpperCase(),
     ]) {
       expect(
         isFileDisplayable({
@@ -37,7 +36,7 @@ describe("markdown file displayability", () => {
     expect(
       isMarkdownFile({
         fileName: "notes.txt",
-        mimeType: `${MARKDOWN_MIME}; charset=utf-8`,
+        mimeType: `${MARKDOWN_MIME_TYPE}; charset=utf-8`,
       }),
     ).toBe(true);
     expect(
@@ -63,7 +62,7 @@ describe("markdown file displayability", () => {
     expect(
       isFileDisplayable({
         fileName: "notes.md",
-        mimeType: MARKDOWN_MIME,
+        mimeType: MARKDOWN_MIME_TYPE,
         pdfFileId: null,
         encrypted: true,
       }),
@@ -76,7 +75,7 @@ describe("plain text file displayability", () => {
     expect(
       isPlainTextFile({
         fileName: "notes.bin",
-        mimeType: `${PLAIN_TEXT_MIME}; charset=utf-8`,
+        mimeType: `${PLAIN_TEXT_MIME_TYPE}; charset=utf-8`,
       }),
     ).toBe(true);
     expect(
@@ -108,7 +107,7 @@ describe("plain text file displayability", () => {
     expect(
       isFileDisplayable({
         fileName: "notes.txt",
-        mimeType: PLAIN_TEXT_MIME,
+        mimeType: PLAIN_TEXT_MIME_TYPE,
         pdfFileId: null,
         encrypted: true,
       }),
@@ -121,7 +120,7 @@ describe("email file displayability", () => {
     expect(
       isEmailFile({
         fileName: "message.bin",
-        mimeType: EML_MIME,
+        mimeType: EML_MIME_TYPE,
       }),
     ).toBe(true);
     expect(
@@ -144,7 +143,7 @@ describe("email file displayability", () => {
     expect(
       isFileDisplayable({
         fileName: "thread.msg",
-        mimeType: MSG_MIME,
+        mimeType: MSG_MIME_TYPE,
         pdfFileId: null,
         encrypted: false,
       }),
@@ -155,7 +154,7 @@ describe("email file displayability", () => {
     expect(
       isFileDisplayable({
         fileName: "thread.eml",
-        mimeType: EML_MIME,
+        mimeType: EML_MIME_TYPE,
         pdfFileId: null,
         encrypted: true,
       }),

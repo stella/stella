@@ -12,6 +12,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
@@ -51,7 +52,6 @@ import {
 import { createFileKey } from "@/api/lib/files/utils";
 import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";

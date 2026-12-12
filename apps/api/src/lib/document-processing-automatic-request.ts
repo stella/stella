@@ -1,5 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { rootDb, Transaction } from "@/api/db/root";
 import {
   documentProcessingRuns,
@@ -18,7 +20,6 @@ import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { shouldRequeueOcrRunAfterProjectionLoss } from "@/api/lib/document-processing-automatic-request-state";
 import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import { resolveExtractionMimeType } from "@/api/lib/search/extract-content";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 type AutomaticOcrSourceLockOptions = {
   tx: Transaction;

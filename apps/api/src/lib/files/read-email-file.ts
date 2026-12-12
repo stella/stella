@@ -4,9 +4,9 @@ import {
   EMAIL_CITATION_BLOCK_MODE,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
 } from "@stll/api-contract";
-import { resolveEmailMimeType } from "@stll/api-contract/email-mime-types";
 import type { EmailReading } from "@stll/api-contract/email-reading";
 import type { FilePart } from "@stll/api-contract/file-parts";
+import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { HTTP_FAILURE } from "@/api/http/errors";

@@ -4,12 +4,17 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 
 import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
+
+import {
   PDF_PAGE_FIELD_ROW_CLASS,
   PDF_ZOOM_GROUP_CLASS,
   PdfLoadingShell,
   PdfToolbarFace,
 } from "@/components/pdf/pdf-viewer.pending";
-import { DOCX_MIME, PDF_MIME, XLSX_MIME } from "@/lib/consts";
 import { toSafeId } from "@/lib/safe-id";
 import type { EntityField } from "@/lib/types";
 import { entityDetailKey } from "@/lib/workspaces/queries/entity-keys.logic";
@@ -51,19 +56,19 @@ const search = { entity: entityId, field: fieldId };
 describe("the document page's loading sheet", () => {
   test("is the DOCX sheet for a Word document and an office file", () => {
     expect(
-      cachedDocumentPageSheet(cacheWith(DOCX_MIME), workspaceId, search),
+      cachedDocumentPageSheet(cacheWith(DOCX_MIME_TYPE), workspaceId, search),
     ).toEqual({ type: "docx" });
     expect(
-      cachedDocumentPageSheet(cacheWith(XLSX_MIME), workspaceId, search),
+      cachedDocumentPageSheet(cacheWith(XLSX_MIME_TYPE), workspaceId, search),
     ).toEqual({ type: "office" });
   });
 
   test("is the PDF sheet, never the DOCX one, for a PDF", () => {
     expect(
-      cachedDocumentPageSheet(cacheWith(PDF_MIME), workspaceId, search),
+      cachedDocumentPageSheet(cacheWith(PDF_MIME_TYPE), workspaceId, search),
     ).toEqual({ type: "pdf", colorMode: "system" });
     expect(
-      cachedDocumentPageSheet(cacheWith(PDF_MIME), workspaceId, {
+      cachedDocumentPageSheet(cacheWith(PDF_MIME_TYPE), workspaceId, {
         ...search,
         pdfColorMode: "dark",
       }),
@@ -77,7 +82,7 @@ describe("the document page's loading sheet", () => {
   });
 
   test("is read from the version history for an older version's file", () => {
-    const queryClient = cacheWith(DOCX_MIME);
+    const queryClient = cacheWith(DOCX_MIME_TYPE);
     queryClient.setQueryData(
       [...entityDetailKey(workspaceId, entityId), "versions"],
       {
@@ -87,7 +92,7 @@ describe("the document page's loading sheet", () => {
               fieldId: "field-old",
               propertyId: "property-1",
               fileName: "contract",
-              mimeType: PDF_MIME,
+              mimeType: PDF_MIME_TYPE,
               sizeBytes: 10,
             },
           },
@@ -103,11 +108,15 @@ describe("the document page's loading sheet", () => {
   });
 
   test("is read from a field's own lookup past the history's first page", () => {
-    const queryClient = cacheWith(DOCX_MIME);
+    const queryClient = cacheWith(DOCX_MIME_TYPE);
     const versionsKey = [...entityDetailKey(workspaceId, entityId), "versions"];
     queryClient.setQueryData(versionsKey, { versions: [] });
     queryClient.setQueryData([...versionsKey, "field-file", "field-older"], {
-      file: { propertyId: "property-1", fileName: "deed", mimeType: XLSX_MIME },
+      file: {
+        propertyId: "property-1",
+        fileName: "deed",
+        mimeType: XLSX_MIME_TYPE,
+      },
     });
     expect(
       cachedDocumentPageSheet(queryClient, workspaceId, {
@@ -130,19 +139,19 @@ describe("the document page's loading sheet", () => {
       cachedDocumentPageSheet(cacheWith(null), workspaceId, search),
     ).toEqual(unknown);
     expect(
-      cachedDocumentPageSheet(cacheWith(PDF_MIME), workspaceId, {
+      cachedDocumentPageSheet(cacheWith(PDF_MIME_TYPE), workspaceId, {
         ...search,
         field: "another-field",
       }),
     ).toEqual(unknown);
     expect(
-      cachedDocumentPageSheet(cacheWith(DOCX_MIME), workspaceId, {
+      cachedDocumentPageSheet(cacheWith(DOCX_MIME_TYPE), workspaceId, {
         ...search,
         pane: "review",
       }),
     ).toEqual(unknown);
     expect(
-      cachedDocumentPageSheet(cacheWith(PDF_MIME), workspaceId, {
+      cachedDocumentPageSheet(cacheWith(PDF_MIME_TYPE), workspaceId, {
         ...search,
         pdfMode: "organize",
       }),

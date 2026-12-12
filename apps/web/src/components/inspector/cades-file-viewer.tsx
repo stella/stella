@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
@@ -24,7 +25,6 @@ import {
   PeekPdfViewport,
   PeekSuspenseFallback,
 } from "@/components/pdf/peek/peek-pdf-viewer";
-import { PDF_MIME } from "@/lib/consts";
 import { filePartContentOptions } from "@/lib/files/file-part-queries";
 import { cadesPreviewOptions } from "@/lib/files/legal-file-queries";
 
@@ -50,7 +50,7 @@ export const CadesFileViewer = ({
   ];
   const { open, openPart, close } = useOpenFilePart(parts);
   const pdfPart =
-    data.content?.mediaType === PDF_MIME ? data.content.part : null;
+    data.content?.mediaType === PDF_MIME_TYPE ? data.content.part : null;
   const hasPdf = pdfPart !== null;
   const textPreview = data.text.trim() ? (
     <LegalFilePreviewText format={data.textFormat} text={data.text} />

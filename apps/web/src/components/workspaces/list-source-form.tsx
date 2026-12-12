@@ -7,6 +7,7 @@ import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -17,7 +18,6 @@ import { MatterDocumentPicker } from "@/components/workspaces/matter-document-pi
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { PDF_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -105,7 +105,7 @@ export const ListSourceForm = ({
         let prepared = false;
         const isPdf =
           files.find((file) => file.entityId === sourceEntityId)?.mimeType ===
-          PDF_MIME;
+          PDF_MIME_TYPE;
         // Resolve the version once per intent; an ambiguous retry replays this body.
         const documentRequest = queryClient.query(
           resourceQueryOptions(
@@ -194,7 +194,7 @@ export const ListSourceForm = ({
   );
   const isPdf =
     files.find((file) => file.entityId === sourceEntityId)?.mimeType ===
-    PDF_MIME;
+    PDF_MIME_TYPE;
   return (
     <Form
       noValidate

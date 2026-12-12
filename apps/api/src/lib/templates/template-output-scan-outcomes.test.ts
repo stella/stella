@@ -11,6 +11,7 @@ import {
 import type { Mock } from "bun:test";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { fillHandler } from "@/api/handlers/templates/fill";
@@ -28,7 +29,6 @@ import * as recordModule from "@/api/lib/templates/record-use";
 import * as inputScanModule from "@/api/lib/templates/scan-template-upload";
 import * as fillModule from "@/api/lib/templates/template-fill-service";
 import type { FilledDocx } from "@/api/lib/templates/template-fill-service";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import {
   testDocxFile,

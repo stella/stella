@@ -2,6 +2,7 @@ import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compileLegalSourceToDocx } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -85,10 +86,6 @@ const makeOle2 = (): Uint8Array => {
 
 const makeSvg = (extra = ""): Uint8Array =>
   encoder.encode(`<svg xmlns="http://www.w3.org/2000/svg">${extra}</svg>`);
-
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument" +
-  ".wordprocessingml.document";
 
 // -- PDF threat tests (YARA) --
 
@@ -369,7 +366,7 @@ describe("office macros", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "macros.docx",
       }),
     );
@@ -401,7 +398,7 @@ describe("office macros", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "malicious-macro.docx",
       }),
     );
@@ -416,7 +413,7 @@ describe("office macros", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "clean.docx",
       }),
     );
@@ -533,7 +530,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "compressed-xxe.docx",
       }),
     );
@@ -548,7 +545,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "xxe.docx",
       }),
     );
@@ -569,7 +566,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "external.docx",
       }),
     );
@@ -592,7 +589,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "external-single-quoted.docx",
       }),
     );
@@ -625,7 +622,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "padded-hyperlink.docx",
       }),
     );
@@ -653,7 +650,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "hyperlinks.docx",
       }),
     );
@@ -681,7 +678,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "mixed-rels.docx",
       }),
     );
@@ -700,7 +697,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "activex.docx",
       }),
     );
@@ -722,7 +719,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "dde.docx",
       }),
     );
@@ -744,7 +741,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "ole.docx",
       }),
     );
@@ -765,7 +762,7 @@ describe("ooxml threats", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "remote-template.docx",
       }),
     );
@@ -806,7 +803,7 @@ describe("ooxml threats", () => {
     const result = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "local-template.docx",
       }),
     );
@@ -833,7 +830,7 @@ describe("ooxml threats", () => {
     const result = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "unrelated-text.docx",
       }),
     );
@@ -968,7 +965,7 @@ describe("scanFile integration", () => {
     const r = Result.unwrap(
       await scanFile({
         buffer,
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "corrupt.docx",
       }),
     );
@@ -977,11 +974,11 @@ describe("scanFile integration", () => {
   });
 
   test.each([
-    `${DOCX_MIME}; charset=binary`,
-    DOCX_MIME.toUpperCase(),
-    ` ${DOCX_MIME} `,
+    `${DOCX_MIME_TYPE}; charset=binary`,
+    DOCX_MIME_TYPE.toUpperCase(),
+    ` ${DOCX_MIME_TYPE} `,
   ])("corrupt ZIP declared as DOCX spelled %p → reject", async (declared) => {
-    expect(declared).not.toBe(DOCX_MIME);
+    expect(declared).not.toBe(DOCX_MIME_TYPE);
     const r = Result.unwrap(
       await scanFile({
         buffer: encoder.encode("not a zip file at all"),

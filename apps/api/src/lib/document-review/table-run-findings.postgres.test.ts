@@ -14,6 +14,7 @@ import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
 
@@ -94,9 +95,6 @@ const gradedPosition = (sourceId: string): Position => ({
   },
   enabled: true,
 });
-
-const DOCX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const createFixtureIds = () => ({
   organizationId: mintAuthProviderId<"organization">(),

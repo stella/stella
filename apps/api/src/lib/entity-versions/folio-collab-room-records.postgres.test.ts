@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import fc from "fast-check";
 
 import { FOLIO_COLLAB_RECORD_REFUSAL } from "@stll/api-contract/folio-collab";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -45,7 +46,6 @@ import { materializeFolioCollabRoomRecords } from "@/api/lib/files/folio-collab-
 import { resolveFolioCollabServiceRoom } from "@/api/lib/folio-collab-service-room";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { folioCollabBudget } from "@/api/lib/rate-limit/dedicated-budgets";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   type GatedTestDb,
   openGatedTestDatabase,

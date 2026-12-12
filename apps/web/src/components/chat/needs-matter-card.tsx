@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { toolReturnOf } from "@stll/api-contract/chat-approved-call";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -33,7 +34,6 @@ import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DocumentIcon } from "@/components/document-icon";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import type { QueryView } from "@/lib/query-view.logic";
 
@@ -265,7 +265,7 @@ const DocumentThumbnail = () => (
     <DocumentIcon
       className="size-9"
       fileName="document.docx"
-      mimeType={DOCX_MIME}
+      mimeType={DOCX_MIME_TYPE}
     />
   </div>
 );

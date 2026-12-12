@@ -30,6 +30,7 @@ import {
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -60,7 +61,6 @@ import {
   type McpCallToolName,
   type McpToolCall,
 } from "@/api/mcp/tools";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,

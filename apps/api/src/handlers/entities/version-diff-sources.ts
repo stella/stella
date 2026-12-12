@@ -10,6 +10,8 @@
 import { Result } from "better-result";
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
@@ -18,7 +20,6 @@ import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 type LoadEntityVersionDiffSourcesOptions = {
   safeDb: SafeDb;

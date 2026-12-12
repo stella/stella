@@ -1,13 +1,15 @@
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   documentReviewPartiesOptions,
   documentReviewRunsOptions,
 } from "@/components/ai-suggestions/document-review-queries";
 import { DOCUMENT_PANE_SEARCH_VALUES } from "@/components/inspector/document-pane";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { DOCX_MIME, getNativeOfficeViewerFormat } from "@/lib/consts";
+import { getNativeOfficeViewerFormat } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { documentPropertiesOptions, fileOptions } from "@/lib/files/queries";
 import { PDF_COLOR_MODES } from "@/lib/pdf/pdf-color-mode";
@@ -151,7 +153,8 @@ export const Route = createFileRoute(
     // instead of firing on the editor's mount. DOCX fields only; other field
     // types never mount the review surface.
     const isDocxField =
-      field?.content.type === "file" && field.content.mimeType === DOCX_MIME;
+      field?.content.type === "file" &&
+      field.content.mimeType === DOCX_MIME_TYPE;
     if (isDocxField) {
       detached(
         prefetchRouteQuery(
@@ -270,7 +273,7 @@ export const Route = createFileRoute(
 
     const rendersInPdfViewer =
       field?.content.type === "file" &&
-      field.content.mimeType !== DOCX_MIME &&
+      field.content.mimeType !== DOCX_MIME_TYPE &&
       officeViewerFormat === null;
     if (rendersInPdfViewer) {
       // Warm the file query without blocking route commit: a large PDF

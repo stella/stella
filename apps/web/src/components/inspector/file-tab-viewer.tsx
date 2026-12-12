@@ -11,6 +11,7 @@ import { useTranslations } from "use-intl";
 
 import { signatureFormatCandidate } from "@stll/api-contract/document-format";
 import type { LegalFileFormatKind } from "@stll/api-contract/legal-file-formats";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { cn } from "@stll/ui/utils";
 
 import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
@@ -53,7 +54,7 @@ import {
 } from "@/components/viewer/recoverable-viewer-boundary";
 import { env } from "@/env";
 import type { TranslationKey } from "@/i18n/types";
-import { PDF_MIME, TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
+import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { isPreviewUnavailableError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -256,7 +257,7 @@ const getPeekPDFColorControl = ({
   mimeType,
   onColorModeChange,
 }: GetPeekPDFColorControlOptions) => {
-  if (mimeType !== PDF_MIME) {
+  if (mimeType !== PDF_MIME_TYPE) {
     return undefined;
   }
   return { colorMode, onColorModeChange };

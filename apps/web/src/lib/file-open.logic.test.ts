@@ -1,18 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  DOCX_MIME,
-  EML_MIME,
-  MSG_MIME,
-  PDF_MIME,
-  PPTX_MIME,
-  XLSX_MIME,
-} from "@/lib/consts";
+  DOCX_MIME_TYPE,
+  EML_MIME_TYPE,
+  MSG_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
+
 import { FILE_OPEN_TARGET, resolveFileOpenTarget } from "@/lib/file-open.logic";
 
 describe("resolveFileOpenTarget", () => {
   test("routes the mime-renderable formats to the document route", () => {
-    for (const mimeType of [DOCX_MIME, PDF_MIME, XLSX_MIME, PPTX_MIME]) {
+    for (const mimeType of [
+      DOCX_MIME_TYPE,
+      PDF_MIME_TYPE,
+      XLSX_MIME_TYPE,
+      PPTX_MIME_TYPE,
+    ]) {
       expect(resolveFileOpenTarget(mimeType)).toBe(
         FILE_OPEN_TARGET.documentRoute,
       );
@@ -22,7 +28,7 @@ describe("resolveFileOpenTarget", () => {
   test("routes emails to the matter inspector", () => {
     // Regression: the document route dropped emails into the PDF viewer,
     // whose display-purpose file fetch the server rejects with a 400.
-    for (const mimeType of [EML_MIME, MSG_MIME]) {
+    for (const mimeType of [EML_MIME_TYPE, MSG_MIME_TYPE]) {
       expect(resolveFileOpenTarget(mimeType)).toBe(
         FILE_OPEN_TARGET.workspaceInspector,
       );

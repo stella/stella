@@ -4,8 +4,11 @@ import {
   DOCUMENT_PROPERTIES_MAX_BYTES,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
 } from "@stll/api-contract";
-import { resolveEmailMimeType } from "@stll/api-contract/email-mime-types";
 import type { FilePart } from "@stll/api-contract/file-parts";
+import {
+  PDF_MIME_TYPE,
+  resolveEmailMimeType,
+} from "@stll/api-contract/mime-types";
 import { classifyFailure } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
@@ -47,7 +50,6 @@ import {
   parseContentLengthHeader,
   secureDocumentResponse,
 } from "@/api/lib/secure-document-response";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const STAMPED_DOWNLOAD_READ_TIMEOUT_MS = 30_000;
 

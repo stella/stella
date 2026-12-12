@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   type CompareDocxError,
   type CompareResult,
@@ -22,7 +23,6 @@ import { compareScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-principal/session-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

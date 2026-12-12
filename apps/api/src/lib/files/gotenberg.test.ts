@@ -2,6 +2,11 @@ import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 
+import {
+  DOCX_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { failureGradeOf, readFailureBrand } from "@stll/errors";
 import { waitFor } from "@stll/test-kit";
@@ -22,11 +27,6 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { readWorkPoolMetrics } from "@/api/lib/load/work-admission";
 import { logger } from "@/api/lib/observability/logger";
-import {
-  DOCX_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 import {
   compoundFileWithStreams,
   ebookFile,

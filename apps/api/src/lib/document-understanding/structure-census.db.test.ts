@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { organization } from "@/api/db/auth-schema";
 import type { rootDb } from "@/api/db/root";
 import {
@@ -24,7 +26,6 @@ import { recordDocumentStructure } from "@/api/lib/document-understanding/record
 import { censusDocumentStructurePage } from "@/api/lib/document-understanding/structure-census";
 import { executeStructureRun } from "@/api/lib/document-understanding/structure-run";
 import type { StructureRunDependencies } from "@/api/lib/document-understanding/structure-run";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";

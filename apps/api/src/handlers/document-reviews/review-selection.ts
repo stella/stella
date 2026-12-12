@@ -1,12 +1,13 @@
 import { Result } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { DocumentReviewRef } from "@/api/handlers/document-reviews/schemas";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ReviewFile } from "@/api/lib/document-review/prepare-review-files";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { encryptedContentError } from "@/api/lib/files/detect-file-encryption";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 type ReviewEntityRow = {
   id: SafeId<"entity">;

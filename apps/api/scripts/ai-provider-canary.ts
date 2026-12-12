@@ -18,6 +18,7 @@ import {
 import type { ModelOverrideGroup, ModelTask } from "@stll/ai-catalog";
 import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
 import type { AIErrorKind } from "@stll/api-contract";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { sanitizeQueryErrorText } from "@stll/errors";
 
@@ -39,7 +40,6 @@ import {
 import type { TanStackTextFinishPolicy } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { projectSchemaInputJsonSchema } from "@/api/lib/tanstack-ai-schema";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 import {
   CANARY_PROVIDERS,

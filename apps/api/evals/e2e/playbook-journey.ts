@@ -35,6 +35,8 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { env } from "@/api/env";
 import { positionSchema } from "@/api/lib/workflow/playbook-positions";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
@@ -62,8 +64,6 @@ import {
 } from "../lib/playbook-journey-fixtures";
 import type { JourneyContract } from "../lib/playbook-journey-fixtures";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const REQUEST_TIMEOUT_MS = 180_000;
 const RUN_TIMEOUT_MS = 9 * 60_000;
 const POLL_INTERVAL_MS = 5000;
@@ -185,7 +185,10 @@ const createApi = (apiUrl: string, cookie: string): Api => {
       ),
     upload: async (workspaceId, propertyId, fileName, bytes) => {
       const form = new FormData();
-      form.append("file", new File([bytes], fileName, { type: DOCX_MIME }));
+      form.append(
+        "file",
+        new File([bytes], fileName, { type: DOCX_MIME_TYPE }),
+      );
       form.append("name", fileName);
       form.append("propertyId", propertyId);
       return (await expectOk("POST", `/entities/${workspaceId}/upload`, form))

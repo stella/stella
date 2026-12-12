@@ -6,6 +6,7 @@ import {
   REALTIME_EVENT_TYPE,
   RESOURCE_TYPE,
 } from "@stll/api-contract";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
@@ -30,7 +31,6 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import type { createRootScopedDb } from "@/api/lib/root-scoped-db";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3, FakeS3Method } from "@/api/tests/helpers/fake-s3";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -74,8 +74,6 @@ let intentStatuses: string[] = [];
 let putsAtIntentReservation: number[] = [];
 
 /** The key `createFileKey` hands the writer for this input. */
-const DOCX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const OBJECT_KEY = createFileKey({
   organizationId: toSafeId<"organization">("org_1"),
   workspaceId: toSafeId<"workspace">("ws_1"),

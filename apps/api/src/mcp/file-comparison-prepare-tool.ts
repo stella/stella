@@ -10,6 +10,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { FILE_COMPARISON_TRANSPORT } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { fileComparisonUploads } from "@/api/db/schema";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -52,7 +53,6 @@ import {
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** The enforced ceiling, and the number every staging description renders. */
 export const FILE_COMPARISON_MAX_BYTES = FILE_SIZE_LIMIT_BYTES.document;

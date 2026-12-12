@@ -8,6 +8,8 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { rootDb, Transaction } from "@/api/db/root";
 import {
   documentProcessingRuns,
@@ -26,7 +28,6 @@ import {
 import { persistManualOcrRun } from "@/api/lib/document-processing-request";
 import { claimDocumentProcessingAttempt } from "@/api/lib/document-processing-retry";
 import type { restoreManualOcrRunAfterProjectionLoss as RestoreManualOcrRunAfterProjectionLoss } from "@/api/lib/search/document-processing-manual-ocr-restore";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,

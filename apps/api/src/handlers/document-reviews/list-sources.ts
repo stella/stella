@@ -3,6 +3,7 @@ import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, fields } from "@/api/db/schema";
@@ -23,7 +24,6 @@ import { escapeLike } from "@/api/lib/escape-like";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** Bounded reference-document picker page size. */
 const SOURCES_PAGE_SIZE_DEFAULT = 20;

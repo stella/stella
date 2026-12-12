@@ -36,6 +36,7 @@ import { analyse } from "scslre";
 import { compareCodeUnit } from "@stll/collation";
 
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
+import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
 import {
   type CallExpression,
   type EcmaScriptModule,
@@ -79,6 +80,7 @@ import {
   type SyntaxDialect,
   syntaxDialect,
 } from "./parse-memo";
+import { isPublishedPackageFile } from "./published-packages";
 import {
   isResultConventionExcludedFile,
   RESULT_CONVENTION_SOURCE_GLOBS,
@@ -1321,6 +1323,41 @@ const countToleratedBrowserErrors: FileCounter = (content, { file }) =>
     file,
     pattern: /\bbrowserErrors\s*\.\s*tolerate\s*\(/gu,
     required: /tolerate/u,
+  });
+
+// A string literal spelling a value the MIME type owner names, outside the
+// owner: the competing form of importing its `*_MIME_TYPE` constant. Values are
+// read from the owner's exports, so a constant added there widens the count,
+// and the match is exact (a recased or parameterised variant is not a copy).
+const MIME_TYPE_OWNER_FILE = "packages/api-contract/src/mime-types.ts";
+const OWNER_MIME_TYPE_VALUES = Object.entries(mimeTypeOwner).flatMap(
+  ([name, value]) =>
+    name.endsWith("_MIME_TYPE") && typeof value === "string" ? [value] : [],
+);
+const RAW_MIME_TYPE_LITERAL = new RegExp(
+  String.raw`(["'\x60])(?:${OWNER_MIME_TYPE_VALUES.map(escapeRegExp).join("|")})\1`,
+  "gu",
+);
+// The cheap prefilter: an opening quote and one of the owner's top-level types.
+const OWNER_MIME_TOP_LEVEL_TYPE = new RegExp(
+  String.raw`["'\x60](?:${[
+    ...new Set(
+      OWNER_MIME_TYPE_VALUES.map(
+        (value) => value.split("/").at(0) ?? panic(`not a MIME type: ${value}`),
+      ),
+    ),
+  ]
+    .map(escapeRegExp)
+    .join("|")})/`,
+  "u",
+);
+
+const countRawMimeTypeLiterals: FileCounter = (content, { file }) =>
+  countCodeMatches({
+    content,
+    file,
+    pattern: RAW_MIME_TYPE_LITERAL,
+    required: OWNER_MIME_TOP_LEVEL_TYPE,
   });
 
 const countShadowedUserNameHelpers: FileCounter = (content, { file }) =>
@@ -3923,6 +3960,19 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
       ].includes(file),
     perFile: true,
     count: countRawUserAvatarPrimitive,
+  },
+  {
+    scope: "file",
+    id: "raw-mime-type-literals",
+    description:
+      "string literals equal to a value `packages/api-contract/src/mime-types.ts` names, in app and package source outside the owner; import its `*_MIME_TYPE` constant instead; tests, generated files and published packages (no `private: true`), which cannot depend on the private contract, are excluded; the total only shrinks",
+    include: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+    exclude: (file) =>
+      isExcludedSource(file) ||
+      file === MIME_TYPE_OWNER_FILE ||
+      isPublishedPackageFile(file),
+    growth: "shrink-only",
+    count: countRawMimeTypeLiterals,
   },
   {
     scope: "file",

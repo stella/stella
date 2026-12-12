@@ -9,6 +9,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
 
@@ -44,7 +45,6 @@ import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedDocumentTranslationRunId } from "@/api/lib/safe-id-boundaries";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";

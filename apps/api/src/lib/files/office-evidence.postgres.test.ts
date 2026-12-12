@@ -11,6 +11,8 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { rootDb } from "@/api/db/root";
 import { officeFileEvidence } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
@@ -21,7 +23,6 @@ import {
   resetFailureObservationsForTesting,
 } from "@/api/lib/observability/failure-shadow";
 import { OBJECT_READ_TIMEOUT_MS } from "@/api/lib/s3";
-import { XLSX_MIME_TYPE } from "@/api/mime-types";
 import { activeFileContextFixture } from "@/api/tests/helpers/active-file-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {

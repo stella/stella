@@ -27,6 +27,7 @@ import {
   type BrowserDownloadOrigin,
   storedBrowserDownloadAddress,
 } from "@stll/api-contract/browser-downloads";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
@@ -66,7 +67,6 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
 
-const PDF_MIME_TYPE = "application/pdf";
 const PDF_MAGIC = new TextEncoder().encode("%PDF-");
 
 type BrowserDownloadSource = Extract<

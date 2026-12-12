@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { CHAT_DOCUMENT_PASSAGE_MAX_CHARS } from "@stll/api-contract";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { SafeId } from "@stll/api-contract/safe-id";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
@@ -17,7 +18,6 @@ import { loadCurrentExtractedContents } from "@/api/lib/document-content-provena
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 /**
  * The destination of a matter document's link that quotes a passage as its

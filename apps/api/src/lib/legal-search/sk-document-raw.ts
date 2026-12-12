@@ -1,6 +1,7 @@
 // parser-output-unchanged: retain fetched PDF bodies without changing document parsing.
 import { Result, TaggedError } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
@@ -24,7 +25,6 @@ import {
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { LIMITS } from "@/api/lib/limits";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 export const SK_DOCUMENT_RAW_PART =
   DOCUMENT_RAW_CAPTURE[ADAPTER_KEYS.SK_COURTS].objectPart;

@@ -10,6 +10,7 @@ import {
   test,
 } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { CONTACT_FIELDS } from "@stll/docx-engine/binding-sources";
 import type { TemplateStructureError } from "@stll/docx-engine/types";
@@ -36,7 +37,6 @@ import { TEMPLATE_FIELD_REFERENCE_URI } from "@/api/mcp/template-field-reference
 import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-reference";
 import { TEMPLATE_TOOL_SET } from "@/api/mcp/template-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";

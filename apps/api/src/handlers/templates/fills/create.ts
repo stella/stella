@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   memberAIAccessError,
   storedAIConfigUnreadableError,
@@ -59,7 +61,6 @@ import {
   loadStoredTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
 import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const fillToWorkspaceParamsSchema = workspaceParams({
   templateId: resourceIdSchema("template"),

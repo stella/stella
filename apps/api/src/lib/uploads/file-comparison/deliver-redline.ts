@@ -1,3 +1,5 @@
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeId } from "@/api/lib/branded-types";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
 import {
@@ -7,7 +9,6 @@ import {
   type StoreFileDeliveryOptions,
   type TemporaryDeliveryFailure,
 } from "@/api/lib/file-delivery/store";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 export type TemporaryRedlineDelivery = FileDelivery;
 export type TemporaryRedlineFailure = TemporaryDeliveryFailure;

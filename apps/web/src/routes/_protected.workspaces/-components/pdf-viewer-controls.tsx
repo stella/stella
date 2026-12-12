@@ -5,6 +5,7 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { produce } from "immer";
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import {
   ChevronDownIcon,
@@ -33,7 +34,6 @@ import {
 import { PeekPdfControls } from "@/components/pdf/peek/peek-pdf-viewer";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { hasPDFColorControl } from "@/lib/pdf/pdf-color-mode";
@@ -98,7 +98,7 @@ export const PdfViewerControls = ({
   const [editingPage, setEditingPage] = useState<number | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
   const pageInputValue = editingPage ?? currentPage;
-  const isDocx = file?.mimeType === DOCX_MIME;
+  const isDocx = file?.mimeType === DOCX_MIME_TYPE;
   const pdfColorMode = routeApi.useSearch({
     select: (search) => search.pdfColorMode ?? "system",
   });

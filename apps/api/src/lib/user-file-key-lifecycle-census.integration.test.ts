@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { createTestState } from "@stll/test-state";
@@ -70,7 +71,6 @@ import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
-const PDF_MIME = "application/pdf";
 
 type Fixture = {
   expectedKeys: string[];
@@ -185,7 +185,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
           id: organizationFileId,
           userId,
           fileName: "organization.pdf",
-          mimeType: PDF_MIME,
+          mimeType: PDF_MIME_TYPE,
           sizeBytes: 19,
           sha256Hex: "a".repeat(64),
           s3Key: organizationKey,
@@ -196,7 +196,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
           id: uploaderFileId,
           userId,
           fileName: "uploader.pdf",
-          mimeType: PDF_MIME,
+          mimeType: PDF_MIME_TYPE,
           sizeBytes: 23,
           sha256Hex: "b".repeat(64),
           s3Key: uploaderKey,
@@ -213,7 +213,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
         id: otherOrganizationFileId,
         userId,
         fileName: "other-organization.pdf",
-        mimeType: PDF_MIME,
+        mimeType: PDF_MIME_TYPE,
         sizeBytes: 29,
         sha256Hex: "c".repeat(64),
         s3Key: testFileKey(
@@ -226,7 +226,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
         id: otherUserFileId,
         userId,
         fileName: "other-user.pdf",
-        mimeType: PDF_MIME,
+        mimeType: PDF_MIME_TYPE,
         sizeBytes: 31,
         sha256Hex: "d".repeat(64),
         s3Key: testFileKey(`${otherUserId}/${otherUserFileId}.pdf`),

@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { cn } from "@stll/ui/utils";
 
 import type { CreateDocumentDraftPayload } from "@/components/chat/create-document-draft.logic";
@@ -12,7 +13,6 @@ import type {
   InspectorViewRenderProps,
 } from "@/components/inspector/view-registry";
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";
-import { DOCX_MIME } from "@/lib/consts";
 
 const LazyCreateDocumentDraftEditor = lazy(async () => {
   const module =
@@ -50,6 +50,6 @@ export const CreateDocumentDraftRailIcon = ({
   <DocumentIcon
     className={cn(active ? "size-3.5" : "size-3.5 opacity-70")}
     fileName={tab.label}
-    mimeType={DOCX_MIME}
+    mimeType={DOCX_MIME_TYPE}
   />
 );

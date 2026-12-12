@@ -1,14 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
   DOCUMENT_REFERENCE_EVIDENCE,
   readDocumentReference,
 } from "@/lib/files/document-reference";
-
-const DOCX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const CUSTOM_PROPS_NS =
   "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";

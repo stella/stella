@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, desc, eq, lt } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -31,7 +32,6 @@ import {
   readStoredTemplateFile,
   STORED_TEMPLATE_FILE_COLUMNS,
 } from "@/api/lib/templates/stored-template-file";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** Presigned download URLs expire after 15 minutes, matching every
  *  other read path (`templates/get.ts`, `files/read-by-id.ts`). */

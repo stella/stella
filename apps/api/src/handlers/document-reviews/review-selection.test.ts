@@ -1,9 +1,10 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { resolveReviewSelection } from "@/api/handlers/document-reviews/review-selection";
 import { toSafeId } from "@/api/lib/branded-types";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 const targetEntityId = toSafeId<"entity">(
   "00000000-0000-0000-0000-000000000001",

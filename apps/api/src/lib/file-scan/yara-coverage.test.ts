@@ -8,15 +8,13 @@ import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compileLegalSourceToDocx } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { yaraRuleNames } from "@/api/lib/file-scan/yara";
 import { eicarTestFile } from "@/api/tests/fixtures/eicar";
-
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const encoder = new TextEncoder();
 
@@ -47,7 +45,7 @@ const docx = async (files: Record<string, string>): Promise<Fixture> => {
   }
   return {
     buffer: await zip.generate(),
-    declaredMimeType: DOCX_MIME,
+    declaredMimeType: DOCX_MIME_TYPE,
     fileName: "f.docx",
   };
 };
@@ -227,7 +225,7 @@ describe("benign fixtures match no rule", () => {
       }
       return {
         buffer: new Uint8Array(compiled.buffer),
-        declaredMimeType: DOCX_MIME,
+        declaredMimeType: DOCX_MIME_TYPE,
         fileName: "clean.docx",
       };
     },

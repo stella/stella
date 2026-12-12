@@ -26,6 +26,7 @@ import {
   STORED_DATA_BOX_ID_PATTERN,
 } from "@stll/api-contract/data-box";
 import { numberFromString } from "@stll/api-contract/http-input";
+import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { declareFingerprintFields } from "@stll/errors";
 
 import { readCmsSignedData } from "@/api/lib/files/cms-signed-data";
@@ -239,7 +240,7 @@ const party = (dm: Element, fields: PartyFields): DataBoxParty | null => {
 
 const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/u;
-const FALLBACK_MEDIA_TYPE = "application/octet-stream";
+const FALLBACK_MEDIA_TYPE = OCTET_STREAM_MIME_TYPE;
 
 const readFileBytes = (
   entry: Element,

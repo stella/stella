@@ -1,13 +1,14 @@
 import { Result } from "better-result";
 import { expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { SameBytesFiledError } from "@/api/lib/entities/create-from-buffer";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";

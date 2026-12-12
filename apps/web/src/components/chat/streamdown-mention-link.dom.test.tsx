@@ -19,8 +19,8 @@ const { CHAT_DOCUMENT_PASSAGE_MAX_CHARS, toChatSourceCitationHref } =
 const { toSafeId } = await import("@/lib/safe-id");
 const { DocumentIcon } = await import("@/components/document-icon");
 const { documentFormat } = await import("@stll/api-contract/document-format");
-const { DOCX_MIME, PDF_MIME, PPTX_MIME, XLSX_MIME } =
-  await import("@/lib/consts");
+const { DOCX_MIME_TYPE, PDF_MIME_TYPE, PPTX_MIME_TYPE, XLSX_MIME_TYPE } =
+  await import("@stll/api-contract/mime-types");
 const { sourceCitationMimeType } = await import("./citation-file-type.logic");
 const { StreamdownMentionLink } = await import("./streamdown-mention-link");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -134,24 +134,24 @@ describe("inline citation chips draw the cited file's type", () => {
   test("a docx citation draws the shared Word glyph", () => {
     const view = renderChip(toChatSourceCitationHref(TARGETS["docx-folio"]));
     const glyph = chipGlyph(view.container);
-    expect(glyph).toBe(sharedGlyph(DOCX_MIME));
+    expect(glyph).toBe(sharedGlyph(DOCX_MIME_TYPE));
     expect(glyph).not.toBe(sharedGlyph("text/plain"));
   });
 
   test("a Bates citation draws the shared PDF glyph", () => {
     const view = renderChip(toChatSourceCitationHref(TARGETS["pdf-bates"]));
-    expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME));
+    expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
   });
 
   test("a #folio block citation draws the shared Word glyph", () => {
     expect(isFolioBlockId("seq-0064")).toBe(true);
     const view = renderChip("#folio:seq-0064");
-    expect(chipGlyph(view.container)).toBe(sharedGlyph(DOCX_MIME));
+    expect(chipGlyph(view.container)).toBe(sharedGlyph(DOCX_MIME_TYPE));
   });
 
   test.each([
-    ["xlsx-0123456789abcdef", XLSX_MIME],
-    ["pptx-0123456789abcdef", PPTX_MIME],
+    ["xlsx-0123456789abcdef", XLSX_MIME_TYPE],
+    ["pptx-0123456789abcdef", PPTX_MIME_TYPE],
   ])(
     "an office citation %s draws its format's shared glyph",
     (blockId, mime) => {
@@ -183,7 +183,7 @@ describe("a document passage citation", () => {
     const chip = view.container.querySelector("button");
 
     expect(chip?.textContent).toBe(CHIP_LABEL);
-    expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME));
+    expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
     // One hint trigger: a second one on the label inside would take the
     // hover over the label, and the chip's own tooltip would never open.
     expect(chip?.dataset["baseUiTooltipTrigger"]).toBeDefined();

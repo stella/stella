@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -21,7 +23,6 @@ import {
   recordLibraryUses,
 } from "@/api/lib/templates/library-usage/record";
 import type { LibraryStyleItem } from "@/api/lib/templates/library-usage/record";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 type CreateBlankDocumentOptions = {
   scopedDb: ScopedDb;

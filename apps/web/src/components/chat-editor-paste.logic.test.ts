@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { DECISION_PASSAGE_MIME } from "./chat-decision-passage";
+import { DECISION_PASSAGE_MIME_TYPE } from "./chat-decision-passage";
 import {
   insertCredentialPasteRequest,
   readChatPaste,
@@ -96,7 +96,7 @@ test("typed decision passages preserve their reference rather than reading HTML"
   expect(
     readChatPaste(
       clipboard({
-        [DECISION_PASSAGE_MIME]: JSON.stringify(passage),
+        [DECISION_PASSAGE_MIME_TYPE]: JSON.stringify(passage),
         "text/plain": passage.quote,
         "text/html": "<main>Whole thread</main>",
       }),
@@ -107,13 +107,16 @@ test("typed decision passages preserve their reference rather than reading HTML"
 test("malformed typed data falls back only to plain text", () => {
   expect(
     readChatPaste(
-      clipboard({ [DECISION_PASSAGE_MIME]: "invalid", "text/plain": "quote" }),
+      clipboard({
+        [DECISION_PASSAGE_MIME_TYPE]: "invalid",
+        "text/plain": "quote",
+      }),
     ),
   ).toEqual({ type: "text", content: [{ type: "text", text: "quote" }] });
   expect(
     readChatPaste(
       clipboard({
-        [DECISION_PASSAGE_MIME]: "invalid",
+        [DECISION_PASSAGE_MIME_TYPE]: "invalid",
         "text/html": "<main>Whole thread</main>",
       }),
     ),
@@ -125,7 +128,7 @@ test("files retain upload ownership even alongside text, HTML or typed passages"
     readChatPaste(
       clipboard(
         {
-          [DECISION_PASSAGE_MIME]: JSON.stringify(passage),
+          [DECISION_PASSAGE_MIME_TYPE]: JSON.stringify(passage),
           "text/plain": "quote",
           "text/html": "<main>Whole thread</main>",
         },

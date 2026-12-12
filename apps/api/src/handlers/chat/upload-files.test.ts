@@ -7,6 +7,14 @@ import {
   CHAT_INPUT_REFUSAL_CODE,
 } from "@stll/api-contract";
 import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
+import {
+  CSV_MIME_TYPE,
+  DOCX_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PLAIN_TEXT_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
@@ -17,11 +25,6 @@ import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import {
-  TEXT_CSV_MIME_TYPE,
-  TEXT_MARKDOWN_MIME_TYPE,
-  TEXT_PLAIN_MIME_TYPE,
-} from "@/api/handlers/chat/attachment-validation";
-import {
   createChatAttachmentPart,
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
@@ -30,11 +33,6 @@ import { toDataUrl } from "@/api/lib/data-url";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import {
-  DOCX_MIME_TYPE,
-  PDF_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 import { FIXTURE_MESSAGE, zfoFile } from "@/api/tests/fixtures/zfo";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -116,7 +114,7 @@ const uploadDependencies = {
 describe("chat attachment hydration", () => {
   beforeEach(() => {
     fake = startFakeS3();
-    fake.put(bucket, ATTACHMENT_KEY, fileBytes, TEXT_CSV_MIME_TYPE);
+    fake.put(bucket, ATTACHMENT_KEY, fileBytes, CSV_MIME_TYPE);
   });
 
   afterEach(() => {
@@ -124,9 +122,9 @@ describe("chat attachment hydration", () => {
   });
 
   test("classifies extractable document and text attachments", () => {
-    expect(canHydrateFilePartAsPlainText(TEXT_PLAIN_MIME_TYPE)).toBe(true);
-    expect(canHydrateFilePartAsPlainText(TEXT_CSV_MIME_TYPE)).toBe(true);
-    expect(canHydrateFilePartAsPlainText(TEXT_MARKDOWN_MIME_TYPE)).toBe(true);
+    expect(canHydrateFilePartAsPlainText(PLAIN_TEXT_MIME_TYPE)).toBe(true);
+    expect(canHydrateFilePartAsPlainText(CSV_MIME_TYPE)).toBe(true);
+    expect(canHydrateFilePartAsPlainText(MARKDOWN_MIME_TYPE)).toBe(true);
     expect(canHydrateFilePartAsPlainText(DOCX_MIME_TYPE)).toBe(true);
     expect(canHydrateFilePartAsPlainText(XLSX_MIME_TYPE)).toBe(true);
     expect(canHydrateFilePartAsPlainText(PDF_MIME_TYPE)).toBe(false);
@@ -147,7 +145,7 @@ describe("chat attachment hydration", () => {
     const result = await hydrateFilePart({
       extractedText: null,
       fileName: "contacts.csv",
-      mimeType: TEXT_CSV_MIME_TYPE,
+      mimeType: CSV_MIME_TYPE,
       sendMode: CHAT_SEND_MODE.anonymized,
       s3Key: testFileKey(ATTACHMENT_KEY),
       zipNameCodePage: "ibm437",
@@ -475,15 +473,15 @@ describe("chat attachment hydration", () => {
       parts: [
         createChatAttachmentPart({
           filename: "first.txt",
-          mimeType: TEXT_PLAIN_MIME_TYPE,
+          mimeType: PLAIN_TEXT_MIME_TYPE,
           url: toDataUrl(
             new TextEncoder().encode("first"),
-            TEXT_PLAIN_MIME_TYPE,
+            PLAIN_TEXT_MIME_TYPE,
           ),
         }),
         createChatAttachmentPart({
           filename: "broken.txt",
-          mimeType: TEXT_PLAIN_MIME_TYPE,
+          mimeType: PLAIN_TEXT_MIME_TYPE,
           url: "not-a-data-url",
         }),
       ],
@@ -559,7 +557,7 @@ describe("chat attachment hydration", () => {
       file: {
         bytes: new TextEncoder().encode("confidential text"),
         fileName: "notes.txt",
-        mimeType: TEXT_PLAIN_MIME_TYPE,
+        mimeType: PLAIN_TEXT_MIME_TYPE,
       },
       organizationId,
       recordAuditEvent,
@@ -704,7 +702,7 @@ describe("chat attachment hydration", () => {
         await Result.tryPromise(async () => await callback(testTx));
       const result = await uploadUserFile({
         dependencies: uploadDependencies,
-        file: { bytes, fileName: "notes.txt", mimeType: TEXT_PLAIN_MIME_TYPE },
+        file: { bytes, fileName: "notes.txt", mimeType: PLAIN_TEXT_MIME_TYPE },
         organizationId,
         recordAuditEvent: mock(async () => undefined),
         safeDb,
@@ -746,7 +744,7 @@ describe("chat attachment hydration", () => {
       file: {
         bytes: new TextEncoder().encode("confidential text"),
         fileName: hostileName,
-        mimeType: TEXT_PLAIN_MIME_TYPE,
+        mimeType: PLAIN_TEXT_MIME_TYPE,
       },
       organizationId,
       recordAuditEvent: mock(async () => undefined),
@@ -767,7 +765,7 @@ describe("chat attachment hydration", () => {
       new TextEncoder().encode("confidential text"),
     );
     // Bun's client appends a charset to text media types.
-    expect(stored?.contentType).toContain(TEXT_PLAIN_MIME_TYPE);
+    expect(stored?.contentType).toContain(PLAIN_TEXT_MIME_TYPE);
     const storedName = values.mock.calls.at(0)?.at(0)?.fileName;
     expect(storedName).toBe(sanitizeFilename(hostileName));
     expect(storedName).not.toBe(hostileName);
@@ -802,7 +800,7 @@ describe("chat attachment hydration", () => {
           file: {
             bytes: new TextEncoder().encode("confidential text"),
             fileName: "notes.txt",
-            mimeType: TEXT_PLAIN_MIME_TYPE,
+            mimeType: PLAIN_TEXT_MIME_TYPE,
           },
           organizationId,
           recordAuditEvent: mock(async () => undefined),

@@ -13,6 +13,7 @@ import { panic, Result } from "better-result";
 import path from "node:path";
 
 import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
+import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import { extractOfficeEvidence } from "@/api/lib/files/extract-office-evidence";
@@ -32,7 +33,6 @@ import {
 } from "@/api/lib/runtime-worker-path";
 import { STANDALONE_ATTACHMENT_MODE } from "@/api/lib/search/extraction-worker-attachments";
 import { spawnWorker } from "@/api/lib/subprocess";
-import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@/api/mime-types";
 import { checkBundledSanctionsMatcher } from "@/api/scripts/image-smoke-sanctions";
 import { checkTypstInvoiceRenderer } from "@/api/scripts/image-smoke-typst";
 

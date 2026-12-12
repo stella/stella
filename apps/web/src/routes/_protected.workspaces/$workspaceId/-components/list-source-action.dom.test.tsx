@@ -49,7 +49,8 @@ const { legalListKeys, legalListSourcesOptions } =
 const { ListSourceAction } = await import("./list-source-action");
 const { ListItemSources } =
   await import("@/components/workspaces/list-item-sources");
-const { PDF_MIME, DOCX_MIME } = await import("@/lib/consts");
+const { DOCX_MIME_TYPE, PDF_MIME_TYPE } =
+  await import("@stll/api-contract/mime-types");
 const principal = { organizationId: "org-fixture", userId: "user-fixture" };
 const workspaceId = "019a0000-0000-7000-8000-000000000001";
 const otherWorkspaceId = "019a0000-0000-7000-8000-000000000099";
@@ -65,7 +66,7 @@ const files = [
     name: "Signed agreement",
     fileName: "agreement.pdf",
     parentId: null,
-    mimeType: PDF_MIME,
+    mimeType: PDF_MIME_TYPE,
     sizeBytes: 240_000,
   },
   {
@@ -74,7 +75,7 @@ const files = [
     name: "Čapek statement",
     fileName: "statement.docx",
     parentId: null,
-    mimeType: DOCX_MIME,
+    mimeType: DOCX_MIME_TYPE,
     sizeBytes: 36_000,
   },
 ];

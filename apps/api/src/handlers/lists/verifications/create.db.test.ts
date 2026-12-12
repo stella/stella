@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { VERIFICATION_SCOPE_REFUSALS } from "@stll/api-contract/verification-scope";
 import { createTestState } from "@stll/test-state";
 
@@ -25,7 +26,6 @@ import {
 import { readVerificationRun } from "@/api/lib/lists/verification/read-run";
 import { listRunSummaries } from "@/api/lib/lists/verification/run-summary";
 import { startVerificationRun } from "@/api/lib/lists/verification/start-run";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import {

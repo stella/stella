@@ -95,7 +95,8 @@ const { ChatAttachmentChip, ChatDraftAttachmentChips } =
 const { THUMBNAIL_CARD_SIZE_PX } = await import("./chat-image-attachment");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
-const { DOCX_MIME, PDF_MIME } = await import("@/lib/consts");
+const { DOCX_MIME_TYPE, PDF_MIME_TYPE } =
+  await import("@stll/api-contract/mime-types");
 const en = (await import("@/i18n/langs/en.json")).default;
 const cs = (await import("@/i18n/langs/cs.json")).default;
 const ar = (await import("@/i18n/langs/ar.json")).default;
@@ -266,9 +267,9 @@ test("draft image attachments render a thumbnail preview, open no PDF.js and rev
                   type: "file",
                   id: "doc-1",
                   filename: "brief.docx",
-                  mimeType: DOCX_MIME,
+                  mimeType: DOCX_MIME_TYPE,
                   file: new File(["docx"], "brief.docx", {
-                    type: DOCX_MIME,
+                    type: DOCX_MIME_TYPE,
                   }),
                 },
               ]}
@@ -317,8 +318,8 @@ const leasePdf = {
   type: "file",
   id: "pdf-1",
   filename: LEASE_PDF_NAME,
-  mimeType: PDF_MIME,
-  file: new File(["%PDF-1.7"], LEASE_PDF_NAME, { type: PDF_MIME }),
+  mimeType: PDF_MIME_TYPE,
+  file: new File(["%PDF-1.7"], LEASE_PDF_NAME, { type: PDF_MIME_TYPE }),
 } as const;
 
 const renderDraftPdf = () => {

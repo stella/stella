@@ -2,6 +2,7 @@
 import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { createTestState } from "@stll/test-state";
 
@@ -32,7 +33,6 @@ import { readVerificationRun } from "@/api/lib/lists/verification/read-run";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
 import { CAPABILITY_DISPATCH } from "@/api/mcp/generated/capability-dispatch/lists.verifications.create";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

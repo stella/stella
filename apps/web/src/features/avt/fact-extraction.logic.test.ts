@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { ExtractionPhase } from "@/features/avt/fact-extraction.logic";
 import {
   extractionPhase,
@@ -13,7 +15,6 @@ import type {
   GenerationRunSummary,
 } from "@/features/avt/types";
 import { EXTRACTION_ERROR_KEYS } from "@/features/avt/types";
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
 import { toSafeId } from "@/lib/safe-id";
 
 const runId = (id: string) => toSafeId<"legalListGenerationRun">(id);
@@ -138,10 +139,10 @@ describe("pickableDocuments", () => {
     name: null,
   });
   const files = [
-    file("a", "Board_minutes.pdf", PDF_MIME),
+    file("a", "Board_minutes.pdf", PDF_MIME_TYPE),
     file("b", "Notes.txt", "text/plain"),
-    file("c", "Supply_agreement.docx", DOCX_MIME),
-    file("d", "Witness_statement.pdf", PDF_MIME),
+    file("c", "Supply_agreement.docx", DOCX_MIME_TYPE),
+    file("d", "Witness_statement.pdf", PDF_MIME_TYPE),
   ];
 
   test("offers only documents a fact extraction can read, in order", () => {

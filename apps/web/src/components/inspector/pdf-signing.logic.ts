@@ -7,8 +7,8 @@
 import { panic } from "better-result";
 
 import type { DesktopHandoffFailureReason } from "@stll/api-contract/desktop-handoff";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { PDF_MIME } from "@/lib/consts";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
 type ResolvePdfSignTargetOptions = {
@@ -44,7 +44,7 @@ export const resolvePdfSignTarget = ({
     !isCurrentVersion ||
     file === null ||
     file === undefined ||
-    file.mimeType !== PDF_MIME ||
+    file.mimeType !== PDF_MIME_TYPE ||
     file.propertyId === null ||
     file.propertyId === undefined
   ) {

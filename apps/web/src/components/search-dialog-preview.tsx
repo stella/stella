@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -26,7 +27,6 @@ import {
 import { SearchMatterPreview } from "@/components/search-matter-preview";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { GlobalSearchHit } from "@/lib/api-contract";
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import {
   recentFilePreviewFieldOptions,
@@ -124,7 +124,7 @@ export const RecentFilePreviewPanel = ({
   userId,
 }: RecentFilePreviewPanelProps) => {
   const isNativeDocument =
-    file.mimeType === PDF_MIME || file.mimeType === DOCX_MIME;
+    file.mimeType === PDF_MIME_TYPE || file.mimeType === DOCX_MIME_TYPE;
   const fieldQuery = useQuery({
     ...recentFilePreviewFieldOptions({
       entityId: file.entityId,

@@ -5,6 +5,7 @@ import {
   FILE_PART_CONVERTED_MEDIA_TYPES,
   isFilePartConvertedMediaType,
 } from "@stll/api-contract/file-parts";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { FilePartRead } from "@/api/lib/files/file-part";
 import {
@@ -16,7 +17,6 @@ import {
   isNativelyRenderableMimeType,
 } from "@/api/lib/files/gotenberg";
 import { LIMITS } from "@/api/lib/limits";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 import { wordPerfectFile } from "@/api/tests/helpers/converted-document-fixtures";
 import { legacyWordFile } from "@/api/tests/helpers/legacy-word-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";

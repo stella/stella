@@ -9,6 +9,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { member } from "@/api/db/auth-schema";
@@ -46,7 +47,6 @@ import type { AppliedSignature } from "@/api/lib/files/pdf-signing/sign-pdf";
 import { configuredTimestampAuthorities } from "@/api/lib/files/pdf-signing/timestamp-authority";
 import { configuredTimestampTrust } from "@/api/lib/files/pdf-signing/timestamp-trust";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 /** What phase 1 stored, all of it present. */
 export type PreparedSigningState = {

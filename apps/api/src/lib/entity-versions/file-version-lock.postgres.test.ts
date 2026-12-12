@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { compareCodeUnit } from "@stll/collation";
 import { withTimeout } from "@stll/concurrency/with-timeout";
@@ -41,7 +42,6 @@ import { publishCheckpointInTransaction } from "@/api/lib/entity-versions/publis
 import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { cents } from "@/api/lib/money";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";

@@ -15,6 +15,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useMountEffect } from "@stll/ui/effects";
@@ -29,7 +30,7 @@ import type { Version } from "@/components/pdf/versions-sidebar";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SharepointLinkStatus } from "@/features/sharepoint/sync/sharepoint-link-status";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { DOCX_MIME, TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
+import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -247,7 +248,8 @@ export const VersionsFacet = ({
 
   const canCompare =
     currentFilePropertyId !== undefined &&
-    accumulated.filter(({ file }) => file?.mimeType === DOCX_MIME).length >= 2;
+    accumulated.filter(({ file }) => file?.mimeType === DOCX_MIME_TYPE)
+      .length >= 2;
 
   if (view === "compare" && currentFilePropertyId !== undefined) {
     return (

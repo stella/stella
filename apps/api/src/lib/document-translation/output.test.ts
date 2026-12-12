@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { DOC_MIME_TYPE, DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
+import {
+  DOC_MIME_TYPE,
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import { buildBilingualFileName, resolveTranslatedOutput } from "./output";
 

@@ -23,6 +23,7 @@ import {
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   PROVIDER_SETUP_ERROR_CATALOGUE,
   PROVIDER_SETUP_ERROR_CODE,
@@ -51,7 +52,6 @@ import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { ChatThreadTestRouter } from "@/lib/chat-thread-test-router";
-import { PDF_MIME } from "@/lib/consts";
 import { APIError, toAPIError } from "@/lib/errors/api";
 import {
   ACTION_ADMISSION_ERROR_KEYS,
@@ -1658,7 +1658,7 @@ describe("chat thread messages", () => {
         source: {
           type: "url",
           value: "stella://file::file_lease",
-          mimeType: PDF_MIME,
+          mimeType: PDF_MIME_TYPE,
         },
         metadata,
       }) as const;

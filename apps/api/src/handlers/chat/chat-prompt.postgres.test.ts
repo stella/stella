@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { envBase } from "@/api/env-base";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";

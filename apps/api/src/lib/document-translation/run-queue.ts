@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { PermissionInput } from "@stll/permissions";
 import { Temporal } from "@stll/time";
@@ -124,7 +125,6 @@ import {
   brandPersistedDocumentTranslationRunId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const QUEUE_NAME = "document-translation-runs";
 const JOB_NAME = "run-document-translation";

@@ -9,6 +9,7 @@ import {
   RESOURCE_TYPE,
   resourceRef,
 } from "@stll/api-contract";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   GLOBAL_SEARCH_CHAT_COVERAGE,
   GLOBAL_SEARCH_RESULT_LIMIT,
@@ -96,7 +97,6 @@ import type {
   ChatCandidateRead,
   ChatSearchCandidateRow,
 } from "@/api/lib/search/withdrawn-chat-candidates";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 const REINDEX_BATCH_SIZE = 100;
 const GLOBAL_SEARCH_FACET_LIMIT = 20;

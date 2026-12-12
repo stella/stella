@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import type { FieldContent } from "@/api/db/schema-validators";
 import {
   DOCX_MIME_TYPE,
   PDF_MIME_TYPE,
   PPTX_MIME_TYPE,
   XLSX_MIME_TYPE,
-} from "@/api/mime-types";
+} from "@stll/api-contract/mime-types";
+
+import type { FieldContent } from "@/api/db/schema-validators";
 
 import { pickExtractionSource } from "./process-extraction";
 

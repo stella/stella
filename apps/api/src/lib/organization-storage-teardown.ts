@@ -3,6 +3,7 @@ import { and, asc, eq, gt, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import { member, organization } from "@/api/db/auth-schema";
@@ -70,7 +71,6 @@ import {
   lockMattersForSealing,
   sealMattersForDeletion,
 } from "@/api/lib/workspaces/status-transition";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /**
  * Storage teardown for organization deletion.

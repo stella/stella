@@ -6,6 +6,7 @@
 import { panic, Result } from "better-result";
 import type { InferOk } from "better-result";
 
+import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
@@ -41,8 +42,6 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
-const GENERIC_MIME_TYPE = "application/octet-stream";
-
 export const DRIVE_ITEM_REJECTION = {
   rejected: "file_rejected",
   scanFailed: "file_scan_failed",
@@ -73,7 +72,7 @@ export const inspectDriveItemBytes = async ({
   item: SharepointDriveItem;
   surface: DriveItemSurface;
 }) => {
-  const mimeType = item.mimeType ?? GENERIC_MIME_TYPE;
+  const mimeType = item.mimeType ?? OCTET_STREAM_MIME_TYPE;
   const scanned = await scanUpload({
     bytes,
     ownership: "transfer",

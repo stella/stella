@@ -3,6 +3,7 @@ import fc from "fast-check";
 import * as pkijs from "pkijs";
 import PostalMime from "postal-mime";
 
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -30,8 +31,6 @@ import {
   parsedEmailToText,
   parseEmail,
 } from "./email-to-html";
-
-const EML = "message/rfc822";
 
 /** A detached SignedData with no SignerInfo, which CMS admits. */
 const unsignedSignedData = async () => {
@@ -74,7 +73,7 @@ const isControlCharacter = (character: string) => {
 const encode = (text: string) => new TextEncoder().encode(text);
 
 const parse = async (bytes: Uint8Array) => {
-  const parsed = await parseEmail(bytes.slice().buffer, EML);
+  const parsed = await parseEmail(bytes.slice().buffer, EML_MIME_TYPE);
   if (parsed.isErr()) {
     throw parsed.error;
   }

@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { JustificationContent, VerdictMatchedRef } from "@/api/db/schema";
 import type {
   FieldContent,
@@ -895,8 +897,6 @@ describe("isReportRowCountOverCap", () => {
 
 describe("buildReportDelivery", () => {
   const docx = Buffer.from("PK docx bytes");
-  const DOCX_MIME =
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
   test("docx passes the filled buffer through unchanged", async () => {
     let converted = false;
@@ -912,7 +912,7 @@ describe("buildReportDelivery", () => {
       throw new Error("expected a docx delivery");
     }
     expect(delivery.ext).toBe("docx");
-    expect(delivery.mimeType).toBe(DOCX_MIME);
+    expect(delivery.mimeType).toBe(DOCX_MIME_TYPE);
     expect(Buffer.from(delivery.buffer).equals(docx)).toBe(true);
     // No Gotenberg round-trip for the native format.
     expect(converted).toBe(false);

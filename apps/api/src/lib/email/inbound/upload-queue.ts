@@ -1,5 +1,5 @@
 import { isDataBoxMessageMimeType } from "@stll/api-contract/data-box";
-import { isEmailMimeType } from "@stll/api-contract/email-mime-types";
+import { isEmailMimeType } from "@stll/api-contract/mime-types";
 
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";

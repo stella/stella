@@ -4,8 +4,7 @@ import {
 } from "@stll/api-contract";
 import { FILE_DOWNLOAD_RENDITIONS } from "@stll/api-contract/file-download-renditions";
 import type { FileDownloadRendition } from "@stll/api-contract/file-download-renditions";
-
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 /**
  * The alternative copies of a file the app can offer, in the order they are
@@ -92,7 +91,7 @@ export const getDownloadRenditions = ({
   mimeType,
 }: DownloadRenditionsInput): readonly DownloadRendition[] => {
   // The server writes marks into a PDF it can read.
-  const carriesMarks = encrypted === false && mimeType === PDF_MIME;
+  const carriesMarks = encrypted === false && mimeType === PDF_MIME_TYPE;
   const isAvailable = {
     original: carriesMarks,
     withComments: carriesMarks,
@@ -100,7 +99,7 @@ export const getDownloadRenditions = ({
     reference:
       Boolean(currentVersionReference) &&
       encrypted === false &&
-      mimeType === DOCX_MIME,
+      mimeType === DOCX_MIME_TYPE,
     scrubbed: canScrub,
   } as const satisfies Record<DownloadRendition, boolean>;
 
@@ -167,7 +166,7 @@ export const getEntityFileDownloadRenditions = ({
     currentVersionReference: entityData?.currentVersionReference,
     encrypted,
     hasPdfConversion:
-      (content?.pdfFileId ?? null) !== null && mimeType !== PDF_MIME,
+      (content?.pdfFileId ?? null) !== null && mimeType !== PDF_MIME_TYPE,
     mimeType,
   });
 };

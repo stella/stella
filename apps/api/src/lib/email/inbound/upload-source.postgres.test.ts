@@ -3,10 +3,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
-import {
-  EML_MIME_TYPE,
-  MSG_MIME_TYPE,
-} from "@stll/api-contract/email-mime-types";
+import { EML_MIME_TYPE, MSG_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
