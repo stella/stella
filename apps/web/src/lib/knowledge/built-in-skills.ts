@@ -6,7 +6,7 @@ import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 import type { StarterSkillSlug } from "@stll/skills/starter-skills";
 
 import type { TranslationKey } from "@/i18n/types";
-import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/queries";
+import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillsOptions } from "@/lib/knowledge/queries";
 import type { PromptSuggestion } from "@/lib/prompts/types";

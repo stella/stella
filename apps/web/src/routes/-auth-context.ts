@@ -4,7 +4,7 @@ import { panic, Result } from "better-result";
 
 import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 
-import { twoFactorRequirementOptions } from "@/lib/account/queries";
+import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
 import { ensureRouteQueryData } from "@/lib/react-query";

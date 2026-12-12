@@ -22,7 +22,7 @@ import { resolveAddToStellaState } from "@/features/knowledge/public/tools/add-t
 import type { AddToStellaState } from "@/features/knowledge/public/tools/add-to-stella.logic";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import type { TranslationKey } from "@/i18n/types";
-import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/queries";
+import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { authClient, type Role } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { installCatalogueEntry } from "@/lib/catalogue-install";

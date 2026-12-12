@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { sessionsOptions } from "@/lib/account/queries";
+import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { sessionOptions } from "@/lib/auth-queries";
 import { pageTitle } from "@/lib/page-title";
@@ -39,15 +40,11 @@ export const Route = createFileRoute("/_protected/settings/account/security")({
         sessionsOptions(context.user.id),
         onPrefetchError,
       ),
-      (async () => {
-        const { sessionSignInsOptions } =
-          await import("@/lib/account/session-sign-ins");
-        await prefetchRouteQuery(
-          context.queryClient,
-          sessionSignInsOptions(context.user.id),
-          onPrefetchError,
-        );
-      })(),
+      prefetchRouteQuery(
+        context.queryClient,
+        sessionSignInsOptions(context.user.id),
+        onPrefetchError,
+      ),
     ]);
   },
   staticData: {

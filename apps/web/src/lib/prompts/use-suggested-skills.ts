@@ -2,7 +2,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { commandShortcutRowsFromSkillPages } from "@/components/chat-editor-slash-items";
 import type { SkillLastChange } from "@/components/chat-editor-slash-items";
-import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/queries";
+import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useSkillsPages } from "@/lib/knowledge/built-in-skills";
