@@ -5,6 +5,8 @@
  * before the upload: after a crash or a lost answer the next push resolves
  * that attempt instead of writing blind. Every link write is fenced on
  * `generation`, so a late push cannot mark a newer version synced.
+ * SharePoint may store other bytes than it was sent, so the hash the link
+ * records after a write is of the file as read back.
  */
 import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
@@ -30,7 +32,10 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import {
+  downloadSharepointFile,
+  DRIVE_ITEM_READ,
   getSharepointDriveItem,
+  getSharepointDriveItemIfChanged,
   type SharepointDriveFile,
   type SharepointGraphError,
 } from "@/api/handlers/sharepoint/graph-client";
@@ -55,14 +60,20 @@ import {
 } from "@/api/lib/db/timestamp-cas";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition, transitionBatch } from "@/api/lib/db/transitions";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
+/** The longest a push reads back the file it wrote. */
+const STORED_READ_WINDOW_MS = 2 * 60_000;
+
 /**
- * A started attempt younger than this may still be uploading. An upload
- * cannot commit past its window, and the minute on top covers the claim that
- * comes before it, so an attempt older than this has an outcome to read.
+ * A started attempt younger than this may still be uploading or reading the
+ * written file back. An upload cannot commit past its window, the read-back
+ * ends within its own, and the minute on top covers the claim that comes
+ * before them, so an attempt older than this has an outcome to read.
  */
-const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + 60_000;
+const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + STORED_READ_WINDOW_MS + 60_000;
 
 /** The link as the push read it; every write is fenced on `generation`. */
 export type PushableLink = {
@@ -416,7 +427,10 @@ type SettleOptions = AttemptSettlement & {
   /** The generation the claim took. */
   generation: number;
   written: UploadedDriveItem;
-  /** SHA-256 of the bytes sent; the file SharePoint stores may differ. */
+  /**
+   * SHA-256 of the file as SharePoint stores it; of the bytes sent when the
+   * stored file could not be read; null keeps the hash the link holds.
+   */
   contentHash: string | null;
 };
 
@@ -666,6 +680,53 @@ const settleRefused = async ({
     return moved.type === "transitioned" ? refused(refusal) : SUPERSEDED;
   }, defaultDatabaseRetry);
 
+type ReadStoredHashOptions = {
+  accessToken: AccessToken;
+  link: PushableLink;
+  /** The tag the write left on the file. */
+  eTag: string;
+};
+
+/**
+ * SHA-256 of the file as SharePoint stores it under `eTag`, or null when it
+ * could not be read under that tag. The item is read after the download: a
+ * file someone else wrote in between carries another tag, and recording its
+ * hash would hide that write from the next check.
+ */
+const readStoredHash = async ({
+  accessToken,
+  link,
+  eTag,
+}: ReadStoredHashOptions): Promise<string | null> => {
+  const signal = AbortSignal.timeout(STORED_READ_WINDOW_MS);
+  const ref = { accessToken, driveId: link.driveId, itemId: link.itemId };
+  const bytes = await downloadSharepointFile({
+    ...ref,
+    maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+    signal,
+  });
+  // Graph answers 304 while the file still carries the write's tag.
+  const still = Result.isOk(bytes)
+    ? await getSharepointDriveItemIfChanged({
+        ...ref,
+        ifNoneMatch: eTag,
+        signal,
+      })
+    : null;
+  if (
+    Result.isOk(bytes) &&
+    still !== null &&
+    Result.isOk(still) &&
+    still.value.type === DRIVE_ITEM_READ.notModified
+  ) {
+    return sha256Hex(bytes.value);
+  }
+  logger.warn("sharepoint.push_stored_file_unread", {
+    "sharepoint.link.id": link.id,
+  });
+  return null;
+};
+
 type ReadItemOptions = {
   accessToken: AccessToken;
   link: PushableLink;
@@ -756,7 +817,11 @@ const resolveUnknownOutcome = async ({
         await settlePushed({
           ...settle,
           written: { eTag: item.value.eTag, cTag: item.value.cTag },
-          contentHash: null,
+          contentHash: await readStoredHash({
+            accessToken,
+            link,
+            eTag: item.value.eTag,
+          }),
         })
       ).map(as(RESOLUTION.landed));
     case PUSH_ORIGIN.theirs:
@@ -906,10 +971,15 @@ const pushOnce = async ({
     start: null,
   };
   if (Result.isOk(written)) {
+    const stored = await readStoredHash({
+      accessToken,
+      link,
+      eTag: written.value.eTag,
+    });
     return await settlePushed({
       ...settle,
       written: written.value,
-      contentHash: sha256Hex(version.bytes),
+      contentHash: stored ?? sha256Hex(version.bytes),
     });
   }
   const refusal = written.error;
