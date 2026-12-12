@@ -10,7 +10,7 @@ const INTRODUCED_BY = "20261211090622_sharepoint_file_link_pull";
  * The failure-code check migration 20261211090622_sharepoint_file_link_pull
  * adds NOT VALID. No existing row carries a failure code, so validation has
  * no data work. The two status checks it replaces to admit `pull_failed` are
- * re-added by 20261212003239_sharepoint_file_link_push_states, whose
+ * re-added by 20261212085316_sharepoint_file_link_push_states, whose
  * entry validates them.
  */
 export const SHAREPOINT_FILE_LINK_PULL_CONSTRAINTS = [
