@@ -1,10 +1,7 @@
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 
-import {
-  CASE_LAW_POPULATION_FOLD_BATCH_LIMIT,
-  CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER,
-} from "@/api/lib/case-law/population-count-limits";
+import { CASE_LAW_POPULATION_FOLD_BATCH_LIMIT } from "@/api/lib/case-law/population-count-limits";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -59,10 +56,13 @@ export const foldCaseLawPopulationStep = async (
   };
 };
 
-export const CASE_LAW_POPULATION_FOLD_STEPS_PER_CHUNK = Math.ceil(
-  CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER /
-    CASE_LAW_POPULATION_FOLD_BATCH_LIMIT,
-);
+/**
+ * Steps that drain one maintenance high water of either queue:
+ * ceil(CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER /
+ * CASE_LAW_POPULATION_FOLD_BATCH_LIMIT). A literal keeps the fold loop a
+ * constant-bounded round; population-fold.db.test.ts pins the derivation.
+ */
+export const CASE_LAW_POPULATION_FOLD_STEPS_PER_CHUNK = 4;
 
 export type PopulationFoldSummary = {
   outcome: "done" | "contended" | "bounded";
@@ -86,10 +86,15 @@ export const foldCaseLawPopulationAfterChunk = async ({
 }: AfterChunkOptions): Promise<PopulationFoldSummary> => {
   let deltas = 0;
   let calendarDeltas = 0;
-  let steps = 0;
-  while (steps < CASE_LAW_POPULATION_FOLD_STEPS_PER_CHUNK) {
+  // Each step is its own transaction: both fold locks are released and the
+  // progress is checked before the next batch.
+  for (
+    let attempt = 0;
+    attempt < CASE_LAW_POPULATION_FOLD_STEPS_PER_CHUNK;
+    attempt += 1
+  ) {
     signal.throwIfAborted();
-    // db-await-in-loop: release both locks and check progress before the next batch.
+    const steps = attempt + 1;
     const step = await withAggregateTransaction(
       rootDb,
       async (tx) =>
@@ -98,7 +103,6 @@ export const foldCaseLawPopulationAfterChunk = async ({
           subject,
         }),
     );
-    steps += 1;
     deltas += step.population;
     calendarDeltas += step.calendar;
     if (step.done) {
@@ -108,5 +112,10 @@ export const foldCaseLawPopulationAfterChunk = async ({
       return { outcome: "contended", deltas, calendarDeltas, steps };
     }
   }
-  return { outcome: "bounded", deltas, calendarDeltas, steps };
+  return {
+    outcome: "bounded",
+    deltas,
+    calendarDeltas,
+    steps: CASE_LAW_POPULATION_FOLD_STEPS_PER_CHUNK,
+  };
 };

@@ -15,7 +15,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
-import { CASE_LAW_POPULATION_FOLD_BATCH_LIMIT } from "./population-count-limits";
+import {
+  CASE_LAW_POPULATION_FOLD_BATCH_LIMIT,
+  CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER,
+} from "./population-count-limits";
 import {
   CASE_LAW_POPULATION_FOLD_STEPS_PER_CHUNK,
   foldCaseLawPopulationAfterChunk,
@@ -91,6 +94,15 @@ test("folds both decision queues and audits the committed counts under the scrip
       .from(systemAuditRuns)
       .where(eq(systemAuditRuns.subject, subject)),
   ).toEqual([{ actor: "system:case-law-population-fold", counts }]);
+});
+
+test("the step bound drains exactly one maintenance high water", () => {
+  expect(CASE_LAW_POPULATION_FOLD_STEPS_PER_CHUNK).toBe(
+    Math.ceil(
+      CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER /
+        CASE_LAW_POPULATION_FOLD_BATCH_LIMIT,
+    ),
+  );
 });
 
 test("bounds a backlog and resumes from the remaining deltas", async () => {
