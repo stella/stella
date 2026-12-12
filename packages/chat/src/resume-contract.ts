@@ -1,18 +1,15 @@
+import "./zod-jitless";
+
 import type { Interrupt } from "@ag-ui/core";
 import { InterruptSchema } from "@ag-ui/core/schemas";
 import * as v from "valibot";
-
-import { runZodWithoutEval } from "./zod-jitless";
 
 /** Keep native interrupt validation tied to the protocol's owning schema. */
 export const chatResumeSnapshotSchema = v.object({
   resumeState: v.object({ threadId: v.string(), runId: v.string() }),
   pendingInterrupts: v.exactOptional(
     v.array(
-      v.custom<Interrupt>((value) => {
-        runZodWithoutEval();
-        return InterruptSchema.safeParse(value).success;
-      }),
+      v.custom<Interrupt>((value) => InterruptSchema.safeParse(value).success),
     ),
   ),
 });
