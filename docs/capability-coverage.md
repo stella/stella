@@ -333,8 +333,8 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 | Capability | Access | Scope | Feature | Reachable via |
 | --- | --- | --- | --- | --- |
-| `library.backlinks.decisions.list` | read | stella:read | — | covered by `search_library` |
-| `library.backlinks.provisions.list` | read | stella:read | — | covered by `search_library` |
+| `library.backlinks.decisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-decisions-list` |
+| `library.backlinks.provisions.list` | read | stella:read | — | generic invoke → `stella capability library backlinks-provisions-list` |
 | `library.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library create` |
 | `library.delete` | write, destructive | stella:knowledge_write | — | generic invoke → `stella capability library delete` |
 | `library.editions.annotations.create` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-annotations-create` |
@@ -344,9 +344,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `library.editions.coverages.update` | write | stella:knowledge_write | — | generic invoke → `stella capability library editions-coverages-update` |
 | `library.editions.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `source`, which JSON cannot carry. No JSON-transport alternative: A library edition requires an uploaded source file. |
 | `library.editions.get` | read | stella:read | — | generic invoke → `stella capability library editions-get` |
-| `library.editions.search` | read | stella:read | — | covered by `search_library` |
-| `library.editions.sections.citations.list` | read | stella:read | — | covered by `read_library_passage` |
-| `library.editions.sections.get` | read | stella:read | — | covered by `read_library_passage` |
+| `library.editions.search` | read | stella:read | — | generic invoke → `stella capability library editions-search` |
+| `library.editions.sections.citations.list` | read | stella:read | — | generic invoke → `stella capability library editions-sections-citations-list` |
+| `library.editions.sections.get` | read | stella:read | — | generic invoke → `stella capability library editions-sections-get` |
 | `library.get` | read | stella:read | — | generic invoke → `stella capability library get` |
 | `library.imports.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. No JSON-transport alternative: Library import commit requires uploaded source files. |
 | `library.imports.previews.create` | write | stella:knowledge_write | — | not runnable over the generic transport: requires a file in `files`, which JSON cannot carry. No JSON-transport alternative: Library import inspection requires uploaded source files. |
