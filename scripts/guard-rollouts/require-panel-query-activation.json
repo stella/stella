@@ -1,0 +1,18 @@
+{
+  "id": "require-panel-query-activation",
+  "rules": ["require-panel-query-activation/require-panel-query-activation"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-19T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "require-panel-query-activation/require-panel-query-activation",
+    "apps/web/src"
+  ]
+}
