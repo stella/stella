@@ -1,17 +1,5 @@
 import { panic, Result } from "better-result";
-import {
-  and,
-  asc,
-  eq,
-  getColumns,
-  gt,
-  gte,
-  inArray,
-  lte,
-  not,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lte, not, or, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import type { TimeSubmitRefusal } from "@stll/api-contract/time-entries";
@@ -44,7 +32,23 @@ import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { formatTodayInTimeZone } from "@/api/lib/timezone";
 import { visibleWorkspaceSql } from "@/api/lib/workspaces/visible-workspace-sql";
 
-type SubmissionEntry = typeof timeEntries.$inferSelect & { running: boolean };
+const submissionEntryProjection = {
+  id: timeEntries.id,
+  workspaceId: timeEntries.workspaceId,
+  status: timeEntries.status,
+  activityGroup: timeEntries.activityGroup,
+  billable: timeEntries.billable,
+  currency: timeEntries.currency,
+  timezoneId: timeEntries.timezoneId,
+  dateWorked: timeEntries.dateWorked,
+  narrative: timeEntries.narrative,
+  approverUserId: timeEntries.approverUserId,
+} as const;
+
+type SubmissionEntry = Pick<
+  typeof timeEntries.$inferSelect,
+  keyof typeof submissionEntryProjection
+> & { running: boolean };
 
 /**
  * Why one draft cannot be submitted. Submission is not an edit, so the edit
@@ -124,7 +128,7 @@ const readOwnDrafts = async (
 ) =>
   await readBounded(
     tx
-      .select({ ...getColumns(timeEntries), running: timeEntryIsRunning() })
+      .select({ ...submissionEntryProjection, running: timeEntryIsRunning() })
       .from(timeEntries)
       .leftJoin(
         workspaces,
@@ -335,7 +339,7 @@ const refusalsOfUnmoved = async (
     return [];
   }
   const rows = await tx
-    .select({ ...getColumns(timeEntries), running: timeEntryIsRunning() })
+    .select({ ...submissionEntryProjection, running: timeEntryIsRunning() })
     .from(timeEntries)
     .where(
       and(
