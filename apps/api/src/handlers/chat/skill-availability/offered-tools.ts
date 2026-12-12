@@ -44,7 +44,10 @@ import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
-import type { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys";
+import {
+  loadWebSearchProvidersForOrg,
+  resolveWebSearchProvidersFromOrgSettingsRow,
+} from "@/api/lib/web-search/load-org-keys";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
 
 export type ChatSkillAvailabilityContext = {
@@ -143,16 +146,39 @@ export const loadOrgSkillAvailabilityData = async (
     "loadWebSearchProviders" | "organizationId"
   >,
 ): Promise<OrgSkillAvailabilityData> => {
-  const settings = await tx.query.organizationSettings.findFirst({
+  const settingsRow = await tx.query.organizationSettings.findFirst({
     where: { organizationId: { eq: organizationId } },
-    columns: { nativeToolOverrides: true, practiceJurisdictions: true },
+    columns: {
+      nativeToolOverrides: true,
+      practiceJurisdictions: true,
+      webSearchApiKeyEncrypted: true,
+      webSearchApiKeyIv: true,
+      urlFetchApiKeyEncrypted: true,
+      urlFetchApiKeyIv: true,
+    },
   });
-  const webSearchProviders = await loadWebSearchProviders(tx, organizationId);
+  const webSearchProviders =
+    loadWebSearchProviders === loadWebSearchProvidersForOrg
+      ? await resolveWebSearchProvidersFromOrgSettingsRow(
+          organizationId,
+          settingsRow,
+        )
+      : await loadWebSearchProviders(tx, organizationId);
   const registryCredentialRows = await loadOrganizationRegistryCredentialRows(
     tx,
     organizationId,
   );
-  return { settings, webSearchProviders, registryCredentialRows };
+  return {
+    settings:
+      settingsRow === undefined
+        ? undefined
+        : {
+            nativeToolOverrides: settingsRow.nativeToolOverrides,
+            practiceJurisdictions: settingsRow.practiceJurisdictions,
+          },
+    webSearchProviders,
+    registryCredentialRows,
+  };
 };
 
 export const skillAvailabilityLoadError = (cause: unknown): HandlerError<500> =>
