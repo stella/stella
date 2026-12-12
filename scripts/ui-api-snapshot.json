@@ -1150,6 +1150,7 @@
       "DialogTrigger",
       "DialogViewport"
     ],
+    "./dialog-context": ["DialogProvider", "useDialogLabels"],
     "./directional-icon": ["DirectionalIcon"],
     "./document-identity-badge": ["DocumentIdentityBadge"],
     "./document-identity-badge.logic": [
@@ -1962,6 +1963,7 @@
       "useSidebarInlineSize",
       "useSidebarLayout"
     ],
+    "./sidebar-sizing": ["SIDEBAR_WIDTH_ICON_PX", "SIDEBAR_WIDTH_PX"],
     "./sideways-scroller": [
       "SIDEWAYS_SCROLLER_ATTRIBUTE",
       "SIDEWAYS_SCROLLER_PROPS"
