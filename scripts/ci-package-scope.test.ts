@@ -496,6 +496,8 @@ test("the census skips unstaged deletions while retaining tracked readers", () =
     rmSync(path.join(root, deleted));
     expect(readerCandidateFiles(root)).toEqual([kept]);
     expect(markdownReaders(root)).toEqual(markdownReaders(root, [kept]));
+    // An explicit file list stays strict.
+    expect(() => markdownReaders(root, [kept, deleted])).toThrow("ENOENT");
   });
 });
 
@@ -779,7 +781,6 @@ test("awaited temporary roots keep generated Markdown fixtures outside repositor
       "scripts/async-fixture.test.ts",
       `import { mkdtemp } from "node:fs/promises";
       import path from "node:path";
-import { Worker } from "node:worker_threads";
       async function fixture(workspace: string) {
         const directory = await mkdtemp(path.join(workspace, "case-"));
         const summaryPath = path.join(directory, "summary.md");
@@ -2043,7 +2044,6 @@ test("directory declarations cannot cover dynamic Markdown reads", () => {
       "scripts/discover.ts",
       `import { readdirSync, readFileSync } from "node:fs";
       import path from "node:path";
-import { Worker } from "node:worker_threads";
       export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
       for (const pkg of readdirSync("packages")) {
         readFileSync(path.join("packages", pkg, "CHANGELOG.md"));
@@ -2088,7 +2088,6 @@ test("general declarations still cover reads alongside directory declarations", 
       reader,
       `import { readdirSync, readFileSync } from "node:fs";
       import path from "node:path";
-import { Worker } from "node:worker_threads";
       export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
       export const CI_MARKDOWN_READER_INPUTS_X = ["packages/*/CHANGELOG.md"];
       for (const pkg of readdirSync("packages")) {
