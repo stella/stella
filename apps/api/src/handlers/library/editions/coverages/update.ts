@@ -4,17 +4,16 @@ import { and, eq } from "drizzle-orm";
 import { LIBRARY_EDITION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import { libraryEditions, libraryEditorialCoverages } from "@/api/db/schema";
+import {
+  libraryEditionParamsSchema,
+  setLibraryEditorialCoveragesBodySchema,
+} from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { normalizeLibraryEli } from "@/api/lib/library/extract-citations";
-
-import {
-  libraryEditionParamsSchema,
-  setLibraryEditorialCoveragesBodySchema,
-} from "./schemas";
 
 const config = {
   effect: "write",

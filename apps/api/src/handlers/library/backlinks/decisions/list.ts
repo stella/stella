@@ -1,16 +1,18 @@
 import { Result } from "better-result";
 
+import {
+  decisionBacklinksParamsSchema,
+  decisionBacklinksQuerySchema,
+} from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { findLibraryBacklinksForProvision } from "@/api/lib/library/reverse-lookup";
-
-import { provisionBacklinksQuerySchema } from "./schemas";
+import { findLibraryBacklinksForDecision } from "@/api/lib/library/reverse-lookup";
 
 const config = {
   effect: "unverified",
   contract: "patch",
   description:
-    "Find internal library commentaries and sections in the caller's organization that cover or cite a statutory provision (exact, descendant, or ancestor anchor).",
+    "Find internal library sections in the caller's organization that cite a public court decision.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -20,19 +22,18 @@ const config = {
     readClass: "tenant",
   },
   access: "read",
-  query: provisionBacklinksQuerySchema,
+  params: decisionBacklinksParamsSchema,
+  query: decisionBacklinksQuerySchema,
 } satisfies HandlerConfig;
 
-const getLibraryProvisionBacklinks = createSafeRootHandler(
+const getLibraryDecisionBacklinks = createSafeRootHandler(
   config,
-  async function* ({ query, safeDb, session }) {
+  async function* ({ params, query, safeDb, session }) {
     const items = yield* Result.await(
-      findLibraryBacklinksForProvision({
+      findLibraryBacklinksForDecision({
         safeDb,
         organizationId: session.activeOrganizationId,
-        jurisdiction: query.jurisdiction,
-        eli: query.eli,
-        anchor: query.anchor,
+        decisionId: params.decisionId,
         limit: query.limit,
       }),
     );
@@ -41,4 +42,4 @@ const getLibraryProvisionBacklinks = createSafeRootHandler(
   },
 );
 
-export default getLibraryProvisionBacklinks;
+export default getLibraryDecisionBacklinks;

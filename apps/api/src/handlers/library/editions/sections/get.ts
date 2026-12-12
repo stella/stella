@@ -4,11 +4,10 @@ import { and, asc, desc, eq, gt, lt } from "drizzle-orm";
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import { librarySections } from "@/api/db/schema";
+import { librarySectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-
-import { librarySectionParamsSchema } from "./schemas";
 
 const config = {
   effect: "unverified",

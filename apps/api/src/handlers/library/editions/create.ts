@@ -10,6 +10,10 @@ import {
   libraryRevisions,
   libraryWorks,
 } from "@/api/db/schema";
+import {
+  libraryWorkParamsSchema,
+  uploadEditionMetadataFields,
+} from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -27,11 +31,6 @@ import {
   storeLibraryEditionSource,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-
-import {
-  libraryWorkParamsSchema,
-  uploadEditionMetadataFields,
-} from "./schemas";
 
 const uploadLibraryEditionBodySchema = v.object({
   ...uploadEditionMetadataFields,
