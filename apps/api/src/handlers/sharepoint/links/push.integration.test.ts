@@ -817,6 +817,33 @@ describe("a file SharePoint stores with other bytes than it was sent", () => {
     expect((await storedLink(entityId)).remoteEtag).toBe(TAGS.edited.eTag);
   });
 
+  test("a stored hash the database refuses leaves the push answered as pushed", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    // Refuses only the hash update after the settlement: it keeps the tags
+    // the settlement recorded.
+    try {
+      await testDb.execute(
+        sql`CREATE FUNCTION test_refuse_stored_hash() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'stored hash refused'; END $$`,
+      );
+      await testDb.execute(
+        sql`CREATE TRIGGER test_refuse_stored_hash BEFORE UPDATE ON sharepoint_file_links FOR EACH ROW WHEN (NEW.remote_content_hash IS DISTINCT FROM OLD.remote_content_hash AND NEW.remote_etag = OLD.remote_etag) EXECUTE FUNCTION test_refuse_stored_hash()`,
+      );
+
+      expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_refuse_stored_hash ON sharepoint_file_links`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_refuse_stored_hash()`,
+      );
+    }
+    expect((await storedLink(entityId)).syncedVersionId).toBe(versionId);
+  });
+
   test("a stored file that cannot be read back still records the push", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();

@@ -61,7 +61,9 @@ import {
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition, transitionBatch } from "@/api/lib/db/transitions";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
 /** The longest a push reads back the file it wrote. */
@@ -733,11 +735,18 @@ type RecordStoredHashOptions = {
   generation: number;
 };
 
+/** A stored hash the database refused; the settled push stands. */
+const STORED_HASH_UNRECORDED = failureSink({
+  event: "sharepoint_push.stored_hash_unrecorded",
+  expected: [],
+});
+
 /**
  * Replaces the hash of the bytes sent, which a settled write records, with
  * the hash of the file SharePoint stored. It runs after the settlement, so a
  * check meanwhile cannot take the link from the write; a link that moved
- * since keeps what moved it.
+ * since keeps what moved it. The write has landed and settled by then, so a
+ * failure here is reported and the push still answers that it pushed.
  */
 const recordStoredHash = async ({
   accessToken,
@@ -745,12 +754,12 @@ const recordStoredHash = async ({
   link,
   eTag,
   generation,
-}: RecordStoredHashOptions): Promise<Result<void, SafeDbError>> => {
+}: RecordStoredHashOptions): Promise<void> => {
   const contentHash = await readStoredHash({ accessToken, link, eTag });
   if (contentHash === null) {
-    return Result.ok(undefined);
+    return;
   }
-  return await writer.safeDb(async (tx) => {
+  const written = await writer.safeDb(async (tx) => {
     // audit: skip - corrects the hash of the write audited as sharepoint_file_pushed
     await tx
       .update(sharepointFileLinks)
@@ -767,6 +776,9 @@ const recordStoredHash = async ({
         ),
       );
   });
+  if (Result.isError(written)) {
+    observeFailure(written.error, { sink: STORED_HASH_UNRECORDED });
+  }
 };
 
 type ReadItemOptions = {
@@ -861,22 +873,16 @@ const resolveUnknownOutcome = async ({
         written: { eTag, cTag },
         contentHash: null,
       });
-      if (
-        Result.isError(settled) ||
-        settled.value.type !== PUSH_OUTCOME.pushed
-      ) {
-        return settled.map(as(RESOLUTION.landed));
-      }
-      const pushed = settled.value;
-      return (
+      if (Result.isOk(settled) && settled.value.type === PUSH_OUTCOME.pushed) {
         await recordStoredHash({
           accessToken,
           writer,
           link,
           eTag,
           generation: generation + 1,
-        })
-      ).map(() => as(RESOLUTION.landed)(pushed));
+        });
+      }
+      return settled.map(as(RESOLUTION.landed));
     }
     case PUSH_ORIGIN.theirs:
       return (
@@ -1030,19 +1036,16 @@ const pushOnce = async ({
       written: written.value,
       contentHash: sha256Hex(version.bytes),
     });
-    if (Result.isError(settled) || settled.value.type !== PUSH_OUTCOME.pushed) {
-      return settled;
-    }
-    const pushed = settled.value;
-    return (
+    if (Result.isOk(settled) && settled.value.type === PUSH_OUTCOME.pushed) {
       await recordStoredHash({
         accessToken,
         writer,
         link,
         eTag: written.value.eTag,
         generation: generation + 1,
-      })
-    ).map(() => pushed);
+      });
+    }
+    return settled;
   }
   const refusal = written.error;
   switch (refusal.kind) {
