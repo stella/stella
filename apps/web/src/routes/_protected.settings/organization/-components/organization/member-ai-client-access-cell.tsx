@@ -11,7 +11,7 @@ type MemberAiClientAccessCellProps = {
   memberName: string;
   role: OrganizationRoleName;
   /** The members an owner or admin allowed; read only by them. */
-  settings: { allowedMemberIds: string[] } | undefined;
+  allowedMemberIds: ReadonlySet<string> | undefined;
 };
 
 /**
@@ -23,12 +23,12 @@ export const MemberAiClientAccessCell = ({
   memberId,
   memberName,
   role,
-  settings,
+  allowedMemberIds,
 }: MemberAiClientAccessCellProps) => {
   const t = useTranslations();
   const mutation = useUpdateMemberAiClientAccess(memberId);
 
-  if (settings === undefined) {
+  if (allowedMemberIds === undefined) {
     return null;
   }
 
@@ -43,7 +43,7 @@ export const MemberAiClientAccessCell = ({
   return (
     <Switch
       aria-label={t("organization.members.aiClientAccess", { memberName })}
-      checked={settings.allowedMemberIds.includes(memberId)}
+      checked={allowedMemberIds.has(memberId)}
       disabled={mutation.isPending}
       disabledReason={t("common.saving")}
       onCheckedChange={(checked) => mutation.mutate(checked)}

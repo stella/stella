@@ -128,6 +128,10 @@ export const MembersPage = () => {
   );
   const aiClientSettings =
     aiClientView.type === "items" ? aiClientView.items : undefined;
+  const allowedAiMemberIds =
+    aiClientSettings === undefined
+      ? undefined
+      : new Set(aiClientSettings.allowedMemberIds);
   const aiClientPolicy = (() => {
     if (!managesAiClients) {
       return null;
@@ -256,7 +260,7 @@ export const MembersPage = () => {
                     memberId={member.id}
                     memberName={member.user.name}
                     role={member.role}
-                    settings={aiClientSettings}
+                    allowedMemberIds={allowedAiMemberIds}
                   />
                 ),
                 joined: (
