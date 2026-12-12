@@ -15,6 +15,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import * as textGeneration from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -403,11 +404,8 @@ test("suggested prompts usage refusal calls no model and persists nothing", asyn
       asTestRaw({
         getWorkspaceAccess: async () => null,
         memberRole: sessionMemberRole("owner"),
-        orgAIConfig: null,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-        managedAIResidency: "eu" as const,
+        getOrgAISettings: createTestOrgAISettingsGetter(),
         params: { threadId },
-        promptCachingEnabled: false,
         query: {},
         request: new Request("https://example.test/prompts"),
         route:
@@ -498,11 +496,8 @@ test("a thread that runs on the member's computer gets no follow-ups from a clou
         asTestRaw({
           getWorkspaceAccess: async () => null,
           memberRole: sessionMemberRole("owner"),
-          orgAIConfig: null,
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-          managedAIResidency: "eu" as const,
+          getOrgAISettings: createTestOrgAISettingsGetter(),
           params: { threadId },
-          promptCachingEnabled: false,
           query: {},
           request: new Request("https://example.test/prompts"),
           route:
@@ -533,11 +528,13 @@ test("an archived matter refuses suggested prompts even when no model is availab
     asTestRaw({
       getWorkspaceAccess: async (id: string) => ({ id, status: "archived" }),
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
-      managedAIResidency: "eu" as const,
+      getOrgAISettings: createTestOrgAISettingsGetter({
+        orgAIConfig: null,
+        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+        promptCachingEnabled: null,
+        managedAIResidency: null,
+      }),
       params: { threadId: toSafeId<"chatThread">("thread_prompts_archived") },
-      promptCachingEnabled: false,
       query: { workspaceId: toSafeId<"workspace">("workspace_archived") },
       request: new Request("https://example.test/prompts"),
       route:

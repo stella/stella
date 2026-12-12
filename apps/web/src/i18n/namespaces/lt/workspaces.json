@@ -366,6 +366,8 @@
         "inSync": "Sinchronizuota",
         "nobody": "Netikrinama",
         "paused": "Pristabdyta, kol iš naujo prijungsite savo Microsoft paskyrą.",
+        "pushBlocked": "Naujesnė versija nebuvo išsaugota SharePoint, nes failas buvo užrakintas arba SharePoint buvo užimtas. Ją reikia ten išsaugoti dar kartą.",
+        "pushRefused": "Failas SharePoint pasikeitė, ir čia esanti naujesnė versija galbūt nebuvo į jį išsaugota. Tikrinant pakeitimus SharePoint failas pridedamas kaip naujausia versija.",
         "remoteAhead": "Naujesnė versija laukia, kol bus pridėta.",
         "remoteUnavailable": "Microsoft paskyra, kuri nuolat atnaujina šį dokumentą, neranda failo. Jis galėjo būti perkeltas, ištrintas arba nebebendrinamas."
       },

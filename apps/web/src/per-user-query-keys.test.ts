@@ -143,7 +143,8 @@ type PerUserRead =
   | { kind: "not-per-user"; reason: string };
 
 const OWNED_THREAD = "cached under the thread id; threads are owner-filtered";
-const OWNED_FILE = "served by URL, not cached; files are owner-filtered";
+const OWNED_FILE =
+  "served by URL, or its storage link cached under that URL; files are owner-filtered";
 const WRITE = "a write, not cached";
 const JOINS_NAMES = "joins member names; not filtered by the caller";
 const USAGE_ONLY = "the caller is recorded for usage only";

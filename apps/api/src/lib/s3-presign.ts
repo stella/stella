@@ -33,6 +33,10 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Result, TaggedError } from "better-result";
 import { TransformStream } from "node:stream/web";
 
+import {
+  isAwsS3Endpoint,
+  s3ForcePathStyle,
+} from "@stll/api-contract/s3-addressing";
 import { fetchWithTimeout } from "@stll/fetch";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -108,22 +112,6 @@ export type PresignUploadResult = {
   headers: PresignedUploadHeaders;
 };
 
-/**
- * S3 endpoints that aren't `*.amazonaws.com` (RustFS, R2, etc.)
- * almost always need path-style addressing — the bucket lives
- * under the path, not as a subdomain. AWS itself supports both
- * but virtual-hosted-style is the default and faster.
- */
-const isAwsS3Endpoint = (endpoint: string): boolean => {
-  const host = URL.parse(endpoint)?.hostname.toLowerCase();
-  return (
-    host !== undefined && host.includes("s3") && host.endsWith(".amazonaws.com")
-  );
-};
-
-const isPathStyleRequired = (endpoint: string): boolean =>
-  !isAwsS3Endpoint(endpoint);
-
 type CachedClient = { client: AwsS3Client; createdAt: number };
 type CachedStsClient = { client: STSClient; createdAt: number };
 type CachedScopedClient = { client: AwsS3Client; expiresAt: number };
@@ -162,7 +150,7 @@ const buildAwsS3Client = async (): Promise<CachedClient> => {
   const client = new AwsS3Client({
     region: envBase.S3_REGION,
     endpoint: s3Endpoint(),
-    forcePathStyle: isPathStyleRequired(s3Endpoint()),
+    forcePathStyle: s3ForcePathStyle(s3Endpoint()),
     ...(creds
       ? {
           credentials: {
@@ -376,7 +364,7 @@ const buildScopedAwsS3Client = async (
   const client = new AwsS3Client({
     region: envBase.S3_REGION,
     endpoint: s3Endpoint(),
-    forcePathStyle: isPathStyleRequired(s3Endpoint()),
+    forcePathStyle: s3ForcePathStyle(s3Endpoint()),
     credentials: {
       accessKeyId: credentials.AccessKeyId,
       secretAccessKey: credentials.SecretAccessKey,

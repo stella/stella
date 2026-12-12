@@ -2791,10 +2791,6 @@ export const createSendMessage = (
       getWorkspaceAccess,
       headers,
       memberRole,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
       pinServerValidatedWorkspaceId,
       recordAuditEvent,
       request,
@@ -2804,11 +2800,8 @@ export const createSendMessage = (
       set,
       usageLane,
       user,
+      getOrgAISettings,
     }) {
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
       const requestedBody = transportBody.forwardedProps;
       const parentRunId =
         "parentRunId" in requestedBody ? requestedBody.parentRunId : undefined;
@@ -2827,6 +2820,16 @@ export const createSendMessage = (
             message: "Client disconnected before AI work started",
           }),
         );
+      }
+
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
       }
 
       yield* requireCloudChatAvailableUnlessAllLocalConsult({

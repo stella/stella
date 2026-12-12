@@ -122,12 +122,12 @@ const extractProcuracao = createSafeRootHandler(
     modelAdmission,
     session,
     body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
     user,
     safeDb,
+    getOrgAISettings,
   }) {
+    const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
+      await getOrgAISettings();
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());
     }

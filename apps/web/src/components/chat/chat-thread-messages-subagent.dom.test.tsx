@@ -45,7 +45,6 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { ChatThreadMessages } =
   await import("@/components/chat/chat-thread-messages");
-const { getUserFileContentUrl } = await import("@/lib/user-files");
 const { isCanonicalChatUIMessage } =
   await import("@/components/chat/chat-ui-tools");
 
@@ -503,28 +502,54 @@ const openImageRow = async (view: ReturnType<typeof render>) => {
 };
 
 test("opening an image step shows the image stella stored, named by its file", async () => {
-  const { view, queryClient } = renderTurn([image], {
-    image: {
-      status: "answered",
-      content: {
-        state: "stored",
-        kind: "image",
-        totalBytes: 8,
-        file: {
-          url: IMAGE_URL,
-          filename: "page-1.png",
-          mimeType: "image/png",
+  // The API is on another origin than the page (the test setup's default),
+  // so the image loads from the storage link the API answers.
+  const storageUrl =
+    "https://documents.example.test/page-1.png?X-Amz-Expires=900";
+  const linkRequests: Request[] = [];
+  const previous = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (!request.url.includes("/user-files/file-page-1/content")) {
+        return await previous(input, init);
+      }
+      linkRequests.push(request);
+      return Response.json({
+        url: storageUrl,
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  try {
+    const { view, queryClient } = renderTurn([image], {
+      image: {
+        status: "answered",
+        content: {
+          state: "stored",
+          kind: "image",
+          totalBytes: 8,
+          file: {
+            url: IMAGE_URL,
+            filename: "page-1.png",
+            mimeType: "image/png",
+          },
         },
       },
-    },
-  });
-  await view.findByText("scans/page-1.png");
-  expect(view.queryByRole("img", { name: "scans/page-1.png" })).toBeNull();
-  await openImageRow(view);
-  expect(
-    view.getByRole("img", { name: "scans/page-1.png" }).getAttribute("src"),
-  ).toBe(getUserFileContentUrl(IMAGE_URL));
-  queryClient.clear();
+    });
+    await view.findByText("scans/page-1.png");
+    expect(view.queryByRole("img", { name: "scans/page-1.png" })).toBeNull();
+    await openImageRow(view);
+    const shown = await view.findByRole("img", { name: "scans/page-1.png" });
+    expect(shown.getAttribute("src")).toBe(storageUrl);
+    expect(linkRequests.map(({ url }) => new URL(url).search)).toEqual([
+      "?delivery=link",
+    ]);
+    queryClient.clear();
+  } finally {
+    globalThis.fetch = previous;
+  }
 });
 
 test("an image too large to store says why instead of showing one", async () => {

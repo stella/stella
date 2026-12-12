@@ -2,7 +2,8 @@ import { matchError, Result } from "better-result";
 import * as v from "valibot";
 
 import { propertyContentSchema } from "@/api/db/schema-validators";
-import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
 import {
   ACCOUNT_ACCESS,
@@ -95,6 +96,7 @@ type PreviewResponse =
 const previewProperty = createSafeHandler(
   config,
   async function* ({
+    getOrgAISettings,
     modelAdmission,
     safeDb,
     scopedDb,
@@ -233,16 +235,15 @@ const previewProperty = createSafeHandler(
       properties: [batchProperty],
     };
 
-    const { orgAIConfig, managedAIResidency, promptCachingEnabled } =
-      yield* Result.await(
-        scopedDb(
-          async (tx) =>
-            await loadOrgAISettings(tx, {
-              organizationId: session.activeOrganizationId,
-              userId: user.id,
-            }),
-        ),
-      );
+    const {
+      orgAIConfig,
+      managedAIResidency,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
+    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+      return Result.err(storedAIConfigUnreadableError());
+    }
     const generateFn = getBatchGenerator();
 
     const generateResult = await generateFn({

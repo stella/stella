@@ -2837,7 +2837,7 @@ const executeInvoke = async ({
     });
   }
 
-  const ctx = await capabilityHandlerContext({
+  const ctx = capabilityHandlerContext({
     capabilityId: id,
     ...(endpoint.config.idempotency === undefined
       ? {}

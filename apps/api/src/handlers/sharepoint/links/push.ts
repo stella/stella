@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   type SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_REFUSAL_CODE,
@@ -42,6 +43,7 @@ import {
   resolveEntityVersionFile,
 } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 type SharepointLinkPushResult =
   (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT];
@@ -57,9 +59,9 @@ const config = {
   description:
     "Write a linked document's current version to its SharePoint or " +
     "OneDrive file with the caller's own Microsoft account, which must have " +
-    "granted file write access. The write only lands on the file as the " +
-    "document last took it: a file changed in SharePoint is never " +
-    "overwritten. pushed means the file now holds the version, in_sync that " +
+    "granted file write access. The upload opens only on the file as the " +
+    "document last took it: a file that changed in SharePoint before then " +
+    "is refused. pushed means the file now holds the version, in_sync that " +
     "it already did; superseded means another write or push moved the link " +
     "first. Only a synced link is pushed; refused while the matter is " +
     "archived.",
@@ -115,6 +117,20 @@ const readCurrentFile = async (
   const { versionId, fieldId } = row;
   return versionId === null ? null : { versionId, fieldId };
 };
+
+/**
+ * A version without a file, or with an empty one, holds nothing an upload
+ * can carry: the file cell of a linked document can be cleared after its
+ * import.
+ */
+const nothingToPushError = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.noFileContent,
+    message:
+      "The document's current version holds no file content to write to SharePoint",
+    hint: "Save a file to the document, then push it.",
+  });
 
 const pushSharepointLink = createSafeHandler(
   config,
@@ -178,8 +194,7 @@ const pushSharepointLink = createSafeHandler(
       ),
     );
     if (current === null) {
-      // A linked document is an imported file; every version holds one.
-      return panic("A linked document has no current file");
+      return Result.err(nothingToPushError());
     }
     const { versionId, fieldId } = current;
     const file = yield* Result.await(
@@ -197,6 +212,9 @@ const pushSharepointLink = createSafeHandler(
     const scanned = yield* Result.await(
       readEntityVersionFile(file, organizationId, request.signal),
     );
+    if (scanned.bytes.byteLength === 0) {
+      return Result.err(nothingToPushError());
+    }
     const outcome = yield* Result.await(
       withSharepointGraph({
         capability: "files.readwrite",
@@ -221,13 +239,21 @@ const pushSharepointLink = createSafeHandler(
               recognise: recognisePushConservatively,
               now: new Date(),
             })
-          ).andThen((pushed) =>
+          ).andThen((pushed) => {
+            if (pushed.type !== PUSH_OUTCOME.refused) {
+              return Result.ok(pushed);
+            }
+            // A refusal can move the link's status, and only a successful
+            // answer is announced for the route: open views read the link
+            // again.
+            broadcastWorkspaceResourceSetUpdated(
+              workspaceId,
+              RESOURCE_TYPE.ENTITY,
+            );
             // A refusal fails the call, so a revoked grant marks the
             // connection for reconnect.
-            pushed.type === PUSH_OUTCOME.refused
-              ? Result.err(writeRefusalError(pushed.refusal))
-              : Result.ok(pushed),
-          ),
+            return Result.err(writeRefusalError(pushed.refusal));
+          }),
       }),
     );
     switch (outcome.type) {

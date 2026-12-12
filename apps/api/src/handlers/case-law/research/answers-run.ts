@@ -55,16 +55,19 @@ const runResearchAnswersHandler = createSafeRootHandler(
   config,
   async function* ({
     body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    promptCachingEnabled,
     recordAuditEvent,
     safeDb,
     scopedDb,
     session,
     user,
+    getOrgAISettings,
   }) {
+    const {
+      managedAIResidency,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());
     }

@@ -21,12 +21,12 @@ import readInvoice from "@/api/handlers/invoices/get";
 import createLine from "@/api/handlers/invoices/lines/create";
 import deleteLine from "@/api/handlers/invoices/lines/delete";
 import transitionInvoice from "@/api/handlers/invoices/transition";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -177,10 +177,7 @@ const context = <TContext extends SafeHandlerLogContext>(
     route: "/test/client-invoices",
     recordAuditEvent: async () => {},
     createAuditRecorder: () => async () => {},
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu",
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
   });
 
 const create = async (sources: readonly InvoiceSource[] = matters) => {

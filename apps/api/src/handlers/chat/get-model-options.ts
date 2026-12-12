@@ -32,7 +32,8 @@ const config = {
 const getModelOptions = createSafeRootHandler(
   config,
   // oxlint-disable-next-line require-yield -- safe handlers must remain async generators for Result.gen error capture.
-  async function* ({ orgAIConfig, scopedDb, session }) {
+  async function* ({ getOrgAISettings, scopedDb, session }) {
+    const { orgAIConfig } = await getOrgAISettings();
     return Result.ok({
       options: getConfiguredChatModelOptions(orgAIConfig),
       defaultValue: getDefaultChatModelValue({

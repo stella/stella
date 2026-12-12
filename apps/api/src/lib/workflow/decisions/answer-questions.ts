@@ -475,13 +475,13 @@ const requestBytes = (
   state: SystemOneState,
   questions: Record<string, SystemOneQuestion>,
 ): number =>
-  new TextEncoder().encode(
+  Buffer.byteLength(
     serializeSystemOneRequest({
       state,
       model: DEFAULT_SYSTEM_ONE_MODEL,
       questions,
     }),
-  ).byteLength;
+  );
 
 export type PlanSystemOneAnswersOptions = {
   /** Named facts about the row the sources belong to: case number, court, file name. */

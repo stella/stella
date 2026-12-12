@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
-  USER_FILE_DELIVERY,
-  type UserFileDelivery,
-  userFileLinkSchema,
-} from "@stll/api-contract/user-file-url";
+  LINK_DELIVERY,
+  type LinkDelivery,
+  storageLinkSchema,
+} from "@stll/api-contract/storage-link";
 
 import { userFiles } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
@@ -72,7 +72,7 @@ const read = async (
   fileId: Parameters<
     typeof readUserFileThumbnail.handler
   >[0]["params"]["fileId"],
-  delivery: UserFileDelivery,
+  delivery: LinkDelivery,
 ) => {
   const request = new Request("https://example.test/thumbnail");
   return await readUserFileThumbnail.handler(
@@ -101,14 +101,14 @@ const read = async (
 describe("delivering a sent file's thumbnail", () => {
   test("redirects a browser to the signed link and hands a token client the same link", async () => {
     const fileId = await storedPdf("made");
-    const redirect = await read(fileId, USER_FILE_DELIVERY.redirect);
+    const redirect = await read(fileId, LINK_DELIVERY.redirect);
     if (!(redirect instanceof Response)) {
       throw new TypeError("Expected a redirect to the signed link");
     }
     expect(redirect.status).toBe(302);
     const link = v.parse(
-      userFileLinkSchema,
-      await read(fileId, USER_FILE_DELIVERY.link),
+      storageLinkSchema,
+      await read(fileId, LINK_DELIVERY.link),
     );
     const redirected = new URL(redirect.headers.get("location") ?? "");
     const linked = new URL(link.url);
@@ -118,7 +118,7 @@ describe("delivering a sent file's thumbnail", () => {
 
   test("a file with no thumbnail is not found, however it is asked for", async () => {
     const fileId = await storedPdf("none");
-    for (const delivery of Object.values(USER_FILE_DELIVERY)) {
+    for (const delivery of Object.values(LINK_DELIVERY)) {
       const answer = await read(fileId, delivery);
       expect(answer).toBeInstanceOf(HttpStatusResponse);
       if (answer instanceof HttpStatusResponse) {

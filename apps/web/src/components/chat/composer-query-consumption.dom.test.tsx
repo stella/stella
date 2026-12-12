@@ -39,8 +39,12 @@ const { skillsOptions, mcpConnectorsOptions, mcpConnectionsOptions } =
   await import("@/lib/knowledge/queries");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
-const { ComposerSkillsMenu, ComposerContextMenu, ComposerMcpSubmenu } =
-  await import("./composer-plus-menu");
+const {
+  ComposerPlusMenu,
+  ComposerSkillsMenu,
+  ComposerContextMenu,
+  ComposerMcpSubmenu,
+} = await import("./composer-plus-menu");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -270,6 +274,48 @@ test("the MCP menu retains catalog rows during an initial connections failure", 
   expect(ui.getByRole("menuitem", { name: "Catalog connector" })).toBeDefined();
   expect(ui.queryByText(messages.chat.composerMenu.noMcpServers)).toBeNull();
   client.clear();
+});
+
+test("the MCP catalog read starts when the composer menu opens", async () => {
+  const client = createClient();
+  client.setQueryData(mcpConnectionsOptions(organizationId, user.id).queryKey, {
+    connections: [],
+  });
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request) => {
+      requests.push(
+        new URL(input instanceof Request ? input.url : input).pathname,
+      );
+      return Response.json({
+        connectors: [],
+        canManageCustomConnectors: false,
+        nativeTools: [],
+      } satisfies McpConnectorsResponse);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  try {
+    const ui = mount(
+      client,
+      <ComposerPlusMenu
+        disabled={false}
+        onOpenFilePicker={() => undefined}
+        mcp={{ activeOrganizationId: organizationId }}
+      />,
+    );
+    expect(requests).toHaveLength(0);
+    await act(async () => {
+      fireEvent.click(
+        ui.getByRole("button", { name: messages.chat.composerMenu.open }),
+      );
+    });
+    await waitFor(() => expect(requests).toEqual(["/v1/mcp/connectors"]));
+  } finally {
+    globalThis.fetch = originalFetch;
+    client.clear();
+  }
 });
 
 test("the context search retains a failed empty refresh notice instead of no results", async () => {

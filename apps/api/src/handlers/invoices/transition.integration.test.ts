@@ -24,12 +24,12 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { VatRateUnavailableError } from "@/api/lib/billing/vat-exchange-rates";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   ISSUABLE_BUYER_PARTICULARS,
   ISSUABLE_SELLER_PARTICULARS,
@@ -1091,11 +1091,8 @@ const createContext = ({
     body: { action },
     createAuditRecorder: () => recordAuditEvent,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     params: { workspaceId: ids.wsA1, invoiceId },
-    promptCachingEnabled: false,
     recordAuditEvent,
     request: new Request(`https://example.test/workspaces/${ids.wsA1}`),
     route:

@@ -2693,7 +2693,7 @@ describe("handlerCtx capability authorization lifetime", () => {
       },
     });
     expect(await request.json()).toEqual({ method: "tools/call" });
-    const handlerCtx = await capabilityHandlerContext({
+    const handlerCtx = capabilityHandlerContext({
       capabilityId: "playbooks.list",
       context: createContext(),
       input: { body: {}, params: {}, query: {} },
@@ -2719,7 +2719,7 @@ describe("handlerCtx capability authorization lifetime", () => {
         method: "POST",
         headers: { "Idempotency-Key": "same-submission" },
       });
-      const handlerCtx = await capabilityHandlerContext({
+      const handlerCtx = capabilityHandlerContext({
         capabilityId: entry.id,
         ...(endpoint.config.idempotency === undefined
           ? {}
@@ -2750,7 +2750,7 @@ describe("handlerCtx capability authorization lifetime", () => {
       headers: { "Idempotency-Key": "batch-item-key" },
     });
     await request.json();
-    const handlerCtx = await capabilityHandlerContext({
+    const handlerCtx = capabilityHandlerContext({
       capabilityId: "saved-time-narratives.create",
       idempotency: { type: "replay" },
       context: createContext(),
@@ -2822,7 +2822,7 @@ describe("handlerCtx capability authorization lifetime", () => {
         type: "credential",
       },
     };
-    const handlerCtx = await capabilityHandlerContext({
+    const handlerCtx = capabilityHandlerContext({
       capabilityId: "entities.copy",
       context,
       input: { body: {}, params: {}, query: {} },
@@ -2869,7 +2869,7 @@ describe("handlerCtx capability authorization lifetime", () => {
         scopedDb: emptyScopedDb,
       }),
     });
-    const handlerCtx = await capabilityHandlerContext({
+    const handlerCtx = capabilityHandlerContext({
       capabilityId: "entities.copy",
       context,
       input: { body: {}, params: {}, query: {} },
@@ -2890,26 +2890,19 @@ describe("handlerCtx capability authorization lifetime", () => {
     expect(pinnedWorkspaceIds).toEqual(["ws_1", "ws_2"]);
   });
 
-  test("fails closed when an executable context lacks an operation scope", async () => {
+  test("fails closed when an executable context lacks an operation scope", () => {
     const context = createContext();
     context.createOperationDatabaseScope = undefined;
 
-    // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
-    // type-aware lint; capture the rejection explicitly instead.
-    const rejection = await capabilityHandlerContext({
-      capabilityId: "entities.copy",
-      context,
-      input: { body: {}, params: {}, query: {} },
-      request: new Request("http://localhost/mcp"),
-      workspaceId: toSafeId<"workspace">("ws_1"),
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(rejection).toBeInstanceOf(Error);
-    expect(rejection instanceof Error ? rejection.message : "").toContain(
-      "missing an operation database scope",
-    );
+    expect(() =>
+      capabilityHandlerContext({
+        capabilityId: "entities.copy",
+        context,
+        input: { body: {}, params: {}, query: {} },
+        request: new Request("http://localhost/mcp"),
+        workspaceId: toSafeId<"workspace">("ws_1"),
+      }),
+    ).toThrow("missing an operation database scope");
   });
 });
 
@@ -2927,7 +2920,24 @@ describe("capability executor execution", () => {
     const payload = asTestRaw<string>(parseToolPayload(result));
     expect(typeof payload).toBe("string");
     expect(payload).toContain("Date,");
-    expect(loadOrgSettingsMock).toHaveBeenCalled();
+    expect(loadOrgSettingsMock).not.toHaveBeenCalled();
+  });
+
+  test("loads organization settings only when an MCP handler requests AI settings", async () => {
+    const context = createContext();
+    const request = new Request("https://example.test/mcp/ai");
+    const handlerContext = capabilityHandlerContext({
+      capabilityId: "case-law.analysis.generate",
+      context,
+      input: { body: {}, params: {}, query: {} },
+      request,
+      workspaceId: undefined,
+    });
+
+    expect(loadOrgSettingsMock).not.toHaveBeenCalled();
+    const settings = await handlerContext.getOrgAISettings();
+    expect(settings.orgAIConfigStatus).toBe("ok");
+    expect(loadOrgSettingsMock).toHaveBeenCalledTimes(1);
   });
 
   test("runs a write capability end-to-end through the safe-handler wrapper", async () => {
@@ -3131,7 +3141,7 @@ describe("capability executor upload purpose gate", () => {
     const endpoint = await loadCapabilityEndpoint("uploads.create");
     const invoke = async (grantedScopes: string[]) =>
       await endpoint?.handler(
-        await capabilityHandlerContext({
+        capabilityHandlerContext({
           capabilityId: "uploads.create",
           context: createContext({
             grantedScopes,

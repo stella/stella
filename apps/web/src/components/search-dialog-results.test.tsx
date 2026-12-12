@@ -160,15 +160,13 @@ test.each([
         <RecentFileIcon file={recent} />
       </QueryClientProvider>,
     );
-    expect(markup.includes("<img")).toBe(thumbnail);
+    // The test API is on another origin than the page: a requested
+    // thumbnail holds its box until the browser has its storage link.
+    expect(markup.includes('data-thumbnail="pending"')).toBe(thumbnail);
     if (thumbnail) {
-      expect(markup).toContain(
-        "/files/matter_search_image/thumbnail/field_search_image",
-      );
-      expect(markup).toContain('alt=""');
       expect(markup).toContain("size-4");
-      expect(markup).toContain('loading="lazy"');
     }
+    expect(markup).not.toContain("/thumbnail/");
     expect(client.getQueryState(options.queryKey)?.fetchStatus).toBe("idle");
     client.clear();
   },

@@ -3,6 +3,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { SymbolFlags, type Type } from "tsrs/async";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { printContract, verifyDeterminism } from "./generate-web-api-types";
 import { nameAliases } from "./lib/web-api-alias-names";
 import {
@@ -118,6 +120,33 @@ const aliasesOf = async (source: string): Promise<Map<string, string>> =>
       ({ name, text }) => [name, text],
     ),
   );
+
+test("prints only the selected browser contract and refuses a missing export", async () => {
+  const program = await programOf(`
+    type Routes = { publicRead: { GET: { value: number } }; internalWrite: { POST: { secretField: string } } };
+    export type WebApiContract = Routes;
+    export type BrowserOnly = Pick<Routes, "publicRead">;
+  `);
+  const options = {
+    program,
+    responseDates: "wire",
+    webDependencies: new Set<string>(),
+    target: { exportName: "BrowserOnly", outputPath: CONTRACT_FILE },
+  } as const;
+  const printed = await printContract(options);
+  expect(printed.declarations.map(({ name }) => name)).toEqual(["publicRead"]);
+  expect(JSON.stringify([printed.declarations, printed.aliases])).not.toContain(
+    "secretField",
+  );
+  const failure = await rejectionOf(
+    printContract({
+      ...options,
+      target: { exportName: "Missing", outputPath: CONTRACT_FILE },
+    }),
+  );
+  expect(failure).toBeInstanceOf(Error);
+  expect(String(failure)).toContain("Missing is not exported");
+});
 
 test("preserves an imported generic interface behind a local alias", async () => {
   const webDependencies = new Set(["@standard-schema/spec"]);

@@ -1,10 +1,16 @@
 import { useState } from "react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
 
+import { panic } from "better-result";
+
 import { thumbnailPlaceholderOf } from "@stll/api-contract/user-file-url";
 import { cn } from "@stll/ui/utils";
 
-import { apiUrl } from "@/lib/api-url";
+import {
+  loadsThroughStorageLink,
+  useMediaSource,
+} from "@/lib/files/api-file-source";
+import type { MediaSource, MediaView } from "@/lib/files/api-file-source";
 
 const placeholderStyle = (
   placeholder: string | null | undefined,
@@ -19,12 +25,6 @@ const placeholderStyle = (
       };
 };
 
-/** Where a matter file field's generated preview image is served. */
-const matterFileThumbnailUrl = (workspaceId: string, fieldId: string) =>
-  apiUrl(
-    `/files/${encodeURIComponent(workspaceId)}/thumbnail/${encodeURIComponent(fieldId)}`,
-  );
-
 /** Which matter file field's thumbnail to show, and whether it has one. */
 export type MatterFileThumbnailRef = {
   fieldId: string;
@@ -34,24 +34,32 @@ export type MatterFileThumbnailRef = {
   workspaceId: string;
 };
 
-/**
- * The thumbnail source for a file, or null when it has none or it failed to
- * load. Failure is keyed by the source so a row that starts pointing at
- * another file tries its thumbnail again instead of inheriting the previous
- * failure.
- */
-const useThumbnailSource = ({
+const thumbnailSource = ({
   fieldId,
   hasThumbnail,
   workspaceId,
-}: MatterFileThumbnailRef) => {
-  const src = hasThumbnail
-    ? matterFileThumbnailUrl(workspaceId, fieldId)
-    : null;
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+}: MatterFileThumbnailRef): MediaSource | undefined =>
+  hasThumbnail
+    ? {
+        type: "api_file",
+        file: { type: "matter_file_thumbnail", workspaceId, fieldId },
+      }
+    : undefined;
+
+/**
+ * A file's thumbnail, asked for once its box nears the viewport. A row that
+ * starts pointing at another file tries that file's thumbnail afresh. Only a
+ * thumbnail loaded through a storage link watches a box (`watchBox` is then
+ * its ref); one loaded from the API URL relies on the image's own lazy
+ * loading, so it renders nothing extra.
+ */
+const useThumbnail = (thumbnail: MatterFileThumbnailRef) => {
+  const source = thumbnailSource(thumbnail);
+  const [box, setBox] = useState<HTMLSpanElement | null>(null);
+  const view = useMediaSource(source, { type: "lazy", element: box });
   return {
-    src: src !== null && failedSrc !== src ? src : null,
-    onError: () => setFailedSrc(src),
+    view,
+    watchBox: loadsThroughStorageLink(source) ? setBox : undefined,
   };
 };
 
@@ -80,7 +88,7 @@ export const FileThumbnail = ({
   placeholder,
   workspaceId,
 }: FileThumbnailProps) => {
-  const { src, onError } = useThumbnailSource({
+  const { view, watchBox } = useThumbnail({
     fieldId,
     hasThumbnail,
     workspaceId,
@@ -93,9 +101,45 @@ export const FileThumbnail = ({
         "outline-foreground/8 outline-1 -outline-offset-1",
         className,
       )}
-      style={src === null ? undefined : placeholderStyle(placeholder)}
+      data-thumbnail={view.status}
+      ref={watchBox}
+      style={
+        view.status === "unavailable"
+          ? undefined
+          : placeholderStyle(placeholder)
+      }
     >
-      {src === null ? (
+      <FileThumbnailContent alt={alt} fallbackIcon={fallbackIcon} view={view} />
+    </span>
+  );
+};
+
+const FileThumbnailContent = ({
+  alt,
+  fallbackIcon,
+  view,
+}: {
+  alt: string;
+  fallbackIcon: ReactNode;
+  view: MediaView;
+}) => {
+  switch (view.status) {
+    case "ready":
+      return (
+        <img
+          alt={alt}
+          className="size-full object-cover"
+          decoding="async"
+          loading="lazy"
+          onError={view.onError}
+          src={view.src}
+        />
+      );
+    // The blur behind holds the picture's place until its link arrives.
+    case "pending":
+      return <span aria-label={alt} className="block size-full" role="img" />;
+    case "unavailable":
+      return (
         <span
           aria-label={alt}
           className="text-muted-foreground flex size-full items-center justify-center"
@@ -103,18 +147,11 @@ export const FileThumbnail = ({
         >
           {fallbackIcon}
         </span>
-      ) : (
-        <img
-          alt={alt}
-          className="size-full object-cover"
-          decoding="async"
-          loading="lazy"
-          onError={onError}
-          src={src}
-        />
-      )}
-    </span>
-  );
+      );
+    default:
+      view satisfies never;
+      return panic("Unhandled file thumbnail view");
+  }
 };
 
 type FileThumbnailIconProps = MatterFileThumbnailRef & {
@@ -138,26 +175,73 @@ export const FileThumbnailIcon = ({
   hasThumbnail,
   workspaceId,
 }: FileThumbnailIconProps) => {
-  const { src, onError } = useThumbnailSource({
+  const { view, watchBox } = useThumbnail({
     fieldId,
     hasThumbnail,
     workspaceId,
   });
-  if (src === null) {
-    return fallbackIcon;
-  }
-  return (
-    <img
-      alt=""
-      className={cn(
-        "bg-muted aspect-square rounded-sm object-cover",
-        "outline-foreground/8 outline-1 -outline-offset-1",
-        className,
-      )}
-      decoding="async"
-      loading="lazy"
-      onError={onError}
-      src={src}
-    />
+  const iconBox = cn(
+    "bg-muted aspect-square rounded-sm object-cover",
+    "outline-foreground/8 outline-1 -outline-offset-1",
+    className,
   );
+  if (watchBox === undefined) {
+    return view.status === "ready" ? (
+      <img
+        alt=""
+        className={iconBox}
+        decoding="async"
+        loading="lazy"
+        onError={view.onError}
+        src={view.src}
+      />
+    ) : (
+      fallbackIcon
+    );
+  }
+  // One watched box in every state, so it is never replaced while the link
+  // loads or after it fails. Once the picture fails the box steps out of the
+  // layout (`contents`) and the type icon carries its own classes, as it
+  // does without a thumbnail.
+  return (
+    <span
+      className={cn(
+        view.status === "unavailable"
+          ? "contents"
+          : ["block overflow-hidden", iconBox],
+      )}
+      data-thumbnail={view.status}
+      ref={watchBox}
+    >
+      <FileThumbnailIconContent fallbackIcon={fallbackIcon} view={view} />
+    </span>
+  );
+};
+
+const FileThumbnailIconContent = ({
+  fallbackIcon,
+  view,
+}: {
+  fallbackIcon: ReactElement;
+  view: MediaView;
+}) => {
+  switch (view.status) {
+    case "ready":
+      return (
+        <img
+          alt=""
+          className="size-full object-cover"
+          decoding="async"
+          onError={view.onError}
+          src={view.src}
+        />
+      );
+    case "pending":
+      return null;
+    case "unavailable":
+      return fallbackIcon;
+    default:
+      view satisfies never;
+      return panic("Unhandled file thumbnail icon view");
+  }
 };

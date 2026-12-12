@@ -28,6 +28,14 @@ export const useCurrentWorkspaceView = () => {
     : { workspaceId, viewId };
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const readString = (record: Record<string, unknown>, key: string) => {
+  const value = record[key];
+  return typeof value === "string" ? value : undefined;
+};
+
 /** The matter view on screen in `matches`: `router.state.matches` when an
  * event handler runs (read without subscribing the component), or a route's
  * `beforeLoad` matches. */
@@ -35,11 +43,12 @@ export const getCurrentWorkspaceView = (
   matches: readonly MakeRouteMatchUnion[],
 ) => {
   for (const match of matches) {
-    if (match.routeId === WORKSPACE_VIEW_ROUTE_ID) {
-      return {
-        workspaceId: match.params.workspaceId,
-        viewId: match.params.viewId,
-      };
+    if (match.routeId === WORKSPACE_VIEW_ROUTE_ID && isRecord(match.params)) {
+      const workspaceId = readString(match.params, "workspaceId");
+      const viewId = readString(match.params, "viewId");
+      if (workspaceId !== undefined && viewId !== undefined) {
+        return { workspaceId, viewId };
+      }
     }
   }
   return undefined;
@@ -47,7 +56,7 @@ export const getCurrentWorkspaceView = (
 
 /** The matter document page on screen: its matter and the entity and field
  * it shows, or `undefined` off the document page. Declared, not inferred: the
- * `$viewId` route's `beforeLoad` returns it as context, and route context is
+ * `$workspaceId` route's `beforeLoad` returns it as context, and route context is
  * part of the match types it is read from. */
 export type CurrentWorkspaceDocument =
   | {
@@ -62,12 +71,21 @@ export const getCurrentWorkspaceDocument = (
   matches: readonly MakeRouteMatchUnion[],
 ): CurrentWorkspaceDocument => {
   for (const match of matches) {
-    if (match.routeId === WORKSPACE_DOCUMENT_ROUTE_ID) {
-      return {
-        workspaceId: match.params.workspaceId,
-        entityId: match.search.entity,
-        fieldId: match.search.field,
-      };
+    if (
+      match.routeId === WORKSPACE_DOCUMENT_ROUTE_ID &&
+      isRecord(match.params)
+    ) {
+      const workspaceId = readString(match.params, "workspaceId");
+      if (workspaceId !== undefined) {
+        const search = isRecord(match.search) ? match.search : undefined;
+        return {
+          workspaceId,
+          entityId:
+            search === undefined ? undefined : readString(search, "entity"),
+          fieldId:
+            search === undefined ? undefined : readString(search, "field"),
+        };
+      }
     }
   }
   return undefined;

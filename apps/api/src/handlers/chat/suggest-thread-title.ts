@@ -89,11 +89,8 @@ export const createSuggestThreadTitle = ({
   createSafeRootHandler(config, async function* (ctx) {
     const {
       getWorkspaceAccess,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
+      getOrgAISettings,
       params: { threadId },
-      promptCachingEnabled,
       query: { workspaceId },
       safeDb,
       session,
@@ -155,14 +152,15 @@ export const createSuggestThreadTitle = ({
       );
     }
 
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+    const orgAISettings = await getOrgAISettings();
+    if (orgAISettings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());
     }
 
     yield* requireTanStackAIAvailableForTask({
       dataClass: "customer",
-      configStatus: orgAIConfigStatus,
-      orgConfig: orgAIConfig,
+      configStatus: orgAISettings.orgAIConfigStatus,
+      orgConfig: orgAISettings.orgAIConfig,
       task: "short-text",
     });
 
@@ -170,13 +168,13 @@ export const createSuggestThreadTitle = ({
       authorizeHandlerUsage({
         metering: { actionType: "chat", modelTask: "short-text" },
         organizationId: session.activeOrganizationId,
-        orgAIConfig,
+        orgAIConfig: orgAISettings.orgAIConfig,
         workspaceId: persistedWorkspaceId,
         userId: user.id,
         safeDb,
         ctx,
-        managedAIResidency,
-        promptCachingEnabled,
+        managedAIResidency: orgAISettings.managedAIResidency,
+        promptCachingEnabled: orgAISettings.promptCachingEnabled,
         threadId,
         thread,
         messageWindow,

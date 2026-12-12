@@ -50,7 +50,6 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { ResponseSet } from "@/api/http/context";
 import { toResponse } from "@/api/http/respond";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   featureAccessSnapshotFromAuthorization,
   resolveMemberAuthorization,
@@ -120,6 +119,7 @@ import type {
   WebChatContext,
 } from "@/api/tests/helpers/chat-web-client";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -692,11 +692,11 @@ export const createApprovalHarness = ({
           ? { id: workspaceId, status: "active" }
           : null,
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig: organizationAIConfig,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu",
+      getOrgAISettings: createTestOrgAISettingsGetter({
+        orgAIConfig: organizationAIConfig,
+        promptCachingEnabled,
+      }),
       pinServerValidatedWorkspaceId: () => false,
-      promptCachingEnabled,
       recordAuditEvent: async () => await Promise.resolve(),
       request: request.request,
       // The lower-cased request headers the router hands every handler.
@@ -1619,12 +1619,12 @@ export const createApprovalHarness = ({
       const answer: unknown = await getMessages.handler(
         asTestRaw<Parameters<typeof getMessages.handler>[0]>({
           getWorkspaceAccess: async () => await Promise.resolve(null),
-          managedAIResidency: "eu",
+          getOrgAISettings: createTestOrgAISettingsGetter({
+            orgAIConfig: organizationAIConfig,
+            promptCachingEnabled,
+          }),
           memberRole: sessionMemberRole("owner"),
-          orgAIConfig: organizationAIConfig,
-          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
           params: { threadId: toSafeId<"chatThread">(read["threadId"]) },
-          promptCachingEnabled,
           query: Object.fromEntries(url.searchParams),
           request: new Request(url.toString(), init),
           route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,

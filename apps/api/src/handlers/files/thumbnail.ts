@@ -1,6 +1,12 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
-import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
+import {
+  LINK_DELIVERY,
+  type LinkDelivery,
+  linkDeliveryQuerySchema,
+  type StorageLink,
+} from "@stll/api-contract/storage-link";
+
 import { status } from "@/api/http/status";
 import type { HttpStatusResponse } from "@/api/http/status";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -9,21 +15,38 @@ import type {
   WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import { auditedPresignDownload } from "@/api/lib/audited-download";
+import { auditedDownloadLink } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { THUMBNAIL_MIME_TYPE } from "@/api/lib/files/image-derivative";
 import { lockLiveVersionField } from "@/api/lib/files/live-version-field";
+import { deliverStorageLink } from "@/api/lib/files/storage-link-delivery";
 import { createFileKey } from "@/api/lib/files/utils";
-import { callerDownloadSource } from "@/api/lib/s3-presign";
+import {
+  callerDownloadSource,
+  MAX_PRESIGNED_DOWNLOAD_URL_TTL_SECONDS,
+} from "@/api/lib/s3-presign";
 
 /**
- * Each thumbnail redirect is authorized and audited against the current
- * session, and redirects are never cached. The client follows the redirect at
- * once, so the signed URL only has to outlive that hop: a link stops working
- * shortly after its version does.
+ * How long a thumbnail's signed link works. Each link is authorized and
+ * audited against the current session. A redirect is never cached and the
+ * browser follows it at once, so its link only has to outlive that hop and
+ * stops working shortly after its version does. A link answered as JSON is
+ * kept by the page and reused while it works (the web on another origin than
+ * the API, whose image requests carry no cookie), so it gets the same window
+ * as every other storage link a client keeps.
  */
-const FILE_THUMBNAIL_URL_EXPIRY_SECONDS = 60;
+const thumbnailLinkSeconds = (delivery: LinkDelivery): number => {
+  switch (delivery) {
+    case LINK_DELIVERY.redirect:
+      return 60;
+    case LINK_DELIVERY.link:
+      return MAX_PRESIGNED_DOWNLOAD_URL_TTL_SECONDS;
+    default:
+      delivery satisfies never;
+      return panic("Unhandled thumbnail link delivery");
+  }
+};
 
 const config = {
   effect: "write",
@@ -34,10 +57,12 @@ const config = {
   mcp: { type: "internal", reason: "upload_mechanics" },
   access: "read",
   params: workspaceParams({ fieldId: resourceIdSchema("field") }),
+  query: linkDeliveryQuerySchema,
 } satisfies WorkspaceHandlerConfig;
 
 /**
- * Redirect to the WebP thumbnail of a matter image file.
+ * Redirect to the WebP thumbnail of a matter image file, or answer its link
+ * as JSON (`?delivery=link`).
  *
  * The field is resolved through the same workspace-bound, tombstone-excluding
  * lookup as the file itself, so a field from another matter answers 404, and
@@ -50,17 +75,21 @@ export default createSafeHandler(
   config,
   async function* ({
     params: { fieldId },
+    query: { delivery },
     session,
     user,
     recordAuditEvent,
     scopedDb,
     workspaceId,
-  }): SafeHandlerGenerator<Response | HttpStatusResponse<404, string>> {
+  }): SafeHandlerGenerator<
+    Response | StorageLink | HttpStatusResponse<404, string>
+  > {
     const organizationId = session.activeOrganizationId;
+    const expiresInSeconds = thumbnailLinkSeconds(delivery);
     // The lookup holds the version's share lock through the signature, so a
     // tombstone either commits before the lookup (404) or waits until the
     // link is signed and audited.
-    const presignedUrl = yield* Result.await(
+    const link = yield* Result.await(
       Result.tryPromise(
         async () =>
           await scopedDb(async (tx) => {
@@ -72,7 +101,7 @@ export default createSafeHandler(
             if (!thumbnailFileId || encrypted) {
               return null;
             }
-            return await auditedPresignDownload({
+            return await auditedDownloadLink({
               readSessionAuthority: ownerSyntheticSessionAuthorityReader,
               versionLock: row.lock,
               recordAuditEvent,
@@ -85,7 +114,7 @@ export default createSafeHandler(
                 fileId: thumbnailFileId,
                 mimeType: THUMBNAIL_MIME_TYPE,
               }),
-              expiresInSeconds: FILE_THUMBNAIL_URL_EXPIRY_SECONDS,
+              expiresInSeconds,
               organizationId,
               workspaceId,
               metadata: { fieldId, variant: "thumbnail" },
@@ -93,18 +122,10 @@ export default createSafeHandler(
           }),
       ),
     );
-    if (presignedUrl === null) {
+    if (link === null) {
       return Result.ok(status(404));
     }
 
-    return Result.ok(
-      new Response(null, {
-        status: 302,
-        headers: {
-          Location: presignedUrl,
-          [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL,
-        },
-      }),
-    );
+    return Result.ok(deliverStorageLink(delivery, link));
   },
 );

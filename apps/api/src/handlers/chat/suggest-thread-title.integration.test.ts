@@ -15,12 +15,12 @@ import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -137,11 +137,8 @@ const createContext = ({
     getWorkspaceAccess: async (id: SafeId<"workspace">) =>
       id === ids.wsA1 ? { id: ids.wsA1, status: "active" } : null,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
     params: { threadId },
-    promptCachingEnabled: false,
     query: workspaceId ? { workspaceId } : {},
     request: new Request("http://localhost/v1/chat/threads/title/suggest"),
     route: "/v1/chat/threads/:threadId/title/suggest" satisfies ApiRoutePath,

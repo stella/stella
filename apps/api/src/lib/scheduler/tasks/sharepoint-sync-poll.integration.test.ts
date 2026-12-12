@@ -296,6 +296,7 @@ const requestedItems = (graph: FakeGraph) =>
         return [request.itemId];
       case FAKE_GRAPH_REQUEST.fragment:
       case FAKE_GRAPH_REQUEST.uploadStatus:
+      case FAKE_GRAPH_REQUEST.uploadCancel:
         return [];
       default:
         request satisfies never;

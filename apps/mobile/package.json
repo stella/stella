@@ -19,7 +19,9 @@
     "lint": "cd ../.. && bun scripts/lint.ts apps/mobile",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/mobile",
     "start": "bun --bun expo start",
-    "test": "bun test",
+    "test": "bun run test:bun",
+    "test:bun": "bun test",
+    "test:tear": "bun --bun tear test --seed 20260901 --runs 100",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json && bun check --no-pretty --all --project=tsconfig.scripts.json",
     "web": "bun --bun expo start --web",
@@ -96,6 +98,7 @@
     "yjs": "catalog:"
   },
   "devDependencies": {
+    "@anomaly/tear": "catalog:",
     "@babel/core": "^7.29.17",
     "@expo/fingerprint": "~0.22.0",
     "@stll/property-testing": "workspace:*",

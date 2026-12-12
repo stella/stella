@@ -60,6 +60,8 @@ const server: {
   reads: number;
   /** When set, the undo request answers only once it settles. */
   undoHeld: Promise<undefined> | null;
+  /** Storage link requests: the path asked for and the credentials sent. */
+  linkRequests: { path: string; credentials: RequestCredentials | undefined }[];
 } = {
   read: {
     files: { type: "none" },
@@ -82,7 +84,12 @@ const server: {
   calls: [],
   reads: 0,
   undoHeld: null,
+  linkRequests: [],
 };
+
+/** Where the test's storage serves a file asked for by its API path. */
+const storageUrlOf = (path: string) =>
+  `https://documents.example.test${path}.webp?X-Amz-Expires=900`;
 
 /** The undo request's answer when a test sets none: done at once. */
 const RESTORED_ANSWER = server.answer;
@@ -99,6 +106,7 @@ beforeEach(() => {
   server.calls = [];
   server.reads = 0;
   server.undoHeld = null;
+  server.linkRequests = [];
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -108,6 +116,21 @@ beforeEach(() => {
         const method = (
           init?.method ?? (input instanceof Request ? input.method : "GET")
         ).toUpperCase();
+        if (
+          url.pathname.startsWith("/v1/user-files/") &&
+          url.searchParams.get("delivery") === "link"
+        ) {
+          server.linkRequests.push({
+            path: url.pathname,
+            credentials:
+              init?.credentials ??
+              (input instanceof Request ? input.credentials : undefined),
+          });
+          return Response.json({
+            url: storageUrlOf(url.pathname),
+            expiresAt: "2099-01-01T00:00:00.000Z",
+          });
+        }
         if (url.pathname !== UNDO_PATH) {
           return Response.json({});
         }
@@ -297,7 +320,10 @@ describe("editing a sent message", () => {
     ).toBeDefined();
   });
 
-  test("a PDF with a generated first page opens on its card and can be removed", () => {
+  // The test API is on another origin than the page, whose image requests
+  // carry no cookie: the card shows the storage link the API answers to a
+  // credentialed request.
+  test("a PDF with a generated first page opens on its card and can be removed", async () => {
     const { actions, submitted } = createActions();
     const view = renderMessage({
       actions,
@@ -322,10 +348,12 @@ describe("editing a sent message", () => {
 
     openEditor(view);
 
-    const page = view.getByAltText("nda.pdf");
-    expect(page.getAttribute("src")).toEndWith(
-      `/user-files/${NDA_FILE_ID}/thumbnail`,
-    );
+    const thumbnailPath = `/v1/user-files/${NDA_FILE_ID}/thumbnail`;
+    const page = await view.findByAltText("nda.pdf");
+    expect(page.getAttribute("src")).toBe(storageUrlOf(thumbnailPath));
+    expect(server.linkRequests).toEqual([
+      { path: thumbnailPath, credentials: "include" },
+    ]);
     expect(
       view
         .getByRole("link", { name: "nda.pdf" })

@@ -21,6 +21,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { classifyRouteGate } from "@/api/lib/route-gates";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { grantedCitationCheckSnapshot } from "@/api/tests/helpers/citation-check-access";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -95,8 +96,7 @@ test("the handler refuses an unconfigured deployment without reading the corpus"
   const outcome = await handler.handler(
     asTestRaw<Parameters<typeof handler.handler>[0]>({
       body: { citation: "sp. zn. 21 Cdo 1234/2020", claim: "A sentence." },
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       session: { activeOrganizationId: principal.organizationId },
       user: { id: principal.userId },
       memberRole: sessionMemberRole("owner"),

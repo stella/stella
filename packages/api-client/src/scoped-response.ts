@@ -1,5 +1,3 @@
-import type { RequestExceptionScope } from "@stll/errors";
-
 export type ScopedResponse = Pick<
   Response,
   "clone" | "headers" | "ok" | "status" | "url"
@@ -12,7 +10,10 @@ type ScopedResponseObservation = {
    * consume this body.
    */
   readonly response: ScopedResponse;
-  readonly scope: RequestExceptionScope;
+  readonly scope: {
+    readonly method: string;
+    readonly routeTemplate: string;
+  };
 };
 
 export type ScopedResponseObserver = (

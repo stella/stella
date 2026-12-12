@@ -88,7 +88,7 @@ const createSkillResource = createSafeRootHandler(
       }),
     );
 
-    const sizeBytes = new TextEncoder().encode(body.content).byteLength;
+    const sizeBytes = Buffer.byteLength(body.content);
 
     const inserted = yield* Result.await(
       safeDb(

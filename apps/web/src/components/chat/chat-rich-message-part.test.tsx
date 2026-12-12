@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { IntlProvider } from "use-intl";
@@ -32,9 +33,11 @@ const { ChatRenderErrorBoundary } =
 
 const renderMediaPart = (part: RichChatPart) =>
   renderToStaticMarkup(
-    <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <ChatRichMessagePart part={part} />
-    </IntlProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ChatRichMessagePart part={part} />
+      </IntlProvider>
+    </QueryClientProvider>,
   );
 
 describe("rich chat message parts", () => {
@@ -79,12 +82,27 @@ describe("rich chat message parts", () => {
   });
 
   test("creates playable sources only for matching safe media", () => {
+    const inline = toRenderableMediaSource({
+      type: "audio",
+      source: { type: "data", value: "Zm9v", mimeType: "audio/mpeg" },
+    });
+    expect(inline?.type === "url" ? inline.url.href : inline).toBe(
+      "data:audio/mpeg;base64,Zm9v",
+    );
+    // A stored file loads through its owner, not as a bare API URL.
     expect(
       toRenderableMediaSource({
         type: "audio",
-        source: { type: "data", value: "Zm9v", mimeType: "audio/mpeg" },
+        source: {
+          type: "url",
+          value: "stella://file::file_hearing",
+          mimeType: "audio/mpeg",
+        },
       }),
-    ).toBe("data:audio/mpeg;base64,Zm9v");
+    ).toEqual({
+      type: "api_file",
+      file: { type: "user_file", fileId: "file_hearing", rendition: "content" },
+    });
     expect(
       toRenderableMediaSource({
         type: "video",

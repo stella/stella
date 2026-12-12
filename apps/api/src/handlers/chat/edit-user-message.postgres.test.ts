@@ -33,7 +33,6 @@ import {
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -45,6 +44,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -261,12 +261,9 @@ const suite = (
       getAccessibleWorkspaces: async () => [],
       getActiveWorkspaceIds: async () => [],
       getWorkspaceAccess: async () => null,
-      managedAIResidency: "eu" as const,
+      getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
       memberRole: sessionMemberRole("member"),
-      orgAIConfig,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       pinServerValidatedWorkspaceId: () => false,
-      promptCachingEnabled: false,
       recordAuditEvent: async () => {},
       request: new Request("http://localhost/v1/chat"),
       route: "/v1/chat" satisfies ApiRoutePath,
@@ -315,7 +312,7 @@ const suite = (
       asTestRaw<Parameters<typeof getMessages.handler>[0]>({
         getWorkspaceAccess: async () => null,
         memberRole: sessionMemberRole("member"),
-        orgAIConfig: null,
+        getOrgAISettings: createTestOrgAISettingsGetter(),
         params: { threadId },
         query: {},
         request: new Request("http://localhost/v1/chat/threads/messages"),

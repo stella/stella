@@ -71,9 +71,9 @@ export const createWorkflowStart = (
       user,
       scopedDb,
       body,
-      orgAIConfig,
-      orgAIConfigStatus,
+      getOrgAISettings,
     }) {
+      const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
       const accessError = memberAIAccessError(orgAIConfigStatus);
       if (accessError) {
         return Result.err(accessError);

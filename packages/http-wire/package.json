@@ -1,0 +1,43 @@
+{
+  "name": "@stll/http-wire",
+  "version": "0.0.0",
+  "private": true,
+  "description": "HTTP request wire encoding and Valibot input schemas",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./routes": "./src/routes.ts",
+    "./route-types": "./src/route-types.ts",
+    "./status": "./src/status.ts",
+    "./fields": "./src/fields.ts"
+  },
+  "scripts": {
+    "clean": "git clean -xdf .cache .turbo node_modules",
+    "test": "bun test src",
+    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "lint": "cd ../.. && bun scripts/lint.ts packages/http-wire",
+    "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/http-wire"
+  },
+  "devDependencies": {
+    "@stll/typescript-config": "workspace:*",
+    "better-result": "catalog:",
+    "bun-types": "catalog:",
+    "valibot": "catalog:"
+  },
+  "dependencies": {
+    "@standard-schema/spec": "^1.1.0"
+  },
+  "files": [
+    "src/fields.ts",
+    "src/index.ts",
+    "src/route-types.ts",
+    "src/routes.ts",
+    "src/status.ts"
+  ],
+  "peerDependencies": {
+    "better-result": "^3.0.1",
+    "valibot": "^1.4.2"
+  }
+}

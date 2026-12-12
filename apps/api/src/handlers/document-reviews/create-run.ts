@@ -110,14 +110,14 @@ const createDocumentReviewRun = createSafeHandler(
     body,
     memberRole,
     modelAdmission,
-    orgAIConfig,
-    orgAIConfigStatus,
     recordAuditEvent,
     safeDb,
     session,
     user,
     workspaceId,
+    getOrgAISettings,
   }) {
+    const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
     const accessError = memberAIAccessError(orgAIConfigStatus);
     if (accessError) {
       return Result.err(accessError);

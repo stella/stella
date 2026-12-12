@@ -2,12 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import type { ValkeySendCall } from "@stll/redis-config/commands";
 import { coordinationKey } from "@stll/redis-config/keys";
+import type { StorePolicyObservation } from "@stll/redis-config/store-policy";
 
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
-import {
-  nonEvictingRedis,
-  type StorePolicyObservation,
-} from "@/api/lib/non-evicting-redis";
+import { nonEvictingRedis } from "@/api/lib/non-evicting-redis";
 
 const RAW_READ_KEY = coordinationKey({
   scope: "action-admission",
@@ -90,22 +88,33 @@ describe("non-evicting admission coordination", () => {
       message: expect.stringContaining("maxmemory-policy noeviction"),
     });
     expect(f.stats().commands).toBe(0);
-    expect(f.observations).toEqual([{ status: "refused" }]);
+    expect(f.observations).toEqual([
+      { status: "refused", policy: "allkeys-lru" },
+    ]);
     expect(await f.client.send("GET", [RAW_READ_KEY])).toBe("OK");
     f.store.close();
   });
 
-  for (const reply of [
-    "# Memory\r\nused_memory:1\r\n",
-    "maxmemory_policy:\r\n",
-    null,
-    new TypeError("INFO denied"),
-  ]) {
-    test(`an uninspectable policy warns and allows commands (${String(reply)})`, async () => {
+  for (const [reply, observation] of [
+    [
+      "# Memory\r\nused_memory:1\r\n",
+      { status: "unreadable", reason: "policy-missing" },
+    ],
+    [
+      "maxmemory_policy:\r\n",
+      { status: "unreadable", reason: "policy-missing" },
+    ],
+    [null, { status: "unreadable", reason: "reply-not-text" }],
+    [
+      new TypeError("INFO denied"),
+      { status: "unknown", reason: "inspect-failed" },
+    ],
+  ] as const) {
+    test(`an uninspectable policy says why and allows commands (${String(reply)})`, async () => {
       const f = fixture(reply);
       const client = (await f.store.ready()).unwrap();
       expect((await client.send("EVAL", [])).unwrap()).toBe("OK");
-      expect(f.observations).toEqual([{ status: "unknown" }]);
+      expect(f.observations).toEqual([observation]);
       f.store.close();
     });
   }
@@ -190,7 +199,7 @@ describe("non-evicting admission coordination", () => {
     const f = fixture(new Promise<never>(() => {}));
     const client = (await f.store.ready()).unwrap();
     expect((await client.send("EVAL", [])).unwrap()).toBe("OK");
-    expect(f.observations).toEqual([{ status: "unknown" }]);
+    expect(f.observations).toEqual([{ status: "unknown", reason: "timeout" }]);
     f.store.close();
   });
 
@@ -201,8 +210,8 @@ describe("non-evicting admission coordination", () => {
     f.refresh();
     expect((await client.send("EVAL", [])).unwrap()).toBe("OK");
     expect(f.observations).toEqual([
-      { status: "refused" },
-      { status: "unknown" },
+      { status: "refused", policy: "allkeys-lru" },
+      { status: "unknown", reason: "inspect-failed" },
     ]);
     f.store.close();
   });
@@ -303,7 +312,7 @@ describe("non-evicting admission coordination", () => {
       expect(f.stats()).toMatchObject({ infoCalls: 3, commands: 0 });
       expect(observations).toEqual([
         { status: "allowed" },
-        { status: "refused" },
+        { status: "refused", policy: "allkeys-lru" },
       ]);
       old.resolve("maxmemory_policy:noeviction\n");
       await Promise.resolve();

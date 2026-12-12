@@ -4,7 +4,10 @@ import { createResponseSet } from "@/api/http/context";
 import type { HandlerContext } from "@/api/http/context";
 import type { RawHeaders } from "@/api/http/route-input";
 import { status } from "@/api/http/status";
-import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import {
+  createOrgAISettingsGetter,
+  loadOrgSettingsForAuth,
+} from "@/api/lib/ai-config-loader";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import type { AccountCapabilityAuthority } from "@/api/lib/auth/account-export-policy";
 import type {
@@ -61,13 +64,12 @@ const recorderFactory =
  * The member an MCP session proved, in the shape a browser session proves
  * one. Identity and databases are rebound to an operation-local authorization
  * snapshot, the member role carries the credential's own permission set
- * (`mcpMemberAuthority`), and the org AI config is loaded on an actual invoke
- * only (one indexed `organization_settings` read).
+ * (`mcpMemberAuthority`), and only AI consumers load organization settings.
  */
-const mcpMemberCaller = async (
+const mcpMemberCaller = (
   context: McpRequestResources,
   request: Request,
-): Promise<MemberCaller> => {
+): MemberCaller => {
   // Executable gateway contexts must provide an operation-local scope. The
   // session-authenticated chat projection omits it because that surface never
   // dispatches generic capabilities; reaching this path without one is an
@@ -84,12 +86,13 @@ const mcpMemberCaller = async (
     organizationId: context.organizationId,
     userId: context.userId,
   };
-  const orgSettings = await (context.testDependencies?.loadOrgSettingsForAuth?.(
-    reader,
-  ) ??
-    operationDatabaseScope.scopedDb(
-      async (tx) => await loadOrgSettingsForAuth(tx, reader),
-    ));
+  const getOrgAISettings = createOrgAISettingsGetter(
+    async () =>
+      await (context.testDependencies?.loadOrgSettingsForAuth?.(reader) ??
+        operationDatabaseScope.scopedDb(
+          async (tx) => await loadOrgSettingsForAuth(tx, reader),
+        )),
+  );
 
   return {
     user: { id: context.userId, email: context.userEmail },
@@ -126,7 +129,7 @@ const mcpMemberCaller = async (
     // The credential's attenuation travels with the role, so every check the
     // handler makes spends only what this credential was granted.
     memberRole: mcpMemberAuthority(context),
-    ...orgSettings,
+    getOrgAISettings,
     recordAuditEvent: context.recordAuditEvent,
     createAuditRecorder: recorderFactory(context, request, null),
   };
@@ -138,7 +141,7 @@ const mcpMemberCaller = async (
  * matter is one this session may use; its audit recorder defaults to that
  * matter, as a REST workspace route's does.
  */
-export const capabilityHandlerContext = async ({
+export const capabilityHandlerContext = ({
   capabilityId,
   idempotency,
   context,
@@ -152,7 +155,7 @@ export const capabilityHandlerContext = async ({
   input: { body: unknown; params: unknown; query: unknown };
   request: Request;
   workspaceId: SafeId<"workspace"> | undefined;
-}): Promise<CapabilityHandlerContext> => {
+}): CapabilityHandlerContext => {
   const headers = new Headers(rpcRequest.headers);
   if (idempotency === undefined) {
     headers.delete("Idempotency-Key");
@@ -164,7 +167,7 @@ export const capabilityHandlerContext = async ({
     headers,
     signal: rpcRequest.signal,
   });
-  const member = await mcpMemberCaller(context, request);
+  const member = mcpMemberCaller(context, request);
   if (
     workspaceId !== undefined &&
     !member.pinServerValidatedWorkspaceId(workspaceId)

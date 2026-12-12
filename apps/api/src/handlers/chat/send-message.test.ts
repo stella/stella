@@ -71,6 +71,7 @@ import {
 import { actionAdmissionErrorFor } from "@/api/tests/helpers/action-admission-error";
 import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import { testFileKey } from "@/api/tests/helpers/file-key";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -190,15 +191,6 @@ afterEach(() => {
 
 type SendMessageCtx = Parameters<typeof sendMessage.handler>[0];
 type SendMessageInput = SendMessageCtx["body"]["forwardedProps"];
-type ReadySendMessageCtx = Extract<
-  SendMessageCtx,
-  {
-    orgAIConfigStatus: Exclude<
-      SendMessageCtx["orgAIConfigStatus"],
-      "unreadable"
-    >;
-  }
->;
 
 const organizationId = toSafeId<"organization">(
   "00000000-0000-0000-0000-000000000001",
@@ -369,7 +361,7 @@ const createContext = ({
   truncateAfterMessageId?: SendMessageInput["truncateAfterMessageId"];
   turnIntent?: SendMessageInput["turnIntent"];
   transaction?: unknown;
-}): ReadySendMessageCtx => {
+}): SendMessageCtx => {
   const { safeDb, scopedDb } = createScopedDbMock(
     withRegistryCredentialQuery(transaction),
     {
@@ -394,7 +386,7 @@ const createContext = ({
     ...(runMode === undefined ? {} : { runMode }),
   };
 
-  return asTestRaw<ReadySendMessageCtx>({
+  return asTestRaw<SendMessageCtx>({
     body: {
       threadId,
       runId: "run-test",
@@ -413,11 +405,8 @@ const createContext = ({
     getActiveWorkspaceIds: async () => [activeWorkspaceId],
     getWorkspaceAccess: async () => null,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter({ orgAIConfig }),
     pinServerValidatedWorkspaceId: () => false,
-    promptCachingEnabled: false,
     recordAuditEvent: async () => {},
     request,
     route: "/v1/chat" satisfies ApiRoutePath,
@@ -459,10 +448,12 @@ test("unreadable settings reject a chat turn before provider work", async () => 
   });
   const result = await send.handler({
     ...context,
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
-    promptCachingEnabled: null,
-    managedAIResidency: null,
+    getOrgAISettings: createTestOrgAISettingsGetter({
+      orgAIConfig: null,
+      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.unreadable,
+      promptCachingEnabled: null,
+      managedAIResidency: null,
+    }),
   });
   expect(result).toMatchObject({
     code: 503,
@@ -2243,7 +2234,9 @@ describe("assistant turn settlement", () => {
     const result = await send.handler({
       ...context,
       memberRole,
-      orgAIConfig: providerConfig,
+      getOrgAISettings: createTestOrgAISettingsGetter({
+        orgAIConfig: providerConfig,
+      }),
     });
     expect(streamResponse).toHaveBeenCalledTimes(1);
     if (onFinish === undefined) {

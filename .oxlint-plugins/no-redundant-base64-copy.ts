@@ -162,7 +162,12 @@ const byteEvidence = (context: Context, node: AstNode): ByteEvidence | null => {
   return hasByteAnnotation(definition.node.id) ? "binding" : null;
 };
 
-const base64Receiver = (node: ESTree.CallExpression) => {
+type EncodingTarget = {
+  receiver: unknown;
+  methodName: "toBase64" | "toHex";
+};
+
+const encodingTarget = (node: ESTree.CallExpression): EncodingTarget | null => {
   if (node.optional) {
     return null;
   }
@@ -172,18 +177,25 @@ const base64Receiver = (node: ESTree.CallExpression) => {
     return null;
   }
 
-  if (method.name === "toBase64" && node.arguments.length === 0) {
-    return method.receiver;
+  if (
+    (method.name === "toBase64" || method.name === "toHex") &&
+    node.arguments.length === 0
+  ) {
+    return { receiver: method.receiver, methodName: method.name };
   }
 
   const encoding = node.arguments.at(0);
   if (
     method.name === "toString" &&
     node.arguments.length === 1 &&
-    isStringLiteral(encoding) &&
-    encoding.value === "base64"
+    isStringLiteral(encoding)
   ) {
-    return method.receiver;
+    if (encoding.value === "base64") {
+      return { receiver: method.receiver, methodName: "toBase64" };
+    }
+    if (encoding.value === "hex") {
+      return { receiver: method.receiver, methodName: "toHex" };
+    }
   }
 
   return null;
@@ -239,12 +251,18 @@ export default eslintCompatPlugin({
         messages: {
           redundant:
             "Buffer.from() copies these bytes before Base64 encoding. Encode the original bytes directly with .toBase64().",
+          redundantHex:
+            "Buffer.from() copies these bytes before hex encoding. Encode the original bytes directly with .toHex().",
         },
       },
       createOnce(context) {
         return {
           CallExpression(node) {
-            const argument = copiedBytes(context, base64Receiver(node));
+            const target = encodingTarget(node);
+            if (target === null) {
+              return;
+            }
+            const argument = copiedBytes(context, target.receiver);
             if (argument === null) {
               return;
             }
@@ -256,7 +274,8 @@ export default eslintCompatPlugin({
 
             const report = {
               node,
-              messageId: "redundant",
+              messageId:
+                target.methodName === "toHex" ? "redundantHex" : "redundant",
             } as const;
 
             if (
@@ -281,7 +300,8 @@ export default eslintCompatPlugin({
 
             context.report({
               ...report,
-              fix: (fixer) => fixer.replaceText(node, `${receiver}.toBase64()`),
+              fix: (fixer) =>
+                fixer.replaceText(node, `${receiver}.${target.methodName}()`),
             });
           },
         };

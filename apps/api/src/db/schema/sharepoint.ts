@@ -152,6 +152,8 @@ const SHAREPOINT_FILE_LINK_STATUSES = [
   SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable,
   SHAREPOINT_FILE_LINK_STATUS.accessLost,
   SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+  SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
+  SHAREPOINT_FILE_LINK_STATUS.pushRefused,
 ] as const;
 const SHAREPOINT_FILE_LINK_FAILURES = [
   SHAREPOINT_FILE_LINK_FAILURE.notAFile,
@@ -361,6 +363,22 @@ export const sharepointFileLinks = p.pgTable(
           required: [table.seenEtag, table.seenAt, table.failureCode],
           absent: [table.observedAt],
         },
+        push_blocked: {
+          absent: [
+            table.seenEtag,
+            table.seenAt,
+            table.observedAt,
+            table.failureCode,
+          ],
+        },
+        push_refused: {
+          absent: [
+            table.seenEtag,
+            table.seenAt,
+            table.observedAt,
+            table.failureCode,
+          ],
+        },
       },
     }),
     p.pgPolicy("sharepoint_file_links_owner", {
@@ -388,7 +406,7 @@ export const SHAREPOINT_PUSH_ATTEMPT_STATUS = {
   started: "started",
   /** SharePoint holds the version's bytes. */
   committed: "committed",
-  /** SharePoint refused the version; the file is as it was. */
+  /** No write of the version was confirmed; `errorCode` says why. */
   refused: "refused",
 } as const;
 export type SharepointPushAttemptStatus =
@@ -443,7 +461,7 @@ export const sharepointPushAttempts = p.pgTable(
     pushedEtag: p.text("pushed_etag"),
     /** `committed`: the file's cTag after the write, when Graph reports one. */
     pushedCtag: p.text("pushed_ctag"),
-    /** `refused`: why SharePoint refused the write. */
+    /** `refused`: why the write was refused or could not be confirmed. */
     errorCode: p
       .text("error_code", { enum: SHAREPOINT_WRITE_REFUSALS })
       .$type<SharepointWriteRefusalKind>(),

@@ -110,6 +110,7 @@ export const loadOrganizationRegistryCredentialRows = async (
 ) =>
   await tx.query.businessRegistryCredentials.findMany({
     where: { organizationId: { eq: organizationId } },
+    columns: { registry: true, ciphertext: true, iv: true },
     limit: BUSINESS_REGISTRY_CREDENTIAL_SLUGS.length,
   });
 

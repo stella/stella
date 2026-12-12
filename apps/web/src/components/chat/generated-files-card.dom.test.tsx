@@ -30,7 +30,8 @@ const {
   parseDownloadFileName,
   splitFileNameForTruncation,
 } = await import("@/components/chat/generated-files-card.logic");
-const { userFileContentUrl } = await import("@/lib/user-files");
+const { apiFileUrl, USER_FILE_RENDITION } =
+  await import("@/lib/files/api-file-source");
 
 afterEach(() => {
   cleanup();
@@ -155,7 +156,11 @@ describe("GeneratedFilesCard", () => {
     expect(view.getByText("1 file created")).toBeTruthy();
     expect(view.getByText(/Word document · 525 kB/u)).toBeTruthy();
 
-    const expectedContentUrl = userFileContentUrl("file_lease_1");
+    const expectedContentUrl = apiFileUrl({
+      type: "user_file",
+      fileId: "file_lease_1",
+      rendition: USER_FILE_RENDITION.content,
+    });
     const openLink = view.getByRole("link", { name: "lease-agreement.docx" });
     expect(openLink.getAttribute("href")).toBe(expectedContentUrl);
     expect(openLink.querySelector("bdi")?.textContent).toBe(

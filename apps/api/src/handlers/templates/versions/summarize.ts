@@ -70,16 +70,16 @@ export const createTemplateVersionSummarize = (
   createSafeRootHandler(
     config,
     async function* ({
-      orgAIConfigStatus,
       modelAdmission,
       scopedDb,
       session,
       params,
       safeDb,
       user,
-      orgAIConfig,
-      managedAIResidency,
+      getOrgAISettings,
     }) {
+      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
+        await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

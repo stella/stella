@@ -16,6 +16,7 @@ import {
   SHAREPOINT_WRITE_REFUSAL,
 } from "@stll/api-contract/sharepoint";
 import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
+import { Temporal } from "@stll/time";
 
 import {
   BACKGROUND_RETRY_AFTER_MAX_MS,
@@ -38,9 +39,23 @@ const UPLOAD_JSON_MAX_BYTES = 64 * 1024;
 const FRAGMENT_ATTEMPTS = 3;
 /** Graph may forget a session (it expires); the write starts one again. */
 const SESSION_STARTS = 2;
+/** A write sends no fragment once it has run this long. */
+const UPLOAD_BUDGET_MS = 8 * 60_000;
+/**
+ * How long after it starts a write can still commit: the last fragment it
+ * sends may take its whole timeout. A caller that waits this long before it
+ * writes the same file again cannot race the earlier write.
+ */
+export const UPLOAD_COMMIT_WINDOW_MS = UPLOAD_BUDGET_MS + FRAGMENT_TIMEOUT_MS;
 const RETRYABLE_FRAGMENT_STATUSES = new Set([416, 500, 502, 504]);
 
-/** Why a write did not land; SharePoint holds what it held before. */
+/**
+ * Why a write was not confirmed. No kind proves SharePoint holds what it
+ * held before: a commit whose answer was lost is followed by a new session,
+ * and the write reports that session's refusal (see
+ * `uploadDriveItemContent`). `remoteChanged` and `upstream` are the usual
+ * ones.
+ */
 export type SharepointWriteRefusal =
   /** The item no longer carries the tag the write was based on. */
   | { kind: typeof SHAREPOINT_WRITE_REFUSAL.remoteChanged }
@@ -81,7 +96,7 @@ export const writeRefusalError = (
         status: 409,
         code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
         message:
-          "The SharePoint file changed since the last sync; nothing was written",
+          "The SharePoint file changed since the last sync; this version was not confirmed written",
         hint: "Compare the SharePoint file with this version before writing again.",
       });
     case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
@@ -323,8 +338,8 @@ const readUploadHostAnswer = async ({
     case 404:
       await discard(response);
       return { type: FRAGMENT_ANSWER.sessionGone };
-    // The item changed while the bytes were on their way: Graph checks the
-    // session's `If-Match` again when it commits.
+    // The upload host's answer when the item changed while the bytes were on
+    // their way.
     case 409:
     case 412:
       await discard(response);
@@ -371,6 +386,11 @@ type UploadHostRequest = {
   fragment: { start: number; end: number } | null;
 };
 
+type SendFragmentsOptions = Omit<UploadHostRequest, "fragment"> & {
+  /** Epoch milliseconds after which no fragment is sent. */
+  deadline: number;
+};
+
 const sendToUploadHost = async ({
   uploadUrl,
   itemId,
@@ -380,14 +400,14 @@ const sendToUploadHost = async ({
   const sent = await fetchSharepointFileHost(
     uploadUrl,
     fragment === null
-      ? { method: "GET", timeoutMs: FRAGMENT_TIMEOUT_MS }
+      ? { method: "GET", timeout: { type: "headers", ms: FRAGMENT_TIMEOUT_MS } }
       : {
           method: "PUT",
           headers: {
             "Content-Range": `bytes ${fragment.start}-${fragment.end - 1}/${bytes.byteLength}`,
           },
           body: bytes.subarray(fragment.start, fragment.end),
-          timeoutMs: FRAGMENT_TIMEOUT_MS,
+          timeout: { type: "headers", ms: FRAGMENT_TIMEOUT_MS },
         },
   );
   return Result.isError(sent)
@@ -397,6 +417,24 @@ const sendToUploadHost = async ({
         itemId,
         total: bytes.byteLength,
       });
+};
+
+/**
+ * Cancels a session that ended without a commit. While a file is locked,
+ * Graph refuses a new session on it for as long as an earlier one is open,
+ * so a session left behind would turn the next write's refusal from the lock
+ * into an upstream failure. Best effort: the session expires on its own, the
+ * write's refusal stands whatever this answers, and a failure is not
+ * reported, because the upload URL carries the grant.
+ */
+const cancelUploadSession = async (uploadUrl: URL): Promise<void> => {
+  const sent = await fetchSharepointFileHost(uploadUrl, {
+    method: "DELETE",
+    timeout: { type: "headers", ms: GRAPH_WRITE_TIMEOUT_MS },
+  });
+  if (Result.isOk(sent)) {
+    await discard(sent.value);
+  }
 };
 
 const SESSION_END = {
@@ -419,11 +457,21 @@ const sendFragments = async ({
   uploadUrl,
   itemId,
   bytes,
-}: Omit<UploadHostRequest, "fragment">): Promise<SessionEnd> => {
+  deadline,
+}: SendFragmentsOptions): Promise<SessionEnd> => {
   let offset = 0;
+  // The furthest byte the session has asked for. A session that asks for
+  // earlier bytes again is replayed, which is not progress.
+  let reached = 0;
   let failures = 0;
-  // Each pass either moves `offset` forward or spends one of the failures.
+  // Each pass either moves `reached` forward or spends one of the failures.
   while (failures < FRAGMENT_ATTEMPTS) {
+    if (Temporal.Now.instant().epochMilliseconds >= deadline) {
+      return {
+        type: SESSION_END.refused,
+        refusal: upstream("The SharePoint upload ran out of time"),
+      };
+    }
     const end = Math.min(offset + UPLOAD_FRAGMENT_BYTES, bytes.byteLength);
     const answer = await sendToUploadHost({
       uploadUrl,
@@ -443,7 +491,8 @@ const sendFragments = async ({
       case FRAGMENT_ANSWER.refused:
         return { type: SESSION_END.refused, refusal: next.refusal };
       case FRAGMENT_ANSWER.accepted:
-        failures = next.nextOffset > offset ? 0 : failures + 1;
+        failures = next.nextOffset > reached ? 0 : failures + 1;
+        reached = Math.max(reached, next.nextOffset);
         offset = next.nextOffset;
         break;
       case FRAGMENT_ANSWER.retry:
@@ -464,9 +513,12 @@ const sendFragments = async ({
  * Replaces the item's content with `bytes` if it still carries `ifMatch`,
  * and returns the tags the commit gave it. The write lands whole or not at
  * all. A lost answer can hide a commit: the session is gone either way, and
- * the session started again is refused as `remote_changed`, or the write
- * gives up as `upstream`. After those two the caller cannot tell whether its
- * bytes landed.
+ * the session started again is refused, as `remote_changed` unless Graph
+ * refuses it sooner for another reason (throttling, a lock), or the write
+ * gives up as `upstream`. A refusal therefore does not tell the caller that
+ * its bytes did not land. A session that ends refused is cancelled, so it
+ * does not stand in the way of the next write. No commit comes later than
+ * `UPLOAD_COMMIT_WINDOW_MS` after the call.
  */
 export const uploadDriveItemContent = async (
   options: UploadContentOptions,
@@ -474,6 +526,7 @@ export const uploadDriveItemContent = async (
   if (options.bytes.byteLength === 0) {
     return panic("An upload session cannot carry an empty file");
   }
+  const deadline = Temporal.Now.instant().epochMilliseconds + UPLOAD_BUDGET_MS;
   for (let start = 0; start < SESSION_STARTS; start += 1) {
     const uploadUrl = await createUploadSession(options);
     if (Result.isError(uploadUrl)) {
@@ -483,12 +536,15 @@ export const uploadDriveItemContent = async (
       uploadUrl: uploadUrl.value,
       itemId: options.itemId,
       bytes: options.bytes,
+      deadline,
     });
     switch (end.type) {
       case SESSION_END.committed:
         return Result.ok(end.item);
       case SESSION_END.refused:
+        await cancelUploadSession(uploadUrl.value);
         return Result.err(end.refusal);
+      // Graph no longer knows the session: there is nothing to cancel.
       case SESSION_END.gone:
         continue;
       default:

@@ -29,10 +29,7 @@ export const createVisualStore =
       runtime,
       policy: VISUAL_INNER_POLICY,
     });
-    if (
-      new TextEncoder().encode(document).byteLength >
-      GENERATED_VISUAL_LIMITS.documentBytes
-    ) {
+    if (Buffer.byteLength(document) > GENERATED_VISUAL_LIMITS.documentBytes) {
       return Result.err(
         new ChatToolError({
           kind: "invalid-input",

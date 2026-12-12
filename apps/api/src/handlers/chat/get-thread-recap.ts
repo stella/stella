@@ -111,16 +111,19 @@ export const createGetThreadRecap = (
   createSafeRootHandler(config, async function* (ctx) {
     const {
       getWorkspaceAccess,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
+      getOrgAISettings,
       params: { threadId },
-      promptCachingEnabled,
       query: { workspaceId },
       safeDb,
       session,
       user,
     } = ctx;
+    const {
+      orgAIConfig,
+      managedAIResidency,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.ok<ThreadRecapResult>({ recap: null });
     }

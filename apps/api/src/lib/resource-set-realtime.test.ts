@@ -14,7 +14,6 @@ import createClaimRecheck from "@/api/handlers/lists/verifications/claim-recheck
 import addWorkspaceMember from "@/api/handlers/workspaces/members/add";
 import removeWorkspaceMember from "@/api/handlers/workspaces/members/remove";
 import { status } from "@/api/http/status";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   ACCOUNT_ACCESS,
   createSafeHandler,
@@ -34,6 +33,7 @@ import {
   workspaceResourceSetUpdates,
 } from "@/api/lib/resource-set-realtime";
 import { WRITE_TOOL_REALTIME } from "@/api/mcp/tool-realtime";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -136,10 +136,7 @@ const requestContext = ({
   getAccessibleWorkspaces: async () => [],
   getWorkspaceAccess: async () => null,
   pinServerValidatedWorkspaceId: () => false,
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  managedAIResidency: "eu" as const,
-  promptCachingEnabled: false,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: noopAuditRecorder,
   createAuditRecorder: () => noopAuditRecorder,
 });

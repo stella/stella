@@ -65,7 +65,6 @@ import updateInvoice from "@/api/handlers/invoices/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -124,6 +123,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -498,9 +498,7 @@ const memberContext = ({
     createAuditRecorder: () => recordAuditEvent,
     recordAuditEvent,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     request: new Request("https://example.test/invoice/sends", {
       method: "POST",
       headers:

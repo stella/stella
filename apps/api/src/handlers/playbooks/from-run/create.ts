@@ -98,15 +98,12 @@ const createPlaybookFromRun = createSafeRootHandler(
     body: { name, runId, workspaceId },
     getActiveWorkspaceIds,
     getWorkspaceAccess,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    promptCachingEnabled,
     recordAuditEvent,
     safeDb,
     scopedDb,
     session,
     user,
+    getOrgAISettings,
   }) {
     const organizationId = session.activeOrganizationId;
 
@@ -206,6 +203,12 @@ const createPlaybookFromRun = createSafeRootHandler(
     const accessibleWorkspaceIds = yield* Result.await(
       Result.tryPromise(async () => await getActiveWorkspaceIds()),
     );
+    const {
+      managedAIResidency,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
     const createdResult = yield* createPlaybookDefinitionHandler({
       admitModelAction: createModelActionAdmitter({
         organizationId,

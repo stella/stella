@@ -27,7 +27,6 @@ import {
 import type { InvoiceStatus } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { exportPaidDate } from "@/api/lib/billing/invoice-export-records";
 import {
@@ -41,6 +40,7 @@ import { cents } from "@/api/lib/money";
 import { effectiveOrganizationTimeZone } from "@/api/lib/organization-time-zone";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { isRecord } from "@/api/lib/type-guards";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import {
   removeIssuingSeller,
   seedIssuingSeller,
@@ -209,11 +209,8 @@ const run = async (
       query: {},
       createAuditRecorder: () => recordAuditEvent,
       memberRole: sessionMemberRole("owner"),
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-      managedAIResidency: "eu" as const,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       params: { workspaceId, ...params },
-      promptCachingEnabled: false,
       recordAuditEvent,
       request: new Request(`https://example.test/workspaces/${workspaceId}`),
       route,

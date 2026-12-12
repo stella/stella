@@ -134,13 +134,12 @@ export const createDocumentTranslationRunHandler = ({
     config,
     async function* ({
       body,
-      orgAIConfig,
-      orgAIConfigStatus,
       recordAuditEvent,
       safeDb,
       session,
       user,
       workspaceId,
+      getOrgAISettings,
     }) {
       if (!isExecutableTranslationCombination(body.output, body.engine)) {
         return Result.err(
@@ -196,19 +195,23 @@ export const createDocumentTranslationRunHandler = ({
         }
       }
 
-      if (body.engine === DOCUMENT_TRANSLATION_ENGINE.AI) {
-        const accessError = memberAIAccessError(orgAIConfigStatus);
+      const settings =
+        body.engine === DOCUMENT_TRANSLATION_ENGINE.AI
+          ? await getOrgAISettings()
+          : null;
+      if (settings !== null) {
+        const accessError = memberAIAccessError(settings.orgAIConfigStatus);
         if (accessError) {
           return Result.err(accessError);
         }
       }
       const authorization = await authorizeUsage({
         metering:
-          body.engine === DOCUMENT_TRANSLATION_ENGINE.AI
+          settings !== null
             ? { actionType: "doc_review", modelTask: "chat" }
             : null,
         organizationId,
-        orgAIConfig,
+        orgAIConfig: settings?.orgAIConfig ?? null,
         workspaceId,
         userId: user.id,
         safeDb,

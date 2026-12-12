@@ -11,6 +11,12 @@ Buffer.from(encodeStateAsUpdate(doc)).toBase64();
 // expect-error: no-redundant-base64-copy/no-redundant-base64-copy
 Buffer.from(new Uint8Array(32)).toString("base64");
 
+// expect-error: no-redundant-base64-copy/no-redundant-base64-copy
+Buffer.from(new Uint8Array(32)).toHex();
+
+// expect-error: no-redundant-base64-copy/no-redundant-base64-copy
+Buffer.from(new Uint8Array(32)).toString("hex");
+
 // expect-clean: no-redundant-base64-copy/no-redundant-base64-copy
 Buffer.from("text").toBase64();
 

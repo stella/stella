@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.113.0
+
+### Minor Changes
+
+- [#10784](https://github.com/stella/stella/pull/10784) [`3c3ec7c`](https://github.com/stella/stella/commit/3c3ec7c3f60857ca2787ce2be500e21048a64e66) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Badge` takes `tone="media"` for a label drawn on a picture (a file's format on its preview): opaque, so the image behind never shows through. `BadgeTone` gains `"media"`. A `Button` with `focusRing="inside"` now draws its ring as an inset outline, which paints above the button's content, so an image filling the button no longer hides it.
+
 ## 0.112.0
 
 ### Minor Changes

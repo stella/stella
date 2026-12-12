@@ -298,11 +298,12 @@ import { chatRefusal, isDisplayableAPIError } from "@/lib/errors/api";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import {
-  getUserFileContentUrl,
-  getUserFileThumbnailUrl,
-} from "@/lib/user-files";
+  apiFileUrl,
+  USER_FILE_RENDITION,
+  userFileOf,
+} from "@/lib/files/api-file-source";
+import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { downloadFile } from "@/lib/utils";
 
 type OlderMessagePagingOptions = {
@@ -1406,22 +1407,24 @@ const MessageAttachments = ({
         const filename = getAttachmentFilename(part);
         const mimeType = getAttachmentMimeType(part);
         const key = `${filename ?? "attachment"}-${index}`;
-        const contentUrl = getUserFileContentUrl(url);
+        const content = userFileOf(url, USER_FILE_RENDITION.content);
+        const contentUrl = content === null ? null : apiFileUrl(content);
         const fallbackLabel = t("chat.attachment");
-        if (IMAGE_MEDIA_TYPES.includes(mimeType) && contentUrl) {
+        if (IMAGE_MEDIA_TYPES.includes(mimeType) && content !== null) {
           // The backend sets `placeholder` (a blur data URL) only when a
           // thumbnail was generated, so its presence doubles as "serve the
           // smaller thumbnail instead of the full original."
           const placeholder = getAttachmentPlaceholder(part);
-          const imageSrc = placeholder
-            ? (getUserFileThumbnailUrl(url) ?? contentUrl)
-            : contentUrl;
+          const thumbnail = placeholder
+            ? userFileOf(url, USER_FILE_RENDITION.thumbnail)
+            : null;
           return (
             <ChatImageAttachment
               alt={filename ?? t("chat.attachedImage")}
-              fullSrc={contentUrl}
+              full={{ type: "api_file", file: content }}
               key={key}
-              thumbnailSrc={imageSrc}
+              mimeType={mimeType}
+              thumbnail={{ type: "api_file", file: thumbnail ?? content }}
               thumbnailStyle={
                 placeholder
                   ? {
@@ -1457,8 +1460,8 @@ const MessageAttachments = ({
         // As for images, `placeholder` marks a generated thumbnail (a
         // document's first page); a file without one keeps its chip.
         const placeholder = getAttachmentPlaceholder(part);
-        const thumbnailUrl = getUserFileThumbnailUrl(url);
-        if (placeholder !== undefined && thumbnailUrl !== null) {
+        const thumbnail = userFileOf(url, USER_FILE_RENDITION.thumbnail);
+        if (placeholder !== undefined && thumbnail !== null) {
           return (
             <ChatThumbnailCard
               filename={title}
@@ -1467,7 +1470,7 @@ const MessageAttachments = ({
               notice={notice}
               open={open}
               placeholder={placeholder}
-              thumbnailSrc={thumbnailUrl}
+              thumbnail={{ type: "api_file", file: thumbnail }}
             />
           );
         }

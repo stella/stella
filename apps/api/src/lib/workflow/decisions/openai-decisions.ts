@@ -331,9 +331,7 @@ export const createOpenAIDecisionsClient = ({
         );
       }
       const body = serializeOpenAIDecisionRequest({ state, model, questions });
-      if (
-        new TextEncoder().encode(body).byteLength > SYSTEM_ONE_MAX_REQUEST_BYTES
-      ) {
+      if (Buffer.byteLength(body) > SYSTEM_ONE_MAX_REQUEST_BYTES) {
         return Result.err(
           new SystemOneError({
             kind: "invalid_request",

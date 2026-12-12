@@ -3,10 +3,10 @@ import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
-  USER_FILE_DELIVERY,
-  type UserFileDelivery,
-  userFileLinkSchema,
-} from "@stll/api-contract/user-file-url";
+  LINK_DELIVERY,
+  type LinkDelivery,
+  storageLinkSchema,
+} from "@stll/api-contract/storage-link";
 import { Temporal } from "@stll/time";
 
 import { auditLogs, userFiles } from "@/api/db/schema";
@@ -80,7 +80,7 @@ type FileId = Parameters<
 >[0]["params"]["fileId"];
 
 /** The route's answer to the signed-in member, as `delivery` asks for it. */
-const read = async (fileId: FileId, delivery: UserFileDelivery) => {
+const read = async (fileId: FileId, delivery: LinkDelivery) => {
   const request = new Request("https://example.test/content");
   return await readUserFileContent.handler(
     createTestHandlerContext<Parameters<typeof readUserFileContent.handler>[0]>(
@@ -107,7 +107,7 @@ const read = async (fileId: FileId, delivery: UserFileDelivery) => {
 
 /** Where the route sends the browser, and what the signed link tells S3. */
 const deliveryOf = async (fileId: FileId) => {
-  const response = await read(fileId, USER_FILE_DELIVERY.redirect);
+  const response = await read(fileId, LINK_DELIVERY.redirect);
   if (!(response instanceof Response)) {
     throw new TypeError("Expected a redirect to the signed link");
   }
@@ -141,13 +141,13 @@ describe("delivering a stored chat file", () => {
 describe("handing a stored chat file's link to a token client", () => {
   test("answers the same signed link as JSON instead of a redirect, and audits it as one", async () => {
     const fileId = await storedFile("brief.pdf", "application/pdf");
-    const redirect = await read(fileId, USER_FILE_DELIVERY.redirect);
+    const redirect = await read(fileId, LINK_DELIVERY.redirect);
     if (!(redirect instanceof Response)) {
       throw new TypeError("Expected a redirect to the signed link");
     }
     const link = v.parse(
-      userFileLinkSchema,
-      await read(fileId, USER_FILE_DELIVERY.link),
+      storageLinkSchema,
+      await read(fileId, LINK_DELIVERY.link),
     );
     const redirected = new URL(redirect.headers.get("location") ?? "");
     const linked = new URL(link.url);
@@ -182,7 +182,7 @@ describe("handing a stored chat file's link to a token client", () => {
       owner: ids.userA2,
       threadId: ids.chatThreadWorkspaceA1UserA2,
     });
-    for (const delivery of Object.values(USER_FILE_DELIVERY)) {
+    for (const delivery of Object.values(LINK_DELIVERY)) {
       const answer = await read(fileId, delivery);
       expect(answer).toBeInstanceOf(HttpStatusResponse);
       if (answer instanceof HttpStatusResponse) {

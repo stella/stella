@@ -401,6 +401,8 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointSyncUnavailable",
   [SHAREPOINT_REFUSAL_CODE.notLinked]: "errors.apiCodes.sharepointNotLinked",
   [SHAREPOINT_REFUSAL_CODE.notSynced]: "errors.apiCodes.sharepointNotSynced",
+  [SHAREPOINT_REFUSAL_CODE.noFileContent]:
+    "errors.apiCodes.sharepointNoFileContent",
   [SHAREPOINT_REFUSAL_CODE.remoteDeleted]:
     "errors.apiCodes.sharepointRemoteDeleted",
   [SHAREPOINT_REFUSAL_CODE.linkChanged]:
