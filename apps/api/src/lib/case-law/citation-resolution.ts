@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] decision writes invalidate resolution through one owner; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] reopens and arrival probes skip jurisdictions no graph citer reaches; extracted citations are unchanged.
 /**
  * Citation resolution: link a citation to the decision it cites.
  *
