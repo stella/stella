@@ -108,10 +108,34 @@ const DECISIONS = () =>
 const landing: typeof putCorpusPacks = async () =>
   await Promise.resolve(Result.ok(undefined));
 
-const opened: BulkLoadWriteDoor = async (work) => ({
-  type: "ran",
-  value: await work(scopedDb, new AbortController().signal),
-});
+const folded = {
+  outcome: "done",
+  deltas: 4,
+  calendarDeltas: 3,
+  steps: 1,
+} as const;
+const lane = { foldPopulation: async () => await Promise.resolve(folded) };
+const withFold =
+  (
+    foldPopulation: typeof lane.foldPopulation,
+    signal = new AbortController().signal,
+  ): BulkLoadWriteDoor =>
+  async (work) => ({
+    type: "ran",
+    value: await work(scopedDb, signal, { foldPopulation }),
+  });
+const opened = withFold(lane.foldPopulation);
+
+const trackingFolds = () => {
+  let calls = 0;
+  return {
+    calls: () => calls,
+    write: withFold(async () => {
+      calls += 1;
+      return await lane.foldPopulation();
+    }),
+  };
+};
 
 const NORMAL: Verdict = { kind: "normal", signals: [] };
 
@@ -199,7 +223,7 @@ test("a run killed after a committed chunk resumes from the ledger, loads every 
   // The task dies right after its third write committed, before it hears back.
   const dying: BulkLoadWriteDoor = async (work) => {
     calls += 1;
-    const value = await work(scopedDb, new AbortController().signal);
+    const value = await work(scopedDb, new AbortController().signal, lane);
     if (calls === 3) {
       throw new Error("The task was stopped");
     }
@@ -567,6 +591,7 @@ test("a part of another adapter's decisions is refused before admission", async 
 });
 
 test("rechecks pressure on grant and waits outside the lane", async () => {
+  const folds = trackingFolds();
   let calls = 0;
   let held = false;
   let stopped = false;
@@ -578,7 +603,7 @@ test("rechecks pressure on grant and waits outside the lane", async () => {
     }
     held = true;
     try {
-      return await opened(work);
+      return await folds.write(work);
     } finally {
       held = false;
     }
@@ -594,6 +619,7 @@ test("rechecks pressure on grant and waits outside the lane", async () => {
         expect(held).toBe(false);
         if (stopped) {
           expect(await storedDocuments()).toEqual([]);
+          expect(folds.calls()).toBe(0);
           sleptAtStop = true;
           stopped = false;
         }
@@ -613,9 +639,11 @@ test("rechecks pressure on grant and waits outside the lane", async () => {
 
 test("alternating normal and degraded pressure shrinks the preparation and finishes", async () => {
   const { governor, chunking } = runOptions();
+  const folds = trackingFolds();
   const preparationSizes: number[] = [];
   let verdictReads = 0;
   const run = runOptions({
+    write: folds.write,
     governor: {
       ...governor,
       readVerdict: async () => {
@@ -632,6 +660,11 @@ test("alternating normal and degraded pressure shrinks the preparation and finis
     },
   });
   expect(await runBulkLoadPart(run)).toMatchObject({ type: "loaded" });
+  expect(folds.calls()).toBe(
+    run.logs.filter(
+      ({ event }) => event === "case_law.bulk_load.chunk_committed",
+    ).length,
+  );
   expect(preparationSizes.at(0)).toBe(chunking.initial);
   expect(preparationSizes.at(1)).toBeLessThan(chunking.initial);
   expect(await storedDocuments()).toEqual(plannedDocuments());
@@ -753,7 +786,7 @@ test("a lane deadline after commit keeps the chunk committed", async () => {
       return await opened(work);
     }
     const deadline = new AbortController();
-    const value = await work(scopedDb, deadline.signal);
+    const value = await work(scopedDb, deadline.signal, lane);
     deadline.abort(new DOMException("Lane work timed out", "TimeoutError"));
     deadline.signal.throwIfAborted();
     return { type: "ran", value };
@@ -773,10 +806,14 @@ test("a lane deadline after commit keeps the chunk committed", async () => {
 test("the lane deadline reaches pack staging and halves the chunk", async () => {
   const deadline = new AbortController();
   let calls = 0;
+  let prematureFolds = 0;
   const write: BulkLoadWriteDoor = async (work) => {
     calls += 1;
     return calls === 2
-      ? { type: "ran", value: await work(scopedDb, deadline.signal) }
+      ? await withFold(async () => {
+          prematureFolds += 1;
+          return await lane.foldPopulation();
+        }, deadline.signal)(work)
       : await opened(work);
   };
   let observedDeadline = false;
@@ -791,6 +828,7 @@ test("the lane deadline reaches pack staging and halves the chunk", async () => 
   const run = runOptions({ write, putPacks });
   expect((await runBulkLoadPart(run)).type).toBe("loaded");
   expect(observedDeadline).toBe(true);
+  expect(prematureFolds).toBe(0);
   expect(
     run.logs.some(({ event }) => event === "case_law.bulk_load.chunk_halved"),
   ).toBe(true);
@@ -922,8 +960,10 @@ test("a chunk refused at the same position on every try stops the run after its 
     await Promise.resolve(
       Result.err(new CorpusPackError({ message: "connection reset" })),
     );
-  const run = runOptions({ putPacks: lost });
+  const folds = trackingFolds();
+  const run = runOptions({ putPacks: lost, write: folds.write });
   const outcome = await runBulkLoadPart(run);
+  expect(folds.calls()).toBe(0);
   expect(outcome.type === "stopped" ? outcome.stop : outcome.type).toEqual({
     type: "attempts-exhausted",
     shardId: `${TEST_PART}-00000`,
@@ -958,4 +998,179 @@ test("a chunk refused at the same position on every try stops the run after its 
     walBytes: 0,
   });
   expect(await storedDocuments()).toEqual([]);
+});
+
+test("a stop on the lane recheck leaves the queues alone", async () => {
+  const folds = trackingFolds();
+  const { governor } = runOptions();
+  let reads = 0;
+  let now = governor.clock();
+  const run = runOptions({
+    write: folds.write,
+    governor: {
+      ...governor,
+      readVerdict: async () => {
+        reads += 1;
+        return await Promise.resolve(
+          reads === 1 ? NORMAL : { kind: "stop", signals: [] },
+        );
+      },
+      clock: () => {
+        const current = now;
+        if (reads === 2) {
+          now += governor.config.maxHeldMs;
+        }
+        return current;
+      },
+    },
+  });
+  expect(await runBulkLoadPart(run)).toMatchObject({
+    type: "stopped",
+    stop: { type: "governor-stopped" },
+  });
+  expect(reads).toBe(2);
+  expect(folds.calls()).toBe(0);
+  expect(await storedDocuments()).toEqual([]);
+});
+
+test("folds once per durable chunk and continues after a fold failure without retrying", async () => {
+  const positions: number[] = [];
+  const run = runOptions({
+    write: withFold(async () => {
+      positions.push((await storedDocuments()).length);
+      if (positions.length === 1) {
+        throw Object.assign(new Error("row contents"), { code: "55P03" });
+      }
+      return await lane.foldPopulation();
+    }),
+  });
+  expect(await runBulkLoadPart(run)).toMatchObject({
+    type: "loaded",
+    summary: { inserted: DECISIONS(), refusedTries: 0 },
+  });
+  const commits = run.logs.filter(
+    ({ event }) => event === "case_law.bulk_load.chunk_committed",
+  );
+  expect(commits.length).toBeGreaterThan(1);
+  let inserted = 0;
+  expect(positions).toEqual(
+    commits.map(({ fields }) => {
+      inserted += Number(fields["inserted"]);
+      return inserted;
+    }),
+  );
+  expect(commits.at(0)?.fields).toMatchObject({
+    foldMs: expect.any(Number),
+    outcome: "failed",
+  });
+  for (const { fields } of commits.slice(1)) {
+    expect(fields).toMatchObject({ foldMs: expect.any(Number), ...folded });
+  }
+  expect(
+    run.logs
+      .filter(
+        ({ event }) => event === "case_law.bulk_load.population_fold_failed",
+      )
+      .map(({ fields }) => fields),
+  ).toEqual([
+    {
+      shardId: `${TEST_PART}-00000`,
+      fromRecord: 0,
+      errorClass: "Error",
+      sqlState: "55P03",
+    },
+  ]);
+  expect(await storedDocuments()).toEqual(plannedDocuments());
+});
+
+test("aborting during the fold propagates the stop after the commit", async () => {
+  const stop = new AbortController();
+  const reason = new DOMException("Load stopped", "AbortError");
+  const run = runOptions({
+    signal: stop.signal,
+    write: withFold(async () => {
+      stop.abort(reason);
+      return await Promise.reject(reason);
+    }, stop.signal),
+  });
+  expect(await rejectionOf(runBulkLoadPart(run))).toBe(reason);
+  expect((await storedDocuments()).length).toBe(run.chunking.initial);
+  expect(run.logs.map(({ event }) => event)).not.toContain(
+    "case_law.bulk_load.population_fold_failed",
+  );
+});
+
+test("operator cancellation during the fold stops after one committed chunk", async () => {
+  const run = runOptions({
+    write: withFold(
+      async () =>
+        await Promise.reject(
+          Object.assign(new Error("canceling statement due to user request"), {
+            code: "57014",
+          }),
+        ),
+    ),
+  });
+  expect(await runBulkLoadPart(run)).toMatchObject({
+    type: "stopped",
+    stop: { type: "operator-cancelled", phase: "chunk" },
+    summary: { inserted: run.chunking.initial, refusedTries: 0 },
+  });
+  expect((await storedDocuments()).length).toBe(run.chunking.initial);
+});
+
+test("a failed chunk transaction never starts a fold", async () => {
+  const folds = trackingFolds();
+  let writes = 0;
+  const write: BulkLoadWriteDoor = async (work) => {
+    writes += 1;
+    if (writes !== 2) {
+      return await folds.write(work);
+    }
+    const failed: ScopedDb = async () =>
+      await Promise.reject(
+        Object.assign(new Error("canceling statement due to user request"), {
+          code: "57014",
+        }),
+      );
+    return await folds.write(
+      async (_, signal, laneWork) => await work(failed, signal, laneWork),
+    );
+  };
+  expect(await runBulkLoadPart(runOptions({ write }))).toMatchObject({
+    type: "stopped",
+    stop: { type: "operator-cancelled", phase: "chunk" },
+  });
+  expect(folds.calls()).toBe(0);
+  expect(await storedDocuments()).toEqual([]);
+});
+
+test("a fold statement timeout leaves the committed size and progress intact", async () => {
+  const run = runOptions({
+    write: withFold(
+      async () =>
+        await Promise.reject(
+          Object.assign(
+            new Error("canceling statement due to statement timeout"),
+            { code: "57014" },
+          ),
+        ),
+    ),
+  });
+  expect(await runBulkLoadPart(run)).toMatchObject({
+    type: "loaded",
+    summary: { inserted: DECISIONS(), refusedTries: 0 },
+  });
+  const failures = run.logs.filter(
+    ({ event }) => event === "case_law.bulk_load.population_fold_failed",
+  );
+  expect(failures.length).toBeGreaterThan(0);
+  expect(failures).toHaveLength(
+    run.logs.filter(
+      ({ event }) => event === "case_law.bulk_load.chunk_committed",
+    ).length,
+  );
+  expect(run.logs.map(({ event }) => event)).not.toContain(
+    "case_law.bulk_load.chunk_halved",
+  );
 });
