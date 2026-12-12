@@ -184,10 +184,11 @@ test("a work error retires the reservation and concurrent closes share completio
       expect(entry.state).toBe("fresh");
       expect(checks()).toBe(2);
     });
-    const closing = session.close();
-    expect(session.close()).toBe(closing);
-    await closing;
-    expect(closes()).toBe(2);
+    // A second close settles only once the first has released the backend.
+    const first = session.close();
+    const second = session.close().then(() => closes());
+    await first;
+    expect(await second).toBe(2);
   } finally {
     await dispose();
   }
@@ -204,6 +205,8 @@ test("a close waiting on a run reports the backend release, not the work", async
     gate.resolve(undefined);
     expect(await rejectionOf(running)).toBe(failure);
     expect(await rejectionOf(closing)).toBe(failure);
+    // Every later close shares that completion rather than starting another.
+    expect(await rejectionOf(failing.session.close())).toBe(failure);
     expect(failing.closes()).toBe(1);
   } finally {
     await failing.client.close();
@@ -219,7 +222,8 @@ test("a close waiting on a run reports the backend release, not the work", async
     const closing = healthy.session.close();
     gate.resolve(undefined);
     expect(await rejectionOf(running)).toBe(workError);
-    expect(await closing).toBeUndefined();
+    // Resolves: the work's own error never fails the close.
+    await closing;
     expect(healthy.closes()).toBe(1);
   } finally {
     await healthy.dispose();

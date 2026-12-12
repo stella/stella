@@ -300,8 +300,9 @@ const reserveLongRunningConnection = async ({
     return {
       handle,
       close,
-      batch: async (statement: string) =>
-        await connection.unsafe(statement).simple(),
+      batch: async (statement: string): Promise<void> => {
+        await connection.unsafe(statement).simple();
+      },
     };
   } catch (error) {
     await close();
@@ -309,7 +310,7 @@ const reserveLongRunningConnection = async ({
   }
 };
 
-type Release = { released: true } | { released: false; error: unknown };
+type Release = { released: true } | { released: false; error: Error };
 
 type Reservation = {
   handle: { db: Parameters<typeof assertDatabaseLoginPosture>[0] };
@@ -327,6 +328,9 @@ export const createDedicatedSession = <T extends Reservation>(
   /** How the last borrow released its backend, for a close() that waited. */
   let active: Promise<Release> | undefined;
   let closing: Promise<void> | undefined;
+  // Read through a call: a close() can start while a borrower awaits, which
+  // a narrowed read of the variable would not see.
+  const isClosing = () => closing !== undefined;
   const discard = async () => {
     const previous = current;
     current = undefined;
@@ -335,7 +339,12 @@ export const createDedicatedSession = <T extends Reservation>(
   const releaseBackend = async (): Promise<Release> => {
     const discarded = await Result.tryPromise({
       try: discard,
-      catch: (error: unknown) => error,
+      catch: (error: unknown) =>
+        error instanceof Error
+          ? error
+          : new Error("The dedicated session's backend did not release", {
+              cause: error,
+            }),
     });
     return discarded.isOk()
       ? { released: true }
@@ -367,15 +376,15 @@ export const createDedicatedSession = <T extends Reservation>(
         await assertDatabaseLoginPosture(current.handle.db);
       }
       signal.throwIfAborted();
-      let retired = false;
+      const retirement = { retired: false };
       const result = await work(current.handle, {
         state: fresh ? "fresh" : "reused",
         retire: () => {
-          retired = true;
+          retirement.retired = true;
         },
       });
       signal.throwIfAborted();
-      if (!closing && !retired && lifetime === "reusable") {
+      if (!isClosing() && !retirement.retired && lifetime === "reusable") {
         const { RELEASE_SESSION_ADVISORY_LOCKS_SQL } =
           await import("@/api/lib/db/aggregate-lock");
         // One round trip: reset the budgets and release recursive grants.
@@ -410,7 +419,7 @@ export const createDedicatedSession = <T extends Reservation>(
   };
   return {
     run,
-    close: () => {
+    close: async (): Promise<void> => {
       closing ??= (async () => {
         const waited = await active;
         if (waited?.released === false) {
@@ -418,7 +427,7 @@ export const createDedicatedSession = <T extends Reservation>(
         }
         await discard();
       })();
-      return closing;
+      await closing;
     },
   };
 };

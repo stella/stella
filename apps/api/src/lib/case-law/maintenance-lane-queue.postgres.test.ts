@@ -67,12 +67,13 @@ const lanesHeld = async (observer: SQL) => await sessionsOnLane(observer, true);
 const waitForBackendExit = async (observer: SQL, pid: number) =>
   await waitForExternalState({
     description: "the retired writer backend exits",
-    read: async () =>
-      (
-        await observer.unsafe("SELECT 1 FROM pg_stat_activity WHERE pid = $1", [
-          pid,
-        ])
-      ).length === 0,
+    read: async () => {
+      const rows: readonly unknown[] = await observer.unsafe(
+        "SELECT 1 FROM pg_stat_activity WHERE pid = $1",
+        [pid],
+      );
+      return rows.length === 0;
+    },
   });
 
 const waitUntilQueued = async (observer: SQL) =>
@@ -142,7 +143,7 @@ if (!databaseUrl || !runPostgresTests) {
             },
           });
           if (first.status !== "ran") {
-            return panic("Expected first grant");
+            panic("Expected first grant");
           }
           expect(checks()).toBe(1);
           expect(await lanesHeld(observer)).toBe(0);
@@ -232,7 +233,7 @@ if (!databaseUrl || !runPostgresTests) {
         try {
           const first = await enter();
           if (first.status !== "ran") {
-            return panic("Expected first grant");
+            panic("Expected first grant");
           }
           const held = await holdCaseLawMaintenanceLane({
             sql: openClient().sql,
@@ -245,7 +246,7 @@ if (!databaseUrl || !runPostgresTests) {
           }
           const next = await enter();
           if (next.status !== "ran") {
-            return panic("Expected next grant");
+            panic("Expected next grant");
           }
           expect(next.value).not.toBe(first.value);
         } finally {

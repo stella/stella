@@ -156,7 +156,7 @@ await runScriptWithErrorOutput(async () => {
     lockTimeout: CHUNK_LOCK_TIMEOUT_MS,
     clock,
   });
-  const outcome = await runBulkLoadPart({
+  const loading = runBulkLoadPart({
     objects: s3.objects,
     tagLoaded: s3.tagLoaded,
     readExtractManifest: s3.readExtractManifest,
@@ -227,7 +227,14 @@ await runScriptWithErrorOutput(async () => {
       logger.info(event, { extract, part, ...fields });
     },
     signal: stop.signal,
-  }).finally(lane.close);
+  });
+  // The lane's backend is released whatever the load ended with.
+  let outcome: Awaited<typeof loading>;
+  try {
+    outcome = await loading;
+  } finally {
+    await lane.close();
+  }
   console.info(JSON.stringify({ mode: apply ? "apply" : "dry-run", outcome }));
   process.exit(outcome.type === "stopped" ? 2 : 0);
 });
