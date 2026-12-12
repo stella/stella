@@ -54,11 +54,15 @@ type ActiveStream = {
   controller: ReadableStreamDefaultController<Uint8Array>;
   closed: boolean;
   cancelled: boolean;
+  errored: boolean;
+  enqueuedEventIds: string[];
+  enqueuedDeltas: string[];
 };
 
 type ChatStreamHarness = {
   controller: AbortController;
   aborted: boolean;
+  abortedBeforeResponse: boolean;
   nextReqId: number;
   nextStreamId: number;
   nextEventNum: number;
@@ -92,6 +96,7 @@ type Reply = { op: Act["op"]; ok: boolean };
 
 type Snap = {
   aborted: boolean;
+  abortedBeforeResponse: boolean;
   totalRequests: number;
   failedRequests: number;
   badCommandHeaders: number;
@@ -99,8 +104,12 @@ type Snap = {
   activeStreams: {
     streamId: number;
     reqId: number;
+    turnId: string;
     closed: boolean;
     cancelled: boolean;
+    errored: boolean;
+    enqueuedEventIds: string[];
+    enqueuedDeltas: string[];
   }[];
   turnIds: string[];
   eventsBeforeTurn: number;
@@ -173,6 +182,7 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
     const h: ChatStreamHarness = {
       controller,
       aborted: false,
+      abortedBeforeResponse: false,
       nextReqId: 1,
       nextStreamId: 1,
       nextEventNum: 1,
@@ -267,11 +277,15 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
       if (h.aborted) {
         return { op: "abort", ok: false };
       }
+      if (h.turnIds.length === 0 && h.pendingRequests.length > 0) {
+        h.abortedBeforeResponse = true;
+      }
       h.aborted = true;
       h.controller.abort();
       for (const s of h.activeStreams) {
         if (!s.closed && !s.cancelled) {
           s.closed = true;
+          s.errored = true;
           s.controller.error(new DOMException("Aborted", "AbortError"));
         }
       }
@@ -316,6 +330,9 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
               controller: streamController,
               closed: false,
               cancelled: false,
+              errored: false,
+              enqueuedEventIds: [],
+              enqueuedDeltas: [],
             };
             h.activeStreams.push(entry);
           },
@@ -355,6 +372,8 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
         messageId: "m1",
         delta,
       })}\n\n`;
+      stream.enqueuedEventIds.push(eventId);
+      stream.enqueuedDeltas.push(delta);
       if (a.split) {
         const cut = Math.floor(frame.length / 2);
         stream.controller.enqueue(encoder.encode(frame.slice(0, cut)));
@@ -374,12 +393,14 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
     }
 
     stream.closed = true;
+    stream.errored = true;
     stream.controller.error(new TypeError("stream dropped"));
     await flushMicrotasks();
     return { op: "errorStream", ok: true };
   },
   observe: (h) => ({
     aborted: h.aborted,
+    abortedBeforeResponse: h.abortedBeforeResponse,
     totalRequests: h.totalRequests,
     failedRequests: h.failedRequests,
     badCommandHeaders: h.badCommandHeaders,
@@ -387,8 +408,12 @@ const chatStreamHost = host<ChatStreamHarness, Act, Reply, Snap>({
     activeStreams: h.activeStreams.map((s) => ({
       streamId: s.streamId,
       reqId: s.reqId,
+      turnId: s.turnId,
       closed: s.closed,
       cancelled: s.cancelled,
+      errored: s.errored,
+      enqueuedEventIds: [...s.enqueuedEventIds],
+      enqueuedDeltas: [...s.enqueuedDeltas],
     })),
     turnIds: [...h.turnIds],
     eventsBeforeTurn: h.eventsBeforeTurn,
@@ -488,8 +513,15 @@ export default test<
 
     if (snap.settled && snap.outcome !== null) {
       const expectedLastId = snap.deliveredEventIds.at(-1);
-      if (snap.aborted) {
-        // User abort ends cleanly as Result.ok (not an error) when it was the cause.
+      if (snap.abortedBeforeResponse) {
+        expect(snap.outcome.kind, "abort-before-response-returns-ok").toEqual(
+          "ok",
+        );
+        expect(
+          snap.outcome.lastEventId,
+          "abort-before-response-preserves-last-event-id",
+        ).toEqual(expectedLastId);
+      } else if (snap.aborted) {
         if (snap.outcome.kind === "ok") {
           expect(
             snap.outcome.lastEventId,
@@ -500,6 +532,20 @@ export default test<
         expect(snap.outcome.lastEventId, "ok-preserves-last-event-id").toEqual(
           expectedLastId,
         );
+        const winningTurn = snap.turnIds.at(0);
+        const winningStream = snap.activeStreams.find(
+          (s) => s.turnId === winningTurn && s.closed && !s.errored,
+        );
+        if (winningStream !== undefined) {
+          expect(
+            snap.deliveredDeltas,
+            "normal-close-delivered-all-enqueued-deltas",
+          ).toEqual(winningStream.enqueuedDeltas);
+          expect(
+            snap.outcome.lastEventId,
+            "normal-close-matches-enqueued-last-id",
+          ).toEqual(winningStream.enqueuedEventIds.at(-1));
+        }
       } else {
         expect(snap.outcome.lastEventId, "err-preserves-last-event-id").toEqual(
           expectedLastId,

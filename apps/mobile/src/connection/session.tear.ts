@@ -56,6 +56,7 @@ type SessionHarness = {
   presentedRefreshTokens: string[];
   callers: CallerRecord[];
   signedOutByUser: boolean;
+  clearCallsBeforeSignOut: number;
   externalRotationCount: number;
   clearCalls: number;
   writeCalls: number;
@@ -78,6 +79,7 @@ type Reply = { op: Act["op"]; ok: boolean };
 
 type Snap = {
   nowMs: number;
+  storedKind: "session" | "tombstone" | "empty";
   storedRefreshToken: string | undefined;
   isCurrent: boolean;
   pendingRefreshIds: number[];
@@ -89,6 +91,7 @@ type Snap = {
     token: string | null;
   }[];
   signedOutByUser: boolean;
+  clearCallsBeforeSignOut: number;
   externalRotationCount: number;
   clearCalls: number;
   writeCalls: number;
@@ -121,6 +124,7 @@ const sessionHost = host<SessionHarness, Act, Reply, Snap>({
       presentedRefreshTokens: [],
       callers: [],
       signedOutByUser: false,
+      clearCallsBeforeSignOut: 0,
       externalRotationCount: 0,
       clearCalls: 0,
       writeCalls: 0,
@@ -224,6 +228,12 @@ const sessionHost = host<SessionHarness, Act, Reply, Snap>({
       set signedOutByUser(v: boolean) {
         state.signedOutByUser = v;
       },
+      get clearCallsBeforeSignOut() {
+        return state.clearCallsBeforeSignOut;
+      },
+      set clearCallsBeforeSignOut(v: number) {
+        state.clearCallsBeforeSignOut = v;
+      },
       get externalRotationCount() {
         return state.externalRotationCount;
       },
@@ -296,6 +306,7 @@ const sessionHost = host<SessionHarness, Act, Reply, Snap>({
       if (h.signedOutByUser) {
         return { op: "signOut", ok: false };
       }
+      h.clearCallsBeforeSignOut = h.clearCalls;
       h.signedOutByUser = true;
       await h.store.begin().clear();
       await flushMicrotasks();
@@ -332,19 +343,29 @@ const sessionHost = host<SessionHarness, Act, Reply, Snap>({
     await flushMicrotasks();
     return { op: "settleRefresh", ok: true };
   },
-  observe: (h) => ({
-    nowMs: h.nowMs,
-    storedRefreshToken: h.stored?.refreshToken,
-    isCurrent: h.store.isCurrent(h.generation),
-    pendingRefreshIds: h.pendingRefreshes.map((r) => r.refreshId),
-    maxConcurrentRefreshes: h.maxConcurrentRefreshes,
-    presentedRefreshTokens: [...h.presentedRefreshTokens],
-    callers: h.callers.map((c) => ({ ...c })),
-    signedOutByUser: h.signedOutByUser,
-    externalRotationCount: h.externalRotationCount,
-    clearCalls: h.clearCalls,
-    writeCalls: h.writeCalls,
-  }),
+  observe: (h) => {
+    let storedKind: Snap["storedKind"] = "session";
+    if (h.stored === undefined) {
+      storedKind = "empty";
+    } else if (h.stored === null) {
+      storedKind = "tombstone";
+    }
+    return {
+      nowMs: h.nowMs,
+      storedKind,
+      storedRefreshToken: h.stored?.refreshToken,
+      isCurrent: h.store.isCurrent(h.generation),
+      pendingRefreshIds: h.pendingRefreshes.map((r) => r.refreshId),
+      maxConcurrentRefreshes: h.maxConcurrentRefreshes,
+      presentedRefreshTokens: [...h.presentedRefreshTokens],
+      callers: h.callers.map((c) => ({ ...c })),
+      signedOutByUser: h.signedOutByUser,
+      clearCallsBeforeSignOut: h.clearCallsBeforeSignOut,
+      externalRotationCount: h.externalRotationCount,
+      clearCalls: h.clearCalls,
+      writeCalls: h.writeCalls,
+    };
+  },
   close: async (h) => {
     for (const r of [...h.pendingRefreshes]) {
       r.reject(new TypeError("closed"));
@@ -415,16 +436,17 @@ export default test<
       expect(pendingCallers, "no-dangling-callers").toEqual(0);
     }
 
-    // After signOut, store.isCurrent is false, credentials are cleared, and no stale refresh resurrects them.
+    // After signOut, store.isCurrent is false, credentials are fully deleted (not left as tombstone), and signOut ran its own clear().
     if (snap.signedOutByUser) {
       expect(snap.isCurrent, "signed-out-not-current").toEqual(false);
+      expect(snap.storedKind, "signed-out-completed-deletion").toEqual("empty");
       expect(snap.storedRefreshToken, "signed-out-clears-credentials").toEqual(
         undefined,
       );
       assert(
-        snap.clearCalls >= 1,
-        "signed-out-ran-clear",
-        `expected clearCalls >= 1 after signOut, saw ${snap.clearCalls}`,
+        snap.clearCalls > snap.clearCallsBeforeSignOut,
+        "signed-out-ran-own-clear",
+        `expected clearCalls (${snap.clearCalls}) > clearCallsBeforeSignOut (${snap.clearCallsBeforeSignOut})`,
       );
     }
   },

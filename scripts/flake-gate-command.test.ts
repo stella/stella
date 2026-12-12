@@ -113,7 +113,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "apps/landing/package.json:test",
       },
       {
-        "command": "bun run test:bun && bun run test:tear",
+        "command": "bun run test:tear && bun run test:bun",
         "reason": "shell-syntax",
         "script": "apps/mobile/package.json:test",
       },
