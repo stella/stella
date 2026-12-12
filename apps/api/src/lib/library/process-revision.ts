@@ -26,10 +26,8 @@ import {
   LIBRARY_REVISION_PARSE_LIFECYCLE,
   NOOP_LIBRARY_TRANSITION_AUDIT,
 } from "@/api/lib/library/revision-transitions";
-import {
-  failureSink,
-  observeFailure,
-} from "@/api/lib/observability/observe-failure";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 import {
   extractLibraryRevisionCitations,
