@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "Recording the SharePoint-stored content hash after settlement only reconciles the hash on a write already audited as sharepoint_file_pushed."
+}

@@ -6,7 +6,8 @@
  * that attempt instead of writing blind. Every link write is fenced on
  * `generation`, so a late push cannot mark a newer version synced.
  * SharePoint may store other bytes than it was sent, so the hash the link
- * records after a write is of the file as read back.
+ * records after a write is of the file as read back; that one update is
+ * fenced on the record the write left instead (see `recordStoredHash`).
  */
 import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
@@ -61,19 +62,20 @@ import {
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition, transitionBatch } from "@/api/lib/db/transitions";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
 /** The longest a push reads back the file it wrote. */
 const STORED_READ_WINDOW_MS = 2 * 60_000;
 
 /**
- * A started attempt younger than this may still be uploading or reading the
- * written file back. An upload cannot commit past its window, the read-back
- * ends within its own, and the minute on top covers the claim that comes
- * before them, so an attempt older than this has an outcome to read.
+ * A started attempt younger than this may still be uploading. An upload
+ * cannot commit past its window, and the minute on top covers the claim that
+ * comes before it, so an attempt older than this has an outcome to read.
  */
-const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + STORED_READ_WINDOW_MS + 60_000;
+const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + 60_000;
 
 /** The link as the push read it; every write is fenced on `generation`. */
 export type PushableLink = {
@@ -427,10 +429,7 @@ type SettleOptions = AttemptSettlement & {
   /** The generation the claim took. */
   generation: number;
   written: UploadedDriveItem;
-  /**
-   * SHA-256 of the file as SharePoint stores it; of the bytes sent when the
-   * stored file could not be read; null keeps the hash the link holds.
-   */
+  /** SHA-256 of the bytes sent; the file SharePoint stores may differ. */
   contentHash: string | null;
 };
 
@@ -727,6 +726,67 @@ const readStoredHash = async ({
   return null;
 };
 
+type RecordStoredHashOptions = {
+  accessToken: AccessToken;
+  writer: PushWriter;
+  link: PushableLink;
+  /** The version the write settled. */
+  versionId: SafeId<"entityVersion">;
+  /** The tag the write left on the file. */
+  eTag: string;
+};
+
+/** A stored hash the database refused; the settled push stands. */
+const STORED_HASH_UNRECORDED = failureSink({
+  event: "sharepoint_push.stored_hash_unrecorded",
+  expected: [],
+});
+
+/**
+ * Replaces the hash of the bytes sent, which a settled write records, with
+ * the hash of the file SharePoint stored. It runs after the settlement, so a
+ * check meanwhile cannot take the link from the write.
+ *
+ * The update is fenced on what the link records of the write (its version and
+ * the tag it left), not on the generation: a later push refused without
+ * writing leaves that record and moves only the generation, and still gets
+ * the hash, while a newer write, a pull that took the file, or an unlink
+ * changes the record and keeps what changed it. It leaves the generation as
+ * it is, so a push that claimed the link meanwhile still settles.
+ *
+ * The write has landed and settled by then, so a failure here is reported
+ * and the push still answers that it pushed.
+ */
+const recordStoredHash = async ({
+  accessToken,
+  writer,
+  link,
+  versionId,
+  eTag,
+}: RecordStoredHashOptions): Promise<void> => {
+  const contentHash = await readStoredHash({ accessToken, link, eTag });
+  if (contentHash === null) {
+    return;
+  }
+  const written = await writer.safeDb(async (tx) => {
+    // audit: skip - corrects the hash of the write audited as sharepoint_file_pushed
+    await tx
+      .update(sharepointFileLinks)
+      .set({ remoteContentHash: contentHash, updatedAt: sql`now()` })
+      .where(
+        and(
+          eq(sharepointFileLinks.id, link.id),
+          eq(sharepointFileLinks.workspaceId, writer.workspaceId),
+          eq(sharepointFileLinks.syncedVersionId, versionId),
+          eq(sharepointFileLinks.remoteEtag, eTag),
+        ),
+      );
+  });
+  if (Result.isError(written)) {
+    observeFailure(written.error, { sink: STORED_HASH_UNRECORDED });
+  }
+};
+
 type ReadItemOptions = {
   accessToken: AccessToken;
   link: PushableLink;
@@ -812,18 +872,24 @@ const resolveUnknownOutcome = async ({
   }
   const origin = recognise({ attempt, item: item.value });
   switch (origin) {
-    case PUSH_ORIGIN.ours:
-      return (
-        await settlePushed({
-          ...settle,
-          written: { eTag: item.value.eTag, cTag: item.value.cTag },
-          contentHash: await readStoredHash({
-            accessToken,
-            link,
-            eTag: item.value.eTag,
-          }),
-        })
-      ).map(as(RESOLUTION.landed));
+    case PUSH_ORIGIN.ours: {
+      const { eTag, cTag } = item.value;
+      const settled = await settlePushed({
+        ...settle,
+        written: { eTag, cTag },
+        contentHash: null,
+      });
+      if (Result.isOk(settled) && settled.value.type === PUSH_OUTCOME.pushed) {
+        await recordStoredHash({
+          accessToken,
+          writer,
+          link,
+          versionId: attempt.entityVersionId,
+          eTag,
+        });
+      }
+      return settled.map(as(RESOLUTION.landed));
+    }
     case PUSH_ORIGIN.theirs:
       return (
         await settleRefused({
@@ -971,16 +1037,21 @@ const pushOnce = async ({
     start: null,
   };
   if (Result.isOk(written)) {
-    const stored = await readStoredHash({
-      accessToken,
-      link,
-      eTag: written.value.eTag,
-    });
-    return await settlePushed({
+    const settled = await settlePushed({
       ...settle,
       written: written.value,
-      contentHash: stored ?? sha256Hex(version.bytes),
+      contentHash: sha256Hex(version.bytes),
     });
+    if (Result.isOk(settled) && settled.value.type === PUSH_OUTCOME.pushed) {
+      await recordStoredHash({
+        accessToken,
+        writer,
+        link,
+        versionId: version.id,
+        eTag: written.value.eTag,
+      });
+    }
+    return settled;
   }
   const refusal = written.error;
   switch (refusal.kind) {
