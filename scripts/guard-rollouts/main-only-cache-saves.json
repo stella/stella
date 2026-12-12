@@ -1,0 +1,5 @@
+{
+  "id": "main-only-cache-saves",
+  "type": "full",
+  "check": ["bun", "test", "scripts/workflow-cache-policy.test.ts"]
+}

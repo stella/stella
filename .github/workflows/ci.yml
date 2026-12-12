@@ -6157,7 +6157,8 @@ jobs:
           platforms: linux/amd64
           push: false
           cache-from: type=gha,scope=legal-atlas-runner
-          cache-to: type=gha,mode=max,scope=legal-atlas-runner
+          # An empty value exports nothing.
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=legal-atlas-runner' || '' }}
 
       - *logout_ghcr
 
@@ -6247,9 +6248,10 @@ jobs:
           CHANNEL: prod
         run: bun scripts/desktop-release-step.ts stamp
 
-      - name: Cache Rust dependencies and build artifacts
+      - name: Restore Rust dependencies and build artifacts
+        id: rust-cache
         if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/cache
@@ -6290,6 +6292,18 @@ jobs:
         if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true')
         shell: pwsh
         run: ./scripts/ci/check-windows-delay-load.ps1 -Executable apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/stella-desktop.exe
+
+      # A reused receipt skips the restore and builds nothing to save.
+      - name: Save Rust dependencies and build artifacts
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outcome == 'success' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
       - name: Upload successful queue dry-run receipt
         if: success() && github.event_name == 'merge_group' && steps.receipt.outcome == 'success' && steps.receipt.outputs.key != ''
@@ -6388,6 +6402,7 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - name: Restore Rust build cache
+        id: rust-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -6445,7 +6460,7 @@ jobs:
         run: bash scripts/ci/wasm-license-audit.sh
 
       - name: Save Rust build cache
-        if: success()
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -6523,18 +6538,22 @@ jobs:
           targets: ${{ matrix.target }}
           components: clippy
 
+      # desktop-rust-tests saves this cache on main. desktop-rust-lint never
+      # runs in the main suites, so it restores the same one: Clippy reuses the
+      # dependency metadata that job's `cargo check` leaves in target/.
       - &desktop_rust_cache
-        name: Cache Rust dependencies and build artifacts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        name: Restore Rust dependencies and build artifacts
+        id: rust-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             ~/.cargo/git/db
             apps/desktop/src-tauri/target
-          key: ${{ runner.os }}-desktop-rust-${{ github.job }}-${{ matrix.target }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          key: ${{ runner.os }}-desktop-rust-desktop-rust-tests-${{ matrix.target }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-desktop-rust-${{ github.job }}-${{ matrix.target }}-
+            ${{ runner.os }}-desktop-rust-desktop-rust-tests-${{ matrix.target }}-
 
       # The locked crates download once, retried as a unit; every later
       # cargo command runs --frozen and never reaches the registry itself.
@@ -6643,6 +6662,17 @@ jobs:
         run: cargo doc --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --no-deps --target ${{ matrix.target }} --frozen
         env:
           RUSTDOCFLAGS: -D warnings
+
+      - name: Save Rust dependencies and build artifacts
+        if: github.ref == 'refs/heads/main' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
       - *merge_group_cancel
 

@@ -10,9 +10,11 @@ import { storeSaverCensus } from "./ci-store-save-policy";
 import { mainHeavyJobs } from "./main-heavy-plan";
 import {
   BUN_SETUP_EXEMPTIONS,
+  CACHE_SAVE_EXEMPTIONS,
   jobCachePolicy,
   MAIN_ONLY_BUN_CACHE_SAVE,
   usedBunSetupExemptions,
+  usedCacheSaveExemptions,
   workflowCacheProblems,
 } from "./workflow-cache-policy.ts";
 
@@ -211,11 +213,13 @@ test("all committed workflows and composite actions obey the shared cache policy
   ];
   expect(files.length).toBeGreaterThan(0);
   const exemptions: string[] = [];
+  const saveExemptions: string[] = [];
   const problems = files.flatMap((file) => {
     const workflow: unknown = Bun.YAML.parse(
       readFileSync(`${root}/${file}`, "utf-8"),
     );
     exemptions.push(...usedBunSetupExemptions(file, workflow));
+    saveExemptions.push(...usedCacheSaveExemptions(file, workflow));
     return workflowCacheProblems(workflow, file).map(
       (problem) => `${file}: ${problem}`,
     );
@@ -244,6 +248,7 @@ test("all committed workflows and composite actions obey the shared cache policy
       jobs: { composite: { steps: Reflect.get(runs, "steps") } },
     };
     exemptions.push(...usedBunSetupExemptions(file, workflow));
+    saveExemptions.push(...usedCacheSaveExemptions(file, workflow));
     problems.push(
       ...workflowCacheProblems(workflow, file).map(
         (problem) => `${file}: ${problem}`,
@@ -253,6 +258,215 @@ test("all committed workflows and composite actions obey the shared cache policy
   expect(problems).toEqual([]);
   // A listed exemption that no committed job needs any more must go.
   expect(exemptions.toSorted()).toEqual(BUN_SETUP_EXEMPTIONS.toSorted());
+  expect(saveExemptions.toSorted()).toEqual(CACHE_SAVE_EXEMPTIONS.toSorted());
+});
+
+const COMBINED_CACHE_PROBLEM =
+  "job 'fixture': actions/cache@fixture saves a cache on every ref; split it into actions/cache/restore and an actions/cache/save step whose if requires github.ref == 'refs/heads/main'";
+const unguardedSaveProblem = (reason: string) =>
+  `job 'fixture': ${reason}, which must be main-only; require github.ref == 'refs/heads/main' in the step's if (or make cache-to empty elsewhere), or list the step in UNGUARDED_CACHE_SAVES (scripts/workflow-cache-policy.ts) with why it may run on other refs`;
+
+test("ordinary jobs restore a cache on every ref and save it on main alone", () => {
+  const path = "target";
+  const problems = (step: object, job: object = {}, file?: string) =>
+    workflowCacheProblems(
+      { on: ["pull_request"], jobs: { fixture: { ...job, steps: [step] } } },
+      file,
+    );
+  expect(
+    problems({ uses: "actions/cache/restore@fixture", with: { path } }),
+  ).toEqual([]);
+  // A main-only combined step would not restore anywhere else.
+  for (const condition of [undefined, "github.ref == 'refs/heads/main'"]) {
+    expect(
+      problems({
+        uses: "actions/cache@fixture",
+        if: condition,
+        with: { path },
+      }),
+    ).toEqual([COMBINED_CACHE_PROBLEM]);
+  }
+  const writers = [
+    [{ uses: "actions/cache/save@fixture" }, "saves a cache"],
+    [{ uses: "$/.github/actions/ci-store-save" }, "saves a cache"],
+    [{ uses: "./.github/actions/ci-store-save" }, "saves a cache"],
+    [{ uses: "Swatinem/rust-cache@fixture" }, "saves a cache"],
+    [
+      { uses: "baptiste0928/cargo-install@fixture" },
+      "saves the binaries it installs",
+    ],
+    [
+      { uses: "actions/setup-go@fixture" },
+      "caches by default unless cache is false",
+    ],
+    [
+      { uses: "actions/setup-node@fixture", with: { cache: "npm" } },
+      "saves a cache through its cache input",
+    ],
+    [
+      {
+        uses: "docker/build-push-action@fixture",
+        with: { "cache-to": "type=gha,mode=max" },
+      },
+      "exports its layers to the Actions cache",
+    ],
+  ] as const;
+  for (const [writer, effect] of writers) {
+    const problem = unguardedSaveProblem(`${writer.uses} ${effect}`);
+    for (const condition of [
+      "github.ref == 'refs/heads/main'",
+      MAIN_ONLY_BUN_CACHE_SAVE,
+      "github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'",
+      "always() && (github.ref == 'refs/heads/main' && success())",
+    ]) {
+      expect(problems({ ...writer, if: condition }), condition).toEqual([]);
+      // Every step of a main-only job is main-only.
+      expect(problems(writer, { if: condition }), condition).toEqual([]);
+    }
+    for (const condition of [
+      undefined,
+      "success()",
+      "steps.cache.outputs.cache-hit != 'true'",
+      "github.event_name == 'push'",
+      "github.ref != 'refs/heads/main'",
+      "github.ref == 'refs/heads/main' || github.event_name == 'merge_group'",
+      "!startsWith(github.ref, 'refs/pull/')",
+      "startsWith(github.ref, 'refs/heads/main')",
+      "contains(github.ref, 'main')",
+      "github.ref == 'refs/heads/master'",
+      // Any other test of the ref may hold on some ref, whichever it names.
+      "github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release'",
+      "github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')",
+      "github.ref == 'refs/heads/main' || contains(fromJSON('[\"refs/heads/release\"]'), github.ref)",
+      "github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/r') && endsWith(github.ref, 'e'))",
+      "!(github.ref == 'refs/heads/main')",
+      "github.ref_name == 'main'",
+    ]) {
+      expect(problems({ ...writer, if: condition }), condition).toEqual([
+        problem,
+      ]);
+    }
+  }
+  // Steps that write no cache need no guard.
+  for (const step of [
+    { uses: "actions/setup-go@fixture", with: { cache: false } },
+    { uses: "actions/setup-node@fixture" },
+    { uses: "docker/build-push-action@fixture" },
+    {
+      uses: "docker/build-push-action@fixture",
+      with: { "cache-from": "type=gha", "cache-to": "type=registry,ref=x" },
+    },
+  ]) {
+    expect(problems(step), step.uses).toEqual([]);
+  }
+  // A listed save is exempt only under its own file, job and step.
+  const listed = CACHE_SAVE_EXEMPTIONS.at(0)?.split("#") ?? [];
+  const [file, job, name] = listed;
+  if (file === undefined || job === undefined || name === undefined) {
+    expect.unreachable("Missing listed cache save");
+  }
+  const save = { name, uses: "actions/cache/save@fixture" };
+  const listedProblems = (step: object, jobId: string, workflowFile: string) =>
+    workflowCacheProblems(
+      { on: ["pull_request"], jobs: { [jobId]: { steps: [step] } } },
+      workflowFile,
+    );
+  expect(listedProblems(save, job, file)).toEqual([]);
+  expect(
+    listedProblems({ ...save, name: `${name} again` }, job, file),
+  ).toHaveLength(1);
+  expect(listedProblems(save, "other", file)).toHaveLength(1);
+  expect(listedProblems(save, job, "other.yml")).toHaveLength(1);
+});
+
+// A cache's version covers its paths, so a save whose paths drift from the
+// restore writes an entry nothing reads.
+test("a layer export to the Actions cache is empty on every ref but main", () => {
+  const problems = (cacheTo: string) =>
+    workflowCacheProblems({
+      on: ["pull_request"],
+      jobs: {
+        fixture: {
+          steps: [
+            {
+              uses: "docker/build-push-action@fixture",
+              with: { "cache-from": "type=gha", "cache-to": cacheTo },
+            },
+          ],
+        },
+      },
+    });
+  const expression = (body: string) => `\${{ ${body} }}`;
+  const main = "github.ref == 'refs/heads/main'";
+  expect(problems(expression(`${main} && 'type=gha,mode=max' || ''`))).toEqual(
+    [],
+  );
+  for (const cacheTo of [
+    "type=gha,mode=max",
+    // Elsewhere this is the text "false", not an empty value.
+    expression(`${main} && 'type=gha'`),
+    expression(`${main} && 'type=gha' || 'type=gha,scope=branch'`),
+    expression(`${main} && '' || 'type=gha'`),
+    expression(
+      `(${main} || github.ref == 'refs/heads/release') && 'type=gha' || ''`,
+    ),
+    expression("github.event_name == 'push' && 'type=gha' || ''"),
+    `type=gha,scope=${expression(`${main} && 'main' || ''`)}`,
+  ]) {
+    expect(problems(cacheTo), cacheTo).toEqual([
+      unguardedSaveProblem(
+        "docker/build-push-action@fixture exports its layers to the Actions cache",
+      ),
+    ]);
+  }
+});
+
+test("every committed cache save writes the paths its job restores", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const jobSchema = v.object({
+    steps: v.optional(
+      v.array(
+        v.object({
+          uses: v.optional(v.string(), ""),
+          with: v.optional(v.record(v.string(), v.unknown()), {}),
+        }),
+      ),
+      [],
+    ),
+  });
+  const documentSchema = v.object({
+    jobs: v.optional(v.record(v.string(), jobSchema), {}),
+    runs: v.optional(jobSchema),
+  });
+  const files = [
+    ".github/workflows/*.{yml,yaml}",
+    ".github/actions/**/action.{yml,yaml}",
+  ].flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: root })]);
+  const saves = files.flatMap((file) => {
+    const { jobs, runs } = v.parse(
+      documentSchema,
+      Bun.YAML.parse(readFileSync(`${root}/${file}`, "utf-8")),
+    );
+    return [
+      ...Object.entries(jobs),
+      ...(runs === undefined ? [] : [["composite", runs] as const]),
+    ].flatMap(([id, { steps }]) => {
+      const restored = steps
+        .filter(({ uses }) => uses.startsWith("actions/cache/restore@"))
+        .map((step) => step.with["path"]);
+      return steps
+        .filter(({ uses }) => uses.startsWith("actions/cache/save@"))
+        .map((step) => ({
+          save: `${file}#${id}`,
+          path: step.with["path"],
+          restored,
+        }));
+    });
+  });
+  expect(saves.length).toBeGreaterThan(0);
+  for (const { save, path, restored } of saves) {
+    expect(restored, save).toContain(path);
+  }
 });
 
 test("Bun install cache restore remains available but saves require the exact main boundary", () => {
@@ -319,7 +533,7 @@ test("Bun install cache restore remains available but saves require the exact ma
           },
         },
       }),
-    ).toEqual([]);
+    ).toEqual([COMBINED_CACHE_PROBLEM]);
   }
 });
 

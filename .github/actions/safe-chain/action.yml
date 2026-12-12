@@ -51,7 +51,8 @@ runs:
   using: composite
   steps:
     - name: Restore Safe Chain binary
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.safe-chain/bin
         key: safe-chain-${{ inputs.version }}-${{ inputs.sha256 }}-${{ runner.os }}-${{ runner.arch }}
@@ -84,3 +85,10 @@ runs:
                "expected ${expected}, got ${resolved}"
           exit 1
         fi
+
+    - name: Save Safe Chain binary
+      if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.safe-chain/bin
+        key: ${{ steps.cache.outputs.cache-primary-key }}

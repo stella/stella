@@ -96,8 +96,9 @@ jobs:
 
       # Offline metadata needs every dependency's manifest; the crate archives
       # change only with the lockfile.
-      - name: Cache dependency crates
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore dependency crates
+        id: crates
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry/cache
           key: cargo-deny-crates-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock', 'packages/scan-engine/Cargo.lock', 'packages/heic-decoder/Cargo.lock', 'packages/pst-reader/Cargo.lock', 'packages/recording-wasm/Cargo.lock') }}
@@ -114,7 +115,15 @@ jobs:
           bash .github/actions/cargo-deny/fetch.sh packages/pst-reader/Cargo.toml
           bash .github/actions/cargo-deny/fetch.sh packages/recording-wasm/Cargo.toml
 
+      - name: Save dependency crates
+        if: github.ref == 'refs/heads/main' && steps.crates.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry/cache
+          key: ${{ steps.crates.outputs.cache-primary-key }}
+
       - name: Save advisory database
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

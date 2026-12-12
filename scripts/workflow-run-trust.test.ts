@@ -969,7 +969,17 @@ describe("workflow_run trust", () => {
     expect(
       workflowCacheProblems({
         on: ["pull_request"],
-        jobs: { a: { steps: [{ uses: "actions/cache@abc" }] } },
+        jobs: {
+          a: {
+            steps: [
+              { uses: "actions/cache/restore@abc" },
+              {
+                uses: "actions/cache/save@abc",
+                if: "github.ref == 'refs/heads/main'",
+              },
+            ],
+          },
+        },
       }),
     ).toEqual([]);
   });
