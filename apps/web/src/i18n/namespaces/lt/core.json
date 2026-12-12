@@ -627,7 +627,7 @@
       "sharepointNotSynced": "Į SharePoint ar OneDrive failą galima įrašyti tik dokumentą, kuris nuolat atnaujinamas pagal tą failą.",
       "sharepointQuotaExceeded": "SharePoint arba OneDrive nebeturi vietos šiam failui. Niekas neišsaugota.",
       "sharepointReconnectRequired": "Jūsų Microsoft prisijungimas nebegalioja. Iš naujo prijunkite SharePoint ir OneDrive.",
-      "sharepointRemoteChanged": "Failas buvo pakeistas SharePoint arba OneDrive po to, kai šis dokumentas paskutinį kartą buvo pagal jį atnaujintas. Prieš įrašydami dar kartą, palyginkite juos.",
+      "sharepointRemoteChanged": "Failas buvo pakeistas SharePoint arba OneDrive po to, kai šis dokumentas paskutinį kartą buvo pagal jį atnaujintas, ir nepatvirtinta, kad ši versija ten įrašyta. Prieš įrašydami dar kartą, palyginkite juos.",
       "sharepointRemoteDeleted": "Susietas failas buvo ištrintas iš SharePoint arba OneDrive, arba prijungta Microsoft paskyra jo nebemato.",
       "sharepointRemoteLocked": "Failas SharePoint arba OneDrive yra paimtas arba atidarytas redaguoti. Bandykite dar kartą, kai jis bus grąžintas arba uždarytas.",
       "sharepointSyncUnavailable": "Failų atnaujinimas iš SharePoint ir OneDrive nepasiekiamas.",

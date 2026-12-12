@@ -627,7 +627,7 @@
       "sharepointNotSynced": "Only a document kept up to date with its SharePoint or OneDrive file can be saved back to it.",
       "sharepointQuotaExceeded": "SharePoint or OneDrive has no storage left for this file. Nothing was saved.",
       "sharepointReconnectRequired": "Your Microsoft sign-in has expired. Reconnect SharePoint and OneDrive.",
-      "sharepointRemoteChanged": "The file changed in SharePoint or OneDrive since this document was last updated from it. Compare the two before saving again.",
+      "sharepointRemoteChanged": "The file changed in SharePoint or OneDrive since this document was last updated from it, and this version was not confirmed saved there. Compare the two before saving again.",
       "sharepointRemoteDeleted": "The linked file was deleted in SharePoint or OneDrive, or the connected Microsoft account can no longer see it.",
       "sharepointRemoteLocked": "The file is checked out or open for editing in SharePoint or OneDrive. Try again once it is checked in or closed.",
       "sharepointSyncUnavailable": "Keeping files up to date from SharePoint and OneDrive is not available.",

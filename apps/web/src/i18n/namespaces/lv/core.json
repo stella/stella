@@ -627,7 +627,7 @@
       "sharepointNotSynced": "SharePoint vai OneDrive failā var saglabāt tikai dokumentu, kas tiek uzturēts aktuāls ar šo failu.",
       "sharepointQuotaExceeded": "Pakalpojumā SharePoint vai OneDrive vairs nav vietas šim failam. Nekas netika saglabāts.",
       "sharepointReconnectRequired": "Jūsu Microsoft pieslēgšanās termiņš ir beidzies. Pievienojiet SharePoint un OneDrive vēlreiz.",
-      "sharepointRemoteChanged": "Fails pakalpojumā SharePoint vai OneDrive ir mainīts kopš brīža, kad šis dokuments pēdējo reizi tika atjaunināts no tā. Pirms atkārtotas saglabāšanas salīdziniet tos.",
+      "sharepointRemoteChanged": "Fails pakalpojumā SharePoint vai OneDrive ir mainīts kopš brīža, kad šis dokuments pēdējo reizi tika atjaunināts no tā, un šīs versijas saglabāšana tajā netika apstiprināta. Pirms atkārtotas saglabāšanas salīdziniet tos.",
       "sharepointRemoteDeleted": "Saistītais fails tika izdzēsts pakalpojumā SharePoint vai OneDrive, vai arī savienotais Microsoft konts to vairs neredz.",
       "sharepointRemoteLocked": "Fails pakalpojumā SharePoint vai OneDrive ir izrakstīts vai atvērts rediģēšanai. Mēģiniet vēlreiz, kad tas būs reģistrēts vai aizvērts.",
       "sharepointSyncUnavailable": "Failu atjaunināšana no SharePoint un OneDrive nav pieejama.",

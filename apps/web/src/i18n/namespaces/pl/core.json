@@ -627,7 +627,7 @@
       "sharepointNotSynced": "Do pliku w SharePoint lub OneDrive można zapisać tylko dokument, który jest z nim aktualizowany na bieżąco.",
       "sharepointQuotaExceeded": "W SharePoint lub OneDrive nie ma już miejsca na ten plik. Nic nie zostało zapisane.",
       "sharepointReconnectRequired": "Twoje logowanie do Microsoft wygasło. Połącz ponownie SharePoint i OneDrive.",
-      "sharepointRemoteChanged": "Plik zmienił się w SharePoint lub OneDrive od ostatniej aktualizacji tego dokumentu na jego podstawie. Porównaj oba przed ponownym zapisaniem.",
+      "sharepointRemoteChanged": "Plik zmienił się w SharePoint lub OneDrive od ostatniej aktualizacji tego dokumentu na jego podstawie, a zapisanie w nim tej wersji nie zostało potwierdzone. Porównaj oba przed ponownym zapisaniem.",
       "sharepointRemoteDeleted": "Powiązany plik został usunięty w SharePoint lub OneDrive albo połączone konto Microsoft już go nie widzi.",
       "sharepointRemoteLocked": "Plik jest wyewidencjonowany lub otwarty do edycji w SharePoint lub OneDrive. Spróbuj ponownie, gdy zostanie zaewidencjonowany lub zamknięty.",
       "sharepointSyncUnavailable": "Aktualizowanie plików z SharePoint i OneDrive jest niedostępne.",

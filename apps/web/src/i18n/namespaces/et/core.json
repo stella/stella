@@ -627,7 +627,7 @@
       "sharepointNotSynced": "SharePointi või OneDrive'i faili saab salvestada ainult dokumendi, mida hoitakse selle failiga ajakohasena.",
       "sharepointQuotaExceeded": "SharePointis või OneDrive'is pole selle faili jaoks enam salvestusruumi. Midagi ei salvestatud.",
       "sharepointReconnectRequired": "Teie Microsofti sisselogimine on aegunud. Ühendage SharePoint ja OneDrive uuesti.",
-      "sharepointRemoteChanged": "Fail on SharePointis või OneDrive'is muutunud pärast seda, kui seda dokumenti viimati selle põhjal värskendati. Võrrelge neid enne uuesti salvestamist.",
+      "sharepointRemoteChanged": "Fail on SharePointis või OneDrive'is muutunud pärast seda, kui seda dokumenti viimati selle põhjal värskendati, ja selle versiooni salvestamist sinna ei kinnitatud. Võrrelge neid enne uuesti salvestamist.",
       "sharepointRemoteDeleted": "Seotud fail kustutati SharePointis või OneDrive'is või ühendatud Microsofti konto ei näe seda enam.",
       "sharepointRemoteLocked": "Fail on SharePointis või OneDrive'is välja võetud või redigeerimiseks avatud. Proovige uuesti, kui see on sisse võetud või suletud.",
       "sharepointSyncUnavailable": "Failide ajakohasena hoidmine SharePointi ja OneDrive'i järgi ei ole saadaval.",

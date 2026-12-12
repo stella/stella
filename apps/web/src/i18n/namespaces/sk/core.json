@@ -627,7 +627,7 @@
       "sharepointNotSynced": "Do súboru v SharePointe alebo OneDrive možno uložiť len dokument, ktorý sa s ním udržiava aktuálny.",
       "sharepointQuotaExceeded": "V SharePointe alebo OneDrive už pre tento súbor nie je miesto. Nič sa neuložilo.",
       "sharepointReconnectRequired": "Platnosť vášho prihlásenia do Microsoftu vypršala. Pripojte SharePoint a OneDrive znova.",
-      "sharepointRemoteChanged": "Súbor sa v SharePointe alebo OneDrive zmenil od chvíle, keď bol tento dokument naposledy aktualizovaný podľa neho. Pred ďalším uložením ich porovnajte.",
+      "sharepointRemoteChanged": "Súbor sa v SharePointe alebo OneDrive zmenil od chvíle, keď bol tento dokument naposledy aktualizovaný podľa neho, a uloženie tejto verzie doň nebolo potvrdené. Pred ďalším uložením ich porovnajte.",
       "sharepointRemoteDeleted": "Prepojený súbor bol odstránený v SharePointe alebo OneDrive, alebo ho pripojený účet Microsoft už nevidí.",
       "sharepointRemoteLocked": "Súbor je v SharePointe alebo OneDrive rezervovaný alebo otvorený na úpravy. Skúste to znova, keď bude vrátený alebo zatvorený.",
       "sharepointSyncUnavailable": "Udržiavanie súborov aktuálnych podľa SharePointu a OneDrive nie je k dispozícii.",
