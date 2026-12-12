@@ -1,4 +1,4 @@
--- requires: 20261211213600_internal_library_schema
+-- requires: 20261212061503_internal_library_schema
 SET lock_timeout = '1s';--> statement-breakpoint
 SET statement_timeout = '5s';--> statement-breakpoint
 
