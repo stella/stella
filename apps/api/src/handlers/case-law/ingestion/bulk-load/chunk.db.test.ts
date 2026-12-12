@@ -200,6 +200,7 @@ const load = async (
     jurisdiction: JURISDICTION,
     chunk,
     mode: "canonical",
+    log: () => undefined,
   });
 
 const refusalOf = (outcome: Awaited<ReturnType<typeof load>>): string =>
@@ -637,6 +638,7 @@ test("a jurisdiction whose citations the loader would have to write as a graph i
           jurisdiction: "CZE",
           chunk,
           mode: "canonical",
+          log: () => undefined,
         }),
       ),
     ),
@@ -689,6 +691,7 @@ test("an annotation-only chunk with docket keys issues no citation probes or arr
       jurisdiction: JURISDICTION,
       chunk,
       mode: "canonical",
+      log: () => undefined,
     })
   ).unwrap("the chunk loads");
   expect(citationWork).toEqual([]);
@@ -714,6 +717,7 @@ test("a committed chunk times each phase within the graph hold", async () => {
     jurisdiction: JURISDICTION,
     chunk: await prepared(0, 1),
     mode: "canonical",
+    log: () => undefined,
     clock: () => {
       step += 1;
       time += step;
@@ -763,6 +767,7 @@ test("the reported graph hold includes transaction commit", async () => {
     jurisdiction: JURISDICTION,
     chunk: await prepared(0, 1),
     mode: "canonical",
+    log: () => undefined,
     clock: () => time,
   });
   const { timings } = outcome.unwrap("the chunk commits");

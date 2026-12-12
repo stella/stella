@@ -14,17 +14,22 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
+import {
+  type BulkRecordOverflow,
+  bulkRecordOverflows,
+} from "@/api/handlers/case-law/ingestion/bulk-load/record-fit";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { SETTLED_DECISION_CHUNK_MAX } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import type { SafeId } from "@/api/lib/branded-types";
+import { characterCount } from "@/api/lib/db/column-width";
 import { executedRows } from "@/api/lib/db/executed-rows";
 
 /** One decision line of a shard, by its line number in the decisions file. */
 export type BulkChunkRecord = { line: number; record: BulkDecisionRecord };
 
-/** The pre-check's kinds: what already holds a key the record would write. */
-export type BulkPrecheckExceptionKind = Extract<
+/** What already holds a key the record would write. */
+type BulkHeldKeyKind = Extract<
   CaseLawBulkLoadExceptionKind,
   | "stored"
   | "redacted"
@@ -34,14 +39,20 @@ export type BulkPrecheckExceptionKind = Extract<
   | "slugs-exhausted"
 >;
 
-type BulkPrecheckException = {
-  line: number;
-  sourceDocumentId: string;
-  kind: BulkPrecheckExceptionKind;
-};
+type BulkPrecheckException = { line: number; sourceDocumentId: string } & (
+  | { kind: BulkHeldKeyKind }
+  | {
+      /** The record's text does not fit the rows it would write. */
+      kind: "field-overlong";
+      overflows: readonly BulkRecordOverflow[];
+    }
+);
+
+/** The pre-check's kinds. */
+export type BulkPrecheckExceptionKind = BulkPrecheckException["kind"];
 
 export type BulkPrecheck = {
-  /** In line order: the records no stored key holds off. */
+  /** In line order: the records no stored key holds off and whose text fits. */
   loadable: BulkChunkRecord[];
   /** In line order: the records left to the online path, and why. */
   exceptions: BulkPrecheckException[];
@@ -71,9 +82,7 @@ type PrecheckRow = v.InferOutput<typeof PRECHECK_ROW>;
  * or every slug of its ladder is taken. None of these is the loader's to
  * settle.
  */
-const exceptionKindOf = (
-  row: PrecheckRow,
-): BulkPrecheckExceptionKind | null => {
+const heldKeyKindOf = (row: PrecheckRow): BulkHeldKeyKind | null => {
   if (row.stored) {
     return row.redacted ? "redacted" : "stored";
   }
@@ -117,6 +126,10 @@ const refused = (message: string) =>
  * row is matched by the record's stored docket only, the one a publisher-id
  * adapter's rows keep.
  *
+ * A record nothing holds off is an exception too when its text does not fit
+ * the rows it would write (`bulkRecordOverflows`): the insert would fail the
+ * chunk for it.
+ *
  * Refuses the chunk, never a record, when the records break what the writer
  * takes: another source's adapter or jurisdiction, one publisher document
  * twice, a publisher id no row stores, or more records than one statement
@@ -156,7 +169,7 @@ export const precheckBulkChunkTx = async (
   }
   const overlong = records.find(
     ({ record }) =>
-      record.sourceDocumentId.length >
+      characterCount(record.sourceDocumentId) >
       CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH,
   );
   if (overlong !== undefined) {
@@ -231,7 +244,7 @@ export const precheckBulkChunkTx = async (
   const kinds = new Map(
     executedRows(result).map((raw) => {
       const row = v.parse(PRECHECK_ROW, raw);
-      return [row.sourceDocumentId, exceptionKindOf(row)] as const;
+      return [row.sourceDocumentId, heldKeyKindOf(row)] as const;
     }),
   );
   const loadable: BulkChunkRecord[] = [];
@@ -241,15 +254,23 @@ export const precheckBulkChunkTx = async (
     if (kind === undefined) {
       return panic(`The pre-check returned no answer for line ${entry.line}`);
     }
-    if (kind === null) {
-      loadable.push(entry);
-    } else {
-      exceptions.push({
-        line: entry.line,
-        sourceDocumentId: entry.record.sourceDocumentId,
-        kind,
-      });
+    const { line, record } = entry;
+    const { sourceDocumentId } = record;
+    if (kind !== null) {
+      exceptions.push({ line, sourceDocumentId, kind });
+      continue;
     }
+    const overflows = bulkRecordOverflows(record);
+    if (overflows.length > 0) {
+      exceptions.push({
+        line,
+        sourceDocumentId,
+        kind: "field-overlong",
+        overflows,
+      });
+      continue;
+    }
+    loadable.push(entry);
   }
   return Result.ok({ loadable, exceptions });
 };

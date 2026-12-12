@@ -1,0 +1,4 @@
+{
+  "add-constraint": "The widened kind check is added NOT VALID, so it scans no exception; it takes its brief lock under a one-second lock timeout and a five-second statement timeout.",
+  "drop-constraint": "The kind check is dropped and re-added NOT VALID in the same short catalog-only transaction, under a one-second lock timeout and a five-second statement timeout."
+}

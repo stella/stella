@@ -15,9 +15,10 @@ const BULK_EXTRACT_LENGTH = 128;
 export const CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH = 256;
 
 /**
- * Why a record of a loaded shard did not become a row. The first six are
- * the pre-check's (`bulk-load/precheck.ts`), read before the chunk's write;
- * `row-exists` and `identity-held` are the settled writer's declines, met
+ * Why a record of a loaded shard did not become a row. The first seven are
+ * the pre-check's (`bulk-load/precheck.ts`), read before the chunk's write:
+ * six for a key already held, then `field-overlong` for text its rows cannot
+ * hold; `row-exists` and `identity-held` are the settled writer's declines, met
  * when another write took the key between the pre-check and the chunk;
  * `quarantined` is the transform's own refusal, kept with its stage and
  * reason. A payload whose upload reservation ran out is no exception: its
@@ -30,6 +31,7 @@ export const CASE_LAW_BULK_LOAD_EXCEPTION_KINDS = [
   "identity-retired",
   "identity-legacy",
   "slugs-exhausted",
+  "field-overlong",
   "row-exists",
   "identity-held",
   "quarantined",
