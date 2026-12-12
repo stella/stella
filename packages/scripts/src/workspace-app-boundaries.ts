@@ -149,8 +149,13 @@ const findFiles = (directoryPath: string): string[] => {
   return files;
 };
 
-const listRepositoryFiles = (rootDir: string): string[] | null => {
-  if (!existsSync(path.join(rootDir, ".git"))) {
+const listRepositoryFiles = (
+  rootDir: string,
+  probe: GitRun,
+): string[] | null => {
+  // A checkout probe failure is reported by the ledger check. Keep scanning
+  // the filesystem for absolute violations even without readable Git history.
+  if (probe.kind !== "ok" || probe.stdout !== "true") {
     return null;
   }
   return workingTreePaths(rootDir, { pathspecs: ["apps", "packages"] })
@@ -625,6 +630,7 @@ const importTarget = ({
 
 const collectAppBoundaryResult = async (
   rootDir: string,
+  probe = probeCheckout(rootDir),
 ): Promise<AppBoundaryCollection> => {
   const api = new API({ cwd: rootDir });
   try {
@@ -632,7 +638,7 @@ const collectAppBoundaryResult = async (
     const apps = workspaces.filter(({ directory }) =>
       directory.startsWith("apps/"),
     );
-    const repositoryFiles = listRepositoryFiles(rootDir);
+    const repositoryFiles = listRepositoryFiles(rootDir, probe);
     const edges: AppBoundaryEdge[] = [];
     const issues: AppBoundaryIssue[] = [];
     const modules = new Map<string, string>();
@@ -895,6 +901,9 @@ const runGit: GitRunner = (rootDir, arguments_) => {
     : { kind: "failed", exitCode: result.status, stderr: result.stderr };
 };
 
+const probeCheckout = (rootDir: string, git = runGit) =>
+  git(rootDir, ["rev-parse", "--is-inside-work-tree"]);
+
 const CI_MARKERS = ["CI", "GITHUB_ACTIONS", "GITHUB_BASE_REF"] as const;
 
 const isCiContext = (env: Readonly<Record<string, string | undefined>>) =>
@@ -928,9 +937,9 @@ const isAbsentRef = (run: GitRun): boolean =>
 const readBaselineExceptions = (
   rootDir: string,
   { env = process.env, git = runGit }: AppBoundaryOptions,
+  probe: GitRun,
 ): BaselineReadResult | null => {
   const ci = isCiContext(env);
-  const probe = git(rootDir, ["rev-parse", "--is-inside-work-tree"]);
   const withoutHistory =
     probe.kind === "missing-binary" ||
     (probe.kind === "failed" &&
@@ -1088,13 +1097,14 @@ export const validateWorkspaceAppBoundaries = async (
   rootDir: string,
   options: AppBoundaryOptions = {},
 ): Promise<AppBoundaryIssue[]> => {
+  const probe = probeCheckout(rootDir, options.git);
   const {
     edges: observed,
     issues: collectionIssues,
     modules,
-  } = await collectAppBoundaryResult(rootDir);
+  } = await collectAppBoundaryResult(rootDir, probe);
   const { exceptions, issues: exceptionIssues } = readExceptions(rootDir);
-  const baseline = readBaselineExceptions(rootDir, options);
+  const baseline = readBaselineExceptions(rootDir, options, probe);
   const issues = [
     ...collectionIssues,
     ...exceptionIssues,
