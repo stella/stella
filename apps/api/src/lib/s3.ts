@@ -18,6 +18,10 @@ import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import {
+  isAwsS3Endpoint,
+  s3ForcePathStyle,
+} from "@stll/api-contract/s3-addressing";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { classifyFailure } from "@stll/errors";
 import {
@@ -363,23 +367,13 @@ const buildS3Client = (
       : {}),
   });
 
-const isAwsS3Endpoint = (endpoint: string): boolean => {
-  const host = URL.parse(endpoint)?.hostname.toLowerCase();
-  return (
-    host !== undefined && host.includes("s3") && host.endsWith(".amazonaws.com")
-  );
-};
-
-const isPathStyleRequired = (endpoint: string): boolean =>
-  !isAwsS3Endpoint(endpoint);
-
 const buildAbortableS3Client = (
   creds?: OptionalS3Credentials | null,
 ): AwsS3Client =>
   new AwsS3Client({
     region: envBase.S3_REGION,
     endpoint: s3Endpoint(),
-    forcePathStyle: isPathStyleRequired(s3Endpoint()),
+    forcePathStyle: s3ForcePathStyle(s3Endpoint()),
     ...(creds
       ? {
           credentials: {
