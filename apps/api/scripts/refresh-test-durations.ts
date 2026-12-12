@@ -101,16 +101,21 @@ export const serializeTestDurations = (
  */
 const TEST_FILE_PROCESS_BUDGET_SHARE = 0.5;
 
-/** Files whose recorded median takes more than
- *  `TEST_FILE_PROCESS_BUDGET_SHARE` of `processBudgetSeconds`, slowest first. */
+/**
+ * Files past `TEST_FILE_PROCESS_BUDGET_SHARE` of `processBudgetSeconds`,
+ * slowest first. The recorded median and the latest run must both be past it:
+ * one slow run does not name a file, and earlier slow runs do not keep naming
+ * a file made faster since.
+ */
 export const filesNearTheProcessBudget = (
   weights: ReturnType<typeof readDurationWeights>,
   processBudgetSeconds: number,
 ) =>
   Object.entries(weights)
     .filter(
-      ([, { seconds }]) =>
-        seconds > processBudgetSeconds * TEST_FILE_PROCESS_BUDGET_SHARE,
+      ([, { seconds, history }]) =>
+        Math.min(seconds, history?.at(-1) ?? seconds) >
+        processBudgetSeconds * TEST_FILE_PROCESS_BUDGET_SHARE,
     )
     .map(([file, { seconds }]) => ({ file, seconds }))
     .toSorted(

@@ -156,6 +156,23 @@ test("a file past half the process budget is named, slowest first, and only it",
   ]);
 });
 
+test("a file is named only while its median and its latest run are both past the budget", () => {
+  const named = (samples: readonly number[]) =>
+    filesNearTheProcessBudget(
+      refreshedTestDurations(
+        ["a"],
+        undefined,
+        samples.map(
+          (seconds) => `{"version":1,"files":{"a":${seconds * 1000}}}`,
+        ),
+      ),
+      600,
+    ).map(({ file }) => file);
+  expect(named([9, 422, 422, 422, 422])).toEqual(["a"]);
+  expect(named([422, 422, 422, 422, 9])).toEqual([]);
+  expect(named([9, 9, 9, 9, 422])).toEqual([]);
+});
+
 test("the duration check fails on a file past half the process budget and passes otherwise", () => {
   const root = mkdtempSync(path.join(tmpdir(), "api-test-durations-"));
   try {
