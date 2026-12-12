@@ -49,7 +49,6 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/contacts"),
   staticRoute("/knowledge"),
   staticRoute("/knowledge/clauses"),
-  staticRoute("/knowledge/library"),
   // Reachable in dev/staging (playbooks preview gate is open there); redirects
   // to /knowledge only in production where the flag is off.
   staticRoute("/knowledge/playbooks"),
@@ -274,6 +273,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
       to: "/settings/organization/dictation",
     },
   }),
+  staticRoute("/knowledge/library"),
 ];
 
 // The routes the phone layout walk visits. Redirect aliases are skipped: each
