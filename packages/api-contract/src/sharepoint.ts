@@ -114,8 +114,10 @@ export type SharepointFileLinkFailure =
 
 /**
  * Why writing a document's version to its SharePoint file was not confirmed.
- * A lost answer reads as `remote_changed` or `upstream`: after those two the
- * bytes may have landed. Every other refusal leaves the file as it was.
+ * No kind proves the file is as it was. A write whose commit answer was lost
+ * starts again and reports what the new attempt is refused with: most often
+ * `remote_changed`, or `upstream` when the write gives up, but any kind can
+ * follow bytes that landed.
  */
 export const SHAREPOINT_WRITE_REFUSAL = {
   /** The file changed since the version the write was based on. */

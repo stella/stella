@@ -914,7 +914,8 @@ const pushOnce = async ({
   }
   const refusal = written.error;
   switch (refusal.kind) {
-    // A lost commit answer reads as either; the bytes may have landed.
+    // A lost commit answer most often reads as one of these two; the file
+    // says whether the bytes landed.
     case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
     case SHAREPOINT_WRITE_REFUSAL.upstream:
       return (

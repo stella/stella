@@ -50,9 +50,11 @@ export const UPLOAD_COMMIT_WINDOW_MS = UPLOAD_BUDGET_MS + FRAGMENT_TIMEOUT_MS;
 const RETRYABLE_FRAGMENT_STATUSES = new Set([416, 500, 502, 504]);
 
 /**
- * Why a write was not confirmed. After `remoteChanged` and `upstream` the
- * bytes may have landed (see `uploadDriveItemContent`); after the others
- * SharePoint holds what it held before.
+ * Why a write was not confirmed. No kind proves SharePoint holds what it
+ * held before: a commit whose answer was lost is followed by a new session,
+ * and the write reports that session's refusal (see
+ * `uploadDriveItemContent`). `remoteChanged` and `upstream` are the usual
+ * ones.
  */
 export type SharepointWriteRefusal =
   /** The item no longer carries the tag the write was based on. */
@@ -493,10 +495,11 @@ const sendFragments = async ({
  * Replaces the item's content with `bytes` if it still carries `ifMatch`,
  * and returns the tags the commit gave it. The write lands whole or not at
  * all. A lost answer can hide a commit: the session is gone either way, and
- * the session started again is refused as `remote_changed`, or the write
- * gives up as `upstream`. After those two the caller cannot tell whether its
- * bytes landed. No commit comes later than `UPLOAD_COMMIT_WINDOW_MS` after
- * the call.
+ * the session started again is refused, as `remote_changed` unless Graph
+ * refuses it sooner for another reason (throttling, a lock), or the write
+ * gives up as `upstream`. A refusal therefore does not tell the caller that
+ * its bytes did not land. No commit comes later than
+ * `UPLOAD_COMMIT_WINDOW_MS` after the call.
  */
 export const uploadDriveItemContent = async (
   options: UploadContentOptions,
