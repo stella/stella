@@ -75,19 +75,24 @@ const readQuoted = (
 ): string | undefined => {
   const start = state.index;
   const startLine = state.line;
+  let valueStart = start + 1;
   let value = "";
   let dynamic = false;
   state.index += 1;
   while (state.index < source.length) {
     const char = source.charAt(state.index);
     if (char === "\\") {
-      value += source.charAt(state.index + 1);
+      value +=
+        source.slice(valueStart, state.index) + source.charAt(state.index + 1);
+      valueStart = state.index + 2;
       state.index += 2;
       continue;
     }
     if (char === quote) {
       state.index += 1;
-      return dynamic ? undefined : value;
+      return dynamic
+        ? undefined
+        : value + source.slice(valueStart, state.index - 1);
     }
     if (char === "\n") {
       if (quote !== "`") {
@@ -102,7 +107,6 @@ const readQuoted = (
     ) {
       dynamic = true;
     }
-    value += char;
     state.index += 1;
   }
   state.index = start + 1;
@@ -157,7 +161,11 @@ export const readStringLiterals = (
       state.index += 1;
       continue;
     }
-    if (WHITESPACE.test(char)) {
+    if (
+      char === " " ||
+      char === "\t" ||
+      ((char < " " || char > "~") && WHITESPACE.test(char))
+    ) {
       state.index += 1;
       continue;
     }
@@ -359,13 +367,19 @@ export const readCallArguments = (source: string): readonly string[] => {
 
 // Preserve source offsets while hiding declarations inside fixture strings,
 // comments, and regular expressions from declaration/binding scanners.
-export const maskSourceNonCode = (source: string): string => {
+export const maskSourceNonCode = (
+  source: string,
+  onCall?: Parameters<typeof readStringLiterals>[1],
+): string => {
   const parts: string[] = [];
   let cursor = 0;
-  readStringLiterals(source, undefined, (start, end) => {
+  readStringLiterals(source, onCall, (start, end) => {
+    const ignored = source.slice(start, end);
     parts.push(
       source.slice(cursor, start),
-      source.slice(start, end).replace(/[^\n]/gu, " "),
+      /[\n\u{10000}-\u{10ffff}]/u.test(ignored)
+        ? ignored.replace(/[^\n]/gu, " ")
+        : " ".repeat(ignored.length),
     );
     cursor = end;
   });
