@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
 import { LIBRARY_UNSUPPORTED_FORMAT_CODE } from "@stll/api-contract/library";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   legalReaderAnnotations,
@@ -30,7 +31,6 @@ import {
   findLibraryBacklinksForProvision,
 } from "@/api/lib/library/reverse-lookup";
 import { validateLibrarySourceFormat } from "@/api/lib/library/source-upload";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   getRlsFixture,

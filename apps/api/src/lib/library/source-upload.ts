@@ -4,6 +4,11 @@ import {
   LIBRARY_SOURCE_EMPTY_CODE,
   LIBRARY_UNSUPPORTED_FORMAT_CODE,
 } from "@stll/api-contract/library";
+import {
+  DOCX_MIME_TYPE,
+  EPUB_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { createSha256 } from "@stll/sha256/bun";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -25,11 +30,6 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-import {
-  DOCX_MIME_TYPE,
-  EPUB_MIME_TYPE,
-  PDF_MIME_TYPE,
-} from "@/api/mime-types";
 
 export type LibrarySourceFormat = "docx" | "pdf" | "epub";
 
