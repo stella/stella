@@ -19,6 +19,7 @@ const openFixture = async ({ closeFailure }: { closeFailure?: Error } = {}) => {
   const batches: string[] = [];
   let opens = 0;
   let closes = 0;
+  let releaseError = closeFailure;
   const session = createDedicatedSession(async (signal) => {
     opens++;
     await client.exec("SET SESSION AUTHORIZATION lane_owner");
@@ -45,8 +46,8 @@ const openFixture = async ({ closeFailure }: { closeFailure?: Error } = {}) => {
       close: async () => {
         closes++;
         await client.exec("ROLLBACK; RESET SESSION AUTHORIZATION");
-        if (closeFailure !== undefined) {
-          throw closeFailure;
+        if (releaseError !== undefined) {
+          throw releaseError;
         }
       },
     };
@@ -64,6 +65,9 @@ const openFixture = async ({ closeFailure }: { closeFailure?: Error } = {}) => {
     batches,
     opens: () => opens,
     closes: () => closes,
+    healRelease: () => {
+      releaseError = undefined;
+    },
     dispose: async () => {
       logs.restore();
       await session.close();
@@ -191,6 +195,30 @@ test("a work error retires the reservation and concurrent closes share completio
     expect(await second).toBe(2);
   } finally {
     await dispose();
+  }
+});
+
+test("a close after a settled run still reports the backend it did not release", async () => {
+  const failure = new Error("backend kept");
+  const { client, session, closes, healRelease } = await openFixture({
+    closeFailure: failure,
+  });
+  const signal = new AbortController().signal;
+  try {
+    const failed = session.run(signal, async () => {
+      throw new RangeError("outside range");
+    });
+    expect(await rejectionOf(failed)).toBe(failure);
+    healRelease();
+    // A later healthy borrow neither hides the failure nor is left open.
+    await session.run(signal, async (_, entry) => {
+      expect(entry.state).toBe("fresh");
+    });
+    expect(closes()).toBe(1);
+    expect(await rejectionOf(session.close())).toBe(failure);
+    expect(closes()).toBe(2);
+  } finally {
+    await client.close();
   }
 });
 
