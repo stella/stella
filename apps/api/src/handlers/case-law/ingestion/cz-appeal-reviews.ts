@@ -53,6 +53,16 @@ const DISTRICT_COMPOUND_SEAT_SOURCE = String.raw`(?:Praha(?:\s*[${DECISION_DASH_
 const COURT_SOURCE = String.raw`(?:(?:Krajského|Městského|Vrchního|Nejvyššího)(?:\s+správního)?\s+soudu(?:\s+České\s+republiky|${COURT_SEAT_SOURCE})?|Okresního\s+soudu(?:${COURT_SEAT_SOURCE}|\s+${DISTRICT_COMPOUND_SEAT_SOURCE})|Obvodního\s+soudu\s+pro\s+Prahu\s+(?:10|[1-9]))`;
 const DATE_SOURCE = String.raw`\d{1,2}\.\s*(?:\d{1,2}\.|${Object.keys(CZECH_MONTHS).join("|")})\s*\d{4}`;
 const DOCKET_SOURCE = String.raw`(?:(?:\d{1,3}|[IVX]+|Pl)\.?\s*)?(?:\d{1,3}\s*)?\p{L}{1,7}\.?\s*\d{1,6}\s*\/\s*\d{2}(?:\d{2})?(?:\s*[${DECISION_DASH_CLASS_SOURCE}]\s*${CZE_SHEET_NUMBER_SOURCE})?(?![\p{L}\d/]|\s*[${DECISION_DASH_CLASS_SOURCE}])`;
+const COMPOUND_DISTRICT_SEAT_RE = new RegExp(
+  String.raw`^Okresní soud (?<seat>${DISTRICT_COMPOUND_SEAT_SOURCE})$`,
+  "u",
+);
+const DOCKET_GLOBAL_RE = new RegExp(DOCKET_SOURCE, "gu");
+const COURT_RE = new RegExp(COURT_SOURCE, "u");
+const REVIEW_IDENTITY_RE = new RegExp(
+  String.raw`(?:(?<court>${COURT_SOURCE})\s+)?(?:ze\s+dne\s+(?<date>${DATE_SOURCE}),?\s*)?(?:č\.\s*j\.|čj\.|sp\.\s*zn\.)\s*$`,
+  "u",
+);
 const TARGET = new RegExp(
   String.raw`(?<!\p{L})(?<connector>proti|a|,)\s+(?<documentType>rozsudku|usnesení|rozhodnutí)\s+(?<court>${COURT_SOURCE})\s+ze\s+dne\s+(?<date>${DATE_SOURCE}),?\s*(?:č\.\s*j\.|čj\.|sp\.\s*zn\.)\s*(?<docket>${DOCKET_SOURCE})(?![\p{L}\d/])`,
   "gu",
@@ -72,10 +82,8 @@ export const canonicalCzechReviewCourt = (court: string): string => {
     normalized = normalized.slice(0, -stateSuffix.length);
   }
   const key = foldDecisionIdentifierInput(normalized);
-  const compoundDistrictSeat = new RegExp(
-    String.raw`^Okresní soud (?<seat>${DISTRICT_COMPOUND_SEAT_SOURCE})$`,
-    "u",
-  ).exec(key)?.groups?.["seat"];
+  const compoundDistrictSeat =
+    COMPOUND_DISTRICT_SEAT_RE.exec(key)?.groups?.["seat"];
   if (compoundDistrictSeat !== undefined) {
     return `Okresní soud ${compoundDistrictSeat.replaceAll(" ", "-").replace(/-+/gu, "-")}`;
   }
@@ -150,9 +158,9 @@ const reviewOutcome = ({
   const namesTarget = (
     item: string,
   ): "target" | "other" | "ambiguous" | "unnamed" => {
-    const dockets = [...item.matchAll(new RegExp(DOCKET_SOURCE, "gu"))];
+    const dockets = [...item.matchAll(DOCKET_GLOBAL_RE)];
     if (dockets.length === 0) {
-      const court = new RegExp(COURT_SOURCE, "u").exec(item)?.[0];
+      const court = COURT_RE.exec(item)?.[0];
       if (
         court !== undefined &&
         canonicalCzechReviewCourt(court) !== target.reviewedCourt
@@ -182,10 +190,7 @@ const reviewOutcome = ({
       if (docket === null || docket.family.canonical !== target.docketFamily) {
         continue;
       }
-      const identity = new RegExp(
-        String.raw`(?:(?<court>${COURT_SOURCE})\s+)?(?:ze\s+dne\s+(?<date>${DATE_SOURCE}),?\s*)?(?:č\.\s*j\.|čj\.|sp\.\s*zn\.)\s*$`,
-        "u",
-      ).exec(context)?.groups;
+      const identity = REVIEW_IDENTITY_RE.exec(context)?.groups;
       const date = identity?.["date"];
       const court = identity?.["court"];
       const reviewedDate = date === undefined ? null : dateOf(date);
