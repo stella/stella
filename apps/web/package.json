@@ -31,7 +31,8 @@
     "i18n:brief": "bun ../../packages/scripts/src/i18n-namespaces.ts build src/i18n && bun ../../packages/scripts/src/i18n-brief.ts src/i18n/langs --usage-in=src --usage-in=scripts --usage-in=../../packages/ai-catalog/src",
     "i18n:check": "bun ../../packages/scripts/src/i18n-namespaces.ts check src/i18n && bun ../../packages/scripts/src/i18n-namespaces.ts build src/i18n && bun ../../packages/scripts/src/i18n-check.ts src/i18n/langs --unused-in=src --unused-in=scripts --unused-in=../../packages/ai-catalog/src --unused-in=../../packages/workspace-ui/src && bun ../../packages/scripts/src/glossary-gen.ts src/i18n --check && bun ../../packages/scripts/src/i18n-lint.ts src/i18n/langs && bun scripts/sync-withdrawn-decision-labels.ts --check && bun scripts/i18n-feature-catalogs.ts check",
     "i18n:sync": "bun ../../packages/scripts/src/i18n-namespaces.ts build src/i18n && bun ../../packages/scripts/src/i18n-check.ts src/i18n/langs --sync && bun ../../packages/scripts/src/i18n-namespaces.ts split src/i18n && bun ../../packages/scripts/src/i18n-typegen.ts src/i18n/langs --compact && bun ../../packages/scripts/src/glossary-gen.ts src/i18n && bun scripts/sync-withdrawn-decision-labels.ts && bun scripts/i18n-feature-catalogs.ts sync",
-    "test": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun scripts/run-tests.ts",
+    "test": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun run test:tear && bun scripts/run-tests.ts",
+    "test:tear": "bun --env-file=.env.example --bun tear test --seed 20260901 --runs 100",
     "test:timings": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && mkdir -p .cache && bun test --parallel=2 --timings=.cache/e2e-unit-timings.json --update-timings e2e/unit",
     "test:property": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts' --include='*.test.tsx')",
     "test:e2e": "([ -n \"$TURBO_HASH\" ] || bun run generate:web-sources) && E2E_ROUTE_SMOKE_RUN_ID=\"$(bun -p 'crypto.randomUUID()')\" bun --bun playwright test --config e2e/playwright.config.ts",
@@ -189,6 +190,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@anomaly/tear": "catalog:",
     "@formatjs/icu-messageformat-parser": "3.5.23",
     "@happy-dom/global-registrator": "21.0.4",
     "@mdn/browser-compat-data": "8.1.12",
