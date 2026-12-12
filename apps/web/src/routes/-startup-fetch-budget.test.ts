@@ -118,8 +118,8 @@ for (const rowCount of [10, 100]) {
         client.query(navigationOptions),
         client.infiniteQuery(history),
       ]);
-      expect([...counts.values()]).toEqual([1, 1, 1, 1]);
-      expect(counts.size).toBe(4);
+      expect([...counts.values()]).toEqual([1, 1, 1, 1, 1]);
+      expect(counts.size).toBe(5);
     } finally {
       for (const unsubscribe of subscriptions) {
         unsubscribe();
