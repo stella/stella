@@ -63,7 +63,8 @@ export const reconcileUsagePolicySeeds = async ({
   if (seeds.isErr()) {
     return Result.err(
       new SchedulerTaskFailure({
-        message: `Usage policy seeds are misconfigured: ${seeds.error.message}`,
+        // The issue text can echo the configured value; the cause names it.
+        message: "Usage policy seeds are misconfigured",
         cause: seeds.error,
       }),
     );

@@ -127,11 +127,12 @@ export const createResetReviewOrganizationTask =
       );
     }
     if (report.failures.length > 0) {
-      // The organization's audit log holds every row; the run error names
-      // the first few so the scheduler log points at them.
+      // The organization's audit log holds every row with its reason; the
+      // run error names the first few so the scheduler log points at them.
+      // A reason is an error's own text, so it stays out of the log.
       const listed = report.failures
         .slice(0, REPORTED_FAILURES_MAX)
-        .map(({ kind, id, reason }) => `${kind} ${id}: ${reason}`)
+        .map(({ kind, id }) => `${kind} ${id}`)
         .join("; ");
       return Result.err(
         new SchedulerTaskFailure({
