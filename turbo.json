@@ -2413,7 +2413,6 @@
         "$TURBO_ROOT$/scripts/ownership-loader.ts",
         "$TURBO_ROOT$/scripts/ownership-types.ts",
         "$TURBO_ROOT$/scripts/parse-memo.ts",
-        "$TURBO_ROOT$/scripts/published-packages.ts",
         "$TURBO_ROOT$/scripts/parser-output-derived-fixtures.ts",
         "$TURBO_ROOT$/scripts/parser-output-polish-fixtures.ts",
         "$TURBO_ROOT$/scripts/schema-introspection.ts"
@@ -2457,6 +2456,7 @@
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/provider-client-modules.ts",
         "$TURBO_ROOT$/scripts/public-site-link-scope.ts",
+        "$TURBO_ROOT$/scripts/published-packages.ts",
         "$TURBO_ROOT$/scripts/react-compiler-bailouts.json",
         "$TURBO_ROOT$/scripts/result-boundary-globs.ts",
         "$TURBO_ROOT$/scripts/schema-introspection.ts",
