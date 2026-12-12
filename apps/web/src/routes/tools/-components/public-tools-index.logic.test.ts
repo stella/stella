@@ -4,11 +4,9 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
 
+import { filterPublicToolEntries } from "@/routes/tools/-components/public-tools-filter.logic";
 import type { PublicToolBrowseEntry } from "@/routes/tools/-components/public-tools-index.logic";
-import {
-  filterPublicToolEntries,
-  groupPublicToolEntries,
-} from "@/routes/tools/-components/public-tools-index.logic";
+import { groupPublicToolEntries } from "@/routes/tools/-components/public-tools-index.logic";
 
 const PROPERTY_MAX_TEXT_PARTS = 20;
 const PROPERTY_MAX_TOOLS = 12;

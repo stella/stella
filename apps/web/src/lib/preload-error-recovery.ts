@@ -2,7 +2,6 @@ import { panic, Result } from "better-result";
 
 import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
-import { containsSearchMatchKey } from "@stll/text-normalize/search-match-key";
 import { Temporal } from "@stll/time";
 
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
@@ -37,10 +36,14 @@ const STALE_DEPLOYMENT_ERROR_PREFIXES = Object.freeze([
   "Setting up fake worker failed",
 ]);
 
+const HTML_MODULE_RESPONSE_PATTERNS = [
+  /module script/iu,
+  /mime type/iu,
+  /text\/html/iu,
+] as const;
+
 const isHtmlModuleResponseError = (message: string): boolean =>
-  containsSearchMatchKey(message, "module script") &&
-  containsSearchMatchKey(message, "MIME type") &&
-  containsSearchMatchKey(message, "text/html");
+  HTML_MODULE_RESPONSE_PATTERNS.every((pattern) => pattern.test(message));
 
 const getErrorMessage = (error: unknown): string | undefined => {
   if (typeof error !== "object" || error === null || !("message" in error)) {
@@ -55,7 +58,7 @@ export const isStaleDeploymentLoadError = (error: unknown): boolean => {
   return (
     message !== undefined &&
     (STALE_DEPLOYMENT_ERROR_PREFIXES.some((prefix) =>
-      containsSearchMatchKey(message.slice(0, prefix.length), prefix),
+      message.startsWith(prefix),
     ) ||
       isHtmlModuleResponseError(message))
   );

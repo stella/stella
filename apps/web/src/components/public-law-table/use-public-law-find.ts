@@ -16,8 +16,8 @@ import type {
   TableFindBar,
   TableFindColumnRow,
 } from "@/components/workspaces/table/table-find-bar";
+import { findTableRows } from "@/components/workspaces/table/table-find-rows.logic";
 import {
-  findTableRows,
   resolveTableFind,
   UNRESTRICTED_FIND,
 } from "@/components/workspaces/table/table-find.logic";
