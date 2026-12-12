@@ -14,7 +14,7 @@ import { isTwoFactorEnabledUser } from "@/lib/auth-client";
 import { sessionOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   otherDevices,
   pendingReviews,

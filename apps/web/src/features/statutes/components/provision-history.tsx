@@ -24,13 +24,13 @@ import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expres
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import {
   EM_DASH,
   formatValidityDate,
   formatValidityRange,
 } from "@/lib/statutes/statute-format";
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const HISTORY_ROW_CLASS =
   "flex min-h-8 items-center gap-2 rounded-md px-2 text-xs tabular-nums pointer-coarse:min-h-11";

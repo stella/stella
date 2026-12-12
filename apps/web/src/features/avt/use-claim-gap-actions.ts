@@ -30,12 +30,12 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
 import { createUuid } from "@/lib/uuid";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import { legalListKeys } from "@/lib/workspaces/queries/legal-lists";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type GapScope = {
   workspaceId: string;

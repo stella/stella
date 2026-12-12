@@ -30,13 +30,6 @@ export type ResourceQueryMeta = Record<string, unknown> & {
   resourceReads?: ResourceReads;
 };
 
-declare module "@tanstack/react-query" {
-  // oxlint-disable-next-line typescript/consistent-type-definitions -- module augmentation requires an interface for declaration merging
-  interface Register {
-    queryMeta: ResourceQueryMeta;
-  }
-}
-
 /** Declares resource dependencies or independence without changing cache identity. */
 export const resourceQueryOptions = <
   TOptions extends { queryKey: QueryKey; meta?: ResourceQueryMeta },

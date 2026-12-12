@@ -20,7 +20,6 @@ import {
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
-import { resourceQueryOptions } from "./resource-query-options";
 import {
   getWorkspaceRealtimeQueryActions,
   getWorkspaceReconnectQueryActions,
@@ -29,6 +28,7 @@ import {
   resourceMutation,
   WORKSPACE_REALTIME_QUERY_ACTION,
 } from "./workspace-realtime";
+import { resourceQueryOptions } from "./workspaces/resource-query-options";
 
 const WORKSPACE_ID = "workspace-1";
 

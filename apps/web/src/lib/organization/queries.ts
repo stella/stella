@@ -6,8 +6,8 @@ import { BETTER_AUTH_ORGANIZATION_OPTIONS } from "@stll/auth-model";
 import { authClient } from "@/lib/auth-client";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { organizationQueryRoot } from "@/lib/resource-query-roots.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const ORGANIZATION_KEY_ROOT = organizationQueryRoot();
 

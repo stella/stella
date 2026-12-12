@@ -52,7 +52,8 @@ const { observeAuthQueryOwner } =
   await import("@/lib/account/auth-query-owner");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { readQueryResult } = await import("@/lib/errors/query-result");
-const { resourceQueryOptions } = await import("@/lib/resource-query-options");
+const { resourceQueryOptions } =
+  await import("@/lib/workspaces/resource-query-options");
 const { useWorkspaceSSE } = await import("@/lib/workspace-sse");
 const { runWorkspaceMutation } =
   await import("@/lib/workspaces/workspace-mutation");

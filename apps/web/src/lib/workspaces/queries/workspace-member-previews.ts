@@ -5,8 +5,8 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type WorkspaceMemberPreviewsScope = {
   organizationId: string;

@@ -44,10 +44,10 @@ import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { navigateToWorkspaceFolder } from "@/lib/workspaces/reveal-navigation";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 

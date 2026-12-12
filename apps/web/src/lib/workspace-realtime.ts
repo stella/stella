@@ -40,10 +40,6 @@ import {
   filesQueryRoot,
 } from "@/lib/files/file-metadata-query.logic";
 import {
-  resourceQueryOptions,
-  type ResourceReads,
-} from "@/lib/resource-query-options";
-import {
   agentSkillsQueryRoot,
   allCorrespondenceQueryRoot,
   billingCodesQueryRoot,
@@ -88,9 +84,21 @@ import type {
   ResourceQueryOwner,
   ResourceRefreshContext,
 } from "@/lib/workspaces/resource-query-identity";
+import {
+  type ResourceQueryMeta,
+  resourceQueryOptions,
+  type ResourceReads,
+} from "@/lib/workspaces/resource-query-options";
 
 type ResourceChangeScopeIdentity =
   { type: "workspace"; workspaceId: string } | { type: "organization" };
+
+declare module "@tanstack/react-query" {
+  // oxlint-disable-next-line typescript/consistent-type-definitions -- module augmentation requires an interface for declaration merging
+  interface Register {
+    queryMeta: ResourceQueryMeta;
+  }
+}
 
 /**
  * A TanStack Query hook that requires a compile-time `resourceReads`

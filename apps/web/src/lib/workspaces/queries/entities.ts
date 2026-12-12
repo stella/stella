@@ -15,7 +15,6 @@ import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed, visitCursorPages } from "@/lib/infinite-query";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import type { QueryOptionsInput } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
 import type {
   WorkspaceCellMetadata,
@@ -39,6 +38,7 @@ import type {
   GroupCountsKey,
   KanbanGroupKey,
 } from "@/lib/workspaces/queries/entities.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export { DEFAULT_ENTITY_WINDOW_SIZE, entitiesKeys, visibleEntityFieldIds };
 

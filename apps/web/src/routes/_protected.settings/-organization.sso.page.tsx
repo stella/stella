@@ -8,7 +8,7 @@ import { fetchOrgSsoSettings } from "@/features/sso/sso-api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   AutoConnectSection,
   useAutoConnectSettingsQuery,

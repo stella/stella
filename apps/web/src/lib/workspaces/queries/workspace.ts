@@ -7,13 +7,13 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import type { QueryOptionsInput } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/resource-query-options";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceJustification } from "@/lib/types";
 import {
   workspaceJustificationsQueryRoot,
   workspaceWorkflowQueryRoot,
 } from "@/lib/workspaces/queries/workspace.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type JustificationsKey = {
   workspaceId: string;

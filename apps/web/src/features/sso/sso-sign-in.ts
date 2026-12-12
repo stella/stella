@@ -4,7 +4,7 @@ import { panic } from "better-result";
 import { ssoSignInReturnUrls } from "@stll/api-contract/sso";
 import type { PublicSsoProviderOption } from "@stll/api-contract/sso";
 
-import { resourceQueryOptions } from "@/lib/resource-query-options";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
   fetchMemberOrgSsoProviders,
