@@ -10,6 +10,7 @@ import {
 } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const MAX_SEARCH_HITS = 40;
@@ -61,27 +62,29 @@ const searchLibraryEdition = createSafeRootHandler(
         const rankExpr = sql<number>`ts_rank(${librarySections.searchVector}, ${tsQuery})`;
         const snippetExpr = sql<string>`ts_headline('simple', ${librarySections.plainText}, ${tsQuery}, 'StartSel=, StopSel=, MaxFragments=2, MaxWords=24, MinWords=8')`;
 
-        const hits = await tx
-          .select({
-            sectionId: librarySections.id,
-            sectionIndex: librarySections.sectionIndex,
-            slug: librarySections.slug,
-            title: librarySections.title,
-            snippet: snippetExpr,
-            rank: rankExpr,
-          })
-          .from(librarySections)
-          .where(
-            and(
-              eq(librarySections.organizationId, organizationId),
-              eq(librarySections.revisionId, edition.activeRevisionId),
-              sql`${librarySections.searchVector} @@ ${tsQuery}`,
-            ),
-          )
-          .orderBy(desc(rankExpr), librarySections.sectionIndex)
-          .limit(MAX_SEARCH_HITS);
+        const hitsRead = await readBounded(
+          tx
+            .select({
+              sectionId: librarySections.id,
+              sectionIndex: librarySections.sectionIndex,
+              slug: librarySections.slug,
+              title: librarySections.title,
+              snippet: snippetExpr,
+              rank: rankExpr,
+            })
+            .from(librarySections)
+            .where(
+              and(
+                eq(librarySections.organizationId, organizationId),
+                eq(librarySections.revisionId, edition.activeRevisionId),
+                sql`${librarySections.searchVector} @@ ${tsQuery}`,
+              ),
+            )
+            .orderBy(desc(rankExpr), librarySections.sectionIndex),
+          MAX_SEARCH_HITS,
+        );
 
-        return { items: hits };
+        return { items: hitsRead.type === "complete" ? hitsRead.rows : [] };
       }),
     );
 

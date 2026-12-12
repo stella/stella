@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, asc, desc, eq } from "drizzle-orm";
 
+import { DOCUMENT_TOO_LARGE_ERROR_CODE } from "@stll/api-contract";
 import { LIBRARY_EDITION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import {
@@ -14,6 +15,7 @@ import {
 import { libraryEditionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
@@ -142,54 +144,76 @@ const getLibraryEdition = createSafeRootHandler(
 
         const revision = revisionRows.at(0) ?? null;
 
-        const sections = revision
-          ? await tx
-              .select(OUTLINE_SECTION_COLUMNS)
-              .from(librarySections)
-              .where(
-                and(
-                  eq(librarySections.revisionId, revision.id),
-                  eq(librarySections.organizationId, organizationId),
-                ),
-              )
-              .orderBy(asc(librarySections.sectionIndex))
-              .limit(MAX_SECTIONS_PER_EDITION_OUTLINE)
-          : [];
-
-        const parts = revision
-          ? await tx
-              .select({
-                id: libraryRevisionParts.id,
-                logicalPartId: libraryRevisionParts.logicalPartId,
-                ordinal: libraryRevisionParts.ordinal,
-                partLabel: libraryRevisionParts.partLabel,
-                volumeLabel: libraryRevisionParts.volumeLabel,
-                filename: librarySourceFiles.filename,
-                mime: librarySourceFiles.mime,
-                byteSize: librarySourceFiles.byteSize,
-              })
-              .from(libraryRevisionParts)
-              .innerJoin(
-                librarySourceFiles,
-                and(
-                  eq(librarySourceFiles.id, libraryRevisionParts.sourceFileId),
-                  eq(
-                    librarySourceFiles.organizationId,
-                    libraryRevisionParts.organizationId,
+        const sectionsRead = revision
+          ? await readBounded(
+              tx
+                .select(OUTLINE_SECTION_COLUMNS)
+                .from(librarySections)
+                .where(
+                  and(
+                    eq(librarySections.revisionId, revision.id),
+                    eq(librarySections.organizationId, organizationId),
                   ),
-                ),
-              )
-              .where(
-                and(
-                  eq(libraryRevisionParts.revisionId, revision.id),
-                  eq(libraryRevisionParts.organizationId, organizationId),
-                ),
-              )
-              .orderBy(asc(libraryRevisionParts.ordinal))
-              .limit(200)
-          : [];
+                )
+                .orderBy(asc(librarySections.sectionIndex)),
+              MAX_SECTIONS_PER_EDITION_OUTLINE,
+            )
+          : { type: "complete" as const, rows: [] };
 
-        return { work, edition, revision, sections, parts };
+        if (sectionsRead.type === "overflow") {
+          return { type: "overflow" as const };
+        }
+
+        const partsRead = revision
+          ? await readBounded(
+              tx
+                .select({
+                  id: libraryRevisionParts.id,
+                  logicalPartId: libraryRevisionParts.logicalPartId,
+                  ordinal: libraryRevisionParts.ordinal,
+                  partLabel: libraryRevisionParts.partLabel,
+                  volumeLabel: libraryRevisionParts.volumeLabel,
+                  filename: librarySourceFiles.filename,
+                  mime: librarySourceFiles.mime,
+                  byteSize: librarySourceFiles.byteSize,
+                })
+                .from(libraryRevisionParts)
+                .innerJoin(
+                  librarySourceFiles,
+                  and(
+                    eq(
+                      librarySourceFiles.id,
+                      libraryRevisionParts.sourceFileId,
+                    ),
+                    eq(
+                      librarySourceFiles.organizationId,
+                      libraryRevisionParts.organizationId,
+                    ),
+                  ),
+                )
+                .where(
+                  and(
+                    eq(libraryRevisionParts.revisionId, revision.id),
+                    eq(libraryRevisionParts.organizationId, organizationId),
+                  ),
+                )
+                .orderBy(asc(libraryRevisionParts.ordinal)),
+              200,
+            )
+          : { type: "complete" as const, rows: [] };
+
+        if (partsRead.type === "overflow") {
+          return { type: "overflow" as const };
+        }
+
+        return {
+          type: "found" as const,
+          work,
+          edition,
+          revision,
+          sections: sectionsRead.rows,
+          parts: partsRead.rows,
+        };
       }),
     );
 
@@ -203,7 +227,23 @@ const getLibraryEdition = createSafeRootHandler(
       );
     }
 
-    return Result.ok(data);
+    if (data.type === "overflow") {
+      return Result.err(
+        new HandlerError({
+          status: 413,
+          code: DOCUMENT_TOO_LARGE_ERROR_CODE,
+          message: "Library edition outline exceeds the supported size limit",
+        }),
+      );
+    }
+
+    return Result.ok({
+      work: data.work,
+      edition: data.edition,
+      revision: data.revision,
+      sections: data.sections,
+      parts: data.parts,
+    });
   },
 );
 

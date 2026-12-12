@@ -15,6 +15,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -26,6 +27,24 @@ type UseLibrarySectionAnnotationsOptions = {
 
 const PLACEHOLDER_SECTION_ID = "00000000-0000-0000-0000-000000000000";
 
+const deleteLibraryAnnotationRequest = async (
+  editionId: string,
+  annotationId: string,
+) => {
+  await invokeCapability(
+    "library.editions.annotations.delete",
+    async (request) =>
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .annotations({
+            annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
+          })
+          .delete(undefined, request),
+      ),
+  );
+};
+
 export const useLibrarySectionAnnotations = ({
   editionId,
   organizationId,
@@ -33,6 +52,7 @@ export const useLibrarySectionAnnotations = ({
 }: UseLibrarySectionAnnotationsOptions) => {
   const queryClient = useQueryClient();
   const userId = useAuthenticatedUser().id;
+  const submit = useIdempotentSubmit();
   const effectiveSectionId = sectionId ?? PLACEHOLDER_SECTION_ID;
 
   const annotationsQuery = useQuery({
@@ -73,25 +93,39 @@ export const useLibrarySectionAnnotations = ({
       if (sectionId === null) {
         return;
       }
-      await invokeCapability(
-        "library.editions.annotations.create",
-        async (request) =>
-          unwrapApiResponse(
-            await api.library
-              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-              .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-              .annotations.post(
-                {
-                  kind: "highlight",
-                  color,
-                  style: "highlight",
-                  visibility,
-                  spans,
-                },
-                request,
+      const body = {
+        kind: "highlight" as const,
+        color,
+        style: "highlight" as const,
+        visibility,
+        spans,
+      };
+      await submit.run({
+        operation: `library.annotations.highlight:${editionId}:${sectionId}`,
+        body,
+        send: async (payload, replayRequest) =>
+          await invokeCapability(
+            "library.editions.annotations.create",
+            async (request) =>
+              unwrapApiResponse(
+                await api.library
+                  .editions({
+                    editionId: toSafeId<"libraryEdition">(editionId),
+                  })
+                  .sections({
+                    sectionId: toSafeId<"librarySection">(sectionId),
+                  })
+                  .annotations.post(payload, {
+                    ...request,
+                    headers: {
+                      "Idempotency-Key":
+                        replayRequest.headers["Idempotency-Key"],
+                      ...request.headers,
+                    },
+                  }),
               ),
           ),
-      );
+      });
     },
     onSuccess: invalidate,
     onError: (error) => {
@@ -112,24 +146,38 @@ export const useLibrarySectionAnnotations = ({
       if (sectionId === null) {
         return;
       }
-      await invokeCapability(
-        "library.editions.annotations.create",
-        async (request) =>
-          unwrapApiResponse(
-            await api.library
-              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-              .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-              .annotations.post(
-                {
-                  kind: "comment",
-                  body,
-                  visibility,
-                  spans,
-                },
-                request,
+      const payloadBody = {
+        kind: "comment" as const,
+        body,
+        visibility,
+        spans,
+      };
+      await submit.run({
+        operation: `library.annotations.comment:${editionId}:${sectionId}`,
+        body: payloadBody,
+        send: async (payload, replayRequest) =>
+          await invokeCapability(
+            "library.editions.annotations.create",
+            async (request) =>
+              unwrapApiResponse(
+                await api.library
+                  .editions({
+                    editionId: toSafeId<"libraryEdition">(editionId),
+                  })
+                  .sections({
+                    sectionId: toSafeId<"librarySection">(sectionId),
+                  })
+                  .annotations.post(payload, {
+                    ...request,
+                    headers: {
+                      "Idempotency-Key":
+                        replayRequest.headers["Idempotency-Key"],
+                      ...request.headers,
+                    },
+                  }),
               ),
           ),
-      );
+      });
     },
     onSuccess: invalidate,
     onError: (error) => {
@@ -172,18 +220,7 @@ export const useLibrarySectionAnnotations = ({
 
   const deleteMutation = useMutation({
     mutationFn: async (annotationId: string) => {
-      await invokeCapability(
-        "library.editions.annotations.delete",
-        async (request) =>
-          unwrapApiResponse(
-            await api.library
-              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-              .annotations({
-                annotationId: toSafeId<"legalReaderAnnotation">(annotationId),
-              })
-              .delete(undefined, request),
-          ),
-      );
+      await deleteLibraryAnnotationRequest(editionId, annotationId);
     },
     onSuccess: invalidate,
     onError: (error) => {
