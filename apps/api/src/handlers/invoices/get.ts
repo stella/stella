@@ -77,7 +77,16 @@ const readInvoiceById = createSafeHandler(
             RAW: (table) => invoiceInMatter(table, workspaceId),
           },
           extras: INVOICE_CREDITED_AMOUNT_EXTRA,
-          with: INVOICE_DETAIL_RELATIONS,
+          with: {
+            ...INVOICE_DETAIL_RELATIONS,
+            lines: {
+              ...INVOICE_DETAIL_RELATIONS.lines,
+              columns: {
+                ...INVOICE_DETAIL_RELATIONS.lines.columns,
+                creditedLineId: true,
+              },
+            },
+          },
         });
 
         if (!invoice) {
