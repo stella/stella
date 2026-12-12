@@ -9,7 +9,10 @@ import {
   checkUngatedLedgerMembership,
   checkWorkspaceTestGating,
   ledgerFindings,
+  packageTestCollectors,
   scriptCollectors,
+  testScriptArgumentFindings,
+  type turboRunsTearWithTest,
   uncollectedTestFiles,
   type WorkspacePackage,
 } from "./check-workspace-test-gating";
@@ -139,6 +142,74 @@ test("tear model files require a tear test collector reached from test", () => {
         scriptCollectors(workspace, "test", workspace.dir),
     }),
   ).toEqual(["packages/c/src/orphan.tear.ts"]);
+});
+
+test("a test script ends with its only test runner", () => {
+  const workspacePackage = (
+    dir: string,
+    scripts: Record<string, string>,
+  ): WorkspacePackage => ({ dir, scripts });
+  const packages = [
+    workspacePackage("packages/tear-after", {
+      test: "bun test src && bun run test:tear",
+      "test:tear": "bun --bun tear test --seed 1 --runs 1",
+    }),
+    workspacePackage("packages/cargo-after", {
+      test: "bun test src && bash cargo.sh",
+    }),
+    workspacePackage("packages/two-runners", {
+      test: "bun test src && bun test scripts",
+    }),
+    workspacePackage("packages/runner-last", {
+      test: "bash cargo.sh && bun run gen && bun run test:bun",
+      gen: "bun scripts/gen.ts",
+      "test:bun": "bun test src",
+    }),
+    workspacePackage("packages/no-runner", { test: "bash cargo.sh" }),
+  ];
+  expect(
+    testScriptArgumentFindings(packages, (workspace) => workspace.dir).map(
+      (finding) => finding.split(":")[0],
+    ),
+  ).toEqual([
+    "packages/tear-after/package.json",
+    "packages/cargo-after/package.json",
+    "packages/two-runners/package.json",
+  ]);
+});
+
+test("turbo's test:tear edge collects tear models outside the test script", () => {
+  const fixture: WorkspacePackage = {
+    dir: "packages/a",
+    name: "@fixture/a",
+    scripts: {
+      test: "bun test src",
+      "test:tear": "bun --bun tear test --seed 1 --runs 1",
+    },
+  };
+  const tear = "packages/a/src/cache.tear.ts";
+  const uncollected = (tasks: Parameters<typeof turboRunsTearWithTest>[0]) =>
+    uncollectedTestFiles({
+      files: [tear],
+      packages: [fixture],
+      collectorsFor: (workspace) =>
+        packageTestCollectors(workspace, workspace.dir, tasks),
+    });
+  expect(uncollected({ test: { dependsOn: ["test:tear"] } })).toEqual([]);
+  expect(uncollected({ test: { dependsOn: ["transit"] } })).toEqual([tear]);
+  // A package override replaces the generic task, edge and all.
+  expect(
+    uncollected({
+      test: { dependsOn: ["test:tear"] },
+      "@fixture/a#test": { dependsOn: ["transit"] },
+    }),
+  ).toEqual([tear]);
+  expect(
+    uncollected({
+      test: { dependsOn: ["transit"] },
+      "@fixture/a#test": { dependsOn: ["test:tear"] },
+    }),
+  ).toEqual([]);
 });
 
 const LEDGER = "scripts/ungated-workspace-tests-ledger.json";

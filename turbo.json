@@ -1031,8 +1031,10 @@
       "dependsOn": ["transit"],
       "cache": false
     },
+    // A package's Tear models run as their own task so that `bun run test
+    // <file>` passes the file to the test runner (check-workspace-test-gating).
     "test": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:tear"],
       "inputs": ["$TURBO_DEFAULT$"]
     },
     // These test scripts run the shared cargo test runner.
@@ -1327,7 +1329,7 @@
       ]
     },
     "@stll/agent-engine#test": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:tear"],
       // The real CLIs CI installed (scripts/ci-harness-clis.sh): their suites
       // run only where one is installed, so a pass without one never replays
       // where one is.
@@ -2311,6 +2313,7 @@
     "@stll/api#test": {
       "dependsOn": [
         "transit",
+        "test:tear",
         "@stll/cli#codegen:runtime",
         "generate:capability-runtime"
       ],
@@ -2614,10 +2617,11 @@
       "inputs": ["$TURBO_DEFAULT$"],
       "cache": false
     },
+    // Seeded models are deterministic, so a cached pass replays like the
+    // `test` task it gates.
     "test:tear": {
       "dependsOn": [],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "cache": false
+      "inputs": ["$TURBO_DEFAULT$"]
     },
     "clean": {
       "cache": false

@@ -93,7 +93,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
   expect(unsupported).toMatchInlineSnapshot(`
     [
       {
-        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun scripts/run-tests.ts && bun run test:tear",
+        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun scripts/run-tests.ts",
         "reason": "shell-syntax",
         "script": "apps/api/package.json:test",
       },
@@ -118,8 +118,8 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "apps/web/package.json:test",
       },
       {
-        "command": "bun run test:bun && bun run test:tear",
-        "reason": "shell-syntax",
+        "command": "bun run test:bun",
+        "reason": "not-plain-bun-test",
         "script": "packages/agent-engine/package.json:test",
       },
       {
@@ -128,8 +128,8 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/catalogue/package.json:test",
       },
       {
-        "command": "bun run test:bun && bun run test:tear",
-        "reason": "shell-syntax",
+        "command": "bun run test:bun",
+        "reason": "not-plain-bun-test",
         "script": "packages/chat/package.json:test",
       },
       {
@@ -138,12 +138,12 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/cli/package.json:test",
       },
       {
-        "command": "bun run test:bun && bun run test:tear",
-        "reason": "shell-syntax",
+        "command": "bun run test:bun",
+        "reason": "not-plain-bun-test",
         "script": "packages/concurrency/package.json:test",
       },
       {
-        "command": "bun run test:bun && bash ../../scripts/cargo-test.sh",
+        "command": "bash ../../scripts/cargo-test.sh && bun run test:bun",
         "reason": "shell-syntax",
         "script": "packages/heic-decoder/package.json:test",
       },
@@ -153,17 +153,17 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/mcp-apps/package.json:test",
       },
       {
-        "command": "bun run test:bun && bash ../../scripts/cargo-test.sh --features assemble",
+        "command": "bash ../../scripts/cargo-test.sh --features assemble && bun run test:bun",
         "reason": "shell-syntax",
         "script": "packages/pst-reader/package.json:test",
       },
       {
-        "command": "bun run test:bun && bash ../../scripts/cargo-test.sh",
+        "command": "bash ../../scripts/cargo-test.sh && bun run test:bun",
         "reason": "shell-syntax",
         "script": "packages/recording-wasm/package.json:test",
       },
       {
-        "command": "bun run test:bun && bash ../../scripts/cargo-test.sh",
+        "command": "bash ../../scripts/cargo-test.sh && bun run test:bun",
         "reason": "shell-syntax",
         "script": "packages/scan-engine/package.json:test",
       },

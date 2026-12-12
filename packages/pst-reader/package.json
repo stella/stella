@@ -12,7 +12,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf target .cache .turbo node_modules",
-    "test": "bun run test:bun && bash ../../scripts/cargo-test.sh --features assemble",
+    "test": "bash ../../scripts/cargo-test.sh --features assemble && bun run test:bun",
     "test:bun": "bun test src",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",

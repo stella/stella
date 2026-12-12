@@ -91,6 +91,8 @@ type Collector =
 export type WorkspacePackage = {
   /** Repository-relative directory, e.g. `packages/errors`. */
   readonly dir: string;
+  /** The package name, which turbo task overrides are keyed by. */
+  readonly name?: string;
   readonly scripts: Readonly<Record<string, string>>;
 };
 
@@ -142,34 +144,101 @@ export const scriptCollectors = (
   if (command === undefined || depth > MAX_SCRIPT_DEPTH) {
     return [];
   }
-  return command.split("&&").flatMap((rawSegment): readonly Collector[] => {
-    const segment = rawSegment.trim();
-    if (SHELL_CONTROL.test(segment.replaceAll(/'[^']*'/gu, "''"))) {
-      return [];
-    }
-    const runner = PACKAGE_RUNNERS.get(`${pkg.dir}: ${segment}`);
-    if (runner !== undefined) {
-      return runner(packageRoot);
-    }
-    const words = shellWords(segment);
-    if (words[0] === "tear" && words[1] === "test") {
-      return [{ type: "tear-test", args: words.slice(2) }];
-    }
-    if (words[0] !== "bun") {
-      return [];
-    }
-    if (words[1] === "--bun" && words[2] === "tear" && words[3] === "test") {
-      return [{ type: "tear-test", args: words.slice(4) }];
-    }
-    if (words[1] === "test") {
-      return [{ type: "bun-test", args: words.slice(2) }];
-    }
-    if (words[1] === "run" && words.length === 3 && words[2] !== undefined) {
-      return scriptCollectors(pkg, words[2], packageRoot, depth + 1);
-    }
-    return [];
-  });
+  return command
+    .split("&&")
+    .flatMap((segment) => segmentCollectors(pkg, segment, packageRoot, depth));
 };
+
+/** The collectors one `&&`-separated command reaches. */
+const segmentCollectors = (
+  pkg: WorkspacePackage,
+  rawSegment: string,
+  packageRoot: string,
+  depth: number,
+): readonly Collector[] => {
+  const segment = rawSegment.trim();
+  if (SHELL_CONTROL.test(segment.replaceAll(/'[^']*'/gu, "''"))) {
+    return [];
+  }
+  const runner = PACKAGE_RUNNERS.get(`${pkg.dir}: ${segment}`);
+  if (runner !== undefined) {
+    return runner(packageRoot);
+  }
+  const words = shellWords(segment);
+  if (words[0] === "tear" && words[1] === "test") {
+    return [{ type: "tear-test", args: words.slice(2) }];
+  }
+  if (words[0] !== "bun") {
+    return [];
+  }
+  if (words[1] === "--bun" && words[2] === "tear" && words[3] === "test") {
+    return [{ type: "tear-test", args: words.slice(4) }];
+  }
+  if (words[1] === "test") {
+    return [{ type: "bun-test", args: words.slice(2) }];
+  }
+  if (words[1] === "run" && words.length === 3 && words[2] !== undefined) {
+    return scriptCollectors(pkg, words[2], packageRoot, depth + 1);
+  }
+  return [];
+};
+
+type TurboTasks = Readonly<
+  Record<string, { readonly dependsOn?: readonly string[] } | undefined>
+>;
+
+/**
+ * Whether turbo runs the package's own `test:tear` before its `test`. A
+ * `<name>#test` entry replaces the generic `test` task for that package.
+ */
+export const turboRunsTearWithTest = (
+  tasks: TurboTasks,
+  name: string | undefined,
+): boolean =>
+  (
+    (name === undefined ? undefined : tasks[`${name}#test`]) ?? tasks["test"]
+  )?.dependsOn?.includes("test:tear") ?? false;
+
+/** What gating CI collects for a package: its `test` script plus a turbo-run `test:tear`. */
+export const packageTestCollectors = (
+  pkg: WorkspacePackage,
+  packageRoot: string,
+  tasks: TurboTasks,
+): readonly Collector[] => [
+  ...scriptCollectors(pkg, "test", packageRoot),
+  ...(turboRunsTearWithTest(tasks, pkg.name)
+    ? scriptCollectors(pkg, "test:tear", packageRoot).filter(
+        (collector) => collector.type === "tear-test",
+      )
+    : []),
+];
+
+/**
+ * `bun run test <file>` appends `<file>` to the script's last command, so a
+ * `test` script must end with its only test runner. Anything chained after
+ * it receives the arguments instead and the runner runs everything.
+ */
+export const testScriptArgumentFindings = (
+  packages: readonly WorkspacePackage[],
+  rootOf: (pkg: WorkspacePackage) => string,
+): readonly string[] =>
+  packages.flatMap((pkg) => {
+    const command = pkg.scripts["test"];
+    if (command === undefined) {
+      return [];
+    }
+    const collecting = command
+      .split("&&")
+      .map(
+        (segment) => segmentCollectors(pkg, segment, rootOf(pkg), 0).length > 0,
+      );
+    const runners = collecting.filter(Boolean).length;
+    return runners === 0 || (runners === 1 && collecting.at(-1) === true)
+      ? []
+      : [
+          `${pkg.dir}/package.json: the \`test\` script must end with its only test runner, because \`bun run test <file>\` passes the file to the last command. Run other suites, such as test:tear, as their own turbo task that \`test\` depends on.`,
+        ];
+  });
 
 const compiledIgnoreGlobs = new Map<string, Bun.Glob>();
 
@@ -373,21 +442,36 @@ const readWorkspacePackages = (
   files
     .filter((file) => /^(?:apps|packages)\/[^/]+\/package\.json$/u.test(file))
     .map((file) => {
-      const manifest: { scripts?: Record<string, string> } = JSON.parse(
-        readFileSync(path.join(REPO_ROOT, file), "utf-8"),
-      );
-      return { dir: path.dirname(file), scripts: manifest.scripts ?? {} };
+      const manifest: { name?: string; scripts?: Record<string, string> } =
+        JSON.parse(readFileSync(path.join(REPO_ROOT, file), "utf-8"));
+      return {
+        dir: path.dirname(file),
+        name: manifest.name,
+        scripts: manifest.scripts ?? {},
+      };
     });
+
+const readTurboTasks = (): TurboTasks => {
+  const turbo: { tasks?: TurboTasks } = Bun.JSONC.parse(
+    readFileSync(path.join(REPO_ROOT, "turbo.json"), "utf-8"),
+  );
+  return turbo.tasks ?? {};
+};
 
 export const checkWorkspaceTestGating = (): readonly string[] => {
   const files = trackedFiles();
+  const packages = readWorkspacePackages(files);
+  const tasks = readTurboTasks();
+  const rootOf = (pkg: WorkspacePackage) => path.join(REPO_ROOT, pkg.dir);
   const uncollected = uncollectedTestFiles({
     files,
-    packages: readWorkspacePackages(files),
-    collectorsFor: (pkg) =>
-      scriptCollectors(pkg, "test", path.join(REPO_ROOT, pkg.dir)),
+    packages,
+    collectorsFor: (pkg) => packageTestCollectors(pkg, rootOf(pkg), tasks),
   });
-  return ledgerFindings(ungated, uncollected);
+  return [
+    ...testScriptArgumentFindings(packages, rootOf),
+    ...ledgerFindings(ungated, uncollected),
+  ];
 };
 
 /** Refuses any list entry the base revision's list does not have. */
