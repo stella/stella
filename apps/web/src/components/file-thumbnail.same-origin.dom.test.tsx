@@ -67,7 +67,7 @@ test("an image with a preview draws it, decorative, in the icon's box", () => {
       .getQueryCache()
       .findAll({ queryKey: ["storage-link"] })
       .map(({ queryKey }) => queryKey),
-  ).toEqual([["storage-link", null]]);
+  ).toEqual([["storage-link", null, 0]]);
 });
 
 test("a recent image file draws the thumbnail of its own file field", () => {

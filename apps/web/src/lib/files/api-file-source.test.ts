@@ -137,7 +137,11 @@ describe("asking the API for a storage link", () => {
     const client = new QueryClient();
 
     const link = await client.query(
-      storageLinkOptions({ file: matterThumbnail, now: () => receivedAt }),
+      storageLinkOptions({
+        file: matterThumbnail,
+        generation: 0,
+        now: () => receivedAt,
+      }),
     );
 
     expect(link).toEqual({
@@ -164,8 +168,12 @@ describe("asking the API for a storage link", () => {
     const now = () =>
       Temporal.Instant.from("2026-12-11T09:00:00Z").epochMilliseconds;
 
-    await client.query(storageLinkOptions({ file: thumbnail, now }));
-    await client.query(storageLinkOptions({ file: matterThumbnail, now }));
+    await client.query(
+      storageLinkOptions({ file: thumbnail, generation: 0, now }),
+    );
+    await client.query(
+      storageLinkOptions({ file: matterThumbnail, generation: 0, now }),
+    );
 
     expect(asked.map(({ url }) => new URL(url).pathname)).toEqual([
       "/v1/user-files/file_lease/thumbnail",

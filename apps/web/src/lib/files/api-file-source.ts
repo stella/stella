@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import {
+  type QueryClient,
   queryOptions,
   skipToken,
   useQuery,
@@ -15,13 +16,13 @@ import {
 } from "@stll/api-contract/storage-link";
 import { userFileIdFromUrl } from "@stll/api-contract/user-file-url";
 import { Temporal } from "@stll/time";
+import { useKeyedState } from "@stll/ui/effects";
 import { useIntersecting } from "@stll/ui/effects-dom";
 
 import { api } from "@/lib/api";
 import { browserApiOrigin } from "@/lib/api-origins";
 import type { BrowserApiOrigin } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
-import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -193,12 +194,19 @@ const requestStorageLink = async (file: ApiFile, signal: AbortSignal) => {
 
 const STORAGE_LINK_KEY = "storage-link";
 
+/** A link as the cache holds it. */
+const heldLinkSchema = v.object({ url: v.string(), freshMs: v.number() });
+
 /**
  * A file's storage link, held only while an element shows it: each new
  * element asks the API, which checks access again, so no write needs to
  * reach a link nobody holds. Elements showing the file together share one
- * link, and nothing refetches it on focus or reconnect; a shared link past
- * its reuse window is asked for again when another element mounts.
+ * link, and nothing refetches it on focus or reconnect.
+ *
+ * A link is one generation of the file's links, and never changes once it
+ * arrives: an element keeps the generation it started with (a playing
+ * medium is never swapped under it) until that link fails, and an element
+ * mounting once a link is past its reuse window starts a new generation.
  *
  * The link goes on the tick after its last element unmounts. A virtualised
  * list that scrolls a row out and back asks again, as a redirect through the
@@ -207,9 +215,12 @@ const STORAGE_LINK_KEY = "storage-link";
  */
 export const storageLinkOptions = ({
   file,
+  generation,
   now,
 }: {
   file: ApiFile | undefined;
+  /** Which of the file's links (`linkGeneration`). */
+  generation: number;
   /** Epoch milliseconds, read when a link arrives. */
   now: () => number;
 }) =>
@@ -218,6 +229,7 @@ export const storageLinkOptions = ({
       queryKey: [
         STORAGE_LINK_KEY,
         file === undefined ? null : apiFileUrl(file),
+        generation,
       ],
       queryFn:
         file === undefined
@@ -235,14 +247,57 @@ export const storageLinkOptions = ({
                 }),
               };
             },
-      staleTime: (query) => query.state.data?.freshMs ?? 0,
+      // A generation is asked for once and never refetched in place, not
+      // even for an element switching to it: `linkGeneration` judges reuse,
+      // and a new link is a new generation.
+      staleTime: (query) =>
+        query.state.data === undefined ? 0 : Number.POSITIVE_INFINITY,
       gcTime: 0,
       retry: false,
+      refetchOnMount: false,
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
     }),
     { type: "independent" },
   );
+
+/**
+ * The generation of a file's link an element joins: the newest one not yet
+ * answered (another element of the same render may have only just created
+ * it) or inside its reuse window, not dropped after a failure; otherwise a
+ * new one.
+ */
+const linkGeneration = ({
+  queryClient,
+  file,
+}: {
+  queryClient: QueryClient;
+  file: string;
+}): number => {
+  const now = Temporal.Now.instant().epochMilliseconds;
+  let newest = -1;
+  let joinable: number | null = null;
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: [STORAGE_LINK_KEY, file] })) {
+    const generation = query.queryKey.at(2);
+    if (typeof generation !== "number") {
+      continue;
+    }
+    newest = Math.max(newest, generation);
+    const { data, dataUpdatedAt, isInvalidated, status } = query.state;
+    const usable =
+      !isInvalidated &&
+      (status === "pending" ||
+        (status === "success" &&
+          v.is(heldLinkSchema, data) &&
+          now - dataUpdatedAt < data.freshMs));
+    if (usable && (joinable === null || generation > joinable)) {
+      joinable = generation;
+    }
+  }
+  return joinable ?? newest + 1;
+};
 
 /** When an element asks for its source's bytes. */
 export type MediaLoading =
@@ -280,13 +335,15 @@ const JUST_ISSUED_MS = 30_000;
  * The one way an element gets an API file's bytes: on a cross-origin API it
  * loads the file's storage link, on the page's own origin the API URL.
  *
- * A link may have run out before its element loads it: one shared with
- * another element already showing the file, or one held past its reuse window because the element sat unplayed
- * (`preload="none"` media). Its failure asks for a fresh link. A link just
- * issued for this element failing (or an API URL failing) shows the source
- * as unavailable until it changes; its link is no longer reused, so the next
- * element to show it asks again. A renewed link is just issued when it
- * loads, so a file storage cannot serve costs at most two link requests.
+ * A link may have run out before its element loads it: one the element
+ * joined from another element already showing the file, or one held past its
+ * reuse window because the element sat unplayed (`preload="none"` media). Its
+ * failure drops it from reuse and moves the element to another link still in
+ * its reuse window, else to a fresh one. A link issued for this element
+ * failing (or an API URL failing) shows the source as unavailable until it
+ * changes. So an element asks for at most one link to show the file and one
+ * to renew a link that ran out: one that joined a link already cached starts
+ * at most one fresh generation before it gives up.
  */
 export const useMediaSource = (
   source: MediaSource | undefined,
@@ -303,9 +360,17 @@ export const useMediaSource = (
     needsLink && loading.type === "lazy" ? loading.element : null,
     { once: true, rootMargin: LAZY_ROOT_MARGIN },
   );
+  const linkFile =
+    needsLink && (loading.type === "eager" || near) ? load.file : undefined;
+  const linkFileUrl = linkFile === undefined ? null : apiFileUrl(linkFile);
+  const [generation, setGeneration] = useKeyedState(linkFileUrl, () =>
+    linkFileUrl === null
+      ? 0
+      : linkGeneration({ queryClient, file: linkFileUrl }),
+  );
   const linkOptions = storageLinkOptions({
-    file:
-      needsLink && (loading.type === "eager" || near) ? load.file : undefined,
+    file: linkFile,
+    generation,
     now: () => Temporal.Now.instant().epochMilliseconds,
   });
   const link = useQuery(linkOptions);
@@ -335,35 +400,26 @@ export const useMediaSource = (
           linkView satisfies never;
           return panic("Unhandled storage link view");
       }
-      if (linkView.refetchError !== undefined) {
-        return { status: "unavailable" };
-      }
-      // A link past its reuse window, or dropped after a failure, is being
-      // asked for again: wait for the new one rather than try the old.
-      if (link.isStale && link.isFetching) {
-        return { status: "pending" };
-      }
       const { url, freshMs } = linkView.items;
       const { dataUpdatedAt, isFetchedAfterMount } = link;
       return ready(url, () => {
         const heldMs = Temporal.Now.instant().epochMilliseconds - dataUpdatedAt;
         const justIssued =
           isFetchedAfterMount && heldMs < Math.max(freshMs, JUST_ISSUED_MS);
+        // Either way no element joins this link again; elements showing it
+        // keep it until it fails for them.
+        queryClient
+          .getQueryCache()
+          .find({ queryKey: linkOptions.queryKey, exact: true })
+          ?.invalidate();
         if (justIssued) {
           setFailedSrc(url);
-          queryClient
-            .getQueryCache()
-            .find({ queryKey: linkOptions.queryKey, exact: true })
-            ?.invalidate();
           return;
         }
-        // The renewed link arrives just issued, so its own failure is final.
-        detached(
-          queryClient.invalidateQueries({
-            queryKey: linkOptions.queryKey,
-            exact: true,
-          }),
-          "media-source.renew-link",
+        // A link another element renewed meanwhile, else a fresh one, which
+        // arrives issued for this element: its own failure is final.
+        setGeneration(
+          linkGeneration({ queryClient, file: apiFileUrl(load.file) }),
         );
       });
     }

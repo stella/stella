@@ -194,6 +194,7 @@ test("a link is held only while shown: once its last element unmounts, the next 
   const client = new QueryClient();
   const { queryKey } = storageLinkOptions({
     file: thumbnail.file,
+    generation: 0,
     now: () => 0,
   });
   const first = renderProbe(client, "first");
@@ -334,6 +335,125 @@ test("a stale link waits for its replacement and is never shown", async () => {
   expect((await second.findByAltText("second")).getAttribute("src")).toBe(
     storageUrl(2),
   );
+  client.clear();
+});
+
+const Pair = () => (
+  <>
+    <Probe label="first" />
+    <Probe label="second" />
+  </>
+);
+
+test("elements of one file mounted in the same render share one link request", async () => {
+  const client = new QueryClient();
+  const view = render(<Pair />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <AnalyticsContext value={noopAnalytics}>{children}</AnalyticsContext>
+      </QueryClientProvider>
+    ),
+  });
+
+  expect((await view.findByAltText("first")).getAttribute("src")).toBe(
+    storageUrl(1),
+  );
+  expect((await view.findByAltText("second")).getAttribute("src")).toBe(
+    storageUrl(1),
+  );
+  expect(api.asked).toHaveLength(1);
+  client.clear();
+});
+
+test("an element showing a link keeps it while another element renews it", async () => {
+  setSystemTime(NOW);
+  api.answers = [shortLink(30)];
+  const client = new QueryClient();
+  const first = renderProbe(client, "first");
+  expect((await first.findByAltText("first")).getAttribute("src")).toBe(
+    storageUrl(1),
+  );
+
+  const open = gated();
+  const second = renderProbe(client, "second");
+  await waitFor(() => {
+    expect(api.asked).toHaveLength(2);
+  });
+  // The shown medium stays mounted while the new link is on its way.
+  expect(first.getByAltText("first").getAttribute("src")).toBe(storageUrl(1));
+  expect(second.getByLabelText("second").textContent).toBe("pending");
+
+  open();
+  expect((await second.findByAltText("second")).getAttribute("src")).toBe(
+    storageUrl(2),
+  );
+  // Nor does the renewed link replace it.
+  expect(first.getByAltText("first").getAttribute("src")).toBe(storageUrl(1));
+  client.clear();
+});
+
+test("an element whose shown link fails takes the one another element renewed", async () => {
+  setSystemTime(NOW);
+  api.answers = [shortLink(30)];
+  const client = new QueryClient();
+  const first = renderProbe(client, "first");
+  await first.findByAltText("first");
+  const second = renderProbe(client, "second");
+  expect((await second.findByAltText("second")).getAttribute("src")).toBe(
+    storageUrl(2),
+  );
+
+  // Past the time its own link counted as just issued.
+  setSystemTime(new Date(NOW.getTime() + 60_000));
+  act(() => {
+    fireEvent.error(first.getByAltText("first"));
+  });
+
+  expect((await first.findByAltText("first")).getAttribute("src")).toBe(
+    storageUrl(2),
+  );
+  expect(api.asked).toHaveLength(2);
+  client.clear();
+});
+
+test("a link that failed is never joined again, so a failing element moves on to a fresh one", async () => {
+  setSystemTime(NOW);
+  // Generation 0 may be reused for 90 seconds.
+  api.answers = [shortLink(150)];
+  const client = new QueryClient();
+  const first = renderProbe(client, "first");
+  expect((await first.findByAltText("first")).getAttribute("src")).toBe(
+    storageUrl(1),
+  );
+
+  // Joined, not issued for it: its failure renews to generation 1.
+  setSystemTime(new Date(NOW.getTime() + 60_000));
+  const second = renderProbe(client, "second");
+  expect(second.getByAltText("second").getAttribute("src")).toBe(storageUrl(1));
+  act(() => {
+    fireEvent.error(second.getByAltText("second"));
+  });
+  expect((await second.findByAltText("second")).getAttribute("src")).toBe(
+    storageUrl(2),
+  );
+
+  // Generation 0 is still in its reuse window, but it failed.
+  const third = renderProbe(client, "third");
+  expect(third.getByAltText("third").getAttribute("src")).toBe(storageUrl(2));
+
+  // Past the time generation 0 counted as issued for the first element.
+  setSystemTime(new Date(NOW.getTime() + 120_000));
+  act(() => {
+    fireEvent.error(first.getByAltText("first"));
+  });
+  expect(first.getByAltText("first").getAttribute("src")).toBe(storageUrl(2));
+  act(() => {
+    fireEvent.error(first.getByAltText("first"));
+  });
+  expect((await first.findByAltText("first")).getAttribute("src")).toBe(
+    storageUrl(3),
+  );
+  expect(api.asked).toHaveLength(3);
   client.clear();
 });
 
