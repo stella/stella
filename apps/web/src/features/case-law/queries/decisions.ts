@@ -131,7 +131,7 @@ export const caseLawDecisionKeys = {
       dateFrom: key.dateFrom,
       dateTo: key.dateTo,
       decisionType: key.decisionType,
-      excerpt: key.excerpt,
+      excerpt: key.search === undefined ? undefined : key.excerpt,
       language: key.language,
       page: key.page,
       pageSize: key.pageSize,
