@@ -16,6 +16,7 @@ import {
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
 import {
+  schedulerFailureCause,
   type SchedulerTask,
   type SchedulerTaskContext,
   SchedulerTaskFailure,
@@ -184,7 +185,7 @@ export const createOneShotBackfillTask =
       return Result.err(
         new SchedulerTaskFailure({
           message: backfill.events.failure,
-          cause: settled.error,
+          cause: schedulerFailureCause(settled.error),
         }),
       );
     }

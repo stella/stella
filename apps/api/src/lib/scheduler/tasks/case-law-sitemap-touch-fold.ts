@@ -17,6 +17,7 @@ import {
   SCHEDULER_BACKFILL_IDS,
 } from "@/api/lib/scheduler/backfill-config";
 import {
+  schedulerFailureCause,
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
@@ -164,7 +165,7 @@ export const createCaseLawSitemapTouchFoldTask =
       return Result.err(
         new SchedulerTaskFailure({
           message: "Case-law sitemap touch fold failed",
-          cause: outcome.error,
+          cause: schedulerFailureCause(outcome.error),
         }),
       );
     }

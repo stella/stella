@@ -192,6 +192,7 @@ export const TAGGED_FAILURE_REASON = {
   // The court filter's loader reads it as "keep the filter as sent" and logs
   // it; reaching a failure sink would mean that wiring broke.
   CourtVocabularyNotCurrent: "tagged_failure",
+  CoverageCatalogueUnreadable: "tagged_failure",
   CoverageError: "tagged_failure",
   CredentialNotFoundError: "tagged_failure",
   CurrentWorkspaceMemberPermissionError: "tagged_failure",
@@ -503,6 +504,9 @@ export const TAGGED_FAILURE_REASON = {
   ReferenceCoordinateError: "tagged_failure",
   ReferenceFieldError: "tagged_failure",
   ReferenceRateParseError: "tagged_failure",
+  // Only when every failed series lost its publisher; any other failure
+  // reports SchedulerItemsFailed.
+  ReferenceRatePublisherUnavailable: "upstream_unavailable",
   ReformatRefusedError: "tagged_failure",
   RepeatedQueryFingerprintError: "tagged_failure",
   ReplayArgumentsError: "tagged_failure",
@@ -549,6 +553,7 @@ export const TAGGED_FAILURE_REASON = {
   SandboxError: "tagged_failure",
   SbirkaBudgetReplyError: "tagged_failure",
   ScanEngineError: "tagged_failure",
+  SchedulerItemsFailed: "tagged_failure",
   SchedulerJobPauseError: "tagged_failure",
   SchedulerJobTimeoutError: "tagged_failure",
   SchedulerTaskDeclined: "tagged_failure",

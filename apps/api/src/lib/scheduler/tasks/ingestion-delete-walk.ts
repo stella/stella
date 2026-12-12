@@ -24,6 +24,7 @@ import {
   schedulerBackfillConfig,
 } from "@/api/lib/scheduler/backfill-config";
 import {
+  schedulerFailureCause,
   type SchedulerTaskContext,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
@@ -120,7 +121,10 @@ export const runIngestionDeletePage = async <Value, Canceled>({
   return isPgError(ran.error, PG_ERROR.LOCK_NOT_AVAILABLE)
     ? Result.ok({ type: "contended" } as const)
     : Result.err(
-        new SchedulerTaskFailure({ message: failureMessage, cause: ran.error }),
+        new SchedulerTaskFailure({
+          message: failureMessage,
+          cause: schedulerFailureCause(ran.error),
+        }),
       );
 };
 
@@ -281,7 +285,7 @@ export const runIngestionDeleteWalk = async <Value>(
   return Result.err(
     new SchedulerTaskFailure({
       message: `${label} failed`,
-      cause: outcome.error,
+      cause: schedulerFailureCause(outcome.error),
     }),
   );
 };

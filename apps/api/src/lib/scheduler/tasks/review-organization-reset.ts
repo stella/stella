@@ -12,7 +12,10 @@ import type {
   ReviewResetDependencies,
   ReviewResetReport,
 } from "@/api/lib/review-organization/reset";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  SchedulerItemsFailed,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
@@ -124,16 +127,20 @@ export const createResetReviewOrganizationTask =
       );
     }
     if (report.failures.length > 0) {
-      // The organization's audit log holds every row; the run error names
-      // the first few so the scheduler log points at them.
+      // The organization's audit log holds every row with its reason; the
+      // run error names the first few so the scheduler log points at them.
+      // A reason is an error's own text, so it stays out of the log.
       const listed = report.failures
         .slice(0, REPORTED_FAILURES_MAX)
-        .map(({ kind, id, reason }) => `${kind} ${id}: ${reason}`)
+        .map(({ kind, id }) => `${kind} ${id}`)
         .join("; ");
       return Result.err(
         new SchedulerTaskFailure({
           message: `Review organization reset left ${report.failures.length} row(s): ${listed}`,
-          cause: report.failures,
+          cause: new SchedulerItemsFailed({
+            message: "Review organization reset left rows",
+            items: report.failures.map(({ kind, id }) => `${kind} ${id}`),
+          }),
         }),
       );
     }

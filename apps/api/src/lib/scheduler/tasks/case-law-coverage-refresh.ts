@@ -1,4 +1,4 @@
-import { Err, panic, Result } from "better-result";
+import { Err, panic, Result, TaggedError } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -30,15 +30,26 @@ import {
   withAggregateSavepoint,
 } from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import { WorkDeadlineError } from "@/api/lib/load/work-admission";
 import {
   logSchedulerBackfillStatus,
   SCHEDULER_BACKFILL_IDS,
 } from "@/api/lib/scheduler/backfill-config";
 import {
+  schedulerFailureCause,
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
+
+/** The coverage computation answered with a message instead of a catalogue. */
+class CoverageCatalogueUnreadable extends TaggedError(
+  "CoverageCatalogueUnreadable",
+)<{
+  message: string;
+  /** Whether every part was read before the answer gave up. */
+  complete: boolean;
+}> {}
 
 export const REFRESH_CASE_LAW_COVERAGE_TASK =
   "caseLaw.refreshCoverage" as const;
@@ -206,7 +217,7 @@ const coverageReadQueue = ({
           return abortTransaction(
             new SchedulerTaskFailure({
               message: "Case-law coverage read failed",
-              cause: value.error,
+              cause: schedulerFailureCause(value.error),
             }),
           );
         }
@@ -292,7 +303,9 @@ export const createCaseLawCoverageRefreshTask =
                     new SchedulerTaskFailure({
                       message:
                         "Coverage refresh spent its deadline before reading",
-                      cause: { lifetimeMs },
+                      cause: new WorkDeadlineError({
+                        message: `Coverage refresh had ${String(lifetimeMs)} ms left, within its store reserve`,
+                      }),
                     }),
                   ),
                 };
@@ -323,7 +336,10 @@ export const createCaseLawCoverageRefreshTask =
                   value: Result.err(
                     new SchedulerTaskFailure({
                       message: "Coverage refresh could not read the catalogue",
-                      cause: { complete },
+                      cause: new CoverageCatalogueUnreadable({
+                        message: answer.message,
+                        complete,
+                      }),
                     }),
                   ),
                 };
@@ -410,7 +426,7 @@ export const createCaseLawCoverageRefreshTask =
       return Result.err(
         new SchedulerTaskFailure({
           message: "Case-law coverage refresh failed",
-          cause: settled.error,
+          cause: schedulerFailureCause(settled.error),
         }),
       );
     }

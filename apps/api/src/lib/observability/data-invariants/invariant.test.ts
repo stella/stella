@@ -146,7 +146,7 @@ describe("a check that cannot run", () => {
           await Promise.reject(
             new SchedulerTaskFailure({
               message: "relation is unavailable",
-              cause: undefined,
+              cause: new Error("relation does not exist"),
             }),
           ),
       }),

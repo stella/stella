@@ -4,6 +4,7 @@ import { env } from "@/api/env";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import {
+  SchedulerItemsFailed,
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
@@ -62,7 +63,8 @@ export const reconcileUsagePolicySeeds = async ({
   if (seeds.isErr()) {
     return Result.err(
       new SchedulerTaskFailure({
-        message: `Usage policy seeds are misconfigured: ${seeds.error.message}`,
+        // The issue text can echo the configured value; the cause names it.
+        message: "Usage policy seeds are misconfigured",
         cause: seeds.error,
       }),
     );
@@ -92,7 +94,10 @@ export const reconcileUsagePolicySeeds = async ({
         message: `Usage policy seed reconcile rolled back: ${report.rows
           .map((row) => row.policyKey)
           .join(", ")}`,
-        cause: report.rows,
+        cause: new SchedulerItemsFailed({
+          message: "Usage policy seed rows rolled back",
+          items: report.rows.map((row) => row.policyKey),
+        }),
       }),
     );
   }

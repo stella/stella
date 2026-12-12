@@ -5,7 +5,10 @@ import * as v from "valibot";
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import { refreshCaseLawSitemapShards } from "@/api/lib/case-law/sitemap-shard-refresh";
 import { executedRows } from "@/api/lib/db/executed-rows";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  schedulerFailureCause,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import type {
   SchedulerTask,
   SchedulerTaskContext,
@@ -64,7 +67,7 @@ export const refreshCaseLawSitemapShardsTask: SchedulerTask = async ({
       : Result.err(
           new SchedulerTaskFailure({
             message: "Case-law sitemap shard refresh failed",
-            cause,
+            cause: schedulerFailureCause(cause),
           }),
         ),
   );

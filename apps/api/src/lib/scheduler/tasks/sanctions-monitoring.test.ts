@@ -66,7 +66,8 @@ test.each(Array.from({ length: 8 }, (_, index) => index))(
     );
     expect(outcome.isErr()).toBe(true);
     if (outcome.isErr()) {
-      expect(outcome.error.cause).toEqual([failure.error]);
+      expect(outcome.error.cause).toBe(failure.error);
+      expect(outcome.error.message).toContain("1 organization(s)");
     }
     expect(warn).toHaveBeenCalledWith(
       "scheduler.sanctions_monitoring_drain_failed",
@@ -97,7 +98,8 @@ test("multiple failures remain visible while backed-off attempts preserve the bo
   expect(visited).not.toContain(organizations.at(8)?.organizationId);
   expect(outcome.isErr()).toBe(true);
   if (outcome.isErr()) {
-    expect(outcome.error.cause).toEqual([failure.error, failure.error]);
+    expect(outcome.error.cause).toBe(failure.error);
+    expect(outcome.error.message).toContain("2 organization(s)");
   }
   expect(warn).toHaveBeenCalledWith(
     "scheduler.sanctions_monitoring_drain_failed",
