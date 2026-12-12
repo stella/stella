@@ -7032,7 +7032,7 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/judges/judge-name.property.test.ts": {
+    "src/lib/case-law/judge-name.property.test.ts": {
       "peakMb": 242,
       "baselineMb": 242,
       "source": {

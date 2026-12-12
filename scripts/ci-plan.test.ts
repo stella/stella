@@ -7081,7 +7081,7 @@ test("property suites and their budgets select required PR checks", () => {
     "packages/property-testing/property-seeds.json",
     "packages/property-testing/src/index.test.ts",
     "scripts/prepare-maintenance-release.property.test.ts",
-    "apps/api/src/handlers/case-law/judges/judge-name.property.test.ts",
+    "apps/api/src/lib/case-law/judge-name.property.test.ts",
     "turbo.json",
     "provenance/manifest.json",
   ]) {

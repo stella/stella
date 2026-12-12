@@ -26,13 +26,13 @@ import {
   relations,
 } from "@/api/db/schema";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
-import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { judgeNameKey } from "@/api/lib/case-law/judge-name";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {

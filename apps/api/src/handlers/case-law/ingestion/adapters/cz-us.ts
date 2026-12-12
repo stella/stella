@@ -104,7 +104,6 @@ import {
   type NalusRequestInit,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-us-throttle";
 import { czechConstitutionalIdentifiersFromParallelCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
-import { stripAcademicTitles } from "@/api/handlers/case-law/judges/judge-name";
 import { czDecisionCourt } from "@/api/lib/case-law/cz-ecli-courts";
 import {
   absentDecisionTextFields,
@@ -116,6 +115,7 @@ import {
   TEXT_FIELD_TYPE,
   type TextField,
 } from "@/api/lib/case-law/decision-text";
+import { stripAcademicTitles } from "@/api/lib/case-law/judge-name";
 import {
   PUBLICATION_RANGE_PREFIX,
   publicationRange,

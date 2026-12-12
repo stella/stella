@@ -275,7 +275,7 @@ test("a listing matches its stored decision when one of its judges is no storabl
     role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
     nameAsPrinted: toPlainText(nameAsPrinted).unwrap(),
   });
-  const stored = judge("Jana Nováková");
+  const stored = judge("Svatoň Jan");
   const matchesStored = (judges: ReturnType<typeof judge>[]) =>
     decisionPublicationCompatible(
       decisionStorageIdentity({ ...publishedDecision(""), judges }).unwrap(),
@@ -289,5 +289,5 @@ test("a listing matches its stored decision when one of its judges is no storabl
   expect(matchesStored([stored])).toBe(true);
   expect(matchesStored([stored, judge("x".repeat(10_000))])).toBe(true);
   // A judge the stored row could name, and does not, still conflicts.
-  expect(matchesStored([stored, judge("Petr Svoboda")])).toBe(false);
+  expect(matchesStored([stored, judge("Ředina Ota")])).toBe(false);
 });

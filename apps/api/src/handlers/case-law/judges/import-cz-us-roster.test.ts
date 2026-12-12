@@ -14,9 +14,9 @@ import {
   type RosterPortrait,
   type StoredRosterJudge,
 } from "@/api/handlers/case-law/judges/import-cz-us-roster";
-import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { PORTRAIT_MAX_BYTES } from "@/api/handlers/case-law/judges/portrait";
 import { createSafeId } from "@/api/lib/branded-types";
+import { judgeNameKey } from "@/api/lib/case-law/judge-name";
 
 const FIXTURES = new URL("__fixtures__/", import.meta.url);
 

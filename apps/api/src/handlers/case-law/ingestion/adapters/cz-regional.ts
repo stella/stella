@@ -104,7 +104,6 @@ import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import { czRegionalPublisherMetadataConflicts } from "@/api/handlers/case-law/ingestion/adapters/cz-regional-metadata-conflicts";
-import { stripAcademicTitles } from "@/api/handlers/case-law/judges/judge-name";
 // parser-output-unchanged: Census court evidence is carried beside listing identity and payload; parsed decisions and persisted reconciliation keys are unchanged.
 import { observedCensusCourt } from "@/api/lib/case-law/census-listing-identity";
 import {
@@ -113,6 +112,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import { stripAcademicTitles } from "@/api/lib/case-law/judge-name";
 import { addUtcDays } from "@/api/lib/dates";
 import {
   READ_OUTCOME_METADATA_KEY,

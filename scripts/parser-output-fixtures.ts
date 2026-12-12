@@ -56,7 +56,7 @@ import {
 } from "../apps/api/src/handlers/case-law/ingestion/citation-extractor";
 import { metadataUrlSchemaForAdapter } from "../apps/api/src/handlers/case-law/ingestion/metadata-url-schemas";
 import { segmentDecision } from "../apps/api/src/handlers/case-law/ingestion/segmenter";
-import { judgeNameKey } from "../apps/api/src/handlers/case-law/judges/judge-name";
+import { judgeNameKey } from "../apps/api/src/lib/case-law/judge-name";
 import { loadDocxArchive } from "../apps/api/src/lib/docx-archive";
 import { sanitizeResult } from "../apps/api/src/lib/legal-search/ingestion-normalization";
 import { parsePendingDocument } from "../apps/api/src/lib/legal-search/sk-document-parser";

@@ -4,7 +4,7 @@ import { panic } from "better-result";
 import type { CzechDeclinedDecisionJudge } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 
-import { stripAcademicTitles } from "@/api/handlers/case-law/judges/judge-name";
+import { stripAcademicTitles } from "@/api/lib/case-law/judge-name";
 
 /**
  * The bench a Czech Constitutional Court decision states in its opening

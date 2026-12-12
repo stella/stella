@@ -40,14 +40,14 @@ import type { AnyNode } from "@stll/html/nodes";
 import { createSha256 } from "@stll/sha256/bun";
 
 import { caseLawJudges } from "@/api/db/schema";
-import {
-  judgeNameKey,
-  stripAcademicTitles,
-} from "@/api/handlers/case-law/judges/judge-name";
 import { PORTRAIT_MAX_BYTES } from "@/api/handlers/case-law/judges/portrait";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import {
+  judgeNameKey,
+  stripAcademicTitles,
+} from "@/api/lib/case-law/judge-name";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import { logger } from "@/api/lib/observability/logger";
 
