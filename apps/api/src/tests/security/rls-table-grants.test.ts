@@ -327,6 +327,10 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // ingestion role; readers ask the owner's definer whether one host is
   // queued, and request code never reads it.
   "case_law_citation_host_reopens",
+  // Moved citation keys the drain still works through: decision writes queue
+  // them and the drain deletes them, both on the ingestion role; request code
+  // never reads it.
+  "case_law_citation_key_reopens",
   // Removed decision ids: the removal writes them on the ingestion role and
   // the withdrawal status view reads them as owner; request code never does.
   "case_law_removed_decisions",

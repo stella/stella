@@ -116,6 +116,13 @@ export const CASE_LAW_REMOVAL_STORES = {
         .delete(caseLawCitationHostReopens)
         .where(eq(caseLawCitationHostReopens.hostDecisionId, id)),
   },
+  // The erasure queues the decision's keys here itself, so the rows stay for
+  // the drain, which deletes each once its key's citations are reopened. A
+  // row's holder is a position in that walk, never a link to the decision.
+  case_law_citation_key_reopens: {
+    type: "removed-by-owner",
+    owner: "citation key reopen drain",
+  },
   // The erased decision's own review evidence goes; a review of it by another
   // decision keeps that decision's evidence but no longer links the erased one.
   case_law_decision_reviews: {
