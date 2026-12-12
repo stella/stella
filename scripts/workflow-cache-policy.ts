@@ -254,9 +254,12 @@ const reviewCacheSave = ({
   ) {
     return { problems: [], exemptions: [] };
   }
-  const key = `${file}#${name}#${step["name"]}`;
-  if (key in UNGUARDED_CACHE_SAVES) {
-    return { problems: [], exemptions: [key] };
+  // Only a named step of a known file can be listed.
+  if (file !== undefined && typeof step["name"] === "string") {
+    const key = `${file}#${name}#${step["name"]}`;
+    if (key in UNGUARDED_CACHE_SAVES) {
+      return { problems: [], exemptions: [key] };
+    }
   }
   return {
     problems: [
