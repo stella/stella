@@ -9,6 +9,7 @@ export default {
     "apps/api/src/lib/db/aggregate-lock/invoice-transition-source.ts",
     "apps/api/src/lib/db/aggregate-lock-entries/",
     "apps/api/src/lib/db/aggregate-chain-entries/",
+    "apps/api/src/lib/db/fenced-transaction.ts",
     "apps/api/src/lib/db/transaction-abort.ts",
   ],
   summary:
@@ -26,7 +27,8 @@ export default {
     "and discards them on rollback. The confinement rule and exact-site inventory " +
     "reject raw acquisitions and transaction boundaries outside the owner; " +
     "existing sites remain in a reasoned shrinking baseline. Nonblocking skip-locked batches " +
-    "own a fresh bounded transaction and prohibit later aggregate acquisitions. Mutation route " +
+    "own a fresh bounded transaction and prohibit later aggregate acquisitions. A transaction runner " +
+    "that locks before its callers' work is built as a fence, so work can take earlier-ranked locks ahead of it. Mutation route " +
     "enumeration requires a declaration or a legacy entry.",
   enforcement: { kind: "none" },
 } as const satisfies OwnershipEntry;

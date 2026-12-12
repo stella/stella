@@ -35,6 +35,7 @@ import {
   lockCaseLawDecisionRows,
   lockCaseLawKeys,
 } from "@/api/lib/db/aggregate-lock";
+import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import {
   type ActiveCorpusProjectionSourceLock,
   CorpusIndexProjectionSubjectMissingError,
@@ -236,6 +237,19 @@ const intentValues = (
   leaseExpiresAt,
 });
 
+/** The `corpusAddress` locks of a batch's reservations, as a transaction's first. */
+const lockReservationAddresses =
+  (reservations: readonly CaseLawCorpusUploadReservationInput[]) =>
+  async (tx: Transaction): Promise<void> => {
+    await lockCaseLawKeys({
+      tx,
+      namespace: "corpusAddress",
+      keys: reservations.flatMap(({ packKey, written }) =>
+        corpusAddresses({ packKey, ...corpusUploadKeys(written) }),
+      ),
+    });
+  };
+
 export type CaseLawCorpusUploadReservations = Map<
   SafeId<"caseLawDecision">,
   ReserveCaseLawCorpusUploadIntentResult
@@ -273,20 +287,14 @@ export const reserveCaseLawCorpusUploadIntents = async ({
   const decisionIds = [...byDecision.keys()].toSorted((left, right) =>
     left < right ? -1 : 1,
   );
+  // Under its addresses first, as a stage reserves and as cleanup deletes: a
+  // staged pack has no row yet, so the row lock below cannot keep a cleanup
+  // of the same addresses out. A source the runner fences ranks after them.
+  const lockAddresses = lockReservationAddresses(reservations);
 
   return await Result.tryPromise({
     try: async () =>
-      await scopedDb(async (tx) => {
-        // Under its addresses first, as a stage reserves and as cleanup
-        // deletes: a staged pack has no row yet, so the row lock below
-        // cannot keep a cleanup of the same addresses out.
-        await lockCaseLawKeys({
-          tx,
-          namespace: "corpusAddress",
-          keys: reservations.flatMap(({ packKey, written }) =>
-            corpusAddresses({ packKey, ...corpusUploadKeys(written) }),
-          ),
-        });
+      await runTransactionAfter(scopedDb, lockAddresses, async (tx) => {
         const decisions = await tx
           .select({
             id: caseLawDecisions.id,
@@ -516,15 +524,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
   // and the graph is never held waiting on a row.
   return await runExclusiveCitationGraphTransactionAfter(
     scopedDb,
-    async (tx) => {
-      await lockCaseLawKeys({
-        tx,
-        namespace: "corpusAddress",
-        keys: reservations.flatMap(({ packKey, written }) =>
-          corpusAddresses({ packKey, ...corpusUploadKeys(written) }),
-        ),
-      });
-    },
+    lockReservationAddresses(reservations),
     async (tx) => {
       const stored = new Set(
         (

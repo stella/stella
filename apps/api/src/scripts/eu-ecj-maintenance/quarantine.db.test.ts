@@ -339,6 +339,7 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
         signal?: AbortSignal;
         onMirrorReport?: (report: QuarantineMirrorReport) => void;
         cleanupDb?: ScopedDb;
+        ingestionDb?: ScopedDb;
       } = {},
     ) => {
       const report = await withCaseLawSourceIngestionLease(
@@ -869,20 +870,22 @@ const checkPendingMirrorAccounting = async (failingReads: number) => {
           .from(caseLawDecisions)
           .where(eq(caseLawDecisions.id, id))
       ).at(0);
+    // Interrupts once the row commits, beneath the source fence the replay
+    // puts on this runner, so the fenced write keeps its lock order.
+    const interrupt: ScopedDb = async (work) => {
+      const result = await shared.ingestionDb(work);
+      if (
+        (await readMirror())?.status === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
+      ) {
+        operation.abort();
+      }
+      return result;
+    };
     const write: typeof processRecoveredDecision = async (
-      { input, scopedDb, ...options },
+      { input, ...options },
       resolve,
-    ) => {
-      const interrupt: ScopedDb = async (work) => {
-        const result = await scopedDb(work);
-        if (
-          (await readMirror())?.status === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
-        ) {
-          operation.abort();
-        }
-        return result;
-      };
-      return await processRecoveredDecision(
+    ) =>
+      await processRecoveredDecision(
         {
           ...options,
           signal: operation.signal,
@@ -891,17 +894,16 @@ const checkPendingMirrorAccounting = async (failingReads: number) => {
             sourceRaw: undefined,
             sourceRawBytes: undefined,
           },
-          scopedDb: interrupt,
           corpus: { ...corpus, mode: "canonical" },
         },
         resolve,
       );
-    };
     const run = apply(plan, {
       signal: failingReads === 0 ? operation.signal : shared.signal,
       recoverDecision: write,
       onMirrorReport: collect,
       cleanupDb,
+      ingestionDb: interrupt,
     });
     if (failingReads === 0) {
       expect(await rejectionOf(run)).toMatchObject({ name: "AbortError" });

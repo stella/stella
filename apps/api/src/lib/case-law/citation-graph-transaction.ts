@@ -7,6 +7,10 @@ import {
   lockCitationGraphGateWithin,
   tryLockCitationGraphGate,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  runTransactionAfter,
+  type TransactionRunner,
+} from "@/api/lib/db/fenced-transaction";
 import { isLocalTestRun } from "@/api/runtime-mode";
 
 /*
@@ -79,31 +83,34 @@ export type ExclusiveCitationGraphTransaction<
   TTx extends CitationGraphExecutor = CitationGraphExecutor,
 > = CitationGraphTransaction<TTx, "exclusive">;
 
-type GraphTransactionRunner<TTx extends CitationGraphExecutor> = <T>(
-  run: (tx: TTx) => Promise<T>,
-) => Promise<T>;
-
 /**
  * Admit graph work before any domain row lock. Scoped and root factories begin
  * a transaction here. Adaptive maintenance may adapt its existing transaction
  * after admission/checkpoint work, provided it has touched no decision,
  * identifier or citation rows; those control rows are outside the graph.
+ *
+ * The gate comes before a fence the runner enters (`fenceTransactions`), so a
+ * fenced writer holds its source row only once it holds the graph.
  */
 export const runCitationGraphTransaction = async <
   TTx extends CitationGraphExecutor,
   T,
 >(
-  transact: GraphTransactionRunner<TTx>,
+  transact: TransactionRunner<TTx>,
   run: (tx: CitationGraphTransaction<TTx>) => Promise<T>,
-): Promise<T> =>
-  await transact(async (tx) => {
-    if (heldModeOf(tx) === "exclusive") {
-      return await run(brand(tx, "exclusive"));
-    }
-    const mode = graphGateMode;
-    await lockCitationGraphGate({ tx, mode });
-    return await run(brand(tx, mode));
-  });
+): Promise<T> => {
+  const mode = graphGateMode;
+  return await runTransactionAfter(
+    transact,
+    async (tx) => {
+      if (heldModeOf(tx) !== "exclusive") {
+        await lockCitationGraphGate({ tx, mode });
+      }
+    },
+    async (tx) =>
+      await run(brand(tx, heldModeOf(tx) === "exclusive" ? "exclusive" : mode)),
+  );
+};
 
 const heldModeOf = (tx: object): CitationGraphGateMode | undefined => {
   const held: unknown = Reflect.get(tx, CITATION_GRAPH_HELD);
@@ -141,14 +148,14 @@ export const runExclusiveCitationGraphTransaction = async <
   TTx extends CitationGraphExecutor,
   T,
 >(
-  transact: GraphTransactionRunner<TTx>,
+  transact: TransactionRunner<TTx>,
   run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
 ): Promise<T> =>
-  await transact(async (tx) => {
-    refuseUpgrade(tx);
-    await lockCitationGraphGate({ tx, mode: "exclusive" });
-    return await run(brand(tx, "exclusive"));
-  });
+  await runExclusiveCitationGraphTransactionAfter(
+    transact,
+    async () => await Promise.resolve(),
+    run,
+  );
 
 /**
  * `runExclusiveCitationGraphTransaction` for work that first takes locks
@@ -160,16 +167,19 @@ export const runExclusiveCitationGraphTransactionAfter = async <
   TTx extends CitationGraphExecutor,
   T,
 >(
-  transact: GraphTransactionRunner<TTx>,
+  transact: TransactionRunner<TTx>,
   before: (tx: TTx) => Promise<void>,
   run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
 ): Promise<T> =>
-  await transact(async (tx) => {
-    refuseUpgrade(tx);
-    await before(tx);
-    await lockCitationGraphGate({ tx, mode: "exclusive" });
-    return await run(brand(tx, "exclusive"));
-  });
+  await runTransactionAfter(
+    transact,
+    async (tx) => {
+      refuseUpgrade(tx);
+      await before(tx);
+      await lockCitationGraphGate({ tx, mode: "exclusive" });
+    },
+    async (tx) => await run(brand(tx, "exclusive")),
+  );
 
 /**
  * How long a standing walk or drain waits in the lock queue for the graph.
@@ -190,7 +200,7 @@ export const queueCitationGraphTransaction = async <
   TTx extends CitationGraphExecutor,
   T,
 >(
-  transact: GraphTransactionRunner<TTx>,
+  transact: TransactionRunner<TTx>,
   run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
   { waitMs = CITATION_GRAPH_EXCLUSIVE_WAIT_MS }: { waitMs?: number } = {},
 ): Promise<T | null> =>
@@ -209,7 +219,7 @@ export const tryCitationGraphTransaction = async <
   TTx extends CitationGraphExecutor,
   T,
 >(
-  transact: GraphTransactionRunner<TTx>,
+  transact: TransactionRunner<TTx>,
   run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<T>,
 ): Promise<T | null> =>
   await transact(async (tx) => {

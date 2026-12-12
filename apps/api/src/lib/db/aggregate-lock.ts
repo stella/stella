@@ -3246,14 +3246,19 @@ export const lockCaseLawCitationHostReopen = async ({
 /**
  * The case-law corpus write locks, in the one order every transaction takes
  * them: the object-store addresses of a staged upload (`corpusAddress` keys),
- * the citation graph gate, a deferred document's source ownership
- * (`lockCaseLawSourceOwnership`), decision rows, then upload reservations.
+ * the citation graph gate, case-law source rows, decision rows, then upload
+ * reservations. A source row counts as held whoever took it and at any
+ * strength: a lease fence, a proceeding fence, a projection's share lock or a
+ * deferred document's ownership (`lockCaseLawSourceOwnership`).
  *
  * A stage reserves under its addresses before the graph, so it never holds
  * the graph while it waits for a cleanup deleting those addresses, and under
  * the graph before it reads which decisions have rows, so a row insert in
  * flight (every one runs admitted to the graph) is committed before it looks.
- * Cleanup takes the addresses before the decision rows it checks.
+ * Cleanup takes the addresses before the decision rows it checks. A graph
+ * writer holding the gate locks its source next, so a transaction that held
+ * the source while it waited for the gate would wait on it in a cycle; a
+ * runner that fences its source takes the gate first (`fenceTransactions`).
  *
  * The owners of the first four record them per transaction and refuse to
  * wait for one after a later one (`enterCaseLawCorpusLockStep`); asking for
@@ -3317,8 +3322,12 @@ const checkCaseLawCorpusLockStep = (
     return;
   }
   const rank = CASE_LAW_CORPUS_LOCK_ORDER.indexOf(step);
+  const sourceHeld = caseLawSourceLockState(tx).sources.size > 0;
   const later = CASE_LAW_CORPUS_LOCK_ORDER.find(
-    (heldStep, heldRank) => heldRank > rank && state.steps.has(heldStep),
+    (heldStep, heldRank) =>
+      heldRank > rank &&
+      (state.steps.has(heldStep) ||
+        (heldStep === "sourceOwnership" && sourceHeld)),
   );
   if (later !== undefined) {
     panic(`Take the ${step} lock before the ${later} lock`);

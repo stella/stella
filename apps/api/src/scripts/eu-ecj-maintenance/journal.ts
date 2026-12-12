@@ -14,6 +14,7 @@ import type { processDecision } from "@/api/handlers/case-law/ingestion/pipeline
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
+import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
@@ -43,14 +44,14 @@ type WrittenReader = (
 ) => Promise<boolean>;
 
 /** Hold the shared source fence until each transaction commits. */
-export const fenceCaseLawSourceTransactions =
-  (
-    scopedDb: CaseLawIngestionHandle,
-    lease: CaseLawSourceIngestionLease,
-    onRefusal?: () => void,
-  ): CaseLawIngestionHandle =>
-  async (work) =>
-    await scopedDb(async (tx) => {
+export const fenceCaseLawSourceTransactions = (
+  scopedDb: CaseLawIngestionHandle,
+  lease: CaseLawSourceIngestionLease,
+  onRefusal?: () => void,
+): CaseLawIngestionHandle =>
+  fenceTransactions({
+    open: scopedDb,
+    enter: async (tx) => {
       const owned = await lockCaseLawSourceIngestionLease({
         tx,
         sourceId: lease.source.id,
@@ -65,8 +66,8 @@ export const fenceCaseLawSourceTransactions =
           message: "Case-law source ingestion lease was lost before write",
         });
       }
-      return await work(tx);
-    });
+    },
+  });
 
 /** A lease and the run's exact observation order attribute the committed row. */
 export const writtenForTipSettlement =
