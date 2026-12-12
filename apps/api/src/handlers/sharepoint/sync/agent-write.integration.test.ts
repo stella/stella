@@ -832,9 +832,13 @@ describe("an automatic edit of a linked document", () => {
 
     const written = await writeVersion(entityId, cleared);
 
-    expect(Result.isError(written) ? written.error : null).toMatchObject({
-      code: "external-link-changed",
-    });
+    const error = Result.isError(written)
+      ? written.error
+      : panic("The version should have been refused");
+    expect(error).toMatchObject({ code: "external-link-changed" });
+    // SharePoint already holds the edit: only a caller that knows no upload
+    // happened may advise a retry.
+    expect(error.message).not.toMatch(/retry/iu);
     expect(await versionFileHashes(entityId)).not.toContain(sha256Hex(EDITED));
   });
 

@@ -480,7 +480,10 @@ const afterUploadChatToolError = (
   clearance.type === LINKED_WRITE_CLEARANCE.uploaded
     ? new ChatToolError({
         kind: "unavailable",
-        message: `SharePoint took the edit, but saving it here failed (${failure.message}). The next SharePoint check brings the edit into the document; do not retry.`,
+        // Not the version writer's own message: its advice (retry, close the
+        // edit session) assumes nothing reached SharePoint.
+        message:
+          "SharePoint took the edit, but saving it here failed. The next SharePoint check brings the edit into the document; do not retry.",
         cause: failure,
       })
     : failure;
