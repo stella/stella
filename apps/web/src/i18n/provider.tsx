@@ -2,7 +2,7 @@ import type { PropsWithChildren } from "react";
 
 import { IntlProvider, useTranslations } from "use-intl";
 
-import { DialogProvider } from "@stll/ui/dialog";
+import { DialogProvider } from "@stll/ui/dialog-context";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { MatterIconLocaleProvider } from "@stll/ui/matter-icon";
 

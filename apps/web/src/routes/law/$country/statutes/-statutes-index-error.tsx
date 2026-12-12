@@ -6,7 +6,6 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { StatuteSearch } from "@/features/statutes/components/statute-search";
 import {
   statuteFacetsOptions,
   statuteKeys,
@@ -29,6 +28,11 @@ const StatuteFilterPopover = lazy(async () => {
   const module =
     await import("@/features/statutes/components/statute-filter-popover");
   return { default: module.StatuteFilterPopover };
+});
+
+const LazyStatuteSearch = lazy(async () => {
+  const module = await import("@/features/statutes/components/statute-search");
+  return { default: module.StatuteSearch };
 });
 
 /** Keeps statute search and filters available after a route-level failure. */
@@ -58,21 +62,23 @@ export const PublicStatutesIndexError = ({ error }: ErrorComponentProps) => {
   return (
     <main className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <h1 className="sr-only">{t("statutes.title")}</h1>
-      <StatuteSearch
-        country={params.country}
-        maxLength={STATUTE_MAX_QUERY_LENGTH}
-        onQueryChange={setQuery}
-        onSubmit={() =>
-          recoverSearch(
-            changeStatutesIndexQuery({
-              country: params.country,
-              previous: search,
-              query,
-            }),
-          )
-        }
-        query={query}
-      />
+      <Suspense fallback={null}>
+        <LazyStatuteSearch
+          country={params.country}
+          maxLength={STATUTE_MAX_QUERY_LENGTH}
+          onQueryChange={setQuery}
+          onSubmit={() =>
+            recoverSearch(
+              changeStatutesIndexQuery({
+                country: params.country,
+                previous: search,
+                query,
+              }),
+            )
+          }
+          query={query}
+        />
+      </Suspense>
       <QueryViewFeedback view={facetsView} />
       <Suspense fallback={null}>
         <StatuteFilterPopover

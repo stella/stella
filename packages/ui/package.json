@@ -96,6 +96,7 @@
     "./destructive-action-confirmation": "./src/components/destructive-action-confirmation.tsx",
     "./destructive-confirm-dialog": "./src/components/destructive-confirm-dialog.tsx",
     "./dialog": "./src/components/dialog.tsx",
+    "./dialog-context": "./src/components/dialog-context.tsx",
     "./directional-icon": "./src/components/directional-icon.tsx",
     "./field": "./src/components/field.tsx",
     "./form": "./src/components/form.tsx",
@@ -185,6 +186,7 @@
       "default": "./src/components/sheet.tsx"
     },
     "./sidebar": "./src/components/sidebar.tsx",
+    "./sidebar-sizing": "./src/components/sidebar-sizing.ts",
     "./loader": {
       "react-native": "./src/components/loader.native.tsx",
       "default": "./src/components/loader.tsx"

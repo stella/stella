@@ -7,7 +7,6 @@ import { useTranslations } from "use-intl";
 
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 
-import { PublicLawSearch } from "@/components/public-law-search";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   activeCaseLawFilterCount,
@@ -16,7 +15,6 @@ import {
   validDecisionDate,
   withQuery,
 } from "@/features/case-law/case-law-index-search.logic";
-import { useCaseLawAskScope } from "@/features/case-law/components/case-law-search";
 import { decisionFilterFacets } from "@/features/case-law/decision-filter-facets.logic";
 import {
   caseLawDecisionKeys,
@@ -35,6 +33,44 @@ const LazyDecisionFilterPopover = lazy(async () => {
   return { default: module.DecisionFilterPopover };
 });
 
+const LazyCaseLawErrorSearch = lazy(async () => {
+  const [{ PublicLawSearch }, { useCaseLawAskScope }] = await Promise.all([
+    import("@/components/public-law-search"),
+    import("@/features/case-law/components/case-law-search"),
+  ]);
+  const CaseLawErrorSearch = ({
+    country,
+    maxLength,
+    onQueryChange,
+    onSubmit,
+    placeholder,
+    query,
+    searchLabel,
+  }: {
+    country: string;
+    maxLength: number;
+    onQueryChange: (value: string) => void;
+    onSubmit: () => void;
+    placeholder: string;
+    query: string;
+    searchLabel: string;
+  }) => {
+    const askScope = useCaseLawAskScope(country);
+    return (
+      <PublicLawSearch
+        askScope={askScope}
+        maxLength={maxLength}
+        onQueryChange={onQueryChange}
+        onSubmit={onSubmit}
+        placeholder={placeholder}
+        query={query}
+        searchLabel={searchLabel}
+      />
+    );
+  };
+  return { default: CaseLawErrorSearch };
+});
+
 /** The route boundary reads only URL controls and independent corpus facets. */
 export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
   const t = useTranslations();
@@ -45,7 +81,6 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
     country: search.country,
     locale: getMessageLocale(),
   });
-  const askScope = useCaseLawAskScope(country ?? "");
   const [query, setQuery] = useState(search.q ?? "");
   const facetsQuery = useQuery({
     ...decisionFacetsOptions(country ?? ""),
@@ -74,15 +109,17 @@ export const PublicCaseLawIndexError = (props: ErrorComponentProps) => {
   return (
     <main className="flex min-h-0 flex-1 flex-col gap-4 p-4">
       <h1 className="sr-only">{t("common.caseLaw")}</h1>
-      <PublicLawSearch
-        askScope={askScope}
-        maxLength={SEARCH_QUERY_MAX_LENGTH}
-        onQueryChange={setQuery}
-        onSubmit={() => recoverSearch(withQuery(search, query))}
-        placeholder={t("caseLaw.searchPlaceholder")}
-        query={query}
-        searchLabel={t("caseLaw.searchLabel")}
-      />
+      <Suspense fallback={null}>
+        <LazyCaseLawErrorSearch
+          country={country ?? ""}
+          maxLength={SEARCH_QUERY_MAX_LENGTH}
+          onQueryChange={setQuery}
+          onSubmit={() => recoverSearch(withQuery(search, query))}
+          placeholder={t("caseLaw.searchPlaceholder")}
+          query={query}
+          searchLabel={t("caseLaw.searchLabel")}
+        />
+      </Suspense>
       <QueryViewFeedback view={facetsView} />
       <Suspense fallback={null}>
         <LazyDecisionFilterPopover
