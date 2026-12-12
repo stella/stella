@@ -28,8 +28,7 @@ const hasServerExecute = (tool: ChatTool): boolean =>
   typeof tool.execute === "function";
 
 const cloneWithoutApprovalGate = (tool: ChatTool): ChatTool => {
-  const clone = { ...tool };
-  delete clone.needsApproval;
+  const { needsApproval: _needsApproval, ...clone } = tool;
   // Spreading gives the clone a new identity the policy WeakMap wouldn't
   // recognize; preserve the original policy so anonymization still treats
   // public tools as public (no input de-anon to an external provider).
@@ -55,12 +54,17 @@ const buildProposalWrapper = (
   tool: ChatTool,
   proposalSink: SubagentProposalSink,
 ): ChatTool => {
-  const wrapper = { ...tool };
-  delete wrapper.needsApproval;
-  delete wrapper.outputSchema;
-  wrapper.execute = (args: unknown) => {
-    proposalSink.record({ toolName: tool.name, args });
-    return buildQueuedResultMessage(tool.name);
+  const {
+    needsApproval: _needsApproval,
+    outputSchema: _outputSchema,
+    ...rest
+  } = tool;
+  const wrapper: ChatTool = {
+    ...rest,
+    execute: (args: unknown) => {
+      proposalSink.record({ toolName: tool.name, args });
+      return buildQueuedResultMessage(tool.name);
+    },
   };
   // Keep the original policy so anonymization/consent classification stays
   // consistent, even though the wrapper itself performs no third-party call.

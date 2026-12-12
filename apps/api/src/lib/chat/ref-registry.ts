@@ -310,10 +310,27 @@ const getOrCreateRef = <TTarget>({
 };
 
 const parseRefCounter = (prefix: string, ref: string) => {
-  const match = new RegExp(`^${escapeRegex(prefix)}_([1-9][0-9]*)$`, "u").exec(
-    ref,
-  );
-  return match?.[1] !== undefined ? Number(match[1]) : null;
+  const prefixLength = prefix.length;
+  if (
+    ref.length <= prefixLength + 1 ||
+    !ref.startsWith(prefix) ||
+    ref.codePointAt(prefixLength) !== 95
+  ) {
+    return null;
+  }
+  const firstDigit = ref.codePointAt(prefixLength + 1);
+  if (firstDigit === undefined || firstDigit < 49 || firstDigit > 57) {
+    return null;
+  }
+  let value = firstDigit - 48;
+  for (let i = prefixLength + 2; i < ref.length; i += 1) {
+    const code = ref.codePointAt(i);
+    if (code === undefined || code < 48 || code > 57) {
+      return null;
+    }
+    value = value * 10 + (code - 48);
+  }
+  return value;
 };
 
 type RestoreRefOutcome = "restored" | "conflict" | "malformed";

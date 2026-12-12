@@ -12,6 +12,7 @@ import {
   CURRENT_VERSION_SELECT,
   ENTITY_SNAPSHOT_COLUMNS,
   type EntitySnapshot,
+  folderSubtreeWhere,
   getFolderSubtree,
   remapFileIds,
   rollbackS3Copies,
@@ -225,10 +226,13 @@ const duplicateEntityHandler = async function* ({
 
   let sourceEntities: EntitySnapshot[] = [source];
   if (source.kind === "folder") {
-    const workspaceEntities = yield* Result.await(
+    const folderEntities = yield* Result.await(
       safeDb(async (tx) => {
         const rows = await tx.query.entities.findMany({
-          where: { workspaceId: { eq: workspaceId } },
+          where: folderSubtreeWhere({
+            sourceWorkspaceId: workspaceId,
+            sourceEntityId,
+          }),
           columns: ENTITY_SNAPSHOT_COLUMNS,
           with: CURRENT_VERSION_SELECT,
           limit: LIMITS.entitiesCount,
@@ -237,7 +241,7 @@ const duplicateEntityHandler = async function* ({
       }),
     );
 
-    const subtree = getFolderSubtree(workspaceEntities, sourceEntityId);
+    const subtree = getFolderSubtree(folderEntities, sourceEntityId);
     if (!subtree) {
       return Result.err(
         new HandlerError({ status: 404, message: "Entity not found" }),

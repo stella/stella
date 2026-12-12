@@ -62,6 +62,7 @@ export const purgeSharepointForOrg = async (
     .set({
       sharepointConnectionEnabled: false,
       microsoft365CalendarReadEnabled: false,
+      sharepointFileWriteEnabled: false,
       updatedAt: new Date(),
     })
     .where(eq(organizationSettings.organizationId, organizationId));
@@ -89,6 +90,10 @@ export const purgeSharepointForOrg = async (
         },
         microsoft365CalendarReadEnabled: {
           old: previous.microsoft365CalendarReadEnabled,
+          new: false,
+        },
+        sharepointFileWriteEnabled: {
+          old: previous.sharepointFileWriteEnabled,
           new: false,
         },
       },

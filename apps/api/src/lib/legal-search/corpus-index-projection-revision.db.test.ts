@@ -35,6 +35,9 @@ const INTENT_ID = toSafeId<"corpusIndexProjectionIntent">(
 const MUTATION_INTENT_ID = toSafeId<"corpusIndexProjectionIntent">(
   "0198e331-e578-7000-8000-000000000504",
 );
+const LIVE_INTENT_ID = toSafeId<"corpusIndexProjectionIntent">(
+  "0198e331-e578-7000-8000-000000000505",
+);
 const LEGISLATION_TARGET = {
   family: "legislation",
   generation: "legislation_v2",
@@ -111,11 +114,39 @@ test("projection mutations advance one durable revision per transaction", async 
   const updateRevision = await revision();
   expect(updateRevision).toBeGreaterThan(intentRevision);
 
+  // A cancelled revision is invisible to every projection reader, so deleting
+  // it records no revision and a flip's census stays current.
   await db
     .delete(corpusIndexProjectionIntents)
     .where(eq(corpusIndexProjectionIntents.id, INTENT_ID));
+  expect(await revision()).toBe(updateRevision);
+  expect(
+    await db
+      .select({ id: corpusIndexProjectionIntents.id })
+      .from(corpusIndexProjectionIntents)
+      .where(eq(corpusIndexProjectionIntents.id, INTENT_ID)),
+  ).toEqual([]);
+
+  await db.insert(corpusIndexProjectionIntents).values({
+    id: LIVE_INTENT_ID,
+    ...TARGET,
+    entityId: ENTITY_IDS[1],
+    epoch: 1n,
+    fingerprint: "c".repeat(64),
+    indexId: "case_law_v5_cs_sk",
+    status: "reserved",
+    leaseToken: "0198e331-e578-7000-8000-000000000506",
+    leaseExpiresAt: new Date("2026-08-26T00:10:00.000Z"),
+  });
+  const liveIntentRevision = await revision();
+  expect(liveIntentRevision).toBeGreaterThan(updateRevision);
+
+  // Deleting any revision that is not cancelled still records one.
+  await db
+    .delete(corpusIndexProjectionIntents)
+    .where(eq(corpusIndexProjectionIntents.id, LIVE_INTENT_ID));
   const deleteRevision = await revision();
-  expect(deleteRevision).toBeGreaterThan(updateRevision);
+  expect(deleteRevision).toBeGreaterThan(liveIntentRevision);
 
   await db
     .update(corpusIndexProjectionStates)

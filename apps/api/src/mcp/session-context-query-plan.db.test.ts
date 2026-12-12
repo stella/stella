@@ -33,6 +33,7 @@ import { authenticateMcpRequest } from "@/api/mcp/auth";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -170,7 +171,7 @@ beforeAll(async () => {
           : new Request(String(input), init);
       if (request.url === jwksUrl) {
         signingKeyFetches += 1;
-        return await getAuth().handler(request);
+        return await sendAuthRequest(getAuth(), request);
       }
       return await passThroughFetch(input, init);
     },

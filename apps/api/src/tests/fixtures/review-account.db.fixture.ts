@@ -41,6 +41,7 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
   const { getMcpResourceUrl } = await import("@/api/mcp/constants");
   const { OAUTH_CONSENT_PAGE_PATH, readOAuthRedirect, registerOAuthClient } =
     await import("@/api/tests/helpers/oauth-grant");
+  const { sendAuthRequest } = await import("@/api/tests/helpers/auth-request");
   const auth = getAuth();
   const context = await auth.$context;
   const config = {
@@ -111,7 +112,7 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
     }
   };
   const post = async (path: string, body: Record<string, unknown>) =>
-    await auth.handler(
+    await sendAuthRequest(auth,
       new Request(getAuthEndpointUrl(path.slice(1)), {
         method: "POST",
         headers: {
@@ -380,7 +381,7 @@ test("provisions one verified owner, rotates credentials, and refuses HTTP creat
       scope: MCP_DEFAULT_RESOURCE_SCOPES.join(" "),
       state: Bun.randomUUIDv7(),
     }).toString();
-    const authorized = await auth.handler(
+    const authorized = await sendAuthRequest(auth,
       new Request(authorizeUrl.href, {
         headers: {
           accept: "application/json",

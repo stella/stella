@@ -444,15 +444,20 @@ describe("delete-version chain-of-custody guard", () => {
 
     const txStart = source.indexOf("safeDb(async (tx) =>");
     expect(txStart).toBeGreaterThan(-1);
-    // The lock and the liveness recheck both live inside the mutation tx.
-    expect(source.indexOf('.for("update")')).toBeGreaterThan(txStart);
-    expect(source.indexOf("isNull(entityVersions.deletedAt)")).toBeGreaterThan(
-      txStart,
+    // The lock and the liveness check both live inside the mutation tx,
+    // with the liveness read running after the entity row lock.
+    const lockPos = source.indexOf('.for("update")');
+    expect(lockPos).toBeGreaterThan(txStart);
+    expect(source.indexOf("deletedAt: { isNull: true }")).toBeGreaterThan(
+      lockPos,
     );
     // Restoring creates a new current-version timestamp. It must also queue
     // extraction/indexing after the transaction so freshness-filtered search
     // does not hide the document forever.
-    const restoredCheck = source.indexOf("if (!restoreOutcome.restored)");
+    const restoredCheck = source.indexOf(
+      'if (restoreOutcome.status === "not-found")',
+    );
+    expect(restoredCheck).toBeGreaterThan(lockPos);
     expect(
       source.indexOf("processExtraction(params.entityId)"),
     ).toBeGreaterThan(restoredCheck);

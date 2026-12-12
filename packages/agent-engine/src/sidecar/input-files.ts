@@ -159,7 +159,7 @@ const LARGEST_INPUT_BYTES = Math.max(
   MAX_INPUT_PDF_BYTES,
 );
 
-const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+const base64 = (bytes: Uint8Array) => bytes.toBase64();
 
 export const readInputFiles = async ({
   attachments,

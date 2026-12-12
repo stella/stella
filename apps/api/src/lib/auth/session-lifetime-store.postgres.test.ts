@@ -18,6 +18,7 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { mintSmokeSession } from "@/api/lib/smoke-session/store";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -96,7 +97,8 @@ if (!databaseUrl || !runPostgresTests) {
             });
             const oldCookie = `better-auth.session_token=${encodeURIComponent(createSignedSessionCookieValue(token, secret))}`;
             const read = async (cookie: string) =>
-              await auth.handler(
+              await sendAuthRequest(
+                auth,
                 new Request("http://localhost:3001/api/auth/get-session", {
                   headers: { cookie },
                 }),

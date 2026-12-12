@@ -8,8 +8,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
+
+import { Temporal } from "@stll/time";
 
 import type {
   AcpAgentDefinition,

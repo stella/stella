@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 
 import { createDemoAuthSessionGuard } from "@/api/lib/auth/demo-account-hooks";
 import { createDemoSessionFilter } from "@/api/lib/auth/demo-account-policy";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const organizationId = "org_account";
 const email = "account@example.test";
@@ -103,7 +104,8 @@ type PostAuthOptions = {
 };
 
 const postAuth = async ({ auth, headers, path, body }: PostAuthOptions) =>
-  auth.handler(
+  sendAuthRequest(
+    auth,
     new Request(`http://localhost:3001/api/auth${path}`, {
       method: "POST",
       headers: {
@@ -140,7 +142,8 @@ describe("account authentication operations", () => {
         if (!session) {
           throw new Error("Session is required");
         }
-        const response = await auth.handler(
+        const response = await sendAuthRequest(
+          auth,
           new Request(`http://localhost:3001/api/auth${path}`, {
             method: "POST",
             headers: {
@@ -181,7 +184,8 @@ describe("account authentication operations", () => {
             binding,
             activeOrganizationId: organizationId,
           });
-          const response = await auth.handler(
+          const response = await sendAuthRequest(
+            auth,
             new Request(`http://localhost:3001/api/auth${path}`, {
               method: "POST",
               headers: {
@@ -331,7 +335,8 @@ describe("account authentication operations", () => {
           activeOrganizationId: binding,
         });
         for (const request of requests) {
-          const response = await auth.handler(
+          const response = await sendAuthRequest(
+            auth,
             new Request(`http://localhost:3001/api/auth${request.path}`, {
               method: request.method,
               headers: {

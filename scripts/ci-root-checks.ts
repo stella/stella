@@ -138,12 +138,22 @@ export const selectRootChecks = ({
       }
     }
   }
+  const compiledGlobs = new Map<string, Bun.Glob>();
+  const matchesInput = (file: string, input: string): boolean => {
+    if (file === input) {
+      return true;
+    }
+    let matcher = compiledGlobs.get(input);
+    if (matcher === undefined) {
+      matcher = new Bun.Glob(input);
+      compiledGlobs.set(input, matcher);
+    }
+    return matcher.match(file);
+  };
   if (
     pathChange === "structure" ||
     changed.some((file) =>
-      graph.globalInputs.some(
-        (input) => file === input || new Bun.Glob(input).match(file),
-      ),
+      graph.globalInputs.some((input) => matchesInput(file, input)),
     )
   ) {
     return [...inputs.keys()];
@@ -174,9 +184,7 @@ export const selectRootChecks = ({
         if (input.startsWith("@stll/")) {
           return affected.has(input);
         }
-        return files.some(
-          (file) => file === input || new Bun.Glob(input).match(file),
-        );
+        return files.some((file) => matchesInput(file, input));
       }),
     )
     .map(([check]) => check);

@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 /**
  * The stored OAuth policy is shared by every release that runs against the
@@ -121,7 +122,8 @@ const fixture = async ({ narrowed }: { narrowed: boolean }) => {
         createdAt: new Date(0),
       },
     });
-    return await auth.handler(
+    return await sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/oauth2/token", {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },

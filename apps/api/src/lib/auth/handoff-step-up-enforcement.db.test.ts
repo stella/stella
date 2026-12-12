@@ -20,6 +20,7 @@ import { getAuth } from "@/api/lib/auth";
 import { HANDOFF_AUTH_ENDPOINT_POLICY } from "@/api/lib/auth/handoff-auth-endpoint-policy";
 import { requiresHandoffStepUpForAuthPath } from "@/api/lib/auth/handoff-step-up-policy";
 import { DESKTOP_REGISTRY_KEY_CONFIG } from "@/api/lib/business-registries/desktop/config";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   createHumanSession,
   signInHuman,
@@ -140,7 +141,8 @@ describe("handoff sessions enforce recent authentication at real entry points", 
       ),
     );
     await expectStepUp(
-      await getAuth().handler(
+      await sendAuthRequest(
+        getAuth(),
         new Request("http://localhost:3000/api/auth/change-password", {
           method: "POST",
           headers,
@@ -153,7 +155,8 @@ describe("handoff sessions enforce recent authentication at real entry points", 
     );
     for (const path of ["/get-access-token", "/refresh-token"]) {
       await expectStepUp(
-        await getAuth().handler(
+        await sendAuthRequest(
+          getAuth(),
           new Request(`http://localhost:3000/api/auth${path}`, {
             method: "POST",
             headers,
@@ -172,13 +175,15 @@ describe("handoff sessions enforce recent authentication at real entry points", 
     const normal = await signInHuman(human.email);
     // A handoff must never read the token of an ordinary session.
     await expectStepUp(
-      await getAuth().handler(
+      await sendAuthRequest(
+        getAuth(),
         new Request("http://localhost:3000/api/auth/list-sessions", {
           headers,
         }),
       ),
     );
-    const listed = await getAuth().handler(
+    const listed = await sendAuthRequest(
+      getAuth(),
       new Request("http://localhost:3000/api/auth/list-sessions", {
         headers: authoritativeHeaders(normal.cookieHeader()),
       }),
@@ -189,7 +194,8 @@ describe("handoff sessions enforce recent authentication at real entry points", 
       query: { disableCookieCache: true },
     });
     expect(refreshed?.session.originConsentId ?? null).toBeNull();
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request("http://localhost:3000/api/auth/revoke-other-sessions", {
         method: "POST",
         headers: authoritativeHeaders(normal.cookieHeader()),

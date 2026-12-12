@@ -54,7 +54,7 @@ export const createImageEmbedder = () => {
       return null;
     }
     remaining -= bytes.byteLength;
-    return `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
+    return `data:${type};base64,${bytes.toBase64()}`;
   };
 };
 

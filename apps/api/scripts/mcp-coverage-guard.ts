@@ -87,7 +87,7 @@ export const INLINE_ENDPOINT_ALLOWLIST: Record<string, number> = {
   // Built by a factory so tests can inject the bundled catalogue; all six are
   // internal-only public reads with no MCP tool.
   "apps/api/src/handlers/public-knowledge/endpoints.ts": 6,
-  "apps/api/src/handlers/search/routes.ts": 3,
+  "apps/api/src/handlers/search/routes.ts": 1,
   "apps/api/src/handlers/workspaces/routes.ts": 1,
 };
 

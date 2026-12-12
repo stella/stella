@@ -1,10 +1,10 @@
 import { EventType } from "@tanstack/ai";
 import { panic } from "better-result";
 import { timingSafeEqual } from "node:crypto";
-import { Temporal } from "temporal-polyfill/full";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
 import { createDetached } from "@stll/errors";
+import { Temporal } from "@stll/time";
 
 import type { ProtocolLog } from "../protocol-log";
 import type { LocalBrowserMcp } from "./browser/mcp-server";

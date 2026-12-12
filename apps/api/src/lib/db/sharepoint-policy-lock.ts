@@ -1,10 +1,10 @@
 import { panic } from "better-result";
-import { eq } from "drizzle-orm";
 
 import { organizationSettings } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { SHAREPOINT_POLICY_COLUMNS } from "@/api/lib/auth/microsoft365/capabilities";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
@@ -13,17 +13,10 @@ const readPolicyRow = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
 ) =>
-  (
-    await tx
-      .select({
-        sharepointConnectionEnabled:
-          organizationSettings.sharepointConnectionEnabled,
-        microsoft365CalendarReadEnabled:
-          organizationSettings.microsoft365CalendarReadEnabled,
-      })
-      .from(organizationSettings)
-      .where(eq(organizationSettings.organizationId, organizationId))
-  ).at(0);
+  await tx.query.organizationSettings.findFirst({
+    where: { organizationId: { eq: organizationId } },
+    columns: SHAREPOINT_POLICY_COLUMNS,
+  });
 
 // The optional settings row is also the fence for older API tasks, which
 // update it without taking an advisory lock. Ensure it exists before the

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -29,6 +29,14 @@ import { resolveCaching } from "@/api/lib/ai-config";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { aiErrorStatusBody } from "@/api/lib/ai-error";
+import {
+  createCompletionSession,
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import {
   createTanStackAIAnalyticsCallbacks,
@@ -70,7 +78,6 @@ import {
   type GlobalSearchResultType,
 } from "@/api/lib/search/types";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 const SEARCH_REFINE_FAILED = failureSink({
   event: "search.refine_failed",
@@ -244,6 +251,11 @@ type RefineSearchBody = v.InferOutput<typeof refineSearchBodySchema>;
 type SummarizeSearchBody = v.InferOutput<typeof summarizeSearchBodySchema>;
 type SearchSummaryChatBody = v.InferOutput<typeof searchSummaryChatBodySchema>;
 
+type SearchCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
+
 type SearchAIContext = {
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
@@ -254,6 +266,7 @@ type SearchAIContext = {
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   userId: SafeId<"user">;
+  completionDeps?: SearchCompletionDeps | undefined;
 };
 
 type SearchSummaryContext = SearchAIContext & {
@@ -355,6 +368,7 @@ type GenerateRefinedSearchQueryOptions = {
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
+  resolvedCompletionDeps: ReturnType<SearchCompletionDeps>;
 };
 
 type SearchQueryValidation =
@@ -394,33 +408,41 @@ const generateRefinedSearchQuery = async ({
   admission,
   orgAIConfig,
   managedAIResidency,
+  resolvedCompletionDeps,
 }: GenerateRefinedSearchQueryOptions) =>
   await Result.tryPromise({
     try: async () =>
-      await generateTanStackObjectForTask({
-        userId: admission.userId,
-        dataClass: "customer",
-        task: "short-text",
-        serviceTier: "standard",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        admission,
-        // No workspace id is threaded through SearchAIContext at this call site.
-        tenantWorkspaceIds: [],
-        analytics,
-        caching,
-        system: SEARCH_REFINE_SYSTEM,
-        prompt: JSON.stringify({
-          attempt,
-          locale: body.locale ?? null,
-          query: body.query,
-          previousValidationError: lastValidationError,
-        }),
-        outputSchema: refineSearchOutputSchema,
-        maxOutputTokens: 180,
-        deadlineMs: 20_000,
-      }),
+      await generateCustomerObject(
+        {
+          userId: admission.userId,
+          dataClass: "customer",
+          task: "short-text",
+          serviceTier: "standard",
+          orgAIConfig,
+          managedAIResidency,
+          organizationId,
+          admission,
+          // No workspace id is threaded through SearchAIContext at this call site.
+          tenantWorkspaceIds: [],
+          analytics,
+          caching,
+          system: SEARCH_REFINE_SYSTEM,
+          prompt: JSON.stringify({
+            attempt,
+            locale: body.locale ?? null,
+            query: body.query,
+            previousValidationError: lastValidationError,
+          }),
+          outputSchema: refineSearchOutputSchema,
+          maxOutputTokens: 180,
+          deadlineMs: 20_000,
+        },
+        {
+          generateObject: async (cloud) =>
+            await generateTanStackObjectForTask(cloud),
+          ...resolvedCompletionDeps,
+        },
+      ),
     catch: (error: unknown) => error,
   });
 
@@ -430,28 +452,14 @@ export const refineSearchQuery = async ({
   admission,
   orgAIConfig,
   managedAIResidency,
-  orgAIConfigStatus,
   promptCachingEnabled,
   safeDb,
   scopedDb,
   userId,
+  completionDeps = customerCompletionDeps,
 }: SearchAIContext & {
   body: RefineSearchBody;
 }) => {
-  const gate = requireTanStackAIAvailableForTask({
-    dataClass: "customer",
-    configStatus: orgAIConfigStatus,
-    orgConfig: orgAIConfig,
-    task: "short-text",
-  });
-  if (gate.isErr()) {
-    return observedStatus(
-      { sink: SEARCH_REFINE_FAILED, cause: gate.error },
-      gate.error.status,
-      { message: gate.error.message },
-    );
-  }
-
   const aiAnalytics = createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
     usageMetering: {
@@ -470,6 +478,11 @@ export const refineSearchQuery = async ({
     traceId: Bun.randomUUIDv7(),
   });
 
+  const completionSession = createCompletionSession();
+  const resolvedCompletionDeps = {
+    session: completionSession,
+    ...completionDeps(safeDb),
+  };
   let lastValidationError: string | null = null;
 
   for (let attempt = 1; attempt <= SEARCH_REFINE_MAX_ATTEMPTS; attempt++) {
@@ -487,6 +500,7 @@ export const refineSearchQuery = async ({
         task: "short-text",
         scopeKey: null,
       }),
+      resolvedCompletionDeps,
     });
 
     if (result.isErr()) {
@@ -502,7 +516,7 @@ export const refineSearchQuery = async ({
       );
     }
 
-    const refinedQuery = result.value.query.trim();
+    const refinedQuery = result.value.object.query.trim();
     if (!refinedQuery) {
       lastValidationError = "AI returned an empty query.";
       continue;
@@ -521,7 +535,10 @@ export const refineSearchQuery = async ({
 
     switch (postgresValidation.type) {
       case "valid":
-        return { query: refinedQuery };
+        return {
+          query: refinedQuery,
+          ranOn: ranOnOf(result.value.execution),
+        };
       case "failed":
         return observedStatus(
           { sink: SEARCH_REFINE_FAILED, cause: postgresValidation.cause },
@@ -558,27 +575,13 @@ export const summarizeSearchResults = async ({
   grantedScopes,
   orgAIConfig,
   managedAIResidency,
-  orgAIConfigStatus,
   promptCachingEnabled,
   safeDb,
   scopedDb,
+  completionDeps = customerCompletionDeps,
 }: SearchSummaryContext & {
   body: SummarizeSearchBody;
 }) => {
-  const gate = requireTanStackAIAvailableForTask({
-    dataClass: "customer",
-    configStatus: orgAIConfigStatus,
-    orgConfig: orgAIConfig,
-    task: "short-text",
-  });
-  if (gate.isErr()) {
-    return observedStatus(
-      { sink: SEARCH_SUMMARY_FAILED, cause: gate.error },
-      gate.error.status,
-      { message: gate.error.message },
-    );
-  }
-
   const resolved = await resolveSelectedWorkspaceIds({
     scopedDb,
     organizationId,
@@ -630,33 +633,40 @@ export const summarizeSearchResults = async ({
 
   const result = await Result.tryPromise({
     try: async () =>
-      await generateTanStackObjectForTask({
-        userId: admission.userId,
-        dataClass: "customer",
-        task: "short-text",
-        serviceTier: "standard",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        admission,
-        tenantWorkspaceIds: resolved.ids,
-        analytics: aiAnalytics,
-        caching: resolveCaching({
-          promptCachingEnabled,
+      await generateCustomerObject(
+        {
+          userId: admission.userId,
+          dataClass: "customer",
           task: "short-text",
-          scopeKey: null,
-        }),
-        system: SEARCH_SUMMARY_SYSTEM,
-        prompt: JSON.stringify({
-          locale: body.locale ?? "en",
-          originalQuery: body.originalQuery ?? body.query,
-          searchQuery: body.query,
-          results: contextsResult.map(toModelSearchResultContext),
-        }),
-        outputSchema: searchSummaryOutputSchema,
-        maxOutputTokens: 700,
-        deadlineMs: 30_000,
-      }),
+          serviceTier: "standard",
+          orgAIConfig,
+          managedAIResidency,
+          organizationId,
+          admission,
+          tenantWorkspaceIds: resolved.ids,
+          analytics: aiAnalytics,
+          caching: resolveCaching({
+            promptCachingEnabled,
+            task: "short-text",
+            scopeKey: null,
+          }),
+          system: SEARCH_SUMMARY_SYSTEM,
+          prompt: JSON.stringify({
+            locale: body.locale ?? "en",
+            originalQuery: body.originalQuery ?? body.query,
+            searchQuery: body.query,
+            results: contextsResult.map(toModelSearchResultContext),
+          }),
+          outputSchema: searchSummaryOutputSchema,
+          maxOutputTokens: 700,
+          deadlineMs: 30_000,
+        },
+        {
+          generateObject: async (cloud) =>
+            await generateTanStackObjectForTask(cloud),
+          ...completionDeps(safeDb),
+        },
+      ),
     catch: (error: unknown) => error,
   });
 
@@ -677,8 +687,8 @@ export const summarizeSearchResults = async ({
     );
   }
 
-  const title = result.value.title.trim();
-  const summary = result.value.summary.trim();
+  const title = result.value.object.title.trim();
+  const summary = result.value.object.summary.trim();
   if (!title || !summary) {
     return observedStatus(
       {
@@ -695,8 +705,9 @@ export const summarizeSearchResults = async ({
     summary,
     citations: resolveSummaryCitations({
       contexts: contextsResult,
-      citations: result.value.citations,
+      citations: result.value.object.citations,
     }),
+    ranOn: ranOnOf(result.value.execution),
   };
 };
 
@@ -1179,30 +1190,152 @@ const buildSearchResultContexts = async ({
   accessibleWorkspaceIds,
   scopedDb,
 }: BuildSearchResultContextsOptions): Promise<SearchResultContext[]> => {
+  const citableHits = hits.filter(isCitableSearchHit);
+  if (citableHits.length === 0) {
+    return [];
+  }
+
+  const accessibleSet = new Set(accessibleWorkspaceIds);
+  const contactIds = new Set<SafeId<"contact">>();
+  const matterWorkspaceIds = new Set<SafeId<"workspace">>();
+  const entityWorkspaceIds = new Set<SafeId<"workspace">>();
+  const entityIds = new Set<SafeId<"entity">>();
+
+  for (const hit of citableHits) {
+    if (hit.type === "contact") {
+      contactIds.add(brandPersistedContactId(hit.contactId));
+      continue;
+    }
+    const hitWorkspaceId = brandPersistedWorkspaceId(hit.workspaceId);
+    if (!accessibleSet.has(hitWorkspaceId)) {
+      continue;
+    }
+    if (hit.type === "matter") {
+      matterWorkspaceIds.add(hitWorkspaceId);
+    } else {
+      entityWorkspaceIds.add(hitWorkspaceId);
+      entityIds.add(brandPersistedEntityId(hit.entityId));
+    }
+  }
+
+  const contactIdList = [...contactIds];
+  const matterWorkspaceIdList = [...matterWorkspaceIds];
+  const entityWorkspaceIdList = [...entityWorkspaceIds];
+  const entityIdList = [...entityIds];
+
+  const [contactRows, matterRows, entityRows] =
+    contactIdList.length === 0 &&
+    matterWorkspaceIdList.length === 0 &&
+    entityIdList.length === 0
+      ? [[], [], []]
+      : await scopedDb(async (tx) => {
+          const [contacts, matters, entities] = await Promise.all([
+            contactIdList.length === 0
+              ? []
+              : tx
+                  .select({
+                    contactId: contactSearchDocuments.contactId,
+                    searchableText: contactSearchDocuments.searchableText,
+                  })
+                  .from(contactSearchDocuments)
+                  .where(
+                    and(
+                      eq(contactSearchDocuments.organizationId, organizationId),
+                      inArray(contactSearchDocuments.contactId, contactIdList),
+                    ),
+                  )
+                  .limit(contactIdList.length),
+            matterWorkspaceIdList.length === 0
+              ? []
+              : tx
+                  .select({
+                    workspaceId: workspaceSearchDocuments.workspaceId,
+                    searchableText: workspaceSearchDocuments.searchableText,
+                  })
+                  .from(workspaceSearchDocuments)
+                  .where(
+                    and(
+                      eq(
+                        workspaceSearchDocuments.organizationId,
+                        organizationId,
+                      ),
+                      inArray(
+                        workspaceSearchDocuments.workspaceId,
+                        matterWorkspaceIdList,
+                      ),
+                    ),
+                  )
+                  .limit(matterWorkspaceIdList.length),
+            entityIdList.length === 0
+              ? []
+              : tx
+                  .select({
+                    workspaceId: searchDocuments.workspaceId,
+                    entityId: searchDocuments.entityId,
+                    searchableText: searchDocuments.searchableText,
+                  })
+                  .from(searchDocuments)
+                  .where(
+                    and(
+                      eq(searchDocuments.organizationId, organizationId),
+                      inArray(
+                        searchDocuments.workspaceId,
+                        entityWorkspaceIdList,
+                      ),
+                      inArray(searchDocuments.entityId, entityIdList),
+                    ),
+                  )
+                  .limit(entityIdList.length),
+          ]);
+          return [contacts, matters, entities] as const;
+        });
+
+  const contactTextById = new Map(
+    contactRows.map((row) => [
+      row.contactId,
+      compactContent(row.searchableText),
+    ]),
+  );
+  const matterTextById = new Map(
+    matterRows.map((row) => [
+      row.workspaceId,
+      compactContent(row.searchableText),
+    ]),
+  );
+  const entityTextByKey = new Map(
+    entityRows.map((row) => [
+      `${row.workspaceId}:${row.entityId}`,
+      compactContent(row.searchableText),
+    ]),
+  );
+
   const contexts: SearchResultContext[] = [];
   let remainingChars = SEARCH_CONTEXT_TOTAL_CHARS;
   let contextNumber = 0;
 
-  for (const hit of hits) {
+  for (const hit of citableHits) {
     if (remainingChars <= 0) {
       break;
     }
 
-    // The total citation policy excludes non-citable kinds and narrows the
-    // remaining work to hit variants with an explicit source disposition.
-    if (!isCitableSearchHit(hit)) {
-      continue;
+    let content = "";
+    if (hit.type === "contact") {
+      content =
+        contactTextById.get(brandPersistedContactId(hit.contactId)) ?? "";
+    } else {
+      const hitWorkspaceId = brandPersistedWorkspaceId(hit.workspaceId);
+      if (accessibleSet.has(hitWorkspaceId)) {
+        content =
+          hit.type === "matter"
+            ? (matterTextById.get(hitWorkspaceId) ?? "")
+            : (entityTextByKey.get(
+                `${hitWorkspaceId}:${brandPersistedEntityId(hit.entityId)}`,
+              ) ?? "");
+      }
     }
 
-    // db-await-in-loop: the content budget spent per hit decides the next read; the schema caps hits at five
-    const content = await loadSearchHitContent({
-      hit,
-      organizationId,
-      accessibleWorkspaceIds,
-      scopedDb,
-    });
     const clipped = truncate(
-      compactContent(content),
+      content,
       Math.min(remainingChars, SEARCH_CONTEXT_CHARS_PER_RESULT),
     );
     if (!clipped) {
@@ -1223,73 +1356,4 @@ const buildSearchResultContexts = async ({
   }
 
   return contexts;
-};
-
-type LoadSearchHitContentOptions = {
-  hit: CitableSearchHit;
-  organizationId: SafeId<"organization">;
-  accessibleWorkspaceIds: SafeId<"workspace">[];
-  scopedDb: ScopedDb;
-};
-
-const loadSearchHitContent = async ({
-  hit,
-  organizationId,
-  accessibleWorkspaceIds,
-  scopedDb,
-}: LoadSearchHitContentOptions): Promise<string> => {
-  if (hit.type === "contact") {
-    const rows = await scopedDb((tx) =>
-      tx
-        .select({ searchableText: contactSearchDocuments.searchableText })
-        .from(contactSearchDocuments)
-        .where(
-          and(
-            eq(contactSearchDocuments.organizationId, organizationId),
-            eq(
-              contactSearchDocuments.contactId,
-              brandPersistedContactId(hit.contactId),
-            ),
-          ),
-        )
-        .limit(1),
-    );
-    return compactContent(rows.at(0)?.searchableText);
-  }
-
-  const hitWorkspaceId = brandPersistedWorkspaceId(hit.workspaceId);
-  if (!accessibleWorkspaceIds.includes(hitWorkspaceId)) {
-    return "";
-  }
-
-  if (hit.type === "matter") {
-    const rows = await scopedDb((tx) =>
-      tx
-        .select({ searchableText: workspaceSearchDocuments.searchableText })
-        .from(workspaceSearchDocuments)
-        .where(
-          and(
-            eq(workspaceSearchDocuments.organizationId, organizationId),
-            eq(workspaceSearchDocuments.workspaceId, hitWorkspaceId),
-          ),
-        )
-        .limit(1),
-    );
-    return compactContent(rows.at(0)?.searchableText);
-  }
-
-  const rows = await scopedDb((tx) =>
-    tx
-      .select({ searchableText: searchDocuments.searchableText })
-      .from(searchDocuments)
-      .where(
-        and(
-          eq(searchDocuments.organizationId, organizationId),
-          eq(searchDocuments.workspaceId, hitWorkspaceId),
-          eq(searchDocuments.entityId, brandPersistedEntityId(hit.entityId)),
-        ),
-      )
-      .limit(1),
-  );
-  return compactContent(rows.at(0)?.searchableText);
 };

@@ -23,6 +23,7 @@ import {
   createSocialIdentityValidation,
   SOCIAL_ACCOUNT_LINKING_OPTIONS,
 } from "@/api/lib/auth/social-identity-policy";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const testFetchState = createTestFetch();
@@ -297,7 +298,8 @@ const createAppleFixture = async () => {
     origin?: string;
     pathname?: string;
   }) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(`${baseURL}${pathname}`, {
         method: "POST",
         headers: {
@@ -320,7 +322,7 @@ const createAppleFixture = async () => {
 
   /** The top-level GET the form post redirects to, with the Lax cookies. */
   const follow = async (location: string, cookie: string) =>
-    await auth.handler(new Request(location, { headers: { cookie } }));
+    await sendAuthRequest(auth, new Request(location, { headers: { cookie } }));
 
   const signIn = async () => {
     const started = await start();

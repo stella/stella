@@ -8,6 +8,10 @@ import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 
 // Drives the OAuth provider the way a hosted MCP connector does: dynamic
@@ -41,16 +45,10 @@ const tokenSchema = v.looseObject({
 });
 const introspectionSchema = v.looseObject({ active: v.boolean() });
 
-// Each request gets its own documentation address (RFC 5737) so the provider's
-// per-address rate limits never couple unrelated steps or suites.
-let requestsIssued = 0;
-const nextClientAddress = () => {
-  requestsIssued += 1;
-  return `198.51.${String(100 + Math.floor(requestsIssued / 250))}.${String((requestsIssued % 250) + 1)}`;
-};
-
+// Each request gets its own address so the provider's per-address rate limits
+// never couple unrelated steps or suites.
 const formRequest = (path: string, body: Record<string, string>) => {
-  const address = nextClientAddress();
+  const address = testClientAddress();
   return new Request(getAuthEndpointUrl(path), {
     method: "POST",
     headers: {
@@ -81,10 +79,11 @@ export const readOAuthRedirect = async (response: Response): Promise<URL> =>
 /** Register a web client through the provider. */
 export const registerOAuthClient = async (
   // For suites that register from documentation addresses of their own.
-  clientAddress: string = nextClientAddress(),
+  clientAddress: string = testClientAddress(),
   tokenEndpointAuthMethod: "client_secret_post" | "none" = "client_secret_post",
 ): Promise<RegisteredOAuthClient> => {
-  const response = await getAuth().handler(
+  const response = await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/register"), {
       method: "POST",
       headers: {
@@ -180,9 +179,10 @@ export const authorizeOAuthClient = async (
     state: Bun.randomUUIDv7(),
   }).toString();
 
-  const address = nextClientAddress();
+  const address = testClientAddress();
   const authorized = await readJson(
-    await getAuth().handler(
+    await sendAuthRequest(
+      getAuth(),
       new Request(authorizeUrl.href, {
         headers: {
           accept: "application/json",
@@ -211,8 +211,9 @@ export const requestOAuthContinue = async ({
   browser: Pick<HumanBrowser, "cookieHeader">;
   signedQuery: string;
 }): Promise<Response> => {
-  const address = nextClientAddress();
-  return await getAuth().handler(
+  const address = testClientAddress();
+  return await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("oauth2/continue"), {
       method: "POST",
       headers: {
@@ -249,9 +250,10 @@ export const consentOAuthClient = async ({
     panic(`expected the consent page, got ${consentPage.pathname}`);
   }
   const signedQuery = readSignedQuery(consentPage);
-  const address = nextClientAddress();
+  const address = testClientAddress();
   const consented = await readJson(
-    await getAuth().handler(
+    await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/consent"), {
         method: "POST",
         headers: {
@@ -308,7 +310,8 @@ export const requestOAuthCodeExchange = async ({
   redirect,
   redirectUri = REDIRECT_URI,
 }: ExchangeOAuthCodeOptions): Promise<Response> =>
-  await getAuth().handler(
+  await sendAuthRequest(
+    getAuth(),
     formRequest("oauth2/token", {
       client_id: client.clientId,
       ...(client.clientSecret === undefined
@@ -372,7 +375,8 @@ export const isOAuthTokenActive = async ({
   token,
   tokenTypeHint,
 }: IntrospectOAuthTokenOptions): Promise<boolean> => {
-  const response = await getAuth().handler(
+  const response = await sendAuthRequest(
+    getAuth(),
     formRequest("oauth2/introspect", {
       client_id: client.clientId,
       ...(client.clientSecret === undefined
@@ -401,7 +405,8 @@ export const revokeOAuthToken = async ({
   token,
   tokenTypeHint,
 }: RevokeOAuthTokenOptions): Promise<Response> =>
-  await getAuth().handler(
+  await sendAuthRequest(
+    getAuth(),
     formRequest("oauth2/revoke", {
       client_id: client.clientId,
       ...(client.clientSecret === undefined
@@ -424,7 +429,8 @@ export const refreshOAuthGrant = async ({
   refreshToken,
   scope,
 }: RefreshOAuthGrantOptions): Promise<Response> =>
-  await getAuth().handler(
+  await sendAuthRequest(
+    getAuth(),
     formRequest("oauth2/token", {
       client_id: client.clientId,
       ...(client.clientSecret === undefined

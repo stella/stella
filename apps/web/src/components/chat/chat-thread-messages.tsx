@@ -3288,6 +3288,10 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
   // A coding agent's subagent shows as one group holding the steps it took.
   const toolCallEntries = toToolCallRenderEntries(renderEntries);
   const subagentGroups = toLocalRunSubagentGroups(toolCallEntries);
+  const { toolCallByEntry, stepsByParentId } = indexSubagentToolCalls(
+    toolCallEntries,
+    subagentGroups,
+  );
   const isShownInSubagent = (entry: AssistantPartRenderEntry) =>
     entry.type === "standard" &&
     entry.part.type === "tool-call" &&
@@ -3490,9 +3494,10 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
                 entry,
                 index,
                 renderEntry,
+                stepsByParentId,
                 subagentGroups,
                 threadId: threadRef?.threadId,
-                toolCallEntries,
+                toolCallByEntry,
               });
         // A run that is still receiving parts at the end of a streaming
         // message relays its current step in the collapsed summary.
@@ -3584,14 +3589,55 @@ const AssistantMessageTrailingParts = ({
  * step renders synchronously: `Awaited` keeps React 19's promise member out
  * of the type, so the functions that render steps stay plain ones.
  */
+const indexSubagentToolCalls = (
+  toolCallEntries: readonly ToolCallRenderEntry[],
+  subagentGroups: ReturnType<typeof toLocalRunSubagentGroups>,
+) => {
+  const toolCallByEntry = new Map<
+    AssistantPartRenderEntry,
+    ToolCallRenderEntry
+  >();
+  for (const call of toolCallEntries) {
+    if (!toolCallByEntry.has(call.entry)) {
+      toolCallByEntry.set(call.entry, call);
+    }
+  }
+  const stepsByParentId = new Map<string, ToolCallRenderEntry[]>();
+  if (subagentGroups.stepsOf.size > 0) {
+    const parentIdsByStepId = new Map<string, string[]>();
+    for (const [parentId, stepIds] of subagentGroups.stepsOf) {
+      stepsByParentId.set(parentId, []);
+      for (const stepId of stepIds) {
+        const parents = parentIdsByStepId.get(stepId);
+        if (parents === undefined) {
+          parentIdsByStepId.set(stepId, [parentId]);
+        } else {
+          parents.push(parentId);
+        }
+      }
+    }
+    for (const call of toolCallEntries) {
+      const parents = parentIdsByStepId.get(call.part.id);
+      if (parents === undefined) {
+        continue;
+      }
+      for (const parentId of parents) {
+        stepsByParentId.get(parentId)?.push(call);
+      }
+    }
+  }
+  return { toolCallByEntry, stepsByParentId };
+};
+
 const renderRunStep = ({
   activeOrganizationId,
   entry,
   index,
   renderEntry,
+  stepsByParentId,
   subagentGroups,
   threadId,
-  toolCallEntries,
+  toolCallByEntry,
 }: {
   activeOrganizationId: string;
   entry: AssistantPartRenderEntry;
@@ -3600,19 +3646,17 @@ const renderRunStep = ({
     entry: AssistantPartRenderEntry,
     index: number,
   ) => Awaited<ReactNode>;
+  stepsByParentId: ReadonlyMap<string, readonly ToolCallRenderEntry[]>;
   subagentGroups: ReturnType<typeof toLocalRunSubagentGroups>;
   threadId: string | undefined;
-  toolCallEntries: readonly ToolCallRenderEntry[];
+  toolCallByEntry: ReadonlyMap<AssistantPartRenderEntry, ToolCallRenderEntry>;
 }): Awaited<ReactNode> => {
-  const subagent = toolCallEntries.find((call) => call.entry === entry);
-  const stepIds =
-    subagent === undefined
-      ? undefined
-      : subagentGroups.stepsOf.get(subagent.part.id);
-  if (subagent === undefined || stepIds === undefined) {
+  const subagent = toolCallByEntry.get(entry);
+  const steps =
+    subagent === undefined ? undefined : stepsByParentId.get(subagent.part.id);
+  if (subagent === undefined || steps === undefined) {
     return renderEntry(entry, index);
   }
-  const steps = toolCallEntries.filter(({ part }) => stepIds.includes(part.id));
   return (
     <LocalRunSubagentGroup
       conversation={localRunSubagentConversation({

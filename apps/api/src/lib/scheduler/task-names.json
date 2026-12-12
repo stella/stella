@@ -37,6 +37,7 @@
     "chat.sweepCommandReceipts",
     "chat.sweepRunLogs",
     "corpusIndex.backfillJobDetail",
+    "corpusIndex.pruneCancelledIntents",
     "corpusIndex.pruneChangeLog",
     "corpusIndex.sweepSupersededRevisions",
     "dataExports.maintain",

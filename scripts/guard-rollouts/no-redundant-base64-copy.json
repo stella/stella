@@ -1,0 +1,18 @@
+{
+  "id": "no-redundant-base64-copy",
+  "rules": ["no-redundant-base64-copy/no-redundant-base64-copy"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-18T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-redundant-base64-copy/no-redundant-base64-copy",
+    "."
+  ]
+}

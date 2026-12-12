@@ -1,0 +1,4 @@
+{
+  "add-column": "One boolean column with a constant default on the organization settings table: a catalog-only addition that rewrites no row, under a one-second lock timeout and a five-second statement timeout.",
+  "add-constraint": "The write opt-in check is added NOT VALID, so it scans no row; it takes its brief lock under a one-second lock timeout and a five-second statement timeout."
+}

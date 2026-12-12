@@ -32,6 +32,7 @@ import {
 import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { handleMcpHttpRequest } from "@/api/mcp/server";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -61,7 +62,7 @@ testFetchState.set(
           ? new Request(input, init)
           : new Request(String(input), init);
       return request.url === getAuthEndpointUrl("jwks")
-        ? await getAuth().handler(request)
+        ? await sendAuthRequest(getAuth(), request)
         : await passThroughFetch(input, init);
     },
     { preconnect: passThroughFetch.preconnect },

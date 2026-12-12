@@ -121,10 +121,9 @@ export const PdfSelectionActions = ({
   const setScrollTo = usePDFStore((state) => state.setScrollTo);
   const pageSource = usePDFStore((state) => state.document?.pageSource);
   const pageIds = Array.from(pages.keys());
-  const pageNumberOf = (pageId: string): number | null => {
-    const index = pageIds.indexOf(pageId);
-    return index === -1 ? null : index + 1;
-  };
+  const pageNumberById = new Map(pageIds.map((id, i) => [id, i + 1]));
+  const pageNumberOf = (pageId: string): number | null =>
+    pageNumberById.get(pageId) ?? null;
 
   const marks = useDocumentMarks({
     entityId,
@@ -137,7 +136,17 @@ export const PdfSelectionActions = ({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [composing, setComposing] = useState<PendingComment | null>(null);
-  const activeMark = marks.marks.find((mark) => mark.id === activeId) ?? null;
+  const marksByPage = Map.groupBy(
+    marks.marks.filter((mark) => mark.placement.type === "placed"),
+    (mark) => mark.pageNumber,
+  );
+  const marksById = new Map<string, DocumentMark>(
+    marks.marks.map((mark) => [mark.id, mark]),
+  );
+  const activeMark =
+    activeId === null ? null : (marksById.get(activeId) ?? null);
+  const hoveredMark =
+    hoveredId === null ? null : (marksById.get(hoveredId) ?? null);
 
   const markTo = useLatestCallback(
     async (
@@ -261,7 +270,12 @@ export const PdfSelectionActions = ({
 
   return (
     <DocumentMarksContext
-      value={{ activeId, hoveredId, marks: marks.marks, pageNumberOf }}
+      value={{
+        active: activeMark,
+        hovered: hoveredMark,
+        marksByPage,
+        pageNumberOf,
+      }}
     >
       <div className="flex h-full min-w-0">
         <div className="relative h-full min-w-0 flex-1" ref={rootRef}>

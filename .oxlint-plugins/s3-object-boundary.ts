@@ -231,6 +231,18 @@ const ETAG_EQUALITY_ALLOWLIST: readonly {
       "The fake Graph server answers If-None-Match on one drive item with 304.",
   },
   {
+    path: "apps/api/src/tests/helpers/fake-graph.ts",
+    expression: "ifMatch !== item.eTag",
+    reason:
+      "The fake Graph server refuses If-Match on one drive item with 412 once the item moved on.",
+  },
+  {
+    path: "apps/api/src/handlers/sharepoint/sync/push-link.ts",
+    expression: "item.value.eTag === attempt.baseEtag",
+    reason:
+      "If-Match on one drive item: a file still carrying the tag a write was conditioned on proves that write did not land.",
+  },
+  {
     path: "apps/api/src/handlers/sharepoint/sync/link-observation.property.test.ts",
     expression: "item.eTag === knownEtagOf(link)",
     reason:

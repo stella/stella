@@ -17,9 +17,9 @@ export const DOCUMENT_MARK_BOX_ATTRIBUTE = "data-document-mark-id";
 
 /** What the page layers draw: the marks placed on this file, by id. */
 export type DocumentMarksSurface = {
-  activeId: string | null;
-  hoveredId: string | null;
-  marks: readonly DocumentMark[];
+  active: DocumentMark | null;
+  hovered: DocumentMark | null;
+  marksByPage: ReadonlyMap<number, readonly DocumentMark[]>;
   /** The viewer's page number for a page id, as the selection reads it. */
   pageNumberOf: (pageId: string) => number | null;
 };
@@ -50,10 +50,7 @@ const markLook = (
 const markKey = (mark: Pick<DocumentMark, "groupId" | "id">) =>
   mark.groupId ?? mark.id;
 
-type MarkStateOptions = {
-  active: DocumentMark | null;
-  hovered: DocumentMark | null;
-};
+type MarkStateOptions = Pick<DocumentMarksSurface, "active" | "hovered">;
 
 /** The open mark is active; one under the pointer is picked out. */
 const markState = (
@@ -69,40 +66,33 @@ const markState = (
   return "rest";
 };
 
-type DocumentMarkBoxesProps = Omit<DocumentMarksSurface, "pageNumberOf"> & {
-  pageNumber: number;
+type DocumentMarkBoxesProps = MarkStateOptions & {
+  marks: readonly DocumentMark[];
   /** Converts PDF units to the page's rendered pixels. */
   viewport: Parameters<typeof toPDFSearchViewportBox>[1];
 };
 
 /** The boxes of the marks placed on one page, at the page's current scale. */
 export const DocumentMarkBoxes = ({
-  activeId,
-  hoveredId,
+  active,
+  hovered,
   marks,
-  pageNumber,
   viewport,
 }: DocumentMarkBoxesProps) => {
-  const onPage = marks.filter(
-    (mark) =>
-      mark.pageNumber === pageNumber && mark.placement.type === "placed",
-  );
-  if (onPage.length === 0) {
+  if (marks.length === 0) {
     return null;
   }
-  const activeMark = marks.find((mark) => mark.id === activeId) ?? null;
-  const hovered = marks.find((mark) => mark.id === hoveredId) ?? null;
   return (
     <div
       aria-hidden={true}
       className="pointer-events-none absolute inset-0 z-2"
       data-document-mark-layer={true}
     >
-      {onPage.flatMap((mark) => {
+      {marks.flatMap((mark) => {
         if (mark.placement.type !== "placed") {
           return [];
         }
-        const state = markState(mark, { active: activeMark, hovered });
+        const state = markState(mark, { active, hovered });
         const look = markLook(mark);
         const boxes = mark.placement.boxes.flatMap((box) => {
           const style = toPDFSearchViewportBox(box, viewport);

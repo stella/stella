@@ -80,62 +80,14 @@ const restoreClauseVersion = createSafeRootHandler(
     const organizationId = session.activeOrganizationId;
     const { clauseId, versionId } = params;
 
-    const clause = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.clauses.findFirst({
-          where: {
-            id: { eq: clauseId },
-            organizationId: { eq: organizationId },
-          },
-          columns: {
-            id: true,
-            title: true,
-            description: true,
-            currentVersion: true,
-          },
-        }),
-      ),
-    );
-
-    if (!clause) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Clause not found" }),
-      );
-    }
-
-    const version = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.clauseVersions.findFirst({
-          where: {
-            id: { eq: versionId },
-            clauseId: { eq: clauseId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true, version: true, body: true },
-        }),
-      ),
-    );
-
-    if (!version) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Version not found" }),
-      );
-    }
-
-    const restoredBody = version.body;
-    const warning = inspectLegacyClauseDirectives(restoredBody, {
-      clauseName: clause.title,
-      version: version.version,
-      clauseId,
-    });
-
     const updated = yield* Result.await(
       safeDb(async (tx) => {
-        // Lock the clause row, then recompute the next version and re-run the
-        // limit check under the lock. Concurrent restores (or a restore racing
-        // the explicit snapshot path in update.ts) serialize here, so the
-        // second request sees the first's committed insert: it cannot reuse the
-        // same (clauseId, version) or push the clause past the cap.
+        // Lock the clause row, then read the source version, recompute the next
+        // version, and re-run the limit check under the lock. Concurrent
+        // restores (or a restore racing the explicit snapshot path in
+        // update.ts) serialize here, so the second request sees the first's
+        // committed insert: it cannot reuse the same (clauseId, version) or
+        // push the clause past the cap.
         const [locked] = await tx
           .select({
             currentVersion: clauses.currentVersion,
@@ -150,8 +102,39 @@ const restoreClauseVersion = createSafeRootHandler(
           )
           .for("update");
         if (!locked) {
-          return { ok: false as const, reason: "not-found" as const };
+          return { ok: false as const, reason: "clause-not-found" as const };
         }
+
+        const [clauseMeta, version] = await Promise.all([
+          tx.query.clauses.findFirst({
+            where: {
+              id: { eq: clauseId },
+              organizationId: { eq: organizationId },
+            },
+            columns: { title: true, description: true },
+          }),
+          tx.query.clauseVersions.findFirst({
+            where: {
+              id: { eq: versionId },
+              clauseId: { eq: clauseId },
+              organizationId: { eq: organizationId },
+            },
+            columns: { id: true, version: true, body: true },
+          }),
+        ]);
+        if (!clauseMeta) {
+          return { ok: false as const, reason: "clause-not-found" as const };
+        }
+        if (!version) {
+          return { ok: false as const, reason: "version-not-found" as const };
+        }
+
+        const restoredBody = version.body;
+        const warning = inspectLegacyClauseDirectives(restoredBody, {
+          clauseName: clauseMeta.title,
+          version: version.version,
+          clauseId,
+        });
 
         if (
           body?.expectedBody !== undefined &&
@@ -222,7 +205,14 @@ const restoreClauseVersion = createSafeRootHandler(
           },
         });
 
-        return { ok: true as const, row };
+        return {
+          ok: true as const,
+          row,
+          clauseTitle: clauseMeta.title,
+          clauseDescription: clauseMeta.description,
+          restoredBody,
+          warning,
+        };
       }),
     );
 
@@ -235,9 +225,14 @@ const restoreClauseVersion = createSafeRootHandler(
           }),
         );
       }
-      if (updated.reason === "not-found") {
+      if (updated.reason === "clause-not-found") {
         return Result.err(
           new HandlerError({ status: 404, message: "Clause not found" }),
+        );
+      }
+      if (updated.reason === "version-not-found") {
+        return Result.err(
+          new HandlerError({ status: 404, message: "Version not found" }),
         );
       }
       return Result.err(
@@ -254,13 +249,15 @@ const restoreClauseVersion = createSafeRootHandler(
       panic("Failed to restore clause version");
     }
 
+    const warning = updated.warning;
+
     // Best-effort re-index: the restored body changes searchable text.
     const searchVectorResult = await updateSearchVector({
       safeDb,
       clauseId,
-      title: clause.title,
-      description: clause.description,
-      body: restoredBody,
+      title: updated.clauseTitle,
+      description: updated.clauseDescription,
+      body: updated.restoredBody,
     });
     if (Result.isError(searchVectorResult)) {
       captureError(

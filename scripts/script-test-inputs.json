@@ -36,6 +36,7 @@
     "scripts/changeset-guard.test.ts": ["**"],
     "scripts/check-action-commit-pins.test.ts": ["**"],
     "scripts/check-actionlint-baseline.test.ts": ["**"],
+    "scripts/check-aggregate-locks-index.test.ts": ["**"],
     "scripts/check-aggregate-locks.test.ts": ["**"],
     "scripts/check-aggregate-mutations.test.ts": ["**"],
     "scripts/check-ai-skill-sync.test.sh": ["**"],

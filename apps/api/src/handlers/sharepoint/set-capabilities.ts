@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { MICROSOFT365_CAPABILITIES } from "@stll/api-contract/microsoft365";
+import { microsoft365CapabilitySet } from "@stll/api-contract/microsoft365";
 
 import { organizationSettings } from "@/api/db/schema";
 import { sharepointRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -14,12 +14,7 @@ import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { disableAndPurgeSharepointForOrg } from "@/api/lib/sharepoint-disable-purge";
 
-const requestBody = v.object({
-  capabilities: v.pipe(
-    v.array(v.picklist(MICROSOFT365_CAPABILITIES)),
-    v.maxLength(MICROSOFT365_CAPABILITIES.length),
-  ),
-});
+const requestBody = v.object({ capabilities: microsoft365CapabilitySet });
 
 const config = {
   effect: "write",
@@ -69,6 +64,7 @@ export const createSetSharepointCapabilities = (
 
       const filesReadEnabled = body.capabilities.includes("files.read");
       const calendarReadEnabled = body.capabilities.includes("calendar.read");
+      const fileWriteEnabled = body.capabilities.includes("files.readwrite");
       yield* Result.await(
         safeDb(async (tx) => {
           const previous = await lockSharepointPolicy({
@@ -88,6 +84,7 @@ export const createSetSharepointCapabilities = (
             .set({
               sharepointConnectionEnabled: filesReadEnabled,
               microsoft365CalendarReadEnabled: calendarReadEnabled,
+              sharepointFileWriteEnabled: fileWriteEnabled,
               updatedAt: new Date(),
             })
             .where(eq(organizationSettings.organizationId, organizationId));
@@ -105,6 +102,10 @@ export const createSetSharepointCapabilities = (
               microsoft365CalendarReadEnabled: {
                 old: previous.microsoft365CalendarReadEnabled,
                 new: calendarReadEnabled,
+              },
+              sharepointFileWriteEnabled: {
+                old: previous.sharepointFileWriteEnabled,
+                new: fileWriteEnabled,
               },
             },
           });

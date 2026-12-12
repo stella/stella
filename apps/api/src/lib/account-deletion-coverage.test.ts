@@ -244,6 +244,7 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["sanctions_contact_matches", "reviewed_by", "set null"],
       ["sharepoint_file_links", "created_by", "set null"],
       ["sharepoint_file_links", "sync_user_id", "set null"],
+      ["sharepoint_push_attempts", "actor_user_id", "set null"],
       ["signal_events", "actor_user_id", "set null"],
       ["signals", "assignee_user_id", "set null"],
       ["signals", "created_by_user_id", "set null"],

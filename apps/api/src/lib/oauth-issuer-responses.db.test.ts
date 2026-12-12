@@ -17,6 +17,10 @@ import {
 } from "@/api/lib/db-query-counter";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { getMcpProtectedResourceMetadata } from "@/api/mcp/metadata";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -37,11 +41,9 @@ const metadataSchema = v.looseObject({
 
 let browser: Awaited<ReturnType<typeof signInHuman>>;
 let issuer: string;
-let requestsIssued = 0;
 
 const requestHeaders = () => {
-  requestsIssued += 1;
-  const address = `198.51.100.${String(requestsIssued)}`;
+  const address = testClientAddress();
   return {
     accept: "application/json",
     "x-forwarded-for": address,
@@ -52,7 +54,8 @@ const requestHeaders = () => {
 beforeAll(async () => {
   await initAgentAuthTestDb({ logger: queryCountLogger });
   const metadataResponse = await runWithQueryCounter(async (counter) => {
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl(".well-known/oauth-authorization-server")),
     );
     expect(counter.count).toBe(0);
@@ -246,7 +249,8 @@ const authorize = async (
   query: URLSearchParams,
   session: "present" | "absent" = "present",
 ) =>
-  await getAuth().handler(
+  await sendAuthRequest(
+    getAuth(),
     new Request(
       `${getAuthEndpointUrl("oauth2/authorize")}?${query.toString()}`,
       {
@@ -404,7 +408,8 @@ describe("OAuth authorization response issuer", () => {
       const consentPage = await readOAuthRedirect(
         await authorize(authorizationQuery(client.clientId)),
       );
-      const response = await getAuth().handler(
+      const response = await sendAuthRequest(
+        getAuth(),
         new Request(getAuthEndpointUrl("oauth2/consent"), {
           method: "POST",
           headers: {
@@ -443,7 +448,8 @@ describe("OAuth authorization response issuer", () => {
       where: [{ field: "clientId", value: client.clientId }],
       update: { disabled: true },
     });
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/consent"), {
         method: "POST",
         headers: {

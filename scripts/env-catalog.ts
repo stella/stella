@@ -94,6 +94,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DATA_INVARIANT_CASE_LAW_DAILY_BANDS",
   "AGENT_CLIENT_STORAGE_V1_ENABLED",
   "SOFT_LAW_SYNC_ENABLED",
+  "CORPUS_PROJECTION_INTENT_RETENTION_ENABLED",
   "AGENT_SANDBOX_DOCKER_NETWORK",
   "AGENT_SANDBOX_DOCKER_SOCKET",
   "AGENT_SANDBOX_HARNESS_BASE_URL",
@@ -400,6 +401,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Enable the shared agent client storage format.",
   SOFT_LAW_SYNC_ENABLED:
     "Enable the daily regulator guidance sync for sources with a serving decision.",
+  CORPUS_PROJECTION_INTENT_RETENTION_ENABLED:
+    "Enable the scheduled deletion of corpus projection revisions cancelled more than a day ago.",
   ACTION_LIMIT_CONTACT_URL:
     "Public http(s) contact link shown when an action is paused or not enabled.",
   AGENT_SANDBOX_DOCKER_NETWORK:
@@ -847,6 +850,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   ACTION_RESPONSE_MAX_BYTES: ENV_CREDENTIAL_KIND.notCredential,
   AGENT_CLIENT_STORAGE_V1_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   SOFT_LAW_SYNC_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
+  CORPUS_PROJECTION_INTENT_RETENTION_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   AGENT_REGISTRATION_DAILY_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
   AGENT_SANDBOX_DOCKER_NETWORK: ENV_CREDENTIAL_KIND.notCredential,
   AGENT_SANDBOX_DOCKER_SOCKET: ENV_CREDENTIAL_KIND.notCredential,

@@ -10,7 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
+
+import { Temporal } from "@stll/time";
 
 import {
   ANTIGRAVITY,

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
+import { Temporal } from "@stll/time";
 
 import { isAgentHarness } from "../sandbox";
 import {

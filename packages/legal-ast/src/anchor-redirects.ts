@@ -38,15 +38,21 @@ type CurrentBlock = { anchorId: string; text: string; prefix: string | null };
  * whose place is known (main decision, an opinion, a supplement) moves only
  * within it; a publisher anchor carries no place, so it never receives one.
  */
-const samePlace = (prefix: string | null, target: CurrentBlock): boolean =>
-  prefix === null || prefix === target.prefix;
-
 const onlyMatch = (
   candidates: readonly CurrentBlock[],
   matches: (candidate: CurrentBlock) => boolean,
 ): string | null => {
-  const found = candidates.filter(matches);
-  return found.length === 1 ? (found[0]?.anchorId ?? null) : null;
+  let found: string | null = null;
+  for (const candidate of candidates) {
+    if (!matches(candidate)) {
+      continue;
+    }
+    if (found !== null) {
+      return null;
+    }
+    found = candidate.anchorId;
+  }
+  return found;
 };
 
 /** The replaced document's anchors as the replaced blocks of a document. */
@@ -95,6 +101,19 @@ export const planAnchorRedirects = (
     }
   }
 
+  const currentByPrefix = new Map<string, CurrentBlock[]>();
+  for (const block of currentBlocks) {
+    if (block.prefix === null) {
+      continue;
+    }
+    const bucket = currentByPrefix.get(block.prefix);
+    if (bucket === undefined) {
+      currentByPrefix.set(block.prefix, [block]);
+    } else {
+      bucket.push(block);
+    }
+  }
+
   const replacedBlocks = replaced.map((block) => ({
     ...block,
     prefix: blockAnchorPrefix(block.anchorId),
@@ -112,19 +131,22 @@ export const planAnchorRedirects = (
       redirects.set(block.anchorId, sameWords);
       continue;
     }
-    const candidates = currentBlocks.filter((target) =>
-      samePlace(block.prefix, target),
-    );
+    if (block.text.length < MIN_PARTIAL_MATCH_LENGTH) {
+      redirects.set(block.anchorId, null);
+      continue;
+    }
+    const candidates =
+      block.prefix === null
+        ? currentBlocks
+        : (currentByPrefix.get(block.prefix) ?? []);
     const partial =
-      block.text.length < MIN_PARTIAL_MATCH_LENGTH
-        ? null
-        : (onlyMatch(candidates, ({ text }) => text.includes(block.text)) ??
-          onlyMatch(
-            candidates,
-            ({ text }) =>
-              text.length >= MIN_PARTIAL_MATCH_LENGTH &&
-              block.text.startsWith(text),
-          ));
+      onlyMatch(candidates, ({ text }) => text.includes(block.text)) ??
+      onlyMatch(
+        candidates,
+        ({ text }) =>
+          text.length >= MIN_PARTIAL_MATCH_LENGTH &&
+          block.text.startsWith(text),
+      );
     redirects.set(block.anchorId, partial);
   }
   return redirects;

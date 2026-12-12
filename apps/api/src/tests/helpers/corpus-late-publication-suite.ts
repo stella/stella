@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { chunk } from "@stll/concurrency/chunk";
@@ -52,6 +52,7 @@ import {
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
+import { lifecycleIs } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   corpusEngineMutationBase,
@@ -691,7 +692,10 @@ export const describeLatePublication = (family: CorpusFamily) =>
             .where(
               and(
                 inArray(corpusIndexProjectionStates.entityId, entityIds),
-                eq(corpusIndexProjectionStates.workStatus, "retry_scheduled"),
+                lifecycleIs(
+                  corpusIndexProjectionStates.workStatus,
+                  "retry_scheduled",
+                ),
               ),
             );
           payloadText = keptText;

@@ -103,6 +103,9 @@ import {
   corpusIndexProjectionRevisionIsRestorable,
   corpusIndexProjectionRevisionKeepsServing,
   corpusIndexProjectionStateServesRevision,
+  lifecycleIn,
+  lifecycleIs,
+  lifecycleRawIn,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { readPostgresClock } from "@/api/lib/legal-search/corpus-index-projection-state-work";
 import {
@@ -350,7 +353,7 @@ export const corpusProjectionCleanupClaimPage = (
         excludedIntentIds.length === 0
           ? undefined
           : notInArray(corpusIndexProjectionIntents.id, [...excludedIntentIds]),
-        eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_pending"),
         corpusIndexProjectionCleanupIsDue({
           cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
           leaseExpiresAt: corpusIndexProjectionIntents.leaseExpiresAt,
@@ -668,7 +671,7 @@ export const claimCorpusProjectionCleanupTx = async <
             corpusIndexProjectionIntents.id,
             toClaim.map(({ id }) => id),
           ),
-          eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_pending"),
         ),
       )
       .returning({ id: corpusIndexProjectionIntents.id });
@@ -728,7 +731,7 @@ const dueCleanupScope = ({
     scopedEntityIds === null
       ? undefined
       : inArray(corpusIndexProjectionIntents.entityId, scopedEntityIds),
-    eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+    lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_pending"),
   );
 
 /**
@@ -1014,7 +1017,7 @@ export const recordCorpusProjectionDeleteTx = async (
       and(
         inArray(corpusIndexProjectionIntents.id, intentIds),
         eq(corpusIndexProjectionIntents.indexId, indexId),
-        eq(corpusIndexProjectionIntents.status, "cleanup_started"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_started"),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),
       ),
     )
@@ -1157,7 +1160,7 @@ export const corpusProjectionSettlementTaskWalk = (
                       corpusIndexProjectionIntents.entityId,
                       scopedEntityIds,
                     ),
-                    eq(
+                    lifecycleIs(
                       corpusIndexProjectionIntents.status,
                       "cleanup_committed",
                     ),
@@ -1409,7 +1412,7 @@ export const claimCorpusProjectionCleanupSettlementTx = async <
       scopedEntityIds === null
         ? undefined
         : inArray(corpusIndexProjectionIntents.entityId, scopedEntityIds),
-      eq(corpusIndexProjectionIntents.status, "cleanup_committed"),
+      lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_committed"),
       // A receipt written before the delete instant was persisted cannot be
       // proved against the splits that could hold its revisions. The online
       // repair behind the paired-receipt constraint fills those rows in, and
@@ -1528,7 +1531,7 @@ export const claimCorpusProjectionCleanupSettlementTx = async <
     .where(
       and(
         inArray(corpusIndexProjectionIntents.id, candidateIds),
-        eq(corpusIndexProjectionIntents.status, "cleanup_committed"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_committed"),
       ),
     )
     .returning({ id: corpusIndexProjectionIntents.id });
@@ -1874,7 +1877,7 @@ export const releaseCorpusProjectionCleanupSettlementTx = async (
       and(
         inArray(corpusIndexProjectionIntents.id, lease.intentIds),
         eq(corpusIndexProjectionIntents.indexId, lease.indexId),
-        eq(corpusIndexProjectionIntents.status, "cleanup_committed"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_committed"),
         eq(
           corpusIndexProjectionIntents.deleteOpstamp,
           BigInt(lease.deleteOpstamp),
@@ -1950,7 +1953,7 @@ export const settleCorpusProjectionCleanupTx = async (
       and(
         inArray(corpusIndexProjectionIntents.id, proof.intentIds),
         eq(corpusIndexProjectionIntents.indexId, proof.indexId),
-        eq(corpusIndexProjectionIntents.status, "cleanup_committed"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_committed"),
         eq(
           corpusIndexProjectionIntents.deleteOpstamp,
           BigInt(proof.deleteOpstamp),
@@ -2064,7 +2067,7 @@ export const reissueCorpusProjectionCleanupTx = async (
   const heldByThisLease = and(
     inArray(corpusIndexProjectionIntents.id, reissue.intentIds),
     eq(corpusIndexProjectionIntents.indexId, reissue.indexId),
-    eq(corpusIndexProjectionIntents.status, "cleanup_committed"),
+    lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_committed"),
     eq(
       corpusIndexProjectionIntents.deleteOpstamp,
       BigInt(reissue.deleteOpstamp),
@@ -2185,7 +2188,7 @@ const requeueStalledCorpusProjectionCleanupTx = async (
       .where(
         and(
           eq(corpusIndexProjectionIntents.id, intentId),
-          eq(corpusIndexProjectionIntents.status, "cleanup_stalled"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_stalled"),
         ),
       )
       .limit(1)
@@ -2255,7 +2258,7 @@ const readStalledCorpusProjectionCleanupsTx = async (
       and(
         eq(corpusIndexProjectionIntents.family, family),
         eq(corpusIndexProjectionIntents.generation, generation),
-        eq(corpusIndexProjectionIntents.status, "cleanup_stalled"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_stalled"),
         after === null ? undefined : gt(corpusIndexProjectionIntents.id, after),
       ),
     )
@@ -2464,7 +2467,7 @@ export const reopenCorpusProjectionCleanupTx = async (
       and(
         inArray(corpusIndexProjectionIntents.id, intentIds),
         eq(corpusIndexProjectionIntents.indexId, indexId),
-        inArray(
+        lifecycleIn(
           corpusIndexProjectionIntents.status,
           CORPUS_PROJECTION_REOPENABLE_STATUSES,
         ),
@@ -2516,7 +2519,7 @@ export const reopenCorpusProjectionCleanupTx = async (
     .where(
       and(
         statePredicate,
-        eq(corpusIndexProjectionStates.appliedAction, "erase"),
+        lifecycleIs(corpusIndexProjectionStates.appliedAction, "erase"),
         sql`EXISTS (
           SELECT 1
           FROM ${corpusIndexProjectionIntents} reopened
@@ -2525,7 +2528,7 @@ export const reopenCorpusProjectionCleanupTx = async (
             AND reopened.generation = ${corpusIndexProjectionStates.generation}
             AND reopened.entity_id = ${corpusIndexProjectionStates.entityId}
             AND reopened.epoch <= ${corpusIndexProjectionStates.appliedEpoch}
-            AND ${inArray(sql`reopened.status`, CORPUS_PROJECTION_REOPEN_FROM_STATUSES)}
+            AND ${lifecycleRawIn(sql`reopened.status`, CORPUS_PROJECTION_REOPEN_FROM_STATUSES)}
         )`,
       ),
     );
@@ -2547,7 +2550,7 @@ export const reopenCorpusProjectionCleanupTx = async (
       and(
         inArray(corpusIndexProjectionIntents.id, intentIds),
         eq(corpusIndexProjectionIntents.indexId, indexId),
-        inArray(
+        lifecycleIn(
           corpusIndexProjectionIntents.status,
           CORPUS_PROJECTION_REOPEN_FROM_STATUSES,
         ),
@@ -2685,7 +2688,7 @@ const chargeExpiredAppendStatesTx = async (
       and(
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.generation, generation),
-        eq(corpusIndexProjectionStates.desiredAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
         expiredAppendTargets(targets),
       ),
     )
@@ -2759,7 +2762,7 @@ const deferExpiredBatchStatesTx = async (
       and(
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.generation, generation),
-        eq(corpusIndexProjectionStates.desiredAction, "upsert"),
+        lifecycleIs(corpusIndexProjectionStates.desiredAction, "upsert"),
         expiredAppendTargets(targets),
       ),
     );
@@ -2927,7 +2930,7 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
         scopedEntityIds === null
           ? undefined
           : inArray(corpusIndexProjectionIntents.entityId, scopedEntityIds),
-        inArray(corpusIndexProjectionIntents.status, [
+        lifecycleIn(corpusIndexProjectionIntents.status, [
           "reserved",
           "append_started",
           "cleanup_started",
@@ -2978,7 +2981,7 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
           corpusIndexProjectionIntents.id,
           candidates.map(({ id }) => id),
         ),
-        inArray(corpusIndexProjectionIntents.status, [
+        lifecycleIn(corpusIndexProjectionIntents.status, [
           "reserved",
           "append_started",
           "cleanup_started",
@@ -3010,7 +3013,7 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
             corpusIndexProjectionIntents.id,
             reserved.map(({ id }) => id),
           ),
-          eq(corpusIndexProjectionIntents.status, "reserved"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "reserved"),
         ),
       )
       .returning({
@@ -3055,7 +3058,7 @@ export const recoverExpiredCorpusProjectionIntentsTx = async <
             corpusIndexProjectionIntents.id,
             cleanupStarted.map(({ id }) => id),
           ),
-          eq(corpusIndexProjectionIntents.status, "cleanup_started"),
+          lifecycleIs(corpusIndexProjectionIntents.status, "cleanup_started"),
         ),
       );
   }
@@ -3156,7 +3159,7 @@ const retireExpiredUnknownAppendsTx = async (
           corpusIndexProjectionIntents.id,
           rows.map(({ id }) => id),
         ),
-        eq(corpusIndexProjectionIntents.status, "append_started"),
+        lifecycleIs(corpusIndexProjectionIntents.status, "append_started"),
       ),
     );
   // Charged by what each request delivered together: an offline request's

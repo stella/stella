@@ -6,6 +6,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import { mapWithConcurrency } from "../packages/concurrency/src/index";
 import { failCheck } from "../packages/scripts/src/check-failure";
 import { checkWorkflowPrivileges } from "./check-workflow-pr-write-token";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
@@ -178,18 +179,27 @@ export const validateNoRubyProcessSpawns = async (
     `${String.raw`(?:Bun\.(?:spawn|spawnSync)|\b(?:spawn|spawnSync|execFile|execFileSync)\s*\()\s*(?:\{[^}]*cmd\s*:\s*)?\[?\s*["']`}ruby${String.raw`["']`}`,
     "su",
   );
-  for await (const relative of new Bun.Glob(
-    "**/*.{ts,tsx,mts,cts,js,mjs,cjs}",
-  ).scan({
-    cwd: scriptsDirectory,
-  })) {
-    const file = path.join(root, "scripts", relative);
-    if (spawnPattern.test(await Bun.file(file).text())) {
-      throw new WorkflowYamlError({
-        message: `${file}: spawning Ruby from scripts is not allowed`,
-        file,
-      });
-    }
+  const relativeFiles = [
+    ...new Bun.Glob("**/*.{ts,tsx,mts,cts,js,mjs,cjs}").scanSync({
+      cwd: scriptsDirectory,
+    }),
+  ];
+  const offendingFiles = await mapWithConcurrency({
+    items: relativeFiles,
+    limit: 8,
+    operation: async (relative) => {
+      const file = path.join(root, "scripts", relative);
+      return spawnPattern.test(await Bun.file(file).text()) ? file : null;
+    },
+  });
+  const firstOffending = offendingFiles.find(
+    (file): file is string => file !== null,
+  );
+  if (firstOffending !== undefined) {
+    throw new WorkflowYamlError({
+      message: `${firstOffending}: spawning Ruby from scripts is not allowed`,
+      file: firstOffending,
+    });
   }
 };
 

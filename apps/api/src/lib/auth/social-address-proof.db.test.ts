@@ -11,6 +11,7 @@ import { env } from "@/api/env";
 import { createAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -117,7 +118,8 @@ const throughProvider = async (
   idToken: string,
   sessionCookie?: string,
 ): Promise<CallbackResult> => {
-  const started = await auth.handler(
+  const started = await sendAuthRequest(
+    auth,
     new Request(
       `${origin}/api/auth/${sessionCookie ? "link-social" : "sign-in/social"}`,
       {
@@ -162,7 +164,8 @@ const throughProvider = async (
     ),
   );
   try {
-    const callback = await auth.handler(
+    const callback = await sendAuthRequest(
+      auth,
       new Request(
         `${origin}/api/auth/callback/${provider}?code=fixture&state=${encodeURIComponent(state)}`,
         { headers: { cookie } },
@@ -181,7 +184,8 @@ const throughProvider = async (
 };
 
 const sendCode = async (auth: Auth, email: string, type: string) => {
-  const sent = await auth.handler(
+  const sent = await sendAuthRequest(
+    auth,
     new Request(getAuthEndpointUrl("email-otp/send-verification-otp"), {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -196,7 +200,8 @@ const sendCode = async (auth: Auth, email: string, type: string) => {
 
 const signInWithCode = async (auth: Auth, email: string) => {
   const otp = await sendCode(auth, email, "sign-in");
-  const signedIn = await auth.handler(
+  const signedIn = await sendAuthRequest(
+    auth,
     new Request(getAuthEndpointUrl("sign-in/email-otp"), {
       method: "POST",
       headers: { "content-type": "application/json" },

@@ -538,6 +538,10 @@ const sentenceLocator = ({
         );
       }),
     );
+  const matchesBySentence = new Map<
+    string,
+    readonly RegExpExecArray[] | null
+  >();
   return (
     sentenceText: string,
     printing: ProvisionOccurrenceContext["printing"],
@@ -547,14 +551,22 @@ const sentenceLocator = ({
         type: "failed";
         reason: "sentence-unlocatable" | "ambiguous-placement";
       } => {
-    const pattern = sentencePattern(sentenceText);
-    if (pattern === null) {
+    let sentences = matchesBySentence.get(sentenceText);
+    if (sentences === undefined) {
+      const pattern = sentencePattern(sentenceText);
+      if (pattern === null) {
+        matchesBySentence.set(sentenceText, null);
+        return { type: "failed", reason: "sentence-unlocatable" };
+      }
+      sentences = byOrdinals(
+        [...joined.matchAll(new RegExp(pattern.source, "dgu"))],
+        sentenceOrdinals(sentenceText),
+      );
+      matchesBySentence.set(sentenceText, sentences);
+    }
+    if (sentences === null) {
       return { type: "failed", reason: "sentence-unlocatable" };
     }
-    const sentences = byOrdinals(
-      [...joined.matchAll(new RegExp(pattern.source, "dgu"))],
-      sentenceOrdinals(sentenceText),
-    );
     // Printings pair only when the stored and rendered counts agree; one
     // rendered printing of a sentence stored twice could be either.
     if (
@@ -875,6 +887,34 @@ type OpenRow<T> = {
  * Places `source` where its citation starts, at `position` of its stored
  * sentence, when its reference is printed exactly there.
  */
+const findTextPieceByOffset = (
+  texts: readonly {
+    pieceId: string;
+    text: string;
+    start: number;
+    end: number;
+  }[],
+  offset: number,
+) => {
+  let lo = 0;
+  let hi = texts.length - 1;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const candidate = texts[mid];
+    if (candidate === undefined) {
+      return undefined;
+    }
+    if (offset < candidate.start) {
+      hi = mid - 1;
+    } else if (offset > candidate.end) {
+      lo = mid + 1;
+    } else {
+      return candidate;
+    }
+  }
+  return undefined;
+};
+
 const placeAtPosition = <T>({
   position,
   sentence,
@@ -918,9 +958,11 @@ const placeAtPosition = <T>({
   }
   const globalStart = sentence.index + match.index;
   const globalEnd = globalStart + match[0].length;
-  const piece = texts.find(
-    (candidate) => candidate.start <= globalStart && globalEnd <= candidate.end,
-  );
+  const candidatePiece = findTextPieceByOffset(texts, globalStart);
+  const piece =
+    candidatePiece !== undefined && globalEnd <= candidatePiece.end
+      ? candidatePiece
+      : undefined;
   if (piece === undefined) {
     return { type: "out-of-bounds" };
   }
@@ -1026,9 +1068,11 @@ const placeByParagraph = <T>({
         return [];
       }
       const global = sentence.index + at;
-      const piece = texts.find(
-        ({ start, end }) => start <= global && global < end,
-      );
+      const candidatePiece = findTextPieceByOffset(texts, global);
+      const piece =
+        candidatePiece !== undefined && global < candidatePiece.end
+          ? candidatePiece
+          : undefined;
       if (piece === undefined) {
         return [];
       }
@@ -1084,9 +1128,17 @@ export const locateProvisionAnchors = <T>({
   const pieces = projectionPieces({ blocks: [...blocks] });
   const texts: { pieceId: string; text: string; start: number; end: number }[] =
     [];
+  const textsByPieceId = new Map<
+    string,
+    { pieceId: string; text: string; start: number; end: number }
+  >();
   let offset = 0;
   for (const { pieceId, text } of pieces) {
-    texts.push({ pieceId, text, start: offset, end: offset + text.length });
+    const entry = { pieceId, text, start: offset, end: offset + text.length };
+    texts.push(entry);
+    if (!textsByPieceId.has(pieceId)) {
+      textsByPieceId.set(pieceId, entry);
+    }
     offset += text.length + 1;
   }
   const joined = texts.map(({ text }) => text).join("\n");
@@ -1110,9 +1162,7 @@ export const locateProvisionAnchors = <T>({
     let start: number;
     let end: number;
     if (source.exactSpan !== undefined) {
-      const piece = texts.find(
-        (candidate) => candidate.pieceId === source.exactSpan?.blockId,
-      );
+      const piece = textsByPieceId.get(source.exactSpan.blockId);
       if (
         piece === undefined ||
         source.exactSpan.start < 0 ||

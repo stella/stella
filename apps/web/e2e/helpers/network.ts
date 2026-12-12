@@ -669,8 +669,7 @@ export const createNetworkCollector = (
           dbQueries: record.dbQueries,
           dbQueryHeaderMissing: record.dbQueryHeaderMissing,
           transactions: record.transactions,
-          transactionHeaderMissing:
-            record.transactionHeaderMissing || record.transactions === null,
+          transactionHeaderMissing: record.transactionHeaderMissing,
           responseSize: record.responseSize.outcome,
         })),
       };

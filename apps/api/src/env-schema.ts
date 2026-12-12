@@ -1033,6 +1033,7 @@ export const envApiServerSchema = {
 
   AGENT_CLIENT_STORAGE_V1_ENABLED: featureFlagSchema,
   SOFT_LAW_SYNC_ENABLED: featureFlagSchema,
+  CORPUS_PROJECTION_INTENT_RETENTION_ENABLED: featureFlagSchema,
 
   /** Enables agent-sandbox chat runs when true. */
   AGENT_SANDBOX_RUNS_ENABLED: featureFlagSchema,

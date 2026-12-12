@@ -4110,6 +4110,12 @@
       }
     },
     {
+      "id": "POST /v1/sharepoint/links/:workspaceId/:entityId/push",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/sharepoint/links/:workspaceId/:entityId/sync",
       "reason": {
         "type": "awaits-write-harness"

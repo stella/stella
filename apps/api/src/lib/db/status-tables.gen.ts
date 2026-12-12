@@ -131,6 +131,7 @@ export const STATUS_COLUMNS = {
   sharepointConnections: ["status"],
   sharepointFileLinks: ["status"],
   sharepointOAuthState: ["state"],
+  sharepointPushAttempts: ["status"],
   signals: ["status"],
   softLawDocumentLocators: ["state"],
   softLawDocuments: [
@@ -287,6 +288,7 @@ export const WRITABLE_STATUS_COLUMNS = {
   sharepointConnections: ["status"],
   sharepointFileLinks: ["status"],
   sharepointOAuthState: ["state"],
+  sharepointPushAttempts: ["status"],
   signals: ["status"],
   softLawDocumentLocators: ["state"],
   softLawDocuments: [
@@ -642,6 +644,7 @@ export const ENUM_COLUMNS = {
   session: ["refresh_mode"],
   session_sign_ins: ["location_kind", "review"],
   sharepoint_file_links: ["entity_feature_gate", "failure_code", "mode"],
+  sharepoint_push_attempts: ["entity_feature_gate", "error_code"],
   signal_events: ["type"],
   signals: ["kind", "origin", "severity"],
   soft_law_document_versions: ["extraction_quality"],

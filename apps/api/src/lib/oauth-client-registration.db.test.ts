@@ -26,6 +26,10 @@ import {
 } from "@/api/lib/db/oauth-scope-policy";
 import { getBetterAuthOAuthResources } from "@/api/lib/oauth-resource-policy";
 import { getMcpResourceUrl, MCP_OAUTH_SCOPES } from "@/api/mcp/constants";
+import {
+  sendAuthRequest,
+  testClientAddress,
+} from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -58,20 +62,19 @@ const REGISTRATION_QUERY_BUDGET = 13;
 /**
  * Better Auth buckets the registration rate limit per client address
  * (`${ip}|${path}`) and the provider allows a handful per minute, which a
- * census exceeds. Each fixture therefore registers from its own RFC 5737
- * documentation address, which is also what distinct clients do.
+ * census exceeds. Each fixture therefore registers from its own address
+ * (`sendAuthRequest` gives every request one), which is also what distinct
+ * clients do.
  */
 let registrationsIssued = 0;
 const registerClient = async (body: Record<string, unknown>) => {
   registrationsIssued += 1;
   return await runWithQueryCounter(async (counter) => {
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/register"), {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          [AUTH_CLIENT_ADDRESS_HEADER]: `198.51.100.${String(registrationsIssued)}`,
-        },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       }),
     );
@@ -117,7 +120,8 @@ const acceptanceCases = Object.values(OAUTH_CLIENT_REGISTRATION_FIXTURES).map(
 
 describe("OAuth dynamic client registration", () => {
   test("requires a session for consent details", async () => {
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request(
         `${getAuthEndpointUrl("oauth2/consent-info")}?client_id=example-client`,
       ),
@@ -168,7 +172,8 @@ describe("OAuth dynamic client registration", () => {
       OPEN_REGISTRATION_SCOPES.toSorted(),
     );
     const browser = await signInHuman("consent-details@example.test");
-    const details = await getAuth().handler(
+    const details = await sendAuthRequest(
+      getAuth(),
       new Request(
         `${getAuthEndpointUrl("oauth2/consent-info")}?client_id=${registered.client_id}`,
         { headers: browser.headers() },
@@ -217,7 +222,8 @@ describe("OAuth dynamic client registration", () => {
         v.looseObject({ client_id: v.string() }),
         await response.json(),
       );
-      const details = await getAuth().handler(
+      const details = await sendAuthRequest(
+        getAuth(),
         new Request(
           `${getAuthEndpointUrl("oauth2/consent-info")}?client_id=${registered.client_id}`,
           { headers: browser.headers() },
@@ -310,7 +316,8 @@ describe("OAuth dynamic client registration", () => {
       });
       registrationsIssued += 1;
       const authorizeUrl = getAuthEndpointUrl("oauth2/authorize");
-      const authorized = await getAuth().handler(
+      const authorized = await sendAuthRequest(
+        getAuth(),
         new Request(
           method === "GET"
             ? `${authorizeUrl}?${query.toString()}`
@@ -320,7 +327,7 @@ describe("OAuth dynamic client registration", () => {
             headers: {
               "content-type": "application/x-www-form-urlencoded",
               cookie: browser.cookieHeader(),
-              [AUTH_CLIENT_ADDRESS_HEADER]: `198.51.100.${String(registrationsIssued)}`,
+              [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
             },
             ...(method === "POST" ? { body: query.toString() } : {}),
           },
@@ -409,13 +416,14 @@ describe("OAuth dynamic client registration", () => {
       response_type: "code",
       scope: MCP_OAUTH_SCOPES.join(" "),
     });
-    const authorized = await getAuth().handler(
+    const authorized = await sendAuthRequest(
+      getAuth(),
       new Request(
         `${getAuthEndpointUrl("oauth2/authorize")}?${query.toString()}`,
         {
           headers: {
             cookie: browser.cookieHeader(),
-            [AUTH_CLIENT_ADDRESS_HEADER]: `198.51.100.${String(registrationsIssued)}`,
+            [AUTH_CLIENT_ADDRESS_HEADER]: testClientAddress(),
           },
         },
       ),
@@ -538,7 +546,8 @@ const startAuthorization = async (
     response_type: "code",
     scope,
   });
-  const authorized = await getAuth().handler(
+  const authorized = await sendAuthRequest(
+    getAuth(),
     new Request(
       `${getAuthEndpointUrl("oauth2/authorize")}?${query.toString()}`,
       {
@@ -658,9 +667,7 @@ describe("OAuth capability policy", () => {
   /** A registration whose stored scope list predates the capability policy. */
   const registerWithEveryScope = async (email: string) => {
     registrationsIssued += 1;
-    const client = await registerOAuthClient(
-      `203.0.113.${String(registrationsIssued)}`,
-    );
+    const client = await registerOAuthClient();
     const context = await getAuth().$context;
     await context.adapter.update({
       model: "oauthClient",
@@ -726,7 +733,8 @@ describe("OAuth capability policy", () => {
 
   test("does not serve client creation to a signed-in user", async () => {
     const browser = await signInHuman("client-creation@example.test");
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/create-client"), {
         method: "POST",
         headers: {
@@ -751,7 +759,8 @@ describe("OAuth capability policy", () => {
         scope: "stella:read",
       },
     });
-    const response = await getAuth().handler(
+    const response = await sendAuthRequest(
+      getAuth(),
       new Request(getAuthEndpointUrl("oauth2/update-client"), {
         method: "POST",
         headers: {
@@ -791,7 +800,8 @@ describe("OAuth capability policy", () => {
       const policy = policies[path];
       if (policy === "disabled") {
         expect(auth.options.disabledPaths).toContain(path);
-        const response = await auth.handler(
+        const response = await sendAuthRequest(
+          auth,
           new Request(getAuthEndpointUrl(path.slice(1)), { method: "POST" }),
         );
         expect(response.status, path).toBe(404);

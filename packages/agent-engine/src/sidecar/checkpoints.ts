@@ -17,7 +17,6 @@ import {
   utimes,
 } from "node:fs/promises";
 import path from "node:path";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import {
@@ -28,6 +27,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 import { createDetached } from "@stll/errors";
 import { createSha256 } from "@stll/sha256/bun";
+import { Temporal } from "@stll/time";
 
 import { SIDECAR_CHECKPOINT_STORE_SUFFIX } from "./protocol";
 

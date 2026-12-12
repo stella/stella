@@ -492,6 +492,7 @@ export const FAILURE_TAGS = [
   "ResearchPassageRetrievalError",
   "ResponsePolicyError",
   "RestorationPlanError",
+  "RetentionDeleteCanceledError",
   "ReviewAccountCommandError",
   "ReviewJourneyError",
   "ReviewMembershipChangedError",

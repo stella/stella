@@ -30,6 +30,7 @@ import {
 } from "@/api/lib/auth/review-account-token-subjects";
 import { createAccountAttemptBudget } from "@/api/lib/rate-limit/otp-account-budget";
 import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const reviewEmail = "review@example.test";
 const otherEmail = "member@example.test";
@@ -203,7 +204,8 @@ const postAuth = async (
   body: Record<string, unknown>,
   cookie?: string,
 ) =>
-  await auth.handler(
+  await sendAuthRequest(
+    auth,
     new Request(`http://localhost:3001/api/auth${path}`, {
       method: "POST",
       headers: {
@@ -498,7 +500,8 @@ describe("restricted review account password sign-in", () => {
         query: "fixture-token",
       },
     ]) {
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         new Request(
           `http://localhost:3001/api/auth/reset-password${
             request.query === undefined ? "" : `?token=${request.query}`
@@ -659,7 +662,8 @@ describe("restricted review account password sign-in", () => {
       .setIssuedAt()
       .setExpirationTime("1h")
       .sign(new TextEncoder().encode(context.secret));
-    const response = await auth.handler(
+    const response = await sendAuthRequest(
+      auth,
       new Request(
         `http://localhost:3001/api/auth/verify-email?token=${token}`,
         { headers: { origin: "http://localhost:3001" } },
@@ -700,7 +704,8 @@ describe("restricted review account password sign-in", () => {
       "/delete-user/callback?token=fixture-token",
       "/callback/google?state=fixture-state&code=fixture-code",
     ]) {
-      const response = await auth.handler(
+      const response = await sendAuthRequest(
+        auth,
         new Request(`http://localhost:3001/api/auth${path}`, {
           headers: { origin: "http://localhost:3001" },
         }),
@@ -718,7 +723,8 @@ describe("restricted review account password sign-in", () => {
     }
     expect(await context.internalAdapter.findUserById(userId)).not.toBeNull();
     // A callback whose state links no restricted account is not refused here.
-    const ordinary = await auth.handler(
+    const ordinary = await sendAuthRequest(
+      auth,
       new Request(
         "http://localhost:3001/api/auth/callback/google?state=unknown-state&code=fixture-code",
         { headers: { origin: "http://localhost:3001" } },
@@ -778,7 +784,8 @@ describe("restricted review account password sign-in", () => {
       cookie,
     );
     expect(own.status).toBe(200);
-    const read = await auth.handler(
+    const read = await sendAuthRequest(
+      auth,
       new Request(
         "http://localhost:3001/api/auth/organization/get-full-organization?organizationId=org_other",
         { headers: { cookie, origin: "http://localhost:3001" } },

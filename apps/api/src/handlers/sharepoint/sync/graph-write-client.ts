@@ -1,0 +1,502 @@
+/**
+ * Writes a linked file's content back to SharePoint through a Graph upload
+ * session guarded by `If-Match`: Graph refuses the session while the item
+ * carries another tag, so a write never lands over a change it has not seen.
+ *
+ * The session's upload URL is pre-authenticated. It is followed only to a
+ * Microsoft file host, and fragment requests carry no bearer token, so the
+ * token never leaves Graph's own host.
+ */
+import { panic, Result } from "better-result";
+import * as v from "valibot";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import {
+  SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_WRITE_REFUSAL,
+} from "@stll/api-contract/sharepoint";
+import { readBodyJsonWithIdleDeadline } from "@stll/fetch/body-reader";
+
+import {
+  BACKGROUND_RETRY_AFTER_MAX_MS,
+  driveItemPathOf,
+  fetchSharepointFileHost,
+  isSharepointFileHostUrl,
+  parseRetryAfterMs,
+  sendGraphPost,
+} from "@/api/handlers/sharepoint/graph-client";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { AccessToken } from "@/api/lib/secret-brands";
+
+/** Graph wants fragments in multiples of 320 KiB; sixteen make 5 MiB. */
+export const UPLOAD_FRAGMENT_BYTES = 16 * 320 * 1024;
+const GRAPH_WRITE_TIMEOUT_MS = 10_000;
+/** A fragment is up to 5 MiB, so its answer gets longer than a read's. */
+const FRAGMENT_TIMEOUT_MS = 60_000;
+const UPLOAD_JSON_MAX_BYTES = 64 * 1024;
+/** Fragment requests in a row that may bring no progress before the write gives up. */
+const FRAGMENT_ATTEMPTS = 3;
+/** Graph may forget a session (it expires); the write starts one again. */
+const SESSION_STARTS = 2;
+const RETRYABLE_FRAGMENT_STATUSES = new Set([416, 500, 502, 504]);
+
+/** Why a write did not land; SharePoint holds what it held before. */
+export type SharepointWriteRefusal =
+  /** The item no longer carries the tag the write was based on. */
+  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.remoteChanged }
+  /** The item is checked out or open for editing. */
+  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.remoteLocked }
+  /** Deleted, moved or unshared. */
+  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.remoteUnavailable }
+  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.accessDenied }
+  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.quotaExceeded }
+  /** The stored grant no longer works. */
+  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.reconnectRequired }
+  | { kind: typeof SHAREPOINT_WRITE_REFUSAL.throttled; retryAfterMs: number }
+  | {
+      kind: typeof SHAREPOINT_WRITE_REFUSAL.upstream;
+      message: string;
+      cause?: unknown;
+    };
+
+const upstream = (
+  message: string,
+  cause?: unknown,
+): SharepointWriteRefusal => ({
+  kind: SHAREPOINT_WRITE_REFUSAL.upstream,
+  message,
+  cause,
+});
+
+/**
+ * The client answer for a refused write. Each code's hint names the step
+ * that lets a later write land.
+ */
+export const writeRefusalError = (
+  refusal: SharepointWriteRefusal,
+): HandlerError<403 | 404 | 409 | 429 | 502> => {
+  switch (refusal.kind) {
+    case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
+      return new HandlerError({
+        status: 409,
+        code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+        message:
+          "The SharePoint file changed since the last sync; nothing was written",
+        hint: "Compare the SharePoint file with this version before writing again.",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
+      return new HandlerError({
+        status: 409,
+        code: SHAREPOINT_REFUSAL_CODE.remoteLocked,
+        message: "The SharePoint file is checked out or open for editing",
+        hint: "Close the file or check it in within SharePoint, then write again.",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
+      return new HandlerError({
+        status: 404,
+        code: SHAREPOINT_REFUSAL_CODE.remoteDeleted,
+        message: "The linked SharePoint file was deleted, moved or unshared",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.accessDenied:
+      return new HandlerError({
+        status: 403,
+        code: SHAREPOINT_REFUSAL_CODE.accessDenied,
+        message: "Microsoft denied writing to this SharePoint file",
+        hint: "Ask the file's owner for edit access in SharePoint.",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
+      return new HandlerError({
+        status: 409,
+        code: SHAREPOINT_REFUSAL_CODE.quotaExceeded,
+        message: "The SharePoint site has no storage left for this file",
+        hint: "Free storage in the SharePoint site, then write again.",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+      return new HandlerError({
+        status: 409,
+        code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+        message: "The SharePoint connection needs to be reconnected",
+        hint: "Reconnect the Microsoft account in stella's SharePoint settings.",
+      });
+    case SHAREPOINT_WRITE_REFUSAL.throttled:
+      return new HandlerError({
+        status: 429,
+        code: SHAREPOINT_REFUSAL_CODE.throttled,
+        message: "Microsoft Graph is throttling requests",
+        retryable: true,
+        retryAfterMs: refusal.retryAfterMs,
+      });
+    case SHAREPOINT_WRITE_REFUSAL.upstream:
+      return new HandlerError({
+        status: 502,
+        code: "upstream_unavailable",
+        message: refusal.message,
+        cause: refusal.cause,
+      });
+    default:
+      refusal satisfies never;
+      return panic("Unhandled SharePoint write refusal");
+  }
+};
+
+/** The refusal Graph's own host answers with, before any fragment. */
+const sessionRefusal = (response: Response): SharepointWriteRefusal => {
+  switch (response.status) {
+    case 401:
+      return { kind: SHAREPOINT_WRITE_REFUSAL.reconnectRequired };
+    case 403:
+      return { kind: SHAREPOINT_WRITE_REFUSAL.accessDenied };
+    case 404:
+    case 410:
+      return { kind: SHAREPOINT_WRITE_REFUSAL.remoteUnavailable };
+    case 412:
+      return { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged };
+    case 423:
+      return { kind: SHAREPOINT_WRITE_REFUSAL.remoteLocked };
+    case 507:
+      return { kind: SHAREPOINT_WRITE_REFUSAL.quotaExceeded };
+    case 429:
+    case 503:
+      return throttled(response);
+    default:
+      return upstream(
+        `Microsoft Graph refused the upload session (HTTP ${response.status})`,
+      );
+  }
+};
+
+const throttled = (response: Response): SharepointWriteRefusal => ({
+  kind: SHAREPOINT_WRITE_REFUSAL.throttled,
+  // The wait is recorded on the link, not slept on, so a long one is kept.
+  retryAfterMs: parseRetryAfterMs(
+    response.headers.get("retry-after"),
+    BACKGROUND_RETRY_AFTER_MAX_MS,
+  ),
+});
+
+/** The item as the committing request left it. */
+export type UploadedDriveItem = { eTag: string; cTag: string | null };
+
+const uploadSessionSchema = v.looseObject({ uploadUrl: v.string() });
+const sessionStatusSchema = v.looseObject({
+  nextExpectedRanges: v.array(v.string()),
+});
+const committedItemSchema = v.looseObject({
+  id: v.string(),
+  eTag: v.string(),
+  cTag: v.optional(v.string()),
+});
+
+const readJson = async (
+  response: Response,
+): Promise<Result<unknown, SharepointWriteRefusal>> =>
+  await Result.tryPromise({
+    try: async (): Promise<unknown> =>
+      await readBodyJsonWithIdleDeadline(response, {
+        idleMs: GRAPH_WRITE_TIMEOUT_MS,
+        maxBytes: UPLOAD_JSON_MAX_BYTES,
+      }),
+    catch: (cause) =>
+      upstream("Microsoft Graph returned an unreadable upload answer", cause),
+  });
+
+const discard = async (response: Response) => {
+  await Promise.allSettled([response.body?.cancel()]);
+};
+
+type UploadContentOptions = {
+  accessToken: AccessToken;
+  driveId: string;
+  itemId: string;
+  /** The whole file; at least one byte. */
+  bytes: Uint8Array;
+  /** The tag the write is based on; Graph refuses it once the item moved on. */
+  ifMatch: string;
+};
+
+/** Opens an upload session for the item's next content. */
+const createUploadSession = async ({
+  accessToken,
+  driveId,
+  itemId,
+  ifMatch,
+}: UploadContentOptions): Promise<Result<URL, SharepointWriteRefusal>> => {
+  const response = await sendGraphPost({
+    accessToken,
+    path: `${driveItemPathOf({ driveId, itemId })}/createUploadSession`,
+    headers: { "If-Match": ifMatch },
+    json: { item: { "@microsoft.graph.conflictBehavior": "replace" } },
+  });
+  if (Result.isError(response)) {
+    return Result.err(upstream(response.error.message, response.error));
+  }
+  if (!response.value.ok) {
+    await discard(response.value);
+    return Result.err(sessionRefusal(response.value));
+  }
+  const body = await readJson(response.value);
+  if (Result.isError(body)) {
+    return body;
+  }
+  const parsed = v.safeParse(uploadSessionSchema, body.value);
+  const uploadUrl = parsed.success ? URL.parse(parsed.output.uploadUrl) : null;
+  return uploadUrl !== null && isSharepointFileHostUrl(uploadUrl)
+    ? Result.ok(uploadUrl)
+    : Result.err(
+        upstream("Microsoft Graph returned an unusable upload session URL"),
+      );
+};
+
+const FRAGMENT_ANSWER = {
+  /** The session expects more bytes from `nextOffset`. */
+  accepted: "accepted",
+  committed: "committed",
+  /** Graph no longer knows the session: it expired or was completed. */
+  sessionGone: "session_gone",
+  /** Nothing usable came back; the session's status says what arrived. */
+  retry: "retry",
+  refused: "refused",
+} as const;
+
+type FragmentAnswer =
+  | { type: typeof FRAGMENT_ANSWER.accepted; nextOffset: number }
+  | { type: typeof FRAGMENT_ANSWER.committed; item: UploadedDriveItem }
+  | { type: typeof FRAGMENT_ANSWER.sessionGone }
+  | { type: typeof FRAGMENT_ANSWER.retry }
+  | { type: typeof FRAGMENT_ANSWER.refused; refusal: SharepointWriteRefusal };
+
+/** The first byte the session still expects, from `nextExpectedRanges`. */
+const nextOffsetOf = (body: unknown, total: number): number | null => {
+  const parsed = v.safeParse(sessionStatusSchema, body);
+  const range = parsed.success ? parsed.output.nextExpectedRanges.at(0) : null;
+  const start = range?.split("-").at(0);
+  const offset = parseIntegerToken(start, {
+    sign: "unsigned",
+    min: 0,
+  }).unwrapOr(null);
+  return offset !== null && offset < total ? offset : null;
+};
+
+type UploadHostAnswer = {
+  response: Response;
+  itemId: string;
+  total: number;
+};
+
+/** What a fragment or status answer from the upload host means. */
+const readUploadHostAnswer = async ({
+  response,
+  itemId,
+  total,
+}: UploadHostAnswer): Promise<FragmentAnswer> => {
+  switch (response.status) {
+    case 200:
+    case 201:
+    case 202: {
+      const body = await readJson(response);
+      if (Result.isError(body)) {
+        return { type: FRAGMENT_ANSWER.retry };
+      }
+      if (response.status === 202) {
+        const nextOffset = nextOffsetOf(body.value, total);
+        return nextOffset === null
+          ? { type: FRAGMENT_ANSWER.retry }
+          : { type: FRAGMENT_ANSWER.accepted, nextOffset };
+      }
+      // A status read answers 200 with the ranges still expected.
+      const nextOffset = nextOffsetOf(body.value, total);
+      if (nextOffset !== null) {
+        return { type: FRAGMENT_ANSWER.accepted, nextOffset };
+      }
+      const item = v.safeParse(committedItemSchema, body.value);
+      if (!item.success || item.output.id !== itemId) {
+        return {
+          type: FRAGMENT_ANSWER.refused,
+          refusal: upstream("Microsoft Graph committed an unexpected item"),
+        };
+      }
+      return {
+        type: FRAGMENT_ANSWER.committed,
+        item: { eTag: item.output.eTag, cTag: item.output.cTag ?? null },
+      };
+    }
+    case 404:
+      await discard(response);
+      return { type: FRAGMENT_ANSWER.sessionGone };
+    // The item changed while the bytes were on their way: Graph checks the
+    // session's `If-Match` again when it commits.
+    case 409:
+    case 412:
+      await discard(response);
+      return {
+        type: FRAGMENT_ANSWER.refused,
+        refusal: { kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged },
+      };
+    case 423:
+      await discard(response);
+      return {
+        type: FRAGMENT_ANSWER.refused,
+        refusal: { kind: SHAREPOINT_WRITE_REFUSAL.remoteLocked },
+      };
+    case 507:
+      await discard(response);
+      return {
+        type: FRAGMENT_ANSWER.refused,
+        refusal: { kind: SHAREPOINT_WRITE_REFUSAL.quotaExceeded },
+      };
+    case 429:
+    case 503:
+      await discard(response);
+      return { type: FRAGMENT_ANSWER.refused, refusal: throttled(response) };
+    default:
+      await discard(response);
+      // The upload host answers for a pre-authenticated URL, not for the
+      // stored grant: its 401 or 403 fails this write, never the grant.
+      return RETRYABLE_FRAGMENT_STATUSES.has(response.status)
+        ? { type: FRAGMENT_ANSWER.retry }
+        : {
+            type: FRAGMENT_ANSWER.refused,
+            refusal: upstream(
+              `The SharePoint upload session refused a fragment (HTTP ${response.status})`,
+            ),
+          };
+  }
+};
+
+type UploadHostRequest = {
+  uploadUrl: URL;
+  itemId: string;
+  bytes: Uint8Array;
+  /** Absent for a status read. */
+  fragment: { start: number; end: number } | null;
+};
+
+const sendToUploadHost = async ({
+  uploadUrl,
+  itemId,
+  bytes,
+  fragment,
+}: UploadHostRequest): Promise<FragmentAnswer> => {
+  const sent = await fetchSharepointFileHost(
+    uploadUrl,
+    fragment === null
+      ? { method: "GET", timeoutMs: FRAGMENT_TIMEOUT_MS }
+      : {
+          method: "PUT",
+          headers: {
+            "Content-Range": `bytes ${fragment.start}-${fragment.end - 1}/${bytes.byteLength}`,
+          },
+          body: bytes.subarray(fragment.start, fragment.end),
+          timeoutMs: FRAGMENT_TIMEOUT_MS,
+        },
+  );
+  return Result.isError(sent)
+    ? { type: FRAGMENT_ANSWER.retry }
+    : await readUploadHostAnswer({
+        response: sent.value,
+        itemId,
+        total: bytes.byteLength,
+      });
+};
+
+const SESSION_END = {
+  committed: "committed",
+  gone: "gone",
+  refused: "refused",
+} as const;
+
+type SessionEnd =
+  | { type: typeof SESSION_END.committed; item: UploadedDriveItem }
+  | { type: typeof SESSION_END.gone }
+  | { type: typeof SESSION_END.refused; refusal: SharepointWriteRefusal };
+
+/**
+ * Sends the bytes through one session. A lost or unusable answer is followed
+ * by a status read, and the upload resumes from the first byte the session
+ * still expects.
+ */
+const sendFragments = async ({
+  uploadUrl,
+  itemId,
+  bytes,
+}: Omit<UploadHostRequest, "fragment">): Promise<SessionEnd> => {
+  let offset = 0;
+  let failures = 0;
+  // Each pass either moves `offset` forward or spends one of the failures.
+  while (failures < FRAGMENT_ATTEMPTS) {
+    const end = Math.min(offset + UPLOAD_FRAGMENT_BYTES, bytes.byteLength);
+    const answer = await sendToUploadHost({
+      uploadUrl,
+      itemId,
+      bytes,
+      fragment: { start: offset, end },
+    });
+    const next =
+      answer.type === FRAGMENT_ANSWER.retry
+        ? await sendToUploadHost({ uploadUrl, itemId, bytes, fragment: null })
+        : answer;
+    switch (next.type) {
+      case FRAGMENT_ANSWER.committed:
+        return { type: SESSION_END.committed, item: next.item };
+      case FRAGMENT_ANSWER.sessionGone:
+        return { type: SESSION_END.gone };
+      case FRAGMENT_ANSWER.refused:
+        return { type: SESSION_END.refused, refusal: next.refusal };
+      case FRAGMENT_ANSWER.accepted:
+        failures = next.nextOffset > offset ? 0 : failures + 1;
+        offset = next.nextOffset;
+        break;
+      case FRAGMENT_ANSWER.retry:
+        failures += 1;
+        break;
+      default:
+        next satisfies never;
+        return panic("Unhandled upload fragment answer");
+    }
+  }
+  return {
+    type: SESSION_END.refused,
+    refusal: upstream("The SharePoint upload stopped making progress"),
+  };
+};
+
+/**
+ * Replaces the item's content with `bytes` if it still carries `ifMatch`,
+ * and returns the tags the commit gave it. The write lands whole or not at
+ * all. A lost answer can hide a commit: the session is gone either way, and
+ * the session started again is refused as `remote_changed`, or the write
+ * gives up as `upstream`. After those two the caller cannot tell whether its
+ * bytes landed.
+ */
+export const uploadDriveItemContent = async (
+  options: UploadContentOptions,
+): Promise<Result<UploadedDriveItem, SharepointWriteRefusal>> => {
+  if (options.bytes.byteLength === 0) {
+    return panic("An upload session cannot carry an empty file");
+  }
+  for (let start = 0; start < SESSION_STARTS; start += 1) {
+    const uploadUrl = await createUploadSession(options);
+    if (Result.isError(uploadUrl)) {
+      return uploadUrl;
+    }
+    const end = await sendFragments({
+      uploadUrl: uploadUrl.value,
+      itemId: options.itemId,
+      bytes: options.bytes,
+    });
+    switch (end.type) {
+      case SESSION_END.committed:
+        return Result.ok(end.item);
+      case SESSION_END.refused:
+        return Result.err(end.refusal);
+      case SESSION_END.gone:
+        continue;
+      default:
+        end satisfies never;
+        return panic("Unhandled upload session end");
+    }
+  }
+  return Result.err(
+    upstream("Microsoft Graph dropped the upload session twice"),
+  );
+};

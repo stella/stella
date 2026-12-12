@@ -21,6 +21,7 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -139,7 +140,8 @@ if (!databaseUrl || !runPostgresTests) {
         const fixture = await createFixture(db);
         const other = await createFixture(db);
         try {
-          const response = await getAuth().handler(
+          const response = await sendAuthRequest(
+            getAuth(),
             new Request(getAuthEndpointUrl("list-accounts"), {
               headers: await fixture.browserHeaders(),
             }),
@@ -169,7 +171,8 @@ if (!databaseUrl || !runPostgresTests) {
         const { db } = openClient();
         const fixture = await createFixture(db);
         try {
-          const response = await getAuth().handler(
+          const response = await sendAuthRequest(
+            getAuth(),
             new Request(getAuthEndpointUrl("sign-in-methods/send-otp"), {
               method: "POST",
               headers: await fixture.browserHeaders(),
@@ -196,7 +199,8 @@ if (!databaseUrl || !runPostgresTests) {
         const fixture = await createFixture(db);
         try {
           const headers = await fixture.browserHeaders();
-          const missing = await getAuth().handler(
+          const missing = await sendAuthRequest(
+            getAuth(),
             new Request(getAuthEndpointUrl("unlink-account"), {
               method: "POST",
               headers,
@@ -208,7 +212,8 @@ if (!databaseUrl || !runPostgresTests) {
           );
           expect(missing.status).toBe(400);
           expect(await fixture.remaining()).toHaveLength(2);
-          const confirmed = await getAuth().handler(
+          const confirmed = await sendAuthRequest(
+            getAuth(),
             new Request(getAuthEndpointUrl("unlink-account"), {
               method: "POST",
               headers,

@@ -332,10 +332,9 @@ test("a placed mark is drawn on its page, a detached one is listed with its quot
     <Providers>
       <div style={{ position: "relative" }}>
         <DocumentMarkBoxes
-          activeId={null}
-          hoveredId={null}
+          active={null}
+          hovered={null}
           marks={marks.marks}
-          pageNumber={1}
           viewport={{
             convertToViewportPoint: (x: number, y: number) => [x * 2, 1000 - y],
           }}

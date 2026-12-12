@@ -15,7 +15,7 @@ covered by one, or through `read_capability` or
 A capability id is its handler path under `apps/api/src/handlers/`, joined
 with `.`: `<domain>[.<resource>…].<action>`. The action is one word:
 a canonical verb (`list`, `get`, `create`, `update`, `delete`)
-or a domain verb (`add`, `approve`, `archive`, `cancel`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
+or a domain verb (`add`, `approve`, `archive`, `cancel`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `push`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
 A compound action is a nested resource: `clauses.categories.create`, not
 `clauses.categories-create`.
 
@@ -603,6 +603,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `sharepoint.imports.create` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint imports-create` |
 | `sharepoint.links.delete` | write, destructive | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-delete` |
 | `sharepoint.links.get` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-get` |
+| `sharepoint.links.push` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-push` |
 | `sharepoint.links.sync` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-sync` |
 | `sharepoint.links.update` | write | stella:documents_write | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint links-update` |
 | `sharepoint.sites.list` | read | stella:read | FEATURE_SHAREPOINT | generic invoke → `stella capability sharepoint sites-list` |
@@ -884,7 +885,7 @@ mechanics, and similar), not gaps in coverage.
 | provider_secret | 49 |
 | public_indexing | 13 |
 | realtime_stream | 11 |
-| search_ui | 23 |
+| search_ui | 25 |
 | session_token_exchange | 25 |
 | ui_navigation_state | 14 |
 | upload_mechanics | 39 |

@@ -42,13 +42,18 @@ export const toToolInputSchema = (
   if (excludedTopLevelProperties === undefined) {
     return converted;
   }
-  for (const property of excludedTopLevelProperties) {
-    delete converted.properties?.[property];
-    if (converted.required !== undefined) {
-      converted.required = converted.required.filter(
-        (required) => required !== property,
-      );
-    }
+  const excluded = new Set(excludedTopLevelProperties);
+  if (converted.properties !== undefined) {
+    converted.properties = Object.fromEntries(
+      Object.entries(converted.properties).filter(
+        ([name]) => !excluded.has(name),
+      ),
+    );
+  }
+  if (converted.required !== undefined) {
+    converted.required = converted.required.filter(
+      (required) => !excluded.has(required),
+    );
   }
   return converted;
 };

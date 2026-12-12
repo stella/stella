@@ -282,9 +282,26 @@ const versionCount = async (entityId: SafeId<"entity">) =>
 
 /** Graph's item reads, by the ETag each was conditional on. */
 const itemReads = (graph: FakeGraph) =>
-  graph.requests
-    .filter(({ kind }) => kind === FAKE_GRAPH_REQUEST.item)
-    .map(({ ifNoneMatch }) => ifNoneMatch);
+  graph.requests.flatMap((request) =>
+    request.kind === FAKE_GRAPH_REQUEST.item ? [request.ifNoneMatch] : [],
+  );
+
+/** The item each Graph request named; an upload's fragments name its session. */
+const requestedItems = (graph: FakeGraph) =>
+  graph.requests.flatMap((request) => {
+    switch (request.kind) {
+      case FAKE_GRAPH_REQUEST.item:
+      case FAKE_GRAPH_REQUEST.content:
+      case FAKE_GRAPH_REQUEST.uploadSession:
+        return [request.itemId];
+      case FAKE_GRAPH_REQUEST.fragment:
+      case FAKE_GRAPH_REQUEST.uploadStatus:
+        return [];
+      default:
+        request satisfies never;
+        return panic("Unhandled fake Graph request");
+    }
+  });
 
 const downloads = (graph: FakeGraph) =>
   graph.requests.filter(({ kind }) => kind === FAKE_GRAPH_REQUEST.content)
@@ -495,7 +512,7 @@ describe("checking a synced link", () => {
     });
 
     await runPoll(graph.fetch, at(1));
-    expect(graph.requests.at(1)?.ifNoneMatch).toBe(TAGS.renamed.eTag);
+    expect(itemReads(graph).at(1)).toBe(TAGS.renamed.eTag);
   });
 
   test("a deleted file, then a denied one, then the file back", async () => {
@@ -1431,21 +1448,21 @@ describe("organizations sharing a run", () => {
 
     await runPoll(graph.fetch, at(0));
 
-    const backlogRequests = graph.requests.filter(({ itemId }) =>
+    const backlogRequests = requestedItems(graph).filter((itemId) =>
       itemId.startsWith("01BACKLOG"),
     );
     expect(backlogRequests).toHaveLength(
       SHAREPOINT_SYNC_POLL.perOrganizationLimit,
     );
     // The oldest of the backlog go first.
-    expect(backlogRequests.map(({ itemId }) => itemId).toSorted()).toEqual(
+    expect(backlogRequests.toSorted()).toEqual(
       Array.from(
         { length: SHAREPOINT_SYNC_POLL.perOrganizationLimit },
         (_, index) => `01BACKLOG${String(index).padStart(4, "0")}`,
       ),
     );
     expect(
-      graph.requests.filter(({ itemId }) => itemId === "01ORGB"),
+      requestedItems(graph).filter((itemId) => itemId === "01ORGB"),
     ).toHaveLength(1);
     expect((await readLink(linkB)).nextCheckAt).toEqual(at(1));
     const stillDue = await testDb
@@ -1504,7 +1521,7 @@ describe("organizations sharing a run", () => {
 
     await runPoll(graph.fetch, at(0));
 
-    expect(graph.requests.map(({ itemId }) => itemId)).toEqual(["01MEMBER2"]);
+    expect(requestedItems(graph)).toEqual(["01MEMBER2"]);
     expect((await readLink(linkA2)).nextCheckAt).toEqual(at(1));
     // The throttled member's links keep their schedule.
     const rescheduled = await testDb

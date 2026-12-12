@@ -405,6 +405,7 @@ export const checkMemberLinks = async ({
     byId.set(link.id, link);
   }
   const batch = await withSharepointGraph({
+    capability: "files.read",
     organizationId: actor.organizationId,
     userId: actor.userId,
     safeDb: actor.inputSafeDb,
@@ -651,6 +652,7 @@ const pullAheadLinks = async ({
     recordAuditEvent,
   };
   const session = {
+    capability: "files.read" as const,
     organizationId: actor.organizationId,
     userId: actor.userId,
     safeDb: actor.inputSafeDb,

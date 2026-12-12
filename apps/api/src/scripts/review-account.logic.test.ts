@@ -32,6 +32,7 @@ import type {
   PasswordSetRecorder,
   ReviewAccountStore,
 } from "@/api/scripts/review-account.logic";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const reviewEmail = "review@example.test";
 const organizationId = "org_review";
@@ -1123,7 +1124,8 @@ describe("review account creation under user validation", () => {
   test("is not reachable over HTTP", async () => {
     const { auth, context } = await createPasswordAuth();
 
-    const response = await auth.handler(
+    const response = await sendAuthRequest(
+      auth,
       new Request("http://localhost:3001/api/auth/review-account/create-user", {
         method: "POST",
         headers: { "content-type": "application/json" },

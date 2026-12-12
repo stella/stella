@@ -1803,6 +1803,9 @@ const replaceScopedParagraphRanges = (
   paragraph: slimdom.Element,
   ranges: readonly { start: number; end: number; value: string }[],
 ): void => {
+  if (ranges.length === 0) {
+    return;
+  }
   let offset = 0;
   const spans = [...paragraph.getElementsByTagNameNS(W_NS, "t")].map((node) => {
     const text = node.textContent ?? "";
@@ -1810,21 +1813,53 @@ const replaceScopedParagraphRanges = (
     offset += text.length;
     return { node, text, start, end: offset };
   });
-  if (
-    !ranges.every((range) =>
-      spans.some((span) => range.start >= span.start && range.end <= span.end),
-    )
-  ) {
-    replaceParagraphTextRanges(paragraph, ranges);
-    return;
-  }
-  for (const span of spans) {
-    let text = "";
-    let cursor = 0;
-    for (const range of ranges) {
-      if (range.start < span.start || range.end > span.end) {
+
+  // Two-pointer containment check + grouping: ranges are non-overlapping and
+  // sorted by `start`, and spans are contiguous and sorted by `start`.
+  const rangesBySpan = new Map<number, (typeof ranges)[number][]>();
+  let spanIndex = 0;
+  for (const range of ranges) {
+    while (spanIndex < spans.length) {
+      const candidate = spans[spanIndex];
+      if (candidate !== undefined && candidate.end < range.start) {
+        spanIndex += 1;
         continue;
       }
+      if (
+        candidate !== undefined &&
+        candidate.end === range.start &&
+        range.end > range.start
+      ) {
+        spanIndex += 1;
+        continue;
+      }
+      break;
+    }
+    const span = spans[spanIndex];
+    if (
+      span === undefined ||
+      range.start < span.start ||
+      range.end > span.end
+    ) {
+      replaceParagraphTextRanges(paragraph, ranges);
+      return;
+    }
+    const bucket = rangesBySpan.get(spanIndex);
+    if (bucket === undefined) {
+      rangesBySpan.set(spanIndex, [range]);
+    } else {
+      bucket.push(range);
+    }
+  }
+
+  for (const [index, spanRanges] of rangesBySpan) {
+    const span = spans[index];
+    if (span === undefined) {
+      continue;
+    }
+    let text = "";
+    let cursor = 0;
+    for (const range of spanRanges) {
       text += span.text.slice(cursor, range.start - span.start) + range.value;
       cursor = range.end - span.start;
     }

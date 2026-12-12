@@ -60,6 +60,7 @@ import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import { admittedOAuthCredentialForTest } from "@/api/tests/helpers/admitted-oauth-credential";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
   signInHuman,
@@ -389,7 +390,8 @@ describe("an organization's two-factor requirement", () => {
       }
       const listUrl = new URL(getAuthEndpointUrl("organization/list-members"));
       listUrl.searchParams.set("organizationId", organization.id);
-      const organizationMembers = await getAuth().handler(
+      const organizationMembers = await sendAuthRequest(
+        getAuth(),
         new Request(listUrl.toString(), { headers: browser.headers() }),
       );
       if (organizationMembers.status === 403) {
@@ -562,7 +564,8 @@ describe("an organization's two-factor requirement", () => {
 
       // Recovery stays open: the held session still lists its organizations
       // and is never signed out.
-      const listed = await getAuth().handler(
+      const listed = await sendAuthRequest(
+        getAuth(),
         new Request(getAuthEndpointUrl("organization/list"), {
           headers: person.headers(),
         }),

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
+import { type Column, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -15,15 +15,82 @@ import {
   CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
   type CorpusIndexAppendHold,
   type CorpusIndexDesiredAction,
+  type CorpusIndexIntentStatus,
   corpusIndexIntentStatusesWithCopy,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
+/** The lifecycle vocabularies are snake_case words; nothing else is inlined. */
+const LIFECYCLE_LITERAL = /^[a-z][a-z_]*$/u;
+
 const sqlLiteralValues = (values: readonly string[]) =>
   sql.join(
-    values.map((value) => sql.raw(`'${value}'`)),
+    values.map((value) =>
+      LIFECYCLE_LITERAL.test(value)
+        ? sql.raw(`'${value}'`)
+        : panic(`Not a lifecycle literal: ${JSON.stringify(value)}`),
+    ),
     sql.raw(","),
   );
+
+/** A projection lifecycle column, typed by the vocabulary it stores. */
+type LifecycleColumn<Value extends string> = Column & {
+  readonly _: { readonly data: Value };
+};
+
+/** A column's closed vocabulary; a free-text column has none. */
+type LifecycleValue<Value extends string> = string extends Value
+  ? never
+  : NoInfer<Value>;
+
+/*
+ * Comparisons of the projection tables' lifecycle columns, with the compared
+ * values written into the statement as literals. Partial indexes of these
+ * tables are keyed on these columns' values (the revision census, cleanup,
+ * settlement, proof and append-epoch indexes; the pending, erasure and
+ * census indexes of states). A generic plan can match such an index only
+ * when the query's own predicate names the same constants; a bound value
+ * stays a parameter there, and the read falls back to an index that holds
+ * the whole revision history. The `partial-index-literal` lint routes every
+ * comparison of these columns here. The values are code constants of each
+ * column's closed vocabulary, never input.
+ */
+
+export const lifecycleIs = <Value extends string>(
+  column: LifecycleColumn<Value>,
+  value: LifecycleValue<Value>,
+): SQL => sql`${column} = ${sqlLiteralValues([value])}`;
+
+export const lifecycleIsNot = <Value extends string>(
+  column: LifecycleColumn<Value>,
+  value: LifecycleValue<Value>,
+): SQL => sql`${column} <> ${sqlLiteralValues([value])}`;
+
+export const lifecycleIn = <Value extends string>(
+  column: LifecycleColumn<Value>,
+  values: readonly LifecycleValue<Value>[],
+): SQL =>
+  values.length === 0
+    ? sql`false`
+    : sql`${column} IN (${sqlLiteralValues(values)})`;
+
+/** A raw column reference (a self-joined alias) inside a statement's text. */
+export const lifecycleRawIn = (
+  column: SQL,
+  values: readonly CorpusIndexIntentStatus[],
+): SQL =>
+  values.length === 0
+    ? sql`false`
+    : sql`${column} IN (${sqlLiteralValues(values)})`;
+
+/** A counter a partial index is keyed on, compared with a literal count. */
+export const lifecycleCountIs = (
+  column: Column & { readonly _: { readonly data: number } },
+  count: number,
+): SQL =>
+  Number.isSafeInteger(count) && count >= 0
+    ? sql`${column} = ${sql.raw(String(count))}`
+    : panic(`Not a lifecycle count: ${String(count)}`);
 
 type CorpusProjectionWorkColumns = {
   workStatus: SQLWrapper;

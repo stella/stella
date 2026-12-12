@@ -513,6 +513,9 @@ export const TAGGED_FAILURE_REASON = {
   ResearchPassageRetrievalError: "tagged_failure",
   ResponsePolicyError: "tagged_failure",
   RestorationPlanError: "tagged_failure",
+  // The projection intent retention handles statement timeouts before they
+  // can escape as failures.
+  RetentionDeleteCanceledError: "tagged_failure",
   ReviewAccountCommandError: "tagged_failure",
   ReviewJourneyError: "tagged_failure",
   ReviewMembershipChangedError: "tagged_failure",

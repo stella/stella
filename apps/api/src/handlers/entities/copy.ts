@@ -19,6 +19,7 @@ import {
   type EntitySnapshot,
   type EntityTransfer,
   EVERY_VERSION_SELECT,
+  folderSubtreeWhere,
   getFolderSubtree,
   remapFileIds,
   rollbackS3Copies,
@@ -171,18 +172,13 @@ const readSourceEntity = async ({
   return entity && snapshotOfCurrentVersion(entity);
 };
 
-type ReadWorkspaceEntitiesOptions = {
-  tx: Transaction;
-  sourceWorkspaceId: SafeId<"workspace">;
-  transfer: EntityTransfer;
-};
-
-const readWorkspaceEntities = async ({
+const readFolderEntities = async ({
   tx,
   sourceWorkspaceId,
+  sourceEntityId,
   transfer,
-}: ReadWorkspaceEntitiesOptions): Promise<EntitySnapshot[]> => {
-  const where = { workspaceId: { eq: sourceWorkspaceId } } as const;
+}: ReadSourceEntityOptions): Promise<EntitySnapshot[]> => {
+  const where = folderSubtreeWhere({ sourceWorkspaceId, sourceEntityId });
 
   if (transfer.type === "move") {
     return await tx.query.entities.findMany({
@@ -433,14 +429,19 @@ const copyToWorkspaceHandler = async function* ({
   // Get subtree for folders
   let sourceEntities: EntitySnapshot[] = [source];
   if (source.kind === "folder") {
-    const workspaceEntities = yield* Result.await(
+    const folderEntities = yield* Result.await(
       safeDb(
         async (tx) =>
-          await readWorkspaceEntities({ tx, sourceWorkspaceId, transfer }),
+          await readFolderEntities({
+            tx,
+            sourceWorkspaceId,
+            sourceEntityId,
+            transfer,
+          }),
       ),
     );
 
-    const subtree = getFolderSubtree(workspaceEntities, sourceEntityId);
+    const subtree = getFolderSubtree(folderEntities, sourceEntityId);
     if (!subtree) {
       return Result.err(
         new HandlerError({ status: 404, message: "Entity not found" }),

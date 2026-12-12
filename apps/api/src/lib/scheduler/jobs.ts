@@ -76,6 +76,7 @@ import { CHAT_THREAD_COMPACTOR_TASK } from "@/api/lib/scheduler/tasks/chat-threa
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import { PRUNE_CORPUS_CHANGE_LOG_TASK } from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
 import { BACKFILL_CORPUS_INDEX_JOB_DETAIL_TASK } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
+import { RETAIN_CORPUS_PROJECTION_INTENTS_TASK } from "@/api/lib/scheduler/tasks/corpus-projection-intent-retention";
 import { SWEEP_CORPUS_PROJECTION_REVISIONS_TASK } from "@/api/lib/scheduler/tasks/corpus-projection-revision-sweep";
 import { MAINTAIN_DATA_EXPORTS_TASK } from "@/api/lib/scheduler/tasks/data-export-maintenance";
 import { CHECK_DATA_INVARIANTS_TASK } from "@/api/lib/scheduler/tasks/data-invariants";
@@ -540,6 +541,17 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: PRUNE_CORPUS_CHANGE_LOG_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Delete corpus projection revisions cancelled more than a day ago",
+    enabled: env.CORPUS_PROJECTION_INTENT_RETENTION_ENABLED,
+    id: SCHEDULER_BACKFILL_IDS.intentRetention,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: RETAIN_CORPUS_PROJECTION_INTENTS_TASK,
     reads: "load-governed",
   },
   {

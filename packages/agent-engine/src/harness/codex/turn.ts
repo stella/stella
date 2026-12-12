@@ -1,11 +1,11 @@
 import { panic, Result } from "better-result";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import {
   chatLocalRunAnswersRefusal,
   chatLocalRunQuestionsSchema,
 } from "@stll/api-contract/chat-run-target";
+import { Temporal } from "@stll/time";
 
 import type {
   HarnessInteractionResponse,

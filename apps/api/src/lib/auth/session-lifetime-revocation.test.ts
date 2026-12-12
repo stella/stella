@@ -14,6 +14,7 @@ import {
 } from "@/api/lib/auth/session-lifetime";
 import type { SessionLifetimeStore } from "@/api/lib/auth/session-lifetime";
 import { hashSessionToken } from "@/api/lib/auth/session-token";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const AUTH_BASE_URL = "http://localhost:3001";
 
@@ -166,7 +167,8 @@ const createFixture = async (cacheEnabled: boolean) => {
     return oldToken;
   };
   const post = async (path: string, body: object) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(`${AUTH_BASE_URL}/api/auth${path}`, {
         method: "POST",
         headers: {
@@ -244,7 +246,8 @@ describe("session revocation through HTTP", () => {
       const fixture = await createFixture(cacheEnabled);
       const oldToken = fixture.rotate(fixture.caller);
       expect(fixture.caller.token).not.toBe(oldToken);
-      const response = await fixture.auth.handler(
+      const response = await sendAuthRequest(
+        fixture.auth,
         new Request(
           `${AUTH_BASE_URL}/api/auth/get-session?disableCookieCache=true`,
           {

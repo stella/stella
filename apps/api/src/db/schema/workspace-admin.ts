@@ -411,6 +411,15 @@ export const organizationSettings = p.pgTable(
       .notNull()
       .default(false),
     /**
+     * File-write opt-in: members may grant writing file content back to
+     * SharePoint. Holds only beside the file-read opt-in; turning files off
+     * clears it in a database trigger, older API tasks included.
+     */
+    sharepointFileWriteEnabled: p
+      .boolean("sharepoint_file_write_enabled")
+      .notNull()
+      .default(false),
+    /**
      * Whether stella may run background memory extraction over this
      * organization's compacted chat threads. Off by default so the
      * background AI spend on the organization's own provider key stays
@@ -486,6 +495,10 @@ export const organizationSettings = p.pgTable(
     p.check(
       "organization_settings_time_locked_month_check",
       sql`${table.timeLockedThroughMonth} IS NULL OR (isfinite(${table.timeLockedThroughMonth}) AND EXTRACT(MONTH FROM ${table.timeLockedThroughMonth} + 1) <> EXTRACT(MONTH FROM ${table.timeLockedThroughMonth}))`,
+    ),
+    p.check(
+      "organization_settings_sharepoint_file_write_check",
+      sql`NOT ${table.sharepointFileWriteEnabled} OR ${table.sharepointConnectionEnabled}`,
     ),
     p.check(
       "organization_settings_document_processing_mode_check",

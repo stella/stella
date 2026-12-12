@@ -25,7 +25,7 @@
  */
 
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -54,6 +54,7 @@ import {
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { lockCorpusIndexProjectionFlipTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
+import { lifecycleIn } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
@@ -236,7 +237,7 @@ const leasedRevisionsTx = async (
           eq(corpusIndexProjectionIntents.family, target.family),
           eq(corpusIndexProjectionIntents.generation, target.generation),
           // The statuses that take a lease (the expired-lease index's predicate).
-          inArray(corpusIndexProjectionIntents.status, [
+          lifecycleIn(corpusIndexProjectionIntents.status, [
             "reserved",
             "append_started",
             "cleanup_started",

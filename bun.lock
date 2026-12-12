@@ -780,12 +780,12 @@
         "@stll/portable-path": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/skills": "workspace:*",
+        "@stll/time": "0.5.0",
         "@tanstack/ai": "catalog:",
         "@tanstack/ai-codex": "catalog:",
         "@tanstack/ai-persistence": "catalog:",
         "@tanstack/ai-sandbox": "catalog:",
         "better-result": "catalog:",
-        "temporal-polyfill": "catalog:",
         "valibot": "catalog:",
       },
       "devDependencies": {

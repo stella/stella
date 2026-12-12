@@ -198,8 +198,7 @@ const coveringGrant = ({
 };
 
 const withoutApprovalGate = (toolDefinition: ChatTool): ChatTool => {
-  const clone = { ...toolDefinition };
-  delete clone.needsApproval;
+  const { needsApproval: _needsApproval, ...clone } = toolDefinition;
   // The clone keeps the registered policy, so anonymization and subagent
   // projection still treat it as the approval-gated kind it is.
   copyChatToolPolicy(toolDefinition, clone);

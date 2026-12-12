@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
+import { Temporal } from "@stll/time";
 
 import { type HarnessEvent, harnessSessionId } from "../events";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";

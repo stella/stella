@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const jwksSchema = v.object({
   keys: v.array(
@@ -32,7 +33,8 @@ export const verifyWithLocalJwks = async (): Promise<
     options: { verifyOptions: JWTVerifyOptions },
   ) => Promise<JWTPayload>
 > => {
-  const response = await getAuth().handler(
+  const response = await sendAuthRequest(
+    getAuth(),
     new Request(getAuthEndpointUrl("jwks")),
   );
   const keys = createLocalJWKSet(v.parse(jwksSchema, await response.json()));

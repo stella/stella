@@ -300,34 +300,23 @@ const orderGroups = (
   return ordered;
 };
 
-const isGroupEmpty = <TRow>(
-  group: KanbanBoardColumn,
-  matrix: KanbanBoardMatrix<TRow>,
-): boolean =>
-  matrix.cells.every(
-    (cell) =>
-      cell.coordinate.column.type !== group.type ||
-      (group.type === "group" &&
-        cell.coordinate.column.type === "group" &&
-        cell.coordinate.column.group.value !== group.group.value) ||
-      (group.type === "destination" &&
-        cell.coordinate.column.type === "destination" &&
-        cell.coordinate.column.destination.id !== group.destination.id) ||
-      cell.rows.length === 0,
-  );
+const columnIdentityKey = (column: KanbanBoardColumn): string => {
+  if (column.type === "destination") {
+    return `destination:${column.destination.id}`;
+  }
+  return column.group.value === null
+    ? "group:null"
+    : `group:v:${column.group.value}`;
+};
 
-const isLaneEmpty = <TRow>(
-  lane: KanbanBoardLane,
-  matrix: KanbanBoardMatrix<TRow>,
-): boolean =>
-  matrix.cells.every(
-    (cell) =>
-      cell.coordinate.lane.type !== lane.type ||
-      (lane.type === "group" &&
-        cell.coordinate.lane.type === "group" &&
-        cell.coordinate.lane.group.value !== lane.group.value) ||
-      cell.rows.length === 0,
-  );
+const laneIdentityKey = (lane: KanbanBoardLane): string => {
+  if (lane.type === "none") {
+    return "none";
+  }
+  return lane.group.value === null
+    ? "group:null"
+    : `group:v:${lane.group.value}`;
+};
 
 export type KanbanPresentedLane<TRow> = {
   cells: KanbanBoardCell<TRow>[];
@@ -360,6 +349,23 @@ export const presentKanbanBoard = <TRow>({
   matrix: KanbanBoardMatrix<TRow>;
   state: KanbanSavedViewState;
 }): KanbanBoardPresentation<TRow> => {
+  const nonEmptyColumns = new Set<string>();
+  const nonEmptyLanes = new Set<string>();
+  const cellsByLane = new Map<string, KanbanBoardCell<TRow>[]>();
+  for (const cell of matrix.cells) {
+    const laneKey = laneIdentityKey(cell.coordinate.lane);
+    const bucket = cellsByLane.get(laneKey);
+    if (bucket === undefined) {
+      cellsByLane.set(laneKey, [cell]);
+    } else {
+      bucket.push(cell);
+    }
+    if (cell.rows.length > 0) {
+      nonEmptyColumns.add(columnIdentityKey(cell.coordinate.column));
+      nonEmptyLanes.add(laneKey);
+    }
+  }
+
   const columns: KanbanBoardColumn[] = [
     ...orderGroups(
       matrix.columns
@@ -374,7 +380,8 @@ export const presentKanbanBoard = <TRow>({
       .filter(
         (column) =>
           !refersToGroup(state.group.hiddenGroups, column.group) &&
-          (state.group.emptyGroups === "show" || !isGroupEmpty(column, matrix)),
+          (state.group.emptyGroups === "show" ||
+            nonEmptyColumns.has(columnIdentityKey(column))),
       ),
     ...matrix.columns.filter((column) => column.type === "destination"),
   ];
@@ -398,7 +405,8 @@ export const presentKanbanBoard = <TRow>({
       }
       return (
         !refersToGroup(subgroupState.hiddenGroups, lane.group) &&
-        (subgroupState.emptyGroups === "show" || !isLaneEmpty(lane, matrix))
+        (subgroupState.emptyGroups === "show" ||
+          nonEmptyLanes.has(laneIdentityKey(lane)))
       );
     })
     .map((lane) => {
@@ -406,15 +414,14 @@ export const presentKanbanBoard = <TRow>({
         lane.type === "group" &&
         subgroupState !== null &&
         refersToGroup(subgroupState.collapsedGroups, lane.group);
-      const cells = orderKanbanCellsByColumns({
-        cells: matrix.cells.filter((cell) =>
-          lane.type === "none"
-            ? cell.coordinate.lane.type === "none"
-            : cell.coordinate.lane.type === "group" &&
-              cell.coordinate.lane.group.value === lane.group.value,
-        ),
-        columns,
-      });
+      const laneCells = cellsByLane.get(laneIdentityKey(lane));
+      const cells =
+        laneCells === undefined
+          ? []
+          : orderKanbanCellsByColumns({
+              cells: laneCells,
+              columns,
+            });
       if (cells.length !== columns.length) {
         return panic("Kanban presentation lane is missing a declared cell");
       }

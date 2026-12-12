@@ -15,6 +15,7 @@ import {
   resolveAuthoritativeSessionForSensitiveAuthPath,
   SESSION_COOKIE_CACHE_MAX_AGE_SECONDS,
 } from "@/api/lib/auth";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 const AUTH_BASE_URL = "http://localhost:3001";
 const CLIENT_REDIRECT_URI = "https://brief-client.example.test/callback";
@@ -115,7 +116,8 @@ const createFixture = async () => {
     path: string,
     { cookie = "", body }: { cookie?: string; body?: object } = {},
   ) =>
-    await auth.handler(
+    await sendAuthRequest(
+      auth,
       new Request(`${AUTH_BASE_URL}/api/auth${path}`, {
         method: body === undefined ? "GET" : "POST",
         headers: {

@@ -12,6 +12,7 @@ import { hashStoredCode } from "@/api/lib/auth/email-otp-storage";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
 import { isSelfhostFirstUserRequired } from "@/api/lib/selfhost-auth";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -33,7 +34,8 @@ test("email OTP remains a sign-in method after bootstrap without any linked acco
       testState.setConfig("SELFHOST_BOOTSTRAP_TOKEN", bootstrapToken);
       expect(await isSelfhostFirstUserRequired()).toBe(false);
       const auth = createAuth();
-      const send = await auth.handler(
+      const send = await sendAuthRequest(
+        auth,
         new Request(getAuthEndpointUrl("email-otp/send-verification-otp"), {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -52,7 +54,8 @@ test("email OTP remains a sign-in method after bootstrap without any linked acco
         .where(eq(verification.identifier, `sign-in-otp-${email}`));
       expect(rows).toEqual([{ value: `${hashStoredCode(otp)}:0` }]);
       expect(rows.at(0)?.value).not.toContain(otp);
-      const signIn = await auth.handler(
+      const signIn = await sendAuthRequest(
+        auth,
         new Request(getAuthEndpointUrl("sign-in/email-otp"), {
           method: "POST",
           headers: { "content-type": "application/json" },

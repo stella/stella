@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { timingSafeEqual } from "node:crypto";
-import { Temporal } from "temporal-polyfill/full";
+
+import { Temporal } from "@stll/time";
 
 import type { StellaSandboxMcpBinding } from "../sandbox";
 

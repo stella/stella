@@ -4,6 +4,7 @@ import { organization } from "better-auth/plugins";
 import { expect, test } from "bun:test";
 
 import { getAuth } from "@/api/lib/auth";
+import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 
 test("organization creation is unavailable over plugin HTTP while its server API remains usable", async () => {
   const auth = betterAuth({
@@ -42,7 +43,8 @@ test("organization creation is unavailable over plugin HTTP while its server API
     userId: user.id,
     keepCurrentActiveOrganization: true,
   };
-  const response = await auth.handler(
+  const response = await sendAuthRequest(
+    auth,
     new Request("http://localhost:3001/api/auth/organization/create", {
       method: "POST",
       headers: {

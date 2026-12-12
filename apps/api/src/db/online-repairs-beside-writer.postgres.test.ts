@@ -1488,6 +1488,11 @@ const SEEDS = {
     "organization_settings_invoice_language_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
+  organization_settings_sharepoint_file_write_check: noRowSeed(
+    "organization_settings",
+    "organization_settings_sharepoint_file_write_check",
+    `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
+  ),
   organization_settings_local_run_network_mode_check: noRowSeed(
     "organization_settings",
     "organization_settings_local_run_network_mode_check",

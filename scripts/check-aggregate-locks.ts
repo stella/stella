@@ -513,14 +513,35 @@ const previousAggregateLocks = (
     sources.flatMap(({ file, source }) => aggregateLockSites(file, source)),
   );
 };
-export const checkAggregateLocks = () => {
-  const files = git(["ls-files"])
-    .trim()
-    .split("\n")
-    .filter(aggregateLockSourceIncluded);
-  const sites = files.flatMap((file) =>
+const readAggregateLockSites = () => {
+  const files: string[] = [];
+  const unmerged = new Set<string>();
+  for (const entry of git(["ls-files", "--stage", "-z"]).split("\0")) {
+    if (!entry) {
+      continue;
+    }
+    const match = /^\d+ [a-f0-9]+ ([0-3])\t(.+)$/su.exec(entry);
+    if (match?.[2] === undefined) {
+      return panic(`Invalid aggregate lock index entry: ${entry}`);
+    }
+    const file = match[2];
+    if (match[1] !== "0") {
+      unmerged.add(file);
+    } else if (aggregateLockSourceIncluded(file)) {
+      files.push(file);
+    }
+  }
+  if (unmerged.size > 0) {
+    return panic(
+      `Unmerged paths: ${[...unmerged].join(", ")}. Resolve and stage them first, then re-run the aggregate lock inventory.`,
+    );
+  }
+  return files.flatMap((file) =>
     aggregateLockSites(file, readFileSync(file, "utf-8")),
   );
+};
+export const checkAggregateLocks = () => {
+  const sites = readAggregateLockSites();
   const actual = aggregateLockBaseline(sites);
   const baselineText = readFileSync(AGGREGATE_LOCK_BASELINE_PATH, "utf-8");
   const baseline = parseAggregateLockBaseline(baselineText);
@@ -558,10 +579,7 @@ export const checkAggregateLocks = () => {
 };
 if (import.meta.main) {
   if (Bun.argv.includes("--generate")) {
-    const files = git(["ls-files"])
-      .trim()
-      .split("\n")
-      .filter(aggregateLockSourceIncluded);
+    const sites = readAggregateLockSites();
     const existing = existsSync(AGGREGATE_LOCK_BASELINE_PATH)
       ? parseAggregateLockBaseline(
           readFileSync(AGGREGATE_LOCK_BASELINE_PATH, "utf-8"),
@@ -569,11 +587,7 @@ if (import.meta.main) {
       : [];
     const rekeys = readAggregateLockRekeys();
     const rows = generateAggregateLockBaseline({
-      actual: aggregateLockBaseline(
-        files.flatMap((file) =>
-          aggregateLockSites(file, readFileSync(file, "utf-8")),
-        ),
-      ),
+      actual: aggregateLockBaseline(sites),
       existing,
       rekeys,
     });

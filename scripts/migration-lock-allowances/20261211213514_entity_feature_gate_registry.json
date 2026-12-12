@@ -1,0 +1,5 @@
+{
+  "add-constraint": "Both feature gate CHECKs are added NOT VALID, without a scan, to the SharePoint push attempt table created by the previous migration; the online gate repair validates them. Acquisition is bounded by 2s lock_timeout.",
+  "create-policy": "The feature gate policies are catalog-only additions to the new, still empty SharePoint push attempt table, under 2s lock_timeout.",
+  "create-trigger": "The gate triggers are catalog-only creations that read no rows: on the new, empty push attempt table, and on the SharePoint file link table, which becomes the attempts' gate parent. CREATE TRIGGER takes SHARE ROW EXCLUSIVE on its table; the 2s lock_timeout bounds the wait to acquire it, and the lock is held until the short migration transaction commits, so link writers wait at most that long."
+}
