@@ -51,18 +51,47 @@ class ClassifiedRedisClient<
         await super.sendCommand(
           new Command("info", ["memory"], { replyEncoding: "utf-8" }),
         ),
-      observe: (status) => {
-        onPolicyStatus?.(status);
-        if (status === "allowed") {
-          return;
+      observe: (observation) => {
+        onPolicyStatus?.(observation.status);
+        switch (observation.status) {
+          case "allowed":
+            return;
+          case "refused":
+            logCollabEvent({
+              event: "redis_store_policy",
+              level: "error",
+              status: observation.status,
+              policy: observation.policy,
+              storeClass,
+              operatorAction: STORE_POLICY_MESSAGE,
+            });
+            return;
+          case "unknown":
+            logCollabEvent({
+              event: "redis_store_policy",
+              level: "warn",
+              status: observation.status,
+              reason: observation.reason,
+              storeClass,
+              operatorAction:
+                "The store did not answer INFO memory; the next inspection reads the policy again.",
+            });
+            return;
+          case "unreadable":
+            logCollabEvent({
+              event: "redis_store_policy",
+              level: "error",
+              status: observation.status,
+              reason: observation.reason,
+              storeClass,
+              operatorAction:
+                "INFO memory answered in a form this release cannot read; fix the reply reader.",
+            });
+            return;
+          default:
+            observation satisfies never;
+            panic("Unhandled collaboration store policy observation");
         }
-        logCollabEvent({
-          event: "redis_store_policy",
-          level: status === "refused" ? "error" : "warn",
-          status,
-          storeClass,
-          operatorAction: STORE_POLICY_MESSAGE,
-        });
       },
     });
     // Invalidate at disconnect: invalidating on the initial ready event would

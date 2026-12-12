@@ -1,9 +1,10 @@
 import { Result } from "better-result";
 import { RedisClient } from "bun";
-import { expect, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { valkeyChannel } from "@stll/redis-config/channels";
+import { valkeyInfoMemoryReplyWithPolicy } from "@stll/redis-config/info-memory.test-support";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { StoreUnavailableError } from "@stll/redis-config/store-policy";
 
@@ -74,6 +75,40 @@ test("durable native methods, connection startup and duplicate clients require t
     }
   });
 });
+
+test.each(["allkeys-lru", "volatile-ttl"])(
+  "a connection that takes longer to open than the inspection's budget still refuses %s",
+  async (reported) => {
+    // A TLS connection at boot can take longer than the inspection budget;
+    // the policy is still read once it is open, not reported as unknown.
+    jest.useFakeTimers();
+    const opening = Promise.withResolvers<undefined>();
+    const connectStarted = Promise.withResolvers<undefined>();
+    const connect = spyOn(RedisClient.prototype, "connect").mockImplementation(
+      async () => {
+        connectStarted.resolve(undefined);
+        await opening.promise;
+      },
+    );
+    const send = spyOn(RedisClient.prototype, "send").mockImplementation(
+      async (command) =>
+        command === "INFO" ? valkeyInfoMemoryReplyWithPolicy(reported) : "OK",
+    );
+    const client = createRedisClient({ storeClass: "durable-coordination" });
+    try {
+      const command = client.send("EVAL", ["return 1", "1", key]);
+      await connectStarted.promise;
+      jest.advanceTimersByTime(1000);
+      opening.resolve(undefined);
+      await expectStoreRefusal(command);
+    } finally {
+      jest.useRealTimers();
+      client.close();
+      connect.mockRestore();
+      send.mockRestore();
+    }
+  },
+);
 
 test("cache native commands and duplicates remain available", async () => {
   await withReportedPolicy(async (sent) => {

@@ -10,7 +10,7 @@ import {
   setMetricLineSinkForTesting,
 } from "@/api/lib/observability/request-metrics";
 
-for (const policy of ["noeviction", "allkeys-lru", "unknown"]) {
+for (const policy of ["noeviction", "allkeys-lru", "unreadable"]) {
   test(`admission policy ${policy} emits its operator diagnostics and bounded metric`, async () => {
     const messages: string[] = [];
     const lines: string[] = [];
@@ -23,7 +23,7 @@ for (const policy of ["noeviction", "allkeys-lru", "unknown"]) {
     const store = createAdmissionRedis({
       ready: async () => ({
         send: async () =>
-          policy === "unknown"
+          policy === "unreadable"
             ? "# Memory\r\n"
             : `maxmemory_policy:${policy}\r\n`,
       }),
@@ -41,16 +41,16 @@ for (const policy of ["noeviction", "allkeys-lru", "unknown"]) {
       } else {
         expect(messages).toHaveLength(1);
         expect(messages.at(0)).toContain(
-          policy === "unknown"
-            ? "eviction_policy_unknown"
+          policy === "unreadable"
+            ? "eviction_policy_unreadable"
             : "eviction_policy_refused",
         );
-        expect(messages.at(0)).toContain("maxmemory-policy noeviction");
         expect(messages.at(0)).toContain(
-          policy === "unknown"
-            ? '"severityText":"WARN"'
-            : '"severityText":"ERROR"',
+          policy === "unreadable"
+            ? "policy-missing"
+            : "maxmemory-policy noeviction",
         );
+        expect(messages.at(0)).toContain('"severityText":"ERROR"');
       }
     } finally {
       store.close();

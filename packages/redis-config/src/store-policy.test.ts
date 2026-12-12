@@ -1,8 +1,14 @@
 import { Result } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 
 import {
+  VALKEY_INFO_MEMORY_REPLY,
+  valkeyInfoMemoryReplyWithPolicy,
+} from "./info-memory.test-support";
+import {
   createStorePolicy,
+  readStorePolicyReply,
+  type StorePolicyObservation,
   type StorePolicyStatus,
   StoreUnavailableError,
 } from "./store-policy";
@@ -21,7 +27,7 @@ for (const reported of [
     const policy = createStorePolicy({
       storeClass: "durable-coordination",
       inspect: async () => `# Memory\r\nmaxmemory_policy:${reported}\r\n`,
-      observe: (status) => {
+      observe: ({ status }) => {
         observed.push(status);
       },
     });
@@ -60,7 +66,7 @@ test("cache commands never inspect or refuse a store", async () => {
       inspected += 1;
       return "maxmemory_policy:allkeys-lru\r\n";
     },
-    observe: (status) => {
+    observe: ({ status }) => {
       observed.push(status);
     },
   });
@@ -83,7 +89,7 @@ test("one inspection serves concurrent operations and refreshes after reconnect 
       inspected += 1;
       return `maxmemory_policy:${reported}\r\n`;
     },
-    observe: (status) => {
+    observe: ({ status }) => {
       observed.push(status);
     },
   });
@@ -113,42 +119,104 @@ test("one inspection serves concurrent operations and refreshes after reconnect 
   expect(observed).toEqual(["allowed", "refused", "allowed"]);
 });
 
-for (const reply of [undefined, 5, "# Memory\r\n", "maxmemory_policy:\r\n"]) {
-  test(`unknown policy remains available: ${String(reply)}`, async () => {
-    const observed: StorePolicyStatus[] = [];
+const realReply = VALKEY_INFO_MEMORY_REPLY;
+
+test("the INFO memory reply Bun reads from Valkey reports its policy", () => {
+  expect(realReply).toContain("\r\n");
+  expect(readStorePolicyReply(realReply)).toEqual({ status: "allowed" });
+  expect(
+    readStorePolicyReply(valkeyInfoMemoryReplyWithPolicy("allkeys-lru")),
+  ).toEqual({ status: "refused", policy: "allkeys-lru" });
+});
+
+for (const [label, reply, reason] of [
+  ["a missing reply", undefined, "reply-not-text"],
+  ["a number", 5, "reply-not-text"],
+  ["the reply as bytes", Buffer.from(realReply), "reply-not-text"],
+  [
+    "a reply without the policy line",
+    "# Memory\r\nused_memory:1\r\n",
+    "policy-missing",
+  ],
+  ["an empty policy", "maxmemory_policy:\r\n", "policy-missing"],
+] as const) {
+  test(`${label} is unreadable, not an unknown store, and stays available`, async () => {
+    const observed: StorePolicyObservation[] = [];
     const policy = createStorePolicy({
       storeClass: "durable-coordination",
       inspect: async () => reply,
-      observe: (status) => {
-        observed.push(status);
+      observe: (observation) => {
+        observed.push(observation);
       },
     });
     await policy.assertAllowed();
-    expect(observed).toEqual(["unknown"]);
+    expect(observed).toEqual([{ status: "unreadable", reason }]);
   });
 }
 
-test("inspection errors and timeouts remain available and emit unknown", async () => {
-  for (const inspect of [
-    async () =>
-      await Promise.reject(
-        new StoreUnavailableError({
-          message: "INFO denied",
-          reason: "unavailable",
-        }),
-      ),
-    async () => await new Promise<never>(() => {}),
-  ]) {
-    const observed: StorePolicyStatus[] = [];
+test("a store that refuses or does not answer the inspection is unknown, with the reason", async () => {
+  for (const [inspect, reason] of [
+    [
+      async () =>
+        await Promise.reject(
+          new StoreUnavailableError({
+            message: "INFO denied",
+            reason: "unavailable",
+          }),
+        ),
+      "inspect-failed",
+    ],
+    [async () => await new Promise<never>(() => {}), "timeout"],
+  ] as const) {
+    const observed: StorePolicyObservation[] = [];
     const policy = createStorePolicy({
       storeClass: "durable-coordination",
       inspect,
-      observe: (status) => {
-        observed.push(status);
+      observe: (observation) => {
+        observed.push(observation);
       },
     });
     await policy.assertAllowed();
-    expect(observed).toEqual(["unknown"]);
+    expect(observed).toEqual([{ status: "unknown", reason }]);
+  }
+});
+
+test("a connection still opening does not spend the inspection's time", async () => {
+  for (const [reported, expected] of [
+    ["noeviction", { status: "allowed" }],
+    ["allkeys-lru", { status: "refused", policy: "allkeys-lru" }],
+  ] as const) {
+    jest.useFakeTimers();
+    const opening = Promise.withResolvers<undefined>();
+    const connectStarted = Promise.withResolvers<undefined>();
+    const observed: StorePolicyObservation[] = [];
+    const policy = createStorePolicy({
+      storeClass: "durable-coordination",
+      connect: async () => {
+        connectStarted.resolve(undefined);
+        await opening.promise;
+      },
+      inspect: async () => valkeyInfoMemoryReplyWithPolicy(reported),
+      observe: (observation) => {
+        observed.push(observation);
+      },
+    });
+    try {
+      const checking = Result.tryPromise({
+        try: async () => {
+          await policy.assertAllowed();
+        },
+        catch: (error: unknown) => error,
+      });
+      await connectStarted.promise;
+      jest.advanceTimersByTime(1000);
+      opening.resolve(undefined);
+      const checked = await checking;
+      expect(checked.isErr()).toBe(expected.status === "refused");
+      expect(observed).toEqual([expected]);
+    } finally {
+      jest.useRealTimers();
+    }
   }
 });
 
@@ -186,7 +254,7 @@ test("a reconnect during inspection waits for the replacement policy", async () 
         ? await first.promise
         : "maxmemory_policy:allkeys-lru\r\n";
     },
-    observe: (status) => {
+    observe: ({ status }) => {
       observed.push(status);
     },
   });
