@@ -3029,7 +3029,7 @@ const fetchFormex = async (
     : Result.ok({
         type: "fetched",
         formex: decoded.value,
-        formexOriginalZip: Buffer.from(archive).toBase64(),
+        formexOriginalZip: archive.toBase64(),
       });
 };
 

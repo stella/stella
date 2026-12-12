@@ -1220,7 +1220,7 @@ const fetchRegistryDocument = async ({
   }
   const pdfRecovery = {
     ...recovery,
-    [CZ_NSS_RAW_PART.PDF]: Buffer.from(pdf.value).toString("base64"),
+    [CZ_NSS_RAW_PART.PDF]: pdf.value.toBase64(),
   };
   const rawDecisionDate = detail.decisionDate ?? row.decisionDate;
   const parsed = await Result.tryPromise({
