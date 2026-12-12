@@ -18,7 +18,7 @@ type TrackedReq = {
   requestId: string | null;
   site: string | null;
   sensitive: boolean;
-  explicitlyAnswered: boolean;
+  acceptedDecision: "approve" | "approve_for_session" | "deny" | null;
   firstFinishStatus: "completed" | "failed" | null;
   controller: AbortController;
   ticket: ApprovalTicket | null;
@@ -61,6 +61,7 @@ type Snap = {
   openReqIndices: number[];
   approvedTicketIndices: number[];
   sensitiveAutoApproved: number[];
+  deniedApproved: number[];
   finishedTickets: {
     normalizedId: number;
     expectedStatus: "succeeded" | "failed";
@@ -140,7 +141,7 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
         requestId: null,
         site: a.site,
         sensitive: a.sensitive,
-        explicitlyAnswered: false,
+        acceptedDecision: null,
         firstFinishStatus: null,
         controller,
         ticket: null,
@@ -190,7 +191,7 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
       }
       const ok = h.approvals.answer(requestId, a.decision);
       if (ok && rec !== undefined) {
-        rec.explicitlyAnswered = true;
+        rec.acceptedDecision = a.decision;
       }
       await flushMicrotasks();
       return { op: "answer", ok };
@@ -247,7 +248,16 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
       .filter(
         (r) =>
           r.sensitive &&
-          !r.explicitlyAnswered &&
+          r.acceptedDecision !== "approve" &&
+          r.acceptedDecision !== "approve_for_session" &&
+          r.ticket !== null &&
+          r.ticket.decision !== "deny",
+      )
+      .map((r) => r.idx),
+    deniedApproved: h.reqs
+      .filter(
+        (r) =>
+          r.acceptedDecision === "deny" &&
           r.ticket !== null &&
           r.ticket.decision !== "deny",
       )
@@ -412,11 +422,12 @@ export default test<
       expect(count, "completed-at-most-once").toEqual(1);
     }
 
-    // Sensitive requests are never auto-approved by settleAllowed().
+    // Sensitive requests are never auto-approved by settleAllowed(), and denied requests never produce approved tickets.
     expect(
       snap.sensitiveAutoApproved.length,
       "sensitive-never-auto-approved",
     ).toEqual(0);
+    expect(snap.deniedApproved.length, "denied-never-approved").toEqual(0);
 
     // Every approved ticket first finished while stream was open emits its own completion with matching status.
     const completedStatusById = new Map<number, string | undefined>();
