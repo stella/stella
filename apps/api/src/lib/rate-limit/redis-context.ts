@@ -91,6 +91,8 @@ type RedisRateLimitClient = {
    * settles successfully, later commands are sent without awaiting it again.
    */
   connect?: () => Promise<void>;
+  /** Whether the socket is open. */
+  connected?: boolean;
   send: ValkeySend;
 };
 
@@ -512,7 +514,14 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
             catch: (error: unknown) => error,
           });
     if (Result.isError(result)) {
-      if (redis !== null && TimeoutError.is(result.error)) {
+      // Replace a socket that stopped answering. A client that is still
+      // connecting keeps retrying by itself; its replacement would only start
+      // the same wait again, for every command of an outage.
+      if (
+        redis !== null &&
+        redis.connected !== false &&
+        TimeoutError.is(result.error)
+      ) {
         if (this.redisConnection?.client === redis) {
           this.redisConnection = null;
         }
