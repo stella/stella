@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 
 import { dependencyScope } from "./ci-dependency-scope";
 import {
@@ -482,6 +483,67 @@ test("tracked reader candidates yield the same census as reading every source", 
   });
 });
 
+test("the census skips unstaged deletions while retaining tracked readers", () => {
+  repository((root, write) => {
+    const kept = "scripts/kept.ts";
+    const deleted = "scripts/deleted.ts";
+    for (const file of [kept, deleted]) {
+      write(file, 'import text from "./notes.md";');
+    }
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["add", kept, deleted], { cwd: root });
+    expect(readerCandidateFiles(root)).toEqual([deleted, kept]);
+    rmSync(path.join(root, deleted));
+    expect(readerCandidateFiles(root)).toEqual([kept]);
+    expect(markdownReaders(root)).toEqual(markdownReaders(root, [kept]));
+  });
+});
+
+test("the census terminates every worker after a worker declaration error", () => {
+  repository((root, write) => {
+    const files = ["scripts/a.ts", "scripts/b.ts", "scripts/c.ts"];
+    for (const file of files) {
+      write(file, file === "scripts/b.ts" ? 'import text from "bad.md";' : "");
+    }
+    const started = spyOn(Worker.prototype, "unref");
+    const stopped = spyOn(Worker.prototype, "terminate");
+    try {
+      expect(() =>
+        markdownReaders(root, files, { filesPerBatch: 1, parallelism: 3 }),
+      ).toThrow(
+        "scripts/b.ts: Markdown import needs a resolvable repository path",
+      );
+      expect(started).toHaveBeenCalledTimes(2);
+      expect(stopped).toHaveBeenCalledTimes(2);
+      const active = new Set(started.mock.contexts);
+      expect(active.size).toBe(2);
+      for (const worker of stopped.mock.contexts) {
+        active.delete(worker);
+      }
+      expect(active.size).toBe(0);
+    } finally {
+      started.mockRestore();
+      stopped.mockRestore();
+    }
+  });
+});
+
+test("the census reports the first failing file across interleaved batches", () => {
+  repository((root, write) => {
+    const files = ["scripts/a.ts", "scripts/z.ts", "scripts/b.ts"];
+    for (const file of files) {
+      write(file, file === "scripts/a.ts" ? "" : 'import text from "bad.md";');
+    }
+    for (const parallelism of [1, 2, 3]) {
+      expect(() =>
+        markdownReaders(root, files, { filesPerBatch: 1, parallelism }),
+      ).toThrow(
+        "scripts/z.ts: Markdown import needs a resolvable repository path",
+      );
+    }
+  });
+});
+
 // Measured locally: 3.0-3.5 s (10 s before the candidate search); this must
 // derive readers from the real repository graph.
 test("the exact README change derives its genuine readers without package jobs", () => {
@@ -717,6 +779,7 @@ test("awaited temporary roots keep generated Markdown fixtures outside repositor
       "scripts/async-fixture.test.ts",
       `import { mkdtemp } from "node:fs/promises";
       import path from "node:path";
+import { Worker } from "node:worker_threads";
       async function fixture(workspace: string) {
         const directory = await mkdtemp(path.join(workspace, "case-"));
         const summaryPath = path.join(directory, "summary.md");
@@ -1980,6 +2043,7 @@ test("directory declarations cannot cover dynamic Markdown reads", () => {
       "scripts/discover.ts",
       `import { readdirSync, readFileSync } from "node:fs";
       import path from "node:path";
+import { Worker } from "node:worker_threads";
       export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
       for (const pkg of readdirSync("packages")) {
         readFileSync(path.join("packages", pkg, "CHANGELOG.md"));
@@ -2024,6 +2088,7 @@ test("general declarations still cover reads alongside directory declarations", 
       reader,
       `import { readdirSync, readFileSync } from "node:fs";
       import path from "node:path";
+import { Worker } from "node:worker_threads";
       export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
       export const CI_MARKDOWN_READER_INPUTS_X = ["packages/*/CHANGELOG.md"];
       for (const pkg of readdirSync("packages")) {

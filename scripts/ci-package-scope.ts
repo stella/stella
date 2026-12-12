@@ -865,26 +865,35 @@ const trackedSourceFiles = (root: string) => {
     );
 };
 
-function* readerSources(
+const readerSource = (
   root: string,
-  files: readonly string[],
+  file: string,
   selection: "all" | "candidates",
-) {
-  for (const file of files) {
-    const source = readFileSync(path.join(root, file), "utf-8");
+) => {
+  let source: string;
+  try {
+    source = readFileSync(path.join(root, file), "utf-8");
+  } catch (error) {
+    // git ls-files includes unstaged deletions. Explicit lists remain strict.
     if (
-      selection === "all" ||
-      READER_SOURCE_TOKENS.some((token) => source.includes(token))
+      selection === "candidates" &&
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ENOENT"
     ) {
-      yield { file, source };
+      return undefined;
     }
+    throw error;
   }
-}
+  return selection === "all" ||
+    READER_SOURCE_TOKENS.some((token) => source.includes(token))
+    ? source
+    : undefined;
+};
 
 export const readerCandidateFiles = (root: string) =>
-  Array.from(
-    readerSources(root, sourceFiles(root), "candidates"),
-    ({ file }) => file,
+  sourceFiles(root).filter(
+    (file) => readerSource(root, file, "candidates") !== undefined,
   );
 
 const sourceFiles = (root: string): readonly string[] => {
@@ -1391,14 +1400,18 @@ const scanReaderBatch = ({
   files,
   policyReaders,
   selection,
-}: ReaderBatch) => {
+}: ReaderBatch): ReaderReply => {
   const readers: MarkdownReader[] = [];
   const ts = new Bun.Transpiler({ loader: "ts" });
   const tsx = new Bun.Transpiler({ loader: "tsx" });
-  for (const { file, source: raw } of readerSources(root, files, selection)) {
+  const scanFile = (file: string) => {
+    const raw = readerSource(root, file, selection);
+    if (raw === undefined) {
+      return;
+    }
     const source = raw.replace(/^#![^\n]*/u, "");
     if (!isReaderSource(source)) {
-      continue;
+      return;
     }
     const imports = (
       file.endsWith("tsx") || file.endsWith("jsx") ? tsx : ts
@@ -1565,11 +1578,22 @@ const scanReaderBatch = ({
     if (reader !== undefined) {
       readers.push(reader);
     }
+  };
+  for (const [index, file] of files.entries()) {
+    try {
+      scanFile(file);
+    } catch (error) {
+      return {
+        index,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
-  return readers;
+  return { readers };
 };
 
-type ReaderReply = { readers: MarkdownReader[] } | { error: string };
+type ReaderReply =
+  { readers: MarkdownReader[] } | { index: number; error: string };
 type ReaderJob = ReaderBatch & {
   kind: "markdown-census";
   port: MessagePort;
@@ -1578,11 +1602,7 @@ type ReaderJob = ReaderBatch & {
 const runReaderJob = ({ port, done, ...batch }: ReaderJob) => {
   censusMemo = { bindings: new Map(), imports: new Map(), modules: new Map() };
   try {
-    port.postMessage({ readers: scanReaderBatch(batch) } satisfies ReaderReply);
-  } catch (error) {
-    port.postMessage({
-      error: error instanceof Error ? error.message : String(error),
-    } satisfies ReaderReply);
+    port.postMessage(scanReaderBatch(batch));
   } finally {
     Atomics.store(done, 0, 1);
     Atomics.notify(done, 0);
@@ -1593,34 +1613,47 @@ const runReaderJob = ({ port, done, ...batch }: ReaderJob) => {
 const startReaderJob = (batch: ReaderBatch) => {
   const { port1, port2 } = new MessageChannel();
   const done = new Int32Array(new SharedArrayBuffer(4));
-  const worker = new Worker(import.meta.filename, {
-    workerData: {
-      kind: "markdown-census",
-      ...batch,
-      port: port2,
-      done,
-    } satisfies ReaderJob,
-    transferList: [port2],
-  });
-  worker.unref();
-  return (): MarkdownReader[] => {
-    // The selectors are synchronous. Bound the wait in case worker startup fails.
-    Atomics.wait(done, 0, 0, 30_000);
-    const result: ReaderReply | undefined =
-      receiveMessageOnPort(port1)?.message;
+  let worker: Worker;
+  try {
+    worker = new Worker(import.meta.filename, {
+      workerData: {
+        kind: "markdown-census",
+        ...batch,
+        port: port2,
+        done,
+      } satisfies ReaderJob,
+      transferList: [port2],
+    });
+  } catch (error) {
     port1.close();
-    if (result === undefined || "error" in result) {
+    port2.close();
+    throw error;
+  }
+  return {
+    worker,
+    port: port1,
+    finish(): ReaderReply {
+      // The selectors are synchronous. Bound the wait in case worker startup fails.
+      if (Atomics.wait(done, 0, 0, 30_000) !== "timed-out") {
+        const reply: ReaderReply | undefined =
+          receiveMessageOnPort(port1)?.message;
+        if (reply !== undefined) {
+          return reply;
+        }
+      }
       throw new MarkdownReaderDeclarationError(
-        result?.error ?? "Markdown census worker unavailable",
+        "Markdown census worker unavailable",
       );
-    }
-    return result.readers;
+    },
   };
 };
+
+type CensusOptions = { filesPerBatch?: number; parallelism?: number };
 
 const collectMarkdownReaders = (
   root: string,
   sourceFileOrder: readonly string[] | undefined,
+  { filesPerBatch = 1000, parallelism = availableParallelism() }: CensusOptions,
 ) => {
   const policyReaders = markdownPolicyReaders(root);
   const files = sourceFileOrder ?? sourceFiles(root);
@@ -1629,7 +1662,7 @@ const collectMarkdownReaders = (
   // fixture trees stay on the calling thread.
   const count = Math.max(
     1,
-    Math.min(6, availableParallelism(), Math.ceil(files.length / 1000)),
+    Math.min(6, parallelism, Math.ceil(files.length / filesPerBatch)),
   );
   const batch = (index: number): ReaderBatch => ({
     selection: sourceFileOrder === undefined ? "candidates" : "all",
@@ -1637,12 +1670,41 @@ const collectMarkdownReaders = (
     policyReaders,
     files: count === 1 ? files : files.filter((_, i) => i % count === index),
   });
-  const jobs = Array.from({ length: count - 1 }, (_, i) =>
-    startReaderJob(batch(i + 1)),
-  );
-  readers.push(...scanReaderBatch(batch(0)));
-  for (const finish of jobs) {
-    readers.push(...finish());
+  const jobs: ReturnType<typeof startReaderJob>[] = [];
+  try {
+    for (let index = 1; index < count; index++) {
+      const job = startReaderJob(batch(index));
+      jobs.push(job);
+      job.worker.unref();
+    }
+    const replies = [
+      scanReaderBatch(batch(0)),
+      ...jobs.map((job) => job.finish()),
+    ];
+    let first: { position: number; error: string } | undefined;
+    for (const [offset, reply] of replies.entries()) {
+      if ("readers" in reply) {
+        readers.push(...reply.readers);
+      } else {
+        // Invert the interleaving to recover sequential diagnostic order.
+        const position = reply.index * count + offset;
+        if (first === undefined || position < first.position) {
+          first = { position, error: reply.error };
+        }
+      }
+    }
+    if (first !== undefined) {
+      throw new MarkdownReaderDeclarationError(first.error);
+    }
+  } finally {
+    for (const { port, worker } of jobs) {
+      port.close();
+      worker.terminate().catch((error: unknown) => {
+        process.emitWarning(
+          `Markdown census worker termination failed: ${String(error)}`,
+        );
+      });
+    }
   }
   for (const [owner, inputs] of readTestInputs(root)) {
     const markdown = inputs.filter(
@@ -1676,6 +1738,7 @@ const collectMarkdownReaders = (
 export const markdownReaders = (
   root = ROOT,
   sourceFileOrder?: readonly string[],
+  options: CensusOptions = {},
 ): readonly MarkdownReader[] => {
   // Fixture roots remain uncached so tests can change their declarations.
   const cached = sourceFileOrder === undefined ? rootReaders : undefined;
@@ -1685,7 +1748,7 @@ export const markdownReaders = (
   const outerMemo = censusMemo;
   censusMemo = { bindings: new Map(), imports: new Map(), modules: new Map() };
   try {
-    return collectMarkdownReaders(root, sourceFileOrder);
+    return collectMarkdownReaders(root, sourceFileOrder, options);
   } finally {
     censusMemo = outerMemo;
   }
