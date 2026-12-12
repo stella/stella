@@ -59,13 +59,12 @@ describe("vite config", () => {
       path.resolve(import.meta.dirname, "vite.config.ts"),
       "utf-8",
     );
-    const defaultBehavior = /defaultBehavior:\s*(\[[^;]+\]),/u.exec(
-      source,
-    )?.[1];
+    const defaultBehavior = /defaultBehavior:\s*([^}]+),/u.exec(source)?.[1];
 
-    expect(defaultBehavior).toBe(
+    expect(defaultBehavior).toContain(
       '[["loader"], ["component"], ["pendingComponent"]]',
     );
+    expect(defaultBehavior).toContain('[["loader"], ["component"]]');
     expect(defaultBehavior).not.toContain("errorComponent");
     expect(defaultBehavior).not.toContain("notFoundComponent");
   });
