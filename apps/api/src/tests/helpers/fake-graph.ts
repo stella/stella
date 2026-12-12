@@ -34,6 +34,7 @@ export const FAKE_GRAPH_REQUEST = {
   uploadSession: "upload_session",
   fragment: "fragment",
   uploadStatus: "upload_status",
+  uploadCancel: "upload_cancel",
 } as const;
 
 type FakeGraphRequest =
@@ -58,7 +59,9 @@ type FakeGraphRequest =
       authorization: string | null;
     }
   | {
-      kind: typeof FAKE_GRAPH_REQUEST.uploadStatus;
+      kind:
+        | typeof FAKE_GRAPH_REQUEST.uploadStatus
+        | typeof FAKE_GRAPH_REQUEST.uploadCancel;
       sessionId: string;
       authorization: string | null;
     };
@@ -122,6 +125,8 @@ export const createFakeGraph = () => {
   const items = new Map<string, FakeItem>();
   const itemRefusals = new Map<string, FakeGraphRefusal>();
   const contentRefusals = new Map<string, FakeGraphRefusal>();
+  /** Items open in an editor; see `lock`. */
+  const locked = new Set<string>();
   const sessions = new Map<string, FakeUploadSession>();
   const fragmentFaults: FakeFragmentFault[] = [];
   let refusal: FakeGraphRefusal | null = null;
@@ -203,6 +208,16 @@ export const createFakeGraph = () => {
         ? new Response(null, { status: 404 })
         : sessionStatus(session, 200);
     }
+    if (method === "DELETE") {
+      requests.push({
+        kind: FAKE_GRAPH_REQUEST.uploadCancel,
+        sessionId,
+        authorization,
+      });
+      return new Response(null, {
+        status: sessions.delete(sessionId) ? 204 : 404,
+      });
+    }
     const contentRange = headers.get("content-range");
     requests.push({
       kind: FAKE_GRAPH_REQUEST.fragment,
@@ -222,6 +237,9 @@ export const createFakeGraph = () => {
     }
     if (fault?.type === "refuse") {
       return refuse(fault);
+    }
+    if (locked.has(keyOf(session.driveId, session.itemId))) {
+      return new Response(null, { status: 423 });
     }
     const range = CONTENT_RANGE.exec(contentRange ?? "");
     const start = Number(range?.[1]);
@@ -285,6 +303,17 @@ export const createFakeGraph = () => {
       case FAKE_GRAPH_REQUEST.uploadSession: {
         if (ifMatchFails(ifMatch, item)) {
           return new Response(null, { status: 412 });
+        }
+        if (
+          locked.has(key) &&
+          [...sessions.values()].some(
+            (open) => keyOf(open.driveId, open.itemId) === key,
+          )
+        ) {
+          return Response.json(
+            { error: { code: "nameAlreadyExists" } },
+            { status: 409 },
+          );
         }
         sessionsOpened += 1;
         const sessionId = `session-${sessionsOpened}`;
@@ -407,6 +436,20 @@ export const createFakeGraph = () => {
         itemRefusals.set(keyOf(driveId, itemId), next);
       }
     },
+    /**
+     * Opens the item in an editor, or closes it. Graph still opens an upload
+     * session on a locked item and answers its fragments 423; while one such
+     * session is open it refuses the next with 409.
+     */
+    lock: (driveId: string, itemId: string, open: boolean) => {
+      if (open) {
+        locked.add(keyOf(driveId, itemId));
+      } else {
+        locked.delete(keyOf(driveId, itemId));
+      }
+    },
+    /** Upload sessions Graph still holds: neither committed nor cancelled. */
+    openSessions: () => sessions.size,
     /** Answers every download of one item with `next` until cleared. */
     refuseContent: (
       driveId: string,

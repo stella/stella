@@ -1,9 +1,9 @@
 /**
- * Writes a linked document's version to its SharePoint file. The write is
- * conditional on the tag the link last recorded (`if-match`), so a file that
- * changed in SharePoint is never overwritten. An attempt row commits before
- * the upload: after a crash or a lost answer the next push resolves that
- * attempt instead of writing blind. Every link write is fenced on
+ * Writes a linked document's version to its SharePoint file. The upload
+ * session opens on the tag the link last recorded (`if-match`), so a file
+ * that changed in SharePoint before then is refused. An attempt row commits
+ * before the upload: after a crash or a lost answer the next push resolves
+ * that attempt instead of writing blind. Every link write is fenced on
  * `generation`, so a late push cannot mark a newer version synced.
  */
 import { panic, Result } from "better-result";
@@ -19,6 +19,7 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   entities,
@@ -35,6 +36,7 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import {
   type SharepointWriteRefusal,
+  UPLOAD_COMMIT_WINDOW_MS,
   uploadDriveItemContent,
   type UploadedDriveItem,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
@@ -46,12 +48,21 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
-import { transition } from "@/api/lib/db/transitions";
+import { transition, transitionBatch } from "@/api/lib/db/transitions";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
-/** A started attempt younger than this may still be uploading. */
-const PUSH_LEASE_MS = 10 * 60_000;
+/**
+ * A started attempt younger than this may still be uploading. An upload
+ * cannot commit past its window, and the minute on top covers the claim that
+ * comes before it, so an attempt older than this has an outcome to read.
+ */
+const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + 60_000;
 
 /** The link as the push read it; every write is fenced on `generation`. */
 export type PushableLink = {
@@ -213,6 +224,8 @@ type StartedAttempt = {
   entityVersionId: SafeId<"entityVersion">;
   baseEtag: string;
   updatedAt: Date;
+  /** `updatedAt` at the column's own precision, to settle this start only. */
+  startToken: TimestampCasToken;
 };
 
 const CLAIM = {
@@ -258,6 +271,7 @@ const claimPush = async ({
         entityVersionId: sharepointPushAttempts.entityVersionId,
         baseEtag: sharepointPushAttempts.baseEtag,
         updatedAt: sharepointPushAttempts.updatedAt,
+        startToken: timestampCasToken(sharepointPushAttempts.updatedAt),
       })
       .from(sharepointPushAttempts)
       .where(
@@ -370,10 +384,34 @@ const claimPush = async ({
       : { type: CLAIM.superseded };
   });
 
-type SettleOptions = {
+type AttemptSettlement = {
   writer: PushWriter;
   link: PushingLink;
   attemptId: SafeId<"sharepointPushAttempt">;
+  /**
+   * When an attempt another request left last started, as this push read
+   * it; null for the attempt this push claimed.
+   */
+  start: TimestampCasToken | null;
+};
+
+/**
+ * The write-time condition for settling an attempt another request left: it
+ * has not started again since this push read it. Two pushes can read the same
+ * expired attempt, and the one that settles it may start it again; the other
+ * must not settle that new start.
+ */
+const stillAtStart = (start: TimestampCasToken | null) =>
+  start === null
+    ? {}
+    : {
+        guard: timestampMatchesCasToken(
+          sharepointPushAttempts.updatedAt,
+          start,
+        ),
+      };
+
+type SettleOptions = AttemptSettlement & {
   versionId: SafeId<"entityVersion">;
   /** The generation the claim took. */
   generation: number;
@@ -385,6 +423,9 @@ type SettleOptions = {
 /**
  * Records a landed write: the attempt commits with the file's new tags, and
  * the link names the version and those tags unless it moved since the claim.
+ * An unlink takes the link's row before its attempts' and this takes the
+ * attempt's first, so the two can deadlock; the loser here runs again and
+ * finds the attempt gone.
  */
 const settlePushed = async ({
   writer,
@@ -394,15 +435,17 @@ const settlePushed = async ({
   generation,
   written,
   contentHash,
+  start,
 }: SettleOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
-    const committed = await transition({
+    const committed = await transitionBatch({
       tx,
       spec: TRANSITIONS.sharepointPushAttempts,
-      id: attemptId,
+      ids: [attemptId],
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
+        ...stillAtStart(start),
         set: { pushedEtag: written.eTag, pushedCtag: written.cTag },
       },
       recordTransitionAuditEvent: async (auditTx) => {
@@ -419,7 +462,7 @@ const settlePushed = async ({
         });
       },
     });
-    if (committed.type !== "transitioned") {
+    if (committed.length === 0) {
       return SUPERSEDED;
     }
     const record = {
@@ -463,7 +506,7 @@ const settlePushed = async ({
     return moved.type === "transitioned"
       ? { type: PUSH_OUTCOME.pushed }
       : SUPERSEDED;
-  });
+  }, defaultDatabaseRetry);
 
 /**
  * A blocked link whose document is back at the version the file holds (the
@@ -530,10 +573,7 @@ const unblockSynced = async ({
       : SUPERSEDED;
   });
 
-type RefuseOptions = {
-  writer: PushWriter;
-  link: PushingLink;
-  attemptId: SafeId<"sharepointPushAttempt">;
+type RefuseOptions = AttemptSettlement & {
   /** The generation the claim took. */
   generation: number;
   refusal: SharepointWriteRefusal;
@@ -562,33 +602,36 @@ const linkStatusOf = (refusal: SharepointWriteRefusal) => {
 };
 
 /**
- * Records a write SharePoint refused: the link records a changed file
- * (`push_refused`) or a lock or throttling (`push_blocked`); any other
- * refusal leaves it as it is, and only the caller hears why.
+ * Records a write that was refused, or not confirmed, on its attempt: the
+ * link records a changed file (`push_refused`) or a lock or throttling
+ * (`push_blocked`); any other refusal leaves it as it is, and only the caller
+ * hears why.
  */
 const settleRefused = async ({
   writer,
   link,
   attemptId,
   generation,
+  start,
   refusal,
 }: RefuseOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
-    // audit: skip - a refused attempt changes nothing in SharePoint or the document; a link status change is audited below
-    const settled = await transition({
+    // audit: skip - a refused attempt records no confirmed write and leaves the document as it was; a link status change is audited below
+    const settled = await transitionBatch({
       tx,
       spec: TRANSITIONS.sharepointPushAttempts,
-      id: attemptId,
+      ids: [attemptId],
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+        ...stillAtStart(start),
         set: { errorCode: refusal.kind },
       },
       recordTransitionAuditEvent: async () => {
         await Promise.resolve();
       },
     });
-    if (settled.type !== "transitioned") {
+    if (settled.length === 0) {
       return SUPERSEDED;
     }
     const to = linkStatusOf(refusal);
@@ -621,7 +664,7 @@ const settleRefused = async ({
       },
     });
     return moved.type === "transitioned" ? refused(refusal) : SUPERSEDED;
-  });
+  }, defaultDatabaseRetry);
 
 type ReadItemOptions = {
   accessToken: AccessToken;
@@ -650,6 +693,7 @@ type ResolveOptions = {
     baseEtag: string;
   };
   generation: number;
+  start: AttemptSettlement["start"];
   /** Why the write's outcome is unknown, for the attempt's record. */
   refusal: SharepointWriteRefusal;
   recognise: RecognisePush;
@@ -679,6 +723,7 @@ const resolveUnknownOutcome = async ({
   link,
   attempt,
   generation,
+  start,
   refusal,
   recognise,
 }: ResolveOptions): Promise<Result<Resolution, SafeDbError>> => {
@@ -688,6 +733,7 @@ const resolveUnknownOutcome = async ({
     attemptId: attempt.id,
     versionId: attempt.entityVersionId,
     generation,
+    start,
   };
   const item = await readItem({ accessToken, link });
   if (Result.isError(item) || item.value.eTag === null) {
@@ -754,6 +800,7 @@ export const pushLinkedDocument = async (
     link: first.value.link,
     attempt: first.value.attempt,
     generation: first.value.link.generation,
+    start: first.value.attempt.startToken,
     refusal: {
       kind: SHAREPOINT_WRITE_REFUSAL.upstream,
       message: "An earlier write to the file never answered",
@@ -800,7 +847,7 @@ type PushOnceResult =
   | {
       type: typeof CLAIM.unresolved;
       link: PushingLink;
-      attempt: ResolveOptions["attempt"];
+      attempt: StartedAttempt;
     };
 
 const pushOnce = async ({
@@ -856,6 +903,7 @@ const pushOnce = async ({
     attemptId,
     versionId: version.id,
     generation,
+    start: null,
   };
   if (Result.isOk(written)) {
     return await settlePushed({
@@ -866,7 +914,8 @@ const pushOnce = async ({
   }
   const refusal = written.error;
   switch (refusal.kind) {
-    // A lost commit answer reads as either; the bytes may have landed.
+    // A lost commit answer most often reads as one of these two; the file
+    // says whether the bytes landed.
     case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
     case SHAREPOINT_WRITE_REFUSAL.upstream:
       return (
@@ -880,6 +929,7 @@ const pushOnce = async ({
             baseEtag: link.remoteEtag,
           },
           generation,
+          start: null,
           refusal,
           recognise,
         })

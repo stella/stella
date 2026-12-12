@@ -59,9 +59,9 @@ const config = {
   description:
     "Write a linked document's current version to its SharePoint or " +
     "OneDrive file with the caller's own Microsoft account, which must have " +
-    "granted file write access. The write only lands on the file as the " +
-    "document last took it: a file changed in SharePoint is never " +
-    "overwritten. pushed means the file now holds the version, in_sync that " +
+    "granted file write access. The upload opens only on the file as the " +
+    "document last took it: a file that changed in SharePoint before then " +
+    "is refused. pushed means the file now holds the version, in_sync that " +
     "it already did; superseded means another write or push moved the link " +
     "first. Only a synced link is pushed; refused while the matter is " +
     "archived.",
@@ -117,6 +117,20 @@ const readCurrentFile = async (
   const { versionId, fieldId } = row;
   return versionId === null ? null : { versionId, fieldId };
 };
+
+/**
+ * A version without a file, or with an empty one, holds nothing an upload
+ * can carry: the file cell of a linked document can be cleared after its
+ * import.
+ */
+const nothingToPushError = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.noFileContent,
+    message:
+      "The document's current version holds no file content to write to SharePoint",
+    hint: "Save a file to the document, then push it.",
+  });
 
 const pushSharepointLink = createSafeHandler(
   config,
@@ -180,8 +194,7 @@ const pushSharepointLink = createSafeHandler(
       ),
     );
     if (current === null) {
-      // A linked document is an imported file; every version holds one.
-      return panic("A linked document has no current file");
+      return Result.err(nothingToPushError());
     }
     const { versionId, fieldId } = current;
     const file = yield* Result.await(
@@ -199,6 +212,9 @@ const pushSharepointLink = createSafeHandler(
     const scanned = yield* Result.await(
       readEntityVersionFile(file, organizationId, request.signal),
     );
+    if (scanned.bytes.byteLength === 0) {
+      return Result.err(nothingToPushError());
+    }
     const outcome = yield* Result.await(
       withSharepointGraph({
         capability: "files.readwrite",

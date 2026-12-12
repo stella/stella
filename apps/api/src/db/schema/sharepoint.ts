@@ -406,7 +406,7 @@ export const SHAREPOINT_PUSH_ATTEMPT_STATUS = {
   started: "started",
   /** SharePoint holds the version's bytes. */
   committed: "committed",
-  /** SharePoint refused the version; the file is as it was. */
+  /** No write of the version was confirmed; `errorCode` says why. */
   refused: "refused",
 } as const;
 export type SharepointPushAttemptStatus =
@@ -461,7 +461,7 @@ export const sharepointPushAttempts = p.pgTable(
     pushedEtag: p.text("pushed_etag"),
     /** `committed`: the file's cTag after the write, when Graph reports one. */
     pushedCtag: p.text("pushed_ctag"),
-    /** `refused`: why SharePoint refused the write. */
+    /** `refused`: why the write was refused or could not be confirmed. */
     errorCode: p
       .text("error_code", { enum: SHAREPOINT_WRITE_REFUSALS })
       .$type<SharepointWriteRefusalKind>(),

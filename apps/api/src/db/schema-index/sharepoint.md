@@ -92,7 +92,7 @@ sharepoint_push_attempts.status                                       text      
 sharepoint_push_attempts.actor_user_id                                text                fk,null           sharepoint.ts:457  Member whose Microsoft grant performs the write.
 sharepoint_push_attempts.pushed_etag                                  text                null              sharepoint.ts:461  `committed`: the file's ETag after the write.
 sharepoint_push_attempts.pushed_ctag                                  text                null              sharepoint.ts:463  `committed`: the file's cTag after the write, when Graph reports one.
-sharepoint_push_attempts.error_code                                   text                null              sharepoint.ts:465  `refused`: why SharePoint refused the write.
+sharepoint_push_attempts.error_code                                   text                null              sharepoint.ts:465  `refused`: why the write was refused or could not be confirmed.
 sharepoint_push_attempts.created_at                                   timestamptz         default,not null  sharepoint.ts:468
 sharepoint_push_attempts.updated_at                                   timestamptz         default,not null  sharepoint.ts:469
 ```
