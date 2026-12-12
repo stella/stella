@@ -65,6 +65,7 @@ import {
   type LinkedWriteClearance,
   LinkedWriteRefusedError,
 } from "@/api/lib/entity-versions/linked-write";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { secretSchema } from "@/api/lib/secret-brands";
@@ -554,6 +555,81 @@ describe("an automatic edit of a linked document", () => {
       { status: SHAREPOINT_SYNC_CONFLICT_STATUS.open, resolution: null },
     ]);
     expect(await conflictRows(entityId)).toEqual(before);
+  });
+
+  test("an edit whose commit answer was lost fails unconfirmed: neither refused nor pulled", async () => {
+    const entityId = await seedDocument();
+    await grantWrite();
+    graph.failFragments({ type: "lose_answer" });
+    const before = await storedLink(entityId);
+    const versionsBefore = await documentVersionCount(fixture, entityId);
+
+    const outcome = await automaticEdit(entityId);
+
+    // The edit landed in SharePoint, and no answer said so.
+    expect(graph.writes()).toBe(1);
+    const error =
+      outcome.type === "refused"
+        ? outcome.error
+        : panic("The edit should have failed", { outcome });
+    expect(LinkedWriteRefusedError.is(error)).toBe(false);
+    expect(
+      HandlerError.is(error) && {
+        status: error.status,
+        code: error.code,
+        message: error.message,
+      },
+    ).toMatchObject({
+      status: 502,
+      code: "upstream_unavailable",
+      message: expect.stringMatching(/may have reached SharePoint/u),
+    });
+    expect(storesTheEdit()).toBe(false);
+    expect(await documentVersionCount(fixture, entityId)).toBe(versionsBefore);
+    expect(await storedLink(entityId)).toMatchObject({
+      syncedVersionId: before.syncedVersionId,
+      remoteEtag: before.remoteEtag,
+    });
+  });
+
+  test("an unconfirmed edit whose restart Graph no longer authorizes still marks the connection for reconnect", async () => {
+    const entityId = await seedDocument();
+    await grantWrite();
+    graph.failFragments({ type: "lose_answer" });
+    const revokeRestart: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = input instanceof Request ? input.url : input.toString();
+        return url.endsWith("/createUploadSession") &&
+          uploadSessions().length > 0
+          ? new Response(null, { status: 401 })
+          : await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    const { versionId, propertyId } = await fileTarget(entityId);
+
+    const cleared = await withTestFetch(
+      revokeRestart,
+      async () =>
+        await clearLinkedAgentWrite({
+          writer: writer(ids.wsA1),
+          entityId,
+          expectedCurrentVersionId: versionId,
+          filePropertyId: propertyId,
+          bytes: EDITED,
+          now: new Date(testClock.now()),
+        }),
+    );
+
+    expect(graph.writes()).toBe(1);
+    const error = Result.isError(cleared)
+      ? cleared.error
+      : panic("The edit should have failed");
+    expect(HandlerError.is(error) && error.code).toBe("upstream_unavailable");
+    expect(operations()).toContain("sharepoint_reconnect_required");
   });
 
   test("a locked file refuses the edit and nothing is written on either side", async () => {

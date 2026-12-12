@@ -34,6 +34,8 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import {
+  type SharepointWriteRefusal,
+  UPLOAD_FAILURE,
   uploadDriveItemContent,
   type UploadedDriveItem,
   writeRefusalError,
@@ -450,7 +452,8 @@ const unconfirmedWriteError = (cause: unknown): HandlerError<502> =>
  * version is the one the edit was made from and the one its file holds, no
  * edit session is open, and the bytes fit a version; then they are uploaded
  * on the link's tag.
- * A file that changed in SharePoint is pulled before the refusal returns.
+ * A file that changed in SharePoint is pulled before the refusal returns; a
+ * write whose commit answer was lost fails unconfirmed and pulls nothing.
  */
 export const clearLinkedAgentWrite = async ({
   writer,
@@ -521,6 +524,11 @@ export const clearLinkedAgentWrite = async ({
     return Result.err(refuseDocument("document-too-large"));
   }
 
+  // Set when the edit may be in SharePoint. The call still fails with the
+  // refusal itself, so a revoked grant marks the connection for reconnect.
+  const upload: { unconfirmed: SharepointWriteRefusal | null } = {
+    unconfirmed: null,
+  };
   const uploaded = await withSharepointGraph({
     capability: "files.readwrite",
     organizationId: writer.organizationId,
@@ -546,13 +554,19 @@ export const clearLinkedAgentWrite = async ({
         ifMatch: link.remoteEtag,
       });
       if (Result.isError(written)) {
-        const refusal = written.error;
+        const failure = written.error;
+        const { refusal } = failure;
+        // A pull now could take an unconfirmed edit as SharePoint's.
+        if (failure.type === UPLOAD_FAILURE.unconfirmed) {
+          upload.unconfirmed = refusal;
+        }
         switch (refusal.kind) {
           case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
-            await pullNow({ accessToken, writer, entityId, now });
+            if (failure.type === UPLOAD_FAILURE.refused) {
+              await pullNow({ accessToken, writer, entityId, now });
+            }
             break;
           case SHAREPOINT_WRITE_REFUSAL.upstream:
-            return Result.err(unconfirmedWriteError(refusal.cause));
           case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
           case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
           case SHAREPOINT_WRITE_REFUSAL.accessDenied:
@@ -578,6 +592,10 @@ export const clearLinkedAgentWrite = async ({
     },
   });
   if (Result.isError(uploaded)) {
+    // No refusal may say nothing was written.
+    if (upload.unconfirmed !== null) {
+      return Result.err(unconfirmedWriteError(upload.unconfirmed));
+    }
     const { error } = uploaded;
     return Result.err(
       HandlerError.is(error) &&
