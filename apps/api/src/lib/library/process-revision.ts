@@ -51,12 +51,14 @@ import {
   LIBRARY_PDF_PROCESSOR_VERSION,
 } from "./ingest-pdf";
 
-const LIBRARY_CITATION_FAILED_STATUS_SINK = failureSink(
-  "library.citation_failed_status_update_failed",
-);
-const LIBRARY_PARSE_FAILED_STATUS_SINK = failureSink(
-  "library.parse_failed_status_update_failed",
-);
+const LIBRARY_CITATION_FAILED_STATUS_SINK = failureSink({
+  event: "library.citation_failed_status_update_failed",
+  expected: [],
+});
+const LIBRARY_PARSE_FAILED_STATUS_SINK = failureSink({
+  event: "library.parse_failed_status_update_failed",
+  expected: [],
+});
 
 export type IngestBookError =
   IngestDocxError | IngestPdfError | IngestEpubError;
