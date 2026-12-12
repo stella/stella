@@ -77,6 +77,7 @@ import {
   timeEntries,
   workspaceMembers,
   workspaces,
+  workspaceViews,
 } from "@/api/db/schema";
 import {
   setSharedLockTimeout,
@@ -6059,3 +6060,52 @@ export const lockCaseLawProjectionRepairIdentifiers = async (
     .limit(decisionIds.length * perDecision)
     .for("share", { of: identifiers });
 };
+
+/** Locks one workspace view row for single-view update or layout conversion. */
+export const lockWorkspaceView = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    viewId,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    viewId: SafeId<"workspaceView">;
+  },
+) => {
+  const [view] = await tx
+    .select()
+    .from(workspaceViews)
+    .where(
+      and(
+        eq(workspaceViews.workspaceId, workspaceId),
+        eq(workspaceViews.id, viewId),
+      ),
+    )
+    .limit(1)
+    .for("update");
+
+  return view;
+};
+
+/**
+ * Locks every view in a workspace in ascending primary-key order and pins the
+ * subsequent reorder update to the exact rows locked.
+ */
+export const lockWorkspaceViewsForReorder = async (
+  tx: Transaction,
+  workspaceId: SafeId<"workspace">,
+  limit: number,
+) =>
+  await lockRowsForWrite({
+    table: workspaceViews,
+    query: tx
+      .select({
+        id: workspaceViews.id,
+        position: workspaceViews.position,
+        layout: workspaceViews.layout,
+      })
+      .from(workspaceViews)
+      .where(eq(workspaceViews.workspaceId, workspaceId))
+      .orderBy(workspaceViews.id)
+      .limit(limit),
+  });

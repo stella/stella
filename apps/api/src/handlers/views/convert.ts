@@ -8,7 +8,7 @@ import {
   resourceRef,
 } from "@stll/api-contract";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { workspaceViews } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -19,6 +19,7 @@ import {
   isAvtLayoutVisible,
 } from "@/api/lib/auth/feature-access/view-eligibility";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { lockWorkspaceView } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -74,46 +75,37 @@ const convertView = createSafeHandler(
       );
     }
 
-    const existing = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaceViews.findFirst({
-          where: {
-            id: { eq: viewId },
-            workspaceId: { eq: workspaceId },
-          },
-        }),
-      ),
-    );
+    const view = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
+        const existing = await lockWorkspaceView(tx, { workspaceId, viewId });
 
-    if (!existing) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "View not found" }),
-      );
-    }
+        if (!existing) {
+          return Result.err(
+            new HandlerError({ status: 404, message: "View not found" }),
+          );
+        }
 
-    if (!isAvtLayoutVisible(existing.layout, avtAccessStatus)) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Not found" }),
-      );
-    }
+        if (!isAvtLayoutVisible(existing.layout, avtAccessStatus)) {
+          return Result.err(
+            new HandlerError({ status: 404, message: "Not found" }),
+          );
+        }
 
-    const existingLayout = normalizeDefaultViewLayout({
-      layout: parseStoredViewLayout(existing.layout),
-      name: existing.name,
-    });
-    if (existingLayout.type === targetType) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "View is already this layout type",
-        }),
-      );
-    }
+        const existingLayout = normalizeDefaultViewLayout({
+          layout: parseStoredViewLayout(existing.layout),
+          name: existing.name,
+        });
+        if (existingLayout.type === targetType) {
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "View is already this layout type",
+            }),
+          );
+        }
 
-    const newLayout = convertLayout(existingLayout, targetType);
+        const newLayout = convertLayout(existingLayout, targetType);
 
-    const avtRejection = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
         const rejection = await rejectAvtLayout({
           tx,
           workspaceId,
@@ -122,7 +114,7 @@ const convertView = createSafeHandler(
           accessStatus: avtAccessStatus,
         });
         if (rejection !== null) {
-          return rejection;
+          return Result.err(new HandlerError(avtLayoutErrorDetail(rejection)));
         }
 
         await tx
@@ -144,21 +136,17 @@ const convertView = createSafeHandler(
           },
           metadata: { reason: "convert" },
         });
-        return null;
+
+        return Result.ok({
+          version: 1 as const,
+          id: existing.id,
+          name: existing.name,
+          layout: newLayout,
+          position: existing.position,
+          createdAt: existing.createdAt.toISOString(),
+        });
       }),
     );
-    if (avtRejection !== null) {
-      return Result.err(new HandlerError(avtLayoutErrorDetail(avtRejection)));
-    }
-
-    const view = {
-      version: 1 as const,
-      id: existing.id,
-      name: existing.name,
-      layout: newLayout,
-      position: existing.position,
-      createdAt: existing.createdAt.toISOString(),
-    };
 
     broadcastWorkspaceResourceUpdated(
       workspaceId,

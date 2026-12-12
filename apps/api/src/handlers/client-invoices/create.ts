@@ -15,7 +15,7 @@ import {
   invoiceCreationError,
 } from "@/api/lib/billing/invoice-create-operation";
 import {
-  matterInvoiceCount,
+  matterInvoiceCounts,
   matterInvoiceLimitRefusal,
   recalculateInvoiceTotals,
 } from "@/api/lib/billing/invoice-lines";
@@ -96,12 +96,14 @@ const createClientInvoice = createSafeRootHandler(
       if (selected.isErr()) {
         return selected;
       }
+      // Refuse before any write. insertInvoiceLines enforces the same quota
+      // on every path that adds a matter to an invoice.
+      const invoiceCountFor = await matterInvoiceCounts(
+        tx,
+        selected.value.map(({ id }) => id),
+      );
       for (const matter of selected.value) {
-        // Refuse before any write. insertInvoiceLines enforces the same quota
-        // on every path that adds a matter to an invoice.
-        // db-await-in-loop: at most 50 matter arrangements, locked in stable ID order
-        const totalInvoices = await matterInvoiceCount(tx, matter.id);
-        if (totalInvoices >= LIMITS.invoicesPerWorkspace) {
+        if (invoiceCountFor(matter.id) >= LIMITS.invoicesPerWorkspace) {
           return Result.err(matterInvoiceLimitRefusal());
         }
         // db-await-in-loop: at most 50 matter arrangements, locked in stable ID order
