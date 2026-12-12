@@ -133,9 +133,8 @@ describe("global rule inputs", () => {
   test("every declaration matches a tracked file", () => {
     const { changeScoped, globs } = loadGlobalRuleInputs();
     for (const glob of globs) {
-      expect(
-        trackedFiles.some((path) => new Bun.Glob(glob).match(path)),
-      ).toBeTrue();
+      const matcher = new Bun.Glob(glob);
+      expect(trackedFiles.some((path) => matcher.match(path))).toBeTrue();
     }
     for (const { path } of changeScoped) {
       expect(trackedFiles).toContain(path);
@@ -143,12 +142,15 @@ describe("global rule inputs", () => {
   });
 
   test("all custom lint files and oxlint configurations are global inputs", () => {
+    const inputs = loadGlobalRuleInputs();
     const required = trackedFiles.filter(
       (path) =>
         path.startsWith(".oxlint-plugins/") ||
         /(?:^|\/)oxlint(?:\.[^/]+)*\.config\.(?:json|js|ts)$/u.test(path),
     );
-    const missing = required.filter((path) => !matchesGlobalRuleInput(path));
+    const missing = required.filter(
+      (path) => !matchesGlobalRuleInput(path, inputs),
+    );
     expect(missing).toEqual([]);
   });
 
