@@ -52,6 +52,7 @@ import {
   PUBLIC_SITE_LINK_EXCLUDES,
   PUBLIC_SITE_LINK_FILES,
 } from "./scripts/public-site-link-scope.ts";
+import { PUBLISHED_PACKAGE_DIRS } from "./scripts/published-packages.ts";
 import reactCompilerBailouts from "./scripts/react-compiler-bailouts.json" with { type: "json" };
 import {
   DECLARATION_FILE_GLOB,
@@ -69,6 +70,14 @@ import "./scripts/tailwind-lint-cache.ts";
 // All workspaces run oxlint from the repo root via:
 //   cd ../.. && oxlint -c oxlint.config.ts --type-aware <workspace-dir>
 // Override paths are therefore relative to the repo root.
+
+const MIME_TYPE_GUARD_FILES = [
+  "apps/*/src/**/*.{ts,tsx}",
+  "apps/*/scripts/**/*.{ts,tsx}",
+  "apps/*/e2e/**/*.{ts,tsx}",
+  "apps/*/evals/**/*.{ts,tsx}",
+  "packages/*/src/**/*.{ts,tsx}",
+];
 
 const fixtureRuleOverride = (file: string, rules: readonly string[]) => ({
   files: [`.oxlint-plugins/__fixtures__/${file}`],
@@ -502,6 +511,10 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-literal-document-byte-limit.fixture.ts", [
     "no-literal-document-byte-limit/no-literal-document-byte-limit",
+  ]),
+  fixtureRuleOverride("mime-type-owner.fixture.ts", [
+    "mime-type-owner/no-local-mime-type",
+    "mime-type-owner/mime-type-suffix",
   ]),
   fixtureRuleOverride("no-ambient-nondeterminism.fixture.ts", [
     "no-ambient-nondeterminism/no-ambient-nondeterminism",
@@ -2277,6 +2290,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-unformatted-number.ts",
     "./.oxlint-plugins/no-literal-minor-unit-scale.ts",
     "./.oxlint-plugins/no-literal-document-byte-limit.ts",
+    "./.oxlint-plugins/mime-type-owner.ts",
     "./.oxlint-plugins/no-canonical-money-form-parse.ts",
     "./.oxlint-plugins/no-raw-foreground-opacity.ts",
     "./.oxlint-plugins/no-ad-hoc-inline-rename.ts",
@@ -5558,6 +5572,28 @@ const config = defineConfig({
       rules: {
         "no-literal-document-byte-limit/no-literal-document-byte-limit":
           "error",
+      },
+    },
+    {
+      // A MIME type has one name, its `*_MIME_TYPE` constant in
+      // `@stll/api-contract/mime-types`; a `*_MIME` name is the competing
+      // form. Changed lines only until its rollout in scripts/guard-rollouts
+      // ends.
+      files: MIME_TYPE_GUARD_FILES,
+      rules: {
+        "mime-type-owner/mime-type-suffix": "error",
+      },
+    },
+    {
+      // A local copy of an owner value is the other competing form. Published
+      // packages (no `private: true`) cannot depend on the private contract,
+      // so they are exempt here and from the `raw-mime-type-literals` ratchet
+      // alike (scripts/published-packages.ts). Changed lines only until its
+      // rollout in scripts/guard-rollouts ends.
+      files: MIME_TYPE_GUARD_FILES,
+      excludeFiles: PUBLISHED_PACKAGE_DIRS.map((dir) => `${dir}/**`),
+      rules: {
+        "mime-type-owner/no-local-mime-type": "error",
       },
     },
     {

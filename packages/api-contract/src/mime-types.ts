@@ -1,3 +1,8 @@
+// The named MIME type values. Other modules import the `*_MIME_TYPE`
+// constant instead of spelling the value: the `mime-type-owner` lint rules and
+// the `raw-mime-type-literals` ratchet metric read these exports, so a
+// constant added here is enforced everywhere.
+
 export const PDF_MIME_TYPE = "application/pdf";
 /** Content type for binary endpoint responses consumed through the API
  *  client, which decodes `application/octet-stream` as an `ArrayBuffer`.

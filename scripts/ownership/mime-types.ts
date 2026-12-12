@@ -12,5 +12,13 @@ export default {
     "to one. Helpers that decide what a type means for a feature (which " +
     "types convert, extract or edit on the desktop) stay with that feature " +
     "and import the constants.",
-  enforcement: { kind: "none" },
+  enforcement: {
+    kind: "custom-rule",
+    rule: "mime-type-owner/no-local-mime-type",
+    reason:
+      "Reports a declared constant whose string equals a value the owner " +
+      "exports, and (`mime-type-owner/mime-type-suffix`) a `*_MIME` name; " +
+      "inline literals of owner values are counted, shrink-only, by the " +
+      "`raw-mime-type-literals` ratchet metric.",
+  },
 } as const satisfies OwnershipEntry;
