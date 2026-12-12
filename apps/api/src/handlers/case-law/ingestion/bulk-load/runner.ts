@@ -374,6 +374,22 @@ const operatorCancelled = (
 
 type CommittedChunk = Extract<ChunkAttempt, { type: "committed" }>;
 
+const timingLogFields = ({ loaded }: CommittedChunk) => {
+  const { phases, ...timings } = loaded.timings;
+  return {
+    ...timings,
+    phaseObservationOrderMs: phases.observationOrderMs,
+    phaseClaimMs: phases.claimMs,
+    phaseProjectionLockMs: phases.projectionLockMs,
+    phaseGenerationRefusalMs: phases.generationRefusalMs,
+    phasePrecheckMs: phases.precheckMs,
+    phaseWriteMs: phases.writeMs,
+    phaseDependentsMs: phases.dependentsMs,
+    phaseRecordMs: phases.recordMs,
+    phaseCommitMs: phases.commitMs,
+  };
+};
+
 const foldLogFields = ({ fold, foldMs }: CommittedChunk) => {
   const summary =
     fold.outcome === "failed" || fold.outcome === "cancelled" ? null : fold;
@@ -741,7 +757,6 @@ const loadNextChunk = async (
         chunkMs: tried.chunkMs,
         gateHoldMs: tried.loaded.timings.gateHoldMs,
       });
-      const { phases, ...timings } = tried.loaded.timings;
       context.log("case_law.bulk_load.chunk_committed", {
         shardId: shard.key.shardId,
         fromRecord,
@@ -749,16 +764,7 @@ const loadNextChunk = async (
         inserted: tried.loaded.inserted,
         excepted: tried.loaded.exceptions.length,
         chunkMs: Math.round(tried.chunkMs),
-        ...timings,
-        phaseObservationOrderMs: phases.observationOrderMs,
-        phaseClaimMs: phases.claimMs,
-        phaseProjectionLockMs: phases.projectionLockMs,
-        phaseGenerationRefusalMs: phases.generationRefusalMs,
-        phasePrecheckMs: phases.precheckMs,
-        phaseWriteMs: phases.writeMs,
-        phaseDependentsMs: phases.dependentsMs,
-        phaseRecordMs: phases.recordMs,
-        phaseCommitMs: phases.commitMs,
+        ...timingLogFields(tried),
         ...foldLogFields(tried),
         ...counters,
         walBytesPerDecision: delta === null ? null : delta.walBytes / decisions,
