@@ -137,6 +137,7 @@ type MarkedBlock = {
  * shifted to offsets within each piece: the shape the reader's renderer
  * highlights by.
  */
+// parser-output-unchanged: monotonic range cursor replaces full-range scan in markSide; emitted diff marks unchanged.
 export const markSide = ({
   blocks,
   segments,
@@ -150,6 +151,7 @@ export const markSide = ({
   const ranges = diffMarkRanges(segments);
   const marked: MarkedBlock[] = [];
   let pieceStart = 0;
+  let rangeIndex = 0;
 
   for (const block of blocks) {
     const pieceRanges: [string, DiffMarkRange[]][] = [];
@@ -158,8 +160,19 @@ export const markSide = ({
       const pieceEnd = pieceStart + piece.text.length;
 
       if (piece.id !== null) {
+        while (rangeIndex < ranges.length) {
+          const current = ranges[rangeIndex];
+          if (current === undefined || current.end > pieceStart) {
+            break;
+          }
+          rangeIndex += 1;
+        }
         const inPiece: DiffMarkRange[] = [];
-        for (const range of ranges) {
+        for (let idx = rangeIndex; idx < ranges.length; idx += 1) {
+          const range = ranges[idx];
+          if (range === undefined || range.start >= pieceEnd) {
+            break;
+          }
           const start = Math.max(range.start, pieceStart);
           const end = Math.min(range.end, pieceEnd);
           if (start < end) {
