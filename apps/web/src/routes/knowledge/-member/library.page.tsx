@@ -9,6 +9,8 @@ import {
   LIBRARY_JURISDICTION_MAX_LENGTH,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
+import { compareCodeUnit } from "@stll/collation";
+import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
@@ -24,19 +26,55 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { FileInput } from "@stll/ui/file-input";
+import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
-import { PlusIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
+import {
+  BookTextIcon,
+  InfoIcon,
+  LibraryIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
+import { StatusMark } from "@stll/ui/status-mark";
 import { stellaToast } from "@stll/ui/toast";
+import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import {
+  LibraryImportStagingDialog,
+  type StagedImportPreview,
+} from "@/features/library/components/library-import-staging-dialog";
+import {
+  type LibraryInspectorWork,
+  LibraryWorkInspector,
+} from "@/features/library/components/library-work-inspector";
+import {
+  formatStatuteEliChip,
+  formatWorkKindLabel,
+  presentLibraryRevisionStatus,
+  workKindSpineClass,
+} from "@/features/library/library-presentation";
 import {
   libraryKeys,
   libraryWorksOptions,
 } from "@/features/library/library-queries";
+import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -48,14 +86,11 @@ import { toSafeId } from "@/lib/safe-id";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
 import { LibraryPending } from "@/routes/knowledge/-member/library.pending";
 
-type LibraryWorksResponse = Awaited<
-  ReturnType<(typeof api)["library"]["works"]["get"]>
->;
-type LibraryWorksData = Exclude<
-  NonNullable<Extract<LibraryWorksResponse, { data: unknown }>["data"]>,
-  Response
->;
-type LibraryWorkItem = LibraryWorksData["items"][number];
+type LibraryTab = "all" | "commentaries" | "references" | "processing";
+type LibrarySort = "updated" | "title" | "year";
+
+const ACCEPTED_BOOK_TYPES =
+  ".docx,.pdf,.epub,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,application/epub+zip";
 
 const CreateWorkDialog = ({
   open,
@@ -71,6 +106,7 @@ const CreateWorkDialog = ({
   const [authorsInput, setAuthorsInput] = useState("");
   const [jurisdiction, setJurisdiction] = useState("CZE");
   const [primaryActEli, setPrimaryActEli] = useState("");
+
   const createWorkMutation = useMutation({
     mutationFn: async ({
       trimmedTitle,
@@ -113,7 +149,6 @@ const CreateWorkDialog = ({
       notifyUserError(error, t("common.unexpectedError"));
     },
   });
-  const busy = createWorkMutation.isPending;
 
   const titleInputId = useId();
   const authorsInputId = useId();
@@ -127,7 +162,7 @@ const CreateWorkDialog = ({
 
   const submit = () => {
     const trimmedTitle = title.trim();
-    if (trimmedTitle.length === 0 || busy) {
+    if (trimmedTitle.length === 0 || createWorkMutation.isPending) {
       return;
     }
     const authors = authorsInput
@@ -148,83 +183,80 @@ const CreateWorkDialog = ({
         <DialogHeader>
           <DialogTitle>{t("internalLibrary.newWork")}</DialogTitle>
           <DialogDescription>
-            {t("internalLibrary.description")}
+            {t("internalLibrary.createWorkManuallyHint")}
           </DialogDescription>
         </DialogHeader>
         <Form
+          density="compact"
+          layout="stack"
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
         >
-          <DialogPanel className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor={titleInputId}>{t("clauses.titleLabel")}</Label>
-              <Input
-                id={titleInputId}
-                maxLength={LIBRARY_WORK_TITLE_MAX_LENGTH}
-                onChange={(event) => {
-                  setTitle(event.target.value);
-                }}
-                placeholder={t("internalLibrary.workTitlePlaceholder")}
-                required
-                value={title}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={authorsInputId}>
-                {t("internalLibrary.authorsLabel")}
-              </Label>
-              <Input
-                id={authorsInputId}
-                onChange={(event) => {
-                  setAuthorsInput(event.target.value);
-                }}
-                placeholder={t("internalLibrary.authorsPlaceholder")}
-                value={authorsInput}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor={jurisdictionInputId}>
-                  {t("onboarding.stepJurisdiction")}
+          <DialogFormState dirty={dirty} />
+          <DialogPanel>
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={titleInputId}>
+                  {t("internalLibrary.workTitleLabel")}
                 </Label>
                 <Input
-                  id={jurisdictionInputId}
-                  maxLength={LIBRARY_JURISDICTION_MAX_LENGTH}
-                  onChange={(event) => {
-                    setJurisdiction(event.target.value);
-                  }}
-                  value={jurisdiction}
+                  id={titleInputId}
+                  maxLength={LIBRARY_WORK_TITLE_MAX_LENGTH}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder={t("internalLibrary.workTitlePlaceholder")}
+                  required
+                  value={title}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={eliInputId}>
-                  {t("internalLibrary.primaryActEliLabel")}
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={authorsInputId}>
+                  {t("internalLibrary.authorsLabel")}
                 </Label>
                 <Input
-                  id={eliInputId}
-                  onChange={(event) => {
-                    setPrimaryActEli(event.target.value);
-                  }}
-                  placeholder="eli/cz/sb/2012/89"
-                  value={primaryActEli}
+                  id={authorsInputId}
+                  onChange={(event) => setAuthorsInput(event.target.value)}
+                  placeholder={t("internalLibrary.authorsPlaceholder")}
+                  value={authorsInput}
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={jurisdictionInputId}>
+                    {t("internalLibrary.jurisdictionLabel")}
+                  </Label>
+                  <Input
+                    id={jurisdictionInputId}
+                    maxLength={LIBRARY_JURISDICTION_MAX_LENGTH}
+                    onChange={(event) => setJurisdiction(event.target.value)}
+                    placeholder="CZE"
+                    value={jurisdiction}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={eliInputId}>
+                    {t("internalLibrary.primaryActEliLabel")}
+                  </Label>
+                  <Input
+                    id={eliInputId}
+                    onChange={(event) => setPrimaryActEli(event.target.value)}
+                    placeholder="eli/cz/sb/2012/89"
+                    value={primaryActEli}
+                  />
+                </div>
               </div>
             </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogFormState dirty={dirty} />
             <DialogClose render={<Button variant="outline" />}>
               {t("common.cancel")}
             </DialogClose>
             <Button
-              disabled={busy || title.trim().length === 0}
-              disabledReason={
-                busy
-                  ? t("common.loading")
-                  : t("internalLibrary.workTitlePlaceholder")
+              disabled={
+                createWorkMutation.isPending || title.trim().length === 0
               }
+              disabledReason={t("internalLibrary.workTitleLabel")}
               type="submit"
             >
               {t("common.save")}
@@ -241,7 +273,7 @@ const UploadEditionDialog = ({
   onClose,
   onUploaded,
 }: {
-  work: LibraryWorkItem | null;
+  work: LibraryInspectorWork | null;
   onClose: () => void;
   onUploaded: () => Promise<void>;
 }) => {
@@ -293,10 +325,9 @@ const UploadEditionDialog = ({
       notifyUserError(error, t("common.unexpectedError"));
     },
   });
-  const busy = uploadEditionMutation.isPending;
 
   const submit = () => {
-    if (!work || !sourceFile || busy) {
+    if (!work || !sourceFile || uploadEditionMutation.isPending) {
       return;
     }
     const trimmedLabel = editionLabel.trim();
@@ -322,58 +353,58 @@ const UploadEditionDialog = ({
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{t("internalLibrary.uploadEdition")}</DialogTitle>
-          <DialogDescription>
-            {t("internalLibrary.supportedFormatsHint")}
-          </DialogDescription>
+          <DialogDescription>{work?.title ?? ""}</DialogDescription>
         </DialogHeader>
         <Form
+          density="compact"
+          layout="stack"
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
         >
-          <DialogPanel className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor={editionLabelInputId}>
-                {t("internalLibrary.editionLabel")}
-              </Label>
-              <Input
-                id={editionLabelInputId}
-                maxLength={LIBRARY_EDITION_LABEL_MAX_LENGTH}
-                onChange={(event) => {
-                  setEditionLabel(event.target.value);
-                }}
-                placeholder={t("internalLibrary.editionLabelPlaceholder")}
-                required
-                value={editionLabel}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label id={fileLabelId}>{t("common.chooseFile")}</Label>
-              <FileInput
-                accept=".docx,.pdf,.epub"
-                aria-labelledby={fileLabelId}
-                chooseLabel={t("common.chooseFile")}
-                emptyLabel={t("common.noFileChosen")}
-                file={sourceFile}
-                onFileChange={setSourceFile}
-              />
+          <DialogFormState dirty={dirty} />
+          <DialogPanel>
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={editionLabelInputId}>
+                  {t("internalLibrary.editionLabel")}
+                </Label>
+                <Input
+                  id={editionLabelInputId}
+                  maxLength={LIBRARY_EDITION_LABEL_MAX_LENGTH}
+                  onChange={(event) => setEditionLabel(event.target.value)}
+                  placeholder={t("internalLibrary.editionLabelPlaceholder")}
+                  required
+                  value={editionLabel}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label id={fileLabelId}>
+                  {t("internalLibrary.sourceFileLabel")}
+                </Label>
+                <FileInput
+                  accept={ACCEPTED_BOOK_TYPES}
+                  aria-labelledby={fileLabelId}
+                  chooseLabel={t("common.chooseFile")}
+                  emptyLabel={t("common.noFileChosen")}
+                  file={sourceFile}
+                  onFileChange={setSourceFile}
+                />
+              </div>
             </div>
           </DialogPanel>
           <DialogFooter>
-            <DialogFormState dirty={dirty} />
             <DialogClose render={<Button variant="outline" />}>
               {t("common.cancel")}
             </DialogClose>
             <Button
               disabled={
-                busy || editionLabel.trim().length === 0 || sourceFile === null
+                uploadEditionMutation.isPending ||
+                editionLabel.trim().length === 0 ||
+                sourceFile === null
               }
-              disabledReason={
-                busy
-                  ? t("common.loading")
-                  : t("internalLibrary.supportedFormatsHint")
-              }
+              disabledReason={t("internalLibrary.supportedFormatsHint")}
               type="submit"
             >
               {t("internalLibrary.uploadEdition")}
@@ -385,25 +416,557 @@ const UploadEditionDialog = ({
   );
 };
 
+const LibraryWorkRow = ({
+  work,
+  isSelected,
+  canCreate,
+  canDelete,
+  onSelectInspect,
+  onUploadEdition,
+  onDeleteWork,
+}: {
+  work: LibraryInspectorWork;
+  isSelected: boolean;
+  canCreate: boolean;
+  canDelete: boolean;
+  onSelectInspect: () => void;
+  onUploadEdition: () => void;
+  onDeleteWork: () => void;
+}) => {
+  const t = useTranslations();
+  const primaryEdition =
+    work.editions.find((e) => e.activeRevisionId !== null) ??
+    work.editions.at(0) ??
+    null;
+  const status = primaryEdition?.latestRevision
+    ? presentLibraryRevisionStatus(primaryEdition.latestRevision)
+    : null;
+  const statuteChip = formatStatuteEliChip(work.primaryActEli);
+
+  return (
+    <div
+      className={cn(
+        "group flex items-center gap-4 px-4 py-3.5",
+        isSelected ? "bg-muted/60" : "hover:bg-muted/30",
+      )}
+    >
+      <div
+        aria-hidden="true"
+        className={cn(
+          "h-11 w-1 shrink-0 rounded-full",
+          workKindSpineClass(work.workKind),
+        )}
+      />
+
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-center gap-2">
+          {primaryEdition?.activeRevisionId ? (
+            <Link
+              className="text-foreground min-w-0 text-sm font-medium hover:underline"
+              params={{ editionId: primaryEdition.id, workId: work.id }}
+              to="/knowledge/library/$workId/$editionId"
+            >
+              <TruncatedText>{work.title}</TruncatedText>
+            </Link>
+          ) : (
+            <TruncatedText className="text-foreground text-sm font-medium">
+              {work.title}
+            </TruncatedText>
+          )}
+          {statuteChip ? (
+            <span className="bg-muted/70 text-muted-foreground text-2xs inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 font-medium">
+              <BookTextIcon className="size-3" />
+              {statuteChip}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+          {work.authors.length > 0 ? (
+            <TruncatedText className="max-w-sm">
+              {work.authors.join(", ")}
+            </TruncatedText>
+          ) : (
+            <span>{formatWorkKindLabel(work.workKind)}</span>
+          )}
+          {primaryEdition ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{primaryEdition.editionLabel}</span>
+              {primaryEdition.publicationYear !== null ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">
+                    {String(primaryEdition.publicationYear)}
+                  </span>
+                </>
+              ) : null}
+            </>
+          ) : null}
+          {work.editions.length > 1 ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>
+                {t("internalLibrary.editionsCount", {
+                  count: work.editions.length,
+                })}
+              </span>
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {status?.showInList ? (
+          <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+            <StatusMark status={status.markStatus} />
+            <span>{status.label}</span>
+          </span>
+        ) : null}
+
+        {work.jurisdiction ? (
+          <Badge className="hidden sm:inline-flex">{work.jurisdiction}</Badge>
+        ) : null}
+
+        <Button
+          aria-label={t("internalLibrary.bookDetails")}
+          onClick={onSelectInspect}
+          size="icon-sm"
+          variant={isSelected ? "secondary" : "ghost"}
+        >
+          <InfoIcon className="size-3.5" />
+        </Button>
+
+        {canCreate || canDelete ? (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={t("common.actions")}
+                  size="icon-sm"
+                  variant="ghost"
+                />
+              }
+            >
+              <MoreHorizontalIcon className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {primaryEdition?.activeRevisionId ? (
+                <MenuItem
+                  render={
+                    <Link
+                      params={{ editionId: primaryEdition.id, workId: work.id }}
+                      to="/knowledge/library/$workId/$editionId"
+                    />
+                  }
+                >
+                  <LibraryIcon className="size-3.5" />
+                  {t("internalLibrary.openReader")}
+                </MenuItem>
+              ) : null}
+              {canCreate ? (
+                <MenuItem onClick={onUploadEdition}>
+                  <UploadIcon className="size-3.5" />
+                  {t("internalLibrary.uploadNewEdition")}
+                </MenuItem>
+              ) : null}
+              {canDelete ? (
+                <MenuItem onClick={onDeleteWork} variant="destructive">
+                  <Trash2Icon className="size-3.5" />
+                  {t("common.delete")}
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
+        ) : null}
+      </div>
+    </div>
+  );
+};
+
+const LibraryCatalogueList = ({
+  allWorksCount,
+  filteredWorks,
+  worksView,
+  canCreate,
+  canDelete,
+  selectedWorkId,
+  onOpenImportPicker,
+  onOpenCreate,
+  onSelectInspect,
+  onUploadEdition,
+  onDeleteWork,
+}: {
+  allWorksCount: number;
+  filteredWorks: readonly LibraryInspectorWork[];
+  worksView: ReturnType<typeof queryView>;
+  canCreate: boolean;
+  canDelete: boolean;
+  selectedWorkId: string | null;
+  onOpenImportPicker: () => void;
+  onOpenCreate: () => void;
+  onSelectInspect: (workId: string) => void;
+  onUploadEdition: (work: LibraryInspectorWork) => void;
+  onDeleteWork: (work: LibraryInspectorWork) => void;
+}) => {
+  const t = useTranslations();
+
+  if (worksView.type !== "items" && worksView.type !== "empty") {
+    return (
+      <QueryViewFeedback
+        message={t("common.unexpectedError")}
+        view={worksView}
+      />
+    );
+  }
+
+  if (allWorksCount === 0) {
+    return (
+      <div className="bg-muted/15 mx-auto my-12 flex max-w-xl flex-col items-center justify-center gap-4 rounded-lg border border-dashed px-8 py-14 text-center">
+        <div className="bg-muted flex size-11 items-center justify-center rounded-full">
+          <LibraryIcon className="text-muted-foreground size-5" />
+        </div>
+        <div className="space-y-1">
+          <p className="text-sm font-semibold">
+            {t("internalLibrary.dropEmptyTitle")}
+          </p>
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            {t("internalLibrary.dropEmptyDescription")}
+          </p>
+        </div>
+        {canCreate ? (
+          <div className="flex items-center gap-2">
+            <Button onClick={onOpenImportPicker} size="sm">
+              <UploadIcon className="size-3.5" />
+              {t("internalLibrary.chooseFiles")}
+            </Button>
+            <Button onClick={onOpenCreate} size="sm" variant="outline">
+              {t("internalLibrary.addManually")}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (filteredWorks.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
+        <p className="text-sm font-medium">
+          {t("internalLibrary.noMatchingBooks")}
+        </p>
+        <p className="text-muted-foreground text-xs">
+          {t("internalLibrary.noMatchingBooksHint")}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="divide-y rounded-md border">
+      {filteredWorks.map((work) => (
+        <LibraryWorkRow
+          key={work.id}
+          canCreate={canCreate}
+          canDelete={canDelete}
+          isSelected={selectedWorkId === work.id}
+          onDeleteWork={() => onDeleteWork(work)}
+          onSelectInspect={() => onSelectInspect(work.id)}
+          onUploadEdition={() => onUploadEdition(work)}
+          work={work}
+        />
+      ))}
+    </div>
+  );
+};
+
+const LibraryCatalogueHeader = ({
+  allWorksCount,
+  commentariesCount,
+  referencesCount,
+  processingCount,
+  canCreate,
+  isInspecting,
+  activeTab,
+  searchQuery,
+  jurisdictions,
+  jurisdictionFilter,
+  sortBy,
+  onPickFiles,
+  onOpenCreate,
+  onTabChange,
+  onSearchChange,
+  onJurisdictionChange,
+  onSortChange,
+}: {
+  allWorksCount: number;
+  commentariesCount: number;
+  referencesCount: number;
+  processingCount: number;
+  canCreate: boolean;
+  isInspecting: boolean;
+  activeTab: LibraryTab;
+  searchQuery: string;
+  jurisdictions: readonly string[];
+  jurisdictionFilter: string;
+  sortBy: LibrarySort;
+  onPickFiles: () => void;
+  onOpenCreate: () => void;
+  onTabChange: (tab: LibraryTab) => void;
+  onSearchChange: (value: string) => void;
+  onJurisdictionChange: (value: string) => void;
+  onSortChange: (value: LibrarySort) => void;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+
+  return (
+    <header className="flex flex-col gap-3 border-b px-6 pt-5 pb-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-lg font-semibold tracking-tight">
+            {t("internalLibrary.title")}
+          </h1>
+          <span className="text-muted-foreground text-xs">
+            {t("internalLibrary.worksCount", { count: allWorksCount })}
+          </span>
+        </div>
+
+        {canCreate ? (
+          <div className="flex items-center gap-2">
+            <Button
+              disabled={isInspecting}
+              disabledReason={t("internalLibrary.inspecting")}
+              onClick={onPickFiles}
+              size="sm"
+            >
+              <UploadIcon className="size-3.5" />
+              {isInspecting
+                ? t("internalLibrary.inspecting")
+                : t("internalLibrary.importBooks")}
+            </Button>
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("common.actions")}
+                    size="icon-sm"
+                    variant="outline"
+                  />
+                }
+              >
+                <MoreHorizontalIcon className="size-4" />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem onClick={onOpenCreate}>
+                  <PlusIcon className="size-3.5" />
+                  {t("internalLibrary.createEmptyWork")}
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav
+          aria-label={t("internalLibrary.title")}
+          className="flex items-center gap-1"
+        >
+          {(
+            [
+              {
+                id: "all",
+                label: t("internalLibrary.allBooks"),
+                count: allWorksCount,
+              },
+              {
+                id: "commentaries",
+                label: t("internalLibrary.commentariesTab"),
+                count: commentariesCount,
+              },
+              {
+                id: "references",
+                label: t("internalLibrary.referencesTab"),
+                count: referencesCount,
+              },
+              ...(processingCount > 0
+                ? [
+                    {
+                      id: "processing" as const,
+                      label: t("internalLibrary.processingTab"),
+                      count: processingCount,
+                    },
+                  ]
+                : []),
+            ] as const
+          ).map((tab) => (
+            <Button
+              key={tab.id}
+              onClick={() => onTabChange(tab.id)}
+              size="xs"
+              variant={activeTab === tab.id ? "secondary" : "ghost"}
+            >
+              <span>{tab.label}</span>
+              <span className="text-muted-foreground text-2xs tabular-nums">
+                {format.number(tab.count)}
+              </span>
+            </Button>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <div className="w-64">
+            <Input
+              onChange={(event) => onSearchChange(event.target.value)}
+              placeholder={t("internalLibrary.searchBooksPlaceholder")}
+              size="sm"
+              value={searchQuery}
+            />
+          </div>
+
+          {jurisdictions.length > 1 ? (
+            <Select
+              onValueChange={(val) => {
+                if (typeof val === "string") {
+                  onJurisdictionChange(val);
+                }
+              }}
+              value={jurisdictionFilter}
+            >
+              <SelectTrigger size="sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="all">
+                  {t("internalLibrary.allJurisdictions")}
+                </SelectItem>
+                {jurisdictions.map((jur) => (
+                  <SelectItem key={jur} value={jur}>
+                    {jur}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : null}
+
+          <Select
+            onValueChange={(val) => {
+              if (val === "updated" || val === "title" || val === "year") {
+                onSortChange(val);
+              }
+            }}
+            value={sortBy}
+          >
+            <SelectTrigger size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="updated">
+                {t("internalLibrary.sortUpdated")}
+              </SelectItem>
+              <SelectItem value="title">
+                {t("internalLibrary.sortTitle")}
+              </SelectItem>
+              <SelectItem value="year">
+                {t("internalLibrary.sortYear")}
+              </SelectItem>
+            </SelectPopup>
+          </Select>
+        </div>
+      </div>
+    </header>
+  );
+};
+
 const MemberLibraryPage = () => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const organizationId = useAuthenticatedUser().activeOrganizationId;
+  const queryClient = useQueryClient();
+
   const worksQuery = useQuery(libraryWorksOptions(organizationId));
-  const view = queryView(worksQuery);
+  const worksView = queryView(worksQuery);
   const canCreate = usePermissions({ libraryWork: ["create"] });
   const canDelete = usePermissions({ libraryWork: ["delete"] });
 
+  const [activeTab, setActiveTab] = useState<LibraryTab>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [jurisdictionFilter, setJurisdictionFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<LibrarySort>("updated");
+  const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
+
   const [createOpen, setCreateOpen] = useState(false);
-  const [uploadTarget, setUploadTarget] = useState<LibraryWorkItem | null>(
+  const [uploadTarget, setUploadTarget] = useState<LibraryInspectorWork | null>(
     null,
   );
-  const [deleteTarget, setDeleteTarget] = useState<LibraryWorkItem | null>(
+  const [deleteTarget, setDeleteTarget] = useState<LibraryInspectorWork | null>(
     null,
   );
+  const [stagedImport, setStagedImport] = useState<StagedImportPreview | null>(
+    null,
+  );
+
   const invalidate = async () => {
     await queryClient.invalidateQueries({
       queryKey: libraryKeys.all(organizationId),
+    });
+  };
+
+  const inspectDropMutation = useMutation({
+    mutationFn: async (files: File[]) => {
+      const supported = files.filter((file) =>
+        /\.(?:docx|pdf|epub)$/iu.test(file.name),
+      );
+      if (supported.length === 0) {
+        return null;
+      }
+      const filesPayload =
+        supported.length === 1 && supported[0] ? supported[0] : supported;
+      const result = await invokeCapability(
+        "library.imports.previews.create",
+        async (request) =>
+          unwrapApiResponse(
+            await api.library.imports.inspect.post(
+              { files: filesPayload },
+              request,
+            ),
+          ),
+      );
+      return { files: supported, plan: result.plan };
+    },
+    onSuccess: (preview) => {
+      if (!preview) {
+        notifyUserError(
+          new Error(t("internalLibrary.supportedFormatsHint")),
+          t("internalLibrary.supportedFormatsHint"),
+        );
+        return;
+      }
+      setStagedImport(preview);
+    },
+    onError: (error) => {
+      notifyUserError(error, t("common.unexpectedError"));
+    },
+  });
+
+  const { ref: dropRef, isDropTarget } = useExternalFileDrop({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "MemberLibraryPage.useExternalFileDrop",
+    },
+    enabled: canCreate,
+    onDrop: (files) => {
+      inspectDropMutation.mutate(files);
+    },
+  });
+
+  const handlePickFiles = () => {
+    openFilePicker({
+      accept: ACCEPTED_BOOK_TYPES,
+      multiple: true,
+      onPick: (files) => {
+        inspectDropMutation.mutate(files);
+      },
     });
   };
 
@@ -418,6 +981,9 @@ const MemberLibraryPage = () => {
       );
     },
     onSuccess: async () => {
+      if (deleteTarget?.id === selectedWorkId) {
+        setSelectedWorkId(null);
+      }
       setDeleteTarget(null);
       await invalidate();
     },
@@ -425,183 +991,192 @@ const MemberLibraryPage = () => {
       notifyUserError(error, t("common.unexpectedError"));
     },
   });
-  const deleting = deleteWorkMutation.isPending;
-
-  const handleDeleteWork = () => {
-    if (!deleteTarget || deleting) {
-      return;
-    }
-    deleteWorkMutation.mutate(deleteTarget.id);
-  };
 
   if (worksQuery.isLoading) {
     return <LibraryPending />;
   }
 
-  const works = optionalArray(worksQuery.data?.items);
+  const allWorks = optionalArray(worksQuery.data?.items);
+  const jurisdictions = [
+    ...new Set(
+      allWorks
+        .map((w) => w.jurisdiction)
+        .filter((j): j is string => j !== null && j.length > 0),
+    ),
+  ].toSorted(compareCodeUnit);
+
+  const isWorkProcessing = (work: (typeof allWorks)[number]) =>
+    work.editions.some((ed) => {
+      const rev = ed.latestRevision;
+      if (!rev) {
+        return false;
+      }
+      return rev.parseStatus !== "ready" || rev.citationStatus !== "ready";
+    });
+
+  const processingCount = allWorks.filter(isWorkProcessing).length;
+  const commentariesCount = allWorks.filter(
+    (w) => w.workKind === "commentary",
+  ).length;
+  const referencesCount = allWorks.filter(
+    (w) => w.workKind !== "commentary",
+  ).length;
+
+  const queryMatcher = createSearchQueryMatcher(searchQuery);
+  const filteredWorks = allWorks
+    .filter((work) => {
+      if (activeTab === "commentaries" && work.workKind !== "commentary") {
+        return false;
+      }
+      if (activeTab === "references" && work.workKind === "commentary") {
+        return false;
+      }
+      if (activeTab === "processing" && !isWorkProcessing(work)) {
+        return false;
+      }
+      if (
+        jurisdictionFilter !== "all" &&
+        work.jurisdiction !== jurisdictionFilter
+      ) {
+        return false;
+      }
+      const statuteChip = formatStatuteEliChip(work.primaryActEli) ?? "";
+      const haystack = [
+        work.title,
+        work.authors.join(" "),
+        work.primaryActEli ?? "",
+        statuteChip,
+        ...work.editions.map((ed) => ed.editionLabel),
+      ].join(" ");
+      return queryMatcher(haystack);
+    })
+    .toSorted((a, b) => {
+      if (sortBy === "title") {
+        return compareCodeUnit(a.title, b.title);
+      }
+      if (sortBy === "year") {
+        const yearA = a.editions.at(0)?.publicationYear ?? 0;
+        const yearB = b.editions.at(0)?.publicationYear ?? 0;
+        return yearB - yearA;
+      }
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
+
+  const selectedWork =
+    selectedWorkId !== null
+      ? (allWorks.find((w) => w.id === selectedWorkId) ?? null)
+      : null;
 
   return (
-    <ScrollArea className="h-full">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8">
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-xl font-semibold tracking-tight">
-              {t("internalLibrary.title")}
-            </h1>
-            <p className="text-muted-foreground text-sm">
-              {t("internalLibrary.description")}
-            </p>
-          </div>
-          {canCreate ? (
-            <Button
-              onClick={() => {
-                setCreateOpen(true);
-              }}
-              size="sm"
-            >
-              <PlusIcon className="size-4" />
-              {t("internalLibrary.newWork")}
-            </Button>
-          ) : null}
+    <div ref={dropRef} className="relative flex h-full min-h-0 w-full">
+      {isDropTarget ? (
+        <div className="bg-background/90 border-primary pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed backdrop-blur-xs">
+          <UploadIcon className="text-primary size-8" />
+          <p className="text-base font-semibold">
+            {t("internalLibrary.dropOverlayTitle")}
+          </p>
+          <p className="text-muted-foreground text-xs">
+            {t("internalLibrary.dropOverlayHint")}
+          </p>
         </div>
+      ) : null}
 
-        {view.type === "error" ? (
-          <QueryViewFeedback message={t("internalLibrary.title")} view={view} />
-        ) : null}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <LibraryCatalogueHeader
+          activeTab={activeTab}
+          allWorksCount={allWorks.length}
+          canCreate={canCreate}
+          commentariesCount={commentariesCount}
+          isInspecting={inspectDropMutation.isPending}
+          jurisdictionFilter={jurisdictionFilter}
+          jurisdictions={jurisdictions}
+          onJurisdictionChange={setJurisdictionFilter}
+          onOpenCreate={() => setCreateOpen(true)}
+          onPickFiles={handlePickFiles}
+          onSearchChange={setSearchQuery}
+          onSortChange={setSortBy}
+          onTabChange={setActiveTab}
+          processingCount={processingCount}
+          referencesCount={referencesCount}
+          searchQuery={searchQuery}
+          sortBy={sortBy}
+        />
 
-        {view.type !== "error" && works.length === 0 ? (
-          <div className="text-muted-foreground rounded-lg border border-dashed p-8 text-center text-sm">
-            {t("internalLibrary.empty")}
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="px-6 py-4">
+            <LibraryCatalogueList
+              allWorksCount={allWorks.length}
+              canCreate={canCreate}
+              canDelete={canDelete}
+              filteredWorks={filteredWorks}
+              onDeleteWork={(work) => setDeleteTarget(work)}
+              onOpenCreate={() => setCreateOpen(true)}
+              onOpenImportPicker={handlePickFiles}
+              onSelectInspect={(workId) =>
+                setSelectedWorkId(selectedWorkId === workId ? null : workId)
+              }
+              onUploadEdition={(work) => setUploadTarget(work)}
+              selectedWorkId={selectedWorkId}
+              worksView={worksView}
+            />
           </div>
-        ) : null}
-
-        {view.type !== "error" && works.length > 0 ? (
-          <div className="flex flex-col divide-y rounded-lg border">
-            {works.map((work) => (
-              <div key={work.id} className="flex flex-col gap-3 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{work.title}</span>
-                      <Badge>{work.workKind}</Badge>
-                      {work.jurisdiction ? (
-                        <Badge>{work.jurisdiction}</Badge>
-                      ) : null}
-                    </div>
-                    {work.authors.length > 0 ? (
-                      <p className="text-muted-foreground text-xs">
-                        {work.authors.join(", ")}
-                      </p>
-                    ) : null}
-                    {work.primaryActEli ? (
-                      <p className="text-muted-foreground font-mono text-xs">
-                        {work.primaryActEli}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {canCreate ? (
-                      <Button
-                        onClick={() => {
-                          setUploadTarget(work);
-                        }}
-                        size="sm"
-                        variant="outline"
-                      >
-                        <UploadIcon className="size-4" />
-                        {t("internalLibrary.uploadEdition")}
-                      </Button>
-                    ) : null}
-                    {canDelete ? (
-                      <Button
-                        aria-label={t("common.delete")}
-                        onClick={() => {
-                          setDeleteTarget(work);
-                        }}
-                        size="icon-sm"
-                        variant="ghost"
-                      >
-                        <Trash2Icon className="size-4" />
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-
-                {work.editions.length === 0 ? (
-                  <p className="text-muted-foreground text-xs">
-                    {t("internalLibrary.noEditions")}
-                  </p>
-                ) : (
-                  <div className="flex flex-col gap-1.5 ps-2">
-                    {work.editions.map((edition) => (
-                      <div
-                        key={edition.id}
-                        className="bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-1.5 text-xs"
-                      >
-                        {edition.activeRevisionId ? (
-                          <Link
-                            className="font-medium underline-offset-4 hover:underline"
-                            params={{
-                              editionId: edition.id,
-                              workId: work.id,
-                            }}
-                            to="/knowledge/library/$workId/$editionId"
-                          >
-                            {edition.editionLabel} · {edition.sourceFilename}
-                          </Link>
-                        ) : (
-                          <span className="font-medium">
-                            {edition.editionLabel} · {edition.sourceFilename}
-                          </span>
-                        )}
-                        {edition.latestRevision ? (
-                          <div className="flex items-center gap-1.5">
-                            <Badge>{edition.latestRevision.parseStatus}</Badge>
-                            <Badge>
-                              {edition.latestRevision.citationStatus}
-                            </Badge>
-                          </div>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : null}
-
-        <CreateWorkDialog
-          onCreated={invalidate}
-          onOpenChange={setCreateOpen}
-          open={createOpen}
-        />
-
-        <UploadEditionDialog
-          onClose={() => {
-            setUploadTarget(null);
-          }}
-          onUploaded={invalidate}
-          work={uploadTarget}
-        />
-
-        <DestructiveConfirmDialog
-          cancelLabel={t("common.cancel")}
-          confirmLabel={t("common.delete")}
-          confirmation={deleteTarget?.title ?? ""}
-          description={t("internalLibrary.deleteConfirmDescription")}
-          inputLabel={t("clauses.titleLabel")}
-          onConfirm={handleDeleteWork}
-          onOpenChange={(open) => {
-            if (!open) {
-              setDeleteTarget(null);
-            }
-          }}
-          open={deleteTarget !== null}
-          title={t("internalLibrary.deleteConfirmTitle")}
-        />
+        </ScrollArea>
       </div>
-    </ScrollArea>
+
+      {selectedWork ? (
+        <LibraryWorkInspector
+          canCreate={canCreate}
+          onClose={() => setSelectedWorkId(null)}
+          onUploadEdition={(work) => setUploadTarget(work)}
+          work={selectedWork}
+        />
+      ) : null}
+
+      <LibraryImportStagingDialog
+        key={
+          stagedImport
+            ? stagedImport.files.map((f) => f.name).join(",")
+            : "empty"
+        }
+        existingWorks={allWorks}
+        onClose={() => setStagedImport(null)}
+        onCommitted={invalidate}
+        preview={stagedImport}
+      />
+
+      <CreateWorkDialog
+        onCreated={invalidate}
+        onOpenChange={setCreateOpen}
+        open={createOpen}
+      />
+
+      <UploadEditionDialog
+        onClose={() => setUploadTarget(null)}
+        onUploaded={invalidate}
+        work={uploadTarget}
+      />
+
+      <DestructiveConfirmDialog
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("common.delete")}
+        confirmation={deleteTarget?.title ?? ""}
+        description={t("internalLibrary.deleteConfirmDescription")}
+        inputLabel={t("clauses.titleLabel")}
+        onConfirm={() => {
+          if (!deleteTarget || deleteWorkMutation.isPending) {
+            return;
+          }
+          deleteWorkMutation.mutate(deleteTarget.id);
+        }}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTarget(null);
+          }
+        }}
+        open={deleteTarget !== null}
+        title={t("internalLibrary.deleteConfirmTitle")}
+      />
+    </div>
   );
 };
 

@@ -1,0 +1,215 @@
+import { Link } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
+
+import { Badge } from "@stll/ui/badge";
+import { Button } from "@stll/ui/button";
+import {
+  BookTextIcon,
+  CalendarIcon,
+  FileTextIcon,
+  LibraryIcon,
+  UploadIcon,
+  XIcon,
+} from "@stll/ui/icons";
+import { ScrollArea } from "@stll/ui/scroll-area";
+import { StatusMark } from "@stll/ui/status-mark";
+import { TruncatedText } from "@stll/ui/truncated-text";
+
+import {
+  formatStatuteEliChip,
+  formatWorkKindLabel,
+  presentLibraryRevisionStatus,
+} from "@/features/library/library-presentation";
+import { useFormatter } from "@/i18n/formatting-context";
+
+export type LibraryInspectorWork = {
+  id: string;
+  title: string;
+  authors: string[];
+  workKind: string;
+  jurisdiction: string | null;
+  primaryActEli: string | null;
+  editions: {
+    id: string;
+    editionLabel: string;
+    publicationYear: number | null;
+    publisher?: string | null;
+    isbn?: string | null;
+    editorialCutoffDate?: string | null;
+    sourceFilename: string;
+    activeRevisionId: string | null;
+    latestRevision: {
+      id: string;
+      parseStatus: string;
+      citationStatus: string;
+    } | null;
+  }[];
+};
+
+export const LibraryWorkInspector = ({
+  work,
+  canCreate,
+  onClose,
+  onUploadEdition,
+}: {
+  work: LibraryInspectorWork;
+  canCreate: boolean;
+  onClose: () => void;
+  onUploadEdition: (work: LibraryInspectorWork) => void;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const statuteChip = formatStatuteEliChip(work.primaryActEli);
+  const readableEdition = work.editions.find(
+    (edition) => edition.activeRevisionId !== null,
+  );
+
+  return (
+    <aside className="bg-background flex w-80 shrink-0 flex-col border-s">
+      <div className="flex items-center justify-between border-b px-4 py-3">
+        <span className="text-xs font-semibold tracking-wide uppercase">
+          {t("internalLibrary.bookDetails")}
+        </span>
+        <Button
+          aria-label={t("common.close")}
+          onClick={onClose}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <XIcon className="size-3.5" />
+        </Button>
+      </div>
+
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="flex flex-col gap-5 p-4">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-1.5">
+              <Badge>{formatWorkKindLabel(work.workKind)}</Badge>
+              {work.jurisdiction ? <Badge>{work.jurisdiction}</Badge> : null}
+            </div>
+            <h2 className="text-sm leading-snug font-semibold">{work.title}</h2>
+            {work.authors.length > 0 ? (
+              <p className="text-muted-foreground text-xs">
+                {work.authors.join(", ")}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {readableEdition ? (
+              <Button
+                className="flex-1"
+                render={
+                  <Link
+                    params={{ editionId: readableEdition.id, workId: work.id }}
+                    to="/knowledge/library/$workId/$editionId"
+                  />
+                }
+                size="sm"
+              >
+                <LibraryIcon className="size-3.5" />
+                {t("internalLibrary.openReader")}
+              </Button>
+            ) : null}
+            {canCreate ? (
+              <Button
+                onClick={() => onUploadEdition(work)}
+                size="sm"
+                variant="outline"
+              >
+                <UploadIcon className="size-3.5" />
+                {t("internalLibrary.addEdition")}
+              </Button>
+            ) : null}
+          </div>
+
+          {statuteChip ? (
+            <div className="flex flex-col gap-1 rounded-md border px-3 py-2.5 text-xs">
+              <span className="text-muted-foreground text-2xs flex items-center gap-1.5 font-medium">
+                <BookTextIcon className="size-3" />
+                {t("internalLibrary.primaryStatuteLabel")}
+              </span>
+              <span className="font-medium">{statuteChip}</span>
+              <span className="text-muted-foreground text-2xs font-mono">
+                {work.primaryActEli}
+              </span>
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-2">
+            <span className="text-muted-foreground text-2xs font-semibold tracking-wide uppercase">
+              {t("internalLibrary.editionsHeading")} (
+              {format.number(work.editions.length)})
+            </span>
+            {work.editions.length === 0 ? (
+              <p className="text-muted-foreground text-xs">
+                {t("internalLibrary.noEditions")}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {work.editions.map((edition) => {
+                  const status = edition.latestRevision
+                    ? presentLibraryRevisionStatus(edition.latestRevision)
+                    : null;
+                  return (
+                    <li
+                      key={edition.id}
+                      className="flex flex-col gap-1.5 rounded-md border p-3 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        {edition.activeRevisionId ? (
+                          <Link
+                            className="font-medium hover:underline"
+                            params={{ editionId: edition.id, workId: work.id }}
+                            to="/knowledge/library/$workId/$editionId"
+                          >
+                            {edition.editionLabel}
+                          </Link>
+                        ) : (
+                          <span className="font-medium">
+                            {edition.editionLabel}
+                          </span>
+                        )}
+                        {status?.showInList ? (
+                          <span className="text-muted-foreground text-2xs flex items-center gap-1">
+                            <StatusMark status={status.markStatus} />
+                            {status.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="text-muted-foreground text-2xs flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        {edition.publisher ? (
+                          <span>{edition.publisher}</span>
+                        ) : null}
+                        {edition.publicationYear !== null ? (
+                          <span>{String(edition.publicationYear)}</span>
+                        ) : null}
+                        {edition.isbn ? (
+                          <span className="font-mono">
+                            {t("internalLibrary.isbnLabel")} {edition.isbn}
+                          </span>
+                        ) : null}
+                      </div>
+                      {edition.editorialCutoffDate ? (
+                        <div className="text-muted-foreground text-2xs flex items-center gap-1">
+                          <CalendarIcon className="size-3" />
+                          {t("internalLibrary.legalStateAsOf", {
+                            date: edition.editorialCutoffDate,
+                          })}
+                        </div>
+                      ) : null}
+                      <div className="text-muted-foreground text-2xs flex items-center gap-1">
+                        <FileTextIcon className="size-3 shrink-0" />
+                        <TruncatedText>{edition.sourceFilename}</TruncatedText>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+      </ScrollArea>
+    </aside>
+  );
+};

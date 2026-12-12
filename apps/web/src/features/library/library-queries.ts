@@ -33,6 +33,17 @@ export const libraryKeys = {
       editionId,
       sectionId,
     ] as const,
+  sectionCitations: (
+    organizationId: string,
+    editionId: string,
+    sectionId: string,
+  ) =>
+    [
+      ...libraryKeys.all(organizationId),
+      "citations",
+      editionId,
+      sectionId,
+    ] as const,
   provisionBacklinks: (
     organizationId: string,
     jurisdiction: string,
@@ -161,6 +172,31 @@ export const librarySectionAnnotationsOptions = ({
           .annotations.get({ query: {}, fetch: { signal } }),
       ),
     staleTime: STALE_TIME.ONE.MINUTE,
+  });
+
+export const librarySectionCitationsOptions = ({
+  organizationId,
+  editionId,
+  sectionId,
+}: {
+  organizationId: string;
+  editionId: string;
+  sectionId: string;
+}) =>
+  queryOptions({
+    queryKey: libraryKeys.sectionCitations(
+      organizationId,
+      editionId,
+      sectionId,
+    ),
+    queryFn: async ({ signal }) =>
+      unwrapApiResponse(
+        await api.library
+          .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+          .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+          .citations.get({ fetch: { signal } }),
+      ),
+    staleTime: STALE_TIME.FIVE.MINUTES,
   });
 
 export const libraryProvisionBacklinksOptions = ({

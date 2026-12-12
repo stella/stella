@@ -40,9 +40,10 @@ import {
   LIBRARY_PDF_PROCESSOR_VERSION,
 } from "./ingest-pdf";
 
-type IngestBookError = IngestDocxError | IngestPdfError | IngestEpubError;
+export type IngestBookError =
+  IngestDocxError | IngestPdfError | IngestEpubError;
 
-const ingestLibrarySourceFile = async (
+export const ingestLibrarySourceFile = async (
   file: ScannedFile,
 ): Promise<{
   result: Result<IngestedLibraryBook, IngestBookError>;
@@ -80,7 +81,7 @@ const bindTocSectionIds = (
     children: bindTocSectionIds(node.children, idBySlug),
   }));
 
-const extractAndPersistCitations = async ({
+export const extractAndPersistCitations = async ({
   safeDb,
   organizationId,
   editionId,
@@ -202,7 +203,7 @@ export type ProcessedLibraryRevision = {
   blockCount: number;
 };
 
-const markRevisionParseFailed = async ({
+export const markRevisionParseFailed = async ({
   safeDb,
   organizationId,
   revisionId,

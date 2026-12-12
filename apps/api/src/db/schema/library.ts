@@ -139,6 +139,7 @@ export const libraryEditions = p.pgTable(
     /** Human-readable edition label (e.g. "2nd edition, 2025"). */
     editionLabel: p.varchar("edition_label", { length: 128 }).notNull(),
     publicationYear: p.integer("publication_year"),
+    publisher: p.varchar({ length: 160 }),
     isbn: p.varchar({ length: 32 }),
     /** Optional edition-level override for the commented statute ELI. */
     primaryActEliOverride: p.varchar("primary_act_eli_override", {
@@ -262,6 +263,137 @@ export const libraryRevisions = p.pgTable(
 );
 
 /**
+ * Deterministic metadata snapshot extracted from one scanned library source
+ * file before or during import, preserving provenance per field.
+ */
+export type LibraryDerivedMetadataSnapshot = {
+  title: string | null;
+  authors: string[];
+  editionLabel: string | null;
+  publicationYear: number | null;
+  publisher: string | null;
+  isbn: string | null;
+  language: string | null;
+  jurisdiction: string | null;
+  primaryActEli: string | null;
+  partLabel: string | null;
+  volumeLabel: string | null;
+};
+
+/**
+ * Immutable scanned source file belonging to an organization's internal
+ * library. Referenced by one or more `library_revision_parts` so multi-file
+ * books (volumes or chapter-per-file commentaries) can be assembled, reordered,
+ * or partially replaced without duplicating stored bytes.
+ */
+export const librarySourceFiles = p.pgTable(
+  "library_source_files",
+  {
+    id: pUuid<"librarySourceFile">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    objectKey: p.varchar("object_key", { length: 512 }).notNull(),
+    scanState: storedFileScanState(),
+    sha256Hex: p.varchar("sha256_hex", { length: 64 }).notNull(),
+    mime: p.varchar({ length: 128 }).notNull(),
+    filename: p.varchar({ length: 256 }).notNull(),
+    byteSize: p.integer("byte_size").notNull(),
+    derivedMetadata: jsonb(
+      "derived_metadata",
+    ).$type<LibraryDerivedMetadataSnapshot | null>(),
+    createdBy: p
+      .text("created_by")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p
+      .uniqueIndex("library_source_files_org_id_uidx")
+      .on(table.organizationId, table.id),
+    p
+      .index("library_source_files_org_sha_idx")
+      .on(table.organizationId, table.sha256Hex),
+    storedFileScanStateCheck(
+      "library_source_files_scan_state_check",
+      table.scanState,
+    ),
+    p.check(
+      "library_source_files_object_key_org_check",
+      sql`starts_with(${table.objectKey}, ${table.organizationId} || '/')`,
+    ),
+    p.check(
+      "library_source_files_byte_size_positive_check",
+      sql`${table.byteSize} > 0`,
+    ),
+    ...orgPolicies(),
+  ],
+);
+
+/**
+ * Revision-owned ordered part manifest joining a `library_revisions` snapshot
+ * to one or more immutable `library_source_files`. Replacing or appending a
+ * single chapter creates a new revision while leaving the active revision
+ * untouched until publication completes.
+ */
+export const libraryRevisionParts = p.pgTable(
+  "library_revision_parts",
+  {
+    id: pUuid<"libraryRevisionPart">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    editionId: safeUuid<"libraryEdition">("edition_id").notNull(),
+    revisionId: safeUuid<"libraryRevision">("revision_id").notNull(),
+    sourceFileId: safeUuid<"librarySourceFile">("source_file_id").notNull(),
+    /** Stable logical part identifier preserved across partial re-uploads (e.g. "p-001"). */
+    logicalPartId: p.varchar("logical_part_id", { length: 64 }).notNull(),
+    ordinal: p.integer().notNull(),
+    partLabel: p.varchar("part_label", { length: 256 }).notNull(),
+    volumeLabel: p.varchar("volume_label", { length: 128 }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p
+      .foreignKey({
+        name: "library_revision_parts_org_revision_fk",
+        columns: [table.organizationId, table.editionId, table.revisionId],
+        foreignColumns: [
+          libraryRevisions.organizationId,
+          libraryRevisions.editionId,
+          libraryRevisions.id,
+        ],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "library_revision_parts_org_source_file_fk",
+        columns: [table.organizationId, table.sourceFileId],
+        foreignColumns: [
+          librarySourceFiles.organizationId,
+          librarySourceFiles.id,
+        ],
+      })
+      .onDelete("cascade"),
+    p
+      .uniqueIndex("library_revision_parts_revision_ordinal_uidx")
+      .on(table.revisionId, table.ordinal),
+    p
+      .uniqueIndex("library_revision_parts_revision_logical_part_uidx")
+      .on(table.revisionId, table.logicalPartId),
+    p
+      .index("library_revision_parts_org_source_file_idx")
+      .on(table.organizationId, table.sourceFileId),
+    p.check(
+      "library_revision_parts_ordinal_nonnegative_check",
+      sql`${table.ordinal} >= 0`,
+    ),
+    ...orgPolicies(),
+  ],
+);
+
+/**
  * Durable worker queue entry for parsing or extracting citations from one
  * library revision, independent of matter-bound document processing runs.
  */
@@ -349,6 +481,9 @@ export const librarySections = p.pgTable(
     searchVector: tsvector("search_vector"),
     /** Optional section-level statute ELI override for implicit citation resolution. */
     scopeActEli: p.varchar("scope_act_eli", { length: 512 }),
+    /** Optional provenance pointing to the immutable source file & logical part that produced this shard. */
+    sourceFileId: safeUuid<"librarySourceFile">("source_file_id"),
+    logicalPartId: p.varchar("logical_part_id", { length: 64 }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
