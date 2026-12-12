@@ -72,7 +72,12 @@ const importsOf = (source: string): string[] =>
   ].map((match) => match[1] ?? "");
 
 const connectionModules = readdirSync(path.join(SOURCE_ROOT, "connection"))
-  .filter((name) => /\.tsx?$/u.test(name) && !name.includes(".test."))
+  .filter(
+    (name) =>
+      /\.tsx?$/u.test(name) &&
+      !name.includes(".test.") &&
+      !name.includes(".tear."),
+  )
   .toSorted();
 
 describe("the connection layer", () => {
@@ -573,7 +578,12 @@ describe("the bar glyphs", () => {
 /** Every module the app bundles: tests run under Bun, never on the phone. */
 const appModules = readdirSync(SOURCE_ROOT, { recursive: true })
   .map(String)
-  .filter((name) => /\.tsx?$/u.test(name) && !name.includes(".test."))
+  .filter(
+    (name) =>
+      /\.tsx?$/u.test(name) &&
+      !name.includes(".test.") &&
+      !name.includes(".tear."),
+  )
   .toSorted();
 
 describe("the app's JavaScript engine", () => {

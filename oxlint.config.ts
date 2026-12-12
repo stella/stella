@@ -5908,7 +5908,7 @@ const config = defineConfig({
       // Tests stub fetch with real responses and stay out of scope.
       files: ["apps/mobile/src/**/*.{ts,tsx}"],
       excludeFiles: [
-        "**/*.{test,spec}.{ts,tsx}",
+        "**/*.{test,spec,tear}.{ts,tsx}",
         "**/__tests__/**",
         "**/test-support/**",
       ],

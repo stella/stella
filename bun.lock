@@ -488,6 +488,7 @@
         "yjs": "catalog:",
       },
       "devDependencies": {
+        "@anomaly/tear": "catalog:",
         "@babel/core": "^7.29.17",
         "@expo/fingerprint": "~0.22.0",
         "@stll/property-testing": "workspace:*",
