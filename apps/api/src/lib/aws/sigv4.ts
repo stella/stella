@@ -4,7 +4,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { type AwsRuntimeEnv, readAwsRuntimeEnv } from "@/api/env-aws";
-import { safeAwsServiceFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import { safeAwsServiceFetchBytes } from "@/api/lib/safe-outbound-fetch";
 import type { SafeOutboundFetchResponse } from "@/api/lib/safe-outbound-fetch";
 
 type AwsCredentials = {

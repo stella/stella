@@ -716,6 +716,7 @@ export const TAGGED_FAILURE_REASON = {
   unreadable_page: "tagged_failure",
   unsupported_format: "publisher_resource_limit",
   upstream_unavailable: "upstream_unavailable",
+  AwsRequestError: "upstream_unavailable",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(
