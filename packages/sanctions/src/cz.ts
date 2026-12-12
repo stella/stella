@@ -137,9 +137,15 @@ const variants = (value: string): string[] =>
     .map((part) => part.trim())
     .filter((part) => part !== "");
 
+const SCRIPT_PATTERNS: readonly (readonly [string, RegExp])[] = [
+  ["Cyrillic", /\p{Script=Cyrillic}/u],
+  ["Georgian", /\p{Script=Georgian}/u],
+  ["Arabic", /\p{Script=Arabic}/u],
+];
+
 const scriptOf = (value: string): string => {
-  for (const script of ["Cyrillic", "Georgian", "Arabic"]) {
-    if (new RegExp(`\\p{Script=${script}}`, "u").test(value)) {
+  for (const [script, pattern] of SCRIPT_PATTERNS) {
+    if (pattern.test(value)) {
       return script;
     }
   }
@@ -153,13 +159,21 @@ const personNames = (
   surnames: string[],
   givenNames: string[],
 ): SanctionsName[] => {
+  const givenByScript = new Map<string, string[]>();
+  for (const given of givenNames) {
+    const script = scriptOf(given);
+    const bucket = givenByScript.get(script);
+    if (bucket) {
+      bucket.push(given);
+    } else {
+      givenByScript.set(script, [given]);
+    }
+  }
+  const fallbackGiven = givenNames.slice(0, 1);
   const names = new Set<string>();
   for (const surname of surnames) {
-    const script = scriptOf(surname);
-    const sameScript = givenNames.filter((given) => scriptOf(given) === script);
-    for (const given of sameScript.length > 0
-      ? sameScript
-      : givenNames.slice(0, 1)) {
+    const sameScript = givenByScript.get(scriptOf(surname));
+    for (const given of sameScript ?? fallbackGiven) {
       names.add(`${given} ${surname}`);
     }
   }

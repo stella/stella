@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -372,7 +372,7 @@ export const listConflictChecks = async ({
         title: conflictChecks.title,
         outcome: conflictChecks.outcome,
         decision: conflictChecks.decision,
-        parties: conflictChecks.parties,
+        partyCount: sql<number>`jsonb_array_length(${conflictChecks.parties})::int`,
         createdAt: conflictChecks.createdAt,
         createdAtCursor:
           conflictCheckCursor.cursorValue.as("created_at_cursor"),
@@ -411,7 +411,7 @@ export const listConflictChecks = async ({
         decision: row.decision,
         workspaceId: row.workspaceId,
         createdAt: row.createdAt.toISOString(),
-        partyCount: row.parties.length,
+        partyCount: row.partyCount,
         runBy:
           row.runBy === null || row.runByName === null
             ? null
