@@ -134,6 +134,7 @@ export const measureRequestWork = async <T>({
   onRead = () => undefined,
 }: MeasureRequestWorkOptions<T>): Promise<RequestWork<T>> => {
   const measured = await measureJobStatements({
+    label,
     database,
     // Pages are the gate here; time is not resampled.
     overTimeAllowance: () => false,
