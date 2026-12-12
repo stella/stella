@@ -1,0 +1,80 @@
+import * as v from "valibot";
+
+import {
+  LIBRARY_EDITION_LABEL_MAX_LENGTH,
+  LIBRARY_ELI_MAX_LENGTH,
+  LIBRARY_ISBN_MAX_LENGTH,
+  LIBRARY_WORK_AUTHOR_MAX_LENGTH,
+  LIBRARY_WORK_AUTHORS_MAX_COUNT,
+  LIBRARY_WORK_KINDS,
+  LIBRARY_WORK_TITLE_MAX_LENGTH,
+} from "@stll/api-contract/library";
+
+import { resourceIdSchema } from "@/api/lib/custom-schema";
+
+const trimmedString = (maxLength: number) =>
+  v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(maxLength));
+
+const nullableTrimmedString = (maxLength: number) =>
+  v.nullable(trimmedString(maxLength));
+
+export const libraryWorkParamsSchema = v.object({
+  workId: resourceIdSchema("libraryWork", {
+    description: "Library work id",
+  }),
+});
+
+export const createLibraryWorkBodySchema = v.object({
+  title: trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH),
+  authors: v.exactOptional(
+    v.pipe(
+      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
+      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+    ),
+  ),
+  workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
+  language: v.exactOptional(nullableTrimmedString(16)),
+  jurisdiction: v.exactOptional(nullableTrimmedString(16)),
+  primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
+});
+
+export const updateLibraryWorkBodySchema = v.object({
+  title: v.exactOptional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
+  authors: v.exactOptional(
+    v.pipe(
+      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
+      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+    ),
+  ),
+  workKind: v.exactOptional(v.picklist(LIBRARY_WORK_KINDS)),
+  language: v.exactOptional(nullableTrimmedString(16)),
+  jurisdiction: v.exactOptional(nullableTrimmedString(16)),
+  primaryActEli: v.exactOptional(nullableTrimmedString(LIBRARY_ELI_MAX_LENGTH)),
+});
+
+export const listLibraryWorksQuerySchema = v.object({
+  q: v.exactOptional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
+});
+
+export const uploadEditionMetadataFields = {
+  editionLabel: trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH),
+  publicationYear: v.exactOptional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.regex(/^\d{4}$/u, "Publication year must be a 4-digit year"),
+    ),
+  ),
+  isbn: v.exactOptional(trimmedString(LIBRARY_ISBN_MAX_LENGTH)),
+  primaryActEliOverride: v.exactOptional(trimmedString(LIBRARY_ELI_MAX_LENGTH)),
+  editorialCutoffDate: v.exactOptional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.regex(
+        /^\d{4}-\d{2}-\d{2}$/u,
+        "Editorial cutoff date must be YYYY-MM-DD",
+      ),
+    ),
+  ),
+};

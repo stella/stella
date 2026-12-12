@@ -685,6 +685,23 @@
     "unavailable": "Diese Anleitung ist derzeit nicht verfügbar",
     "whenLabel": "Wann einsetzen:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Autoren",
+    "authorsPlaceholder": "Durch Kommas getrennte Autorennamen",
+    "deleteConfirmDescription": "Dadurch werden das Werk und alle hochgeladenen Auflagen aus der Bibliothek Ihrer Organisation entfernt.",
+    "deleteConfirmTitle": "Werk löschen?",
+    "description": "Interne Kommentare, Monographien und Nachschlagewerke Ihrer Organisation.",
+    "docxOnlyHint": "In dieser Version werden DOCX-Dateien unterstützt; PDF und EPUB folgen.",
+    "editionLabel": "Auflagenbezeichnung",
+    "editionLabelPlaceholder": "2. Auflage, 2025",
+    "empty": "Noch keine Werke in Ihrer Bibliothek.",
+    "newWork": "Werk hinzufügen",
+    "noEditions": "Noch keine Auflagen hochgeladen.",
+    "primaryActEliLabel": "ELI des Hauptgesetzes",
+    "title": "Bibliothek",
+    "uploadEdition": "Auflage hochladen",
+    "workTitlePlaceholder": "Kommentar zum BGB"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Ein Klient",

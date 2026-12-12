@@ -685,6 +685,23 @@
     "unavailable": "Šis vadovas šiuo metu nepasiekiamas",
     "whenLabel": "Kada naudoti:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Autoriai",
+    "authorsPlaceholder": "Kableliais atskirti autorių vardai",
+    "deleteConfirmDescription": "Tai pašalins leidinį ir visus įkeltus leidimus iš jūsų organizacijos bibliotekos.",
+    "deleteConfirmTitle": "Ištrinti leidinį?",
+    "description": "Vidiniai jūsų organizacijos komentarai, monografijos ir žinynai.",
+    "docxOnlyHint": "Šioje versijoje palaikomi DOCX failai; PDF ir EPUB palaikymas bus pridėtas vėliau.",
+    "editionLabel": "Leidimo žymuo",
+    "editionLabelPlaceholder": "2-asis leidimas, 2025",
+    "empty": "Jūsų bibliotekoje dar nėra leidinių.",
+    "newWork": "Pridėti leidinį",
+    "noEditions": "Dar neįkeltas nė vienas leidimas.",
+    "primaryActEliLabel": "Pagrindinio akto ELI",
+    "title": "Biblioteka",
+    "uploadEdition": "Įkelti leidimą",
+    "workTitlePlaceholder": "Civilinio kodekso komentaras"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Vienas klientas",

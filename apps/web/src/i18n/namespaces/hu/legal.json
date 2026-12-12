@@ -685,6 +685,23 @@
     "unavailable": "Ez az útmutató jelenleg nem érhető el",
     "whenLabel": "Mikor használja:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Szerzők",
+    "authorsPlaceholder": "Vesszővel elválasztott szerzőnevek",
+    "deleteConfirmDescription": "Ez eltávolítja a művet és az összes feltöltött kiadást a szervezet könyvtárából.",
+    "deleteConfirmTitle": "Törli a művet?",
+    "description": "A szervezet belső kommentárjai, monográfiái és szakkönyvei.",
+    "docxOnlyHint": "Ebben a kiadásban a DOCX fájlok támogatottak; a PDF és EPUB támogatás hamarosan érkezik.",
+    "editionLabel": "Kiadás megnevezése",
+    "editionLabelPlaceholder": "2. kiadás, 2025",
+    "empty": "Még nincs mű a könyvtárban.",
+    "newWork": "Mű hozzáadása",
+    "noEditions": "Még nincs feltöltött kiadás.",
+    "primaryActEliLabel": "Elsődleges jogszabály ELI",
+    "title": "Könyvtár",
+    "uploadEdition": "Kiadás feltöltése",
+    "workTitlePlaceholder": "Polgári Törvénykönyv kommentár"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Egy ügyfél",

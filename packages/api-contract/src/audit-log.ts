@@ -81,6 +81,8 @@ export const AUDIT_RESOURCE_TYPE = {
   CLAUSE_CATEGORY: "clause_category",
   CLAUSE_TEMPLATE_LINK: "clause_template_link",
   CLAUSE_VARIANT: "clause_variant",
+  LIBRARY_WORK: "library_work",
+  LIBRARY_EDITION: "library_edition",
   CONFLICT_CHECK: "conflict_check",
   CONTACT: "contact",
   CONTACT_DIRECTORY: "contact_directory",

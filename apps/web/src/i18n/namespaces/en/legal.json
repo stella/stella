@@ -685,6 +685,23 @@
     "unavailable": "This guide is not available right now",
     "whenLabel": "When to use it:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Authors",
+    "authorsPlaceholder": "Comma-separated author names",
+    "deleteConfirmDescription": "This removes the work and all uploaded editions from your organization's library.",
+    "deleteConfirmTitle": "Delete reference work?",
+    "description": "Internal commentaries, monographs, and reference books for your organization.",
+    "docxOnlyHint": "DOCX files are supported in this release; PDF and EPUB support is coming next.",
+    "editionLabel": "Edition label",
+    "editionLabelPlaceholder": "2nd edition, 2025",
+    "empty": "No reference works in your library yet.",
+    "newWork": "Add work",
+    "noEditions": "No editions uploaded yet.",
+    "primaryActEliLabel": "Primary statute ELI",
+    "title": "Library",
+    "uploadEdition": "Upload edition",
+    "workTitlePlaceholder": "Civil Code Commentary"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "One client",

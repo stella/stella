@@ -685,6 +685,23 @@
     "unavailable": "Tento průvodce nyní není k dispozici",
     "whenLabel": "Kdy to použít:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Autoři",
+    "authorsPlaceholder": "Jména autorů oddělená čárkou",
+    "deleteConfirmDescription": "Odstraní publikaci i všechna nahraná vydání z knihovny vaší organizace.",
+    "deleteConfirmTitle": "Smazat publikaci?",
+    "description": "Interní komentáře, monografie a odborné publikace vaší organizace.",
+    "docxOnlyHint": "V této verzi jsou podporovány soubory DOCX; podpora PDF a EPUB bude následovat.",
+    "editionLabel": "Označení vydání",
+    "editionLabelPlaceholder": "2. vydání, 2025",
+    "empty": "V knihovně zatím nemáte žádné publikace.",
+    "newWork": "Přidat publikaci",
+    "noEditions": "Zatím nebylo nahráno žádné vydání.",
+    "primaryActEliLabel": "ELI hlavního předpisu",
+    "title": "Knihovna",
+    "uploadEdition": "Nahrát vydání",
+    "workTitlePlaceholder": "Komentář k občanskému zákoníku"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Jeden klient",

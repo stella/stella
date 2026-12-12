@@ -685,6 +685,23 @@
     "unavailable": "Ce guide est indisponible pour le moment",
     "whenLabel": "Quand l'utiliser :"
   },
+  "internalLibrary": {
+    "authorsLabel": "Auteurs",
+    "authorsPlaceholder": "Noms des auteurs séparés par des virgules",
+    "deleteConfirmDescription": "Cette action supprime l'ouvrage et toutes ses éditions téléversées de la bibliothèque de votre organisation.",
+    "deleteConfirmTitle": "Supprimer cet ouvrage ?",
+    "description": "Commentaires internes, monographies et ouvrages de référence de votre organisation.",
+    "docxOnlyHint": "Les fichiers DOCX sont pris en charge dans cette version ; PDF et EPUB suivront.",
+    "editionLabel": "Libellé de l'édition",
+    "editionLabelPlaceholder": "2e édition, 2025",
+    "empty": "Aucun ouvrage de référence dans votre bibliothèque pour le moment.",
+    "newWork": "Ajouter un ouvrage",
+    "noEditions": "Aucune édition téléversée pour le moment.",
+    "primaryActEliLabel": "ELI du texte principal",
+    "title": "Bibliothèque",
+    "uploadEdition": "Téléverser une édition",
+    "workTitlePlaceholder": "Commentaire du Code civil"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Un client",

@@ -685,6 +685,23 @@
     "unavailable": "Tento sprievodca momentálne nie je k dispozícii",
     "whenLabel": "Kedy to použiť:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Autori",
+    "authorsPlaceholder": "Mená autorov oddelené čiarkou",
+    "deleteConfirmDescription": "Odstráni publikáciu aj všetky nahrané vydania z knižnice vašej organizácie.",
+    "deleteConfirmTitle": "Zmazať publikáciu?",
+    "description": "Interné komentáre, monografie a odborné publikácie vašej organizácie.",
+    "docxOnlyHint": "V tejto verzii sú podporované súbory DOCX; podpora PDF a EPUB bude nasledovať.",
+    "editionLabel": "Označenie vydania",
+    "editionLabelPlaceholder": "2. vydanie, 2025",
+    "empty": "V knižnici zatiaľ nemáte žiadne publikácie.",
+    "newWork": "Pridať publikáciu",
+    "noEditions": "Zatím nebolo nahrané žiadne vydanie.",
+    "primaryActEliLabel": "ELI hlavného predpisu",
+    "title": "Knižnica",
+    "uploadEdition": "Nahrať vydanie",
+    "workTitlePlaceholder": "Komentár k Občianskemu zákonníku"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Jeden klient",

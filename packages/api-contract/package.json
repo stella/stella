@@ -63,6 +63,7 @@
     "./mcp-chat-tool-policy": "./src/mcp-chat-tool-policy.gen.ts",
     "./untrusted-content-fence": "./src/untrusted-content-fence.ts",
     "./audit-log": "./src/audit-log.ts",
+    "./library": "./src/library.ts",
     "./legal-holds": "./src/legal-holds.ts",
     "./matter-visibility": "./src/matter-visibility.ts",
     "./model-run-caps": "./src/model-run-caps.ts",

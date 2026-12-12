@@ -1,0 +1,5 @@
+{
+  "row-level-security": "All seven library_* tables are created empty in the same transaction; enabling RLS touches no existing rows or traffic.",
+  "create-policy": "All organization RLS policies are attached to the seven brand-new empty library_* tables created in this transaction.",
+  "add-foreign-key": "Foreign keys on the new empty library_* tables validate zero rows; parent references to organization and user take a brief SHARE ROW EXCLUSIVE lock bounded by the 1s lock_timeout."
+}

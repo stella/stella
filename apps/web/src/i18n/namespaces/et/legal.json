@@ -685,6 +685,23 @@
     "unavailable": "See juhend ei ole praegu saadaval",
     "whenLabel": "Millal kasutada:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Autorid",
+    "authorsPlaceholder": "Komadega eraldatud autorite nimed",
+    "deleteConfirmDescription": "See eemaldab teose ja kõik üles laaditud väljaanded teie organisatsiooni raamatukogust.",
+    "deleteConfirmTitle": "Kas kustutada teos?",
+    "description": "Organisatsiooni sisemised kommentaarid, monograafiad ja teatmeteosed.",
+    "docxOnlyHint": "Selles versioonis on toetatud DOCX-failid; PDF- ja EPUB-tugi lisandub peagi.",
+    "editionLabel": "Väljaande tähis",
+    "editionLabelPlaceholder": "2. väljaanne, 2025",
+    "empty": "Teie raamatukogus ei ole veel ühtegi teost.",
+    "newWork": "Lisa teos",
+    "noEditions": "Ühtegi väljaannet pole veel üles laaditud.",
+    "primaryActEliLabel": "Põhiakti ELI",
+    "title": "Raamatukogu",
+    "uploadEdition": "Laadi väljaanne üles",
+    "workTitlePlaceholder": "Tsiviilseadustiku kommentaar"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Üks klient",

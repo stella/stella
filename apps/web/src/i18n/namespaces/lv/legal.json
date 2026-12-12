@@ -685,6 +685,23 @@
     "unavailable": "Šis ceļvedis pašlaik nav pieejams",
     "whenLabel": "Kad to izmantot:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Autori",
+    "authorsPlaceholder": "Ar komatiem atdalīti autoru vārdi",
+    "deleteConfirmDescription": "Tas noņems darbu un visus augšupielādētos izdevumus no jūsu organizācijas bibliotēkas.",
+    "deleteConfirmTitle": "Dzēst darbu?",
+    "description": "Jūsu organizācijas iekšējie komentāri, monogrāfijas un uzziņu grāmatas.",
+    "docxOnlyHint": "Šajā versijā tiek atbalstīti DOCX faili; PDF un EPUB atbalsts sekos.",
+    "editionLabel": "Izdevuma nosaukums",
+    "editionLabelPlaceholder": "2. izdevums, 2025",
+    "empty": "Jūsu bibliotēkā vēl nav neviena darba.",
+    "newWork": "Pievienot darbu",
+    "noEditions": "Vēl nav augšupielādēts neviens izdevums.",
+    "primaryActEliLabel": "Galvenā tiesību akta ELI",
+    "title": "Bibliotēka",
+    "uploadEdition": "Augšupielādēt izdevumu",
+    "workTitlePlaceholder": "Civillikuma komentārs"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Viens klients",

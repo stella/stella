@@ -685,6 +685,23 @@
     "unavailable": "Esta guía no está disponible en este momento",
     "whenLabel": "Cuándo usarlo:"
   },
+  "internalLibrary": {
+    "authorsLabel": "Autores",
+    "authorsPlaceholder": "Nombres de autores separados por comas",
+    "deleteConfirmDescription": "Esto elimina la obra y todas las ediciones subidas de la biblioteca de la organización.",
+    "deleteConfirmTitle": "¿Eliminar la obra?",
+    "description": "Comentarios internos, monografías y obras de referencia de la organización.",
+    "docxOnlyHint": "En esta versión se admiten archivos DOCX; PDF y EPUB llegarán próximamente.",
+    "editionLabel": "Etiqueta de la edición",
+    "editionLabelPlaceholder": "2.ª edición, 2025",
+    "empty": "Todavía no hay obras de referencia en la biblioteca.",
+    "newWork": "Añadir obra",
+    "noEditions": "Todavía no se ha subido ninguna edición.",
+    "primaryActEliLabel": "ELI de la norma principal",
+    "title": "Biblioteca",
+    "uploadEdition": "Subir edición",
+    "workTitlePlaceholder": "Comentario al Código Civil"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "Un cliente",

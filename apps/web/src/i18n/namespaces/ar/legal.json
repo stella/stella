@@ -685,6 +685,23 @@
     "unavailable": "هذا الدليل غير متوفر في الوقت الحالي",
     "whenLabel": "متى تستخدمه:"
   },
+  "internalLibrary": {
+    "authorsLabel": "المؤلفون",
+    "authorsPlaceholder": "أسماء المؤلفين مفصولة بفواصل",
+    "deleteConfirmDescription": "سيؤدي هذا إلى إزالة المؤلف وجميع الطبعات المرفوعة من مكتبة مؤسستك.",
+    "deleteConfirmTitle": "حذف المؤلف المرجعي؟",
+    "description": "الشروحات الداخلية والدراسات والكتب المرجعية الخاصة بمؤسستك.",
+    "docxOnlyHint": "ملفات DOCX مدعومة في هذا الإصدار؛ وسيتبعها دعم PDF وEPUB.",
+    "editionLabel": "تسمية الطبعة",
+    "editionLabelPlaceholder": "الطبعة الثانية، 2025",
+    "empty": "لا توجد مؤلفات مرجعية في مكتبتك بعد.",
+    "newWork": "إضافة مؤلف",
+    "noEditions": "لم يتم رفع أي طبعة بعد.",
+    "primaryActEliLabel": "معرّف ELI للتشريع الرئيسي",
+    "title": "المكتبة",
+    "uploadEdition": "رفع طبعة",
+    "workTitlePlaceholder": "شرح القانون المدني"
+  },
   "knowledge": {
     "agentSkills": {
       "availabilityClient": "عميل واحد",

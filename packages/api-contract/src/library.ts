@@ -1,0 +1,122 @@
+/** Kinds of reference works stored in an organization's internal library. */
+export const LIBRARY_WORK_KINDS = [
+  "commentary",
+  "monograph",
+  "textbook",
+  "manual",
+  "other",
+] as const;
+export type LibraryWorkKind = (typeof LIBRARY_WORK_KINDS)[number];
+
+/** Parse lifecycle of one immutable library processing revision. */
+export const LIBRARY_PARSE_STATUSES = [
+  "queued",
+  "processing",
+  "ready",
+  "incomplete",
+  "failed",
+] as const;
+export type LibraryParseStatus = (typeof LIBRARY_PARSE_STATUSES)[number];
+
+/** Citation extraction lifecycle of one library processing revision. */
+export const LIBRARY_CITATION_STATUSES = [
+  "pending",
+  "processing",
+  "ready",
+  "failed",
+] as const;
+export type LibraryCitationStatus = (typeof LIBRARY_CITATION_STATUSES)[number];
+
+/** Durable worker stage for library ingestion. */
+export const LIBRARY_INGESTION_STAGES = ["parse", "citations"] as const;
+export type LibraryIngestionStage = (typeof LIBRARY_INGESTION_STAGES)[number];
+
+/** Execution status of one durable library ingestion job. */
+export const LIBRARY_INGESTION_JOB_STATUSES = [
+  "queued",
+  "processing",
+  "completed",
+  "failed",
+] as const;
+export type LibraryIngestionJobStatus =
+  (typeof LIBRARY_INGESTION_JOB_STATUSES)[number];
+
+/** Relationship strength between a library passage and a public legal target. */
+export const LIBRARY_CITATION_RELATIONS = [
+  "comments_on",
+  "cites",
+  "discusses",
+] as const;
+export type LibraryCitationRelation =
+  (typeof LIBRARY_CITATION_RELATIONS)[number];
+
+/** Where in the source book an automated citation occurrence was observed. */
+export const LIBRARY_CITATION_EVIDENCES = [
+  "heading",
+  "prose",
+  "footnote",
+] as const;
+export type LibraryCitationEvidence =
+  (typeof LIBRARY_CITATION_EVIDENCES)[number];
+
+/** Resolution outcome for a citation occurrence against the public legal corpus. */
+export const LIBRARY_CITATION_RESOLUTION_STATUSES = [
+  "resolved",
+  "ambiguous",
+  "unresolved",
+] as const;
+export type LibraryCitationResolutionStatus =
+  (typeof LIBRARY_CITATION_RESOLUTION_STATUSES)[number];
+
+/** Public legal corpus target kind referenced by a library occurrence. */
+export const LIBRARY_CITATION_TARGET_KINDS = [
+  "statute_provision",
+  "case_law_decision",
+] as const;
+export type LibraryCitationTargetKind =
+  (typeof LIBRARY_CITATION_TARGET_KINDS)[number];
+
+/** How an implicit statutory act reference was resolved. */
+export const LIBRARY_ACT_CONTEXT_BASES = [
+  "explicit",
+  "nearest_act",
+  "section_scope",
+  "edition_primary_act",
+  "none",
+] as const;
+export type LibraryActContextBasis = (typeof LIBRARY_ACT_CONTEXT_BASES)[number];
+
+/** Temporal basis recorded alongside a statutory provision reference. */
+export const LIBRARY_TEMPORAL_BASES = [
+  "explicit_version",
+  "editorial_cutoff",
+  "unknown",
+] as const;
+export type LibraryTemporalBasis = (typeof LIBRARY_TEMPORAL_BASES)[number];
+
+/** Distinct note streams preserved per library section shard. */
+export const LIBRARY_NOTE_KINDS = ["footnote", "endnote"] as const;
+export type LibraryNoteKind = (typeof LIBRARY_NOTE_KINDS)[number];
+
+/** Provenance of a human-reviewed section-to-provision coverage row. */
+export const LIBRARY_EDITORIAL_COVERAGE_SOURCES = ["editorial_review"] as const;
+export type LibraryEditorialCoverageSource =
+  (typeof LIBRARY_EDITORIAL_COVERAGE_SOURCES)[number];
+
+/** Refusal code returned when an uploaded source format is not enabled yet. */
+export const LIBRARY_UNSUPPORTED_FORMAT_CODE =
+  "library_unsupported_source_format" as const;
+
+/** Refusal code returned when a library work does not exist in the org. */
+export const LIBRARY_WORK_NOT_FOUND_CODE = "library_work_not_found" as const;
+
+/** Refusal code returned when an uploaded library source file is empty. */
+export const LIBRARY_SOURCE_EMPTY_CODE = "library_source_empty" as const;
+
+export const LIBRARY_WORK_TITLE_MAX_LENGTH = 512;
+export const LIBRARY_WORK_AUTHOR_MAX_LENGTH = 256;
+export const LIBRARY_WORK_AUTHORS_MAX_COUNT = 32;
+export const LIBRARY_EDITION_LABEL_MAX_LENGTH = 128;
+export const LIBRARY_ISBN_MAX_LENGTH = 32;
+export const LIBRARY_JURISDICTION_MAX_LENGTH = 16;
+export const LIBRARY_ELI_MAX_LENGTH = 512;
