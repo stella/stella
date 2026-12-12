@@ -46,9 +46,10 @@ export const NewEntityViewTask = ({
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const { id: userId } = useAuthenticatedUser();
-  const dataQuery = useQuery(
-    workspacesNavigationOptions({ organizationId, userId }),
-  );
+  const dataQuery = useQuery({
+    ...workspacesNavigationOptions({ organizationId, userId }),
+    enabled: !workspaceId,
+  });
   const dataView = queryView(dataQuery);
   useQueryViewError(dataView, "NewEntityViewTask:query");
   const data = dataView.type === "items" ? dataView.items : undefined;
