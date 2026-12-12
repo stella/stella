@@ -1,3 +1,4 @@
+// parser-output-unchanged: Serialize the same document children in order with the same tree adapter and parser options.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 import { panic } from "better-result";
 import { load as loadSlim } from "cheerio/slim";
@@ -53,15 +54,23 @@ export const load = (
       ? parse(markup, parserOptions)
       : parseFragment(context, markup, parserOptions);
   };
+  const serializeOptions = { treeAdapter: adapter };
   $.fn._render = function (dom) {
     if (this.options._useHtmlParser2) {
       return slimRender.call(this, dom);
     }
+    const parts: string[] = [];
     const nodes = "length" in dom ? Array.from(dom) : [dom];
-    return nodes
-      .flatMap((node) => (isDocument(node) ? node.children : [node]))
-      .map((node) => serializeOuter(node, { treeAdapter: adapter }))
-      .join("");
+    for (const node of nodes) {
+      if (isDocument(node)) {
+        for (const child of node.children) {
+          parts.push(serializeOuter(child, serializeOptions));
+        }
+      } else {
+        parts.push(serializeOuter(node, serializeOptions));
+      }
+    }
+    return parts.join("");
   };
   $.fn._make = new Proxy(slimMake, {
     apply(
@@ -89,7 +98,8 @@ export const load = (
       if (usesXmlParser(opts)) {
         return target(selector, context, scope, opts);
       }
-      const parserOptions = { ...parseOptions, ...opts };
+      const parserOptions =
+        opts === undefined ? parseOptions : { ...parseOptions, ...opts };
       return target(
         isMarkup(selector)
           ? parseFragment(selector, parserOptions).children

@@ -43,6 +43,9 @@ export const CI_MARKDOWN_READER_INPUTS = [
   "packages/*/CHANGELOG.md",
 ];
 
+export const CI_MARKDOWN_READER_COMMAND =
+  "bun scripts/prepare-maintenance-release.ts --check-inputs";
+
 const ROOT_DIR = nodePath.resolve(import.meta.dirname, "..");
 const RELEASE_DATES_PATH = "apps/landing/src/data/changelog-release-dates.json";
 const CONFIRMATION_FLAG = "--confirm-current-recordings-reviewed";
@@ -173,19 +176,8 @@ export const readPendingChangesets = (
     });
 };
 
-/**
- * Every file a version run rewrites: the generated paths the release policy
- * declares, plus the entries the run consumes. Read from the policy rather
- * than listed here, so a package added to the release set is covered without
- * this script being told about it.
- */
-const versionRollbackPaths = (
-  rootDir: string,
-  changesets: readonly PendingChangeset[],
-): readonly string[] => {
-  if (changesets.length === 0) {
-    return [];
-  }
+// The release policy owns the complete rollback inventory for generated files.
+const generatedVersionPaths = (rootDir: string) => {
   const policyPath = nodePath.join(rootDir, CHANGESET_POLICY_PATH);
   const parsed: unknown = JSON.parse(readFileSync(policyPath, "utf-8"));
   if (
@@ -198,8 +190,18 @@ const versionRollbackPaths = (
     );
   }
   const generated: readonly string[] = parsed["generatedPaths"];
+  return generated.map((file) => nodePath.join(rootDir, file));
+};
+
+const versionRollbackPaths = (
+  rootDir: string,
+  changesets: readonly PendingChangeset[],
+): readonly string[] => {
+  if (changesets.length === 0) {
+    return [];
+  }
   return [
-    ...generated.map((file) => nodePath.join(rootDir, file)),
+    ...generatedVersionPaths(rootDir),
     ...changesets.map(({ file }) =>
       nodePath.join(rootDir, CHANGESET_DIRECTORY, file),
     ),
@@ -442,6 +444,11 @@ const atomicWriteFile: ReleaseFileWriter = (path, contents) => {
   }
 };
 
+const snapshotFile = (path: string): FileSnapshot => ({
+  contents: existsSync(path) ? readFileSync(path, "utf-8") : null,
+  path,
+});
+
 export const withFileRollback = <T>({
   operation,
   paths,
@@ -451,10 +458,7 @@ export const withFileRollback = <T>({
   paths: readonly string[];
   writeFile?: ReleaseFileWriter;
 }): T => {
-  const snapshots: FileSnapshot[] = paths.map((path) => ({
-    contents: existsSync(path) ? readFileSync(path, "utf-8") : null,
-    path,
-  }));
+  const snapshots = paths.map(snapshotFile);
   try {
     return operation();
   } catch (error) {
@@ -2012,6 +2016,14 @@ const refreshCutRelease = (rootDir: string) => {
 
 const main = async () => {
   const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--check-inputs") {
+    // Exercise the release reads even when the last changeset was consumed.
+    readPendingChangesets(ROOT_DIR);
+    for (const file of generatedVersionPaths(ROOT_DIR)) {
+      snapshotFile(file);
+    }
+    return;
+  }
   if (isRefreshRequest(args)) {
     refreshCutRelease(ROOT_DIR);
     return;

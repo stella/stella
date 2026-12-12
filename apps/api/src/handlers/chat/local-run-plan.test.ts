@@ -10,6 +10,7 @@ import {
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
   CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
+  type ChatLocalRunApprovalCeiling,
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -23,6 +24,7 @@ import {
 } from "@stll/api-contract/desktop-runner";
 import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
 
+import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
@@ -185,6 +187,7 @@ const resolve = async ({
   readBrowserSiteGrants = async () => await Promise.resolve(Result.ok([])),
   readNetworkPolicy = async () =>
     await Promise.resolve(Result.ok({ mode: "open" } as const)),
+  readLocalRunSettings,
 }: {
   /** The send's target; a local one unless the case says otherwise. */
   runTarget?: ChatRunTarget | "none";
@@ -194,10 +197,15 @@ const resolve = async ({
   granted?: boolean;
   agentSandboxRequested?: boolean;
   resumesPausedRun?: boolean;
-  readApprovalCeiling?: ResolveChatLocalRunOptions["readApprovalCeiling"];
-  readDesktopAIActionPolicy?: ResolveChatLocalRunOptions["readDesktopAIActionPolicy"];
+  readApprovalCeiling?: () => Promise<
+    Result<ChatLocalRunApprovalCeiling, SafeDbError>
+  >;
+  readDesktopAIActionPolicy?: () => Promise<
+    Result<typeof DEFAULT_DESKTOP_AI_ACTION_POLICY | "off", SafeDbError>
+  >;
   readBrowserSiteGrants?: ResolveChatLocalRunOptions["readBrowserSiteGrants"];
-  readNetworkPolicy?: ResolveChatLocalRunOptions["readNetworkPolicy"];
+  readNetworkPolicy?: () => Promise<Result<LocalRunNetworkPolicy, SafeDbError>>;
+  readLocalRunSettings?: ResolveChatLocalRunOptions["readLocalRunSettings"];
 } = {}) => {
   const { control, picks, starts } = startingControl(picked, inserted, session);
   const refusalAudits: Parameters<
@@ -213,9 +221,28 @@ const resolve = async ({
     chatThreadId: THREAD_ID,
     workspaceIds: [],
     readApprovalCeiling,
-    readDesktopAIActionPolicy,
+    readLocalRunSettings:
+      readLocalRunSettings ??
+      (async () => {
+        const policy = await readDesktopAIActionPolicy();
+        if (policy.isErr()) {
+          return Result.err(policy.error);
+        }
+        const maxApprovals = await readApprovalCeiling();
+        if (maxApprovals.isErr()) {
+          return Result.err(maxApprovals.error);
+        }
+        const network = await readNetworkPolicy();
+        if (network.isErr()) {
+          return Result.err(network.error);
+        }
+        return Result.ok({
+          policy: policy.value,
+          maxApprovals: maxApprovals.value,
+          network: network.value,
+        });
+      }),
     readBrowserSiteGrants,
-    readNetworkPolicy,
     auditNetworkRefusal: async (refusal) => {
       refusalAudits.push(refusal);
       await Promise.resolve();

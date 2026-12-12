@@ -139,6 +139,8 @@ export const serverPackageImports = (
 
 const EAGER_TANSTACK_PACKAGE =
   /node_modules\/@tanstack\/(?:history|query-core|react-query|react-router|react-router-ssr-query|react-start|react-start-client|react-store|router-core|router-ssr-query-core|store)\//u;
+const DEFERRED_BASE_UI_PRIMITIVE =
+  /node_modules\/@base-ui\/react\/(?:accordion|alert-dialog|autocomplete|avatar|checkbox|combobox|number-field|preview-card|select|switch|toggle|toggle-group)\//u;
 const QUOTED_SPECIFIER = /^(["'])(.*)\1$/su;
 const SCRIPT_MODULE = /\.[cm]?[jt]sx?$/u;
 
@@ -654,6 +656,9 @@ export default defineConfig(({ mode, command }) => {
             // requests.
             if (id.includes("node_modules/lucide-react/")) {
               return "vendor-icons";
+            }
+            if (DEFERRED_BASE_UI_PRIMITIVE.test(id)) {
+              return "vendor-base-ui-deferred";
             }
             if (id.includes("node_modules/@base-ui/")) {
               return "vendor-base-ui";

@@ -113,6 +113,7 @@ const VENDOR_GROUPS = [
   "vendor-editor",
   "vendor-icons",
   "vendor-base-ui",
+  "vendor-base-ui-deferred",
 ] as const;
 
 // The full, fixed set of group keys. Keeping it fixed (rather than "whatever
@@ -187,6 +188,7 @@ const emptySizes = (): Sizes => ({
   total: 0,
   "vendor-anonymize-data": 0,
   "vendor-base-ui": 0,
+  "vendor-base-ui-deferred": 0,
   "vendor-editor": 0,
   "vendor-graphs": 0,
   "vendor-icons": 0,

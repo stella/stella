@@ -358,6 +358,7 @@ import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credenti
 import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { readLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
+import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_INPUT_STATE,
@@ -3238,11 +3239,8 @@ export const createSendMessage = (
                 safeDb,
                 session.activeOrganizationId,
               ),
-            readDesktopAIActionPolicy: async () =>
-              await readDesktopAIActionPolicy(
-                safeDb,
-                session.activeOrganizationId,
-              ),
+            readLocalRunSettings: async () =>
+              await readLocalRunSettings(safeDb, session.activeOrganizationId),
             readBrowserSiteGrants: async () =>
               personalContextAllowed(
                 thread.data.writeAccess.contextMode,
@@ -3256,11 +3254,6 @@ export const createSendMessage = (
                     })
                   ).map((grants) => grants.map(({ origin }) => origin))
                 : Result.ok([]),
-            readNetworkPolicy: async () =>
-              await readLocalRunNetworkPolicy(
-                safeDb,
-                session.activeOrganizationId,
-              ),
             auditNetworkRefusal: async ({ harness, network }) => {
               const recorded = await safeDb(
                 async (tx) =>

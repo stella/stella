@@ -325,27 +325,27 @@ export const loadTemplateVersionDiffSources = async ({
   templateId,
   versionId,
 }: DiffSourcesProps): Promise<TemplateVersionDiffSources> => {
-  const template = await verifyTemplateOwnership(
-    scopedDb,
-    templateId,
-    organizationId,
-  );
-  if (!template) {
-    return { type: "not-found" };
-  }
+  const loaded = await scopedDb(async (tx) => {
+    const template = await tx.query.templates.findFirst({
+      where: {
+        id: { eq: templateId },
+        organizationId: { eq: organizationId },
+      },
+      columns: { id: true },
+    });
+    if (!template) {
+      return null;
+    }
 
-  const version = await scopedDb((tx) =>
-    tx.query.templateVersions.findFirst({
+    const version = await tx.query.templateVersions.findFirst({
       where: { id: { eq: versionId }, templateId: { eq: templateId } },
       columns: { ...STORED_TEMPLATE_FILE_COLUMNS, version: true },
-    }),
-  );
-  if (!version) {
-    return { type: "not-found" };
-  }
+    });
+    if (!version) {
+      return null;
+    }
 
-  const previous = await scopedDb((tx) =>
-    tx
+    const previous = await tx
       .select({
         s3Key: templateVersions.s3Key,
         scanState: templateVersions.scanState,
@@ -358,9 +358,15 @@ export const loadTemplateVersionDiffSources = async ({
         ),
       )
       .orderBy(desc(templateVersions.version))
-      .limit(1),
-  );
-  const previousRow = previous.at(0) ?? null;
+      .limit(1);
+
+    return { version, previousRow: previous.at(0) ?? null };
+  });
+
+  if (loaded === null) {
+    return { type: "not-found" };
+  }
+  const { version, previousRow } = loaded;
 
   const safeDb = safeDbFromScoped(scopedDb);
   const [currentFile, prevFile] = await Promise.all([

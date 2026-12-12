@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Panic, panic, Result } from "better-result";
 import { TransactionRollbackError } from "drizzle-orm";
 
 import type { TransactionOf } from "@/api/db/scoped";
@@ -30,7 +30,10 @@ import {
   applyPlannerSettings,
   QUERY_PERF_CONNECTION_SETTINGS,
 } from "./settings";
-import { capturedStatementQuery } from "./statement-measurement";
+import {
+  assertMeasurementOutcome,
+  capturedStatementQuery,
+} from "./statement-measurement";
 
 type RollbackMeasurementOptions = {
   database: GatedTestDb;
@@ -49,6 +52,9 @@ const rollbackMeasurement = async ({
       }),
     catch: (error: unknown) => error,
   });
+  if (Result.isError(outcome) && Panic.is(outcome.error)) {
+    throw outcome.error;
+  }
   if (
     Result.isOk(outcome) ||
     !(outcome.error instanceof TransactionRollbackError)
@@ -126,10 +132,7 @@ export const measureScheduledTaskReplay = async ({
         }),
       );
       recording = false;
-      // A run that reports failure did not do the work being measured.
-      if (outcome !== undefined && Result.isError(outcome)) {
-        panic(`${label} measurement run failed`, outcome.error);
-      }
+      assertMeasurementOutcome(label, outcome);
     },
   });
   const statements = captured.filter(({ text }) => {

@@ -793,3 +793,19 @@ test("every registered suite id resolves", () => {
     expect(registered.id).toBe(suite.id);
   }
 });
+
+test("release notes select neither desktop nor web browser suites", () => {
+  for (const file of ["packages/ui/CHANGELOG.md", "docs/changelog/vX.md"]) {
+    const scope = pullRequestScope([file]);
+    const specs = changedBrowserSuiteSpecs([file], { root: ROOT });
+    expect(specs, file).toEqual({});
+    expect(scope.desktop_browser_required, file).toBe("false");
+    const legs = JSON.stringify(ciBrowserSuiteLegs(specs));
+    const playgroundSpecs = selectGeometrySpecs([file], ROOT);
+    expect(playgroundSpecs, file).toEqual([]);
+    expect(
+      pullRequestBrowserJob({ scope, legs, playgroundSpecs }).job,
+      file,
+    ).toBe("false");
+  }
+});

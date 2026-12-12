@@ -56,7 +56,7 @@ import {
   SQL_READ_SHEET_SOURCES,
 } from "@/api/lib/case-law/citation-resolution";
 import { DEFAULT_PRIMARY_REFERENCE_TYPE } from "@/api/lib/legal-search/decision-primary-reference";
-import { storedCaseNumberOf } from "@/api/lib/legal-search/ingestion-normalization";
+import { storedCaseNumberOf } from "@/api/lib/legal-search/decision-storage-fields";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   createTestPglite,

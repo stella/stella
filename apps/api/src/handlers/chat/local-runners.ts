@@ -8,11 +8,10 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 
-import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { loadFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
-import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
+import { readLocalRunReadinessSettings } from "@/api/lib/chat/local-run-settings";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
@@ -54,18 +53,14 @@ export const createLocalRunnersEndpoint = (
     const snapshot = yield* Result.await(
       loadFeatureAccessSnapshot({ safeDb, ...owner }),
     );
-    // The ceiling holds turns on stella's models too, so every member reads it.
-    const maxApprovals = yield* Result.await(
-      readLocalRunApprovalCeiling(safeDb, owner.organizationId),
+    // The ceiling holds turns on stella's models too, so every member reads it
+    // together with the desktop AI action policy in one scoped read.
+    const { maxApprovals, policy } = yield* Result.await(
+      readLocalRunReadinessSettings(safeDb, owner.organizationId),
     );
     if (!isFeatureEnabled(snapshot, DESKTOP_RUNNER_FEATURE_ID, owner)) {
       return answer({ status: "hidden", maxApprovals });
     }
-    // An organization that keeps AI off members' computers keeps chat off
-    // them too, read with the reader the AI action owner uses.
-    const policy = yield* Result.await(
-      readDesktopAIActionPolicy(safeDb, owner.organizationId),
-    );
     if (policy === "off") {
       return answer({ status: "organization_off", maxApprovals });
     }

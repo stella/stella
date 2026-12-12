@@ -26,6 +26,7 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorTag } from "@/api/lib/errors/error-tag";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   openRawSourceWriteWindow,
   RAW_SOURCE_FAMILY,
@@ -44,7 +45,7 @@ import {
 import {
   completedSkUsRawEnvelope,
   completeSkUsRawObservation,
-  completeSkUsRawStatement,
+  completeSkUsRawTx,
   runSkUsRawBatch,
   selectSkUsRawPageStatement,
   SK_US_RAW_OUTCOME_DISPOSITIONS,
@@ -204,16 +205,16 @@ await runScriptWithErrorOutput(async () => {
         const changed = await ingestionDb(async (tx) => {
           await setSharedStatementTimeout(tx, STATEMENT_TIMEOUT_MS);
           await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
-          return executedRows(
-            await tx.execute(
-              completeSkUsRawStatement({
-                sourceId,
-                id: cursor.id,
-                oldKey,
-                oldContentType: row.source_raw_content_type,
-                newKey: written.value,
-              }),
-            ),
+          return await completeSkUsRawTx(
+            tx,
+            {
+              sourceId,
+              id: cursor.id,
+              oldKey,
+              oldContentType: row.source_raw_content_type,
+              newKey: written.value,
+            },
+            recordCorpusPackRefsTx,
           );
         });
         return changed.length === 1 ? "completed" : "concurrent_write";

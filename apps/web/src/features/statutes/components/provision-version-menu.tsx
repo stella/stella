@@ -199,6 +199,7 @@ const ProvisionVersionBody = ({
     );
   }
   const rows = buildProvisionVersionRows({ history: walk.data, versions });
+  const inForceId = inForceVersionId(versions);
   return (
     <ol className="relative py-1">
       <span
@@ -208,6 +209,7 @@ const ProvisionVersionBody = ({
       {rows.map((row) => (
         <ProvisionVersionRowItem
           currentVersionId={currentVersionId}
+          inForceId={inForceId}
           key={rowKey(row)}
           onCompareWording={onCompareWording}
           onVersionChange={onVersionChange}
@@ -241,11 +243,15 @@ const inForceVersionId = (
 type RowItemProps = Pick<
   ProvisionVersionMenuProps,
   "currentVersionId" | "onCompareWording" | "onVersionChange" | "versions"
-> & { row: ProvisionVersionRow<PublicStatuteVersion> };
+> & {
+  inForceId: string | null;
+  row: ProvisionVersionRow<PublicStatuteVersion>;
+};
 
 /** One row of the grouped list, by what the row holds. */
 const ProvisionVersionRowItem = ({
   currentVersionId,
+  inForceId,
   onCompareWording,
   onVersionChange,
   row,
@@ -254,7 +260,6 @@ const ProvisionVersionRowItem = ({
   const t = useTranslations();
   const format = useFormatter();
   const versionLabel = useStatuteVersionLabel();
-  const inForceId = inForceVersionId(versions);
 
   switch (row.type) {
     case "unavailable":

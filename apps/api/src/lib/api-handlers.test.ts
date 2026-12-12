@@ -362,20 +362,21 @@ describe("createSafeRootHandler usage preflight", () => {
       async (run) =>
         await run(
           asTestRaw({
-            select: () => ({
-              from: () => ({
-                where: () =>
-                  Object.assign([{ total: 0 }], {
-                    limit: async () =>
-                      await Promise.resolve([
-                        {
-                          status: "active",
-                          currentPeriodStart: new Date("2020-01-01"),
-                          currentPeriodEnd: new Date("2099-01-01"),
-                        },
-                      ]),
-                  }),
-              }),
+            select: (columns: object) => ({
+              from: () =>
+                "allocated" in columns
+                  ? [{ allocated: 2, consumed: 2 }]
+                  : {
+                      where: () => ({
+                        limit: async () => [
+                          {
+                            status: "active",
+                            currentPeriodStart: new Date("2020-01-01"),
+                            currentPeriodEnd: new Date("2099-01-01"),
+                          },
+                        ],
+                      }),
+                    },
             }),
           }),
         ),

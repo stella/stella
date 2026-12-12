@@ -19,7 +19,16 @@
 // File bytes are streamed, never read whole.
 
 import { panic } from "better-result";
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import type { AnyColumn, SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -93,6 +102,7 @@ import {
   TEMPLATE_VERSION_COLUMNS,
   TIME_ENTRY_COLUMNS,
 } from "@/api/handlers/data-exports/records";
+import type { ExportProjection } from "@/api/handlers/data-exports/records";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -301,6 +311,21 @@ const listMatters = async (
 };
 
 /** Folders, documents with their versions and file fields, and tasks. */
+const {
+  entityFeatureGate: _entityFeatureGate,
+  workspaceId: _workspaceId,
+  duplicateSourceEntityId: _duplicateSourceEntityId,
+  externalChangeKey: _externalChangeKey,
+  externalData: _externalData,
+  ...entityExportColumns
+} = getTableColumns(entities);
+
+const ENTITY_EXPORT_PROJECTION = entityExportColumns satisfies ExportProjection<
+  typeof TASK_COLUMNS,
+  typeof entities,
+  "kind" | "currentVersionId" | "docSequence"
+>;
+
 const readMatterEntities = async (
   { db, readAll, readForParents }: PagedReader,
   workspaceId: SafeId<"workspace">,
@@ -310,7 +335,7 @@ const readMatterEntities = async (
     await db(
       async (tx) =>
         await tx
-          .select()
+          .select(ENTITY_EXPORT_PROJECTION)
           .from(entities)
           .where(
             and(
@@ -913,7 +938,21 @@ const readOrganizationRows = async (reader: PagedReader) => {
     cursor: string | null,
   ) =>
     await tx
-      .select()
+      .select({
+        id: clauses.id,
+        categoryId: clauses.categoryId,
+        title: clauses.title,
+        description: clauses.description,
+        usageNotes: clauses.usageNotes,
+        language: clauses.language,
+        body: clauses.body,
+        metadata: clauses.metadata,
+        currentVersion: clauses.currentVersion,
+        createdBy: clauses.createdBy,
+        updatedBy: clauses.updatedBy,
+        createdAt: clauses.createdAt,
+        updatedAt: clauses.updatedAt,
+      } satisfies ExportProjection<typeof CLAUSE_COLUMNS, typeof clauses>)
       .from(clauses)
       .where(
         and(

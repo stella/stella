@@ -1,5 +1,17 @@
 # @stll/cli
 
+## 9.3.1
+
+### Patch Changes
+
+- [#10816](https://github.com/stella/stella/pull/10816) [`a2f0f9c`](https://github.com/stella/stella/commit/a2f0f9cf0e114665ce9bd5d6e4aa222d2dabc07e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Index kanban board matrix cells in a single pass and use water-filling for CLI table column width fitting.
+
+- [#10779](https://github.com/stella/stella/pull/10779) [`9e1805c`](https://github.com/stella/stella/commit/9e1805ce0100198ae2c53a24e782e6ebd9db7204) Thanks [@andreadorizza](https://github.com/andreadorizza)! - `capability sharepoint` gains `links-push`: write a document's current version to the SharePoint or OneDrive file it is kept up to date with. The push is refused if the file has changed before its upload session opens; a changed or locked file is refused and left as it was.
+
+- [#10697](https://github.com/stella/stella/pull/10697) [`d49ebde`](https://github.com/stella/stella/commit/d49ebde279e0cddfa0a0a5b4076209fcb0225def) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update generated CLI capability contracts for case-law visibility revision cursor metadata.
+- Updated dependencies [[`c76ee80`](https://github.com/stella/stella/commit/c76ee80f42bbf2246cfedb68d8ad58b4fd8abe03)]:
+  - @stll/agent-input@0.6.3
+
 ## 9.3.0
 
 ### Minor Changes

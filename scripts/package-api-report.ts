@@ -27,6 +27,10 @@ import { ALL_PACKAGE_ORDER } from "./publish-packages";
 
 // This module is the check under the offline network preload: it spawns
 // nothing and never formats. Writing reports lives in package-api-report-write.ts.
+// Package listings discover manifests. Only changed changesets supply Markdown.
+export const CI_MARKDOWN_READER_INPUTS_READDIR_PACKAGE_API_REPORT = [];
+export const CI_MARKDOWN_READER_INPUTS_PACKAGE_API_REPORT = [".changeset/*.md"];
+
 export const REPORT_FILE = "api-report.json";
 const REGENERATE = "bun run update:package-api";
 export const ROOT = path.resolve(import.meta.dirname, "..");

@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { Err, isTaggedError, Ok, panic, Result } from "better-result";
 import { fillPlaceholders, sql } from "drizzle-orm";
 import type { PreparedQueryConfig } from "drizzle-orm/pg-core";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -18,16 +18,17 @@ import {
 
 type Statement = { text: string; params: unknown[] };
 
+// A parenthesised query, such as `(SELECT ...) UNION ALL (SELECT ...)`, is
+// classified by its first keyword.
 const leadingKeyword = (text: string) =>
-  /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*([a-z]+)/iu
-    .exec(text)
-    ?.at(1)
-    ?.toLowerCase() ?? "";
+  /^(?:\s|\(|--[^\n]*\n|\/\*[\s\S]*?\*\/)*([a-z]+)/iu.exec(text);
 const CONTROL_KEYWORDS: ReadonlySet<string> = new Set([
   "set",
   "reset",
   "show",
   "lock",
+  "savepoint",
+  "release",
 ]);
 const PLAN_KEYWORDS: ReadonlySet<string> = new Set([
   "select",
@@ -37,6 +38,33 @@ const PLAN_KEYWORDS: ReadonlySet<string> = new Set([
   "update",
   "delete",
 ]);
+
+export const statementKind = (text: string): "control" | "plan" => {
+  const match = leadingKeyword(text);
+  const keyword = match?.at(1)?.toLowerCase() ?? "";
+  if (CONTROL_KEYWORDS.has(keyword)) {
+    return "control";
+  }
+  if (match && keyword === "rollback") {
+    const next = leadingKeyword(text.slice(match[0].length));
+    if (next?.at(1)?.toLowerCase() === "to") {
+      return "control";
+    }
+  }
+  if (PLAN_KEYWORDS.has(keyword)) {
+    return "plan";
+  }
+  return panic(`No query-perf measurement for ${keyword || "blank"} statement`);
+};
+
+export const assertMeasurementOutcome = (label: string, value: unknown) => {
+  if ((value instanceof Ok || value instanceof Err) && Result.isError(value)) {
+    const error: unknown = value.error;
+    const tag = isTaggedError(error) ? error._tag : "Err";
+    const detail = error instanceof Error ? error.message : String(error);
+    panic(`${label}: ${tag}: ${detail}`, error);
+  }
+};
 
 export const capturedStatementQuery = ({
   text,
@@ -62,6 +90,7 @@ export const capturedStatementQuery = ({
 /** Intercept prepared queries, covering raw SQL, builders and relational reads alike. */
 const instrumentSession = (
   database: Pick<GatedTestDb, "_">,
+  failures: unknown[],
   before: (query: Statement) => Promise<() => void>,
 ) => {
   const session = database._.session;
@@ -78,12 +107,22 @@ const instrumentSession = (
       // issues concurrent queries on this connection.
       const next = tail.then(async () => {
         const query = prepared.getQuery();
-        const after = await before({
-          text: query.sql,
-          params: fillPlaceholders(query.params, values ?? {}),
+        const probe = await Result.tryPromise({
+          try: async () =>
+            await before({
+              text: query.sql,
+              params: fillPlaceholders(query.params, values ?? {}),
+            }),
+          catch: (error: unknown) => error,
         });
+        if (Result.isError(probe)) {
+          // Optional reads can recover from a rejected query. A failed
+          // measurement still invalidates the run, even if the job succeeds.
+          failures.push(probe.error);
+          throw probe.error;
+        }
         const value = await execute(values);
-        after();
+        probe.value();
         return value;
       });
       // The caller receives next's rejection; later cleanup can still run.
@@ -101,6 +140,7 @@ const instrumentSession = (
 };
 
 type MeasureJobStatementsOptions<T> = {
+  label: string;
   database: GatedTestDb;
   run: (database: GatedTestDb) => Promise<T>;
   /** Whether one sample exceeds the statement's scaled-time allowance and needs confirming. */
@@ -115,6 +155,7 @@ type MeasureJobStatementsOptions<T> = {
  * are not transactional, and the job must receive its real generated id.
  */
 export const measureJobStatements = async <T>({
+  label,
   database,
   run,
   overTimeAllowance,
@@ -123,6 +164,7 @@ export const measureJobStatements = async <T>({
   // Keep EXPLAIN and planner setup outside the job's statement-ceiling
   // context. Its real queries and native transactions retain that context.
   const outsideJob = AsyncLocalStorage.snapshot();
+  const failures: unknown[] = [];
   const issued: Statement[] = [];
   const executed: Statement[] = [];
   const statements: {
@@ -138,14 +180,10 @@ export const measureJobStatements = async <T>({
   ) =>
     await outsideJob(async () => {
       issued.push(query);
-      const keyword = leadingKeyword(query.text);
-      if (CONTROL_KEYWORDS.has(keyword)) {
+      if (statementKind(query.text) === "control") {
         return () => {
           executed.push(query);
         };
-      }
-      if (!PLAN_KEYWORDS.has(keyword)) {
-        panic(`No query-perf measurement for ${keyword || "blank"} statement`);
       }
       const explain = async () =>
         await withQueryPerfRollback(
@@ -183,6 +221,7 @@ export const measureJobStatements = async <T>({
     const nativeTransaction = tx.transaction.bind(tx);
     const restore = instrumentSession(
       tx,
+      failures,
       async (query) => await measure({ transaction: nativeTransaction }, query),
     );
     tx.transaction = async (nested) =>
@@ -203,6 +242,7 @@ export const measureJobStatements = async <T>({
   };
   const restore = instrumentSession(
     database,
+    failures,
     async (query) =>
       await outsideJob(
         async () =>
@@ -234,6 +274,11 @@ export const measureJobStatements = async <T>({
   });
   try {
     const value = await run(measuredDatabase);
+    // A retained probe failure is the root cause of any Err it produced.
+    if (failures.length > 0) {
+      throw failures[0];
+    }
+    assertMeasurementOutcome(label, value);
     return { value, issued, executed, statements };
   } finally {
     restore();

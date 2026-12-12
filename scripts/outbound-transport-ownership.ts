@@ -24,6 +24,10 @@ import {
 } from "./outbound-transport-census.ts";
 import { parseSyntax } from "./parse-memo.ts";
 
+// Directory walks discover source modules, manifests and tsconfigs only.
+export const CI_MARKDOWN_READER_INPUTS_READDIR_OUTBOUND_TRANSPORT_OWNERSHIP =
+  [];
+
 const INDIRECT_TRANSPORT = "indirect:transport";
 const LOCAL_MODULE_LOADER_OWNER =
   "packages/start-runtime/src/local-module-loader.ts";

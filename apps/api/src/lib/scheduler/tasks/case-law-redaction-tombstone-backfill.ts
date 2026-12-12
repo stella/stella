@@ -18,6 +18,7 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   cancelCaseLawCorpusUploadIntents,
   enqueueStoredCaseLawCorpusKeyCleanupsTx,
+  recordCorpusPackRefsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   lockCaseLawProjectabilitySourcesTx,
@@ -199,6 +200,11 @@ export const backfillCaseLawRedactionTombstones: SchedulerTask = async ({
               ),
             )
             .returning({ id: caseLawDecisions.id });
+    // Redaction also retires the raw reference even when its pointer stays put.
+    await recordCorpusPackRefsTx(
+      tx,
+      repaired.map(({ id }) => id),
+    );
     // The tombstone settles each decision and redacts it, both projection
     // inputs: project every one (as an erasure) in this transaction.
     if (projectionLock !== null) {

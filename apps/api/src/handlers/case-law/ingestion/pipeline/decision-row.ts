@@ -83,6 +83,9 @@ import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   cancelCaseLawCorpusUploadIntents,
   claimStagedCaseLawCorpusUploadsTx,
+  movedPackDecisionIds,
+  packPointerChange,
+  recordCorpusPackRefsTx,
   settleClaimedCaseLawCorpusUploadsTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
@@ -364,7 +367,8 @@ const refreshDecisionRowTx = async (
         .update(caseLawDecisions)
         .set(set)
         .where(where)
-        .returning({ id: caseLawDecisions.id });
+        .returning(packPointerChange);
+  await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
 
   await releaseEndedWithdrawalHolds(tx, {
     updated: updated.length > 0,
@@ -426,7 +430,7 @@ const refreshDecisionRowTx = async (
       });
     }
     if (payloadState.differs) {
-      await tx
+      const written = await tx
         .update(caseLawDecisions)
         .set({ ...payloadColumns, updatedAt: new Date() })
         .where(
@@ -434,7 +438,9 @@ const refreshDecisionRowTx = async (
             eq(caseLawDecisions.id, existing.id),
             eq(caseLawDecisions.sourceId, sourceId),
           ),
-        );
+        )
+        .returning(packPointerChange);
+      await recordCorpusPackRefsTx(tx, movedPackDecisionIds(written));
     }
   }
 

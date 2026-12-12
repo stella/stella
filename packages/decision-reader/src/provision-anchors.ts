@@ -515,6 +515,29 @@ const sentenceLocator = ({
   // never ignored: a match places only when it carries every one, printed
   // in its text or as its paragraphs' numbers. "14. Dle § 60 …" therefore
   // cannot land on "87. Dle § 60 …", nor "1. ledna …" on "2. ledna …".
+  const findPieceContainingOffset = (
+    pieces: readonly { pieceId: string; text: string; start: number }[],
+    offset: number,
+  ) => {
+    let lo = 0;
+    let hi = pieces.length - 1;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const candidate = pieces[mid];
+      if (candidate === undefined) {
+        return undefined;
+      }
+      if (offset < candidate.start) {
+        hi = mid - 1;
+      } else if (offset >= candidate.start + candidate.text.length) {
+        lo = mid + 1;
+      } else {
+        return candidate;
+      }
+    }
+    return undefined;
+  };
+
   const byOrdinals = (
     matches: readonly RegExpExecArray[],
     ordinals: readonly string[],
@@ -526,15 +549,14 @@ const sentenceLocator = ({
         }
         // Not printed: the line must open the paragraph numbered so.
         const lineStart = match.indices?.[2 * index + 2]?.[0];
+        if (lineStart === undefined) {
+          return false;
+        }
+        const piece = findPieceContainingOffset(texts, lineStart);
         return (
-          lineStart !== undefined &&
-          texts.some(
-            ({ pieceId, start, text }) =>
-              numberByPiece.get(pieceId) === ordinal &&
-              start <= lineStart &&
-              lineStart < start + text.length &&
-              text.slice(0, lineStart - start).trim() === "",
-          )
+          piece !== undefined &&
+          numberByPiece.get(piece.pieceId) === ordinal &&
+          piece.text.slice(0, lineStart - piece.start).trim() === ""
         );
       }),
     );

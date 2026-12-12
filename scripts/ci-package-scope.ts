@@ -1,5 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import path from "node:path";
+import {
+  MessageChannel,
+  type MessagePort,
+  receiveMessageOnPort,
+  Worker,
+  workerData,
+} from "node:worker_threads";
 
 import { compareCodeUnit } from "../packages/collation/src/collation";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
@@ -7,6 +15,7 @@ import { checkPoolRegistryPath } from "./ci-check-pool-registry";
 import { GENERATORS } from "./generated-files";
 import {
   buildRootInputs,
+  isPackageChangelog,
   LANDING_PACKAGE,
   parseLockfile,
   workspaceClosure,
@@ -29,9 +38,11 @@ const MARKDOWN = /\.mdx?$/u;
 const MARKDOWN_INPUT_DECLARATION =
   /\bconst\s+(CI_MARKDOWN_READER_INPUTS(?:_[A-Za-z_$][\w$]*)?)\b/gu;
 export const markdownReaderInputNames = (code: string) =>
-  [...code.matchAll(MARKDOWN_INPUT_DECLARATION)].flatMap((match) =>
-    match[1] === undefined ? [] : [match[1]],
-  );
+  !code.includes("CI_MARKDOWN_READER_INPUTS")
+    ? []
+    : [...code.matchAll(MARKDOWN_INPUT_DECLARATION)].flatMap((match) =>
+        match[1] === undefined ? [] : [match[1]],
+      );
 const PROVENANCE = /^(?:\.provenance\.yml$|provenance\/)/u;
 
 const matches = (file: string, pattern: string) =>
@@ -43,28 +54,19 @@ class MarkdownReaderDeclarationError extends Error {
 }
 
 // Bind loader patterns to actual imports; quoted fixture source declares none.
+type SourceCall = { callee: string; call: string; start: number };
 const astroMarkdownInputs = (
-  source: string,
+  sourceCalls: readonly SourceCall[],
   file: string,
-): string[] | undefined => {
-  const importsAstro =
-    source.includes("astro/loaders") &&
-    new Bun.Transpiler({
-      loader: file.endsWith("tsx") || file.endsWith("jsx") ? "tsx" : "ts",
-    })
-      .scanImports(source)
-      .some(({ path: imported }) => imported === "astro/loaders");
-  if (!importsAstro) {
-    return undefined;
-  }
+): string[] => {
   const patterns: string[] = [];
   const workspace = /^(?:apps|packages)\//u.test(file)
     ? file.split("/").slice(0, 2).join("/")
     : ".";
   let calls = 0;
-  readStringLiterals(source, (callee, call) => {
+  for (const { callee, call } of sourceCalls) {
     if (callee !== "glob") {
-      return;
+      continue;
     }
     calls += 1;
     const options = readLiteralCallOptions(call);
@@ -77,7 +79,7 @@ const astroMarkdownInputs = (
         `${file}: Astro glob must declare a literal Markdown pattern and base`,
       );
     }
-  });
+  }
   if (calls === 0) {
     throw new MarkdownReaderDeclarationError(
       `${file}: Astro Markdown reader has no resolvable glob call`,
@@ -125,6 +127,7 @@ type IdentifierPathOptions = PathExpressionOptions & {
 type IdentifierBindings = {
   source: string;
   code: string;
+  names: Set<string>;
   expressions: Map<string, readonly string[] | undefined>;
 };
 type NamedImport = {
@@ -134,7 +137,7 @@ type NamedImport = {
 };
 type ImportedModule = { source: string; code: string; file: string };
 // Following one identifier visits its own file and every module it imports,
-// so a census revisits the same files and names many times. One census parses
+// so a batch revisits the same files and names many times. Each batch parses
 // each file's bindings and named imports and reads each imported module once;
 // fixture roots change between censuses, so nothing outlives one.
 type CensusMemo = {
@@ -153,6 +156,9 @@ const identifierBindings = (source: string, code: string) => {
   const bindings: IdentifierBindings = {
     source,
     code,
+    names: new Set(
+      Array.from(code.matchAll(/\bconst\s+(\w+)/gu), (match) => match[1] ?? ""),
+    ),
     expressions: new Map(),
   };
   identifierBindingCache = bindings;
@@ -166,9 +172,12 @@ const identifierExpressions = ({
   source,
 }: Pick<PathExpressionOptions, "expression" | "code" | "source">):
   readonly string[] | undefined => {
-  const cache = identifierBindings(source, code).expressions;
+  const { expressions: cache, names } = identifierBindings(source, code);
   if (cache.has(text)) {
     return cache.get(text);
+  }
+  if (!names.has(text) && /^\w+$/u.test(text)) {
+    return [];
   }
   const expressions: string[] = [];
   for (const declaration of code.matchAll(
@@ -531,6 +540,24 @@ const pathExpression = ({
   return { kind: "repository", value: path.posix.join(...parts) };
 };
 
+// One READDIR declaration covers every listing in the file. An empty list
+// attests that no Markdown is consumed through those entries, including
+// readFileSync(path.join(dir, entry)) where the extension is unknown.
+// The census does not trace entry flow. Explicit Markdown reads and globs
+// still need their own paths or general CI_MARKDOWN_READER_INPUTS metadata.
+const READDIR_PREFIX = "CI_MARKDOWN_READER_INPUTS_READDIR_";
+const directoryInputName = (code: string, file: string) => {
+  const names = markdownReaderInputNames(code).filter((name) =>
+    name.startsWith(READDIR_PREFIX),
+  );
+  if (names.length > 1) {
+    throw new MarkdownReaderDeclarationError(
+      `${file}: only one ${READDIR_PREFIX} declaration is allowed per file`,
+    );
+  }
+  return names.at(0);
+};
+
 const declaredMarkdownInputs = (
   options: PathExpressionOptions,
 ): readonly string[] | undefined => {
@@ -565,7 +592,11 @@ const declaredMarkdownInputs = (
         : `${resolved.value}/**`;
     });
   }
-  if (!IDENTIFIER.test(text) || options.seen?.has(text)) {
+  if (
+    !IDENTIFIER.test(text) ||
+    options.seen?.has(text) ||
+    (options.seen !== undefined && text.startsWith(READDIR_PREFIX))
+  ) {
     throw new MarkdownReaderDeclarationError(
       `${file}: Markdown reader input declaration is unresolved: ${text}`,
     );
@@ -575,7 +606,9 @@ const declaredMarkdownInputs = (
   // Reader metadata names may include their owner to avoid shared public exports.
   const names =
     text === "CI_MARKDOWN_READER_INPUTS"
-      ? [...new Set(markdownReaderInputNames(code))]
+      ? [...new Set(markdownReaderInputNames(code))].filter(
+          (name) => !name.startsWith(READDIR_PREFIX),
+        )
       : [text];
   const expressions: string[] = [];
   for (const name of names) {
@@ -787,15 +820,8 @@ const SOURCE_DIRECTORIES = [
   ".claude",
 ] as const;
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/u;
-const SOURCE_EXTENSIONS = ["", "c", "m"].flatMap((module) =>
-  ["j", "t"].flatMap((language) =>
-    ["", "x"].map((jsx) => `${module}${language}s${jsx}`),
-  ),
-);
-
-// Every source the census parses passes isReaderSource. Each of its
-// alternatives contains one of these literal tokens, so a file that holds none
-// of them is skipped without being read.
+// All reader shapes contain a literal token. Check these before running
+// the full expressions across large source files.
 const READER_SOURCE_TOKENS = [
   "readFile",
   "readText",
@@ -820,6 +846,7 @@ export const isReaderSource = (source: string) =>
 
 const trackedSourceFiles = (root: string) => {
   const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
+    maxBuffer: 2 ** 30,
     cwd: root,
     stdout: "pipe",
     stderr: "pipe",
@@ -838,33 +865,36 @@ const trackedSourceFiles = (root: string) => {
     );
 };
 
-// Only about a tenth of tracked sources can hold a reader; one multi-threaded
-// fixed-string search selects them instead of decoding the whole tree here.
-export const readerCandidateFiles = (root: string): readonly string[] => {
-  const files = sourceFiles(root);
-  // git grep exits 1 when nothing matches; any other status reads everything.
-  const search = Bun.spawnSync(
-    [
-      "git",
-      "grep",
-      "-l",
-      "-z",
-      "-F",
-      ...READER_SOURCE_TOKENS.flatMap((token) => ["-e", token]),
-      "--",
-      // A pathspec wildcard crosses directories, so these cover SOURCE_FILE.
-      ...SOURCE_DIRECTORIES.flatMap((directory) =>
-        SOURCE_EXTENSIONS.map((extension) => `${directory}/*.${extension}`),
-      ),
-    ],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
-  );
-  if (search.exitCode !== 0 && search.exitCode !== 1) {
-    return files;
+const readerSource = (
+  root: string,
+  file: string,
+  selection: "all" | "candidates",
+) => {
+  let source: string;
+  try {
+    source = readFileSync(path.join(root, file), "utf-8");
+  } catch (error) {
+    // git ls-files includes unstaged deletions. Explicit lists remain strict.
+    if (
+      selection === "candidates" &&
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      return undefined;
+    }
+    throw error;
   }
-  const candidates = new Set(search.stdout.toString().split("\0"));
-  return files.filter((file) => candidates.has(file));
+  return selection === "all" ||
+    READER_SOURCE_TOKENS.some((token) => source.includes(token))
+    ? source
+    : undefined;
 };
+
+export const readerCandidateFiles = (root: string) =>
+  sourceFiles(root).filter(
+    (file) => readerSource(root, file, "candidates") !== undefined,
+  );
 
 const sourceFiles = (root: string): readonly string[] => {
   // Tracked sources avoid traversing installed dependency trees. Temporary
@@ -952,9 +982,11 @@ const sourceFunctionBodies = (code: string) => {
   return functions;
 };
 
-const temporaryPathFactories = (code: string) => {
+const temporaryPathFactories = (
+  functions: ReturnType<typeof sourceFunctionBodies>,
+) => {
   const factories = new Set<string>();
-  for (const { name, body } of sourceFunctionBodies(code)) {
+  for (const { name, body } of functions) {
     const returns = [...body.matchAll(/\breturn\s+([A-Za-z_$][\w$]*)\s*;/gu)];
     const objects = [...body.matchAll(/\breturn\s*\{([^{}]*)\}\s*;/gu)];
     if (
@@ -1018,7 +1050,11 @@ const temporaryPathFactories = (code: string) => {
   return factories;
 };
 
-const filesystemReadBindings = (source: string, code: string) => {
+const filesystemReadBindings = (
+  source: string,
+  code: string,
+  functions: ReturnType<typeof sourceFunctionBodies>,
+) => {
   const reads = new Map([...READ_CALLS].map((name) => [name, new Set([0])]));
   for (const match of source.matchAll(
     /import\s*\{([^}]+)\}\s*from\s*["'](?:node:)?fs(?:\/promises)?["']/gu,
@@ -1036,7 +1072,7 @@ const filesystemReadBindings = (source: string, code: string) => {
       }
     }
   }
-  const functions = sourceFunctionBodies(code);
+
   // Follow argument positions to a fixed point, so nested/reordered wrappers
   // cannot hide a real filesystem path behind an options parameter.
   while (true) {
@@ -1329,23 +1365,57 @@ const finalizeMarkdownReaders = ({
   }
   return readers;
 };
-const collectMarkdownReaders = (
-  root: string,
-  sourceFileOrder: readonly string[] | undefined,
-) => {
-  const policyReaders = markdownPolicyReaders(root);
-  const readers: MarkdownReader[] = [...policyReaders];
-  for (const file of sourceFileOrder ?? readerCandidateFiles(root)) {
-    const source = readFileSync(path.join(root, file), "utf-8").replace(
-      /^#![^\n]*/u,
-      "",
-    );
-    if (!isReaderSource(source)) {
-      continue;
+type ReaderPathOptions = Omit<GlobPathOptions, "target"> & {
+  callee: string;
+  isGlob: boolean;
+  directoryInputs: readonly string[] | undefined;
+};
+
+const resolveReaderPath = ({
+  callee,
+  isGlob,
+  directoryInputs,
+  ...options
+}: ReaderPathOptions): GlobPathResult => {
+  if (
+    (callee === "readdir" || callee === "readdirSync") &&
+    directoryInputs !== undefined
+  ) {
+    return { kind: "declared", inputs: directoryInputs };
+  }
+  const resolved = pathExpression(options);
+  return isGlob && resolved.kind === "repository"
+    ? globPath({ ...options, target: resolved.value })
+    : resolved;
+};
+
+type ReaderBatch = {
+  selection: "all" | "candidates";
+  root: string;
+  files: readonly string[];
+  policyReaders: readonly MarkdownReader[];
+};
+const scanReaderBatch = ({
+  root,
+  files,
+  policyReaders,
+  selection,
+}: ReaderBatch): ReaderReply => {
+  const readers: MarkdownReader[] = [];
+  const ts = new Bun.Transpiler({ loader: "ts" });
+  const tsx = new Bun.Transpiler({ loader: "tsx" });
+  const scanFile = (file: string) => {
+    const raw = readerSource(root, file, selection);
+    if (raw === undefined) {
+      return;
     }
-    const imports = new Bun.Transpiler({
-      loader: file.endsWith("tsx") || file.endsWith("jsx") ? "tsx" : "ts",
-    }).scanImports(source);
+    const source = raw.replace(/^#![^\n]*/u, "");
+    if (!isReaderSource(source)) {
+      return;
+    }
+    const imports = (
+      file.endsWith("tsx") || file.endsWith("jsx") ? tsx : ts
+    ).scanImports(source);
     const inputs = new Set<string>();
     let moduleInput = false;
     const unresolvedInputs = new Set<string>();
@@ -1360,9 +1430,17 @@ const collectMarkdownReaders = (
         moduleInput = true;
       }
     }
-    const loaderInputs = astroMarkdownInputs(source, file);
-    if (loaderInputs !== undefined) {
-      for (const input of loaderInputs) {
+    const calls: SourceCall[] = [];
+    const code = maskSourceNonCode(source, (callee, call, start) => {
+      if (callee !== undefined) {
+        calls.push({ callee, call, start });
+      }
+    });
+    if (
+      source.includes("astro/loaders") &&
+      imports.some(({ path: imported }) => imported === "astro/loaders")
+    ) {
+      for (const input of astroMarkdownInputs(calls, file)) {
         inputs.add(input);
       }
       moduleInput = true;
@@ -1370,13 +1448,30 @@ const collectMarkdownReaders = (
     const importsFs = imports.some(({ path: imported }) =>
       ["node:fs", "node:fs/promises", "fs", "fs/promises"].includes(imported),
     );
-    const code = maskSourceNonCode(source);
-    const temporaryFactories = temporaryPathFactories(code);
-    const reads = filesystemReadBindings(source, code);
-    readStringLiterals(source, (callee, call, start) => {
-      if (callee === undefined) {
-        return;
-      }
+    const hasTemporaryPaths = code.includes("mkdtemp");
+    const functions =
+      importsFs || hasTemporaryPaths ? sourceFunctionBodies(code) : [];
+    const temporaryFactories = temporaryPathFactories(
+      hasTemporaryPaths ? functions : [],
+    );
+    const reads = importsFs
+      ? filesystemReadBindings(source, code, functions)
+      : new Map<string, Set<number>>();
+    // A directory listing can discover modules without consuming every file.
+    // Only an explicit readdir declaration replaces inferred subtrees. Literal
+    // file reads and globs still contribute their own inputs.
+    const directoryDeclaration = directoryInputName(code, file);
+    const directoryInputs =
+      directoryDeclaration === undefined
+        ? undefined
+        : declaredMarkdownInputs({
+            expression: directoryDeclaration,
+            code,
+            source,
+            file,
+            temporaryFactories,
+          });
+    const collectCall = ({ callee, call, start }: SourceCall) => {
       const prefix = source.slice(Math.max(0, start - 30), start);
       const isBunFile = callee === "file" && prefix.endsWith("Bun.file");
       const isGlob = callee === "Glob" && prefix.endsWith("Bun.Glob");
@@ -1391,25 +1486,18 @@ const collectMarkdownReaders = (
           isDirectory,
           reads,
         })) {
-          let resolved: GlobPathResult = pathExpression({
+          const resolved = resolveReaderPath({
             expression: argument,
-            code,
+            callee,
+            isGlob,
+            directoryInputs,
+            call,
+            start,
             source,
+            code,
             file,
             temporaryFactories,
           });
-          if (isGlob && resolved.kind === "repository") {
-            resolved = globPath({
-              expression: argument,
-              target: resolved.value,
-              call,
-              start,
-              source,
-              code,
-              file,
-              temporaryFactories,
-            });
-          }
           if (resolved.kind === "declared") {
             for (const input of resolved.inputs) {
               inputs.add(input);
@@ -1472,7 +1560,10 @@ const collectMarkdownReaders = (
       for (const input of gitMarkdownInputs(callee, call)) {
         inputs.add(input);
       }
-    });
+    };
+    for (const call of calls) {
+      collectCall(call);
+    }
     const reader = retainedMarkdownReader({
       root,
       importsFs,
@@ -1486,6 +1577,133 @@ const collectMarkdownReaders = (
     });
     if (reader !== undefined) {
       readers.push(reader);
+    }
+  };
+  for (const [index, file] of files.entries()) {
+    try {
+      scanFile(file);
+    } catch (error) {
+      return {
+        index,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+  return { readers };
+};
+
+type ReaderReply =
+  { readers: MarkdownReader[] } | { index: number; error: string };
+type ReaderJob = ReaderBatch & {
+  kind: "markdown-census";
+  port: MessagePort;
+  done: Int32Array;
+};
+const runReaderJob = ({ port, done, ...batch }: ReaderJob) => {
+  censusMemo = { bindings: new Map(), imports: new Map(), modules: new Map() };
+  try {
+    port.postMessage(scanReaderBatch(batch));
+  } finally {
+    Atomics.store(done, 0, 1);
+    Atomics.notify(done, 0);
+    port.close();
+  }
+};
+
+const startReaderJob = (batch: ReaderBatch) => {
+  const { port1, port2 } = new MessageChannel();
+  const done = new Int32Array(new SharedArrayBuffer(4));
+  let worker: Worker;
+  try {
+    worker = new Worker(import.meta.filename, {
+      workerData: {
+        kind: "markdown-census",
+        ...batch,
+        port: port2,
+        done,
+      } satisfies ReaderJob,
+      transferList: [port2],
+    });
+  } catch (error) {
+    port1.close();
+    port2.close();
+    throw error;
+  }
+  return {
+    worker,
+    port: port1,
+    finish(): ReaderReply {
+      // The selectors are synchronous. Bound the wait in case worker startup fails.
+      if (Atomics.wait(done, 0, 0, 30_000) !== "timed-out") {
+        const reply: ReaderReply | undefined =
+          receiveMessageOnPort(port1)?.message;
+        if (reply !== undefined) {
+          return reply;
+        }
+      }
+      throw new MarkdownReaderDeclarationError(
+        "Markdown census worker unavailable",
+      );
+    },
+  };
+};
+
+type CensusOptions = { filesPerBatch?: number; parallelism?: number };
+
+const collectMarkdownReaders = (
+  root: string,
+  sourceFileOrder: readonly string[] | undefined,
+  { filesPerBatch = 1000, parallelism = availableParallelism() }: CensusOptions,
+) => {
+  const policyReaders = markdownPolicyReaders(root);
+  const files = sourceFileOrder ?? sourceFiles(root);
+  const readers: MarkdownReader[] = [...policyReaders];
+  // Interleave directories so large packages spread across batches. Small
+  // fixture trees stay on the calling thread.
+  const count = Math.max(
+    1,
+    Math.min(6, parallelism, Math.ceil(files.length / filesPerBatch)),
+  );
+  const batch = (index: number): ReaderBatch => ({
+    selection: sourceFileOrder === undefined ? "candidates" : "all",
+    root,
+    policyReaders,
+    files: count === 1 ? files : files.filter((_, i) => i % count === index),
+  });
+  const jobs: ReturnType<typeof startReaderJob>[] = [];
+  try {
+    for (let index = 1; index < count; index++) {
+      const job = startReaderJob(batch(index));
+      jobs.push(job);
+      job.worker.unref();
+    }
+    const replies = [
+      scanReaderBatch(batch(0)),
+      ...jobs.map((job) => job.finish()),
+    ];
+    let first: { position: number; error: string } | undefined;
+    for (const [offset, reply] of replies.entries()) {
+      if ("readers" in reply) {
+        readers.push(...reply.readers);
+      } else {
+        // Invert the interleaving to recover sequential diagnostic order.
+        const position = reply.index * count + offset;
+        if (first === undefined || position < first.position) {
+          first = { position, error: reply.error };
+        }
+      }
+    }
+    if (first !== undefined) {
+      throw new MarkdownReaderDeclarationError(first.error);
+    }
+  } finally {
+    for (const { port, worker } of jobs) {
+      port.close();
+      worker.terminate().catch((error: unknown) => {
+        process.emitWarning(
+          `Markdown census worker termination failed: ${String(error)}`,
+        );
+      });
     }
   }
   for (const [owner, inputs] of readTestInputs(root)) {
@@ -1520,6 +1738,7 @@ const collectMarkdownReaders = (
 export const markdownReaders = (
   root = ROOT,
   sourceFileOrder?: readonly string[],
+  options: CensusOptions = {},
 ): readonly MarkdownReader[] => {
   // Fixture roots remain uncached so tests can change their declarations.
   const cached = sourceFileOrder === undefined ? rootReaders : undefined;
@@ -1529,7 +1748,7 @@ export const markdownReaders = (
   const outerMemo = censusMemo;
   censusMemo = { bindings: new Map(), imports: new Map(), modules: new Map() };
   try {
-    return collectMarkdownReaders(root, sourceFileOrder);
+    return collectMarkdownReaders(root, sourceFileOrder, options);
   } finally {
     censusMemo = outerMemo;
   }
@@ -1697,9 +1916,12 @@ export const requiresLandingBuild = ({
     }
     return changed.some(
       (file) =>
-        [...closure.workspaceDirectories].some(
-          (directory) => file === directory || file.startsWith(`${directory}/`),
-        ) || inputs.some((input) => matches(file, input)),
+        (!isPackageChangelog(file) &&
+          [...closure.workspaceDirectories].some(
+            (directory) =>
+              file === directory || file.startsWith(`${directory}/`),
+          )) ||
+        inputs.some((input) => matches(file, input)),
     );
   } catch (error) {
     console.error("Landing scope unavailable; building landing", error);
@@ -1801,7 +2023,9 @@ export const requiresDesktopBrowser = ({
   }
 };
 
-if (import.meta.main) {
+if (workerData?.kind === "markdown-census") {
+  runReaderJob(workerData);
+} else if (import.meta.main) {
   const [kind, ...changed] = process.argv.slice(2);
   let required = true;
   if (kind === "--package-checks") {
@@ -1821,6 +2045,7 @@ if (import.meta.main) {
     for (const command of markdownChecks({ changed: files })) {
       console.log(`Markdown consumer: ${command.join(" ")}`);
       const result = Bun.spawnSync([...command], {
+        maxBuffer: 2 ** 30,
         cwd: ROOT,
         stdout: "inherit",
         stderr: "inherit",

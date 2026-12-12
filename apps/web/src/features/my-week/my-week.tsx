@@ -170,9 +170,18 @@ const useWeekData = ({
   const firstPage = pages.at(0);
   const totals =
     firstPage === undefined ? undefined : weekTotals(firstPage.days);
-  const entries = pages
-    .flatMap((page) => page.items)
-    .filter((entry) => entry.dateWorked === date);
+  const entries: (typeof pages)[number]["items"][number][] = [];
+  let hasDraft = false;
+  for (const page of pages) {
+    for (const entry of page.items) {
+      if (entry.dateWorked === date) {
+        entries.push(entry);
+      }
+      if (!hasDraft && entry.status === "draft") {
+        hasDraft = true;
+      }
+    }
+  }
   const loggedMinutes = totals?.byDay.get(date) ?? 0;
   // The week's entries are paged, and any page may hold the day's entries
   // (running timers count zero minutes), so no day is empty until all load.
@@ -181,11 +190,7 @@ const useWeekData = ({
   const suggestions = suggestionDay === undefined ? [] : suggestionDay.matters;
   // Submission covers the whole week, so drafts on pages not loaded yet count:
   // with a page left, the week may still hold some.
-  const canSubmitWeek =
-    entriesQuery.hasNextPage ||
-    pages
-      .flatMap((page) => page.items)
-      .some((entry) => entry.status === "draft");
+  const canSubmitWeek = entriesQuery.hasNextPage || hasDraft;
   return {
     canSubmitWeek,
     entries,

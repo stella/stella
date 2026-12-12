@@ -111,7 +111,7 @@ const CHAT_PATH_BUDGETS = {
     measured: {
       framingBytesPerDelta: 135,
       statementsPer100Deltas: 24,
-      statementsPerAppend: 8,
+      statementsPerAppend: 6,
     },
   },
   /** The turn's settlement after its last append: the assistant message,

@@ -1,4 +1,3 @@
-import { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
 import { BILLING_STATUS, INVOICE_STATUS, invoices } from "@/api/db/schema";
@@ -47,18 +46,18 @@ const createContext = (
 
 describe("addEntries currency enforcement", () => {
   test("rejects a time entry whose currency differs from the invoice", async () => {
-    let call = 0;
-    const safeDb: AddEntriesCtx["safeDb"] = asTestRaw<AddEntriesCtx["safeDb"]>(
-      async () => {
-        call += 1;
-        if (call === 1) {
-          return Result.ok({
+    const { safeDb } = createScopedDbMock({
+      query: {
+        invoices: {
+          findFirst: async () => ({
             id: toSafeId<"invoice">("inv_test"),
             status: INVOICE_STATUS.DRAFT,
             currency: "USD",
-          });
-        }
-        return Result.ok([
+          }),
+        },
+      },
+      select: () =>
+        createSelectQueryMock([
           {
             id: toSafeId<"timeEntry">("te_1"),
             status: BILLING_STATUS.APPROVED,
@@ -66,9 +65,8 @@ describe("addEntries currency enforcement", () => {
             invoiceId: null,
             currency: "EUR",
           },
-        ]);
-      },
-    );
+        ]),
+    });
 
     const result = await addEntries.handler(
       createContext(

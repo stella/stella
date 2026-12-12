@@ -86,7 +86,6 @@ const createSafeDb = (results: unknown[]): CalendarCtx["safeDb"] => {
 describe("calendar task handler", () => {
   test("returns bounded task rows and requested custom date fields", async () => {
     const safeDb = createSafeDb([
-      [{ id: taskId }],
       taskRows,
       [
         {

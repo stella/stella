@@ -61,6 +61,7 @@ import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
+import { typedPgArray } from "@/api/lib/search/sql";
 
 /** Stored quantity scale: `invoice_lines.quantity` is `numeric(18, 4)`. */
 const QUANTITY_SCALE = INVOICE_LINE_INPUT_LIMITS.quantityScale;
@@ -438,6 +439,11 @@ export const matterInvoiceLimitRefusal = () =>
     message: "Matter invoice limit reached",
   });
 
+const parseMatterInvoiceCount = (count: string | undefined) =>
+  parseIntegerToken(count ?? panic("Invoice quota aggregate returned no row"), {
+    sign: "unsigned",
+  }).unwrap("Invoice quota must be a non-negative safe integer");
+
 /** Invoices that count toward a matter's quota (`stella_matter_invoice_count`). */
 export const matterInvoiceCount = async (
   tx: Transaction,
@@ -448,10 +454,29 @@ export const matterInvoiceCount = async (
       count: sql<string>`public.stella_matter_invoice_count(${workspaceId})::text`,
     })
     .from(sql`(SELECT 1) quota`);
-  return parseIntegerToken(
-    row?.count ?? panic("Invoice quota aggregate returned no row"),
-    { sign: "unsigned" },
-  ).unwrap("Invoice quota must be a non-negative safe integer");
+  return parseMatterInvoiceCount(row?.count);
+};
+
+/**
+ * Batch-reads `stella_matter_invoice_count` for multiple matters in one SQL
+ * statement, returning a per-matter lookup that preserves sequential parsing
+ * and missing-row invariant checks.
+ */
+export const matterInvoiceCounts = async (
+  tx: Transaction,
+  workspaceIds: readonly SafeId<"workspace">[],
+) => {
+  const rows = await tx
+    .select({
+      id: sql<SafeId<"workspace">>`quota.id`,
+      count: sql<string>`public.stella_matter_invoice_count(quota.id)::text`,
+    })
+    .from(sql`unnest(${typedPgArray(workspaceIds, "uuid")}) AS quota(id)`);
+
+  const counts = new Map(rows.map(({ id, count }) => [id, count] as const));
+
+  return (workspaceId: SafeId<"workspace">) =>
+    parseMatterInvoiceCount(counts.get(workspaceId));
 };
 
 /**
