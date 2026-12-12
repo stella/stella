@@ -1118,3 +1118,29 @@ describe("matter proof minting ownership", () => {
     ).toEqual([]);
   });
 });
+
+test("script inventories use the Git path owner for argv and shell calls", async () => {
+  const entry = OWNERSHIP.find(({ id }) => id === "git-tracked-paths");
+  expect(entry?.owner).toEqual(["packages/scripts/src/git-tracked-paths.ts"]);
+  const source = [
+    'Bun.spawnSync(["git", "ls-files", "-z"]);',
+    'execFileSync("git", ["ls\\x2dfiles"]);',
+    "await $`git ls-files --others`;",
+    'Bun.spawnSync(["git", "status"]);',
+  ].join("\n");
+  expect(
+    await lintRuleAcrossFiles(
+      "confine-owner",
+      {
+        "scripts/inventory.ts": source,
+        "packages/scripts/src/inventory.test.ts": source,
+        "packages/scripts/src/git-tracked-paths.ts": source,
+      },
+      { ruleOptions: { entries: [entry] } },
+    ),
+  ).toEqual({
+    "scripts/inventory.ts": [1, 2, 3],
+    "packages/scripts/src/inventory.test.ts": [1, 2, 3],
+    "packages/scripts/src/git-tracked-paths.ts": [],
+  });
+});

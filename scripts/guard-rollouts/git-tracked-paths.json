@@ -1,0 +1,18 @@
+{
+  "id": "git-tracked-paths",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-19T01:39:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "confine-owner/confine-owner",
+    "scripts",
+    "packages/scripts"
+  ]
+}

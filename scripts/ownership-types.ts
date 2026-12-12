@@ -15,6 +15,8 @@ export type OwnershipEnforcement =
   | {
       readonly kind: "literal-pattern";
       readonly pattern: string;
+      readonly within?: readonly string[];
+      readonly rollout?: string;
       readonly allowed: readonly AllowedFile[];
     }
   | {

@@ -36,6 +36,7 @@ import {
   THIRD_PARTY_ARTWORK_FILES,
 } from "./scripts/design-lint-policy.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
+import gitPathOwnership from "./scripts/ownership/git-tracked-paths.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
 import { OXLINT_IGNORE_PATTERNS } from "./scripts/oxlint-ignore-patterns.ts";
 import core from "./scripts/oxlint-presets/core.mjs";
@@ -7770,6 +7771,18 @@ const config = defineConfig({
       ],
       rules: {
         "queue-worker-error-sink/queue-worker-error-sink": "error",
+      },
+    },
+    {
+      files: [
+        "scripts/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/scripts/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+      ],
+      rules: {
+        "confine-owner/confine-owner": [
+          "error",
+          { entries: [gitPathOwnership] },
+        ],
       },
     },
     {
