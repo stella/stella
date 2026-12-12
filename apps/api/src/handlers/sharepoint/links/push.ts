@@ -175,6 +175,9 @@ const nothingToPushError = () =>
     hint: "Save a file to the document, then push it.",
   });
 
+/** A link removed, replaced, or switched to snapshot after a refusal. */
+const LINK_MOVED_ON = { type: "link-moved-on" } as const;
+
 const pushSharepointLink = createSafeHandler(
   config,
   async function* ({
@@ -291,46 +294,51 @@ const pushSharepointLink = createSafeHandler(
       });
     /**
      * Brings SharePoint's file over the refused version. Null when the
-     * caller may not write a version or the link moved on: the next check
-     * pulls it.
+     * caller may not write a version: the next check pulls it. A link
+     * removed, replaced, or switched to snapshot meanwhile has moved on, and
+     * nothing is pulled into it.
      */
-    const pullOverRefused = async (accessToken: AccessToken) => {
-      const access = authorizeDocumentWriteAccess({
-        authority: memberRole,
-        workspace: await getWorkspaceAccess(workspaceId),
-        operation: { type: "new_version", workspaceId, entityId },
+    const pullOverRefused = async (accessToken: AccessToken) =>
+      await Result.gen(async function* () {
+        const access = authorizeDocumentWriteAccess({
+          authority: memberRole,
+          workspace: await getWorkspaceAccess(workspaceId),
+          operation: { type: "new_version", workspaceId, entityId },
+        });
+        if (Result.isError(access)) {
+          return Result.ok(null);
+        }
+        const authorized = await authorizeDocumentWrite({
+          access: access.value,
+          safeDb,
+        });
+        if (Result.isError(authorized)) {
+          return Result.ok(null);
+        }
+        const relinked = yield* Result.await(
+          safeDb(
+            async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
+          ),
+        );
+        if (
+          relinked === null ||
+          relinked.id !== link.id ||
+          relinked.mode !== SHAREPOINT_FILE_LINK_MODE.synced
+        ) {
+          return Result.ok(LINK_MOVED_ON);
+        }
+        const pulled = yield* Result.await(
+          pullLink({
+            accessToken,
+            link: relinked,
+            writer: { ...writer, authority: CALLER_AUTHORIZED },
+            trigger: { type: "refused-push", versionId },
+            now: new Date(),
+            signal: request.signal,
+          }),
+        );
+        return Result.ok(pulled);
       });
-      if (Result.isError(access)) {
-        return Result.ok(null);
-      }
-      const authorized = await authorizeDocumentWrite({
-        access: access.value,
-        safeDb,
-      });
-      if (Result.isError(authorized)) {
-        return Result.ok(null);
-      }
-      const relinked = await safeDb(
-        async (tx) => await readDocumentLink(tx, { workspaceId, entityId }),
-      );
-      // A link removed, replaced, or turned into a snapshot meanwhile has moved on.
-      if (
-        Result.isError(relinked) ||
-        relinked.value === null ||
-        relinked.value.id !== link.id ||
-        relinked.value.mode !== SHAREPOINT_FILE_LINK_MODE.synced
-      ) {
-        return relinked.map(() => null);
-      }
-      return await pullLink({
-        accessToken,
-        link: relinked.value,
-        writer: { ...writer, authority: CALLER_AUTHORIZED },
-        trigger: { type: "refused-push", versionId },
-        now: new Date(),
-        signal: request.signal,
-      });
-    };
     /**
      * Writes the version; when SharePoint's file changed, brings that file
      * over it instead. A standalone `Result.gen` gives the Graph call one
@@ -346,14 +354,14 @@ const pushSharepointLink = createSafeHandler(
         ) {
           return failOnRefusal(first);
         }
-        const pulled = await pullOverRefused(accessToken);
-        if (Result.isError(pulled)) {
-          return Result.err(pulled.error);
+        const pulled = yield* Result.await(pullOverRefused(accessToken));
+        if (pulled?.type === LINK_MOVED_ON.type) {
+          return Result.ok({ type: PUSH_OUTCOME.superseded } as const);
         }
-        if (pulled.value?.type === PULL_OUTCOME.pulled) {
+        if (pulled?.type === PULL_OUTCOME.pulled) {
           return Result.err(remoteChangedError(true));
         }
-        if (pulled.value?.type !== PULL_OUTCOME.inSync) {
+        if (pulled?.type !== PULL_OUTCOME.inSync) {
           return Result.err(remoteChangedError(false));
         }
         // Only the file's metadata changed (a rename, a move): the link

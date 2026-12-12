@@ -33,6 +33,7 @@ import {
   entities,
   entityVersions,
   fields,
+  folioCollabRooms,
   organizationSettings,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
   sharepointConnections,
@@ -74,6 +75,7 @@ import {
   currentDocumentFile,
   documentVersionCount,
   importSharepointDocument,
+  openCollabRoom,
   SHAREPOINT_TEST_ACCESS_TOKEN,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
@@ -544,6 +546,51 @@ describe("pushing a document to its file", () => {
     expect(await conflictsOf(entityId)).toHaveLength(1);
   });
 
+  test("a file changed in SharePoint while a collaboration room edits the document is pulled once the room is idle", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: refusedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await openCollabRoom(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    const refusal = refusalOf(await push(entityId));
+
+    expect(refusal.body).toMatchObject({
+      code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
+    });
+    // The room's next version still starts from the current one.
+    expect(await versionIdsOf(entityId)).toEqual([refusedVersionId]);
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: refusedVersionId,
+        remoteVersionId: null,
+        status: "open",
+      },
+    ]);
+
+    await testDb
+      .update(folioCollabRooms)
+      .set({ lastActivityAt: new Date(0) })
+      .where(eq(folioCollabRooms.entityId, entityId));
+    await checkForChanges(entityId);
+
+    const { versionId: pulledVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    expect(pulledVersionId).not.toBe(refusedVersionId);
+    expect(await conflictsOf(entityId)).toMatchObject([
+      {
+        localVersionId: refusedVersionId,
+        remoteVersionId: pulledVersionId,
+        status: "open",
+      },
+    ]);
+  });
+
   test("a blocked link whose version was deleted has nothing to write and returns to in sync", async () => {
     const entityId = await seedUnpushedDocument();
     await grantWrite();
@@ -700,6 +747,86 @@ describe("pushing a document to its file", () => {
     expect(await conflictsOf(entityId)).toMatchObject([
       { status: "resolved", resolution: "pushed" },
     ]);
+  });
+
+  test("a version pushed while an older one waits leaves that one's conflict open against it", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId: waitingVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+    refusalOf(await push(entityId));
+    graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+    await writeLocalVersion(fixture, entityId);
+    const { versionId: pushedVersionId } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+
+    // SharePoint never took the older version: it is still to decide.
+    expect(await conflictsOf(entityId)).toEqual([
+      {
+        localVersionId: waitingVersionId,
+        remoteVersionId: pushedVersionId,
+        userId: ids.userA1,
+        reason: "remote_changed",
+        status: "open",
+        resolution: null,
+      },
+    ]);
+  });
+
+  test("a link switched to a snapshot as the refusal commits takes no pull", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    await testDb.execute(
+      sql`CREATE FUNCTION test_snapshot_on_conflict() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN UPDATE sharepoint_file_links SET mode = 'snapshot', sync_user_id = NULL, next_check_at = NULL, status = 'in_sync', seen_etag = NULL, seen_at = NULL, observed_at = NULL, failure_code = NULL, generation = generation + 1 WHERE id = NEW.link_id; RETURN NULL; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE TRIGGER test_snapshot_on_conflict AFTER INSERT ON sharepoint_sync_conflicts FOR EACH ROW EXECUTE FUNCTION test_snapshot_on_conflict()`,
+    );
+    try {
+      expect(await push(entityId)).toMatchObject({ result: "superseded" });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_snapshot_on_conflict ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_snapshot_on_conflict()`,
+      );
+    }
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
+  });
+
+  test("a link replaced as the refusal commits takes no pull", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    // Unlinking and linking the file again: the same file, another link.
+    await testDb.execute(
+      sql`CREATE FUNCTION test_relink_on_conflict() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ DECLARE copy sharepoint_file_links; BEGIN SELECT * INTO copy FROM sharepoint_file_links WHERE id = NEW.link_id; DELETE FROM sharepoint_file_links WHERE id = NEW.link_id; copy.id := gen_random_uuid(); INSERT INTO sharepoint_file_links SELECT (copy).*; RETURN NULL; END $$`,
+    );
+    await testDb.execute(
+      sql`CREATE TRIGGER test_relink_on_conflict AFTER INSERT ON sharepoint_sync_conflicts FOR EACH ROW EXECUTE FUNCTION test_relink_on_conflict()`,
+    );
+    try {
+      expect(await push(entityId)).toMatchObject({ result: "superseded" });
+    } finally {
+      await testDb.execute(
+        sql`DROP TRIGGER IF EXISTS test_relink_on_conflict ON sharepoint_sync_conflicts`,
+      );
+      await testDb.execute(
+        sql`DROP FUNCTION IF EXISTS test_relink_on_conflict()`,
+      );
+    }
+    expect(await versionIdsOf(entityId)).toEqual([versionId]);
   });
 
   test("a locked file changed meanwhile turns the retry into a changed-file conflict", async () => {

@@ -183,8 +183,8 @@ export type SharepointSyncConflictDecision =
 export const SHAREPOINT_SYNC_CONFLICT_RESOLUTION = {
   ...SHAREPOINT_SYNC_CONFLICT_DECISION,
   /**
-   * A later push wrote the refused version, or a newer one made on top of
-   * it, before SharePoint's version replaced it: nothing is left to decide.
+   * A later push wrote the refused version itself before SharePoint's
+   * version replaced it: nothing is left to decide.
    */
   pushed: "pushed",
 } as const;

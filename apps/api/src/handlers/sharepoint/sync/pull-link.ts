@@ -176,16 +176,6 @@ const readDocumentTarget = async (
   }
   switch (trigger.type) {
     case "refresh":
-      if (
-        await hasOpenDocxEditSession({
-          tx,
-          workspaceId,
-          entityId,
-          filePropertyId,
-        })
-      ) {
-        return { type: "held" };
-      }
       break;
     case "refused-push":
       if (currentVersionId !== trigger.versionId) {
@@ -195,6 +185,19 @@ const readDocumentTarget = async (
     default:
       trigger satisfies never;
       return panic("Unhandled SharePoint pull trigger");
+  }
+  // A pull never moves the file under an editor, a collaboration room
+  // included: its next version would start from a version that is no
+  // longer current. The next check pulls once nobody edits it.
+  if (
+    await hasOpenDocxEditSession({
+      tx,
+      workspaceId,
+      entityId,
+      filePropertyId,
+    })
+  ) {
+    return { type: "held" };
   }
   return {
     type: "writable",
@@ -450,32 +453,6 @@ type PullLinkOptions = {
   signal?: AbortSignal | undefined;
 };
 
-/** How the version writer replaces the document for a trigger. */
-const pullWritePolicy = (
-  trigger: PullTrigger,
-  {
-    expectedCurrentVersionId,
-    filePropertyId,
-  }: Extract<DocumentTarget, { type: "writable" }>,
-) => {
-  switch (trigger.type) {
-    case "refresh":
-      return {
-        type: "linked-file-pull",
-        expectedCurrentVersionId,
-        filePropertyId,
-      } as const;
-    case "refused-push":
-      return {
-        type: "replace-current-file-from-version",
-        expectedCurrentVersionId,
-      } as const;
-    default:
-      trigger satisfies never;
-      return panic("Unhandled SharePoint pull trigger");
-  }
-};
-
 /**
  * Pulls one link. A revoked grant or throttling ends the caller's batch as
  * an error; anything else is this link's outcome.
@@ -628,7 +605,11 @@ export const pullLink = async ({
         name,
         inspected: inspected.value,
         source,
-        writePolicy: pullWritePolicy(trigger, writable),
+        writePolicy: {
+          type: "linked-file-pull",
+          expectedCurrentVersionId: writable.expectedCurrentVersionId,
+          filePropertyId: writable.filePropertyId,
+        },
         afterWrite: async (tx, { entityVersionId }) => {
           const settled = await settleInSync({
             tx,
