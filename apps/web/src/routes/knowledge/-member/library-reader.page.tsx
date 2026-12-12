@@ -79,6 +79,7 @@ import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useFindSurface } from "@/lib/find-owner";
+import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { prefetchRouteQuery } from "@/lib/react-query";
 import { KnowledgeMemberOnly } from "@/routes/knowledge/-knowledge-member-only";
@@ -220,10 +221,19 @@ const FloatingSelectionToolbar = ({
           {t("internalLibrary.citeAction")}
         </Button>
 
-        <Button onClick={onAskAi} size="xs" variant="ghost">
-          <SparklesIcon className="size-3.5" />
-          {t("internalLibrary.askAiAction")}
-        </Button>
+        <CapabilityAction action={{ capability: "ai" }}>
+          {(capabilityProps) => (
+            <Button
+              onClick={onAskAi}
+              size="xs"
+              variant="ghost"
+              {...capabilityProps}
+            >
+              <SparklesIcon className="size-3.5" />
+              {t("internalLibrary.askAiAction")}
+            </Button>
+          )}
+        </CapabilityAction>
 
         <Button
           aria-label={t("internalLibrary.toggleAnnotationVisibility")}

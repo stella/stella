@@ -20,7 +20,7 @@ type MetadataSource =
 
 type MetadataConfidence = "high" | "medium" | "low";
 
-export type DerivedField<T> = {
+type DerivedField<T> = {
   value: T;
   source: MetadataSource;
   confidence: MetadataConfidence;

@@ -217,6 +217,11 @@ const PARAM_EXEMPTIONS = [
     reason:
       "Public tool slugs resolve from a static registry and have a dedicated leaf not-found component.",
   },
+  {
+    path: "/knowledge/library_/$workId/$editionId",
+    reason:
+      "Internal library reader resolves work and edition inside its member-only query and renders not-found feedback inline.",
+  },
 ] as const satisfies readonly RouteParamExemption[];
 
 const LAYOUT_NOT_FOUND_EXEMPTIONS = [
