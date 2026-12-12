@@ -308,15 +308,13 @@ const fullDescription = ({
 const buildLeafCommand = (spec: LeafCommandSpec): RoutingTarget => {
   const flags = buildLeafFlags(spec);
   const brief = leafBrief(spec);
-  let cachedDescription: string | undefined;
-  let descriptionComputed = false;
+  let cached: { description: string | undefined } | undefined;
   const builderArgs = {
     docs: {
       brief,
       get fullDescription() {
-        if (!descriptionComputed) {
-          descriptionComputed = true;
-          cachedDescription = fullDescription({
+        cached ??= {
+          description: fullDescription({
             brief,
             discriminatorInject: spec.discriminatorInject,
             inputSchema: spec.inputSchema,
@@ -325,9 +323,9 @@ const buildLeafCommand = (spec: LeafCommandSpec): RoutingTarget => {
               .filter((flag) => flag.required)
               .map((flag) => flag.prop),
             requiredFlags: spec.flags,
-          });
-        }
-        return cachedDescription;
+          }),
+        };
+        return cached.description;
       },
     },
     parameters: {
@@ -459,15 +457,13 @@ const buildCapabilityLeafCommand = (
     );
   }
   const brief = capabilityLeafBrief(spec);
-  let cachedDescription: string | undefined;
-  let descriptionComputed = false;
+  let cached: { description: string | undefined } | undefined;
   const builderArgs = {
     docs: {
       brief,
       get fullDescription() {
-        if (!descriptionComputed) {
-          descriptionComputed = true;
-          cachedDescription = fullDescription({
+        cached ??= {
+          description: fullDescription({
             brief,
             // Help must read the same shape `--input` validates against. The baked
             // schema is `$defs`-compacted, and the contract renderer does not resolve
@@ -480,9 +476,9 @@ const buildCapabilityLeafCommand = (
               .filter((flag) => flag.required)
               .map((flag) => `${flag.part}.${flag.partPath}`),
             requiredFlags: spec.flags,
-          });
-        }
-        return cachedDescription;
+          }),
+        };
+        return cached.description;
       },
     },
     parameters: { aliases: { o: RESERVED_FLAG_KEYS.save }, flags },
