@@ -81,8 +81,6 @@ const CONTROL_PLANE_SCRIPTS = {
 const PERIODIC_LANE_TAKERS = {
   "eu-completion-tick.ts":
     "Bounded EU completion ticks; the next tick resumes.",
-  "replay-tick-command.ts":
-    "The background replay tick behind replay-tick.ts, run every five minutes.",
 } as const satisfies Record<string, string>;
 
 const PERIODIC_MODE = /\bmode:\s*"periodic"/u;

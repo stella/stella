@@ -41,9 +41,11 @@ import {
   replayFailure,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
 import {
+  acquireMaintenanceBatchLane,
   type CaseLawRootHandle,
   type CaseLawScriptHandles,
   createCaseLawMaintenanceCleanupHandles,
+  createMaintenanceSessionHandles,
   enterCaseLawMaintenanceLane,
 } from "@/api/lib/case-law/maintenance-lane";
 import type {
@@ -535,6 +537,20 @@ const runReplayOnSlotSession = async ({
           reserveBatch: async (source, day) =>
             await store.reserveBatch(source, day, lastVerdict),
           acquireLease: leaseOwner.acquireLease,
+          acquireBatchLane: async (laneWaitMs) => {
+            const release = await acquireMaintenanceBatchLane({
+              connection,
+              laneWaitMs,
+              now,
+            });
+            if (release === null) {
+              log({
+                event: "case_law.replay.tick",
+                status: "maintenance-held",
+              });
+            }
+            return release;
+          },
           acquireHeavySlot: async () => {
             const slotAttempt = await slot.tryAcquire();
             if (slotAttempt.isErr()) {
@@ -604,39 +620,29 @@ const runReplayTickWithOptions = async (
   signal.throwIfAborted();
   const runtime = await loadReplayTickRuntime();
   signal.throwIfAborted();
-  const report = await enterCaseLawMaintenanceLane({
-    mode: "periodic",
-    statementTimeout: REPLAY_QUERY_TIMEOUT_MS,
-    lockTimeout: REPLAY_QUERY_TIMEOUT_MS,
-    signal,
-    work: async (handles) => {
-      const { rootDb, ingestionDb } = observeReplaySessionHandles({
-        handles,
+  // Keep the slot, lease renewals and batch writes on one reserved backend.
+  // Only the maintenance lock changes hands between rows.
+  return await runtime.withLongRunningConnection(
+    {
+      statementTimeout: REPLAY_QUERY_TIMEOUT_MS,
+      lockTimeout: REPLAY_QUERY_TIMEOUT_MS,
+      signal,
+    },
+    async ({ connection, db }) => {
+      const handles = await createMaintenanceSessionHandles({
+        db,
+        lockTimeout: REPLAY_QUERY_TIMEOUT_MS,
+        signal,
+      });
+      return await runReplayOnSlotSession({
+        connection,
+        runtime,
+        ...observeReplaySessionHandles({ handles, fixture }),
+        signal,
         fixture,
       });
-      return await runtime.withLongRunningConnection(
-        {
-          statementTimeout: REPLAY_QUERY_TIMEOUT_MS,
-          lockTimeout: REPLAY_QUERY_TIMEOUT_MS,
-          signal,
-        },
-        async ({ connection }) =>
-          await runReplayOnSlotSession({
-            connection,
-            runtime,
-            rootDb,
-            ingestionDb,
-            signal,
-            fixture,
-          }),
-      );
     },
-  });
-  if (report.status === "busy") {
-    log({ event: "case_law.replay.tick", status: "maintenance-held" });
-    return null;
-  }
-  return report.value;
+  );
 };
 
 export const runEnabledReplayTick = async (

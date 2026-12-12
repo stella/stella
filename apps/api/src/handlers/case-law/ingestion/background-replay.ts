@@ -87,6 +87,10 @@ export type BackgroundReplayDependencies = {
   acquireLease: (
     source: BackgroundReplaySource,
   ) => Promise<(() => Promise<void>) | null>;
+  acquireBatchLane: (
+    laneWaitMs: number,
+  ) => Promise<(() => Promise<void>) | null>;
+  assertBatchOwnership: (source: BackgroundReplaySource) => Promise<void>;
   acquireHeavySlot: () => Promise<(() => Promise<void>) | null>;
   loadGateState: (source: BackgroundReplaySource) => Promise<BatchState | null>;
   saveGateState: (
@@ -507,6 +511,100 @@ const runNonDecisionReplay = async ({
     : replayFailureStop({ mode: source.mode, ...failure });
 };
 
+type GrantedBatchOptions = AdmitReplayBatchOptions &
+  Pick<RunReplayBatchOptions, "report" | "signal" | "verdict">;
+
+type GrantedBatchResult =
+  | BackgroundReplayTickStatus
+  | "skip-pacing"
+  | {
+      after: AdmitReplayBatchOptions["after"];
+      durationMs: number;
+    };
+
+const runGrantedBatch = async ({
+  source,
+  dependencies,
+  after,
+  stopRequested,
+  report,
+  signal,
+  verdict,
+}: GrantedBatchOptions): Promise<GrantedBatchResult> => {
+  const afterWait = await stopRequested();
+  if (afterWait !== null) {
+    return afterWait;
+  }
+  if (source.mode === "enrolled") {
+    await dependencies.assertBatchOwnership(source);
+  }
+  const admission = await admitReplayBatch({
+    source,
+    dependencies,
+    after,
+    stopRequested,
+  });
+  if (admission.type === "stopped") {
+    return admission.status;
+  }
+  if (admission.type === "budget-exhausted") {
+    return "budget-exhausted";
+  }
+  if (admission.type === "empty") {
+    return "complete";
+  }
+  const afterAdmission = await stopRequested();
+  if (afterAdmission !== null) {
+    return afterAdmission;
+  }
+  if (admission.type !== "reserved") {
+    const startedAt = dependencies.now();
+    const stop = await runNonDecisionReplay({
+      source,
+      admission,
+      replayFailureEvidence: dependencies.replayFailureEvidence,
+      report,
+      beforeDispatch: stopRequested,
+    });
+    return stop ?? { after, durationMs: dependencies.now() - startedAt };
+  }
+  const batch = admission.batch;
+  if (source.mode === "enrolled") {
+    const pickedUp = await pickUpReplayBatch({
+      dependencies,
+      batch,
+      stopRequested,
+      signal,
+      verdict,
+    });
+    if (pickedUp.type === "stopped") {
+      return pickedUp.status;
+    }
+    if (pickedUp.type === "failed") {
+      report.attempted += 1;
+      countFailedOutcome(pickedUp.outcome, report);
+      report.errors += 1;
+
+      return "skip-pacing";
+    }
+  }
+  const replayResult = await runReplayBatch({
+    dependencies,
+    source,
+    batch,
+    report,
+    verdict,
+    signal,
+  });
+  return (
+    replayResult.stop ??
+    (await stopRequested()) ?? {
+      after: batch.decisionId,
+      durationMs: replayResult.durationMs,
+    }
+  );
+};
+
 /** Each batch owns a session slot across remote I/O and yields it before pacing. */
 const runReplayLoop = async ({
   dependencies,
@@ -609,84 +707,41 @@ const runReplayLoop = async ({
       if (afterSlot !== null) {
         return finish(afterSlot);
       }
-      const admission = await admitReplayBatch({
-        source,
-        dependencies,
-        after,
-        stopRequested,
-      });
-      if (admission.type === "stopped") {
-        return finish(admission.status);
+      const remainingMs = Math.floor(
+        maxDurationMs - (dependencies.now() - start),
+      );
+      if (remainingMs <= 0) {
+        return finish("time-limit");
       }
-      if (admission.type === "budget-exhausted") {
-        return finish("budget-exhausted");
+      const releaseLane = await dependencies.acquireBatchLane(remainingMs);
+      if (releaseLane === null) {
+        return finish("time-limit");
       }
-      if (admission.type === "empty") {
-        return finish("complete");
-      }
-      const afterAdmission = await stopRequested();
-      if (afterAdmission !== null) {
-        return finish(afterAdmission);
-      }
-      if (admission.type !== "reserved") {
-        const startedAt = dependencies.now();
-        const stop = await runNonDecisionReplay({
+      // The store reserves one decision or evidence item. Yield even on
+      // terminal pickup, before the next health sample or pacing sleep.
+      let result;
+      try {
+        result = await runGrantedBatch({
           source,
-          admission,
-          replayFailureEvidence: dependencies.replayFailureEvidence,
-          report,
-          beforeDispatch: stopRequested,
-        });
-        lastDurationMs = dependencies.now() - startedAt;
-        await releaseCurrentSlot();
-        if (stop !== null) {
-          return finish(stop);
-        }
-        const paced = await afterRow(plan.sleepMs);
-        if (paced !== null) {
-          return finish(paced);
-        }
-        continue;
-      }
-      const batch = admission.batch;
-      if (source.mode === "enrolled") {
-        const pickedUp = await pickUpReplayBatch({
           dependencies,
-          batch,
+          after,
           stopRequested,
+          report,
           signal,
           verdict,
         });
-        if (pickedUp.type === "stopped") {
-          return finish(pickedUp.status);
-        }
-        if (pickedUp.type === "failed") {
-          report.attempted += 1;
-          countFailedOutcome(pickedUp.outcome, report);
-          report.errors += 1;
-          await releaseCurrentSlot();
-          after = batch.decisionId;
-          continue;
-        }
+      } finally {
+        await releaseLane();
       }
-      const replayResult = await runReplayBatch({
-        dependencies,
-        source,
-        batch,
-        report,
-        verdict,
-        signal,
-      });
-      lastDurationMs = replayResult.durationMs;
       await releaseCurrentSlot();
-      if (replayResult.stop !== null) {
-        return finish(replayResult.stop);
+      if (result === "skip-pacing") {
+        continue;
       }
-      after = batch.decisionId;
-      const afterReplay = await stopRequested();
-      if (afterReplay !== null) {
-        return finish(afterReplay);
+      if (typeof result === "string") {
+        return finish(result);
       }
+      after = result.after;
+      lastDurationMs = result.durationMs;
       const paced = await afterRow(plan.sleepMs);
       if (paced !== null) {
         return finish(paced);

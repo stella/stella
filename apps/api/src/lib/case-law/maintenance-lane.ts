@@ -301,19 +301,24 @@ export const holdCaseLawMaintenanceLane = async ({
     waitedMs,
     release: async () => {
       try {
-        const rows = await heldLock.unsafe(
-          "SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released",
-          [CASE_LAW_MAINTENANCE_LANE.domain, CASE_LAW_MAINTENANCE_LANE.lane],
-        );
-        const released = rows.at(0)?.["released"];
-        if (released !== true) {
-          panic("Maintenance lane was not held by this session at release");
-        }
+        await releaseMaintenanceLock(heldLock);
       } finally {
         await heldLock.end();
       }
     },
   };
+};
+
+const releaseMaintenanceLock = async (
+  session: Pick<MaintenanceLaneSql, "unsafe">,
+) => {
+  const rows = await session.unsafe(
+    "SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released",
+    [...LANE_KEY],
+  );
+  if (rows.at(0)?.["released"] !== true) {
+    panic("Maintenance lane was not held by this session at release");
+  }
 };
 
 type MaintenanceCleanupOptions = {
@@ -647,6 +652,108 @@ const scopedLaneBudgets = (
   }
 };
 
+type MaintenanceSessionOptions = {
+  db: Pick<CaseLawRootHandle, "transaction">;
+  lockTimeout: number;
+  signal: AbortSignal;
+  /** Told of every failed transaction, even one its caller recovers from. */
+  onTransactionFailure?: () => void;
+};
+
+type MaintenanceSessionHandles = CaseLawScriptHandles & {
+  /** Refuses further transactions, then waits for the queued ones. */
+  settle: () => Promise<void>;
+};
+
+/** Keep schema admission and role changes serialized on the reserved backend. */
+export const createMaintenanceSessionHandles = async ({
+  db,
+  lockTimeout,
+  signal,
+  onTransactionFailure,
+}: MaintenanceSessionOptions): Promise<MaintenanceSessionHandles> => {
+  const { createIngestionDb, markRlsDatabase } =
+    await import("@/api/db/scoped");
+  // Indicators and role-scoped pipeline work cannot overlap transactions
+  // on the one session that owns the maintenance lock.
+  let finished = false;
+  let pending = Promise.resolve();
+  const queuedTransaction: CaseLawRootHandle["transaction"] = async (fn) => {
+    if (finished) {
+      return panic("Maintenance lane entry already finished");
+    }
+    const current = pending.then(async () => await db.transaction(fn));
+    pending = Result.tryPromise(async () => await current).then((outcome) => {
+      if (outcome.isErr()) {
+        onTransactionFailure?.();
+      }
+      return undefined;
+    });
+    return await current;
+  };
+  const queuedDatabase = { transaction: queuedTransaction };
+  const transaction: CaseLawRootHandle["transaction"] = async (fn) => {
+    signal.throwIfAborted();
+    // The caller's lock budget bounds the lane wait too: a zero budget
+    // would refuse even an uncontended grant once the try took any time.
+    return await runUnderCorpusSchemaLane({
+      database: queuedDatabase,
+      laneWaitMs: lockTimeout,
+      signal,
+      work: async (tx) => {
+        signal.throwIfAborted();
+        const result = await fn(tx);
+        signal.throwIfAborted();
+        return result;
+      },
+    });
+  };
+  const rootDb: CaseLawRootHandle = {
+    transaction,
+    execute: async <TRow extends Record<string, unknown>>(
+      query: SQLWrapper | string,
+    ) =>
+      await transaction(async (tx) => await tx.execute<TRow>(query, "objects")),
+  };
+  const scoped = createIngestionDb(markRlsDatabase(queuedDatabase), {
+    laneWaitMs: lockTimeout,
+    signal,
+  });
+  const ingestionDb: CaseLawIngestionHandle = async (fn) =>
+    await scoped(async (tx) => {
+      signal.throwIfAborted();
+      const result = await fn(tx);
+      signal.throwIfAborted();
+      return result;
+    });
+  return {
+    rootDb,
+    ingestionDb,
+    settle: async () => {
+      finished = true;
+      await pending;
+    },
+  };
+};
+
+/** A repeated pass keeps its reserved backend but yields the lock between units. */
+export const acquireMaintenanceBatchLane = async ({
+  connection,
+  laneWaitMs,
+  now,
+}: Omit<AcquireScopedLaneOptions, "mode">) => {
+  const acquisition = await acquireScopedLane({
+    connection,
+    mode: "bounded",
+    laneWaitMs: positiveDedicatedTimeoutMilliseconds(laneWaitMs, "laneWaitMs"),
+    now,
+  });
+  if (acquisition.status === "busy") {
+    return null;
+  }
+  return async () => await releaseMaintenanceLock(connection);
+};
+
 type SessionOptions = Pick<
   ScopedMaintenanceLaneBudget<unknown>,
   "signal" | "statementTimeout" | "lockTimeout"
@@ -708,11 +815,7 @@ const runScopedMaintenanceLane = async <T>(
   // work and a quick grant never lengthens it.
   const workDeadline = new AbortController();
   const signal = AbortSignal.any([callerSignal, workDeadline.signal]);
-  const [connections, { createIngestionDb, markRlsDatabase }] =
-    await Promise.all([
-      import("@/api/db/long-running-connection"),
-      import("@/api/db/scoped"),
-    ]);
+  const connections = await import("@/api/db/long-running-connection");
   const session =
     reuse?.session ??
     connections.createLongRunningSession({ statementTimeout, lockTimeout });
@@ -751,74 +854,24 @@ const runScopedMaintenanceLane = async <T>(
                 ),
               );
             }, workTimeoutMs);
-      // Indicators and role-scoped pipeline work cannot overlap transactions
-      // on the one session that owns the maintenance lock.
-      let finished = false;
-      let pending = Promise.resolve();
-      const queuedTransaction: CaseLawRootHandle["transaction"] = async (
-        fn,
-      ) => {
-        if (finished) {
-          return panic("Maintenance lane entry already finished");
-        }
-        const current = pending.then(async () => await db.transaction(fn));
-        // A caller can translate a cancelled transaction into a retry result.
-        // Never return that backend to the next entry.
-        pending = Result.tryPromise(async () => await current).then(
-          (outcome) => {
-            if (outcome.isErr()) {
-              retire();
-            }
-            return undefined;
-          },
-        );
-        return await current;
-      };
-      const queuedDatabase = { transaction: queuedTransaction };
-      const transaction: CaseLawRootHandle["transaction"] = async (fn) => {
-        signal.throwIfAborted();
-        // The caller's lock budget bounds the lane wait too: a zero budget
-        // would refuse even an uncontended grant once the try took any time.
-        return await runUnderCorpusSchemaLane({
-          database: queuedDatabase,
-          laneWaitMs: lockTimeout,
-          signal,
-          work: async (tx) => {
-            signal.throwIfAborted();
-            const result = await fn(tx);
-            signal.throwIfAborted();
-            return result;
-          },
-        });
-      };
-      const rootDb: CaseLawRootHandle = {
-        transaction,
-        execute: async <TRow extends Record<string, unknown>>(
-          query: SQLWrapper | string,
-        ) =>
-          await transaction(
-            async (tx) => await tx.execute<TRow>(query, "objects"),
-          ),
-      };
-      const scoped = createIngestionDb(markRlsDatabase(queuedDatabase), {
-        laneWaitMs: lockTimeout,
-        signal,
-      });
-      const ingestionDb: CaseLawIngestionHandle = async (fn) =>
-        await scoped(async (tx) => {
-          signal.throwIfAborted();
-          const result = await fn(tx);
-          signal.throwIfAborted();
-          return result;
-        });
       try {
-        return {
-          status: "ran",
-          value: await work({ rootDb, ingestionDb }, signal),
-        };
+        const { settle, ...handles } = await createMaintenanceSessionHandles({
+          db,
+          lockTimeout,
+          signal,
+          // A caller can translate a cancelled transaction into a retry
+          // result. Never return that backend to the next entry.
+          onTransactionFailure: retire,
+        });
+        try {
+          return {
+            status: "ran",
+            value: await work(handles, signal),
+          };
+        } finally {
+          await settle();
+        }
       } finally {
-        finished = true;
-        await pending;
         clearTimeout(workTimer);
       }
     },

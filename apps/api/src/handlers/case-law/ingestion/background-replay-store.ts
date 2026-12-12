@@ -1089,26 +1089,17 @@ const previewBatch = async (
 ): Promise<BackgroundReplayReservation | { type: "waiting" }> =>
   await withReplayTransaction(db, async (tx) => {
     await lockCheckpoint(tx, source);
+    // A reset or another preview may have taken the lane since our last
+    // row. Only the locked checkpoint can say where to resume.
     const persisted =
-      after ??
       (
         await tx
           .select({ cursor: databaseBackfillStates.cursor })
           .from(databaseBackfillStates)
           .where(eq(databaseBackfillStates.name, previewCheckpointName(source)))
           .limit(1)
-      ).at(0)?.cursor ??
-      null;
-    const cursorRow =
-      persisted === null
-        ? null
-        : ((
-            await tx
-              .select({ id: caseLawDecisions.id })
-              .from(caseLawDecisions)
-              .where(eq(caseLawDecisions.id, sql`${persisted}::uuid`))
-              .limit(1)
-          ).at(0)?.id ?? null);
+      ).at(0)?.cursor ?? null;
+    const cursorRow = await cursorDecisionId(tx, persisted);
     const selection = { source, targetSharedTextRuleVersions };
     let row = await selectNext(tx, { ...selection, after: cursorRow });
     if (!row && after === null && cursorRow !== null) {
