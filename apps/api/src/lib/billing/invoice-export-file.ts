@@ -186,16 +186,30 @@ export const buildInvoiceExportFile = async ({
  * invoice numbers can sanitize to the same name, and a zip keeps only the
  * last file under one name.
  */
-const uniqueEntryName = (fileName: string, taken: Set<string>): string => {
+const uniqueEntryName = (
+  fileName: string,
+  taken: Set<string>,
+  nextSuffixByKey: Map<string, number>,
+): string => {
+  const lowerOriginal = fileName.toLowerCase();
+  if (!taken.has(lowerOriginal)) {
+    taken.add(lowerOriginal);
+    return fileName;
+  }
   const dot = fileName.lastIndexOf(".");
   const stem = dot > 0 ? fileName.slice(0, dot) : fileName;
   const extension = dot > 0 ? fileName.slice(dot) : "";
   // Case-insensitive file systems would still merge FV_1.xml and fv_1.xml.
-  let name = fileName;
-  for (let copy = 2; taken.has(name.toLowerCase()); copy += 1) {
+  let copy = nextSuffixByKey.get(lowerOriginal) ?? 2;
+  let name = `${stem}-${copy}${extension}`;
+  let lowerName = name.toLowerCase();
+  while (taken.has(lowerName)) {
+    copy += 1;
     name = `${stem}-${copy}${extension}`;
+    lowerName = name.toLowerCase();
   }
-  taken.add(name.toLowerCase());
+  nextSuffixByKey.set(lowerOriginal, copy + 1);
+  taken.add(lowerName);
   return name;
 };
 
@@ -210,8 +224,12 @@ const documentsFile = async (
   }
   const zip = new ZipArchive();
   const taken = new Set<string>();
+  const nextSuffixByKey = new Map<string, number>();
   for (const file of files) {
-    zip.set(uniqueEntryName(file.fileName, taken), file.content);
+    zip.set(
+      uniqueEntryName(file.fileName, taken, nextSuffixByKey),
+      file.content,
+    );
   }
   return {
     body: await zip.generate(),
