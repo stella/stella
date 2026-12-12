@@ -120,11 +120,13 @@ const StagingPartsSection = ({
   parts,
   warnings,
   onMovePart,
+  onRenamePart,
   onRemovePart,
 }: {
   parts: readonly StagedPartItem[];
   warnings: readonly { kind: string; message: string }[];
   onMovePart: (index: number, delta: -1 | 1) => void;
+  onRenamePart: (index: number, nextLabel: string) => void;
   onRemovePart: (index: number) => void;
 }) => {
   const t = useTranslations();
@@ -164,10 +166,16 @@ const StagingPartsSection = ({
                   className="flex items-center gap-2 px-3 py-2 text-xs"
                 >
                   <FileTextIcon className="text-muted-foreground size-3.5 shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <TruncatedText className="font-medium">
-                      {part.partLabel}
-                    </TruncatedText>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <Input
+                      aria-label={t("internalLibrary.partTitlePlaceholder")}
+                      onChange={(event) =>
+                        onRenamePart(index, event.target.value)
+                      }
+                      placeholder={t("internalLibrary.partTitlePlaceholder")}
+                      size="sm"
+                      value={part.partLabel}
+                    />
                     <TruncatedText className="text-muted-foreground text-2xs">
                       {part.filename}
                     </TruncatedText>
@@ -796,6 +804,13 @@ export const LibraryImportStagingDialog = ({
             <StagingPartsSection
               onMovePart={movePart}
               onRemovePart={removePart}
+              onRenamePart={(idx, nextLabel) => {
+                setParts((current) =>
+                  current.map((item, i) =>
+                    i === idx ? { ...item, partLabel: nextLabel } : item,
+                  ),
+                );
+              }}
               parts={parts}
               warnings={initialGroup.warnings}
             />

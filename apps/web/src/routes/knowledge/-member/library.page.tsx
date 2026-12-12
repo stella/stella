@@ -501,6 +501,14 @@ const LibraryWorkRow = ({
                   </span>
                 </>
               ) : null}
+              {primaryEdition.sourceFilename.includes(".") ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono uppercase">
+                    {primaryEdition.sourceFilename.split(".").at(-1)}
+                  </span>
+                </>
+              ) : null}
             </>
           ) : null}
           {work.editions.length > 1 ? (
@@ -816,7 +824,7 @@ const LibraryCatalogueHeader = ({
         </nav>
 
         <div className="flex items-center gap-2">
-          <div className="w-64">
+          <div className="w-72 sm:w-80">
             <Input
               onChange={(event) => onSearchChange(event.target.value)}
               placeholder={t("internalLibrary.searchBooksPlaceholder")}
