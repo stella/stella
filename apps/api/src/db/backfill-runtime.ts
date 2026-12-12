@@ -864,7 +864,7 @@ type DatabaseLoadVerdictReaderOptions = {
   config?: HealthConfig;
   clock?: () => number;
   readEbsSignal?: () => Promise<Signal>;
-  warn?: IndicatorWarningReporter;
+  warn: IndicatorWarningReporter;
 };
 
 /** The database owns the aggregate indicator boundary; unavailable reads hold. */

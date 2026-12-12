@@ -39,8 +39,9 @@ test.each([
 
 test("an invalid function probe cannot enable direct reads", async () => {
   const verdict = await admitCaseLawPopulationMaintenance({
+    warn: mock(() => undefined),
     tableName: "case_law_decisions",
-    clock: () => 0,
+    clock: () => -600_000,
     verdict: { kind: "normal", signals: [] },
     query: async (statement) =>
       statement.includes("to_regclass")
@@ -86,6 +87,7 @@ test.each(failures)(
 test("before the calendar queue exists, only the population queue is read", async () => {
   const statements: string[] = [];
   const verdict = await admitCaseLawPopulationMaintenance({
+    warn: mock(() => undefined),
     tableName: "case_law_decisions",
     clock: () => 0,
     verdict: { kind: "normal", signals: [] },
@@ -102,6 +104,7 @@ test("before the calendar queue exists, only the population queue is read", asyn
 
 test("a successful pre-migration absence preserves an injected stop verdict", async () => {
   const verdict = await admitCaseLawPopulationMaintenance({
+    warn: mock(() => undefined),
     tableName: "case_law_decisions",
     clock: () => 0,
     verdict: { kind: "stop", signals: [] },
@@ -120,6 +123,7 @@ test.each([
   async ({ tableName, name }) => {
     expect(
       await admitCaseLawPopulationMaintenance({
+        warn: mock(() => undefined),
         tableName,
         name,
         clock: () => 0,

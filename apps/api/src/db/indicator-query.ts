@@ -69,7 +69,7 @@ type IndicatorWarningOptions = {
   failureCause: IndicatorFailureCause;
   now: number;
   sqlState?: string;
-  warn: IndicatorWarningReporter | undefined;
+  warn: IndicatorWarningReporter;
 };
 
 export const warnIndicatorFailure = ({
@@ -78,9 +78,6 @@ export const warnIndicatorFailure = ({
   sqlState,
   warn,
 }: IndicatorWarningOptions) => {
-  if (warn === undefined) {
-    return;
-  }
   const previous = indicatorWarnings.get(failureCause);
   if (
     previous !== undefined &&

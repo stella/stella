@@ -260,6 +260,7 @@ import {
   type CorpusIndexSeedingAdvance,
   readCorpusIndexRouteSeedingsTx,
 } from "@/api/lib/legal-search/corpus-index-route-seeding";
+import { logger } from "@/api/lib/observability/logger";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -1573,6 +1574,7 @@ const PROOF_BRAKE: ProofBrake = {
   readDecision: async (runInTransaction) => {
     const config = loadGateHealthConfig();
     const verdict = await createDatabaseLoadVerdictReader({
+      warn: logger.warn,
       db: { transaction: async (work) => await runInTransaction(work) },
       tableName: "corpus_index_projection_states",
       config,

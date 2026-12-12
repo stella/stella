@@ -1,5 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -30,6 +30,7 @@ test("ingestion admission measures the larger queue span and stops above high wa
     const read = async () => {
       await tx.exec("SET LOCAL ROLE stella_ingestion");
       const verdict = await admitCaseLawPopulationMaintenance({
+        warn: mock(() => undefined),
         query: async (statement, parameters) =>
           (await tx.query(statement, parameters?.slice())).rows,
         tableName: "case_law_decisions",

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, mock, test } from "bun:test";
 import { sql, TransactionRollbackError } from "drizzle-orm";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
@@ -229,6 +229,7 @@ describe.skipIf(!enabled)(
           }
           expect(holderAge).toBeGreaterThan(0);
           const read = createDatabaseLoadVerdictReader({
+            warn: mock(() => undefined),
             db: restrictedRunner(db, "stella_ingestion", schema),
             tableName: target,
             config,
@@ -279,6 +280,7 @@ describe.skipIf(!enabled)(
       ).at(0);
       expect(rights?.["executable"]).toBe(false);
       const verdict = await createDatabaseLoadVerdictReader({
+        warn: mock(() => undefined),
         db: restrictedRunner(db, role, schema),
         tableName: target,
         config,
@@ -497,6 +499,7 @@ describe.skipIf(!enabled)(
           });
           expect(running).toBe(true);
           const read = createDatabaseLoadVerdictReader({
+            warn: mock(() => undefined),
             db: restrictedRunner(db, "stella_ingestion", schema),
             tableName: target,
             config,
@@ -649,6 +652,7 @@ describe.skipIf(!enabled)(
             }) as const;
           const reader = (tableName: string) =>
             createDatabaseLoadVerdictReader({
+              warn: mock(() => undefined),
               db: restrictedRunner(db, "stella_ingestion", "public"),
               tableName,
               config,

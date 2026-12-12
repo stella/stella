@@ -30,7 +30,7 @@ export const POPULATION_BACKLOG_OWNER = {
 
 type PopulationMaintenanceAdmissionOptions = {
   query: IndicatorQuery;
-  warn?: IndicatorWarningReporter | undefined;
+  warn: IndicatorWarningReporter;
   tableName: string;
   tableContention?: "write" | "shared-read" | undefined;
   name?: string;

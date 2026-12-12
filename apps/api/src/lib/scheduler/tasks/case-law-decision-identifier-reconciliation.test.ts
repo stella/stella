@@ -29,6 +29,27 @@ const run = async (kinds: readonly VerdictKind[]) => {
   return { info, step };
 };
 
+test("the default verdict reader reports unavailable indicators to the task logger", async () => {
+  const warn = mock();
+  const info = mock();
+  const transaction = mock().mockRejectedValue({ code: "42883" });
+  await createReconcileCaseLawDecisionIdentifiersTask()(
+    asTestRaw<SchedulerTaskContext>({
+      db: { transaction },
+      logger: { info, warn },
+      signal: new AbortController().signal,
+    }),
+  );
+  expect(warn).toHaveBeenCalledWith(
+    "database_load_gate.indicators_unavailable",
+    { failureCause: "function_missing", sqlState: "42883" },
+  );
+  expect(info).toHaveBeenCalledWith(
+    "case_law.decision_identifier_reconciliation.held",
+    { verdict: "unknown" },
+  );
+});
+
 test("a held database admits no page and logs the hold", async () => {
   const { info, step } = await run(["stop"]);
   expect(step).not.toHaveBeenCalled();
