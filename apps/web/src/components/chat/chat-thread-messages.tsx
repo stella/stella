@@ -1,12 +1,4 @@
-import {
-  createContext,
-  Fragment,
-  memo,
-  use,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, memo, use, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 
 import { panic } from "better-result";
@@ -122,6 +114,7 @@ import type { AttachmentChipOpen } from "@/components/chat/attachment-chip";
 import { chatAppOrigins } from "@/components/chat/chat-app-origins";
 import { useChatApproval } from "@/components/chat/chat-approval-context";
 import { ChatConsultCard } from "@/components/chat/chat-consult-card";
+import { ConsultDisclosureScope } from "@/components/chat/chat-consult-disclosure";
 import { ChatAnswerDecisionProvider } from "@/components/chat/chat-decision-citation";
 import { ChatAttachmentChip } from "@/components/chat/chat-draft-attachment-chips";
 import {
@@ -826,36 +819,37 @@ export const ChatThreadMessages = ({
           );
           if (turn.type === "orphan") {
             return (
-              <Fragment key={turn.body.at(0)?.message.id}>
+              <ConsultDisclosureScope key={turn.body.at(0)?.message.id}>
                 {body}
                 {live.afterTurn}
-              </Fragment>
+              </ConsultDisclosureScope>
             );
           }
           if (!stickyUserMessages) {
             return (
-              <Fragment key={turn.header.id}>
+              <ConsultDisclosureScope key={turn.header.id}>
                 {renderMessageNode(turn.header, turn.index)}
                 {body}
                 {live.afterTurn}
-              </Fragment>
+              </ConsultDisclosureScope>
             );
           }
           return (
-            <StickyUserTurn
-              headerIndex={turn.index}
-              headerMessage={turn.header}
-              isGenerating={generationActive}
-              key={turn.header.id}
-              messages={messages}
-              scrollRef={scrollRef}
-              rewrites={rewrites}
-              sender={authorOf(turn.header)}
-              userMessageEdit={rewriteAction(userMessageEdit)}
-            >
-              {body}
-              {live.afterTurn}
-            </StickyUserTurn>
+            <ConsultDisclosureScope key={turn.header.id}>
+              <StickyUserTurn
+                headerIndex={turn.index}
+                headerMessage={turn.header}
+                isGenerating={generationActive}
+                messages={messages}
+                scrollRef={scrollRef}
+                rewrites={rewrites}
+                sender={authorOf(turn.header)}
+                userMessageEdit={rewriteAction(userMessageEdit)}
+              >
+                {body}
+                {live.afterTurn}
+              </StickyUserTurn>
+            </ConsultDisclosureScope>
           );
         })}
         {error && (
