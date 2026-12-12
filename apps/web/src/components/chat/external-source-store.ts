@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { shallow } from "zustand/shallow";
 
 import type { BusinessRegistrySlug } from "@stll/api-contract";
 
@@ -59,8 +60,10 @@ const sameExternalSource = (
   a.provider === b.provider &&
   a.sourceToolName === b.sourceToolName &&
   a.text === b.text &&
-  a.businessRegistry === b.businessRegistry &&
-  a.caseLawDecision === b.caseLawDecision;
+  shallow(a.businessRegistry, b.businessRegistry) &&
+  a.caseLawDecision?.decisionId === b.caseLawDecision?.decisionId &&
+  a.caseLawDecision?.caseNumber === b.caseLawDecision?.caseNumber &&
+  shallow(a.caseLawDecision?.citation, b.caseLawDecision?.citation);
 
 export const useExternalSourceStore = create<ExternalSourceState>()(
   (set, get) => ({

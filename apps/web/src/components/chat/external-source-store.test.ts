@@ -66,3 +66,50 @@ for (const readerFirst of [true, false]) {
     expect(state.getSource(sourceUrl)).toBe(state.getSource(url));
   });
 }
+
+test("equivalent source records preserve state and nested changes refresh it", () => {
+  const sources = [
+    {
+      url: "https://example.test/registry",
+      title: "Registry",
+      businessRegistry: { registry: "ares" as const, companyId: "1" },
+    },
+    {
+      url: "https://example.test/decision",
+      title: "Decision",
+      caseLawDecision: {
+        caseNumber: "1",
+        decisionId: "decision",
+        citation: { court: "Court", courtShortCode: "C", decisionDate: null },
+      },
+    },
+  ] as const;
+  const { registerSources } = useExternalSourceStore.getState();
+  registerSources([...sources]);
+  const before = useExternalSourceStore.getState();
+  registerSources(structuredClone([...sources]));
+  expect(useExternalSourceStore.getState()).toBe(before);
+  const [registry, decision] = sources;
+  const updates = [
+    {
+      ...registry,
+      businessRegistry: { ...registry.businessRegistry, companyId: "2" },
+    },
+    {
+      ...decision,
+      caseLawDecision: {
+        ...decision.caseLawDecision,
+        citation: {
+          ...decision.caseLawDecision.citation,
+          decisionDate: "2026-01-01",
+        },
+      },
+    },
+  ];
+  registerSources(updates);
+  for (const updated of updates) {
+    expect(
+      useExternalSourceStore.getState().getSource(updated.url),
+    ).toMatchObject(updated);
+  }
+});
