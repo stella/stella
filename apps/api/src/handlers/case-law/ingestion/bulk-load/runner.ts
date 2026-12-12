@@ -474,6 +474,43 @@ const foldCommittedChunk = async (
   return { outcome: "failed" };
 };
 
+type Recheck = Awaited<ReturnType<ChunkGovernor["recheck"]>>;
+
+/** A recheck that stops, holds or shrinks the chunk defers it, unloaded. */
+const admitRecheck = (
+  context: RunContext,
+  admission: Recheck,
+  records: number,
+):
+  | { type: "deferred"; attempt: ChunkAttempt }
+  | Extract<Recheck, { type: "run" }> => {
+  if (admission.type === "stopped") {
+    return {
+      type: "deferred",
+      attempt: {
+        type: "stopped",
+        stop: { type: "governor-stopped", verdict: admission.verdict },
+      },
+    };
+  }
+  if (admission.type === "hold") {
+    return {
+      type: "deferred",
+      attempt: {
+        type: "readmit",
+        sleepMs: Math.max(0, admission.until - context.governor.clock()),
+      },
+    };
+  }
+  if (records > admission.size) {
+    return {
+      type: "deferred",
+      attempt: { type: "resize", size: admission.size },
+    };
+  }
+  return admission;
+};
+
 type ChunkAttemptOptions = {
   key: BulkLoadShardKey;
   members: Uint8Array;
@@ -515,32 +552,9 @@ const attemptChunk = async (
         const admission = await context.chunks.recheck();
         const recheckMs = Math.max(0, clock() - checking);
         signal.throwIfAborted();
-        if (admission.type === "stopped") {
-          return {
-            type: "not-loaded" as const,
-            attempt: {
-              type: "stopped" as const,
-              stop: {
-                type: "governor-stopped" as const,
-                verdict: admission.verdict,
-              },
-            },
-          };
-        }
-        if (admission.type === "hold") {
-          return {
-            type: "not-loaded" as const,
-            attempt: {
-              type: "readmit" as const,
-              sleepMs: Math.max(0, admission.until - context.governor.clock()),
-            },
-          };
-        }
-        if (toRecord - fromRecord > admission.size) {
-          return {
-            type: "not-loaded" as const,
-            attempt: { type: "resize" as const, size: admission.size },
-          };
+        const run = admitRecheck(context, admission, toRecord - fromRecord);
+        if (run.type === "deferred") {
+          return { type: "not-loaded" as const, attempt: run.attempt };
         }
         const interChunkMs =
           context.previousCommitAt === undefined
@@ -579,7 +593,7 @@ const attemptChunk = async (
             type: "committed",
             loaded: loaded.value,
             chunkMs,
-            sleepMs: admission.sleepMs,
+            sleepMs: run.sleepMs,
             foldMs: 0,
             fold: { outcome: "failed" },
           };

@@ -231,7 +231,7 @@ test("committed chunks report the pre-write intervals from the clock and lane", 
     },
     write: async (work) => {
       now += 7;
-      const value = await work(scopedDb, new AbortController().signal);
+      const value = await work(scopedDb, new AbortController().signal, lane);
       now += 11;
       return { type: "ran", value, timings: { laneMs: 7, sessionOpenMs: 13 } };
     },
