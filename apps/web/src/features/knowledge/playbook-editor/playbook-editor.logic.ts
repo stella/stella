@@ -355,8 +355,8 @@ export const toPositionSourceLookup = (
 
 /**
  * The sources of one position that this reader can open, in stored order.
- * A source the reader cannot open is left out entirely, with no placeholder
- * or count, so the page does not reveal that it exists.
+ * Sources the reader cannot open are omitted from the resolved list (their
+ * names and links are withheld), though their total count is shown in the UI.
  */
 export const resolvePositionSources = (
   position: Position,
@@ -372,15 +372,10 @@ export const resolvePositionSources = (
   return resolved;
 };
 
-/**
- * Whether any position has a source this reader can open. Sources the reader
- * cannot open do not count: showing a notice because of one would reveal
- * that it exists.
- */
-export const hasResolvedPositionSources = (
-  positions: readonly Position[],
-  lookup: PositionSourceLookup,
-): boolean =>
-  positions.some(
-    (position) => resolvePositionSources(position, lookup).length > 0,
-  );
+/** Total number of source documents stored on a position, readable or not. */
+export const countPositionSources = (position: Position): number =>
+  optionalArray(position.sources).length;
+
+/** Whether any position stores at least one source document. */
+export const hasPositionSources = (positions: readonly Position[]): boolean =>
+  positions.some((position) => countPositionSources(position) > 0);

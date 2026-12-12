@@ -102,10 +102,18 @@ before it is read, and a subagent cannot ask them.
   3. Ask the user to pick from the candidates: one multiple-choice question,
      each document an option named with its matter. Add no option for every
      candidate: the user can tick them all.
-  4. Read only the documents the user picked, at most eight. Never read one
-     they did not pick, however relevant it looks: a search also returns
-     drafts and the counterparty's paper, and a playbook is visible to the
-     whole organization, so which documents feed it is the user's choice.
+  4. Read only the documents the user picked, at most twelve (each draft
+     counts as one selected document). Never read a document they did not
+     pick, however relevant it looks: a search also returns drafts and the
+     counterparty's paper, and a playbook is visible to the whole
+     organization, so which documents feed it is the user's choice. A lawyer
+     may still select a Word draft on purpose. When you read a Word file,
+     tracked insertions appear as `<ins author="..." date="..." id="...">...</ins>`,
+     tracked deletions as `<del author="..." date="..." id="...">...</del>`,
+     and commented spans as `<comment author="..." id="...">...</comment>`
+     (wrapping the commented clause text, without the comment body). After
+     reading a draft with tracked changes or comments, ask the user which
+     author names represent the organization's side.
      Read the picked documents by the ids the listing returned. Positions
      already saved are then revised from what the contracts say.
 - **None, or later:** do not search and do not list matters. Build from
@@ -147,19 +155,24 @@ For each graded position, fill every field that applies:
   best to worst, and `not_acceptable` red lines.
 - `guidance`: what a reviewer examines in the clause.
 - `sources`: the documents the position was taken or revised from, by the
-  ids the listing returned. An extract position takes `sources` too. This
+  ids the listing returned. An extract position takes `sources` too, and a
+  selected draft is listed in `sources` like any other document. This
   list is the only record of where a position came from: a playbook is
-  visible to the whole organization, so never write a document, matter, or
-  counterparty name in any saved text.
+  visible to the whole organization, so never write a document, matter,
+  counterparty, or author name in any saved text.
 - `negotiation`: `rationale`, `talking_points`, and `escalation`. Who decides
   a deviation, and when to route it to them, goes in `escalation`, never in a
   tier rule.
 
 Ask the user only where the organization's stance changes a tier (a liability
 cap, a term, exclusivity, and the like), batched, with your drafted position
-as the offered answer. With contracts, ask only where they disagree with each
-other or are silent; where they agree, take the position from them without
-asking.
+as the offered answer. Take a position without asking only when at least two
+selected signed contracts agree on it with no contradiction. A position backed
+by a single contract, or anything inferred from a tracked change in a draft,
+goes into the batched question with your drafted position as the offered
+answer and is never adopted silently. When using a tracked change from the
+other side, restate the wording in the organization's own words and never save
+an author's name.
 
 If the contract type matches one of stella's starter playbooks (NDA, DPA, MSA,
 SaaS), mention that the user can start from it on the playbooks page instead.

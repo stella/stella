@@ -1098,6 +1098,7 @@
         "blocker": "Blokuojanti"
       },
       "severityLabel": "Svarba",
+      "sourceCount": "{count, plural, one {# šaltinio dokumentas} few {# šaltinio dokumentai} many {# šaltinio dokumento} other {# šaltinio dokumentų}}",
       "staleCopy": {
         "loaded": "Įkelta naujesnė šio peržiūros vadovo versija. Prieš redaguodami įkelkite iš naujo.",
         "unavailable": "Nepavyko įkelti naujausios šio peržiūros vadovo versijos. Tai paskutinė įkelta kopija; ji gali būti pasenusi."

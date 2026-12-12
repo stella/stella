@@ -1098,6 +1098,7 @@
         "blocker": "Blokující"
       },
       "severityLabel": "Závažnost",
+      "sourceCount": "{count, plural, one {# zdrojový dokument} few {# zdrojové dokumenty} many {# zdrojového dokumentu} other {# zdrojových dokumentů}}",
       "staleCopy": {
         "loaded": "Byla načtena novější verze tohoto playbooku. Před úpravami ji načtěte znovu.",
         "unavailable": "Nejnovější verzi tohoto playbooku se nepodařilo načíst. Zobrazuje se poslední načtená kopie, která může být zastaralá."

@@ -14,10 +14,11 @@ import type {
 } from "@/features/knowledge/playbook-editor/playbook-editor.logic";
 import {
   buildPlaybookSavePayload,
+  countPositionSources,
   createPlaybookBaseline,
   detailSeedGate,
   hasPlaybookDraftChanges,
-  hasResolvedPositionSources,
+  hasPositionSources,
   invalidPositionIds,
   latchedSeedGate,
   refetchSupersededDetail,
@@ -547,23 +548,21 @@ describe("Playbook position sources", () => {
     ]);
   });
 
-  test("only a source the reader can open counts toward the approval notice", () => {
+  test("counts every stored source on a position regardless of reader access", () => {
     const citing = (sources: typeof SOURCES): Position => ({
       ...newExtractPosition(),
       sources,
     });
-    expect(hasResolvedPositionSources([newExtractPosition()], lookup)).toBe(
-      false,
-    );
-    // A source this reader cannot resolve must not surface as a notice.
-    expect(hasResolvedPositionSources([citing([UNRESOLVED])], lookup)).toBe(
-      false,
-    );
+    expect(countPositionSources(newExtractPosition())).toBe(0);
+    expect(countPositionSources(citing([UNRESOLVED]))).toBe(1);
+    expect(countPositionSources(graded)).toBe(2);
+    expect(hasPositionSources([newExtractPosition()])).toBe(false);
+    expect(hasPositionSources([citing([UNRESOLVED])])).toBe(true);
     expect(
-      hasResolvedPositionSources(
-        [newExtractPosition(), citing([UNRESOLVED, READABLE])],
-        lookup,
-      ),
+      hasPositionSources([
+        newExtractPosition(),
+        citing([UNRESOLVED, READABLE]),
+      ]),
     ).toBe(true);
   });
 });

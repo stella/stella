@@ -1098,6 +1098,7 @@
         "blocker": "Blokująca"
       },
       "severityLabel": "Waga",
+      "sourceCount": "{count, plural, one {# dokument źródłowy} few {# dokumenty źródłowe} many {# dokumentów źródłowych} other {# dokumentu źródłowego}}",
       "staleCopy": {
         "loaded": "Wczytano nowszą wersję tego playbooka. Wczytaj ponownie przed edycją.",
         "unavailable": "Nie udało się załadować najnowszej wersji tego playbooka. To ostatnio wczytana kopia, która może być nieaktualna."

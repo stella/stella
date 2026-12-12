@@ -70,7 +70,7 @@ import {
   createPlaybookBaseline,
   detailSeedGate,
   hasPlaybookDraftChanges,
-  hasResolvedPositionSources,
+  hasPositionSources,
   invalidPositionIds,
   latchedSeedGate,
   refetchSupersededDetail,
@@ -1650,8 +1650,7 @@ const PlaybookEditorForm = ({
           {isEdit &&
             canApprove &&
             status === "draft" &&
-            positionSources !== undefined &&
-            hasResolvedPositionSources(positions, positionSources) && (
+            hasPositionSources(positions) && (
               <p className="text-muted-foreground text-end text-xs text-pretty">
                 {t("knowledge.playbooks.approval.sourcesNotice")}
               </p>

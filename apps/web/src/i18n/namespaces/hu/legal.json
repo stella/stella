@@ -1098,6 +1098,7 @@
         "blocker": "Blokkoló"
       },
       "severityLabel": "Súlyosság",
+      "sourceCount": "{count, plural, one {# forrásdokumentum} other {# forrásdokumentum}}",
       "staleCopy": {
         "loaded": "A playbook újabb verziója betöltődött. Szerkesztés előtt töltse újra.",
         "unavailable": "A playbook legfrissebb verzióját nem sikerült betölteni. Ez az utoljára betöltött példány, amely elavult lehet."

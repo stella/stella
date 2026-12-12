@@ -1098,6 +1098,7 @@
         "blocker": "Kritisch"
       },
       "severityLabel": "Schweregrad",
+      "sourceCount": "{count, plural, one {# Quelldokument} other {# Quelldokumente}}",
       "staleCopy": {
         "loaded": "Eine neuere Version dieses Playbooks wurde geladen. Laden Sie neu, bevor Sie es bearbeiten.",
         "unavailable": "Die neueste Version dieses Playbooks konnte nicht geladen werden. Dies ist die zuletzt geladene Kopie; sie ist möglicherweise veraltet."
