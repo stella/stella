@@ -14,12 +14,16 @@ import { sql } from "drizzle-orm";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { Temporal } from "@stll/time";
 
+import { createLongRunningSession } from "@/api/db/long-running-connection";
 import {
   CASE_LAW_MAINTENANCE_LANE,
+  type CaseLawScriptHandles,
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
+  openMaintenanceLaneSession,
 } from "@/api/lib/case-law/maintenance-lane";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -60,6 +64,18 @@ const queuedOnLane = async (observer: SQL) =>
   await sessionsOnLane(observer, false);
 const lanesHeld = async (observer: SQL) => await sessionsOnLane(observer, true);
 
+const waitForBackendExit = async (observer: SQL, pid: number) =>
+  await waitForExternalState({
+    description: "the retired writer backend exits",
+    read: async () => {
+      const rows: readonly unknown[] = await observer.unsafe(
+        "SELECT 1 FROM pg_stat_activity WHERE pid = $1",
+        [pid],
+      );
+      return rows.length === 0;
+    },
+  });
+
 const waitUntilQueued = async (observer: SQL) =>
   await waitForExternalState({
     description: "an operator pass queues on the held lane",
@@ -80,6 +96,165 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("case-law maintenance lane queue (postgres)", () => {
+    test("bounded entries share one checked backend, release the lane and replace a timed-out backend", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const logs = installRecordingLogger();
+        const checks = () =>
+          logs.records.filter(
+            ({ message }) => message === "startup.database_login_posture",
+          ).length;
+        const options = {
+          ...STATEMENT_BUDGET,
+          signal: AbortSignal.timeout(60_000),
+        };
+        const session = await openMaintenanceLaneSession(options);
+        const budgets = { laneWaitMs: 2000, workTimeoutMs: 5000 };
+        const inspect = async ({ rootDb }: CaseLawScriptHandles) =>
+          (
+            await rootDb.execute<{
+              pid: number;
+              app: string;
+              role: string;
+              budget: string;
+            }>(
+              sql`SELECT pg_backend_pid() AS pid, current_setting('application_name') AS app,
+              current_user AS role, current_setting('statement_timeout') AS budget`,
+            )
+          ).at(0) ?? panic("Missing session identity");
+        const enter = async () => {
+          const outcome = await session.enter({ ...budgets, work: inspect });
+          if (outcome.status !== "ran") {
+            return panic("Expected an available lane");
+          }
+          return outcome;
+        };
+        try {
+          const first = await session.enter({
+            ...budgets,
+            work: async (handles) => {
+              const identity = await inspect(handles);
+              await handles.rootDb.execute(
+                sql`SET application_name = 'changed'`,
+              );
+              await handles.rootDb.execute(sql`SET statement_timeout = '2s'`);
+              await handles.rootDb.execute(sql`SET ROLE stella_ingestion`);
+              return identity;
+            },
+          });
+          if (first.status !== "ran") {
+            panic("Expected first grant");
+          }
+          expect(checks()).toBe(1);
+          expect(await lanesHeld(observer)).toBe(0);
+          const other = await enterCaseLawMaintenanceLane({
+            ...options,
+            mode: "periodic",
+            work: inspect,
+          });
+          expect(other.status).toBe("ran");
+          const beforeReuse = checks();
+          const reused = await enter();
+          expect(reused.value).toEqual(first.value);
+          expect(reused.sessionOpenMs).toBe(0);
+          expect(checks()).toBe(beforeReuse);
+          const expired = await Result.tryPromise(
+            async () =>
+              await session.enter({
+                ...budgets,
+                workTimeoutMs: 50,
+                work: async ({ rootDb }) =>
+                  await rootDb.execute(sql`SELECT pg_sleep(2)`),
+              }),
+          );
+          expect(expired.isErr()).toBe(true);
+          await waitForBackendExit(observer, first.value.pid);
+          const replacement = await enter();
+          expect(replacement.value.pid).not.toBe(first.value.pid);
+          expect(checks()).toBe(beforeReuse + 1);
+          await session.close();
+          await waitForBackendExit(observer, replacement.value.pid);
+          expect((await Result.tryPromise(enter)).isErr()).toBe(true);
+        } finally {
+          logs.restore();
+          await session.close();
+        }
+      });
+    });
+
+    test("a borrower leaving a transaction open gets a different backend on its next entry", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const signal = AbortSignal.timeout(60_000);
+        const session = createLongRunningSession(STATEMENT_BUDGET);
+        const identify = async () =>
+          await session.run(
+            signal,
+            async ({ connection }) => await backendPid(connection),
+          );
+        try {
+          const first = await identify();
+          let began = false;
+          const leaked = await Result.tryPromise(
+            async () =>
+              await session.run(signal, async ({ connection }) => {
+                await connection.unsafe("BEGIN").simple();
+                began = true;
+              }),
+          );
+          expect(began).toBe(true);
+          expect(leaked.isErr()).toBe(true);
+          await waitForBackendExit(observer, first);
+          expect(await identify()).not.toBe(first);
+        } finally {
+          await session.close();
+        }
+      });
+    });
+
+    test("a busy entry retires the checked backend before the next grant", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const session = await openMaintenanceLaneSession({
+          ...STATEMENT_BUDGET,
+          signal: AbortSignal.timeout(60_000),
+        });
+        const enter = async () =>
+          await session.enter({
+            laneWaitMs: 200,
+            workTimeoutMs: 5000,
+            work: async ({ rootDb }) =>
+              (
+                await rootDb.execute<{ pid: number }>(
+                  sql`SELECT pg_backend_pid() AS pid`,
+                )
+              ).at(0)?.pid ?? panic("Missing writer pid"),
+          });
+        try {
+          const first = await enter();
+          if (first.status !== "ran") {
+            panic("Expected first grant");
+          }
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          try {
+            expect((await enter()).status).toBe("busy");
+            await waitForBackendExit(observer, first.value);
+          } finally {
+            await held.release();
+          }
+          const next = await enter();
+          if (next.status !== "ran") {
+            panic("Expected next grant");
+          }
+          expect(next.value).not.toBe(first.value);
+        } finally {
+          await session.close();
+        }
+      });
+    });
+
     test("a bounded operator pass queues behind a holder and runs once it releases", async () => {
       await withGatedTestClients(
         databaseUrl,

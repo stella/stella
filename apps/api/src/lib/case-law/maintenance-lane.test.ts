@@ -19,6 +19,7 @@ const SCRIPTS_DIR = path.join(API_SRC, "scripts");
 /** The two doors; a case-law script imports at least one, and nothing else. */
 const LANE_MODULE = "@/api/lib/case-law/maintenance-lane";
 const DOORS = [
+  "openMaintenanceLaneSession",
   "enterCaseLawMaintenanceLane",
   "openCaseLawReadOnlySession",
 ] as const;

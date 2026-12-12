@@ -133,6 +133,10 @@ export const tryShareCorpusSchemaLaneForMaintenance = async (
     ).at(0),
   ).granted;
 
+/** Releases every session-level advisory lock the borrower left behind. */
+export const RELEASE_SESSION_ADVISORY_LOCKS_SQL =
+  "SELECT pg_catalog.pg_advisory_unlock_all()";
+
 const BULK_LOAD_RUN_KEY = [
   CASE_LAW_BULK_LOAD_RUN.domain,
   CASE_LAW_BULK_LOAD_RUN.lane,

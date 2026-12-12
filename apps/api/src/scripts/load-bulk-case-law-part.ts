@@ -29,8 +29,8 @@ import { runBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/run
 import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
-  enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
+  openMaintenanceLaneSession,
 } from "@/api/lib/case-law/maintenance-lane";
 import { foldCaseLawPopulationAfterChunk } from "@/api/lib/case-law/population-fold";
 import {
@@ -150,7 +150,13 @@ await runScriptWithErrorOutput(async () => {
     warn: logger.warn,
   });
   const subject = createSafeId<"systemScriptRun">();
-  const outcome = await runBulkLoadPart({
+  const lane = await openMaintenanceLaneSession({
+    signal: stop.signal,
+    statementTimeout: CHUNK_STATEMENT_TIMEOUT_MS,
+    lockTimeout: CHUNK_LOCK_TIMEOUT_MS,
+    clock,
+  });
+  const loading = runBulkLoadPart({
     objects: s3.objects,
     tagLoaded: s3.tagLoaded,
     readExtractManifest: s3.readExtractManifest,
@@ -165,11 +171,7 @@ await runScriptWithErrorOutput(async () => {
     read: reads.ingestionDb,
     write: async (work) => {
       const mark = runMark ?? panic("A dry run writes nothing");
-      const ran = await enterCaseLawMaintenanceLane({
-        mode: "bounded",
-        signal: stop.signal,
-        statementTimeout: CHUNK_STATEMENT_TIMEOUT_MS,
-        lockTimeout: CHUNK_LOCK_TIMEOUT_MS,
+      const ran = await lane.enter({
         laneWaitMs: LANE_WAIT_MS,
         // A chunk that outlives its upload lease is aborted, and halved.
         workTimeoutMs: CORPUS_UPLOAD_INTENT_LEASE_MS,
@@ -188,7 +190,11 @@ await runScriptWithErrorOutput(async () => {
         },
       });
       return ran.status === "ran"
-        ? { type: "ran", value: ran.value }
+        ? {
+            type: "ran",
+            value: ran.value,
+            timings: { laneMs: ran.laneMs, sessionOpenMs: ran.sessionOpenMs },
+          }
         : { type: "busy" };
     },
     putPacks: async (options) =>
@@ -222,6 +228,13 @@ await runScriptWithErrorOutput(async () => {
     },
     signal: stop.signal,
   });
+  // The lane's backend is released whatever the load ended with.
+  let outcome: Awaited<typeof loading>;
+  try {
+    outcome = await loading;
+  } finally {
+    await lane.close();
+  }
   console.info(JSON.stringify({ mode: apply ? "apply" : "dry-run", outcome }));
   process.exit(outcome.type === "stopped" ? 2 : 0);
 });
