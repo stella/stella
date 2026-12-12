@@ -1,19 +1,21 @@
 import { Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   type LibraryCompletenessManifest,
-  libraryEditions,
-  libraryIngestionJobs,
-  libraryRevisions,
   librarySections,
   type LibraryTocNode,
 } from "@/api/db/schema";
 import { arrayOrEmpty } from "@/api/lib/array";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditRecorder,
+} from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { transitionLifecycle } from "@/api/lib/db/transitions";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+import type { LibraryCaseLawCitationExtractor } from "@/api/lib/library/extract-citations";
 import type {
   IngestedLibraryBook,
   IngestedLibrarySection,
@@ -24,13 +26,8 @@ import {
   ingestLibrarySourceFile,
   markRevisionParseFailed,
   type ProcessedLibraryRevision,
+  publishParsedLibraryRevision,
 } from "@/api/lib/library/process-revision";
-import {
-  findLibraryParseJobId,
-  LIBRARY_INGESTION_JOB_LIFECYCLE,
-  LIBRARY_REVISION_PARSE_LIFECYCLE,
-  NOOP_LIBRARY_TRANSITION_AUDIT,
-} from "@/api/lib/library/revision-transitions";
 
 export type MultiPartRevisionInput = {
   sourceFileId: SafeId<"librarySourceFile">;
@@ -89,6 +86,7 @@ const commitAssembledRevision = async ({
   parseStatus,
   completenessManifest,
   combinedToc,
+  recordAuditEvent,
 }: {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
@@ -99,9 +97,9 @@ const commitAssembledRevision = async ({
   parseStatus: "incomplete" | "ready";
   completenessManifest: LibraryCompletenessManifest;
   combinedToc: LibraryTocNode[];
+  recordAuditEvent: AuditRecorder;
 }) =>
   await safeDb(async (tx) => {
-    // audit: skip - background multi-part revision publication; import commit already audited
     const CHUNK = 100;
     for (let i = 0; i < assembledSections.length; i += CHUNK) {
       const batch = assembledSections.slice(i, i + CHUNK);
@@ -127,59 +125,28 @@ const commitAssembledRevision = async ({
       );
     }
 
-    await transitionLifecycle({
-      tx,
-      spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
-      id: revisionId,
-      moves: {
-        parseStatus: { from: ["queued", "processing"], to: parseStatus },
-      },
-      guard: eq(libraryRevisions.organizationId, organizationId),
-      set: {
-        processorVersion: maxProcessorVersion,
-        completenessManifest,
-        toc: combinedToc,
-        errorCode: null,
-        errorMessage: null,
-        updatedAt: new Date(),
-      },
-      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-    });
-
-    if (parseStatus === "ready") {
-      await tx
-        .update(libraryEditions)
-        .set({ activeRevisionId: revisionId, updatedAt: new Date() })
-        .where(
-          and(
-            eq(libraryEditions.id, editionId),
-            eq(libraryEditions.organizationId, organizationId),
-          ),
-        );
-    }
-
-    const jobId = await findLibraryParseJobId({
+    await publishParsedLibraryRevision({
       tx,
       organizationId,
+      editionId,
       revisionId,
+      processorVersion: maxProcessorVersion,
+      parseStatus,
+      completenessManifest,
+      toc: combinedToc,
+      recordAuditEvent,
     });
-    if (jobId !== null) {
-      await transitionLifecycle({
-        tx,
-        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
-        id: jobId,
-        moves: {
-          status: { from: ["queued", "processing"], to: "completed" },
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
+      resourceId: editionId,
+      changes: {
+        sectionsPersisted: {
+          old: null,
+          new: { revisionId, count: assembledSections.length },
         },
-        guard: eq(libraryIngestionJobs.organizationId, organizationId),
-        set: {
-          lastErrorCode: null,
-          lastErrorMessage: null,
-          updatedAt: new Date(),
-        },
-        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-      });
-    }
+      },
+    });
   });
 
 /**
@@ -194,12 +161,16 @@ export const assembleMultiPartLibraryRevision = async ({
   editionId,
   revisionId,
   parts,
+  caseLawExtractor,
+  recordAuditEvent,
 }: {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
   parts: readonly MultiPartRevisionInput[];
+  caseLawExtractor?: LibraryCaseLawCitationExtractor;
+  recordAuditEvent: AuditRecorder;
 }): Promise<
   Result<ProcessedLibraryRevision, IngestBookError | SafeDbError>
 > => {
@@ -336,6 +307,7 @@ export const assembleMultiPartLibraryRevision = async ({
     parseStatus,
     completenessManifest,
     combinedToc,
+    recordAuditEvent,
   });
 
   if (Result.isError(committed)) {
@@ -363,6 +335,8 @@ export const assembleMultiPartLibraryRevision = async ({
       notes: item.shard.notes,
       scopeActEli: null,
     })),
+    ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
+    recordAuditEvent,
   });
 
   return Result.ok({

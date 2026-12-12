@@ -33,7 +33,14 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             const at100 = await scenario.measure(large);
             expect(at10.statements).toBeGreaterThan(0);
             expect(
-              readScalingViolations({ small: at10, large: at100 }),
+              readScalingViolations({
+                small: at10,
+                large: at100,
+                budget: {
+                  maxStatements: 12,
+                  maxTransactionRoundTrips: 2,
+                },
+              }),
             ).toEqual([]);
           }
         } finally {

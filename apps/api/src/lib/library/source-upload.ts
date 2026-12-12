@@ -226,32 +226,33 @@ export const cleanupLibrarySourceObject = async ({
   intentIds: SafeId<"pendingUpload">[];
   writeState: S3ObjectWriteCertainty;
 }): Promise<void> => {
-  for (const intentId of intentIds) {
-    // db-await-in-loop: bounded to one or two pending-upload intents for a single S3 object key
-    const cleaned = await cleanupObjectAfterWriter({
-      safeDb,
-      intentId,
-      writeState,
-      deleteObject: async () => {
-        const deleted = await deleteOrganizationFileWithSignal(
-          objectKey,
-          AbortSignal.timeout(BUFFER_INTENT_DELETE_TIMEOUT_MS),
-        );
-        if (Result.isError(deleted)) {
-          observeFailure(deleted.error, {
-            sink: LIBRARY_CLEANUP_FAILURE,
-            ctx: { organizationId },
-          });
-        }
-        return Result.isOk(deleted);
-      },
-    });
-
-    if (Result.isError(cleaned)) {
-      observeFailure(cleaned.error, {
-        sink: LIBRARY_CLEANUP_FAILURE,
-        ctx: { organizationId },
+  await Promise.all(
+    intentIds.map(async (intentId) => {
+      const cleaned = await cleanupObjectAfterWriter({
+        safeDb,
+        intentId,
+        writeState,
+        deleteObject: async () => {
+          const deleted = await deleteOrganizationFileWithSignal(
+            objectKey,
+            AbortSignal.timeout(BUFFER_INTENT_DELETE_TIMEOUT_MS),
+          );
+          if (Result.isError(deleted)) {
+            observeFailure(deleted.error, {
+              sink: LIBRARY_CLEANUP_FAILURE,
+              ctx: { organizationId },
+            });
+          }
+          return Result.isOk(deleted);
+        },
       });
-    }
-  }
+
+      if (Result.isError(cleaned)) {
+        observeFailure(cleaned.error, {
+          sink: LIBRARY_CLEANUP_FAILURE,
+          ctx: { organizationId },
+        });
+      }
+    }),
+  );
 };

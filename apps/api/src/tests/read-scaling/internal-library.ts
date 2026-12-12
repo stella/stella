@@ -1,8 +1,9 @@
 import { panic } from "better-result";
 import { inArray, sql } from "drizzle-orm";
 
-import { organization, user } from "@/api/db/auth-schema";
+import { member, organization, user } from "@/api/db/auth-schema";
 import {
+  legalReaderAnnotations,
   libraryCitationOccurrences,
   libraryEditions,
   libraryRevisions,
@@ -58,6 +59,15 @@ export const seedInternalLibraryScaling = async (
     name: "Library scaling actor",
     email: `${userId}@example.test`,
   });
+  await db.insert(member).values(
+    orgIds.map((organizationId) => ({
+      id: Bun.randomUUIDv7(),
+      organizationId,
+      userId,
+      role: "owner",
+      createdAt: new Date(),
+    })),
+  );
 
   const workIds = orgIds.map(() => createSafeId<"libraryWork">());
   const editionIds = orgIds.map(() => createSafeId<"libraryEdition">());
@@ -161,8 +171,8 @@ export const seedInternalLibraryScaling = async (
     })),
   );
 
-  await db.insert(libraryCitationOccurrences).values(
-    orgIds.map((organizationId, index) => ({
+  await db.insert(libraryCitationOccurrences).values([
+    ...orgIds.map((organizationId, index) => ({
       id: createSafeId<"libraryCitationOccurrence">(),
       organizationId,
       editionId: editionIds[index] ?? panic("editionId"),
@@ -180,6 +190,44 @@ export const seedInternalLibraryScaling = async (
       targetEli: SAMPLE_ELI,
       targetProvisionAnchor: SAMPLE_ANCHOR,
     })),
+    ...orgIds.map((organizationId, index) => ({
+      id: createSafeId<"libraryCitationOccurrence">(),
+      organizationId,
+      editionId: editionIds[index] ?? panic("editionId"),
+      revisionId: revisionIds[index] ?? panic("revisionId"),
+      sectionId: sectionIds[index] ?? panic("sectionId"),
+      blockAnchorId: "b-1",
+      startOffset: 0,
+      endOffset: 6,
+      rawText: "25 Cdo 1234/2020",
+      relation: "cites" as const,
+      evidence: "prose" as const,
+      resolutionStatus: "resolved" as const,
+      targetKind: "case_law_decision" as const,
+      targetJurisdiction: "cz",
+      targetDecisionId: SAMPLE_DECISION_ID,
+      targetReferenceLabel: "25 Cdo 1234/2020",
+    })),
+  ]);
+
+  await db.insert(legalReaderAnnotations).values(
+    orgIds.map((organizationId, index) => ({
+      id: createSafeId<"legalReaderAnnotation">(),
+      organizationId,
+      userId,
+      targetType: "library-edition" as const,
+      targetId: editionIds[index] ?? panic("editionId"),
+      libraryRevisionId: revisionIds[index] ?? panic("revisionId"),
+      librarySectionId: sectionIds[index] ?? panic("sectionId"),
+      kind: "highlight" as const,
+      visibility: "shared" as const,
+      blockAnchorId: "b-1",
+      startOffset: 0,
+      endOffset: 8,
+      quote: "Komentář",
+      quotePrefix: "",
+      quoteSuffix: " k předsmluvní",
+    })),
   );
 
   const safeDb = createSafeDb(markRlsDatabase(db), [], targetOrgId, userId);
@@ -192,6 +240,9 @@ export const seedInternalLibraryScaling = async (
     sectionId: sectionIds[0] ?? panic("target sectionId"),
     safeDb,
     cleanup: async () => {
+      await db
+        .delete(legalReaderAnnotations)
+        .where(inArray(legalReaderAnnotations.organizationId, orgIds));
       await db
         .delete(libraryWorks)
         .where(inArray(libraryWorks.organizationId, orgIds));

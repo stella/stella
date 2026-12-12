@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import {
+  extractCitations,
+  normalizeDecisionIdentifierValueIn,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 
 import { extractLibraryRevisionCitations } from "./extract-citations";
@@ -96,6 +100,10 @@ describe("extractLibraryRevisionCitations", () => {
       jurisdiction: "CZE",
       language: "cs",
       editorialCutoffDate: "2025-01-01",
+      caseLawExtractor: {
+        extractCitations,
+        normalizeDecisionIdentifierValueIn,
+      },
       resolveDecisionIds: (keys) => {
         const map = new Map<string, string>();
         for (const key of keys) {

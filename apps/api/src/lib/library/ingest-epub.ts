@@ -18,9 +18,10 @@ import {
   readArchiveEntry,
 } from "@/api/lib/files/document-archive";
 import {
-  type DocumentXmlNode,
-  parseStandaloneXml,
-} from "@/api/lib/files/xml-document-package";
+  epubPackageContents,
+  epubPackageDocumentPath,
+} from "@/api/lib/files/epub-document";
+import { parseStandaloneXml } from "@/api/lib/files/xml-document-package";
 
 import {
   DEFAULT_MAX_BLOCKS_PER_SHARD,
@@ -37,8 +38,6 @@ export class IngestEpubError extends TaggedError("IngestEpubError")<{
 }> {}
 
 const CONTAINER_PATH = "META-INF/container.xml";
-const CONTAINER_NS = "urn:oasis:names:tc:opendocument:xmlns:container";
-const OPF_NS = "http://www.idpf.org/2007/opf";
 const MAX_PACKAGE_XML_BYTES = 4 * 1024 * 1024;
 const MAX_CHAPTER_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_READ_BYTES = 256 * 1024 * 1024;
@@ -49,103 +48,9 @@ const CONTAINER_TAGS: ReadonlySet<string> = new Set([
   "section",
   "article",
 ]);
-const CHAPTER_TYPES: ReadonlySet<string> = new Set([
-  "application/xhtml+xml",
-  "text/html",
-]);
 
 const epubError = (message: string, cause?: unknown) =>
   new IngestEpubError({ message, cause });
-
-const descendants = function* (
-  node: DocumentXmlNode,
-  namespace: string,
-  localName: string,
-): Generator<DocumentXmlNode> {
-  for (const child of node.children) {
-    if (child.namespaceURI === namespace && child.localName === localName) {
-      yield child;
-    }
-    yield* descendants(child, namespace, localName);
-  }
-};
-
-const resolvePackagePath = (
-  owner: string,
-  reference: string,
-): string | null => {
-  const [withoutFragment = ""] = reference.split("#", 1);
-  const decoded = Result.try(() => decodeURIComponent(withoutFragment.trim()));
-  if (
-    Result.isError(decoded) ||
-    decoded.value === "" ||
-    decoded.value.startsWith("//") ||
-    /^[a-z][a-z\d+.-]*:/iu.test(decoded.value)
-  ) {
-    return null;
-  }
-  const parts = decoded.value.startsWith("/")
-    ? []
-    : owner.split("/").slice(0, -1);
-  for (const part of decoded.value.replace(/^\/+/u, "").split("/")) {
-    if (part === "" || part === ".") {
-      continue;
-    }
-    if (part === "..") {
-      if (parts.pop() === undefined) {
-        return null;
-      }
-      continue;
-    }
-    parts.push(part);
-  }
-  return parts.length === 0 ? null : parts.join("/");
-};
-
-const packageDocumentPath = (container: DocumentXmlNode): string | null => {
-  for (const rootFile of descendants(container, CONTAINER_NS, "rootfile")) {
-    const path = rootFile.attributes.get("full-path");
-    if (path !== undefined && path.trim() !== "") {
-      return resolvePackagePath("", path);
-    }
-  }
-  return null;
-};
-
-const readSpineChapterPaths = (
-  opf: DocumentXmlNode,
-  opfPath: string,
-): Result<string[], IngestEpubError> => {
-  const items = new Map<string, { path: string; type: string }>();
-  for (const item of descendants(opf, OPF_NS, "item")) {
-    const id = item.attributes.get("id");
-    const href = item.attributes.get("href");
-    const path = href === undefined ? null : resolvePackagePath(opfPath, href);
-    if (id !== undefined && path !== null) {
-      items.set(id, {
-        path,
-        type: (item.attributes.get("media-type") ?? "").toLowerCase(),
-      });
-    }
-  }
-
-  const chapters: string[] = [];
-  for (const itemref of descendants(opf, OPF_NS, "itemref")) {
-    if (itemref.attributes.get("linear") === "no") {
-      continue;
-    }
-    const item = items.get(itemref.attributes.get("idref") ?? "");
-    if (item === undefined) {
-      return Result.err(
-        epubError("EPUB spine references a missing manifest item"),
-      );
-    }
-    if (CHAPTER_TYPES.has(item.type)) {
-      chapters.push(item.path);
-    }
-  }
-  return Result.ok([...new Set(chapters)]);
-};
 
 const normalizeSpace = (text: string): string =>
   text.replace(/\s+/gu, " ").trim();
@@ -509,7 +414,7 @@ export const ingestEpubBook = async (
     );
   }
 
-  const opfPath = packageDocumentPath(containerXml.value);
+  const opfPath = epubPackageDocumentPath(containerXml.value);
   if (opfPath === null) {
     return Result.err(
       epubError("EPUB container.xml does not declare a rootfile package path"),
@@ -537,16 +442,17 @@ export const ingestEpubBook = async (
     return Result.err(epubError("Invalid EPUB package OPF XML", opfXml.error));
   }
 
-  const chapterPaths = readSpineChapterPaths(opfXml.value, opfPath);
-  if (Result.isError(chapterPaths)) {
-    return chapterPaths;
+  const contents = epubPackageContents(opfXml.value, opfPath);
+  if (Result.isError(contents)) {
+    return Result.err(epubError(contents.error.message, contents.error));
   }
+  const chapterPaths = [...new Set(contents.value.chapters)];
 
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const chapters: EpubChapterInput[] = [];
   let totalReadBytes = 0;
 
-  for (const path of chapterPaths.value) {
+  for (const path of chapterPaths) {
     const entry = entries.get(path);
     if (entry === undefined) {
       return Result.err(

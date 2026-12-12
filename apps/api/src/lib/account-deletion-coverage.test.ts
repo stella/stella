@@ -139,6 +139,42 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     note: "Template version authorship attribution. Likely intentional per the historical-attribution pattern, unconfirmed.",
   },
   {
+    table: "library_editions",
+    column: "created_by",
+    onDelete: "restrict",
+    note: "Organization-wide library edition upload attribution; retained for provenance when a former member deletes their account.",
+  },
+  {
+    table: "library_editions",
+    column: "updated_by",
+    onDelete: "restrict",
+    note: "Organization-wide library edition last-editor attribution; retained for provenance when a former member deletes their account.",
+  },
+  {
+    table: "library_editorial_coverages",
+    column: "reviewed_by",
+    onDelete: "restrict",
+    note: "Editorial provision-coverage review attribution; retained for provenance when a former member deletes their account.",
+  },
+  {
+    table: "library_source_files",
+    column: "created_by",
+    onDelete: "restrict",
+    note: "Organization-wide library source file upload attribution; retained for provenance when a former member deletes their account.",
+  },
+  {
+    table: "library_works",
+    column: "created_by",
+    onDelete: "restrict",
+    note: "Organization-wide library work authorship attribution; retained for provenance when a former member deletes their account.",
+  },
+  {
+    table: "library_works",
+    column: "updated_by",
+    onDelete: "restrict",
+    note: "Organization-wide library work last-editor attribution; retained for provenance when a former member deletes their account.",
+  },
+  {
     table: "templates",
     column: "created_by",
     onDelete: "restrict",

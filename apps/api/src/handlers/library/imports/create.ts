@@ -24,6 +24,10 @@ import {
   librarySourceFiles,
   libraryWorks,
 } from "@/api/db/schema";
+import {
+  extractCitations,
+  normalizeDecisionIdentifierValueIn,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -336,6 +340,87 @@ const validateManifestFileIndices = (
   return Result.ok(undefined);
 };
 
+const prepareImportParts = async ({
+  safeDb,
+  organizationId,
+  editionId,
+  manifest,
+  rawFiles,
+}: {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+  manifest: {
+    parts: readonly {
+      fileIndex: number;
+      logicalPartId: string;
+      partLabel: string;
+      volumeLabel?: string | null | undefined;
+    }[];
+  };
+  rawFiles: readonly File[];
+}): Promise<Result<PreparedImportPart[], HandlerError | SafeDbError>> => {
+  const partEntries = manifest.parts.flatMap((partDef, ordinal) => {
+    const file = rawFiles[partDef.fileIndex];
+    return file ? [{ partDef, ordinal, file }] : [];
+  });
+  const preparedResults = await Promise.all(
+    partEntries.map(
+      async ({
+        partDef,
+        ordinal,
+        file,
+      }): Promise<Result<PreparedImportPart, HandlerError | SafeDbError>> => {
+        const formatResult = validateLibrarySourceFormat(file);
+        if (Result.isError(formatResult)) {
+          return formatResult;
+        }
+        const scannedResult = await scanLibrarySourceFile(file);
+        if (Result.isError(scannedResult)) {
+          return scannedResult;
+        }
+        const scanned = scannedResult.value;
+        const safeFilename = sanitizeFilename(scanned.fileName);
+        const derived = deriveLibraryFileMetadata({
+          filename: safeFilename,
+          format: formatResult.value,
+          sha256Hex: scanned.sha256Hex,
+          byteSize: scanned.byteSize,
+          bytes: new Uint8Array(scanned.file.bytes),
+        });
+        const storedResult = await storeLibraryEditionSource({
+          safeDb,
+          organizationId,
+          editionId,
+          source: scanned,
+        });
+        if (Result.isError(storedResult)) {
+          return storedResult;
+        }
+        return Result.ok({
+          sourceFileId: createSafeId<"librarySourceFile">(),
+          logicalPartId: partDef.logicalPartId,
+          ordinal,
+          partLabel: partDef.partLabel,
+          volumeLabel: partDef.volumeLabel ?? null,
+          safeFilename,
+          scanned,
+          stored: storedResult.value,
+          derivedSnapshot: toDerivedMetadataSnapshot(derived),
+        });
+      },
+    ),
+  );
+  const preparedParts: PreparedImportPart[] = [];
+  for (const partResult of preparedResults) {
+    if (Result.isError(partResult)) {
+      return partResult;
+    }
+    preparedParts.push(partResult.value);
+  }
+  return Result.ok(preparedParts);
+};
+
 const commitLibraryImport = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user, body, recordAuditEvent }) {
@@ -349,44 +434,15 @@ const commitLibraryImport = createSafeRootHandler(
         resolveImportTarget({ safeDb, organizationId, manifest }),
       );
 
-    const preparedParts: PreparedImportPart[] = [];
-    for (let ordinal = 0; ordinal < manifest.parts.length; ordinal += 1) {
-      const partDef = manifest.parts[ordinal];
-      const file = partDef ? rawFiles[partDef.fileIndex] : undefined;
-      if (!partDef || !file) {
-        continue;
-      }
-      const format = yield* validateLibrarySourceFormat(file);
-      const scanned = yield* Result.await(scanLibrarySourceFile(file));
-      const safeFilename = sanitizeFilename(scanned.fileName);
-      const derived = deriveLibraryFileMetadata({
-        filename: safeFilename,
-        format,
-        sha256Hex: scanned.sha256Hex,
-        byteSize: scanned.byteSize,
-        bytes: new Uint8Array(scanned.file.bytes),
-      });
-      // db-await-in-loop: each staged file uploads and records its own pending-upload intent sequentially to bound memory
-      const stored = yield* Result.await(
-        storeLibraryEditionSource({
-          safeDb,
-          organizationId,
-          editionId: targetEditionId,
-          source: scanned,
-        }),
-      );
-      preparedParts.push({
-        sourceFileId: createSafeId<"librarySourceFile">(),
-        logicalPartId: partDef.logicalPartId,
-        ordinal,
-        partLabel: partDef.partLabel,
-        volumeLabel: partDef.volumeLabel ?? null,
-        safeFilename,
-        scanned,
-        stored,
-        derivedSnapshot: toDerivedMetadataSnapshot(derived),
-      });
-    }
+    const preparedParts = yield* Result.await(
+      prepareImportParts({
+        safeDb,
+        organizationId,
+        editionId: targetEditionId,
+        manifest,
+        rawFiles,
+      }),
+    );
 
     const firstPart = preparedParts[0];
     if (!firstPart) {
@@ -512,16 +568,18 @@ const commitLibraryImport = createSafeRootHandler(
     });
 
     if (Result.isError(persisted)) {
-      for (const part of preparedParts) {
-        // db-await-in-loop: each uploaded part object cleans up its own S3 key and intent on rollback
-        await cleanupLibrarySourceObject({
-          safeDb,
-          organizationId,
-          objectKey: part.stored.objectKey,
-          intentIds: part.stored.intentIds,
-          writeState: part.stored.writeState,
-        });
-      }
+      await Promise.all(
+        preparedParts.map(
+          async (part) =>
+            await cleanupLibrarySourceObject({
+              safeDb,
+              organizationId,
+              objectKey: part.stored.objectKey,
+              intentIds: part.stored.intentIds,
+              writeState: part.stored.writeState,
+            }),
+        ),
+      );
       return persisted;
     }
 
@@ -543,6 +601,11 @@ const commitLibraryImport = createSafeRootHandler(
       editionId: targetEditionId,
       revisionId,
       parts: assemblyInputs,
+      caseLawExtractor: {
+        extractCitations,
+        normalizeDecisionIdentifierValueIn,
+      },
+      recordAuditEvent,
     });
 
     return Result.ok({

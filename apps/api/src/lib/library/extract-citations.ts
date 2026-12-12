@@ -11,6 +11,7 @@ import type {
   LibraryWorkKind,
 } from "@stll/api-contract/library";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
+import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
 import {
@@ -21,10 +22,6 @@ import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-r
 import { todayFor } from "@stll/time";
 
 import type { LibraryShardNote } from "@/api/db/schema";
-import {
-  extractCitations,
-  normalizeDecisionIdentifierValueIn,
-} from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type { SafeId } from "@/api/lib/branded-types";
 
 export const LIBRARY_CITATION_EXTRACTOR_VERSION = 1;
@@ -65,6 +62,22 @@ type DecisionIdResolver = (
   | Result<ReadonlyMap<string, string>, unknown>
   | Promise<Result<ReadonlyMap<string, string>, unknown>>;
 
+export type LibraryCaseLawCitationExtractor = {
+  extractCitations: (
+    sections: { index: number; text: string }[],
+    options?: { language?: string },
+  ) => readonly {
+    citationText: string;
+    identifierType: DecisionIdentifierType;
+    identifierValue: string;
+  }[];
+  normalizeDecisionIdentifierValueIn: (
+    jurisdiction: string | undefined,
+    type: DecisionIdentifierType,
+    value: string,
+  ) => string;
+};
+
 type ExtractLibraryRevisionCitationsOptions = {
   sections: readonly LibraryCitationSectionInput[];
   workKind: LibraryWorkKind;
@@ -74,6 +87,7 @@ type ExtractLibraryRevisionCitationsOptions = {
   language: string | null;
   editorialCutoffDate: string | null;
   resolveDecisionIds?: DecisionIdResolver;
+  caseLawExtractor?: LibraryCaseLawCitationExtractor;
 };
 
 const MAX_RAW_TEXT_LENGTH = 512;
@@ -354,14 +368,23 @@ type PendingCaseLawOccurrence = {
   citationKey: string;
 };
 
-const extractCaseLawPendingFromPiece = (
-  piece: PieceContext,
-  language: string,
-  jurisdiction: string | null,
-): PendingCaseLawOccurrence[] => {
-  const extracted = extractCitations([{ index: 0, text: piece.text }], {
-    language,
-  });
+const extractCaseLawPendingFromPiece = ({
+  piece,
+  language,
+  jurisdiction,
+  caseLawExtractor,
+}: {
+  piece: PieceContext;
+  language: string;
+  jurisdiction: string | null;
+  caseLawExtractor: LibraryCaseLawCitationExtractor;
+}): PendingCaseLawOccurrence[] => {
+  const extracted = caseLawExtractor.extractCitations(
+    [{ index: 0, text: piece.text }],
+    {
+      language,
+    },
+  );
   const pending: PendingCaseLawOccurrence[] = [];
   const seenOffsets = new Set<string>();
 
@@ -380,11 +403,12 @@ const extractCaseLawPendingFromPiece = (
       const offsetKey = `${idx}:${end}`;
       if (!seenOffsets.has(offsetKey)) {
         seenOffsets.add(offsetKey);
-        const normalizedKey = normalizeDecisionIdentifierValueIn(
-          jurisdiction ?? undefined,
-          citation.identifierType,
-          citation.identifierValue,
-        );
+        const normalizedKey =
+          caseLawExtractor.normalizeDecisionIdentifierValueIn(
+            jurisdiction ?? undefined,
+            citation.identifierType,
+            citation.identifierValue,
+          );
         pending.push({
           piece,
           startOffset: idx,
@@ -414,6 +438,7 @@ export const extractLibraryRevisionCitations = async ({
   language,
   editorialCutoffDate,
   resolveDecisionIds = emptyDecisionIdResolver,
+  caseLawExtractor,
 }: ExtractLibraryRevisionCitationsOptions): Promise<
   Result<ExtractedLibraryCitationOccurrence[], unknown>
 > => {
@@ -438,12 +463,15 @@ export const extractLibraryRevisionCitations = async ({
     });
     occurrences.push(...statuteHits);
 
-    const caseHits = extractCaseLawPendingFromPiece(
-      piece,
-      effectiveLanguage,
-      jurisdiction,
-    );
-    pendingCaseLaw.push(...caseHits);
+    if (caseLawExtractor !== undefined) {
+      const caseHits = extractCaseLawPendingFromPiece({
+        piece,
+        language: effectiveLanguage,
+        jurisdiction,
+        caseLawExtractor,
+      });
+      pendingCaseLaw.push(...caseHits);
+    }
   }
 
   const resolvedDecisions = await resolveDecisionIds(

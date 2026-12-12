@@ -85,21 +85,26 @@ const deleteLibraryWork = createSafeRootHandler(
       );
     }
 
-    const reservedCleanup: {
-      objectKey: string;
-      intentIds: SafeId<"pendingUpload">[];
-    }[] = [];
-    for (const objectKey of existingKeys) {
-      // db-await-in-loop: each edition S3 object reserves its own cleanup intent before cascade delete
-      const intentIds = yield* Result.await(
-        reserveObjectCleanupIntentsForKey({
+    const reservedResults = await Promise.all(
+      existingKeys.map(async (objectKey) => ({
+        objectKey,
+        result: await reserveObjectCleanupIntentsForKey({
           safeDb,
           organizationId,
           objectKey,
           workspaceIds: [],
         }),
-      );
-      reservedCleanup.push({ objectKey, intentIds });
+      })),
+    );
+    const reservedCleanup: {
+      objectKey: string;
+      intentIds: SafeId<"pendingUpload">[];
+    }[] = [];
+    for (const { objectKey, result } of reservedResults) {
+      if (Result.isError(result)) {
+        return Result.err(result.error);
+      }
+      reservedCleanup.push({ objectKey, intentIds: result.value });
     }
 
     const deleted = yield* Result.await(
@@ -164,16 +169,18 @@ const deleteLibraryWork = createSafeRootHandler(
       );
     }
 
-    for (const item of reservedCleanup) {
-      // db-await-in-loop: each edition S3 object completes its own post-delete cleanup intent
-      await cleanupLibrarySourceObject({
-        safeDb,
-        organizationId,
-        objectKey: item.objectKey,
-        intentIds: item.intentIds,
-        writeState: S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
-      });
-    }
+    await Promise.all(
+      reservedCleanup.map(
+        async (item) =>
+          await cleanupLibrarySourceObject({
+            safeDb,
+            organizationId,
+            objectKey: item.objectKey,
+            intentIds: item.intentIds,
+            writeState: S3_OBJECT_WRITE_CERTAINTY.CONFIRMED,
+          }),
+      ),
+    );
 
     return Result.ok({ deleted: true, id: deleted.id });
   },

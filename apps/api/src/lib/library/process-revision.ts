@@ -6,6 +6,7 @@ import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   libraryCitationOccurrences,
+  type LibraryCompletenessManifest,
   libraryEditions,
   libraryIngestionJobs,
   libraryRevisions,
@@ -13,7 +14,13 @@ import {
   type LibraryTocNode,
   libraryWorks,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditRecorder,
+} from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resolvePublishedDecisionIdsByKeys } from "@/api/lib/case-law/resolve-decision-ids-by-keys";
@@ -32,6 +39,7 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   extractLibraryRevisionCitations,
   LIBRARY_CITATION_EXTRACTOR_VERSION,
+  type LibraryCaseLawCitationExtractor,
   type LibraryCitationSectionInput,
 } from "./extract-citations";
 import {
@@ -107,12 +115,16 @@ export const extractAndPersistCitations = async ({
   editionId,
   revisionId,
   sections,
+  caseLawExtractor,
+  recordAuditEvent,
 }: {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
   sections: readonly LibraryCitationSectionInput[];
+  caseLawExtractor?: LibraryCaseLawCitationExtractor;
+  recordAuditEvent: AuditRecorder;
 }): Promise<void> => {
   const editionMeta = await safeDb(async (tx) => {
     const [row] = await tx
@@ -150,11 +162,11 @@ export const extractAndPersistCitations = async ({
     language: meta.language,
     editorialCutoffDate: meta.editorialCutoffDate,
     resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
+    ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
   });
 
   const markCitationFailed = async () => {
     const failedResult = await safeDb(async (tx) => {
-      // audit: skip - background citation extraction failure state; user upload already audited
       await transitionLifecycle({
         tx,
         spec: LIBRARY_REVISION_CITATION_LIFECYCLE,
@@ -181,7 +193,6 @@ export const extractAndPersistCitations = async ({
 
   const occurrences = extracted.value;
   const persisted = await safeDb(async (tx) => {
-    // audit: skip - background citation extraction publication; user upload already audited
     const CHUNK_SIZE = 250;
     for (let i = 0; i < occurrences.length; i += CHUNK_SIZE) {
       const batch = occurrences.slice(i, i + CHUNK_SIZE);
@@ -228,6 +239,17 @@ export const extractAndPersistCitations = async ({
       },
       recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
     });
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
+      resourceId: editionId,
+      changes: {
+        citationExtraction: {
+          old: null,
+          new: { revisionId, occurrenceCount: occurrences.length },
+        },
+      },
+    });
   });
   if (Result.isError(persisted)) {
     await markCitationFailed();
@@ -255,7 +277,6 @@ export const markRevisionParseFailed = async ({
   errorMessage: string;
 }) => {
   const failedResult = await safeDb(async (tx) => {
-    // audit: skip - background ingestion worker failure state; user upload already audited
     await transitionLifecycle({
       tx,
       spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
@@ -301,23 +322,122 @@ export const markRevisionParseFailed = async ({
   }
 };
 
+/**
+ * Finalizes a parsed library revision inside an active transaction: transitions
+ * parse status, activates the revision when ready, and completes its parse job.
+ */
+export const publishParsedLibraryRevision = async ({
+  tx,
+  organizationId,
+  editionId,
+  revisionId,
+  processorVersion,
+  parseStatus,
+  completenessManifest,
+  toc,
+  recordAuditEvent,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  editionId: SafeId<"libraryEdition">;
+  revisionId: SafeId<"libraryRevision">;
+  processorVersion: number;
+  parseStatus: "incomplete" | "ready";
+  completenessManifest: LibraryCompletenessManifest;
+  toc: LibraryTocNode[];
+  recordAuditEvent: AuditRecorder;
+}): Promise<void> => {
+  await transitionLifecycle({
+    tx,
+    spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
+    id: revisionId,
+    moves: {
+      parseStatus: { from: ["queued", "processing"], to: parseStatus },
+    },
+    guard: eq(libraryRevisions.organizationId, organizationId),
+    set: {
+      processorVersion,
+      completenessManifest,
+      toc,
+      errorCode: null,
+      errorMessage: null,
+      updatedAt: new Date(),
+    },
+    recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+  });
+
+  if (parseStatus === "ready") {
+    await tx
+      .update(libraryEditions)
+      .set({ activeRevisionId: revisionId, updatedAt: new Date() })
+      .where(
+        and(
+          eq(libraryEditions.id, editionId),
+          eq(libraryEditions.organizationId, organizationId),
+        ),
+      );
+  }
+
+  const jobId = await findLibraryParseJobId({
+    tx,
+    organizationId,
+    revisionId,
+  });
+  if (jobId !== null) {
+    await transitionLifecycle({
+      tx,
+      spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
+      id: jobId,
+      moves: {
+        status: { from: ["queued", "processing"], to: "completed" },
+      },
+      guard: eq(libraryIngestionJobs.organizationId, organizationId),
+      set: {
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        updatedAt: new Date(),
+      },
+      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
+    });
+  }
+
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
+    resourceId: editionId,
+    changes: {
+      revisionPublished: {
+        old: null,
+        new: {
+          revisionId,
+          parseStatus,
+          sectionCount: completenessManifest.sectionCount,
+        },
+      },
+    },
+  });
+};
+
 export const processLibraryParseRevision = async ({
   safeDb,
   organizationId,
   editionId,
   revisionId,
   file,
+  caseLawExtractor,
+  recordAuditEvent,
 }: {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
   file: ScannedFile;
+  caseLawExtractor?: LibraryCaseLawCitationExtractor;
+  recordAuditEvent: AuditRecorder;
 }): Promise<
   Result<ProcessedLibraryRevision, IngestBookError | SafeDbError>
 > => {
   const started = await safeDb(async (tx) => {
-    // audit: skip - background ingestion worker bookkeeping; user upload already audited
     await transitionLifecycle({
       tx,
       spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
@@ -387,7 +507,6 @@ export const processLibraryParseRevision = async ({
   const boundToc = bindTocSectionIds(toc, idBySlug);
 
   const committed = await safeDb(async (tx) => {
-    // audit: skip - background ingestion worker publication; user upload already audited
     if (sectionRows.length > 0) {
       await tx.insert(librarySections).values(
         sectionRows.map(({ id, section }) => ({
@@ -409,59 +528,28 @@ export const processLibraryParseRevision = async ({
       );
     }
 
-    await transitionLifecycle({
-      tx,
-      spec: LIBRARY_REVISION_PARSE_LIFECYCLE,
-      id: revisionId,
-      moves: {
-        parseStatus: { from: ["queued", "processing"], to: parseStatus },
-      },
-      guard: eq(libraryRevisions.organizationId, organizationId),
-      set: {
-        processorVersion,
-        completenessManifest,
-        toc: boundToc,
-        errorCode: null,
-        errorMessage: null,
-        updatedAt: new Date(),
-      },
-      recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-    });
-
-    if (parseStatus === "ready") {
-      await tx
-        .update(libraryEditions)
-        .set({ activeRevisionId: revisionId, updatedAt: new Date() })
-        .where(
-          and(
-            eq(libraryEditions.id, editionId),
-            eq(libraryEditions.organizationId, organizationId),
-          ),
-        );
-    }
-
-    const jobId = await findLibraryParseJobId({
+    await publishParsedLibraryRevision({
       tx,
       organizationId,
+      editionId,
       revisionId,
+      processorVersion,
+      parseStatus,
+      completenessManifest,
+      toc: boundToc,
+      recordAuditEvent,
     });
-    if (jobId !== null) {
-      await transitionLifecycle({
-        tx,
-        spec: LIBRARY_INGESTION_JOB_LIFECYCLE,
-        id: jobId,
-        moves: {
-          status: { from: ["queued", "processing"], to: "completed" },
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.LIBRARY_EDITION,
+      resourceId: editionId,
+      changes: {
+        sectionsPersisted: {
+          old: null,
+          new: { revisionId, count: sectionRows.length },
         },
-        guard: eq(libraryIngestionJobs.organizationId, organizationId),
-        set: {
-          lastErrorCode: null,
-          lastErrorMessage: null,
-          updatedAt: new Date(),
-        },
-        recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
-      });
-    }
+      },
+    });
   });
 
   if (Result.isError(committed)) {
@@ -489,6 +577,8 @@ export const processLibraryParseRevision = async ({
       notes: section.notes,
       scopeActEli: null,
     })),
+    ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
+    recordAuditEvent,
   });
 
   return Result.ok({

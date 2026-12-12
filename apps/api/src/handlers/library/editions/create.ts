@@ -12,6 +12,10 @@ import {
   libraryWorks,
 } from "@/api/db/schema";
 import {
+  extractCitations,
+  normalizeDecisionIdentifierValueIn,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
+import {
   libraryWorkParamsSchema,
   uploadEditionMetadataFields,
 } from "@/api/handlers/library/schemas";
@@ -243,6 +247,11 @@ const uploadLibraryEdition = createSafeRootHandler(
       editionId,
       revisionId,
       file: scannedSource.file,
+      caseLawExtractor: {
+        extractCitations,
+        normalizeDecisionIdentifierValueIn,
+      },
+      recordAuditEvent,
     });
 
     if (Result.isOk(processed)) {
