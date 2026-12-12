@@ -366,8 +366,8 @@
         "inSync": "Sincronizado",
         "nobody": "Não verificado",
         "paused": "Pausado até você reconectar sua conta da Microsoft.",
-        "pushBlocked": "Uma versão mais recente aguarda para ser salva no SharePoint.",
-        "pushRefused": "O arquivo foi alterado no SharePoint antes que a versão mais recente pudesse ser salva. Nenhuma das versões foi substituída.",
+        "pushBlocked": "A versão mais recente não foi salva no SharePoint porque o arquivo estava bloqueado ou o SharePoint estava ocupado. Ela precisa ser salva lá novamente.",
+        "pushRefused": "O arquivo foi alterado no SharePoint, e a versão mais recente daqui pode não ter sido salva nele. Verificar alterações adiciona o arquivo do SharePoint como a versão mais recente.",
         "remoteAhead": "Uma versão mais recente aguarda para ser adicionada.",
         "remoteUnavailable": "A conta da Microsoft que mantém este documento atualizado não encontra o arquivo. Ele pode ter sido movido, excluído ou deixado de ser compartilhado."
       },

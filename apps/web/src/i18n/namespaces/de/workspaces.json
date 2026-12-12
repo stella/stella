@@ -366,8 +366,8 @@
         "inSync": "Synchron",
         "nobody": "Wird nicht geprüft",
         "paused": "Pausiert, bis Sie Ihr Microsoft-Konto erneut verbinden.",
-        "pushBlocked": "Eine neuere Version wartet darauf, in SharePoint gespeichert zu werden.",
-        "pushRefused": "Die Datei wurde in SharePoint geändert, bevor die neuere Version gespeichert werden konnte. Keine der beiden Versionen wurde überschrieben.",
+        "pushBlocked": "Die neuere Version wurde nicht in SharePoint gespeichert, weil die Datei gesperrt oder SharePoint ausgelastet war. Sie muss dort erneut gespeichert werden.",
+        "pushRefused": "Die Datei wurde in SharePoint geändert, und die neuere Version von hier wurde dort möglicherweise nicht gespeichert. Eine Prüfung auf Änderungen fügt die Datei aus SharePoint als neueste Version hinzu.",
         "remoteAhead": "Eine neuere Version wartet darauf, hinzugefügt zu werden.",
         "remoteUnavailable": "Das Microsoft-Konto, das dieses Dokument aktuell hält, findet die Datei nicht. Sie wurde möglicherweise verschoben, gelöscht oder nicht mehr freigegeben."
       },

@@ -366,8 +366,8 @@
         "inSync": "Szinkronban",
         "nobody": "Nincs ellenőrizve",
         "paused": "Szüneteltetve, amíg újra nem csatlakoztatja Microsoft-fiókját.",
-        "pushBlocked": "Egy újabb verzió SharePointba mentésre vár.",
-        "pushRefused": "A fájl megváltozott a SharePointban, mielőtt az újabb verziót menteni lehetett volna. Egyik verzió sem lett felülírva.",
+        "pushBlocked": "Az újabb verzió nem lett a SharePointba mentve, mert a fájl zárolva volt, vagy a SharePoint foglalt volt. Újra oda kell menteni.",
+        "pushRefused": "A fájl megváltozott a SharePointban, és lehet, hogy az itteni újabb verzió nem lett oda mentve. A változások keresése a SharePointban lévő fájlt adja hozzá legújabb verzióként.",
         "remoteAhead": "Egy újabb verzió hozzáadásra vár.",
         "remoteUnavailable": "A dokumentumot naprakészen tartó Microsoft-fiók nem találja a fájlt. Lehet, hogy áthelyezték, törölték, vagy már nincs megosztva."
       },
