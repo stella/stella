@@ -224,9 +224,6 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "chat-transcripts": ["packages/scripts/src/child-exit-status.ts"],
   "cli-registry": [
-    "packages/http-wire/src/fields.ts",
-    "packages/http-wire/src/index.ts",
-    "packages/http-wire/src/status.ts",
     // The registry imports handlers that embed the derived capability
     // runtime, whose generator derives the catalog from the handler graph.
     "apps/api/scripts/*",
@@ -742,7 +739,6 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/uuid-codec/src/index.ts",
   ],
   "mcp-app-contracts": [
-    "packages/http-wire/src/index.ts",
     "apps/api/package.json",
     "apps/api/src/db-components.ts",
     "apps/api/src/db-url.ts",
@@ -1191,7 +1187,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "committed",
     outputs: ["apps/landing/public/schemas/stella-data-export.v1.schema.json"],
     inputs: [
-      "packages/http-wire/src/index.ts",
+      packageInputs("http-wire"),
       "apps/api/scripts/generate-data-export-schema.ts",
       "scripts/generated-artifacts.ts",
       "packages/scripts/src/generated-artifact-format.ts",
@@ -1987,6 +1983,7 @@ const GENERATOR_DECLARATIONS = [
       ...CI_GENERATED_OUTPUTS.cliRuntime,
     ],
     inputs: [
+      packageInputs("http-wire"),
       "apps/api/src/mcp/**",
       "apps/api/src/handlers/**",
       "apps/api/src/lib/db/aggregate-chain-entries/*.ts",
@@ -2116,6 +2113,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "derived",
     outputs: [...MCP_APP_GENERATED_OUTPUTS.contracts],
     inputs: [
+      packageInputs("http-wire"),
       "apps/api/scripts/generate-mcp-app-contracts.ts",
       "apps/api/scripts/lib/mcp-app-inputs.ts",
       "apps/api/src/mcp/**",
