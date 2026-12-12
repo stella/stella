@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { BASELINE_PATHS } from "./baseline-paths.ts";
 import { isRecord } from "./oxlint-config-scopes.ts";
 
@@ -104,20 +105,13 @@ if (import.meta.main) {
       return [rule, entries] as const;
     }),
   );
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: ROOT });
-  if (tracked.exitCode !== 0) {
-    panic("Could not enumerate tracked test files");
-  }
-  const files = tracked.stdout
-    .toString()
-    .split("\0")
-    .filter(
-      (file) =>
-        /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file) &&
-        // Each detector owns its package exemptions.
-        // Negative specimens must retain firing suppressions, never a budget.
-        !file.startsWith(".oxlint-plugins/__fixtures__/"),
-    );
+  const files = trackedPaths(ROOT).filter(
+    (file) =>
+      /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file) &&
+      // Each detector owns its package exemptions.
+      // Negative specimens must retain firing suppressions, never a budget.
+      !file.startsWith(".oxlint-plugins/__fixtures__/"),
+  );
   const selected = process.argv.slice(2);
   for (const file of selected) {
     if (!files.includes(file)) {

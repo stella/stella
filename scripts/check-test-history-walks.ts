@@ -7,10 +7,10 @@
  * fixture repository the test creates is allowed with a stated reason.
  */
 
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type Node,
   parseSource,
@@ -223,13 +223,9 @@ export const findHistoryWalks = (
 };
 
 const trackedTests = (): Map<string, string> => {
-  const files = execFileSync("git", ["ls-files", "-z"], {
-    maxBuffer: 2 ** 30,
-    cwd: REPO_ROOT,
-    encoding: "utf-8",
-  })
-    .split("\0")
-    .filter((file) => SCRIPT_TEST_FILE.test(file) || isShellTest(file));
+  const files = trackedPaths(REPO_ROOT).filter(
+    (file) => SCRIPT_TEST_FILE.test(file) || isShellTest(file),
+  );
   return new Map(
     files.map((file) => [
       file,

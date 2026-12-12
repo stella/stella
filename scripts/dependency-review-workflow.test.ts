@@ -7,6 +7,7 @@ import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 
 const workflow = v.parse(
@@ -363,12 +364,8 @@ describe("dependency selector comparison scope", () => {
   );
 
   test("covers every tracked dependency input family rather than maintaining a manifest path allowlist", async () => {
-    const result = Bun.spawnSync({
-      cmd: [
-        "git",
-        "ls-files",
-        "-z",
-        "--",
+    const manifests = trackedPaths(path.resolve(import.meta.dir, ".."), {
+      pathspecs: [
         ":(glob)**/package.json",
         ":(glob)**/bun.lock",
         ":(glob)**/Cargo.toml",
@@ -378,10 +375,8 @@ describe("dependency selector comparison scope", () => {
         ":(glob)**/requirements*.txt",
         ":(glob)**/requirements*.in",
       ],
-      cwd: path.resolve(import.meta.dir, ".."),
     });
-    expect(result.exitCode).toBe(0);
-    const manifests = result.stdout.toString().split("\0").filter(Boolean);
+    expect(manifests).toContain("package.json");
     expect(manifests.length).toBeGreaterThan(0);
     for (const filename of manifests) {
       const run = selector({ files: [{ filename, status: "modified" }] });

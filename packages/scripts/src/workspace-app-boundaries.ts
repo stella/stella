@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { API } from "tsrs/async";
@@ -8,6 +8,7 @@ import { repoRelativePath } from "@stll/portable-path";
 
 import { gitRenameArguments, parseGitRenames } from "./git-renames";
 import type { FileRename } from "./git-renames";
+import { workingTreePaths } from "./git-tracked-paths";
 import { type Node, parseSource, walk } from "./syntax-tree";
 
 const APP_BOUNDARY_LEDGER_PATH = "scripts/app-boundary-exceptions.json";
@@ -149,33 +150,12 @@ const findFiles = (directoryPath: string): string[] => {
 };
 
 const listRepositoryFiles = (rootDir: string): string[] | null => {
-  try {
-    const output = execFileSync(
-      "git",
-      [
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-        "apps",
-        "packages",
-      ],
-      {
-        maxBuffer: 2 ** 30,
-        cwd: rootDir,
-        encoding: "utf-8",
-        stdio: ["ignore", "pipe", "ignore"],
-      },
-    );
-    return output
-      .split("\n")
-      .filter((filePath) => filePath !== "")
-      .map((filePath) => path.resolve(rootDir, filePath))
-      .filter((filePath) => existsSync(filePath));
-  } catch {
+  if (!existsSync(path.join(rootDir, ".git"))) {
     return null;
   }
+  return workingTreePaths(rootDir, { pathspecs: ["apps", "packages"] })
+    .map((filePath) => path.resolve(rootDir, filePath))
+    .filter((filePath) => existsSync(filePath));
 };
 
 const readJson = (filePath: string): unknown => {

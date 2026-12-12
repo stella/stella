@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 // Hold the crypto owner registry (scripts/crypto-algorithm-owners.ts) to the
 // tree.
 //
@@ -14,8 +15,6 @@
 //   bun scripts/crypto-inventory.ts
 //
 // CI runs it as the "Crypto algorithm census" policy check.
-
-import { panic, Result } from "better-result";
 import {
   mkdirSync,
   mkdtempSync,
@@ -27,6 +26,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   CRYPTO_ALGORITHM_OWNERS,
   CRYPTO_CANDIDATE_SOURCE,
@@ -99,16 +99,6 @@ export type CensusSite = v.InferOutput<typeof CENSUS_ENTRY> & {
 const where = (site: CensusSite) =>
   `${site.path}:${String(site.line)} (${site.site}, ${site.api})`;
 
-const gitFiles = (root: string): string[] => {
-  const listed = Bun.spawnSync(["git", "ls-files", "--", ...SOURCE_PATTERNS], {
-    cwd: root,
-  });
-  if (listed.exitCode !== 0) {
-    panic("Cannot enumerate tracked sources");
-  }
-  return listed.stdout.toString().trim().split("\n").filter(Boolean);
-};
-
 // The files a candidate reads constants from, so the census resolves them as
 // the rule does in the checkout.
 const relativeImports = (
@@ -132,7 +122,7 @@ type CensusOptions = { root?: string; files?: readonly string[] };
 // Every census site in `files` (tracked sources by default) under `root`.
 export const censusSites = ({
   root = ROOT,
-  files = gitFiles(root),
+  files = trackedPaths(root, { pathspecs: SOURCE_PATTERNS }),
 }: CensusOptions = {}): CensusSite[] => {
   const directory = mkdtempSync(path.join(tmpdir(), "crypto-inventory-"));
   const config = path.join(directory, "oxlint.config.ts");

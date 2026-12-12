@@ -1,5 +1,10 @@
 import path from "node:path";
 
+import {
+  stagedEntries,
+  UnmergedPathsError,
+} from "../packages/scripts/src/git-tracked-paths.ts";
+
 export type TrackedArchiveEntry =
   | { path: string; kind: "file" | "gitlink" }
   | { path: string; kind: "symlink"; target: string };
@@ -16,8 +21,6 @@ const gitOutput = async (root: string, args: string[]) => {
     stdout: "pipe",
     stderr: "pipe",
   });
-  // Stream the complete stage-aware census; large indexes exceed the default
-  // execFileSync buffer. Drain both pipes before inspecting the exit status.
   const [bytes, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).arrayBuffer(),
     new Response(child.stderr).text(),
@@ -35,25 +38,21 @@ const gitOutput = async (root: string, args: string[]) => {
 };
 
 export const readTrackedArchiveEntries = async (root: string) => {
-  const inventory = await gitOutput(root, ["ls-files", "--stage", "-z"]);
+  let inventory;
+  try {
+    inventory = stagedEntries(root);
+  } catch (error) {
+    if (!(error instanceof UnmergedPathsError)) {
+      throw error;
+    }
+    throw new TrackedSymlinkInvariantError(
+      "Tracked archive inventory is malformed or has unresolved merge stages",
+      { cause: error },
+    );
+  }
   const entries: TrackedArchiveEntry[] = [];
   const targets = new Map<string, string>();
-  for (const record of inventory.split("\0")) {
-    if (record === "") {
-      continue;
-    }
-    const match =
-      /^(100644|100755|120000|160000) ([a-f0-9]{40}|[a-f0-9]{64}) 0\t([\s\S]+)$/u.exec(
-        record,
-      );
-    const mode = match?.at(1);
-    const oid = match?.at(2);
-    const filename = match?.at(3);
-    if (mode === undefined || oid === undefined || filename === undefined) {
-      throw new TrackedSymlinkInvariantError(
-        "Tracked archive inventory is malformed or has unresolved merge stages",
-      );
-    }
+  for (const { mode, sha: oid, path: filename } of inventory) {
     if (mode !== "120000") {
       entries.push({
         path: filename,

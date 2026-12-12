@@ -1,3 +1,7 @@
+import { panic } from "better-result";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
 /**
  * Every JavaScript process the repository starts runs on Bun, the runtime
  * the service images run (`CMD ["bun", …]` in apps/web/Dockerfile and
@@ -11,10 +15,7 @@
  * a command starts in, and the dev runner and turbo start package scripts
  * from the package directory.
  */
-import { panic } from "better-result";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { guardEnforcesLine } from "./guard-rollouts";
 import { lexShell, programWords } from "./install-free-ci";
 
@@ -725,13 +726,6 @@ const shebangFindings = (scan: ScanContext): Finding[] =>
         : [];
     });
 
-const trackedFiles = (root: string): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  return result.exitCode === 0
-    ? result.stdout.toString().split("\0").filter(Boolean)
-    : panic(`git ls-files failed: ${result.stderr.toString()}`);
-};
-
 /**
  * Exception key: the file, the script, step or call, and the program it
  * starts on Node, so an exception never covers a launch added beside it.
@@ -747,7 +741,7 @@ type ScanResult = { findings: Finding[]; unusedExceptions: string[] };
 
 type ScanOptions = {
   exceptions?: Readonly<Record<string, string>>;
-  /** Tracked files; defaults to `git ls-files` in `root`. */
+  /** Defaults to the tracked files in `root`. */
   files?: readonly string[];
 };
 
@@ -756,7 +750,7 @@ export const scanRepository = (
   root: string,
   {
     exceptions = NODE_RUNTIME_EXCEPTIONS,
-    files = trackedFiles(root),
+    files = trackedPaths(root),
   }: ScanOptions = {},
 ): ScanResult => {
   const scan: ScanContext = {
