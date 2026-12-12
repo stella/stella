@@ -4,16 +4,22 @@ import { drizzle } from "drizzle-orm/pglite";
 import nodePath from "node:path";
 
 import {
+  caseLawCitationKeyReopens,
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
   systemAuditRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { resolveCitationsForDecision } from "@/api/lib/case-law/citation-resolution";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "@/api/lib/decision-date-bounds-sql";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { createDecisionDateCeilingRepair } from "./decision-date-ceiling-repair";
@@ -347,19 +353,19 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
       citationText: "c outgoing",
       resolutionStatus: "pending",
     },
-    // Reopened under the shared key and decided again in the repair's own
-    // transaction: the cleared decision, undated now, competes with its twin.
+    // The shared key waits in the key reopen queue, so both keep their answer
+    // until its drain.
     {
       citingDecisionId: citingId,
       citedDecisionId: null,
       citationText: "d unmatched key",
-      resolutionStatus: "ambiguous",
+      resolutionStatus: "unmatched",
     },
     {
       citingDecisionId: citingId,
-      citedDecisionId: null,
+      citedDecisionId: twinId,
       citationText: "e contested twin",
-      resolutionStatus: "ambiguous",
+      resolutionStatus: "resolved",
     },
     {
       citingDecisionId: citingId,
@@ -368,6 +374,22 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
       resolutionStatus: "pending",
     },
   ]);
+  const queuedKeys = async () =>
+    await db
+      .select({
+        phase: caseLawCitationKeyReopens.phase,
+        matchKey: caseLawCitationKeyReopens.matchKey,
+        decisionDate: caseLawCitationKeyReopens.decisionDate,
+      })
+      .from(caseLawCitationKeyReopens);
+  const sharedKeyQueued = [
+    {
+      phase: "queued" as const,
+      matchKey: caseNumberMatchKey(SHARED_KEY),
+      decisionDate: null,
+    },
+  ];
+  expect(await queuedKeys()).toEqual(sharedKeyQueued);
   // Requeued keeping their links: the rule and the attempt are cleared, so
   // the walk takes them next as never tried.
   expect(
@@ -410,6 +432,23 @@ test("the migration swaps the CHECK untouched, the repair clears and reopens, bo
   expect(await repairOn(connection)).toEqual({ type: "complete" });
   expect(await snapshot(db)).toEqual(repaired);
   expect((await constraintState(db))?.isValidated).toBe(true);
+  expect(await queuedKeys()).toEqual(sharedKeyQueued);
+
+  // Once the drain reopens the shared key, the cleared decision, undated now,
+  // competes with its twin for both citations.
+  expect(await drainTestCitationKeyReopens(db)).toMatchObject({ reopened: 2 });
+  expect(await queuedKeys()).toEqual([]);
+  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
+    await resolveCitationsForDecision(tx, citingId);
+  });
+  expect((await snapshot(db)).citations).toEqual(
+    repaired.citations.map((citation) =>
+      citation.citationText === "d unmatched key" ||
+      citation.citationText === "e contested twin"
+        ? { ...citation, citedDecisionId: null, resolutionStatus: "ambiguous" }
+        : citation,
+    ),
+  );
   await client.close();
 }, 120_000);
 
