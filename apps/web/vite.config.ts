@@ -140,7 +140,7 @@ export const serverPackageImports = (
 const EAGER_TANSTACK_PACKAGE =
   /node_modules\/@tanstack\/(?:history|query-core|react-query|react-router|react-router-ssr-query|react-start|react-start-client|react-store|router-core|router-ssr-query-core|store)\//u;
 const DEFERRED_BASE_UI_PRIMITIVE =
-  /node_modules\/@base-ui\/react\/(?:accordion|alert-dialog|autocomplete|avatar|checkbox|combobox|number-field|preview-card|select|switch|toggle|toggle-group)\//u;
+  /node_modules\/@base-ui\/react\/(?:accordion|alert-dialog|autocomplete|avatar|checkbox|checkbox-group|combobox|context-menu|field|fieldset|menubar|number-field|preview-card|select|switch|toggle|toggle-group|toolbar)\//u;
 const QUOTED_SPECIFIER = /^(["'])(.*)\1$/su;
 const SCRIPT_MODULE = /\.[cm]?[jt]sx?$/u;
 

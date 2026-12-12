@@ -75,6 +75,11 @@ describe("vite config", () => {
 
     expect(isExcluded("/repo/packages/ui/src/effects/effects.ts")).toBe(true);
     expect(isExcluded("/repo/node_modules/example/index.tsx")).toBe(true);
+    expect(
+      isExcluded(
+        "/repo/apps/web/src/routes/_protected.workspaces/$workspaceId/-lists.pending.tsx",
+      ),
+    ).toBe(true);
     expect(isExcluded("/repo/apps/web/src/routes/index.tsx")).toBe(false);
   });
 
