@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -14,9 +14,23 @@ import type {
   SchedulerTask,
   SchedulerTaskContext,
 } from "@/api/lib/scheduler/types";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  SchedulerItemsFailed,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 
 export const REFRESH_REFERENCE_RATES_TASK = "referenceRates.refresh" as const;
+
+/**
+ * Every series that failed did so because its publisher did not answer or
+ * could not serve the request now; the next run reads them again.
+ */
+export class ReferenceRatePublisherUnavailable extends TaggedError(
+  "ReferenceRatePublisherUnavailable",
+)<{
+  message: string;
+  series: readonly ReferenceRateSeriesId[];
+}> {}
 
 /**
  * Reads every official rate series statutory calculations use from its
@@ -37,6 +51,8 @@ export const createRefreshReferenceRatesTask =
     const db = database(context);
     const transport = openTransport();
     const failed: ReferenceRateSeriesId[] = [];
+    // A publisher that cannot serve now is transient; any other failure is not.
+    let onlyUnavailable = true;
     for (const seriesId of REFERENCE_RATE_SERIES_IDS) {
       signal.throwIfAborted();
       const attempt = await Result.tryPromise(
@@ -61,6 +77,8 @@ export const createRefreshReferenceRatesTask =
           break;
         case "failed":
           failed.push(seriesId);
+          onlyUnavailable &&=
+            outcome.code === "fetch-failed" && outcome.publisherUnavailable;
           logger.warn("scheduler.reference_rate_series_failed", {
             "reference_rate.series": seriesId,
             "reference_rate.failure_code": outcome.code,
@@ -77,7 +95,15 @@ export const createRefreshReferenceRatesTask =
       : Result.err(
           new SchedulerTaskFailure({
             message: `Reference-rate refresh failed for ${failed.join(", ")}`,
-            cause: failed,
+            cause: onlyUnavailable
+              ? new ReferenceRatePublisherUnavailable({
+                  message: "Reference-rate publishers did not answer",
+                  series: failed,
+                })
+              : new SchedulerItemsFailed({
+                  message: "Reference-rate series did not refresh",
+                  items: failed,
+                }),
           }),
         );
   };

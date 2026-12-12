@@ -108,7 +108,24 @@ export const planRateHistoryUpdate = (
 
 export type ReferenceRateRefreshOutcome =
   | { status: "refreshed"; inserted: number }
-  | { status: "failed"; code: ReferenceRateRefreshFailureCode; detail: string };
+  | {
+      status: "failed";
+      code: "fetch-failed";
+      detail: string;
+      /**
+       * The publisher did not answer, or answered that it cannot serve now
+       * (HTTP 429 or 5xx): a later run may succeed unchanged.
+       */
+      publisherUnavailable: boolean;
+    }
+  | {
+      status: "failed";
+      code: Exclude<ReferenceRateRefreshFailureCode, "fetch-failed">;
+      detail: string;
+    };
+
+const publisherCannotServeNow = (status: number): boolean =>
+  status === 429 || status >= 500;
 
 // Overlapping runs converge without a lock: each change is keyed by its
 // series and day and inserts once, and either run's status write is true.
@@ -177,6 +194,9 @@ export const refreshReferenceRateSeries = async ({
       detail: Result.isError(fetched)
         ? "The publisher did not answer"
         : `The publisher answered HTTP ${String(fetched.value.status)}`,
+      publisherUnavailable:
+        Result.isError(fetched) ||
+        publisherCannotServeNow(fetched.value.status),
     };
   }
   const parsed = PARSERS[definition.format](fetched.value.text, definition);

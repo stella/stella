@@ -45,7 +45,10 @@ import {
   createCaseLawCoverageRefreshTask,
   REFRESH_CASE_LAW_COVERAGE_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  schedulerFailureCause,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { isRecord } from "@/api/lib/type-guards";
 import { CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE } from "@/api/tests/helpers/case-law-coverage-fixture";
@@ -292,7 +295,7 @@ test("a failed coverage read rolls back only itself, and the refresh stores the 
                   catch: (cause) =>
                     new SchedulerTaskFailure({
                       message: "Coverage fixture read failed",
-                      cause,
+                      cause: schedulerFailureCause(cause),
                     }),
                 });
               }

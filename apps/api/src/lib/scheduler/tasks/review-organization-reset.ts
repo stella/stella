@@ -12,7 +12,10 @@ import type {
   ReviewResetDependencies,
   ReviewResetReport,
 } from "@/api/lib/review-organization/reset";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  SchedulerItemsFailed,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
@@ -133,7 +136,10 @@ export const createResetReviewOrganizationTask =
       return Result.err(
         new SchedulerTaskFailure({
           message: `Review organization reset left ${report.failures.length} row(s): ${listed}`,
-          cause: report.failures,
+          cause: new SchedulerItemsFailed({
+            message: "Review organization reset left rows",
+            items: report.failures.map(({ kind, id }) => `${kind} ${id}`),
+          }),
         }),
       );
     }

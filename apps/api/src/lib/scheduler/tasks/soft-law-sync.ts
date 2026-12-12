@@ -3,7 +3,10 @@ import { Result } from "better-result";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  SchedulerItemsFailed,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 
 export const SYNC_SOFT_LAW_TASK = "softLaw.sync" as const;
 
@@ -62,7 +65,10 @@ export const createSoftLawSyncTask =
       : Result.err(
           new SchedulerTaskFailure({
             message: `Soft-law sync failed for ${failed.join(", ")}`,
-            cause: failed,
+            cause: new SchedulerItemsFailed({
+              message: "Soft-law authorities did not sync",
+              items: failed,
+            }),
           }),
         );
   };

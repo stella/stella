@@ -8,7 +8,10 @@ import {
   SanctionsDrainAttemptFailed,
 } from "@/api/lib/lists/sanctions/monitoring-drain";
 import { createRootOrganizationBackgroundDb } from "@/api/lib/root-scoped-db";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  schedulerFailureCause,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 
 export const DRAIN_SANCTIONS_MONITORING_TASK =
@@ -90,8 +93,9 @@ export const createDrainSanctionsMonitoringTask =
     if (failures.length > 0) {
       return Result.err(
         new SchedulerTaskFailure({
-          message: "Sanctions drain failed for one or more organizations",
-          cause: failures,
+          message: `Sanctions drain failed for ${String(failures.length)} organization(s)`,
+          // The first organization's own error; the others are logged.
+          cause: schedulerFailureCause(failures[0]),
         }),
       );
     }

@@ -27,6 +27,7 @@ import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK } from "@/api/lib/scheduler/parking-consts";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -41,6 +42,7 @@ import {
 } from "./runner";
 import { createCaseLawProvisionStateBackfillTask } from "./tasks/case-law-provision-state-backfill";
 import { createLegislationExpressionIdBackfill } from "./tasks/legislation-expression-id-backfill";
+import { createRefreshReferenceRatesTask } from "./tasks/reference-rates-refresh";
 import {
   type SchedulerTask,
   type SchedulerTaskContext,
@@ -1590,3 +1592,66 @@ test("scheduled job ownership scopes the same nested failure by persisted defini
   expect(new Set(fingerprints.values()).size).toBe(2);
   expect(getExceptionScope()).toBeUndefined();
 });
+
+test.each([
+  {
+    publisher: "does not answer",
+    answer: () => Result.err(new Error("connect ECONNREFUSED")),
+    expected: {
+      "error.class": "ReferenceRatePublisherUnavailable",
+      "failure.shadow_grade": "transient",
+      "failure.shadow_reason": "upstream_unavailable",
+    },
+  },
+  {
+    publisher: "cannot serve now",
+    answer: () => Result.ok({ status: 503, text: "" }),
+    expected: {
+      "error.class": "ReferenceRatePublisherUnavailable",
+      "failure.shadow_grade": "transient",
+      "failure.shadow_reason": "upstream_unavailable",
+    },
+  },
+  {
+    publisher: "no longer has the document",
+    answer: () => Result.ok({ status: 404, text: "" }),
+    expected: {
+      "error.class": "SchedulerItemsFailed",
+      "failure.shadow_grade": "defect",
+      "failure.shadow_reason": "tagged_failure",
+    },
+  },
+])(
+  "a reference-rate run whose publisher $publisher logs a typed failure with its grade",
+  async ({ answer, expected }) => {
+    const task = "referenceRates.refresh";
+    await seedJob({ id: "referenceRates.refresh.test", task });
+    const recording = installRecordingLogger();
+    try {
+      const result = await runSchedulerOnce({
+        db,
+        leaseMs: LEASE_MS,
+        registry: registryOf(
+          task,
+          createRefreshReferenceRatesTask({
+            database: () => createIngestionRoleScopedDb(testDb),
+            transport: () => async () => await Promise.resolve(answer()),
+          }),
+        ),
+        runnerId: "runner-reference-rates",
+      });
+
+      expect(result.failed).toBe(1);
+      const failure = recording.records.find(
+        (record) => record.message === "scheduler.job_failed",
+      );
+      expect(failure?.attributes).toMatchObject({
+        ...expected,
+        "scheduler.failure_summary":
+          "Reference-rate refresh failed for cz-cnb-repo, ecb-mro",
+      });
+    } finally {
+      recording.restore();
+    }
+  },
+);

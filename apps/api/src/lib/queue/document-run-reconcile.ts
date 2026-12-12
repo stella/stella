@@ -9,7 +9,10 @@
 import { panic, Result } from "better-result";
 
 import type { ReconcileQueuedRunsResult } from "@/api/lib/queue-reconcile-scan";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  schedulerFailureCause,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 
 type QueuedSweep = Result<ReconcileQueuedRunsResult, SchedulerTaskFailure>;
@@ -71,7 +74,7 @@ export const sweepDocumentRuns = async (
   const phaseFailure = (phase: string) => (cause: unknown) =>
     new SchedulerTaskFailure({
       message: `${reconciler.key} ${phase} sweep failed`,
-      cause,
+      cause: schedulerFailureCause(cause),
     });
   const failedStuck = await Result.tryPromise({
     try: async () => await reconciler.reconcileStuck(db),
@@ -130,7 +133,9 @@ export const documentRunReconcileTask =
         ? (failures.at(0) ?? panic("A recorded failure is missing"))
         : new SchedulerTaskFailure({
             message: failures.map(({ message }) => message).join("; "),
-            cause: failures,
+            // The first phase's own error; the message names every phase.
+            cause: (failures.at(0) ?? panic("A recorded failure is missing"))
+              .cause,
           }),
     );
   };

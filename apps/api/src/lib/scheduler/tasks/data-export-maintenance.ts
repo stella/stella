@@ -41,7 +41,10 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
-import { SchedulerTaskFailure } from "@/api/lib/scheduler/types";
+import {
+  schedulerFailureCause,
+  SchedulerTaskFailure,
+} from "@/api/lib/scheduler/types";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 export const MAINTAIN_DATA_EXPORTS_TASK = "dataExports.maintain" as const;
@@ -637,7 +640,7 @@ export const createMaintainDataExportsTask =
     if (firstError !== undefined) {
       return Result.err(
         new SchedulerTaskFailure({
-          cause: firstError,
+          cause: schedulerFailureCause(firstError),
           message: `${summary.errors.length} data export maintenance step(s) failed`,
         }),
       );

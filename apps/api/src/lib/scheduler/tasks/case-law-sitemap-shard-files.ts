@@ -36,6 +36,8 @@ import {
 } from "@/api/lib/scheduler/backfill-config";
 import {
   type SchedulerDb,
+  schedulerFailureCause,
+  SchedulerItemsFailed,
   type SchedulerTask,
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
@@ -340,7 +342,14 @@ const reportRun = ({
     return Result.err(
       new SchedulerTaskFailure({
         message: `Case-law sitemap file render failed for ${String(failed.length)} shard(s), first ${firstFailure.shard}; the others rendered`,
-        cause: madeProgressBeforeTimeout ? undefined : firstFailure.cause,
+        // A read that timed out after other shards rendered names the shards
+        // without the timeout, so it does not count toward parking the job.
+        cause: madeProgressBeforeTimeout
+          ? new SchedulerItemsFailed({
+              message: "Case-law sitemap shard files did not render",
+              items: failed.map(({ shard }) => shard),
+            })
+          : schedulerFailureCause(firstFailure.cause),
       }),
     );
   }
@@ -423,7 +432,7 @@ const settleRunAudit = ({
         new SchedulerTaskFailure({
           message:
             "Case-law sitemap file run audit write failed; the run's files are stored",
-          cause: auditFailure,
+          cause: schedulerFailureCause(auditFailure),
         }),
       );
 };
@@ -647,13 +656,14 @@ export const createCaseLawSitemapShardFilesTask =
     });
     const stop = outcome.isOk()
       ? outcome.value
-      : quietStop(outcome.error, stops);
+      : (quietStop(outcome.error, stops) ??
+        schedulerFailureCause(outcome.error));
     const ran =
-      stop === null
+      stop instanceof Error
         ? Result.err(
             new SchedulerTaskFailure({
               message: "Case-law sitemap file render failed",
-              cause: outcome.isErr() ? outcome.error : null,
+              cause: stop,
             }),
           )
         : reportRun({
