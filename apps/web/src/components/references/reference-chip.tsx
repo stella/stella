@@ -39,7 +39,7 @@ import type {
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import { EntityIcon } from "@/components/workspaces/entity-kind-icon";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
-import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/queries";
+import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { organizationOptions } from "@/lib/organization/queries";

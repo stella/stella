@@ -2,15 +2,11 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Result } from "better-result";
 
 import { getAnalytics } from "@/lib/analytics/provider";
-import { authClient } from "@/lib/auth-client";
-import { roleOptions } from "@/lib/auth-queries";
+import { ensureMemberPermission } from "@/lib/auth-queries";
 import { loadCallerFeature } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { pageTitle } from "@/lib/page-title";
-import {
-  ensureRouteInfiniteQueryData,
-  ensureRouteQueryData,
-} from "@/lib/react-query";
+import { ensureRouteInfiniteQueryData } from "@/lib/react-query";
 import { routePresentation } from "@/routes/-route-presentation";
 import { memoriesOptions } from "@/routes/_protected.settings/-queries/memories";
 
@@ -19,9 +15,8 @@ import { MemoryPending } from "./-account.memory.pending";
 
 export const Route = createFileRoute("/_protected/settings/account/memory")({
   beforeLoad: async ({ context }) => {
-    const role = await ensureRouteQueryData(context.queryClient, roleOptions);
-    const canUseMemory = authClient.organization.checkRolePermission({
-      role,
+    const canUseMemory = await ensureMemberPermission({
+      queryClient: context.queryClient,
       permissions: { chat: ["create"] },
     });
 

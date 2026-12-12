@@ -2,8 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { todayIn } from "@/components/billing/work-week.logic";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
-import { authClient } from "@/lib/auth-client";
-import { roleOptions } from "@/lib/auth-queries";
+import { ensureMemberPermission } from "@/lib/auth-queries";
 import { pageTitle } from "@/lib/page-title";
 import { routeLoadMode } from "@/lib/query-view.logic";
 import { ensureRouteQueryData } from "@/lib/react-query";
@@ -37,12 +36,11 @@ export const Route = createFileRoute("/_protected/time_/report")({
     ) {
       redirect({ to: "/workspaces", throw: true });
     }
-    const role = await ensureRouteQueryData(context.queryClient, roleOptions);
     if (
-      !authClient.organization.checkRolePermission({
-        role,
+      !(await ensureMemberPermission({
+        queryClient: context.queryClient,
         permissions: { timeEntry: ["read"] },
-      })
+      }))
     ) {
       redirect({ to: "/workspaces", throw: true });
     }

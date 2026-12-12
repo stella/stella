@@ -1,10 +1,10 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
+import { memberHasPermissions } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
-import { authClient } from "@/lib/auth-client";
 import { roleOptions } from "@/lib/auth-queries";
 import { detached } from "@/lib/detached";
 import { routeLoadMode } from "@/lib/query-view.logic";
@@ -56,8 +56,9 @@ export const Route = createFileRoute(
     }
 
     const role = await ensureRouteQueryData(context.queryClient, roleOptions);
-    const canReadTimeEntries = authClient.organization.checkRolePermission({
+    const canReadTimeEntries = memberHasPermissions({
       role,
+      billingAccess: false,
       permissions: { timeEntry: ["read"] },
     });
     if (!canReadTimeEntries) {
@@ -68,8 +69,9 @@ export const Route = createFileRoute(
     }
 
     return {
-      canApproveMatterTime: authClient.organization.checkRolePermission({
+      canApproveMatterTime: memberHasPermissions({
         role,
+        billingAccess: false,
         permissions: { timeEntry: ["approve"] },
       }),
     };

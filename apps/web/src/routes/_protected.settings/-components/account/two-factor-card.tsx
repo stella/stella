@@ -29,10 +29,8 @@ import { cn } from "@stll/ui/utils";
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { SecretInput } from "@/components/secret-input";
-import {
-  linkedAccountsOptions,
-  twoFactorRequirementKeys,
-} from "@/lib/account/queries";
+import { linkedAccountsOptions } from "@/lib/account/queries";
+import { twoFactorRequirementKeys } from "@/lib/account/two-factor-requirement";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
