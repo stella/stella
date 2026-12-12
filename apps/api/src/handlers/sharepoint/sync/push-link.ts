@@ -6,7 +6,8 @@
  * that attempt instead of writing blind. Every link write is fenced on
  * `generation`, so a late push cannot mark a newer version synced.
  * SharePoint may store other bytes than it was sent, so the hash the link
- * records after a write is of the file as read back.
+ * records after a write is of the file as read back; that one update is
+ * fenced on the record the write left instead (see `recordStoredHash`).
  */
 import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
@@ -729,10 +730,10 @@ type RecordStoredHashOptions = {
   accessToken: AccessToken;
   writer: PushWriter;
   link: PushableLink;
+  /** The version the write settled. */
+  versionId: SafeId<"entityVersion">;
   /** The tag the write left on the file. */
   eTag: string;
-  /** The generation the settlement left on the link. */
-  generation: number;
 };
 
 /** A stored hash the database refused; the settled push stands. */
@@ -744,16 +745,24 @@ const STORED_HASH_UNRECORDED = failureSink({
 /**
  * Replaces the hash of the bytes sent, which a settled write records, with
  * the hash of the file SharePoint stored. It runs after the settlement, so a
- * check meanwhile cannot take the link from the write; a link that moved
- * since keeps what moved it. The write has landed and settled by then, so a
- * failure here is reported and the push still answers that it pushed.
+ * check meanwhile cannot take the link from the write.
+ *
+ * The update is fenced on what the link records of the write (its version and
+ * the tag it left), not on the generation: a later push refused without
+ * writing leaves that record and moves only the generation, and still gets
+ * the hash, while a newer write, a pull that took the file, or an unlink
+ * changes the record and keeps what changed it. It leaves the generation as
+ * it is, so a push that claimed the link meanwhile still settles.
+ *
+ * The write has landed and settled by then, so a failure here is reported
+ * and the push still answers that it pushed.
  */
 const recordStoredHash = async ({
   accessToken,
   writer,
   link,
+  versionId,
   eTag,
-  generation,
 }: RecordStoredHashOptions): Promise<void> => {
   const contentHash = await readStoredHash({ accessToken, link, eTag });
   if (contentHash === null) {
@@ -763,16 +772,13 @@ const recordStoredHash = async ({
     // audit: skip - corrects the hash of the write audited as sharepoint_file_pushed
     await tx
       .update(sharepointFileLinks)
-      .set({
-        remoteContentHash: contentHash,
-        generation: generation + 1,
-        updatedAt: sql`now()`,
-      })
+      .set({ remoteContentHash: contentHash, updatedAt: sql`now()` })
       .where(
         and(
           eq(sharepointFileLinks.id, link.id),
           eq(sharepointFileLinks.workspaceId, writer.workspaceId),
-          eq(sharepointFileLinks.generation, generation),
+          eq(sharepointFileLinks.syncedVersionId, versionId),
+          eq(sharepointFileLinks.remoteEtag, eTag),
         ),
       );
   });
@@ -878,8 +884,8 @@ const resolveUnknownOutcome = async ({
           accessToken,
           writer,
           link,
+          versionId: attempt.entityVersionId,
           eTag,
-          generation: generation + 1,
         });
       }
       return settled.map(as(RESOLUTION.landed));
@@ -1041,8 +1047,8 @@ const pushOnce = async ({
         accessToken,
         writer,
         link,
+        versionId: version.id,
         eTag: written.value.eTag,
-        generation: generation + 1,
       });
     }
     return settled;

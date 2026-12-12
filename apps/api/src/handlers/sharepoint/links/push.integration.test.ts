@@ -25,6 +25,7 @@ import {
   WORKSPACE_STATUS,
   type WorkspaceStatus,
 } from "@stll/api-contract/workspace-status";
+import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -196,6 +197,17 @@ const callAsA1 = (
   params: { workspaceId: ids.wsA1, entityId },
 });
 
+/** The push endpoint inside the caller's fetch scope. */
+const pushCall = async (
+  entityId: SafeId<"entity">,
+  workspaceStatus: WorkspaceStatus = WORKSPACE_STATUS.active,
+) =>
+  await pushSharepointLink.handler(
+    createTestHandlerContext<Parameters<typeof pushSharepointLink.handler>[0]>(
+      callAsA1(entityId, workspaceStatus),
+    ),
+  );
+
 const push = async (
   entityId: SafeId<"entity">,
   {
@@ -205,12 +217,7 @@ const push = async (
 ) =>
   await withTestFetch(
     fetch,
-    async () =>
-      await pushSharepointLink.handler(
-        createTestHandlerContext<
-          Parameters<typeof pushSharepointLink.handler>[0]
-        >(callAsA1(entityId, workspaceStatus)),
-      ),
+    async () => await pushCall(entityId, workspaceStatus),
   );
 
 /** "Check for changes" inside the caller's fetch scope. */
@@ -294,6 +301,7 @@ const storedLink = async (entityId: SafeId<"entity">) =>
         status: sharepointFileLinks.status,
         syncedVersionId: sharepointFileLinks.syncedVersionId,
         remoteEtag: sharepointFileLinks.remoteEtag,
+        remoteContentHash: sharepointFileLinks.remoteContentHash,
         generation: sharepointFileLinks.generation,
       })
       .from(sharepointFileLinks)
@@ -842,6 +850,113 @@ describe("a file SharePoint stores with other bytes than it was sent", () => {
       );
     }
     expect((await storedLink(entityId)).syncedVersionId).toBe(versionId);
+  });
+
+  test("a later push refused during the read-back leaves the stored hash recorded", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    // Between the commit answer and the read-back, a newer version is saved
+    // and its push is refused: the file is open in an editor.
+    let committed = false;
+    graph.afterNextCommit(() => {
+      committed = true;
+    });
+    const refusals: unknown[] = [];
+    const pushingAgain: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (committed && url.pathname.endsWith("/content")) {
+          committed = false;
+          await writeLocalVersion(fixture, entityId);
+          graph.refuseItem(DRIVE_ID, ITEM_ID, { status: 423 });
+          refusals.push(refusalOf(await pushCall(entityId)).body);
+          graph.refuseItem(DRIVE_ID, ITEM_ID, null);
+        }
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    expect(await push(entityId, { fetch: pushingAgain })).toMatchObject({
+      result: "pushed",
+    });
+    expect(refusals).toMatchObject([
+      { code: SHAREPOINT_REFUSAL_CODE.remoteLocked },
+    ]);
+    const saved = await currentDocumentFile(fixture, entityId);
+    const versions = await documentVersionCount(fixture, entityId);
+
+    // The file holds the first push's bytes as SharePoint stored them, which
+    // the link now recognises: the check takes nothing over the saved version.
+    expect(await checkForChanges(entityId)).toMatchObject({
+      result: "in_sync",
+    });
+    expect((await currentDocumentFile(fixture, entityId)).versionId).toBe(
+      saved.versionId,
+    );
+    expect(await documentVersionCount(fixture, entityId)).toBe(versions);
+  });
+
+  test("a push that claims the link during the read-back still settles", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    // A second push claims the link and starts uploading before the first
+    // records the stored hash, and commits after it.
+    let committed = false;
+    graph.afterNextCommit(() => {
+      committed = true;
+    });
+    const uploading = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const started: { second?: Promise<unknown> } = {};
+    const interleaving: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        const headers = new Headers(
+          input instanceof Request ? input.headers : init?.headers,
+        );
+        if (committed && url.pathname.endsWith("/content")) {
+          committed = false;
+          await writeLocalVersion(fixture, entityId);
+          started.second = pushCall(entityId);
+        } else if (
+          started.second !== undefined &&
+          url.pathname.startsWith("/upload/")
+        ) {
+          uploading.resolve(undefined);
+          await release.promise;
+        } else if (
+          started.second !== undefined &&
+          headers.has("if-none-match")
+        ) {
+          await uploading.promise;
+        }
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    await withTestFetch(interleaving, async () => {
+      expect(await pushCall(entityId)).toMatchObject({ result: "pushed" });
+      // The first push recorded the file SharePoint stored for it while the
+      // second was uploading.
+      expect((await storedLink(entityId)).remoteContentHash).toBe(
+        sha256Hex(graph.item(DRIVE_ID, ITEM_ID).bytes),
+      );
+      release.resolve(undefined);
+      expect(await started.second).toMatchObject({ result: "pushed" });
+    });
+    expect((await storedLink(entityId)).remoteContentHash).toBe(
+      sha256Hex(graph.item(DRIVE_ID, ITEM_ID).bytes),
+    );
   });
 
   test("a stored file that cannot be read back still records the push", async () => {
