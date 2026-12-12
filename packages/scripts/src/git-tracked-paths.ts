@@ -1,5 +1,6 @@
 // Also loaded before dependency installation and from source-only archives.
 import { fail as panic } from "node:assert";
+import { isUtf8 } from "node:buffer";
 import { spawnSync } from "node:child_process";
 
 export const GIT_LIST_FILES = "ls-files";
@@ -11,7 +12,7 @@ type PathOptions = {
   onFailure?: (message: string) => never;
 };
 
-class GitInventoryError extends Error {
+export class GitInventoryError extends Error {
   override name = "GitInventoryError";
 }
 
@@ -49,10 +50,12 @@ const list = (
       `git ls-files failed: ${result.error?.message ?? result.stderr.toString().trim()}`,
     );
   }
-  const output = new TextDecoder("utf-8", {
-    fatal: true,
-    ignoreBOM: true,
-  }).decode(result.stdout);
+  if (!isUtf8(result.stdout)) {
+    return onFailure("git ls-files returned paths that are not valid UTF-8");
+  }
+  const output = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+    result.stdout,
+  );
   const records = output.split("\0");
   if (records.pop() !== "") {
     return onFailure("Incomplete Git inventory");

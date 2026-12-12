@@ -1,8 +1,8 @@
 import path from "node:path";
 
 import {
+  GitInventoryError,
   stagedEntries,
-  UnmergedPathsError,
 } from "../packages/scripts/src/git-tracked-paths.ts";
 
 export type TrackedArchiveEntry =
@@ -42,7 +42,7 @@ export const readTrackedArchiveEntries = async (root: string) => {
   try {
     inventory = stagedEntries(root);
   } catch (error) {
-    if (!(error instanceof UnmergedPathsError)) {
+    if (!(error instanceof GitInventoryError)) {
       throw error;
     }
     throw new TrackedSymlinkInvariantError(
