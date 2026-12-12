@@ -58,6 +58,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import { readCurrentFileField } from "@/api/lib/entity-versions/current-file-field";
 import {
   AGENT_EDIT_REFRESH,
   LINKED_WRITE_CLEARANCE,
@@ -801,6 +802,28 @@ describe("the check before an automatic edit starts", () => {
       remoteEtag: TAGS.edited.eTag,
       remoteContentHash: sha256Hex(fakeGraphBytes(TAGS.edited.cTag)),
     });
+  });
+
+  test("the edit is bound to the pulled version's own file field, not the one the client read", async () => {
+    const entityId = await seedDocument();
+    const read = await fileTarget(entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    (await refresh(entityId)).unwrap();
+
+    const pulled = await fileTarget(entityId);
+    expect(pulled.versionId).not.toBe(read.versionId);
+    expect(
+      (
+        await writer().safeDb(
+          async (tx) =>
+            await readCurrentFileField(tx, {
+              workspaceId: ids.wsA1,
+              entityId,
+              fieldId: read.fieldId,
+            }),
+        )
+      ).unwrap(),
+    ).toEqual({ currentVersionId: pulled.versionId, fieldId: pulled.fieldId });
   });
 
   test("a file that refused a member's push is pulled over the refused version", async () => {

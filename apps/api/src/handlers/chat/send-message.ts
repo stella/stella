@@ -387,6 +387,7 @@ import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-men
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
+import { readCurrentFileField } from "@/api/lib/entity-versions/current-file-field";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -2868,6 +2869,69 @@ const refreshAutomaticEditTarget = async ({
   }
 };
 
+type BindActiveFileOptions = {
+  activeFile: IncomingActiveFile | undefined;
+  safeDb: SafeDb;
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+type BoundActiveFile = {
+  /** For the prompt: names the current version's file field. */
+  boundActiveFile: IncomingActiveFile | undefined;
+  /** For the tools: also names the current version. */
+  activeFileForTools: ChatToolsInput["activeFile"];
+};
+
+/**
+ * Binds an editable active file to the document as it stands. The file field
+ * the client read belongs to the version it read; a version written since (a
+ * pulled SharePoint file, another member's save) holds the file in a field
+ * of its own, so the version and its field are read together.
+ *
+ * Server-authoritative version binding for approval-gated automatic DOCX
+ * edits: the model must echo the version id in the tool input; a later
+ * approval request rebuilds the schema from the then-current version, so an
+ * old pending call fails validation instead of applying to a newer document.
+ */
+const bindActiveFile = async ({
+  activeFile,
+  safeDb,
+  workspaceId,
+}: BindActiveFileOptions): Promise<Result<BoundActiveFile, SafeDbError>> => {
+  const fieldId = activeFile?.fileFieldId;
+  if (
+    activeFile?.supportsDocxEdits !== true ||
+    fieldId === undefined ||
+    workspaceId === null
+  ) {
+    return Result.ok({
+      boundActiveFile: activeFile,
+      activeFileForTools: activeFile,
+    });
+  }
+  const current = await safeDb(
+    async (tx) =>
+      await readCurrentFileField(tx, {
+        workspaceId,
+        entityId: activeFile.entityId,
+        fieldId,
+      }),
+  );
+  return current.map((field) => {
+    if (field === null) {
+      return { boundActiveFile: activeFile, activeFileForTools: activeFile };
+    }
+    const boundActiveFile = { ...activeFile, fileFieldId: field.fieldId };
+    return {
+      boundActiveFile,
+      activeFileForTools: {
+        ...boundActiveFile,
+        currentVersionId: field.currentVersionId,
+      },
+    };
+  });
+};
+
 export const createSendMessage = (
   dependencies: SendMessageDependencies = SEND_MESSAGE_DEPENDENCIES,
 ) =>
@@ -3111,34 +3175,9 @@ export const createSendMessage = (
         workspaceId,
         workspaceStatusById,
       });
-      const activeFileEntity =
-        activeFile?.supportsDocxEdits === true && workspaceId !== null
-          ? yield* Result.await(
-              safeDb((tx) =>
-                tx.query.entities.findFirst({
-                  where: {
-                    id: { eq: activeFile.entityId },
-                    workspaceId: { eq: workspaceId },
-                  },
-                  columns: { currentVersionId: true },
-                }),
-              ),
-            )
-          : undefined;
-      // Server-authoritative version binding for approval-gated automatic DOCX
-      // edits. The model must echo this id in the tool input; a later approval
-      // request rebuilds the schema from the then-current version, so an old
-      // pending call fails validation instead of applying to a newer document.
-      const activeFileForTools =
-        requestedBody.activeFile === undefined
-          ? undefined
-          : {
-              ...requestedBody.activeFile,
-              ...(activeFileEntity !== undefined &&
-              activeFileEntity.currentVersionId !== null
-                ? { currentVersionId: activeFileEntity.currentVersionId }
-                : {}),
-            };
+      const { boundActiveFile, activeFileForTools } = yield* Result.await(
+        bindActiveFile({ activeFile, safeDb, workspaceId }),
+      );
       // An accepted command's retry is answered before anything checks the
       // request against the thread, which the first attempt has changed.
       const command = yield* Result.await(
@@ -3807,7 +3846,7 @@ export const createSendMessage = (
           activeDecision: body.activeDecision,
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
-          activeFile: body.activeFile,
+          activeFile: boundActiveFile,
           activeSkillContext: validationActiveSkillContext,
           activeStatute: body.activeStatute,
           activeTemplate: body.activeTemplate,
