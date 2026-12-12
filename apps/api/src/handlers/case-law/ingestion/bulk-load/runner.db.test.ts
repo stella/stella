@@ -218,6 +218,34 @@ const plannedDocuments = () =>
     )
     .toSorted();
 
+test("committed chunks report the pre-write intervals from the clock and lane", async () => {
+  const run = runOptions({
+    write: async (work) => ({
+      type: "ran",
+      value: await work(scopedDb, new AbortController().signal),
+      timings: { laneMs: 7, sessionOpenMs: 13 },
+    }),
+  });
+  expect((await runBulkLoadPart(run)).type).toBe("loaded");
+  const chunks = run.logs.filter(
+    ({ event }) => event === "case_law.bulk_load.chunk_committed",
+  );
+  expect(chunks.length).toBeGreaterThan(1);
+  for (const { fields } of chunks) {
+    expect(fields).toMatchObject({ laneMs: 7, sessionOpenMs: 13 });
+    for (const key of [
+      "admissionMs",
+      "prepareMs",
+      "laneMs",
+      "sessionOpenMs",
+      "recheckMs",
+    ]) {
+      expect(Number.isFinite(fields[key])).toBe(true);
+      expect(Number(fields[key])).toBeGreaterThanOrEqual(0);
+    }
+  }
+});
+
 test("a run killed after a committed chunk resumes from the ledger, loads every decision once, then tags the part", async () => {
   let calls = 0;
   // The task dies right after its third write committed, before it hears back.

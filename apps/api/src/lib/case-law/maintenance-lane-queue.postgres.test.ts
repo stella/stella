@@ -16,10 +16,13 @@ import { Temporal } from "@stll/time";
 
 import {
   CASE_LAW_MAINTENANCE_LANE,
+  type CaseLawScriptHandles,
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
+  openMaintenanceLaneSession,
 } from "@/api/lib/case-law/maintenance-lane";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -80,6 +83,100 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("case-law maintenance lane queue (postgres)", () => {
+    test("bounded entries share one checked backend, release the lane and replace a timed-out backend", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().sql;
+        const logs = installRecordingLogger();
+        const checks = () =>
+          logs.records.filter(
+            ({ message }) => message === "startup.database_login_posture",
+          ).length;
+        const options = {
+          ...STATEMENT_BUDGET,
+          signal: AbortSignal.timeout(60_000),
+        };
+        const session = await openMaintenanceLaneSession(options);
+        const budgets = { laneWaitMs: 2000, workTimeoutMs: 5000 };
+        const inspect = async ({ rootDb }: CaseLawScriptHandles) =>
+          (
+            await rootDb.execute<{
+              pid: number;
+              app: string;
+              role: string;
+              budget: string;
+            }>(
+              sql`SELECT pg_backend_pid() AS pid, current_setting('application_name') AS app,
+              current_user AS role, current_setting('statement_timeout') AS budget`,
+            )
+          ).at(0) ?? panic("Missing session identity");
+        const enter = async () => {
+          const outcome = await session.enter({ ...budgets, work: inspect });
+          if (outcome.status !== "ran") {
+            return panic("Expected an available lane");
+          }
+          return outcome;
+        };
+        try {
+          const first = await session.enter({
+            ...budgets,
+            work: async (handles) => {
+              const identity = await inspect(handles);
+              await handles.rootDb.execute(
+                sql`SET application_name = 'changed'`,
+              );
+              await handles.rootDb.execute(sql`SET statement_timeout = '2s'`);
+              await handles.rootDb.execute(sql`SET ROLE stella_ingestion`);
+              return identity;
+            },
+          });
+          if (first.status !== "ran") {
+            return panic("Expected first grant");
+          }
+          expect(checks()).toBe(1);
+          expect(await lanesHeld(observer)).toBe(0);
+          const other = await enterCaseLawMaintenanceLane({
+            ...options,
+            mode: "periodic",
+            work: inspect,
+          });
+          expect(other.status).toBe("ran");
+          const beforeReuse = checks();
+          const reused = await enter();
+          expect(reused.value).toEqual(first.value);
+          expect(reused.sessionOpenMs).toBe(0);
+          expect(checks()).toBe(beforeReuse);
+          const expired = await Result.tryPromise(
+            async () =>
+              await session.enter({
+                ...budgets,
+                workTimeoutMs: 50,
+                work: async ({ rootDb }) =>
+                  await rootDb.execute(sql`SELECT pg_sleep(2)`),
+              }),
+          );
+          expect(expired.isErr()).toBe(true);
+          const replacement = await enter();
+          expect(replacement.value.pid).not.toBe(first.value.pid);
+          expect(checks()).toBe(beforeReuse + 1);
+          await session.close();
+          await waitForExternalState({
+            description: "the writer backend exits on close",
+            read: async () =>
+              (
+                await observer.unsafe(
+                  "SELECT 1 FROM pg_stat_activity WHERE pid = $1",
+                  [replacement.value.pid],
+                )
+              ).length === 0,
+          });
+          expect((await Result.tryPromise(enter)).isErr()).toBe(true);
+        } finally {
+          logs.restore();
+          await session.close();
+        }
+      });
+    });
+
     test("a bounded operator pass queues behind a holder and runs once it releases", async () => {
       await withGatedTestClients(
         databaseUrl,

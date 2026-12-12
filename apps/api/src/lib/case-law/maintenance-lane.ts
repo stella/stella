@@ -39,7 +39,8 @@ import { panic, Result } from "better-result";
  * The lane holds its own single connection for the life of the process, so
  * the lock cannot be lost to pool recycling. Postgres releases a session
  * advisory lock when that session ends, and every script ends with
- * `process.exit`, so there is nothing to unlock by hand.
+ * `process.exit`. A reusable bounded session instead releases its locks
+ * after each entry before accepting more work.
  */
 import type { ReservedSQL } from "bun";
 import { sql } from "drizzle-orm";
@@ -54,6 +55,7 @@ import {
   setDedicatedLockTimeout,
   setDedicatedStatementTimeout,
 } from "@/api/db/dedicated-connection-timeouts";
+import type { createLongRunningSession } from "@/api/db/long-running-connection";
 import type { rootDb as rootDatabase, Transaction } from "@/api/db/root";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 
@@ -645,35 +647,97 @@ const scopedLaneBudgets = (
   }
 };
 
+type SessionOptions = Pick<
+  ScopedMaintenanceLaneBudget<unknown>,
+  "signal" | "statementTimeout" | "lockTimeout"
+>;
+type EntryOptions<T> = Pick<
+  BoundedMaintenanceLaneOptions<T>,
+  "laneWaitMs" | "workTimeoutMs" | "work"
+> & {
+  signal?: AbortSignal;
+};
+
+const laneClock = () => Temporal.Now.instant().epochMilliseconds;
+
+/** Reserve lazily so read-only and stopped runs need no writer slot. */
+export const openMaintenanceLaneSession = async ({
+  signal,
+  statementTimeout,
+  lockTimeout,
+  clock = laneClock,
+}: SessionOptions & { clock?: () => number }) => {
+  const { createLongRunningSession } =
+    await import("@/api/db/long-running-connection");
+  const session = createLongRunningSession({ statementTimeout, lockTimeout });
+  return {
+    close: session.close,
+    enter: async <T>({ signal: entrySignal, ...entry }: EntryOptions<T>) => {
+      const timings = { sessionOpenMs: 0, laneMs: 0 };
+      const outcome = await runScopedMaintenanceLane(
+        {
+          ...entry,
+          mode: "bounded",
+          statementTimeout,
+          lockTimeout,
+          signal: entrySignal ? AbortSignal.any([signal, entrySignal]) : signal,
+        },
+        { session, clock, timings },
+      );
+      return { ...outcome, ...timings };
+    },
+  };
+};
+
+type ReusableLane = {
+  session: ReturnType<typeof createLongRunningSession>;
+  clock: () => number;
+  timings: { sessionOpenMs: number; laneMs: number };
+};
+
 /** Cancellable jobs own their lock and scoped work on the same reserved session. */
 const runScopedMaintenanceLane = async <T>(
   options: ScopedMaintenanceLaneOptions<T>,
+  reuse?: ReusableLane,
 ): Promise<MaintenanceLaneOutcome<T>> => {
   const { signal: callerSignal, statementTimeout, lockTimeout, work } = options;
   callerSignal.throwIfAborted();
   const { laneWaitMs, workTimeoutMs } = scopedLaneBudgets(options);
-  const now = () => Temporal.Now.instant().epochMilliseconds;
+  const now = reuse?.clock ?? laneClock;
   // The work budget starts at the grant, so a long wait never shortens the
   // work and a quick grant never lengthens it.
   const workDeadline = new AbortController();
   const signal = AbortSignal.any([callerSignal, workDeadline.signal]);
-  const [
-    { withLongRunningConnection },
-    { createIngestionDb, markRlsDatabase },
-  ] = await Promise.all([
-    import("@/api/db/long-running-connection"),
-    import("@/api/db/scoped"),
-  ]);
-  return await withLongRunningConnection(
-    { signal, statementTimeout, lockTimeout },
-    async ({ db, connection }): Promise<MaintenanceLaneOutcome<T>> => {
+  const [connections, { createIngestionDb, markRlsDatabase }] =
+    await Promise.all([
+      import("@/api/db/long-running-connection"),
+      import("@/api/db/scoped"),
+    ]);
+  const session =
+    reuse?.session ??
+    connections.createLongRunningSession({ statementTimeout, lockTimeout });
+  const opening = now();
+  return await session.run(
+    signal,
+    async (
+      { db, connection },
+      { state, retire },
+    ): Promise<MaintenanceLaneOutcome<T>> => {
+      const waiting = now();
+      if (reuse && state === "fresh") {
+        reuse.timings.sessionOpenMs = Math.max(0, waiting - opening);
+      }
       const acquisition = await acquireScopedLane({
         connection,
         mode: options.mode,
         laneWaitMs,
         now,
       });
+      if (reuse) {
+        reuse.timings.laneMs = Math.max(0, now() - waiting);
+      }
       if (acquisition.status === "busy") {
+        retire();
         return acquisition;
       }
       const workTimer =
@@ -689,13 +753,24 @@ const runScopedMaintenanceLane = async <T>(
             }, workTimeoutMs);
       // Indicators and role-scoped pipeline work cannot overlap transactions
       // on the one session that owns the maintenance lock.
+      let finished = false;
       let pending = Promise.resolve();
       const queuedTransaction: CaseLawRootHandle["transaction"] = async (
         fn,
       ) => {
+        if (finished) {
+          return panic("Maintenance lane entry already finished");
+        }
         const current = pending.then(async () => await db.transaction(fn));
+        // A caller can translate a cancelled transaction into a retry result.
+        // Never return that backend to the next entry.
         pending = Result.tryPromise(async () => await current).then(
-          () => undefined,
+          (outcome) => {
+            if (outcome.isErr()) {
+              retire();
+            }
+            return undefined;
+          },
         );
         return await current;
       };
@@ -742,9 +817,12 @@ const runScopedMaintenanceLane = async <T>(
           value: await work({ rootDb, ingestionDb }, signal),
         };
       } finally {
+        finished = true;
+        await pending;
         clearTimeout(workTimer);
       }
     },
+    reuse ? "reusable" : "single",
   );
 };
 

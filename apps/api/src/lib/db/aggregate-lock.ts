@@ -133,6 +133,11 @@ export const tryShareCorpusSchemaLaneForMaintenance = async (
     ).at(0),
   ).granted;
 
+/** Between exclusive borrowers only. Restore startup budgets and release
+ * recursive grants without invalidating Bun's prepared statements. */
+export const RESET_DEDICATED_SESSION_SQL =
+  "RESET SESSION AUTHORIZATION; RESET ROLE; RESET ALL; SELECT pg_catalog.pg_advisory_unlock_all()";
+
 const BULK_LOAD_RUN_KEY = [
   CASE_LAW_BULK_LOAD_RUN.domain,
   CASE_LAW_BULK_LOAD_RUN.lane,

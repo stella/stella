@@ -79,7 +79,14 @@ export type BulkLoadWriteDoor = <T>(
     laneSignal: AbortSignal,
     lane: BulkLoadLane,
   ) => Promise<T>,
-) => Promise<{ type: "ran"; value: T } | { type: "busy" }>;
+) => Promise<
+  | {
+      type: "ran";
+      value: T;
+      timings?: { laneMs: number; sessionOpenMs: number };
+    }
+  | { type: "busy" }
+>;
 
 /** How chunks are sized and retried. */
 type BulkLoadChunking = {
@@ -329,6 +336,7 @@ type RunContext = BulkLoadRunOptions & {
   chunks: ChunkGovernor;
   /** The largest chunk the lease allows, halved by each overrun. */
   leaseCap: { size: number };
+  previousCommitAt?: number;
   measures: ChunkMeasure[];
   /** What each refused try wrote before it was refused. */
   refusedWrites: (WriteDelta | null)[];
@@ -348,6 +356,10 @@ type ChunkAttempt =
         | PopulationFoldSummary
         | { outcome: "failed" }
         | { outcome: "cancelled" };
+      prepareMs: number;
+      laneMs: number;
+      sessionOpenMs: number;
+      recheckMs: number;
       chunkMs: number;
       sleepMs: number;
     }
@@ -480,6 +492,8 @@ const attemptChunk = async (
 ): Promise<ChunkAttempt> => {
   // Prepared again on every try: a refused chunk's reservations hold its
   // decision ids until their lease ends.
+  const { clock } = context.governor;
+  const preparing = clock();
   const prepared = await context.prepare({
     members,
     records,
@@ -487,6 +501,7 @@ const attemptChunk = async (
     toRecord,
     jurisdiction: context.jurisdiction,
   });
+  const prepareMs = Math.max(0, clock() - preparing);
   if (prepared.isErr()) {
     return { type: "stopped", stop: refusedStop(prepared.error) };
   }
@@ -494,11 +509,14 @@ const attemptChunk = async (
     chunk?: CommittedChunk;
     signal?: AbortSignal;
   } = {};
+  const entering = clock();
   const ran = await Result.tryPromise({
     try: async () =>
       await context.write(async (scopedDb, signal, lane) => {
         signal.throwIfAborted();
+        const checking = clock();
         const admission = await context.chunks.recheck();
+        const recheckMs = Math.max(0, clock() - checking);
         signal.throwIfAborted();
         if (admission.type === "stopped") {
           return {
@@ -549,8 +567,13 @@ const attemptChunk = async (
         const loaded = load.value;
         const chunkMs = performance.now() - started;
         if (loaded.isOk()) {
+          context.previousCommitAt = clock();
           // A lane deadline during the fold cannot undo the acknowledged commit.
           const committed: CommittedChunk = {
+            prepareMs,
+            recheckMs,
+            laneMs: Math.max(0, checking - entering),
+            sessionOpenMs: 0,
             type: "committed",
             loaded: loaded.value,
             chunkMs,
@@ -621,7 +644,7 @@ const attemptChunk = async (
     return granted.attempt;
   }
   if (granted.type === "committed") {
-    return granted;
+    return { ...granted, ...ran.value.timings };
   }
   const { error, chunkMs } = granted;
   const { refusal } = error;
@@ -698,7 +721,9 @@ const loadNextChunk = async (
   let attempt = 0;
   for (;;) {
     context.signal?.throwIfAborted();
+    const since = context.previousCommitAt ?? governor.clock();
     const admission = await context.chunks.admit();
+    const admissionMs = Math.max(0, governor.clock() - since);
     if (admission.type === "stopped") {
       return {
         type: "stopped",
@@ -780,6 +805,11 @@ const loadNextChunk = async (
         toRecord,
         inserted: tried.loaded.inserted,
         excepted: tried.loaded.exceptions.length,
+        admissionMs,
+        prepareMs: tried.prepareMs,
+        laneMs: tried.laneMs,
+        sessionOpenMs: tried.sessionOpenMs,
+        recheckMs: tried.recheckMs,
         chunkMs: Math.round(tried.chunkMs),
         ...timingLogFields(tried),
         ...foldLogFields(tried),

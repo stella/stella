@@ -14,6 +14,7 @@ import {
 import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import { terminateReserved } from "@/api/db/sql-close";
 import { instrumentDedicatedSqlCounts } from "@/api/lib/db-query-counter";
+import type { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-login-posture";
 import { failureSink } from "@/api/lib/observability/failure";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -191,26 +192,29 @@ export const withDedicatedReservedSession = async <
     cancelBackend,
     signal,
   });
-  const body = (async () =>
-    work(session, async ({ statementTimeout, lockTimeout }) => {
-      const statementBudget = positiveDedicatedTimeoutMilliseconds(
-        statementTimeout,
-        "statementTimeout",
-      );
-      const lockBudget = positiveDedicatedTimeoutMilliseconds(
-        lockTimeout,
-        "lockTimeout",
-      );
-      await session.unsafe(`SET LOCAL lock_timeout = '${lockBudget}ms'`);
-      await setDedicatedStatementTimeout(
-        async (statement) => await session.unsafe(statement),
-        statementBudget,
-      );
-    }))();
+  const body = (async () => work(session, transactionBudgetFor(session)))();
   await Promise.allSettled([body]);
   await close();
   return await body;
 };
+
+const transactionBudgetFor =
+  (session: ReservableSession): SetTransactionBudget =>
+  async ({ statementTimeout, lockTimeout }) => {
+    const statementBudget = positiveDedicatedTimeoutMilliseconds(
+      statementTimeout,
+      "statementTimeout",
+    );
+    const lockBudget = positiveDedicatedTimeoutMilliseconds(
+      lockTimeout,
+      "lockTimeout",
+    );
+    await session.unsafe(`SET LOCAL lock_timeout = '${lockBudget}ms'`);
+    await setDedicatedStatementTimeout(
+      async (statement) => await session.unsafe(statement),
+      statementBudget,
+    );
+  };
 
 const databaseFor = (client: SQL, relations: typeof databaseRelations) =>
   createDatabase({ client, relations });
@@ -224,15 +228,11 @@ type LongRunningHandle = {
   setTransactionBudget: SetTransactionBudget;
 };
 
-/**
- * Owns one connection for bounded maintenance work. Abort cancels the backend
- * through a separate short-lived connection, then closes the aborted session
- * after cancellation settles so a late cancel cannot affect the next borrower.
- */
-export const withLongRunningConnection = async <T>(
-  { statementTimeout, lockTimeout, signal }: LongRunningConnectionOptions,
-  work: (handle: LongRunningHandle) => Promise<T>,
-): Promise<T> => {
+const reserveLongRunningConnection = async ({
+  statementTimeout,
+  lockTimeout,
+  signal,
+}: LongRunningConnectionOptions) => {
   const statementBudget = positiveDedicatedTimeoutMilliseconds(
     statementTimeout,
     "statementTimeout",
@@ -242,12 +242,10 @@ export const withLongRunningConnection = async <T>(
     "lockTimeout",
   );
   signal.throwIfAborted();
-  const [{ envBase }, { databaseRelations }, { assertDatabaseLoginPosture }] =
-    await Promise.all([
-      import("@/api/env-base"),
-      import("@/api/db/database-relations"),
-      import("@/api/lib/db/assert-database-login-posture"),
-    ]);
+  const [{ envBase }, { databaseRelations }] = await Promise.all([
+    import("@/api/env-base"),
+    import("@/api/db/database-relations"),
+  ]);
   const dedicated = await openLongRunningSql({
     url: envBase.DATABASE_URL,
     connectionTimeout: CONNECTION_TIMEOUT_SECONDS,
@@ -256,44 +254,158 @@ export const withLongRunningConnection = async <T>(
     cancellationStatementTimeout: CANCELLATION_STATEMENT_TIMEOUT_MS,
     signal,
   });
+  let release: (() => Promise<void>) | undefined;
+  const close = async () => {
+    try {
+      await release?.();
+    } finally {
+      await dedicated.end();
+    }
+  };
   try {
-    const dedicatedResult = await withDedicatedReservedSession({
+    const reserved = await openCancellableReservedSession({
       reserve: async () => await dedicated.client.reserve({ signal }),
       cancelBackend: dedicated.cancelBackend,
       signal,
-      work: async (reserved, setTransactionBudget) => {
-        const db = databaseFor(reserved, databaseRelations);
-        await assertDatabaseLoginPosture(db);
-        const workResult = await work({
-          db,
-          connection: reserved,
-          setTransactionBudget: async ({
-            statementTimeout: requestedStatementTimeout,
-            lockTimeout: requestedLockTimeout,
-          }) => {
-            const requestedStatement = positiveDedicatedTimeoutMilliseconds(
-              requestedStatementTimeout,
-              "statementTimeout",
-            );
-            const requestedLock = positiveDedicatedTimeoutMilliseconds(
-              requestedLockTimeout,
-              "lockTimeout",
-            );
-            await setTransactionBudget({
-              statementTimeout: Math.min(requestedStatement, statementBudget),
-              lockTimeout: Math.min(requestedLock, lockBudget),
-            });
-          },
-        });
-        signal.throwIfAborted();
-        return workResult;
-      },
     });
-    signal.throwIfAborted();
-    return dedicatedResult;
-  } finally {
-    await dedicated.end();
+    release = reserved.close;
+    const connection = reserved.session;
+    const setTransactionBudget = transactionBudgetFor(connection);
+    const handle: LongRunningHandle = {
+      db: databaseFor(connection, databaseRelations),
+      connection,
+      setTransactionBudget: async ({
+        statementTimeout: requestedStatementTimeout,
+        lockTimeout: requestedLockTimeout,
+      }) => {
+        const requestedStatement = positiveDedicatedTimeoutMilliseconds(
+          requestedStatementTimeout,
+          "statementTimeout",
+        );
+        const requestedLock = positiveDedicatedTimeoutMilliseconds(
+          requestedLockTimeout,
+          "lockTimeout",
+        );
+        await setTransactionBudget({
+          statementTimeout: Math.min(requestedStatement, statementBudget),
+          lockTimeout: Math.min(requestedLock, lockBudget),
+        });
+      },
+    };
+    return {
+      handle,
+      close,
+      batch: async (statement: string) =>
+        await connection.unsafe(statement).simple(),
+    };
+  } catch (error) {
+    await close();
+    throw error;
   }
+};
+
+type Reservation = {
+  handle: { db: Parameters<typeof assertDatabaseLoginPosture>[0] };
+  close: () => Promise<void>;
+  batch: (statement: string) => Promise<unknown>;
+};
+
+/** One borrower at a time. Cancellation belongs to the physical backend,
+ * so a completed entry's signal must be detached before the next borrow. */
+export const createDedicatedSession = <T extends Reservation>(
+  reserve: (signal: AbortSignal) => Promise<T>,
+) => {
+  let controller = new AbortController();
+  let current: T | undefined;
+  let active: Promise<void> | undefined;
+  let closed = false;
+  const discard = async () => {
+    const previous = current;
+    current = undefined;
+    await previous?.close();
+  };
+  const run = async <R>(
+    signal: AbortSignal,
+    work: (
+      handle: T["handle"],
+      entry: { state: "fresh" | "reused"; retire: () => void },
+    ) => Promise<R>,
+    lifetime: "single" | "reusable" = "reusable",
+  ): Promise<R> => {
+    if (closed || active) {
+      return panic("Dedicated session closed or in use");
+    }
+    signal.throwIfAborted();
+    const done = Promise.withResolvers<undefined>();
+    active = done.promise;
+    const cancel = () => controller.abort(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+    let reusable = false;
+    try {
+      const fresh = current === undefined;
+      if (!current) {
+        const { assertDatabaseLoginPosture } =
+          await import("@/api/lib/db/assert-database-login-posture");
+        current = await reserve(controller.signal);
+        await assertDatabaseLoginPosture(current.handle.db);
+      }
+      signal.throwIfAborted();
+      let retired = false;
+      const result = await work(current.handle, {
+        state: fresh ? "fresh" : "reused",
+        retire: () => {
+          retired = true;
+        },
+      });
+      signal.throwIfAborted();
+      if (!closed && !retired && lifetime === "reusable") {
+        const { RESET_DEDICATED_SESSION_SQL } =
+          await import("@/api/lib/db/aggregate-lock");
+        await current.batch(RESET_DEDICATED_SESSION_SQL);
+        signal.throwIfAborted();
+        reusable = true;
+      }
+      return result;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      try {
+        if (!reusable) {
+          await discard();
+        }
+      } finally {
+        if (controller.signal.aborted) {
+          controller = new AbortController();
+        }
+        active = undefined;
+        done.resolve(undefined);
+      }
+    }
+  };
+  return {
+    run,
+    close: async () => {
+      closed = true;
+      await active;
+      await discard();
+    },
+  };
+};
+
+export const createLongRunningSession = (budgets: TransactionBudget) =>
+  createDedicatedSession(
+    async (signal) =>
+      await reserveLongRunningConnection({ ...budgets, signal }),
+  );
+
+/** One-shot callers release the backend as soon as their work settles. */
+export const withLongRunningConnection = async <T>(
+  { signal, ...budgets }: LongRunningConnectionOptions,
+  work: (handle: LongRunningHandle) => Promise<T>,
+): Promise<T> => {
+  const session = createLongRunningSession(budgets);
+  const result = await session.run(signal, work, "single");
+  signal.throwIfAborted();
+  return result;
 };
 
 type DedicatedStatementTimeoutOptions<T> = {
