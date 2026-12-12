@@ -125,7 +125,7 @@ test("tear model files require a tear test collector reached from test", () => {
       scripts: {
         test: "bun run test:tear && bun test src",
         "test:tear":
-          "bun ../../scripts/run-tear.ts src/gov.tear.ts src/doorbell.tear.ts",
+          "NODE_ENV=test STELLA_LOCAL_DEV=1 bun ../../scripts/run-tear.ts src/gov.tear.ts src/doorbell.tear.ts",
       },
     },
     {

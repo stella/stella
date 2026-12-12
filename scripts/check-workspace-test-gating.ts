@@ -153,6 +153,14 @@ export const scriptCollectors = (
       return runner(packageRoot);
     }
     const words = shellWords(segment);
+    if (
+      words[0] === "NODE_ENV=test" &&
+      words[1] === "STELLA_LOCAL_DEV=1" &&
+      words[2] === "bun" &&
+      words[3] === "../../scripts/run-tear.ts"
+    ) {
+      return [{ type: "tear-test", args: words.slice(4) }];
+    }
     if (words[0] === "tear" && words[1] === "test") {
       return [{ type: "tear-test", args: words.slice(2) }];
     }
