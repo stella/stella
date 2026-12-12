@@ -578,10 +578,10 @@ export const createDocumentCompareGenerator = (
           fields: {
             where: { propertyId: { eq: body.filePropertyId } },
             columns: { content: true, id: true, propertyId: true },
-            orderBy: { id: "asc" as const },
+            orderBy: { id: "asc" },
             limit: 1,
           },
-        };
+        } as const;
 
         if (selection.type === "previous") {
           const target = await tx.query.entityVersions.findFirst({
