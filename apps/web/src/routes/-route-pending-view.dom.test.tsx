@@ -327,3 +327,45 @@ test("the server's paint of the frame's nav follows the presentation cookie", ()
   expect(serverNav(true)).toContain('data-nav-item="timesheets"');
   expect(serverNav(false)).not.toContain('data-nav-item="timesheets"');
 });
+
+test("code-split lazyRouteComponent pending views still render inside the cold-load frame", async () => {
+  const LazyPagePending = router.lazyRouteComponent(
+    async () => await Promise.resolve({ pendingComponent: PagePending }),
+    "pendingComponent",
+  );
+  const rootRoute = router.createRootRoute({
+    component: () => (
+      <AppFrameHost>
+        <router.Outlet />
+      </AppFrameHost>
+    ),
+  });
+  const memberRoute = router.createRoute({
+    getParentRoute: () => rootRoute,
+    id: "_protected",
+    staticData: { appFrame: APP_FRAME_SCOPE.member },
+  });
+  const splitRoute = router.createRoute({
+    getParentRoute: () => memberRoute,
+    path: "/split",
+    component: Page,
+    pendingComponent: LazyPagePending,
+  });
+  const instance = router.createRouter({
+    routeTree: rootRoute.addChildren([memberRoute.addChildren([splitRoute])]),
+    history: router.createMemoryHistory({ initialEntries: ["/split"] }),
+  });
+  await LazyPagePending.preload?.();
+  await instance.load();
+  const queryClient = new QueryClient();
+  const view = testing.render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <router.RouterProvider router={instance} />
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  await testing.waitFor(() => {
+    expect(view.queryByTestId("page-pending") !== null).toBe(true);
+  });
+});
