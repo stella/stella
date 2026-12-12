@@ -1,3 +1,4 @@
+// parser-output-unchanged: the byte count of a search candidate row is a function of its own; the same rows fit.
 /**
  * The byte budget the search candidate index's variable-width columns share.
  *
@@ -30,15 +31,20 @@ type SearchCandidateRowValues = {
   languageGroupKey: string;
 };
 
-export const fitsSearchCandidateRow = ({
+/** The bytes of the budget a row's values take. */
+export const searchCandidateRowBytes = ({
   court,
   decisionType,
   languageGroupKey,
-}: SearchCandidateRowValues): boolean =>
+}: SearchCandidateRowValues): number =>
   Buffer.byteLength(court, "utf-8") +
-    Buffer.byteLength(languageGroupKey, "utf-8") +
-    Buffer.byteLength(decisionType ?? "", "utf-8") <=
-  CASE_LAW_SEARCH_CANDIDATE_ROW_MAX_BYTES;
+  Buffer.byteLength(languageGroupKey, "utf-8") +
+  Buffer.byteLength(decisionType ?? "", "utf-8");
+
+export const fitsSearchCandidateRow = (
+  values: SearchCandidateRowValues,
+): boolean =>
+  searchCandidateRowBytes(values) <= CASE_LAW_SEARCH_CANDIDATE_ROW_MAX_BYTES;
 
 type SearchCandidateRowColumns = {
   court: Column;
