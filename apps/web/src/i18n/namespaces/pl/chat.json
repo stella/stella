@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} modele",
       "activeLocalCount": "{count} lokalne",
+      "allowLocalTools": "Zezwól na odczyt plików i folderu",
+      "attachedFilesOnly": "Tylko załączone pliki",
       "cloudSection": "Modele w chmurze",
       "combineModels": "Połącz modele",
       "disabledAnonymized": "Łączenie modeli jest niedostępne w trybie anonimizacji",

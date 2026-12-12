@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
+  CHAT_CONSULT_LOCAL_MODE,
   CHAT_CONSULT_MAX_WORKERS,
   CHAT_CONSULT_MIN_WORKERS,
   type ChatConsultWorkerTarget,
@@ -17,8 +18,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
 import {
   buildCloudConsultCandidates,
+  buildConsultLinkedFolders,
   buildConsultRequest,
   buildLocalConsultCandidates,
+  canUseLocalConsultTools,
   type ConsultModelCandidate,
   consultTargetKey,
   isAllLocalConsult,
@@ -26,6 +29,7 @@ import {
   toggleConsultTarget,
 } from "@/components/chat/chat-consult-picker.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import {
   setChatConsult,
   useChatConsult,
@@ -163,9 +167,19 @@ export const ChatConsultPicker = ({
   const [draftWorkers, setDraftWorkers] = useState<
     readonly ChatConsultWorkerTarget[]
   >([]);
+  const [allowLocalTools, setAllowLocalTools] = useState(false);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | undefined>(
+    undefined,
+  );
   const activeConsult = useChatConsult(threadRef);
   const selectedWorkers =
     activeConsult === null ? draftWorkers : activeConsult.workers;
+  const effectiveLocalTools =
+    activeConsult === null
+      ? allowLocalTools
+      : activeConsult.localMode === CHAT_CONSULT_LOCAL_MODE.tools;
+  const effectiveFolderId =
+    activeConsult === null ? selectedFolderId : activeConsult.linkedFolderId;
   const selectedKeys = new Set(selectedWorkers.map(consultTargetKey));
 
   const runnersView = queryView(
@@ -181,21 +195,60 @@ export const ChatConsultPicker = ({
     }),
   );
 
-  const localCandidates = buildLocalConsultCandidates(
-    runnersView.type === "items" ? runnersView.items : undefined,
+  const runnersReadiness =
+    runnersView.type === "items" ? runnersView.items : undefined;
+  const localCandidates = buildLocalConsultCandidates(runnersReadiness);
+  const linkedFolders = buildConsultLinkedFolders(
+    runnersReadiness,
+    selectedWorkers,
+  );
+  const localToolsAllowed = canUseLocalConsultTools(
+    runnersReadiness,
+    selectedWorkers,
   );
   const cloudCandidates = buildCloudConsultCandidates(
     modelsView.type === "items" ? modelsView.items.options : undefined,
   );
 
+  const commitConsult = (
+    workers: readonly ChatConsultWorkerTarget[],
+    toolsEnabled: boolean,
+    folderId: string | undefined,
+  ) => {
+    setChatConsult(
+      threadRef,
+      buildConsultRequest(workers, {
+        localMode: toolsEnabled
+          ? CHAT_CONSULT_LOCAL_MODE.tools
+          : CHAT_CONSULT_LOCAL_MODE.completion,
+        linkedFolderId: folderId,
+      }),
+    );
+  };
+
   const handleToggle = (target: ChatConsultWorkerTarget) => {
     const next = toggleConsultTarget(selectedWorkers, target);
     setDraftWorkers(next);
-    setChatConsult(threadRef, buildConsultRequest(next));
+    commitConsult(next, effectiveLocalTools, effectiveFolderId);
+  };
+
+  const handleToggleLocalTools = () => {
+    const nextTools = !effectiveLocalTools;
+    const nextFolder = nextTools ? effectiveFolderId : undefined;
+    setAllowLocalTools(nextTools);
+    setSelectedFolderId(nextFolder);
+    commitConsult(selectedWorkers, nextTools, nextFolder);
+  };
+
+  const handleSelectFolder = (folderId: string | undefined) => {
+    setSelectedFolderId(folderId);
+    commitConsult(selectedWorkers, true, folderId);
   };
 
   const handleClear = () => {
     setDraftWorkers([]);
+    setAllowLocalTools(false);
+    setSelectedFolderId(undefined);
     setChatConsult(threadRef, null);
   };
 
@@ -299,6 +352,55 @@ export const ChatConsultPicker = ({
             />
           </div>
         </ScrollArea>
+
+        {localToolsAllowed && (
+          <div className="border-border space-y-1.5 border-t pt-2">
+            <Button
+              aria-pressed={effectiveLocalTools}
+              className="w-full justify-between"
+              onClick={handleToggleLocalTools}
+              size="sm"
+              variant={effectiveLocalTools ? "secondary" : "ghost"}
+            >
+              <span className="flex min-w-0 items-center gap-1.5 text-xs">
+                <EntityKindIcon className="size-3.5 shrink-0" kind="folder" />
+                <TruncatedText>
+                  {t("chat.consult.allowLocalTools")}
+                </TruncatedText>
+              </span>
+              {effectiveLocalTools && (
+                <CheckIcon aria-hidden="true" className="size-3.5 shrink-0" />
+              )}
+            </Button>
+            {effectiveLocalTools && linkedFolders.length > 0 && (
+              <div className="flex flex-wrap gap-1 px-1">
+                <Button
+                  aria-pressed={effectiveFolderId === undefined}
+                  onClick={() => handleSelectFolder(undefined)}
+                  size="xs"
+                  variant={
+                    effectiveFolderId === undefined ? "secondary" : "ghost"
+                  }
+                >
+                  {t("chat.consult.attachedFilesOnly")}
+                </Button>
+                {linkedFolders.map((folder) => (
+                  <Button
+                    aria-pressed={effectiveFolderId === folder.id}
+                    key={folder.id}
+                    onClick={() => handleSelectFolder(folder.id)}
+                    size="xs"
+                    variant={
+                      effectiveFolderId === folder.id ? "secondary" : "ghost"
+                    }
+                  >
+                    <TruncatedText>{folder.name}</TruncatedText>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="border-border text-muted-foreground text-2xs border-t pt-2">
           {footerHint}

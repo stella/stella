@@ -1,10 +1,12 @@
 import {
   CHAT_CONSULT_CLOUD_PROVIDERS,
   CHAT_CONSULT_LOCAL_HARNESSES,
+  CHAT_CONSULT_LOCAL_MODE,
   CHAT_CONSULT_MAX_WORKERS,
   CHAT_CONSULT_MIN_WORKERS,
   type ChatConsultCloudProvider,
   type ChatConsultLocalHarness,
+  type ChatConsultLocalMode,
   type ChatConsultRequest,
   type ChatConsultWorkerTarget,
 } from "@stll/api-contract/chat-consult";
@@ -173,8 +175,101 @@ export const isAllLocalConsult = (
 ): boolean =>
   workers.length > 0 && workers.every((worker) => worker.kind === "local");
 
+export type ConsultLinkedFolderOption = {
+  id: string;
+  name: string;
+  desktopId: string;
+};
+
+export const canUseLocalConsultTools = (
+  readiness: ChatLocalRunReadiness | undefined,
+  workers: readonly ChatConsultWorkerTarget[],
+): boolean => {
+  if (readiness?.status !== "enabled" || !isAllLocalConsult(workers)) {
+    return false;
+  }
+  const connected = readiness.runners.filter((runner) => runner.connected);
+  for (const worker of workers) {
+    if (worker.kind !== "local") {
+      return false;
+    }
+    const matchingDesktop = connected.some((runner) => {
+      if (
+        worker.desktopId !== undefined &&
+        runner.desktopId !== worker.desktopId
+      ) {
+        return false;
+      }
+      return runner.harnesses.some(
+        (harness) =>
+          harness.id === worker.harness &&
+          harness.state === "ready" &&
+          harness.approvalModes.includes("plan") &&
+          harness.models.some((model) => model.id === worker.modelId),
+      );
+    });
+    if (!matchingDesktop) {
+      return false;
+    }
+  }
+  return true;
+};
+
+export const buildConsultLinkedFolders = (
+  readiness: ChatLocalRunReadiness | undefined,
+  workers?: readonly ChatConsultWorkerTarget[],
+): ConsultLinkedFolderOption[] => {
+  if (readiness?.status !== "enabled") {
+    return [];
+  }
+  const pinnedDesktopIds = new Set<string>();
+  if (workers !== undefined) {
+    for (const worker of workers) {
+      if (worker.kind === "local" && worker.desktopId !== undefined) {
+        pinnedDesktopIds.add(worker.desktopId);
+      }
+    }
+  }
+  const seen = new Set<string>();
+  const out: ConsultLinkedFolderOption[] = [];
+  for (const runner of readiness.runners) {
+    if (!runner.connected) {
+      continue;
+    }
+    if (pinnedDesktopIds.size > 0 && !pinnedDesktopIds.has(runner.desktopId)) {
+      continue;
+    }
+    const hasPlanHarness = runner.harnesses.some(
+      (harness) =>
+        harness.state === "ready" && harness.approvalModes.includes("plan"),
+    );
+    if (!hasPlanHarness) {
+      continue;
+    }
+    for (const folder of runner.linkedFolders) {
+      if (folder.state !== "available" || folder.approval !== "approved") {
+        continue;
+      }
+      if (seen.has(folder.id)) {
+        continue;
+      }
+      seen.add(folder.id);
+      out.push({
+        id: folder.id,
+        name: folder.name,
+        desktopId: runner.desktopId,
+      });
+    }
+  }
+  return out;
+};
+
 export const buildConsultRequest = (
   workers: readonly ChatConsultWorkerTarget[],
+  options?: {
+    localMode?: ChatConsultLocalMode | undefined;
+    linkedFolderId?: string | undefined;
+  },
 ): ChatConsultRequest | null => {
   if (
     workers.length < CHAT_CONSULT_MIN_WORKERS ||
@@ -182,9 +277,20 @@ export const buildConsultRequest = (
   ) {
     return null;
   }
+  const hasLocal = workers.some((worker) => worker.kind === "local");
+  const useTools =
+    hasLocal && options?.localMode === CHAT_CONSULT_LOCAL_MODE.tools;
   // When every selected worker is local, omit `synthesizer` so the server
   // defaults synthesis to the first local model with zero cloud calls.
   return {
     workers: [...workers],
+    ...(useTools
+      ? {
+          localMode: CHAT_CONSULT_LOCAL_MODE.tools,
+          ...(options.linkedFolderId === undefined
+            ? {}
+            : { linkedFolderId: options.linkedFolderId }),
+        }
+      : {}),
   };
 };
