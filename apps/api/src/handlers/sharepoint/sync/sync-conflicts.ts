@@ -180,8 +180,10 @@ type PulledOverOptions = {
 /**
  * Records a pull that replaced document versions SharePoint never took:
  * every open conflict still waiting names SharePoint's version, and a
- * replaced current version never pushed gets its own conflict. Both versions
- * stay in the document's history.
+ * replaced current version never pushed gets its own conflict unless it has
+ * one already. A member may decide a conflict before SharePoint's version
+ * arrives, and is not asked about that version again. Both versions stay in
+ * the document's history.
  */
 export const recordPulledOver = async (
   tx: Transaction,
@@ -203,32 +205,46 @@ export const recordPulledOver = async (
       id: sharepointSyncConflicts.id,
       localVersionId: sharepointSyncConflicts.localVersionId,
     });
-  const opened =
-    localVersionId === link.syncedVersionId
-      ? []
-      : await tx
-          .insert(sharepointSyncConflicts)
-          .values({
-            id: createSafeId<"sharepointSyncConflict">(),
-            organizationId: recorder.organizationId,
-            workspaceId: recorder.workspaceId,
-            linkId: link.id,
-            entityId: link.entityId,
-            localVersionId,
-            remoteVersionId,
-            reason: remoteChanged,
-          })
-          .onConflictDoNothing({
-            target: [
-              sharepointSyncConflicts.linkId,
-              sharepointSyncConflicts.localVersionId,
-            ],
-            where: OPEN,
-          })
-          .returning({
-            id: sharepointSyncConflicts.id,
-            localVersionId: sharepointSyncConflicts.localVersionId,
-          });
+  const recorded =
+    localVersionId === link.syncedVersionId ||
+    (
+      await tx
+        .select({ id: sharepointSyncConflicts.id })
+        .from(sharepointSyncConflicts)
+        .where(
+          and(
+            eq(sharepointSyncConflicts.linkId, link.id),
+            eq(sharepointSyncConflicts.workspaceId, recorder.workspaceId),
+            eq(sharepointSyncConflicts.localVersionId, localVersionId),
+          ),
+        )
+        .limit(1)
+    ).length > 0;
+  const opened = recorded
+    ? []
+    : await tx
+        .insert(sharepointSyncConflicts)
+        .values({
+          id: createSafeId<"sharepointSyncConflict">(),
+          organizationId: recorder.organizationId,
+          workspaceId: recorder.workspaceId,
+          linkId: link.id,
+          entityId: link.entityId,
+          localVersionId,
+          remoteVersionId,
+          reason: remoteChanged,
+        })
+        .onConflictDoNothing({
+          target: [
+            sharepointSyncConflicts.linkId,
+            sharepointSyncConflicts.localVersionId,
+          ],
+          where: OPEN,
+        })
+        .returning({
+          id: sharepointSyncConflicts.id,
+          localVersionId: sharepointSyncConflicts.localVersionId,
+        });
   await recorder.recordAuditEvent(
     tx,
     [...named, ...opened].map((conflict) =>

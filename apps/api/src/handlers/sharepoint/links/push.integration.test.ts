@@ -19,6 +19,7 @@ import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_SYNC_CONFLICT_DECISION,
   type SharepointFileLinkMode,
 } from "@stll/api-contract/sharepoint";
 import {
@@ -43,6 +44,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
+import resolveSharepointConflict from "@/api/handlers/sharepoint/conflicts/resolve";
 import pushSharepointLink from "@/api/handlers/sharepoint/links/push";
 import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
 import {
@@ -588,6 +590,44 @@ describe("pushing a document to its file", () => {
         remoteVersionId: pulledVersionId,
         status: "open",
       },
+    ]);
+  });
+
+  test("a conflict decided while it waits is not opened again when SharePoint's version arrives", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    await openCollabRoom(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    refusalOf(await push(entityId));
+    const waiting = (
+      await testDb
+        .select({ id: sharepointSyncConflicts.id })
+        .from(sharepointSyncConflicts)
+        .where(eq(sharepointSyncConflicts.entityId, entityId))
+    ).at(0);
+    await resolveSharepointConflict.handler(
+      createTestHandlerContext<
+        Parameters<typeof resolveSharepointConflict.handler>[0]
+      >({
+        ...callAsA1(entityId),
+        params: {
+          workspaceId: ids.wsA1,
+          entityId,
+          conflictId: waiting?.id ?? panic("The push opened no conflict"),
+        },
+        body: { resolution: SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed },
+      }),
+    );
+    await testDb
+      .update(folioCollabRooms)
+      .set({ lastActivityAt: new Date(0) })
+      .where(eq(folioCollabRooms.entityId, entityId));
+
+    await checkForChanges(entityId);
+
+    expect(await versionIdsOf(entityId)).toHaveLength(2);
+    expect(await conflictsOf(entityId)).toMatchObject([
+      { status: "resolved", resolution: "dismissed" },
     ]);
   });
 
