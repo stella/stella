@@ -399,6 +399,18 @@ export const readCalendarLevel = async (
     readPeriods(await tx.execute(levelStatement(country, level, source))),
   );
 
+const calendarCountsReady = async (
+  tx: CaseLawPublicReadTransaction,
+  country: string,
+): Promise<boolean> => {
+  const row = executedRows(
+    await tx.execute(
+      sql`SELECT public.case_law_calendar_ready(${country}) AS ready`,
+    ),
+  ).find(isRecord);
+  return row?.["ready"] === true;
+};
+
 export const readBrowseCalendarHandler = async (
   query: ReadBrowseCalendarQuery,
   caseLawDb: CaseLawPublicReadDb,
@@ -413,14 +425,10 @@ export const readBrowseCalendarHandler = async (
     return status(400, { message: "A month needs its year" });
   }
   const level = { court, year, month };
-  return calendarOf(
-    level,
-    readPeriods(
-      // A request walks the decisions until the counts are compared with
-      // the walk in production.
-      await caseLawDb(
-        async (tx) => await tx.execute(levelStatement(country, level, "walk")),
-      ),
-    ),
-  );
+  return await caseLawDb(async (tx) => {
+    const source: CalendarSource = (await calendarCountsReady(tx, country))
+      ? "counts"
+      : "walk";
+    return await readCalendarLevel(tx, country, level, source);
+  });
 };

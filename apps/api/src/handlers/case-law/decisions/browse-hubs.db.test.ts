@@ -88,6 +88,7 @@ beforeAll(
       // Another court's decisions never show in this court's calendar.
       decision(OTHER_COURT, "2022-01-01"),
     ]);
+    await db.execute(sql`SELECT public.fold_case_law_calendar_counts(2048)`);
   },
   { timeout: DB_TEST_TIMEOUT_MS },
 );
