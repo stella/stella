@@ -7,11 +7,11 @@ export default {
   capability: "Listing Git index and working tree paths",
   owner: ["packages/scripts/src/git-tracked-paths.ts"],
   summary:
-    "Script inventories share NUL-delimited Git reads and reject unresolved index stages before consuming tracked paths.",
+    "Workspace inventories share NUL-delimited Git reads and reject unresolved index stages before consuming tracked paths.",
   enforcement: {
     kind: "literal-pattern",
     pattern: String.raw`^ls-files$|(?:^|[\s;&|(])git\s+(?:[^\n]*?\s)?ls-files\b`,
-    within: ["scripts/", "packages/scripts/"],
+    within: ["apps/", "packages/", "scripts/"],
     rollout: id,
     allowed: [],
   },

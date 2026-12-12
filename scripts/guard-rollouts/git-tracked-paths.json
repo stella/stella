@@ -1,7 +1,6 @@
 {
   "id": "git-tracked-paths",
-  "type": "changed-lines",
-  "expiresAt": "2026-12-19T01:39:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",
@@ -12,7 +11,8 @@
     "all",
     "--deny",
     "confine-owner/confine-owner",
-    "scripts",
-    "packages/scripts"
+    "apps",
+    "packages",
+    "scripts"
   ]
 }
