@@ -127,32 +127,30 @@ type ChatImageAttachmentProps = {
 const CHAT_IMAGE_SIZE_PX = 128;
 const CHAT_IMAGE_CLASS = "border-border/80 max-h-32 rounded-xl border";
 
-export const ChatImageAttachment = ({
+/** The thumbnail drawn in the preview trigger: the picture, or a box of its
+ * size while its link is on its way (with the blur drawn in it), or the
+ * file's icon when there is no picture. */
+const ChatImageThumbnail = ({
   alt,
-  full,
   mimeType,
   thumbnail,
   thumbnailStyle,
-}: ChatImageAttachmentProps) => {
+}: Omit<ChatImageAttachmentProps, "full">) => {
   const view = useMediaSource(thumbnail, EAGER_MEDIA_LOADING);
   switch (view.status) {
     case "ready":
       return (
-        <ImagePreviewTrigger alt={alt} className="overflow-hidden" full={full}>
-          <img
-            alt={alt}
-            className={cn(CHAT_IMAGE_CLASS, "object-cover")}
-            decoding="async"
-            height={CHAT_IMAGE_SIZE_PX}
-            onError={view.onError}
-            src={view.src}
-            style={thumbnailStyle}
-            width={CHAT_IMAGE_SIZE_PX}
-          />
-        </ImagePreviewTrigger>
+        <img
+          alt={alt}
+          className={cn(CHAT_IMAGE_CLASS, "object-cover")}
+          decoding="async"
+          height={CHAT_IMAGE_SIZE_PX}
+          onError={view.onError}
+          src={view.src}
+          style={thumbnailStyle}
+          width={CHAT_IMAGE_SIZE_PX}
+        />
       );
-    // The box keeps the picture's size while its link is on its way, with
-    // the blur drawn in it; without a picture it shows the file's icon.
     case "pending":
     case "unavailable":
       return (
@@ -175,6 +173,21 @@ export const ChatImageAttachment = ({
       return panic("Unhandled chat image view");
   }
 };
+
+/** A sent image: its thumbnail opens the full picture, which loads on its
+ * own, so a thumbnail that fails still leaves the picture to open. */
+export const ChatImageAttachment = ({
+  full,
+  ...thumbnail
+}: ChatImageAttachmentProps) => (
+  <ImagePreviewTrigger
+    alt={thumbnail.alt}
+    className="overflow-hidden"
+    full={full}
+  >
+    <ChatImageThumbnail {...thumbnail} />
+  </ImagePreviewTrigger>
+);
 
 /** The card's edge; a preview drawn for it is this wide in CSS pixels. */
 export const THUMBNAIL_CARD_SIZE_PX = 80;
