@@ -157,6 +157,14 @@ import {
 } from "@stll/business-registries/rpo";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import {
+  lookupByDosId,
+  normalizeDosId,
+  NyDosAPIError,
+  type NyDosCorporation,
+  NyDosRequestError,
+  NyDosValidationError,
+} from "@stll/business-registries/us-ny-dos";
+import {
   isKnownVatCountry,
   parseVatNumber,
   validateVat,
@@ -303,6 +311,7 @@ type BusinessRegistryHitDetails =
   | { registry: "gcis"; company: GcisCompany }
   | { registry: "gleif"; company: GleifCompany }
   | { registry: "us-fdic"; institution: FdicInstitution }
+  | { registry: "us-ny-dos"; corporation: NyDosCorporation }
   | { registry: "krs"; entity: KrsEntity; full?: KrsFullDetails }
   | { registry: "orsr"; detail: "standard"; company: OrsrCompany }
   | ({ registry: "orsr"; detail: "full" } & OrsrFullRecord)
@@ -376,6 +385,8 @@ export const ERU_WITHHELD_MATCHES_NOTE =
 const GLEIF_REGISTRY_GUIDANCE =
   "Select gleif for an LEI or legal name worldwide.";
 const FDIC_REGISTRY_GUIDANCE = "Select us-fdic for FDIC-insured banks.";
+const NY_DOS_REGISTRY_GUIDANCE =
+  "Select us-ny-dos for a New York corporation by DOS ID in the Active Corporations snapshot.";
 
 export const describeRegistrySelection = (
   slugs: readonly BusinessRegistrySlug[],
@@ -1642,6 +1653,88 @@ const EDGAR_HANDLER: RegistryHandler<"edgar"> = {
 };
 
 // ---------------------------------------------------------------------------
+// New York DOS Active Corporations (United States, explicit by slug)
+// ---------------------------------------------------------------------------
+
+const nyDosCorporationToHit = (
+  corporation: NyDosCorporation,
+): BusinessRegistryHit => {
+  const process = corporation.dosProcess;
+  const textAddress = process
+    ? [
+        [process.addressLine1, process.addressLine2].filter(Boolean).join(", "),
+        [process.postalCode, process.city].filter(Boolean).join(" "),
+        process.state,
+      ]
+        .filter(Boolean)
+        .join(", ")
+    : "";
+  return {
+    registry: "us-ny-dos",
+    id: corporation.dosId,
+    name: corporation.name ?? process?.name ?? corporation.dosId,
+    legalForm: corporation.entityType,
+    address: process
+      ? {
+          line1: process.addressLine1,
+          line2: process.addressLine2,
+          postalCode: process.postalCode,
+          city: process.city,
+          region: process.state,
+          country: "US",
+          textAddress: textAddress.length > 0 ? textAddress : null,
+        }
+      : null,
+    registryUrl: corporation.registryUrl,
+    details: { registry: "us-ny-dos", corporation },
+  };
+};
+
+const mapNyDosError = (error: unknown): HandlerError | null => {
+  if (error instanceof NyDosValidationError) {
+    return new HandlerError({ status: 400, message: error.message });
+  }
+  if (error instanceof NyDosAPIError) {
+    return new HandlerError({
+      code: "upstream_unavailable",
+      status: 502,
+      message: `New York Active Corporations API error: ${error.message}`,
+    });
+  }
+  if (error instanceof NyDosRequestError) {
+    return new HandlerError({
+      code: "upstream_unavailable",
+      status: 502,
+      message: `New York Active Corporations request failed: ${error.message}`,
+    });
+  }
+  return null;
+};
+
+const NY_DOS_HANDLER: RegistryHandler<"us-ny-dos"> = {
+  slug: "us-ny-dos",
+  displayName: "New York DOS Active Corporations",
+  country: "US",
+  jurisdictionRole: {
+    type: "explicit-only",
+    guidance: NY_DOS_REGISTRY_GUIDANCE,
+  },
+  nativeToolSlug: "us-ny-dos",
+  // SHAPE-only, as with EDGAR: semantic validation (the reserved zero
+  // DOS ID) lives in the adapter and surfaces as NyDosValidationError.
+  isCanonicalId: (input) => /^\d{1,7}$/u.test(normalizeDosId(input)),
+  lookup: async (input, options) => {
+    const corporation = await lookupByDosId(input, {
+      observer: options.observer,
+    });
+    return corporation ? nyDosCorporationToHit(corporation) : null;
+  },
+  search: null,
+  isDeployAvailable: isAlwaysDeployAvailable,
+  mapError: mapNyDosError,
+};
+
+// ---------------------------------------------------------------------------
 // GCIS (Taiwan)
 // ---------------------------------------------------------------------------
 
@@ -2539,6 +2632,7 @@ export const BUSINESS_REGISTRY_DISPATCH: {
   "recherche-entreprises": RECHERCHE_ENTREPRISES_HANDLER,
   rpo: RPO_HANDLER,
   "us-fdic": FDIC_HANDLER,
+  "us-ny-dos": NY_DOS_HANDLER,
   vies: VIES_HANDLER,
 };
 

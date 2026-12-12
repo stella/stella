@@ -6288,6 +6288,7 @@
                           "recherche-entreprises",
                           "rpo",
                           "us-fdic",
+                          "us-ny-dos",
                           "vies"
                         ],
                         "type": "string"
@@ -10492,6 +10493,7 @@
             "recherche-entreprises",
             "rpo",
             "us-fdic",
+            "us-ny-dos",
             "vies"
           ],
           "type": "string",
@@ -10501,7 +10503,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified"
+          "description": "Register ID or name; KRS names are verified"
         },
         "legal_jurisdiction": {
           "type": "string",

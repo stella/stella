@@ -81,6 +81,11 @@
           "space": "value"
         },
         {
+          "name": "usNyDos",
+          "kind": "namespace",
+          "space": "value"
+        },
+        {
           "name": "vies",
           "kind": "namespace",
           "space": "value"
@@ -3387,6 +3392,77 @@
         }
       ]
     },
+    "./us-ny-dos": {
+      "type": "module",
+      "file": "./src/us/index.d.ts",
+      "exports": [
+        {
+          "name": "NyDosAPIError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "NyDosCorporation",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "NyDosError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "NyDosPartyAddress",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "NyDosRawRow",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "NyDosRequestError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "NyDosSnapshotMetadata",
+          "kind": "type",
+          "space": "type"
+        },
+        {
+          "name": "NyDosValidationError",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "lookupByDosId",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "normalizeDosId",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "parseNyDosRow",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "parseSnapshotDate",
+          "kind": "variable",
+          "space": "value"
+        },
+        {
+          "name": "validateDosId",
+          "kind": "variable",
+          "space": "value"
+        }
+      ]
+    },
     "./vies": {
       "type": "module",
       "file": "./src/vies/index.d.ts",
@@ -3692,7 +3768,7 @@
     "./src/companies-house/validation.d.ts": "export declare const normalizeCompanyNumber: (input: string) => string;\nexport declare const validateCompanyNumber: (input: string) => boolean;\n",
     "./src/cpf/index.d.ts": "export { normalizeCpf, validateCpf } from \"./validation.js\";\n",
     "./src/cpf/validation.d.ts": "export declare const normalizeCpf: (input: string) => string;\nexport declare const validateCpf: (input: string) => boolean;\n",
-    "./src/default-formats.d.ts": "import type { RegistryFormatClause } from \"./format-clauses.js\";\nexport type RegistryFormatCapability = {\n    defaultFormat: string;\n    resultShape: \"full-record\" | \"search-result\";\n    type: \"registry-reference\";\n} | {\n    defaultFormat: string;\n    resultShape: \"full-record\";\n    type: \"company-specification\";\n};\nexport declare const REGISTRY_FORMAT_SLUGS: readonly [\n    \"ares\",\n    \"brreg\",\n    \"companies-house\",\n    \"denue\",\n    \"edgar\",\n    \"eru\",\n    \"gcis\",\n    \"gleif\",\n    \"krs\",\n    \"orsr\",\n    \"prh\",\n    \"recherche-entreprises\",\n    \"rpo\",\n    \"us-fdic\",\n    \"vies\"\n];\nexport type RegistryFormatSlug = (typeof REGISTRY_FORMAT_SLUGS)[number];\nexport type RegistryFormatRun = {\n    start: number;\n    style: \"bold\" | \"italic\" | \"plain\";\n    text: string;\n};\nexport declare const parseRegistryFormatMarkdown: (text: string) => RegistryFormatRun[];\nexport declare const stripRegistryFormatMarkdown: (text: string) => string;\nexport declare const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<Record<RegistryFormatSlug, RegistryFormatCapability>>;\nexport declare const CLAUSE_DRIVEN_REGISTRY_SLUGS: readonly [\n    \"brreg\",\n    \"companies-house\",\n    \"krs\",\n    \"orsr\",\n    \"prh\",\n    \"recherche-entreprises\"\n];\nexport type ClauseDrivenRegistrySlug = (typeof CLAUSE_DRIVEN_REGISTRY_SLUGS)[number];\nexport declare const REGISTRY_DEFAULT_FORMAT_CLAUSES: Readonly<Record<ClauseDrivenRegistrySlug, readonly RegistryFormatClause[]>>;\nexport declare const isClauseDrivenRegistry: (registry: RegistryFormatSlug) => registry is ClauseDrivenRegistrySlug;\nexport declare const PREVIOUS_DEFAULT_FORMATS: Readonly<Record<Extract<RegistryFormatSlug, \"ares\" | \"brreg\" | \"companies-house\" | \"krs\" | \"orsr\" | \"prh\" | \"recherche-entreprises\">, readonly [\n    string,\n    ...string[]\n]>>;\nexport declare const isBuiltInRegistryFormat: (registry: RegistryFormatSlug, format: string) => boolean;\n",
+    "./src/default-formats.d.ts": "import type { RegistryFormatClause } from \"./format-clauses.js\";\nexport type RegistryFormatCapability = {\n    defaultFormat: string;\n    resultShape: \"full-record\" | \"search-result\";\n    type: \"registry-reference\";\n} | {\n    defaultFormat: string;\n    resultShape: \"full-record\";\n    type: \"company-specification\";\n};\nexport declare const REGISTRY_FORMAT_SLUGS: readonly [\n    \"ares\",\n    \"brreg\",\n    \"companies-house\",\n    \"denue\",\n    \"edgar\",\n    \"eru\",\n    \"gcis\",\n    \"gleif\",\n    \"krs\",\n    \"orsr\",\n    \"prh\",\n    \"recherche-entreprises\",\n    \"rpo\",\n    \"us-fdic\",\n    \"us-ny-dos\",\n    \"vies\"\n];\nexport type RegistryFormatSlug = (typeof REGISTRY_FORMAT_SLUGS)[number];\nexport type RegistryFormatRun = {\n    start: number;\n    style: \"bold\" | \"italic\" | \"plain\";\n    text: string;\n};\nexport declare const parseRegistryFormatMarkdown: (text: string) => RegistryFormatRun[];\nexport declare const stripRegistryFormatMarkdown: (text: string) => string;\nexport declare const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<Record<RegistryFormatSlug, RegistryFormatCapability>>;\nexport declare const CLAUSE_DRIVEN_REGISTRY_SLUGS: readonly [\n    \"brreg\",\n    \"companies-house\",\n    \"krs\",\n    \"orsr\",\n    \"prh\",\n    \"recherche-entreprises\"\n];\nexport type ClauseDrivenRegistrySlug = (typeof CLAUSE_DRIVEN_REGISTRY_SLUGS)[number];\nexport declare const REGISTRY_DEFAULT_FORMAT_CLAUSES: Readonly<Record<ClauseDrivenRegistrySlug, readonly RegistryFormatClause[]>>;\nexport declare const isClauseDrivenRegistry: (registry: RegistryFormatSlug) => registry is ClauseDrivenRegistrySlug;\nexport declare const PREVIOUS_DEFAULT_FORMATS: Readonly<Record<Extract<RegistryFormatSlug, \"ares\" | \"brreg\" | \"companies-house\" | \"krs\" | \"orsr\" | \"prh\" | \"recherche-entreprises\">, readonly [\n    string,\n    ...string[]\n]>>;\nexport declare const isBuiltInRegistryFormat: (registry: RegistryFormatSlug, format: string) => boolean;\n",
     "./src/denue/client.d.ts": "import type { RegistryClientOptions } from \"../shared/http.js\";\nimport type { DenueEstablishment, DenueSearchResult } from \"./types.js\";\nexport type DenueClientOptions = RegistryClientOptions & {\n    baseUrl?: string;\n    timeoutMs?: number;\n    token: string;\n};\nexport type SearchOptions = {\n    limit?: number;\n    stateCode?: string;\n};\nexport declare const lookupByEstablishmentId: (id: string, options: DenueClientOptions) => Promise<DenueEstablishment | null>;\nexport declare const searchByName: (name: string, clientOptions: DenueClientOptions, options?: SearchOptions) => Promise<DenueSearchResult[]>;\n",
     "./src/denue/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nexport declare class DenueError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class DenueAPIError extends DenueError {\n    readonly httpStatus: number;\n    readonly upstreamMessage: null | string;\n    constructor({ cause, message, httpStatus, upstreamMessage, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n        upstreamMessage?: null | string;\n    });\n}\nexport declare class DenueAuthError extends DenueError {\n    constructor(message: string);\n}\nexport declare class DenueValidationError extends DenueError {\n    constructor(message: string);\n}\nexport declare class DenueRequestError extends DenueError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\n",
     "./src/denue/index.d.ts": "export { lookupByEstablishmentId, searchByName } from \"./client.js\";\nexport type { DenueClientOptions, SearchOptions } from \"./client.js\";\nexport { DenueAPIError, DenueAuthError, DenueError, DenueRequestError, DenueValidationError, } from \"./errors.js\";\nexport { parseEstablishment, parseSearchEntry } from \"./parse.js\";\nexport type { DenueAddress, DenueCoordinates, DenueEstablishment, DenueRawEstablishment, DenueResponse, DenueSearchResult, } from \"./types.js\";\nexport { normalizeEstablishmentId, normalizeStateCode, validateEstablishmentId, validateStateCode, } from \"./validation.js\";\n",
@@ -3727,7 +3803,7 @@
     "./src/gcis/parse.d.ts": "import type { GcisCompany, GcisRawCompany, GcisSearchResult } from \"./types.js\";\nexport declare const parseCompany: (raw: GcisRawCompany, now?: Date) => GcisCompany;\nexport declare const parseSearchEntry: (raw: GcisRawCompany, now?: Date) => GcisSearchResult;\n",
     "./src/gcis/types.d.ts": "export type GcisRawCompany = {\n    Business_Accounting_NO: string;\n    Capital_Stock_Amount?: number;\n    Case_Status?: string;\n    Case_Status_Desc?: string;\n    Change_Of_Approval_Data?: string;\n    Company_Location?: string;\n    Company_Name?: string;\n    Company_Setup_Date?: string;\n    Company_Status?: string;\n    Company_Status_Desc?: string;\n    Paid_In_Capital_Amount?: number;\n    Register_Organization?: string;\n    Register_Organization_Desc?: string;\n    Responsible_Name?: string;\n    Revoke_App_Date?: string;\n    Sus_App_Date?: string;\n    Sus_Beg_Date?: string;\n    Sus_End_Date?: string;\n};\nexport type GcisResponse = GcisRawCompany[];\nexport type GcisCompanyStatus = {\n    type: \"active\";\n} | {\n    type: \"dissolved\";\n} | {\n    type: \"suspended\";\n} | {\n    type: \"unknown\";\n};\nexport type GcisCompany = {\n    capitalAmount: null | number;\n    lastChangeDate: null | string;\n    lastChangeDateRoc: null | string;\n    location: null | string;\n    name: string;\n    paidInCapitalAmount: null | number;\n    registerOrganization: null | string;\n    registryUrl: string;\n    responsibleName: null | string;\n    setupDate: null | string;\n    setupDateRoc: null | string;\n    status: GcisCompanyStatus;\n    statusDescription: null | string;\n    taxId: string;\n};\nexport type GcisSearchResult = {\n    location: null | string;\n    name: string;\n    status: GcisCompanyStatus;\n    taxId: string;\n};\n",
     "./src/gcis/validation.d.ts": "export declare const normalizeTaxId: (input: string) => string;\nexport declare const validateTaxId: (input: string) => boolean;\n",
-    "./src/index.d.ts": "export * as ares from \"./ares/index.js\";\nexport * as brreg from \"./brreg/index.js\";\nexport * as companiesHouse from \"./companies-house/index.js\";\nexport * as denue from \"./denue/index.js\";\nexport * as edgar from \"./edgar/index.js\";\nexport * as entityChecks from \"./entity-checks/index.js\";\nexport * as eru from \"./eru/index.js\";\nexport * as gcis from \"./gcis/index.js\";\nexport * as krs from \"./krs/index.js\";\nexport * as orsr from \"./orsr/index.js\";\nexport * as prh from \"./prh/index.js\";\nexport * as rechercheEntreprises from \"./recherche-entreprises/index.js\";\nexport * as rpo from \"./rpo/index.js\";\nexport * as shared from \"./shared/index.js\";\nexport * as sudreg from \"./sudreg/index.js\";\nexport * as vies from \"./vies/index.js\";\nexport * as zefix from \"./zefix/index.js\";\n",
+    "./src/index.d.ts": "export * as ares from \"./ares/index.js\";\nexport * as brreg from \"./brreg/index.js\";\nexport * as companiesHouse from \"./companies-house/index.js\";\nexport * as denue from \"./denue/index.js\";\nexport * as edgar from \"./edgar/index.js\";\nexport * as entityChecks from \"./entity-checks/index.js\";\nexport * as eru from \"./eru/index.js\";\nexport * as gcis from \"./gcis/index.js\";\nexport * as krs from \"./krs/index.js\";\nexport * as orsr from \"./orsr/index.js\";\nexport * as prh from \"./prh/index.js\";\nexport * as rechercheEntreprises from \"./recherche-entreprises/index.js\";\nexport * as rpo from \"./rpo/index.js\";\nexport * as shared from \"./shared/index.js\";\nexport * as sudreg from \"./sudreg/index.js\";\nexport * as usNyDos from \"./us/index.js\";\nexport * as vies from \"./vies/index.js\";\nexport * as zefix from \"./zefix/index.js\";\n",
     "./src/krs/client.d.ts": "import { type RegistryClientOptions } from \"../shared/http.js\";\nimport { type KrsFullDetails } from \"./full.js\";\nimport { type KrsEntity, type KrsRegisterCode } from \"./types.js\";\nexport type LookupOptions = RegistryClientOptions & {\n    register?: KrsRegisterCode;\n};\nexport declare const lookupByKrsNumber: (krsNumber: string, options: LookupOptions) => Promise<KrsEntity | null>;\ntype FullLookupOptions = LookupOptions & {\n    reserveHistoryRequest: (signal?: AbortSignal) => Promise<boolean>;\n};\nexport declare const lookupFullByKrsNumber: (krsNumber: string, options: FullLookupOptions) => Promise<null | {\n    entity: KrsEntity;\n    full: KrsFullDetails;\n}>;\nexport {};\n",
     "./src/krs/default-format.d.ts": "import type { RegistryFormatClause } from \"../format-clauses.js\";\nexport declare const KRS_DEFAULT_FORMAT_CLAUSES: readonly RegistryFormatClause[];\nexport declare const KRS_DEFAULT_FORMAT: string;\n",
     "./src/krs/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nexport declare class KrsError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class KrsAPIError extends KrsError {\n    readonly httpStatus: number;\n    readonly upstreamTitle: null | string;\n    readonly upstreamDetail: null | string;\n    constructor({ cause, message, httpStatus, upstreamTitle, upstreamDetail, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n        upstreamDetail?: null | string;\n        upstreamTitle?: null | string;\n    });\n}\nexport declare class KrsValidationError extends KrsError {\n    constructor(message: string);\n}\nexport declare class KrsRequestError extends KrsError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\n",
@@ -3806,6 +3882,12 @@
     "./src/zefix/normalized.d.ts": "import type { NormalizedRegistryEntity, NormalizedRegistrySearchResult } from \"../shared/normalized.js\";\nimport type { ZefixCompany, ZefixSearchResult } from \"./types.js\";\nexport declare const toNormalizedEntity: (company: ZefixCompany) => NormalizedRegistryEntity;\nexport declare const toNormalizedSearchResult: (result: ZefixSearchResult) => NormalizedRegistrySearchResult;\n",
     "./src/zefix/parse.d.ts": "import type { ZefixCompany, ZefixRawFirm, ZefixSearchResult } from \"./types.js\";\nexport declare const parseFirm: (raw: ZefixRawFirm) => ZefixCompany | null;\nexport declare const parseSearchEntry: (raw: ZefixRawFirm) => ZefixSearchResult | null;\n",
     "./src/zefix/types.d.ts": "import type { SwissUid } from \"./validation.js\";\nexport type ZefixRawFirm = {\n    cantonalExcerptWeb?: string;\n    chid?: string;\n    chidFormatted?: string;\n    deleteDate?: null | string;\n    ehraid?: number;\n    legalFormId?: number;\n    legalSeat?: string;\n    legalSeatId?: number;\n    name?: string;\n    registerOfficeId?: number;\n    shabDate?: string;\n    status?: string;\n    uid?: string;\n    uidFormatted?: string;\n};\nexport type ZefixSearchResponse = {\n    error?: {\n        code?: string;\n        message?: string;\n    };\n    hasMoreResults?: boolean;\n    list?: ZefixRawFirm[];\n    maxEntries?: number;\n    maxOffset?: null | number;\n    offset?: number;\n};\nexport type ZefixCompanyStatus = {\n    deletedAt: null | string;\n    type: \"deleted\";\n} | {\n    type: \"active\";\n} | {\n    type: \"unknown\";\n    upstreamValue: null | string;\n};\nexport type ZefixCompany = {\n    legalFormId: null | number;\n    legalSeat: null | string;\n    name: string;\n    registryUrl: null | string;\n    status: ZefixCompanyStatus;\n    uid: SwissUid;\n    uidFormatted: string;\n};\nexport type ZefixSearchResult = {\n    legalSeat: null | string;\n    name: string;\n    registryUrl: null | string;\n    status: ZefixCompanyStatus;\n    uid: SwissUid;\n    uidFormatted: string;\n};\n",
-    "./src/zefix/validation.d.ts": "import { type CanonicalId } from \"../shared/canonical-id.js\";\nexport type SwissUid = CanonicalId<\"CH-UID\">;\nexport declare const normalizeUid: (input: string) => string;\nexport declare const parseUid: (input: string) => SwissUid | null;\nexport declare const validateUid: (input: string) => boolean;\nexport declare const formatUid: (input: string) => string;\n"
+    "./src/zefix/validation.d.ts": "import { type CanonicalId } from \"../shared/canonical-id.js\";\nexport type SwissUid = CanonicalId<\"CH-UID\">;\nexport declare const normalizeUid: (input: string) => string;\nexport declare const parseUid: (input: string) => SwissUid | null;\nexport declare const validateUid: (input: string) => boolean;\nexport declare const formatUid: (input: string) => string;\n",
+    "./src/us/client.d.ts": "import { type RegistryClientOptions } from \"../shared/http.js\";\nimport type { NyDosCorporation } from \"./types.js\";\nexport declare const lookupByDosId: (dosId: string, config: RegistryClientOptions) => Promise<NyDosCorporation | null>;\n",
+    "./src/us/errors.d.ts": "import { RegistryError } from \"../shared/errors.js\";\nexport declare class NyDosError extends RegistryError {\n    constructor(message: string, options?: ErrorOptions);\n}\nexport declare class NyDosAPIError extends NyDosError {\n    readonly httpStatus: number;\n    readonly upstreamMessage: null | string;\n    constructor({ cause, message, httpStatus, upstreamMessage, }: {\n        cause?: unknown;\n        httpStatus: number;\n        message: string;\n        upstreamMessage?: null | string;\n    });\n}\nexport declare class NyDosValidationError extends NyDosError {\n    constructor(message: string);\n}\nexport declare class NyDosRequestError extends NyDosError {\n    readonly url: string;\n    constructor(url: string, message: string, options?: ErrorOptions);\n}\n",
+    "./src/us/parse.d.ts": "import type { NyDosCorporation, NyDosRawRow, NyDosSnapshotMetadata } from \"./types.js\";\nexport declare const parseNyDosRow: (raw: NyDosRawRow, snapshotDate: string, registryUrl: string) => NyDosCorporation;\nexport declare const parseSnapshotDate: (metadata: NyDosSnapshotMetadata) => string;\n",
+    "./src/us/types.d.ts": "import type { EntityStatus } from \"../shared/status.js\";\nexport type NyDosRawRow = {\n    chairman_address_1?: string;\n    chairman_address_2?: string;\n    chairman_city?: string;\n    chairman_name?: string;\n    chairman_state?: string;\n    chairman_zip?: string;\n    county?: string;\n    current_entity_name?: string;\n    dos_id: string;\n    dos_process_address_1?: string;\n    dos_process_address_2?: string;\n    dos_process_city?: string;\n    dos_process_name?: string;\n    dos_process_state?: string;\n    dos_process_zip?: string;\n    entity_type?: string;\n    initial_dos_filing_date?: string;\n    jurisdiction?: string;\n    location_address_1?: string;\n    location_address_2?: string;\n    location_city?: string;\n    location_name?: string;\n    location_state?: string;\n    location_zip?: string;\n    registered_agent_address_1?: string;\n    registered_agent_address_2?: string;\n    registered_agent_city?: string;\n    registered_agent_name?: string;\n    registered_agent_state?: string;\n    registered_agent_zip?: string;\n};\nexport type NyDosSnapshotMetadata = {\n    rowsUpdatedAt: number;\n};\nexport type NyDosPartyAddress = {\n    addressLine1: null | string;\n    addressLine2: null | string;\n    city: null | string;\n    name: null | string;\n    postalCode: null | string;\n    state: null | string;\n};\nexport type NyDosCorporation = {\n    ceo: NyDosPartyAddress | null;\n    county: null | string;\n    dosId: string;\n    dosProcess: NyDosPartyAddress | null;\n    entityType: null | string;\n    initialDosFilingDate: null | string;\n    jurisdiction: null | string;\n    location: NyDosPartyAddress | null;\n    name: null | string;\n    registeredAgent: NyDosPartyAddress | null;\n    registryUrl: string;\n    snapshotDate: string;\n    status: EntityStatus;\n};\n",
+    "./src/us/validation.d.ts": "export declare const normalizeDosId: (input: string) => string;\nexport declare const validateDosId: (input: string) => boolean;\n",
+    "./src/us/index.d.ts": "export { lookupByDosId } from \"./client.js\";\nexport { NyDosAPIError, NyDosError, NyDosRequestError, NyDosValidationError, } from \"./errors.js\";\nexport { parseNyDosRow, parseSnapshotDate } from \"./parse.js\";\nexport type { NyDosCorporation, NyDosPartyAddress, NyDosRawRow, NyDosSnapshotMetadata, } from \"./types.js\";\nexport { normalizeDosId, validateDosId } from \"./validation.js\";\n"
   }
 }
