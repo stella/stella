@@ -341,6 +341,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/case-law-parsers/src/**/*",
     "apps/api/src/lib/load/request-latency-budget.ts",
     "apps/api/src/lib/load/work-admission.ts",
+    "apps/api/src/lib/load/work-admission-test-state.ts",
     "apps/api/src/lib/load/work-budget.ts",
     "apps/api/src/lib/load/work-pools.ts",
     "apps/api/src/lib/markdown/chat-message.ts",
