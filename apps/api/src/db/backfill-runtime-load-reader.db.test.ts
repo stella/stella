@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { sql, TransactionRollbackError } from "drizzle-orm";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
@@ -10,6 +10,7 @@ import {
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import { resetIndicatorWarningsForTesting } from "@/api/db/indicator-query";
 import type { Transaction } from "@/api/db/types";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import {
@@ -48,6 +49,9 @@ const restrictedRunner = (db: GatedTestDb, role: string, schema: string) => ({
       return await fn(asTestRaw<Transaction>(tx));
     }),
 });
+
+// The indicator warning throttle is process state: each test starts unwarned.
+beforeEach(resetIndicatorWarningsForTesting);
 
 describe.skipIf(!enabled)(
   "database load admission through bounded indicator function",
@@ -229,6 +233,7 @@ describe.skipIf(!enabled)(
           }
           expect(holderAge).toBeGreaterThan(0);
           const read = createDatabaseLoadVerdictReader({
+            warn: mock(() => undefined),
             db: restrictedRunner(db, "stella_ingestion", schema),
             tableName: target,
             config,
@@ -279,6 +284,7 @@ describe.skipIf(!enabled)(
       ).at(0);
       expect(rights?.["executable"]).toBe(false);
       const verdict = await createDatabaseLoadVerdictReader({
+        warn: mock(() => undefined),
         db: restrictedRunner(db, role, schema),
         tableName: target,
         config,
@@ -497,6 +503,7 @@ describe.skipIf(!enabled)(
           });
           expect(running).toBe(true);
           const read = createDatabaseLoadVerdictReader({
+            warn: mock(() => undefined),
             db: restrictedRunner(db, "stella_ingestion", schema),
             tableName: target,
             config,
@@ -649,6 +656,7 @@ describe.skipIf(!enabled)(
             }) as const;
           const reader = (tableName: string) =>
             createDatabaseLoadVerdictReader({
+              warn: mock(() => undefined),
               db: restrictedRunner(db, "stella_ingestion", "public"),
               tableName,
               config,

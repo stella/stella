@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { workspaceViews } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -14,6 +14,7 @@ import {
   isAvtLayoutVisible,
 } from "@/api/lib/auth/feature-access/view-eligibility";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { lockWorkspaceView } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -84,143 +85,142 @@ const updateView = createSafeHandler(
       );
     }
 
-    const existing = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.workspaceViews.findFirst({
-          where: {
-            id: { eq: viewId },
-            workspaceId: { eq: workspaceId },
-          },
-        }),
+    const outcome = yield* Result.await(
+      resultTx(
+        safeDb,
+        async (
+          tx,
+        ): Promise<
+          Result<{ type: "unchanged" } | { type: "updated" }, HandlerError>
+        > => {
+          const existing = await lockWorkspaceView(tx, { workspaceId, viewId });
+
+          if (!existing) {
+            return Result.err(
+              new HandlerError({ status: 404, message: "View not found" }),
+            );
+          }
+
+          if (!isAvtLayoutVisible(existing.layout, avtAccessStatus)) {
+            return Result.err(
+              new HandlerError({ status: 404, message: "Not found" }),
+            );
+          }
+
+          let parsedLayout: ViewLayout | undefined;
+          if (body.layout !== undefined) {
+            parsedLayout = parseViewLayout(body.layout);
+
+            if (hasDuplicateSorts(parsedLayout.sorts)) {
+              return Result.err(
+                new HandlerError({
+                  status: 400,
+                  message: "Duplicate sort property",
+                }),
+              );
+            }
+            if (hasMultipleKindFilters(parsedLayout.filters)) {
+              return Result.err(
+                new HandlerError({
+                  status: 400,
+                  message: "Multiple kind filters",
+                }),
+              );
+            }
+            const existingLayout = parseStoredViewLayout(existing.layout);
+            if (existingLayout.type !== parsedLayout.type) {
+              return Result.err(
+                new HandlerError({
+                  status: 400,
+                  message: "Cannot change view type",
+                }),
+              );
+            }
+          }
+
+          const updates: Partial<{ name: string; layout: ViewLayout }> = {};
+          if (body.name !== undefined) {
+            updates.name = body.name;
+          }
+          if (parsedLayout !== undefined) {
+            updates.layout = parsedLayout;
+          }
+
+          if (Object.keys(updates).length === 0) {
+            return Result.ok({ type: "unchanged" } as const);
+          }
+
+          if (parsedLayout !== undefined) {
+            const rejection = await rejectAvtLayout({
+              tx,
+              workspaceId,
+              layout: parsedLayout,
+              legalListsEnabled: isDeploymentFeatureEnabled(
+                "FEATURE_LEGAL_LISTS",
+              ),
+              accessStatus: avtAccessStatus,
+            });
+            if (rejection !== null) {
+              return Result.err(
+                new HandlerError(avtLayoutErrorDetail(rejection)),
+              );
+            }
+
+            const resolvedTemplateProperties = await resolveTemplateProperties({
+              tx,
+              workspaceId,
+              layout: parsedLayout,
+              templateProperties: body.templateProperties,
+              canCreateProperties: hasMemberPermission(memberRole, {
+                property: ["create"],
+              }),
+              recordAuditEvent,
+            });
+            if (resolvedTemplateProperties.isErr()) {
+              return Result.err(resolvedTemplateProperties.error);
+            }
+
+            cleanStalePropertyIds(
+              parsedLayout,
+              resolvedTemplateProperties.value.propertyIds,
+            );
+            updates.layout = parsedLayout;
+          }
+
+          await tx
+            .update(workspaceViews)
+            .set(updates)
+            .where(
+              and(
+                eq(workspaceViews.id, viewId),
+                eq(workspaceViews.workspaceId, workspaceId),
+              ),
+            );
+
+          const changes: Record<string, { old: unknown; new: unknown }> = {};
+          if (updates.name !== undefined) {
+            changes["name"] = { old: existing.name, new: updates.name };
+          }
+          if (updates.layout !== undefined) {
+            changes["layout"] = {
+              old: parseStoredViewLayout(existing.layout),
+              new: updates.layout,
+            };
+          }
+
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.VIEW,
+            resourceId: viewId,
+            changes,
+          });
+          return Result.ok({ type: "updated" } as const);
+        },
       ),
     );
 
-    if (!existing) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "View not found" }),
-      );
-    }
-
-    if (!isAvtLayoutVisible(existing.layout, avtAccessStatus)) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Not found" }),
-      );
-    }
-
-    let parsedLayout: ViewLayout | undefined;
-    if (body.layout !== undefined) {
-      parsedLayout = parseViewLayout(body.layout);
-
-      if (hasDuplicateSorts(parsedLayout.sorts)) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "Duplicate sort property",
-          }),
-        );
-      }
-      if (hasMultipleKindFilters(parsedLayout.filters)) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "Multiple kind filters",
-          }),
-        );
-      }
-      const existingLayout = parseStoredViewLayout(existing.layout);
-      if (existingLayout.type !== parsedLayout.type) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            message: "Cannot change view type",
-          }),
-        );
-      }
-    }
-
-    const updates: Partial<{ name: string; layout: ViewLayout }> = {};
-    if (body.name !== undefined) {
-      updates.name = body.name;
-    }
-    if (parsedLayout !== undefined) {
-      updates.layout = parsedLayout;
-    }
-
-    if (Object.keys(updates).length === 0) {
+    if (outcome.type === "unchanged") {
       return Result.ok({});
-    }
-
-    const avtRejection = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        if (parsedLayout !== undefined) {
-          const rejection = await rejectAvtLayout({
-            tx,
-            workspaceId,
-            layout: parsedLayout,
-            legalListsEnabled: isDeploymentFeatureEnabled(
-              "FEATURE_LEGAL_LISTS",
-            ),
-            accessStatus: avtAccessStatus,
-          });
-          if (rejection !== null) {
-            return rejection;
-          }
-
-          const resolvedTemplateProperties = await resolveTemplateProperties({
-            tx,
-            workspaceId,
-            layout: parsedLayout,
-            templateProperties: body.templateProperties,
-            canCreateProperties: hasMemberPermission(memberRole, {
-              property: ["create"],
-            }),
-            recordAuditEvent,
-          });
-          // Throwing aborts the transaction; `abortableTx` hands the HandlerError
-          // back as the failure.
-          if (resolvedTemplateProperties.isErr()) {
-            throw resolvedTemplateProperties.error;
-          }
-
-          cleanStalePropertyIds(
-            parsedLayout,
-            resolvedTemplateProperties.value.propertyIds,
-          );
-          updates.layout = parsedLayout;
-        }
-
-        await tx
-          .update(workspaceViews)
-          .set(updates)
-          .where(
-            and(
-              eq(workspaceViews.id, viewId),
-              eq(workspaceViews.workspaceId, workspaceId),
-            ),
-          );
-
-        const changes: Record<string, { old: unknown; new: unknown }> = {};
-        if (updates.name !== undefined) {
-          changes["name"] = { old: existing.name, new: updates.name };
-        }
-        if (updates.layout !== undefined) {
-          changes["layout"] = {
-            old: parseStoredViewLayout(existing.layout),
-            new: updates.layout,
-          };
-        }
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.VIEW,
-          resourceId: viewId,
-          changes,
-        });
-        return null;
-      }),
-    );
-    if (avtRejection !== null) {
-      return Result.err(new HandlerError(avtLayoutErrorDetail(avtRejection)));
     }
 
     broadcastWorkspaceResourceUpdated(

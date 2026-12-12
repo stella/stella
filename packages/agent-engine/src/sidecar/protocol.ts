@@ -816,15 +816,20 @@ const HOST_MESSAGE_TYPES: ReadonlySet<string> = new Set(
 );
 const lineTypeSchema = v.object({ type: v.string() });
 
-const utf8Length = (line: string) => new TextEncoder().encode(line).byteLength;
+const utf8Length = (line: string) => Buffer.byteLength(line);
+
+/** Parse a line already checked against `SIDECAR_MAX_LINE_BYTES`. */
+const parseCheckedJsonLine = (line: string): { value: unknown } | null => {
+  const json = Result.try((): unknown => JSON.parse(line));
+  return Result.isOk(json) ? { value: json.value } : null;
+};
 
 /** A line as JSON; `null` when it is over the limit or not JSON. */
 const parseJsonLine = (line: string): { value: unknown } | null => {
   if (utf8Length(line) > SIDECAR_MAX_LINE_BYTES) {
     return null;
   }
-  const json = Result.try((): unknown => JSON.parse(line));
-  return Result.isOk(json) ? { value: json.value } : null;
+  return parseCheckedJsonLine(line);
 };
 
 /**
@@ -835,7 +840,7 @@ export const parseSidecarHostLine = (line: string): SidecarHostLine => {
   if (utf8Length(line) > SIDECAR_MAX_LINE_BYTES) {
     return { type: "rejected", reason: "too_large", messageType: null };
   }
-  const json = parseJsonLine(line);
+  const json = parseCheckedJsonLine(line);
   if (json === null) {
     return { type: "rejected", reason: "not_json", messageType: null };
   }

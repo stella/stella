@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-kio] Court and docket checks use the same functions from their new module.
 // parser-output-unchanged: [pl-kio] the court byte budget reads the language identity pl-kio declares (ECLI or docket, as before); parsed output is unchanged.
 // parser-output-unchanged: [pl-kio] extracted pl-kio response budget modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The attachment check retains original recorded ruling HTML and classifies stand-in responses separately.
@@ -174,7 +175,7 @@ import { errorTag } from "@/api/lib/errors/utils";
 import {
   decisionCourtExceedsStorage,
   storedCaseNumberOf,
-} from "@/api/lib/legal-search/ingestion-normalization";
+} from "@/api/lib/legal-search/decision-storage-fields";
 import { isRecord } from "@/api/lib/type-guards";
 
 const diagnostics = getIngestionDiagnosticsSink();

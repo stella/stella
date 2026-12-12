@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import {
   type Logger,
   type SQL,
@@ -66,7 +66,10 @@ import {
   assertPlannerSettings,
   QUERY_PERF_CONNECTION_SETTINGS,
 } from "./settings";
-import { measureJobStatements } from "./statement-measurement";
+import {
+  assertMeasurementOutcome,
+  measureJobStatements,
+} from "./statement-measurement";
 
 export type CapturedStatement = {
   text: string;
@@ -681,12 +684,7 @@ const measureBackfillJobRun = async ({
           },
         }),
       );
-      if (outcome !== undefined && !Result.isOk(outcome)) {
-        return panic(
-          `${jobId} failed on the fixture: ${outcome.error.message}`,
-          outcome.error,
-        );
-      }
+      assertMeasurementOutcome(jobId, outcome);
       capturedConnection.assertBalanced();
       throw new CapturedRunRollbackError();
     })
@@ -806,6 +804,7 @@ export const measureScheduledJobRun = async ({
   });
   const ownerDeadlineMs = QUERY_PERF_OWNER_DEADLINES[readBudgetId];
   const measured = await measureJobStatements({
+    label: jobId,
     database,
     overTimeAllowance: (executionTimeMs) =>
       exceedsScaledTimeAllowance(executionTimeMs, ownerDeadlineMs),
@@ -836,10 +835,6 @@ export const measureScheduledJobRun = async ({
         }),
       ),
   });
-  const outcome = measured.value;
-  if (outcome !== undefined && !Result.isOk(outcome)) {
-    return panic(`${jobId} failed on the fixture: ${outcome.error.message}`);
-  }
   if (measured.statements.length === 0) {
     return panic(`${jobId} issued no statement to measure`);
   }

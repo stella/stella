@@ -1,0 +1,18 @@
+{
+  "id": "no-repeated-glob-construction",
+  "rules": ["no-repeated-glob-construction/no-repeated-glob-construction"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-18T23:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-repeated-glob-construction/no-repeated-glob-construction",
+    "."
+  ]
+}

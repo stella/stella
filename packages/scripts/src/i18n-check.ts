@@ -726,6 +726,8 @@ type ReadUsageSourcesOptions = {
   langsDir: string;
 };
 
+const USAGE_SOURCE_GLOB = new Bun.Glob("**/*.{ts,tsx,astro}");
+
 /** The source files under `dirs` that can name a message key: not the catalog itself, not generated code. */
 export const readUsageSources = async ({
   dirs,
@@ -734,7 +736,7 @@ export const readUsageSources = async ({
   const langsPath = path.resolve(langsDir);
   const sources: SourceFile[] = [];
   for (const dir of dirs) {
-    for (const file of new Bun.Glob("**/*.{ts,tsx,astro}").scanSync(dir)) {
+    for (const file of USAGE_SOURCE_GLOB.scanSync(dir)) {
       const filePath = path.resolve(dir, file);
       if (
         filePath.startsWith(`${langsPath}${path.sep}`) ||

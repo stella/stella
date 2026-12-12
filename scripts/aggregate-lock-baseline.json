@@ -1741,7 +1741,7 @@
   },
   {
     "file": "apps/api/src/lib/billing/time-entry-approval.ts",
-    "fingerprint": "1062846dc1709bc585d5006f940b566082038d494103626fc7a6bd1f5a8a12db",
+    "fingerprint": "f34e451048181217a2bd85bf4527e9192bb27d0055811d8c406c5a8986f7f6cc",
     "count": 1,
     "reason": "Approval and return share one locked read of the reviewed entries; the single-entry return's own acquisition is removed."
   },
@@ -1890,12 +1890,6 @@
   {
     "file": "apps/api/src/lib/chat/run-log.ts",
     "fingerprint": "5418d07926b673fcafdd8099fd69be64d7f47a41df405066e9092e9d62ee29c5",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/chat/run-log.ts",
-    "fingerprint": "577114dd864b0a1faa74c39f2649edcb1d2c892c7f41534e91311f398a7174af",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },

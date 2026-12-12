@@ -21,7 +21,7 @@
  */
 
 import { Result } from "better-result";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -139,8 +139,8 @@ const listDocumentReviewRuns = createSafeHandler(
     const cursorCondition = yield* runHistoryCursorCondition(query.cursor);
 
     const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+      safeDb((tx) => {
+        const runs = tx
           .select({
             id: documentReviewRuns.id,
             status: documentReviewRuns.status,
@@ -153,26 +153,20 @@ const listDocumentReviewRuns = createSafeHandler(
             finishedAt: documentReviewRuns.finishedAt,
             createdAtCursor:
               runHistoryCursor.cursorValue.as("created_at_cursor"),
-            decisionsOpen: DECISION_COUNT_COLUMNS.open,
-            decisionsAccepted: DECISION_COUNT_COLUMNS.accepted,
-            decisionsDismissed: DECISION_COUNT_COLUMNS.dismissed,
-            basisPlaybookName: BASIS_SUMMARY_COLUMNS.playbookName,
-            basisPlaybookProvenance: BASIS_SUMMARY_COLUMNS.playbookProvenance,
-            basisReferenceCount: BASIS_SUMMARY_COLUMNS.referenceCount,
-            basisPerspectiveRole: BASIS_SUMMARY_COLUMNS.perspectiveRole,
+            basisPlaybookName:
+              BASIS_SUMMARY_COLUMNS.playbookName.as("basisPlaybookName"),
+            basisPlaybookProvenance:
+              BASIS_SUMMARY_COLUMNS.playbookProvenance.as(
+                "basisPlaybookProvenance",
+              ),
+            basisReferenceCount: BASIS_SUMMARY_COLUMNS.referenceCount.as(
+              "basisReferenceCount",
+            ),
+            basisPerspectiveRole: BASIS_SUMMARY_COLUMNS.perspectiveRole.as(
+              "basisPerspectiveRole",
+            ),
           })
           .from(documentReviewRuns)
-          // Decision counts come back with the page rather than in a second
-          // round-trip. Grouping on the run's primary key keeps the keyset
-          // page intact: LIMIT applies to groups, so a run with many findings
-          // still occupies exactly one row of the page.
-          .leftJoin(
-            documentReviewFindings,
-            and(
-              eq(documentReviewFindings.runId, documentReviewRuns.id),
-              eq(documentReviewFindings.workspaceId, workspaceId),
-            ),
-          )
           // A file field is a row of one entity version, so the id the
           // caller holds names only the version it is looking at. A run is a
           // record of the document, not of a version of it: every run whose
@@ -208,13 +202,44 @@ const listDocumentReviewRuns = createSafeHandler(
               cursorCondition,
             ),
           )
-          .groupBy(documentReviewRuns.id)
           .orderBy(
             desc(documentReviewRuns.createdAt),
             desc(documentReviewRuns.id),
           )
-          .limit(limit + 1),
-      ),
+          .limit(limit + 1)
+          .as("runs");
+
+        // Aggregate findings only for the bounded page of runs. An aggregate
+        // without GROUP BY returns one row even when the run has no findings
+        // (with zero counts).
+        const counts = tx
+          .select({
+            decisionsOpen: DECISION_COUNT_COLUMNS.open.as("decisions_open"),
+            decisionsAccepted:
+              DECISION_COUNT_COLUMNS.accepted.as("decisions_accepted"),
+            decisionsDismissed: DECISION_COUNT_COLUMNS.dismissed.as(
+              "decisions_dismissed",
+            ),
+          })
+          .from(documentReviewFindings)
+          .where(
+            and(
+              eq(documentReviewFindings.runId, runs.id),
+              eq(documentReviewFindings.workspaceId, workspaceId),
+            ),
+          )
+          .as("counts");
+
+        return tx
+          .select({
+            ...getColumns(runs),
+            ...getColumns(counts),
+          })
+          .from(runs)
+          .crossJoinLateral(counts)
+          .orderBy(desc(runs.createdAt), desc(runs.id))
+          .limit(limit + 1);
+      }),
     );
 
     const page = createCursorPage({

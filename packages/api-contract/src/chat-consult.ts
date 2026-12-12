@@ -11,6 +11,8 @@ export const CHAT_CONSULT_ACTIVITY_TYPE = "multi_model_consult" as const;
 export const CHAT_CONSULT_MIN_WORKERS = 2;
 export const CHAT_CONSULT_MAX_WORKERS = 4;
 export const CHAT_CONSULT_MAX_ANSWER_CHARS = 32_000;
+/** Rolling-tail byte cap for live plain-text worker previews. */
+export const CHAT_CONSULT_MAX_PREVIEW_BYTES = 1024;
 
 export const CHAT_CONSULT_CLOUD_PROVIDERS = [
   "google",
@@ -135,10 +137,23 @@ const chatConsultWorkerUsageSchema = v.strictObject({
   outputTokens: v.pipe(v.number(), v.integer(), v.minValue(0)),
 });
 
+const consultAttemptSchema = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(1),
+  v.maxValue(10),
+);
+const consultTimestampMsSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
+
 const chatConsultWorkingWorkerSchema = v.strictObject({
   id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   target: chatConsultWorkerTargetSchema,
   status: v.literal(CHAT_CONSULT_WORKER_STATUS.working),
+  startedAt: v.optional(consultTimestampMsSchema),
+  attempt: v.optional(consultAttemptSchema),
+  preview: v.optional(
+    v.pipe(v.string(), v.maxBytes(CHAT_CONSULT_MAX_PREVIEW_BYTES)),
+  ),
 });
 
 const chatConsultDoneWorkerSchema = v.strictObject({
@@ -150,6 +165,8 @@ const chatConsultDoneWorkerSchema = v.strictObject({
   status: v.literal(CHAT_CONSULT_WORKER_STATUS.done),
   answer: v.pipe(v.string(), v.maxLength(CHAT_CONSULT_MAX_ANSWER_CHARS)),
   usage: v.optional(chatConsultWorkerUsageSchema),
+  durationMs: v.optional(consultTimestampMsSchema),
+  attempt: v.optional(consultAttemptSchema),
 });
 
 const chatConsultErrorWorkerSchema = v.strictObject({
@@ -168,6 +185,8 @@ const chatConsultErrorWorkerSchema = v.strictObject({
     CHAT_CONSULT_ERROR_CODE.harnessLimited,
   ]),
   message: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
+  durationMs: v.optional(consultTimestampMsSchema),
+  attempt: v.optional(consultAttemptSchema),
 });
 
 export const chatConsultWorkerRecordSchema = v.variant("status", [

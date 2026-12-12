@@ -574,6 +574,15 @@ export const createDocumentCompareGenerator = (
           return { type: "document-not-found" as const };
         }
 
+        const requestedFieldRelation = {
+          fields: {
+            where: { propertyId: { eq: body.filePropertyId } },
+            columns: { content: true, id: true, propertyId: true },
+            orderBy: { id: "asc" },
+            limit: 1,
+          },
+        } as const;
+
         if (selection.type === "previous") {
           const target = await tx.query.entityVersions.findFirst({
             where: {
@@ -583,13 +592,7 @@ export const createDocumentCompareGenerator = (
               deletedAt: { isNull: true },
             },
             columns: { createdAt: true, id: true, versionNumber: true },
-            with: {
-              fields: {
-                columns: { content: true, id: true, propertyId: true },
-                orderBy: { id: "asc" },
-                limit: LIMITS.propertiesCount,
-              },
-            },
+            with: requestedFieldRelation,
           });
           if (!target) {
             return { type: "target-not-found" as const };
@@ -620,13 +623,7 @@ export const createDocumentCompareGenerator = (
             },
             columns: { createdAt: true, id: true, versionNumber: true },
             orderBy: { versionNumber: "desc", id: "desc" },
-            with: {
-              fields: {
-                columns: { content: true, id: true, propertyId: true },
-                orderBy: { id: "asc" },
-                limit: LIMITS.propertiesCount,
-              },
-            },
+            with: requestedFieldRelation,
           });
           if (!base) {
             return { type: "previous-not-found" as const };
@@ -651,13 +648,7 @@ export const createDocumentCompareGenerator = (
             deletedAt: { isNull: true },
           },
           columns: { createdAt: true, id: true, versionNumber: true },
-          with: {
-            fields: {
-              columns: { content: true, id: true, propertyId: true },
-              orderBy: { id: "asc" },
-              limit: LIMITS.propertiesCount,
-            },
-          },
+          with: requestedFieldRelation,
           limit: DOCUMENT_COMPARE_TARGET_LIMIT + 1,
         });
         return {

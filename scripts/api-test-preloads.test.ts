@@ -22,6 +22,11 @@ const COMMAND_FILE = /\.(?:[cm]?[jt]sx?|json|ya?ml|sh|toml)$/u;
 const FLAG = "--preload";
 const REGISTRY = "API_TEST_PRELOADS";
 const QUOTES = new Set(['"', "'", "`"]);
+const CLOSING_BRACKET: ReadonlyMap<string, string> = new Map([
+  ["(", ")"],
+  ["[", "]"],
+  ["{", "}"],
+]);
 const SPACE = new Set([" ", "\t", "\n", "\r"]);
 /** Characters that end an unquoted shell word, or the string around it. */
 const WORD_END = new Set([...SPACE, ";", ")", '"', "'", "`", "\\"]);
@@ -343,22 +348,94 @@ const evaluateExpression = (
   return UNRESOLVED;
 };
 
-/** The quoted or unquoted command word at `from`, or null when none. */
-const commandWord = (text: string, from: number): string | null => {
-  if (text.startsWith('\\"', from)) {
-    const close = text.indexOf('\\"', from + 2);
-    return close === -1 ? null : `"${text.slice(from + 2, close)}"`;
+/**
+ * The one argument a flag passes: none, a value as written, or text this
+ * reader cannot read as one argument, which is reported, never skipped.
+ */
+type Token =
+  | { type: "none" }
+  | { type: "value"; text: string }
+  | { type: "unreadable"; text: string };
+
+const NO_TOKEN = { type: "none" } as const;
+
+/** The text from `from` to the end of its line. */
+const restOfLine = (text: string, from: number): string => {
+  const end = text.indexOf("\n", from);
+  return text.slice(from, end === -1 ? text.length : end);
+};
+
+/**
+ * The array element at `from`: one expression ending at a top-level `,` `;`
+ * `]` `)` `}` or line end. Only the element's own brackets span lines, as a
+ * formatter wraps a call; a quote that does not close on its line, or a
+ * bracket the text never closes, is unreadable.
+ */
+const elementToken = (text: string, from: number): Token => {
+  const unreadable = {
+    type: "unreadable",
+    text: restOfLine(text, from).trim(),
+  } as const;
+  const open: string[] = [];
+  let index = from;
+  while (index < text.length) {
+    const char = text.charAt(index);
+    if (QUOTES.has(char)) {
+      const close = text.indexOf(char, index + 1);
+      const lineEnd = text.indexOf("\n", index + 1);
+      if (close === -1 || (lineEnd !== -1 && lineEnd < close)) {
+        return unreadable;
+      }
+      index = close + 1;
+      continue;
+    }
+    const closing = CLOSING_BRACKET.get(char);
+    if (closing !== undefined) {
+      open.push(closing);
+    } else if (char === ")" || char === "]" || char === "}") {
+      if (open.length === 0) {
+        break;
+      }
+      if (open.pop() !== char) {
+        return unreadable;
+      }
+    } else if (
+      open.length === 0 &&
+      (char === "," || char === ";" || char === "\n")
+    ) {
+      break;
+    }
+    index += 1;
   }
-  const quote = text.charAt(from);
+  if (open.length > 0) {
+    return unreadable;
+  }
+  const value = text.slice(from, index).trim();
+  return value === "" ? NO_TOKEN : { type: "value", text: value };
+};
+
+/** The quoted or unquoted command word at `from`; a quote closes on its line. */
+const commandWord = (text: string, from: number): Token => {
+  const line = restOfLine(text, from);
+  const unreadable = { type: "unreadable", text: line.trim() } as const;
+  if (line.startsWith('\\"')) {
+    const close = line.indexOf('\\"', 2);
+    return close === -1
+      ? unreadable
+      : { type: "value", text: `"${line.slice(2, close)}"` };
+  }
+  const quote = line.charAt(0);
   if (quote === '"' || quote === "'") {
-    const close = text.indexOf(quote, from + 1);
-    return close === -1 ? null : text.slice(from, close + 1);
+    const close = line.indexOf(quote, 1);
+    return close === -1
+      ? unreadable
+      : { type: "value", text: line.slice(0, close + 1) };
   }
-  let end = from;
-  while (end < text.length && !WORD_END.has(text.charAt(end))) {
+  let end = 0;
+  while (end < line.length && !WORD_END.has(line.charAt(end))) {
     end += 1;
   }
-  return end === from ? null : text.slice(from, end);
+  return end === 0 ? NO_TOKEN : { type: "value", text: line.slice(0, end) };
 };
 
 type SiteForm = "element" | "word";
@@ -367,16 +444,20 @@ type ReadSiteOptions = {
   scope: Scope;
   line: number;
   /** The value as written: an array element, or a command word. */
-  value: string | null;
+  token: Token;
   form: SiteForm;
 };
 
 const readSite = ({
   scope,
   line,
-  value,
+  token,
   form,
 }: ReadSiteOptions): PreloadSite | null => {
+  if (token.type === "unreadable") {
+    return { type: "unresolved", line, value: token.text };
+  }
+  const value = token.type === "value" ? token.text : null;
   const quoted =
     value !== null &&
     value.length > 1 &&
@@ -412,8 +493,8 @@ const preloadSites = (file: string, text: string): PreloadSite[] => {
     const next = text.charAt(after);
     const previous = text.charAt(flag - 1);
     const scope = { file, text, offset: flag };
-    const site = (value: string | null, form: SiteForm) =>
-      readSite({ scope, line, value, form });
+    const site = (token: Token, form: SiteForm) =>
+      readSite({ scope, line, token, form });
     let found: PreloadSite | null = null;
     const lineStart = text.lastIndexOf("\n", flag) + 1;
     if (isCommentLine(text.slice(lineStart, flag).trimStart())) {
@@ -427,14 +508,14 @@ const preloadSites = (file: string, text: string): PreloadSite[] => {
         found =
           text.charAt(start) === "]"
             ? null
-            : site(text.slice(start, expressionEnd(text, start)), "element");
+            : site(elementToken(text, start), "element");
       } else if (separator === "]" || NOT_PASSED.has(separator)) {
         found = null;
       } else {
         found = {
           type: "unresolved",
           line,
-          value: text.slice(after + 1, gap + 1),
+          value: restOfLine(text, after + 1).trim(),
         };
       }
     } else if (next === "=") {
@@ -611,6 +692,36 @@ describe("API test preload registry", () => {
         `["${FLAG}", // the environment first\n  /* then */ "./src/tests/setup-env.ts"]`,
       ),
     ).toEqual([{ type: "relative", path: "./src/tests/setup-env.ts" }]);
+  });
+
+  test("reports a value it cannot read as one argument", () => {
+    const span = [
+      `const setup = '"${FLAG}", "./src/tests/setup-env.ts"';`,
+      `const launch = 'bun test';`,
+    ].join("\n");
+    expect(targets("scripts/example.test.ts", span)).toEqual([
+      { type: "unresolved", line: 1, value: `"./src/tests/setup-env.ts"';` },
+    ]);
+    expect(
+      targets(
+        "apps/api/scripts/runner.ts",
+        `["${FLAG}", path.join(\n  root,\n  "./src/tests/setup-env.ts",\n]`,
+      ),
+    ).toEqual([{ type: "unresolved", line: 1, value: "path.join(" }]);
+    expect(
+      targets(
+        "apps/api/scripts/runner.ts",
+        `["${FLAG}", path.join(\n  import.meta.dir,\n  "../src/tests/setup-env.ts",\n),\n"x.test.ts"]`,
+      ),
+    ).toEqual([{ type: "anchored", path: "apps/api/src/tests/setup-env.ts" }]);
+    expect(
+      targets(
+        "apps/api/run.sh",
+        `bun test ${FLAG} "./src/tests/setup-env.ts\nbun test x.test.ts"`,
+      ),
+    ).toEqual([
+      { type: "unresolved", line: 1, value: `"./src/tests/setup-env.ts` },
+    ]);
   });
 
   test("reads a quoted name with spaces whole", () => {

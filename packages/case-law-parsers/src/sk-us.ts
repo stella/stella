@@ -1,3 +1,4 @@
+// parser-output-unchanged: Direct lookahead skips the same blank and page-number lines at page boundaries.
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -952,9 +953,9 @@ const titleEnd = (
   }
   // A part title ends with its line; at the foot of a page, the next page
   // must not go on with the sentence (`… v znení` / `neskorších …`).
-  const next = nextTextLine(lines, end);
   const cutByPage =
-    lines[end]?.pageBreak === true && /^\p{Ll}/u.test(next?.text ?? "");
+    lines[end]?.pageBreak === true &&
+    /^\p{Ll}/u.test(nextTextLine(lines, end)?.text ?? "");
   return ENDS_PROSE.test(last) || cutByPage || chars > TITLE_LIMITS.maxPartChars
     ? undefined
     : end;
@@ -967,10 +968,19 @@ const titleEnd = (
 const nextTextLine = (
   lines: readonly MarkupLine[],
   from: number,
-): MarkupLine | undefined =>
-  lines
-    .slice(from)
-    .find(({ text }) => text.length > 0 && !PAGE_NUMBER_PATTERN.test(text));
+): MarkupLine | undefined => {
+  for (let i = Math.max(0, from); i < lines.length; i += 1) {
+    const line = lines[i];
+    if (
+      line !== undefined &&
+      line.text.length > 0 &&
+      !PAGE_NUMBER_PATTERN.test(line.text)
+    ) {
+      return line;
+    }
+  }
+  return undefined;
+};
 
 /** The lines `from` to `to` (exclusive) as one line. */
 const joinRange = (
@@ -1115,14 +1125,11 @@ const readBlankLine = (
   index: number,
 ): void => {
   const open = builder.paragraph?.text;
-  const next = nextTextLine(lines, index + 1)?.text;
-  if (
-    lines[index]?.pageBreak === true &&
-    open !== undefined &&
-    next !== undefined &&
-    continuesOnNextPage(open, next)
-  ) {
-    return;
+  if (lines[index]?.pageBreak === true && open !== undefined) {
+    const next = nextTextLine(lines, index + 1)?.text;
+    if (next !== undefined && continuesOnNextPage(open, next)) {
+      return;
+    }
   }
   flushParagraph(builder);
 };

@@ -1,3 +1,4 @@
+// parser-output-unchanged: The retention check reads the same unmodified fragment through the existing Cheerio root.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
@@ -251,13 +252,12 @@ export const parsePreformatted = (input: FormatInput): FormatParse | null => {
   }
   // The retention check reads the source through cheerio's own text, not
   // through the walk above.
-  const visible = load(input.text, null, false);
   return parseLayoutText(
     input,
     $.root().contents().toArray().map(textOf).join(""),
     {
       publisherLinks: $("a[href]").length,
-      visibleText: visibleHtmlText(visible.root()),
+      visibleText: visibleHtmlText($.root()),
     },
   );
 };

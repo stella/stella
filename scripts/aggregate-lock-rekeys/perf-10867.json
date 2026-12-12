@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/billing/time-entry-approval.ts",
+    "from": "1062846dc1709bc585d5006f940b566082038d494103626fc7a6bd1f5a8a12db",
+    "to": "f34e451048181217a2bd85bf4527e9192bb27d0055811d8c406c5a8986f7f6cc",
+    "reason": "Approval and return share one locked read of the reviewed entries; the single-entry return's own acquisition is removed."
+  }
+]

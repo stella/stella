@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, eq, getColumns, inArray, ne, or } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import type {
@@ -27,7 +27,29 @@ import { transitionBatch } from "@/api/lib/db/transitions";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { formatTodayInTimeZone } from "@/api/lib/timezone";
 
-type ApprovalEntry = typeof timeEntries.$inferSelect & { running: boolean };
+const approvalEntryProjection = {
+  id: timeEntries.id,
+  workspaceId: timeEntries.workspaceId,
+  userId: timeEntries.userId,
+  status: timeEntries.status,
+  activityGroup: timeEntries.activityGroup,
+  billable: timeEntries.billable,
+  currency: timeEntries.currency,
+  timezoneId: timeEntries.timezoneId,
+  dateWorked: timeEntries.dateWorked,
+  narrative: timeEntries.narrative,
+  approverUserId: timeEntries.approverUserId,
+  approvedByUserId: timeEntries.approvedByUserId,
+  approvedAt: timeEntries.approvedAt,
+  returnComment: timeEntries.returnComment,
+  returnedByUserId: timeEntries.returnedByUserId,
+  returnedAt: timeEntries.returnedAt,
+} as const;
+
+type ApprovalEntry = Pick<
+  typeof timeEntries.$inferSelect,
+  keyof typeof approvalEntryProjection
+> & { running: boolean };
 
 /**
  * The review lifecycle every status change of a time entry follows; this
@@ -228,7 +250,7 @@ const lockReviewedEntries = async (
 ): Promise<ReadonlyMap<SafeId<"timeEntry">, ApprovalEntry>> => {
   const rows = await tx
     .select({
-      ...getColumns(timeEntries),
+      ...approvalEntryProjection,
       running: timeEntryIsRunning(),
     })
     .from(timeEntries)

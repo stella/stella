@@ -102,7 +102,12 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
-import { settleReservedCaseLawCorpusUpload } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  movedPackDecisionIds,
+  packPointerChange,
+  recordCorpusPackRefsTx,
+  settleReservedCaseLawCorpusUpload,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { indexDecision } from "@/api/lib/legal-search/case-law-search-index";
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
 import {
@@ -1175,7 +1180,7 @@ const writeOwnedPayloadTx = async ({
         .update(caseLawDecisions)
         .set(write.set)
         .where(and(eq(caseLawDecisions.id, id), where, write.setWhere))
-        .returning({ id: caseLawDecisions.id });
+        .returning(packPointerChange);
       return {
         value: { matched, updated },
         written: writtenDecisions(updated),
@@ -1273,8 +1278,15 @@ const storeBackfilledDocumentOwned = async ({
       where: ownerPredicate,
       values,
     });
+    // Reserved uploads already reconcile every pointer at settlement.
+    if (transfer === null) {
+      await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
+    }
     const applied =
-      replayWriteOutcome(updated, matched).status !== "ownership-lost";
+      replayWriteOutcome(
+        updated.map(({ id }) => ({ id })),
+        matched,
+      ).status !== "ownership-lost";
     if (applied && projectionLock !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionLock,
@@ -1453,11 +1465,13 @@ const writeDeferredDocumentState = async (
     updatedAt: sql`${caseLawDecisions.updatedAt}`,
   });
   // audit: skip — queue bookkeeping on public case-law rows; no user action
-  return await tx
+  const updated = await tx
     .update(caseLawDecisions)
     .set(write.set)
     .where(and(where, write.setWhere))
-    .returning({ id: caseLawDecisions.id });
+    .returning(packPointerChange);
+  await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
+  return updated;
 };
 
 /**
@@ -1693,7 +1707,8 @@ const markDocumentUnavailableOwned = async ({
           holdsClaimedSource(decision.sourceHash),
         ),
       )
-      .returning({ id: caseLawDecisions.id });
+      .returning(packPointerChange);
+    await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
     if (updated.length > 0 && projectionLock !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionLock,

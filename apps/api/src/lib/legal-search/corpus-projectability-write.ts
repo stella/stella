@@ -46,7 +46,7 @@ type WriteProjectedCorpusColumnsInput =
   | {
       family: "case_law";
       id: SafeId<"caseLawDecision">;
-      columns: ProjectedCorpusColumns;
+      columns: { contentHash: string };
       /** The caller's compare-and-set predicate on the row. */
       where: SQL | undefined;
     }
@@ -114,12 +114,7 @@ export const writeProjectedCorpusColumnsTx = async (
     input.family === "case_law"
       ? await tx
           .update(caseLawDecisions)
-          .set({
-            textS3Key: input.columns.textS3Key,
-            normalizedS3Key: input.columns.normalizedS3Key,
-            astS3Key: input.columns.astS3Key,
-            contentHash: input.columns.contentHash,
-          })
+          .set({ contentHash: input.columns.contentHash })
           .where(and(eq(caseLawDecisions.id, input.id), input.where))
           .returning({ id: caseLawDecisions.id })
       : await tx
@@ -136,7 +131,7 @@ export const writeProjectedCorpusColumnsTx = async (
     return false;
   }
   if (input.family === "case_law") {
-    // The content hash and pointers are inputs of a decision's derived state.
+    // The content hash contributes to a decision's derived state.
     await runDecisionWriteExtension(tx, input.id);
   }
   if (source.lock !== null) {

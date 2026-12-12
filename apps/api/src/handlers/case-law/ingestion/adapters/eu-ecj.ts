@@ -1,3 +1,4 @@
+// parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
 // parser-output-unchanged: [eu-ecj] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Listing and notice checks retain the existing parsers for served payloads and mark unread notice parts pending.
 // parser-output-unchanged: Manifestation reads match main and accepted Formex documents retain their original bytes.
@@ -3029,7 +3030,7 @@ const fetchFormex = async (
     : Result.ok({
         type: "fetched",
         formex: decoded.value,
-        formexOriginalZip: Buffer.from(archive).toBase64(),
+        formexOriginalZip: archive.toBase64(),
       });
 };
 

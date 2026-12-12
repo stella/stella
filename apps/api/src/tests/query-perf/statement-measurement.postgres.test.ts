@@ -32,6 +32,7 @@ describe.skipIf(!enabled)(
         sql`CREATE TEMP TABLE measurement_writer_fixture (id integer GENERATED ALWAYS AS IDENTITY, label text NOT NULL)`,
       );
       const measured = await measureJobStatements({
+        label: "identity writer",
         database: db,
         overTimeAllowance: () => false,
         run: async (database) =>
@@ -114,6 +115,7 @@ describe.skipIf(!enabled)(
       );
       await db.execute(sql`INSERT INTO measured_row_counts VALUES (1)`);
       const measured = await measureJobStatements({
+        label: "returning rows",
         database: db,
         overTimeAllowance: () => false,
         run: async (database) => [
@@ -155,6 +157,7 @@ describe.skipIf(!enabled)(
         sql`CREATE TEMP TABLE confirmed_samples (id integer PRIMARY KEY)`,
       );
       const measured = await measureJobStatements({
+        label: "slow write",
         database: db,
         overTimeAllowance: () => true,
         run: async (database) =>

@@ -194,7 +194,12 @@ const submitGenerationCandidates = createSafeHandler(
             // A run stella produces is written by its own worker.
             producer: { eq: "external" },
           },
-          with: { sources: true },
+          columns: { id: true },
+          with: {
+            sources: {
+              columns: { sourceEntityVersionId: true, sourceEntityId: true },
+            },
+          },
         });
         if (!run) {
           return null;

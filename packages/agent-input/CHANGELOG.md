@@ -1,5 +1,11 @@
 # @stll/agent-input
 
+## 0.6.3
+
+### Patch Changes
+
+- [#10764](https://github.com/stella/stella/pull/10764) [`c76ee80`](https://github.com/stella/stella/commit/c76ee80f42bbf2246cfedb68d8ad58b4fd8abe03) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `@stll/time` to `0.5.0`.
+
 ## 0.6.2
 
 ### Patch Changes

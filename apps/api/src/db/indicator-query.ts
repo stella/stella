@@ -47,3 +47,51 @@ export const createBoundedIndicatorQuery = <Transaction>({
   };
   return { query, settle: async () => await pending };
 };
+
+const INDICATOR_WARNING_INTERVAL_MS = 10 * 60_000;
+const indicatorWarnings = new Map<string, number>();
+
+export const resetIndicatorWarningsForTesting = () => {
+  indicatorWarnings.clear();
+};
+
+export type IndicatorFailureCause =
+  | "function_missing"
+  | "execute_denied"
+  | "owner_lacks_visibility"
+  | "target_access_denied"
+  | "ebs_signal_unconfigured"
+  | "population_backlog_unread"
+  | "read_error";
+
+export type IndicatorWarningReporter = (
+  event: "database_load_gate.indicators_unavailable",
+  attributes: { failureCause: IndicatorFailureCause; sqlState?: string },
+) => void;
+
+type IndicatorWarningOptions = {
+  failureCause: IndicatorFailureCause;
+  now: number;
+  sqlState?: string;
+  warn: IndicatorWarningReporter;
+};
+
+export const warnIndicatorFailure = ({
+  failureCause,
+  now,
+  sqlState,
+  warn,
+}: IndicatorWarningOptions) => {
+  const previous = indicatorWarnings.get(failureCause);
+  if (
+    previous !== undefined &&
+    now - previous < INDICATOR_WARNING_INTERVAL_MS
+  ) {
+    return;
+  }
+  indicatorWarnings.set(failureCause, now);
+  warn("database_load_gate.indicators_unavailable", {
+    failureCause,
+    ...(sqlState === undefined ? {} : { sqlState }),
+  });
+};

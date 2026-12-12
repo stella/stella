@@ -234,6 +234,9 @@ export const KanbanCard = ({
     );
 
   const visibleCardFields = normalizeOptionalArray(cardFields);
+  const propertiesById = properties
+    ? new Map(properties.map((property) => [property.id, property] as const))
+    : undefined;
   const valueFields = selectKanbanCardFieldIds(visibleCardFields, {
     // The card draws these itself: as the kind icon, the badge row, or the
     // footer. Repeating them as property values would show each one twice.
@@ -243,7 +246,7 @@ export const KanbanCard = ({
     // the visibility menu). The tier is already conveyed by the column when
     // grouping by a verdict, so keep verdict tiers off kanban cards.
     isRenderable: (fieldId) =>
-      properties?.find((p) => p.id === fieldId)?.tool.type !==
+      propertiesById?.get(toSafeId<"property">(fieldId))?.tool.type !==
       "playbook-verdict",
   });
   const showAuthor = visibleCardFields.includes(
@@ -287,12 +290,12 @@ export const KanbanCard = ({
           showStatus={metadataVisibility.showStatus}
         />
       )}
-      {properties && valueFields.length > 0 && (
+      {propertiesById && valueFields.length > 0 && (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {valueFields.map((fieldId) => {
             const propertyId = toSafeId<"property">(fieldId);
             const field = entity.fields[propertyId];
-            const property = properties.find((p) => p.id === propertyId);
+            const property = propertiesById.get(propertyId);
             if (!property || !field || field.content.type === "file") {
               return null;
             }

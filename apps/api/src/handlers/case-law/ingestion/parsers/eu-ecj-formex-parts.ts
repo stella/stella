@@ -17,8 +17,8 @@ export const encodeEcjFormexArchive = (
   FORMEX_ARCHIVE_PREFIX +
   encodeSourceRawEnvelope(
     Object.fromEntries(
-      // parser-output-unchanged: [eu-ecj] toBase64() emits the same padded base64 as toString("base64").
-      entries.map(([name, bytes]) => [name, Buffer.from(bytes).toBase64()]),
+      // parser-output-unchanged: [eu-ecj] Uint8Array.toBase64() emits the same padded base64 as Buffer.from(bytes).toBase64().
+      entries.map(([name, bytes]) => [name, bytes.toBase64()]),
     ),
   );
 

@@ -6,7 +6,7 @@
  */
 
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
@@ -177,6 +177,7 @@ const readTargets = async (
         and(
           eq(fields.workspaceId, workspaceId),
           inArray(fields.entityVersionId, versionIds),
+          sql`${fields.content}->>'type' = 'file'`,
         ),
       )
       // Ascending id is creation order, which the file choice needs.

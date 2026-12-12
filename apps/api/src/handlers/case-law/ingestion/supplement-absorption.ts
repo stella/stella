@@ -70,6 +70,11 @@ import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import {
+  movedPackDecisionIds,
+  packPointerChange,
+  recordCorpusPackRefsTx,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import {
   classifyCaseLawRawKey,
@@ -509,10 +514,12 @@ const absorbDecisionRowTx = async (
       modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() },
     },
   );
-  await tx
+  const updated = await tx
     .update(caseLawDecisions)
     .set(write.set)
-    .where(and(write.setWhere, eq(caseLawDecisions.id, decisionId)));
+    .where(and(write.setWhere, eq(caseLawDecisions.id, decisionId)))
+    .returning(packPointerChange);
+  await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
 };
 
 export const absorbStandaloneSupplementRow = async ({

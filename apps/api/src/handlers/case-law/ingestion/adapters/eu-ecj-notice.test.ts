@@ -1282,9 +1282,7 @@ describe("stored Formex refresh", () => {
       throw new TypeError(`Expected refreshed, got ${outcome.type}`);
     }
     expect(outcome.formexShape).toBe("xml");
-    expect(outcome.bytes).toBe(
-      new TextEncoder().encode("<JUDGMENT />").byteLength,
-    );
+    expect(outcome.bytes).toBe(Buffer.byteLength("<JUDGMENT />", "utf-8"));
     const after = decodeSourceRawEnvelope(outcome.decision.sourceRaw ?? "");
     expect(after).not.toBeNull();
     expect(after?.["formex"]).toBe("<JUDGMENT />");

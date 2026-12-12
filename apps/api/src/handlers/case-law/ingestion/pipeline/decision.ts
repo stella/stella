@@ -114,7 +114,7 @@ import {
   isIsirProceedingWithdrawal,
 } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-language-identity";
-import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion-normalization";
+import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/decision-storage-fields";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
 

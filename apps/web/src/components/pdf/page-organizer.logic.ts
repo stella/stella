@@ -168,14 +168,14 @@ const normalizeUI = (
   plan: PageOrganizerPlan,
 ): PageOrganizerUI => {
   const ids = pageIds(plan.pages);
-  const selectedPageIds: string[] = [];
+  const selected = new Set<string>();
   for (const id of ui.selectedPageIds) {
-    if (ids.has(id) && !selectedPageIds.includes(id)) {
-      selectedPageIds.push(id);
+    if (ids.has(id)) {
+      selected.add(id);
     }
   }
   return {
-    selectedPageIds,
+    selectedPageIds: [...selected],
     anchorPageId:
       ui.anchorPageId !== null && ids.has(ui.anchorPageId)
         ? ui.anchorPageId

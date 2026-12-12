@@ -6,7 +6,7 @@ import { BILLING_CODE_MAX_LENGTH } from "@stll/api-contract/billing";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
-import { resolveRate } from "@/api/lib/billing/rates";
+import { resolveRatesInTransaction } from "@/api/lib/billing/rates";
 import { rateResolutionMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { userIdSchema, withDescription } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -49,18 +49,35 @@ const resolveRateHandler = createSafeHandler(
   },
   async function* ({ safeDb, workspaceId, session, query }) {
     const userId = query.userId;
-    const validatedUserId = yield* Result.await(
-      safeDb(
-        async (tx) =>
-          await validateOrgUserId(
-            tx,
-            brandPersistedUserId(userId),
-            session.activeOrganizationId,
-          ),
-      ),
+    const resolution = yield* Result.await(
+      safeDb(async (tx) => {
+        const validatedUserId = await validateOrgUserId(
+          tx,
+          brandPersistedUserId(userId),
+          session.activeOrganizationId,
+        );
+        if (!validatedUserId) {
+          return { status: "not-found" as const };
+        }
+        const rates = await resolveRatesInTransaction({
+          tx,
+          workspaceId,
+          lookups: [
+            {
+              dateWorked: query.date,
+              userId: validatedUserId,
+              activityCode: query.activityCode,
+            },
+          ],
+        });
+        return {
+          status: "ok" as const,
+          rate: rates.values().next().value ?? null,
+        };
+      }),
     );
 
-    if (!validatedUserId) {
+    if (resolution.status === "not-found") {
       return Result.err(
         new HandlerError({
           status: 404,
@@ -69,16 +86,8 @@ const resolveRateHandler = createSafeHandler(
       );
     }
 
-    const result = yield* resolveRate({
-      safeDb,
-      workspaceId,
-      userId: validatedUserId,
-      dateWorked: query.date,
-      activityCode: query.activityCode,
-    });
-
     return Result.ok(
-      result ?? { hourlyRate: null, currency: null, source: null },
+      resolution.rate ?? { hourlyRate: null, currency: null, source: null },
     );
   },
 );

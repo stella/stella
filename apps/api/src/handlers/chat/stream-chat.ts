@@ -2350,13 +2350,9 @@ const runConsultChatAttempt = async function* ({
       traceId: runId,
     }),
     localDeps,
+    baseSystemChars: surfaces.system.length,
   });
-  let next = await workerStream.next();
-  while (!next.done) {
-    yield next.value;
-    next = await workerStream.next();
-  }
-  const consultOutcome = next.value;
+  const consultOutcome = yield* workerStream;
   if (consultOutcome.outcome !== "ready_to_synthesize") {
     return;
   }

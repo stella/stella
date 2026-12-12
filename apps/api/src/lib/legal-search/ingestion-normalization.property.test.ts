@@ -17,10 +17,8 @@ import {
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
 import { decisionLanguageGroupKey } from "@/api/lib/legal-search/decision-language-identity";
-import {
-  fitsDecisionSearchCandidateRow,
-  sanitizeResult,
-} from "@/api/lib/legal-search/ingestion-normalization";
+import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/decision-storage-fields";
+import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 
 const DOCKET = DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET;
 

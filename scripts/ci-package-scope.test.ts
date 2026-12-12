@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { dependencyScope } from "./ci-dependency-scope";
@@ -474,6 +475,72 @@ test("tracked reader candidates yield the same census as reading every source", 
       expect.arrayContaining(Object.keys(readers)),
     );
     expect(census).toEqual(markdownReaders(root, tracked));
+  });
+});
+
+test("the census skips unstaged deletions while retaining tracked readers", () => {
+  repository((root, write) => {
+    const kept = "scripts/kept.ts";
+    const deleted = "scripts/deleted.ts";
+    for (const file of [kept, deleted]) {
+      write(file, 'import text from "./notes.md";');
+    }
+    execFileSync("git", ["init", "-q"], { maxBuffer: 2 ** 30, cwd: root });
+    execFileSync("git", ["add", kept, deleted], {
+      maxBuffer: 2 ** 30,
+      cwd: root,
+    });
+    expect(readerCandidateFiles(root)).toEqual([deleted, kept]);
+    rmSync(path.join(root, deleted));
+    expect(readerCandidateFiles(root)).toEqual([kept]);
+    expect(markdownReaders(root)).toEqual(markdownReaders(root, [kept]));
+    // An explicit file list stays strict.
+    expect(() => markdownReaders(root, [kept, deleted])).toThrow("ENOENT");
+  });
+});
+
+test("the census terminates every worker after a worker declaration error", () => {
+  repository((root, write) => {
+    const files = ["scripts/a.ts", "scripts/b.ts", "scripts/c.ts"];
+    for (const file of files) {
+      write(file, file === "scripts/b.ts" ? 'import text from "bad.md";' : "");
+    }
+    const started = spyOn(Worker.prototype, "unref");
+    const stopped = spyOn(Worker.prototype, "terminate");
+    try {
+      expect(() =>
+        markdownReaders(root, files, { filesPerBatch: 1, parallelism: 3 }),
+      ).toThrow(
+        "scripts/b.ts: Markdown import needs a resolvable repository path",
+      );
+      expect(started).toHaveBeenCalledTimes(2);
+      expect(stopped).toHaveBeenCalledTimes(2);
+      const active = new Set(started.mock.contexts);
+      expect(active.size).toBe(2);
+      for (const worker of stopped.mock.contexts) {
+        active.delete(worker);
+      }
+      expect(active.size).toBe(0);
+    } finally {
+      started.mockRestore();
+      stopped.mockRestore();
+    }
+  });
+});
+
+test("the census reports the first failing file across interleaved batches", () => {
+  repository((root, write) => {
+    const files = ["scripts/a.ts", "scripts/z.ts", "scripts/b.ts"];
+    for (const file of files) {
+      write(file, file === "scripts/a.ts" ? "" : 'import text from "bad.md";');
+    }
+    for (const parallelism of [1, 2, 3]) {
+      expect(() =>
+        markdownReaders(root, files, { filesPerBatch: 1, parallelism }),
+      ).toThrow(
+        "scripts/z.ts: Markdown import needs a resolvable repository path",
+      );
+    }
   });
 });
 
@@ -1756,7 +1823,7 @@ test("every tracked named Markdown input declaration enters the reader census", 
       "apps",
       "packages",
     ],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
+    { maxBuffer: 2 ** 30, cwd: root, stdout: "pipe", stderr: "pipe" },
   );
   expect(tracked.exitCode).toBe(0);
   const files = tracked.stdout
@@ -1928,5 +1995,107 @@ test("desktop browser scope fails closed on missing or malformed graph and input
     expect(requiresDesktopBrowser({ root, changed: ["docs/guide.md"] })).toBe(
       true,
     );
+  });
+});
+
+test("package release notes leave package and desktop checks to source inputs", () => {
+  const changed = ["packages/ui/CHANGELOG.md"];
+  expect(requiresPackageChecks({ changed })).toBe(false);
+  expect(requiresDesktopBrowser({ changed })).toBe(false);
+  expect(requiresLandingBuild({ changed })).toBe(false);
+  expect(markdownChecks({ changed })).toContainEqual([
+    "bun",
+    "scripts/prepare-maintenance-release.ts",
+    "--check-inputs",
+  ]);
+});
+
+test("site release notes feed the landing build without desktop browsers", () => {
+  const changed = ["docs/changelog/vX.md"];
+  expect(requiresPackageChecks({ changed })).toBe(true);
+  expect(requiresLandingBuild({ changed })).toBe(true);
+  expect(requiresDesktopBrowser({ changed })).toBe(false);
+});
+
+test("directory declarations narrow listings but retain literal reads and globs", () => {
+  repository((root, write) => {
+    const reader = "scripts/discover.ts";
+    write(
+      reader,
+      `import { readdirSync, readFileSync } from "node:fs";
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_DISCOVER = [];
+      readdirSync("packages");
+      readFileSync("packages/example/README.md");
+      new Bun.Glob("packages/*/notes/*.md");`,
+    );
+    expect(markdownReaders(root)).toContainEqual({
+      file: reader,
+      kind: "unresolved",
+      inputs: ["packages/example/README.md", "packages/*/notes/*.md"],
+    });
+  });
+});
+
+test("directory declarations cannot cover dynamic Markdown reads", () => {
+  repository((root, write) => {
+    write(
+      "scripts/discover.ts",
+      `import { readdirSync, readFileSync } from "node:fs";
+      import path from "node:path";
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
+      for (const pkg of readdirSync("packages")) {
+        readFileSync(path.join("packages", pkg, "CHANGELOG.md"));
+      }`,
+    );
+    expect(() => markdownReaders(root)).toThrow("unresolved path expression");
+  });
+});
+
+test("directory declarations cannot cover an unresolved Markdown glob cwd", () => {
+  repository((root, write) => {
+    write(
+      "scripts/discover.ts",
+      `export const CI_MARKDOWN_READER_INPUTS_READDIR_X = ["docs/*.md"];
+      function scan(cwd: string) {
+        return new Bun.Glob("**/*.md").scanSync({ cwd });
+      }`,
+    );
+    expect(() => markdownReaders(root)).toThrow("unresolved cwd");
+  });
+});
+
+test("multiple directory declarations in one reader are ambiguous", () => {
+  repository((root, write) => {
+    write(
+      "scripts/discover.ts",
+      `import { readdirSync } from "node:fs";
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_Y = [];
+      readdirSync("packages");`,
+    );
+    expect(() => markdownReaders(root)).toThrow(
+      "only one CI_MARKDOWN_READER_INPUTS_READDIR_",
+    );
+  });
+});
+
+test("general declarations still cover reads alongside directory declarations", () => {
+  repository((root, write) => {
+    const reader = "scripts/discover.ts";
+    write(
+      reader,
+      `import { readdirSync, readFileSync } from "node:fs";
+      import path from "node:path";
+      export const CI_MARKDOWN_READER_INPUTS_READDIR_X = [];
+      export const CI_MARKDOWN_READER_INPUTS_X = ["packages/*/CHANGELOG.md"];
+      for (const pkg of readdirSync("packages")) {
+        readFileSync(path.join("packages", pkg, "CHANGELOG.md"));
+      }`,
+    );
+    expect(markdownReaders(root)).toContainEqual({
+      file: reader,
+      kind: "unresolved",
+      inputs: ["packages/*/CHANGELOG.md"],
+    });
   });
 });

@@ -45,10 +45,8 @@ import {
 import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
 import { UNPERSISTABLE_DECISION_FIELDS } from "@/api/lib/errors/tagged-errors";
-import {
-  fitsDecisionSearchCandidateRow,
-  sanitizeResult,
-} from "@/api/lib/legal-search/ingestion-normalization";
+import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/decision-storage-fields";
+import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";

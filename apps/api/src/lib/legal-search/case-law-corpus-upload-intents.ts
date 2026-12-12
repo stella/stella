@@ -684,6 +684,28 @@ export const PACK_MEMBER_POINTER = {
   raw: caseLawDecisions.sourceRawS3Key,
 } as const satisfies Record<PackMemberKind, PgColumn>;
 
+/** PostgreSQL 18 UPDATE ... RETURNING compares the rows under the writer's lock. */
+const packPointersMovedSql = sql<boolean>`(${sql.join(
+  Object.values(PACK_MEMBER_POINTER).map(
+    (column) =>
+      sql`old.${sql.identifier(column.name)} IS DISTINCT FROM new.${sql.identifier(column.name)}`,
+  ),
+  sql` OR `,
+)})`;
+
+export const packPointerChange = {
+  id: caseLawDecisions.id,
+  packPointersMoved: packPointersMovedSql,
+};
+
+export const movedPackDecisionIds = (
+  rows: readonly {
+    id: SafeId<"caseLawDecision">;
+    packPointersMoved: boolean;
+  }[],
+) =>
+  rows.flatMap(({ id, packPointersMoved }) => (packPointersMoved ? [id] : []));
+
 /**
  * Record which pack each of these decisions' rows now addresses, every
  * member kind, from the pointers the rows hold in this transaction. Call it
