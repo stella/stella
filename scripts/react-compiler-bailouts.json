@@ -18,7 +18,7 @@
     ]
   },
   "apps/web/src/components/ai-suggestions/file-chat-overlay.tsx::FileChatOverlayInner": {
-    "memos": 4,
+    "memos": 5,
     "reasons": [
       "Cannot access refs during render",
       "Logical assignment operators (||=, &&=, ??=) are not yet supported"
@@ -151,7 +151,7 @@
     "reasons": ["This value cannot be modified"]
   },
   "apps/web/src/components/workspaces/table/workspace-table/workspace-table.tsx::WorkspaceTable": {
-    "memos": 6,
+    "memos": 7,
     "reasons": ["Use of incompatible library"]
   },
   "apps/web/src/components/workspaces/workflow-start-confirmation-prompt.tsx::WorkflowStartConfirmationPromptProvider": {
@@ -163,7 +163,7 @@
     "reasons": ["Support non-trivial for..of inits"]
   },
   "apps/web/src/features/chat/hooks/use-chat-session.ts::useChatSession": {
-    "memos": 62,
+    "memos": 64,
     "reasons": [
       "(BuildHIR::lowerExpression) Handle Import expressions",
       "Cannot access refs during render"
@@ -203,7 +203,7 @@
     "memos": 1,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },
-  "apps/web/src/routes/-protected-app.tsx::ProtectedAppFrame": {
+  "apps/web/src/routes/-protected-app.tsx::ProtectedAppFrameInner": {
     "memos": 1,
     "reasons": ["(BuildHIR::lowerExpression) Handle Import expressions"]
   },

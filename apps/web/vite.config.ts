@@ -591,81 +591,85 @@ export default defineConfig(({ mode, command }) => {
       sourcemap: "hidden",
       rolldownOptions: {
         output: {
-          manualChunks: (id) => {
-            if (
-              id.includes("node_modules/react/") ||
-              id.includes("node_modules/react-dom/") ||
-              id.includes("node_modules/scheduler/")
-            ) {
-              return "vendor-react";
-            }
-            if (
-              id.includes("node_modules/@mcp-ui/client/") ||
-              id.includes("node_modules/@modelcontextprotocol/ext-apps/") ||
-              id.includes("node_modules/@modelcontextprotocol/sdk/")
-            ) {
-              // This graph is reached only from ChatRichMessagePart's dynamic
-              // import, so that boundary already splits it off. A named group
-              // here would also capture its shared dependencies (React, zod),
-              // and every route importing those would then evaluate the MCP
-              // client eagerly, including the zod copy it bundles, whose eval
-              // probe the content security policy reports.
-              return undefined;
-            }
-            if (id.includes("node_modules/@tanstack/start-client-core/")) {
-              return "vendor-tanstack-server-fn";
-            }
-            // Only the packages every document runs (router, query, store)
-            // share the eager vendor chunk. A named group loads as one file,
-            // so a lazily imported TanStack package (table, form, virtual)
-            // placed here would be downloaded on every cold visit.
-            if (EAGER_TANSTACK_PACKAGE.test(id)) {
-              return "vendor-tanstack";
-            }
-            if (id.includes("node_modules/@stll/anonymize-data/")) {
-              return "vendor-anonymize-data";
-            }
-            if (
-              id.includes("node_modules/@stll/docx-core/dist/zip/archive.js") ||
-              id.includes("node_modules/@stll/docx-core/dist/archive-")
-            ) {
+          codeSplitting: {
+            groups: [
+              {
+                name: "vendor-react",
+                priority: 100,
+                test: /node_modules\/(?:react|react-dom|scheduler)\//u,
+              },
+              {
+                name: "vendor-tanstack-server-fn",
+                priority: 90,
+                includeDependenciesRecursively: false,
+                test: /node_modules\/@tanstack\/start-client-core\//u,
+              },
+              // Only the packages every document runs (router, query, store)
+              // share the eager vendor chunk. A named group loads as one file,
+              // so a lazily imported TanStack package (table, form, virtual)
+              // placed here would be downloaded on every cold visit.
+              {
+                name: "vendor-tanstack",
+                priority: 80,
+                test: EAGER_TANSTACK_PACKAGE,
+              },
+              {
+                name: "vendor-anonymize-data",
+                priority: 70,
+                test: /node_modules\/@stll\/anonymize-data\//u,
+              },
               // The zip entry only re-exports its archive module. Split
               // apart, with no eager importer holding the archive, the
               // bundler emits the entry as an empty chunk that the lazy
               // `import("@stll/docx-core/zip")` still loads, and the
-              // runtime build contract rejects it. One chunk for both keeps
-              // the reader whole; it loads with the shell (about 6 KiB
-              // gzip), where it was before the inbox views left startup.
-              return "docx-zip";
-            }
-            // The browser uses some WASM packages directly (for example the
-            // outline and key-term matchers). Let those stay with their lazy
-            // callers: `wasm-vendor` is reserved for the anonymization worker
-            // and must never become a main-thread shared chunk.
-            if (id.includes("node_modules/cytoscape")) {
-              return "vendor-graphs";
-            }
-            if (id.includes("node_modules/@tiptap")) {
-              return "vendor-editor";
-            }
-            // Icon and primitive libraries otherwise shatter into hundreds
-            // of sub-KB shared chunks (one per icon / primitive module),
-            // because each is shared by a different subset of route chunks.
-            // A cold page load was measured issuing ~250 asset requests,
-            // most of them these fragments; per-request overhead dominates
-            // their transfer time. Grouping trades a small amount of eager
-            // bytes (icons a given route doesn't use) for two cacheable
-            // requests.
-            if (id.includes("node_modules/lucide-react/")) {
-              return "vendor-icons";
-            }
-            if (DEFERRED_BASE_UI_PRIMITIVE.test(id)) {
-              return "vendor-base-ui-deferred";
-            }
-            if (id.includes("node_modules/@base-ui/")) {
-              return "vendor-base-ui";
-            }
-            return undefined;
+              // runtime build contract rejects it. Setting
+              // `includeDependenciesRecursively: false` keeps the reader
+              // whole without capturing shared startup deps like
+              // `better-result`, so `docx-zip` stays out of initialChunks.
+              {
+                name: "docx-zip",
+                priority: 60,
+                includeDependenciesRecursively: false,
+                test: /node_modules\/@stll\/docx-core\/dist\/(?:zip\/archive\.js|archive-)/u,
+              },
+              // The browser uses some WASM packages directly (for example the
+              // outline and key-term matchers). Let those stay with their lazy
+              // callers: `wasm-vendor` is reserved for the anonymization worker
+              // and must never become a main-thread shared chunk.
+              {
+                name: "vendor-graphs",
+                priority: 50,
+                test: /node_modules\/cytoscape/u,
+              },
+              {
+                name: "vendor-editor",
+                priority: 40,
+                test: /node_modules\/@tiptap/u,
+              },
+              // Icon and primitive libraries otherwise shatter into hundreds
+              // of sub-KB shared chunks (one per icon / primitive module),
+              // because each is shared by a different subset of route chunks.
+              // A cold page load was measured issuing ~250 asset requests,
+              // most of them these fragments; per-request overhead dominates
+              // their transfer time. Grouping trades a small amount of eager
+              // bytes (icons a given route doesn't use) for two cacheable
+              // requests.
+              {
+                name: "vendor-icons",
+                priority: 30,
+                test: /node_modules\/lucide-react\//u,
+              },
+              {
+                name: "vendor-base-ui-deferred",
+                priority: 25,
+                test: DEFERRED_BASE_UI_PRIMITIVE,
+              },
+              {
+                name: "vendor-base-ui",
+                priority: 20,
+                test: /node_modules\/@base-ui\//u,
+              },
+            ],
           },
         },
       },

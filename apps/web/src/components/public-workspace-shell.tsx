@@ -19,6 +19,7 @@ import { SidebarIdentityButton } from "@stll/ui/sidebar";
 import { cn } from "@stll/ui/utils";
 import { WorkspaceShell } from "@stll/ui/workspace-shell";
 
+import { AppHotkeysProvider } from "@/components/app-hotkeys-provider";
 import {
   appSidebarSurfaceProps,
   UNTINTED_APP_SIDEBAR_SURFACE,
@@ -141,57 +142,59 @@ export const PublicWorkspaceShell = ({
   const defaultInspector = <PublicInspectorRail onActivate={openChat} />;
 
   const shell = (
-    <div className="contents" style={matterChromeStyle(null)}>
-      <PublicSignInRequestContext value={requestAuth}>
-        <SidebarProvider>
-          <SidebarToggleHotkey />
-          <WorkspaceShell
-            endDock={inspector ?? defaultInspector}
-            navigation={{
-              content: authStatus.isAuthenticated ? (
-                <Suspense
-                  fallback={
-                    <PublicSidebar
-                      authStatus={authStatus}
-                      requestAuth={requestAuth}
-                    />
-                  }
-                >
-                  <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
-                </Suspense>
-              ) : (
-                <PublicSidebar
-                  authStatus={authStatus}
-                  requestAuth={requestAuth}
+    <AppHotkeysProvider>
+      <div className="contents" style={matterChromeStyle(null)}>
+        <PublicSignInRequestContext value={requestAuth}>
+          <SidebarProvider>
+            <SidebarToggleHotkey />
+            <WorkspaceShell
+              endDock={inspector ?? defaultInspector}
+              navigation={{
+                content: authStatus.isAuthenticated ? (
+                  <Suspense
+                    fallback={
+                      <PublicSidebar
+                        authStatus={authStatus}
+                        requestAuth={requestAuth}
+                      />
+                    }
+                  >
+                    <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
+                  </Suspense>
+                ) : (
+                  <PublicSidebar
+                    authStatus={authStatus}
+                    requestAuth={requestAuth}
+                  />
+                ),
+                mode: "responsive",
+              }}
+              topBar={() => topBar}
+            >
+              {content ?? <Outlet />}
+            </WorkspaceShell>
+            {authRedirectTo !== null && (
+              <Suspense fallback={null}>
+                <SignInDialog
+                  onOpenChange={(open) => {
+                    if (!open) {
+                      setAuthRedirectTo(null);
+                    }
+                  }}
+                  open
+                  redirectTo={authRedirectTo}
                 />
-              ),
-              mode: "responsive",
-            }}
-            topBar={() => topBar}
-          >
-            {content ?? <Outlet />}
-          </WorkspaceShell>
-          {authRedirectTo !== null && (
-            <Suspense fallback={null}>
-              <SignInDialog
-                onOpenChange={(open) => {
-                  if (!open) {
-                    setAuthRedirectTo(null);
-                  }
-                }}
-                open
-                redirectTo={authRedirectTo}
-              />
-            </Suspense>
-          )}
-          {authStatus.isAuthenticated && createMatterDialogMounted && (
-            <Suspense fallback={null}>
-              <CreateMatterDialog />
-            </Suspense>
-          )}
-        </SidebarProvider>
-      </PublicSignInRequestContext>
-    </div>
+              </Suspense>
+            )}
+            {authStatus.isAuthenticated && createMatterDialogMounted && (
+              <Suspense fallback={null}>
+                <CreateMatterDialog />
+              </Suspense>
+            )}
+          </SidebarProvider>
+        </PublicSignInRequestContext>
+      </div>
+    </AppHotkeysProvider>
   );
 
   if (authStatus.isAuthenticated) {
