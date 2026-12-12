@@ -1119,7 +1119,7 @@ describe("matter proof minting ownership", () => {
   });
 });
 
-test("script inventories use the Git path owner for argv and shell calls", async () => {
+test("path inventories across the workspace use the Git path owner for argv and shell calls", async () => {
   const entry = OWNERSHIP.find(({ id }) => id === "git-tracked-paths");
   expect(entry?.owner).toEqual(["packages/scripts/src/git-tracked-paths.ts"]);
   const source = [
@@ -1134,6 +1134,8 @@ test("script inventories use the Git path owner for argv and shell calls", async
       {
         "scripts/inventory.ts": source,
         "packages/scripts/src/inventory.test.ts": source,
+        "packages/docx-utils/scripts/inventory.ts": source,
+        "apps/api/src/inventory.test.ts": source,
         "packages/scripts/src/git-tracked-paths.ts": source,
       },
       { ruleOptions: { entries: [entry] } },
@@ -1141,6 +1143,8 @@ test("script inventories use the Git path owner for argv and shell calls", async
   ).toEqual({
     "scripts/inventory.ts": [1, 2, 3],
     "packages/scripts/src/inventory.test.ts": [1, 2, 3],
+    "packages/docx-utils/scripts/inventory.ts": [1, 2, 3],
+    "apps/api/src/inventory.test.ts": [1, 2, 3],
     "packages/scripts/src/git-tracked-paths.ts": [],
   });
 });

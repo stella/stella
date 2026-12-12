@@ -6,6 +6,7 @@ import { parseXmlDocument } from "slimdom";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { trackedPaths } from "../../scripts/src/git-tracked-paths";
 import { OFFICE_ARCHIVE_FORMATS } from "../src/office-formats";
 import {
   isOfficeIdentityPart,
@@ -124,26 +125,15 @@ export const inspectOfficeFixture = async ({
 
 export const listOfficeFixtures = (
   rootDir: string,
-): Result<string[], OfficeFixtureMetadataError> => {
-  const result = Bun.spawnSync(["git", "ls-files", "--cached", "-z"], {
-    cwd: rootDir,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    return Result.err(
-      failure({ filePath: ".", field: "tracked-files", reason: "unreadable" }),
-    );
-  }
-  return Result.ok(
-    result.stdout
-      .toString()
-      .split("\0")
-      .filter((file) =>
+): Result<string[], OfficeFixtureMetadataError> =>
+  Result.try({
+    try: () =>
+      trackedPaths(rootDir).filter((file) =>
         OFFICE_EXTENSIONS.has(path.extname(file).toLowerCase()),
       ),
-  );
-};
+    catch: () =>
+      failure({ filePath: ".", field: "tracked-files", reason: "unreadable" }),
+  });
 
 const main = async () => {
   const rootDir = path.resolve(import.meta.dir, "../../..");
