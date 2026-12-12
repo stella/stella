@@ -8,7 +8,6 @@ import { panic } from "better-result";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { PersistStorage } from "zustand/middleware";
-import { immer } from "zustand/middleware/immer";
 
 import type { TableContentMode } from "@stll/api-contract/public-law-table";
 
@@ -44,13 +43,17 @@ const getViewRecord = <T>(
   { workspaceId, viewId }: TableViewRef,
 ): T | undefined => record[workspaceId]?.[viewId];
 
-const setViewRecord = <T>(
+const withViewRecord = <T>(
   record: TableViewRecord<T>,
   { workspaceId, viewId }: TableViewRef,
   value: T,
-): void => {
-  (record[workspaceId] ??= {})[viewId] = value;
-};
+): TableViewRecord<T> => ({
+  ...record,
+  [workspaceId]: {
+    ...record[workspaceId],
+    [viewId]: value,
+  },
+});
 
 const selectedEntitiesEqual = (
   prev: readonly WorkspaceEntity[] | undefined,
@@ -195,12 +198,17 @@ const pruneRecords = (
 
 export const useTableStore = create<TableStore>()(
   persist(
-    immer((set, get) => ({
+    (set, get) => ({
       ...EMPTY_TABLE_VIEW_RECORDS,
 
       setContentMode: (ref, mode) => {
         set((state) => {
-          setViewRecord(state.contentMode, ref, mode);
+          if (getViewRecord(state.contentMode, ref) === mode) {
+            return state;
+          }
+          return {
+            contentMode: withViewRecord(state.contentMode, ref, mode),
+          };
         });
       },
 
@@ -208,7 +216,9 @@ export const useTableStore = create<TableStore>()(
         set((state) => {
           const prev = getViewRecord(state.columnSizing, ref) ?? {};
           const next = typeof updater === "function" ? updater(prev) : updater;
-          setViewRecord(state.columnSizing, ref, next);
+          return {
+            columnSizing: withViewRecord(state.columnSizing, ref, next),
+          };
         });
       },
 
@@ -216,7 +226,9 @@ export const useTableStore = create<TableStore>()(
         set((state) => {
           const prev = getViewRecord(state.rowSelection, ref) ?? {};
           const next = typeof updater === "function" ? updater(prev) : updater;
-          setViewRecord(state.rowSelection, ref, next);
+          return {
+            rowSelection: withViewRecord(state.rowSelection, ref, next),
+          };
         });
       },
 
@@ -224,79 +236,126 @@ export const useTableStore = create<TableStore>()(
         set((state) => {
           const prev = getViewRecord(state.selectedEntities, ref);
           if (selectedEntitiesEqual(prev, entities)) {
-            return;
+            return state;
           }
-          setViewRecord(state.selectedEntities, ref, entities);
+          return {
+            selectedEntities: withViewRecord(
+              state.selectedEntities,
+              ref,
+              entities,
+            ),
+          };
         });
       },
 
       setPreservableRowIds: (ref, rowIds) => {
-        set((state) => {
-          setViewRecord(state.preservableRowIds, ref, rowIds);
-        });
+        set((state) => ({
+          preservableRowIds: withViewRecord(
+            state.preservableRowIds,
+            ref,
+            rowIds,
+          ),
+        }));
       },
 
       openFind: (ref) => {
         set((state) => {
           const current = getViewRecord(state.find, ref);
           if (current) {
+            if (current.status === "open") {
+              return state;
+            }
             // Reopening keeps what was typed and submitted: the shortcut and
             // the chip both show the running find, they do not start over.
-            current.status = "open";
-            return;
+            return {
+              find: withViewRecord(state.find, ref, {
+                ...current,
+                status: "open",
+              }),
+            };
           }
-          setViewRecord(state.find, ref, {
-            scope: { type: "all" },
-            status: "open",
-            submitted: "",
-            typed: "",
-          });
+          return {
+            find: withViewRecord(state.find, ref, {
+              scope: { type: "all" },
+              status: "open",
+              submitted: "",
+              typed: "",
+            }),
+          };
         });
       },
 
       closeFind: (ref) => {
         set((state) => {
           const current = getViewRecord(state.find, ref);
-          if (current) {
-            current.status = "closed";
+          if (!current || current.status === "closed") {
+            return state;
           }
+          return {
+            find: withViewRecord(state.find, ref, {
+              ...current,
+              status: "closed",
+            }),
+          };
         });
       },
 
       clearFind: (ref) => {
         set((state) => {
-          state.find = pruneMatterViews(
+          const nextFind = pruneMatterViews(
             state.find,
             ref.workspaceId,
             (viewId) => viewId !== ref.viewId,
           );
+          if (nextFind === state.find) {
+            return state;
+          }
+          return { find: nextFind };
         });
       },
 
       setFindTyped: (ref, typed) => {
         set((state) => {
           const current = getViewRecord(state.find, ref);
-          if (current) {
-            current.typed = typed;
+          if (!current || current.typed === typed) {
+            return state;
           }
+          return {
+            find: withViewRecord(state.find, ref, {
+              ...current,
+              typed,
+            }),
+          };
         });
       },
 
       submitFind: (ref) => {
         set((state) => {
           const current = getViewRecord(state.find, ref);
-          if (current) {
-            current.submitted = current.typed;
+          if (!current || current.submitted === current.typed) {
+            return state;
           }
+          return {
+            find: withViewRecord(state.find, ref, {
+              ...current,
+              submitted: current.typed,
+            }),
+          };
         });
       },
 
       setFindScope: (ref, scope) => {
         set((state) => {
           const current = getViewRecord(state.find, ref);
-          if (current) {
-            current.scope = scope;
+          if (!current) {
+            return state;
           }
+          return {
+            find: withViewRecord(state.find, ref, {
+              ...current,
+              scope,
+            }),
+          };
         });
       },
 
@@ -319,7 +378,7 @@ export const useTableStore = create<TableStore>()(
           set(next);
         }
       },
-    })),
+    }),
     {
       name: "stella:table",
       version: TABLE_STORE_VERSION,

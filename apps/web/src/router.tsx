@@ -1,6 +1,5 @@
 import { createRouter } from "@tanstack/react-router";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
-import { enableMapSet } from "immer";
 
 import { installDocxDocumentCacheInvalidation } from "@/components/docx/docx-document-cache";
 import { resolvedRouteIdsStore } from "@/components/inspector/resolved-route-ids";
@@ -38,8 +37,6 @@ import { WEB_ROUTE_TEMPLATES } from "@/route-templates.gen";
 import { routeTree } from "@/routeTree.gen";
 import { getRequestSsrOptions } from "@/security/ssr-options";
 import { requestDehydrationPredicate } from "@/ssr-dehydration";
-
-enableMapSet();
 
 // The one owner of the generated route tree; tests read it through here.
 export { routeTree };

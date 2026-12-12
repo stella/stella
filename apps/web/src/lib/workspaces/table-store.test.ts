@@ -281,9 +281,15 @@ const seedEveryRecord = (refs: readonly (typeof v1)[]) => {
     store.setPreservableRowIds(ref, ["row"]);
     store.openFind(ref);
     // Seeded directly: the setter skips an empty selection for a view with none.
-    useTableStore.setState((state) => {
-      (state.selectedEntities[ref.workspaceId] ??= {})[ref.viewId] = [];
-    });
+    useTableStore.setState((state) => ({
+      selectedEntities: {
+        ...state.selectedEntities,
+        [ref.workspaceId]: {
+          ...state.selectedEntities[ref.workspaceId],
+          [ref.viewId]: [],
+        },
+      },
+    }));
   }
   for (const key of TABLE_VIEW_RECORD_KEYS) {
     for (const ref of refs) {
