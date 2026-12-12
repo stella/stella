@@ -1,5 +1,0 @@
-{
-  "metric": "web-lib-top-level-entries",
-  "delta": 1,
-  "reason": "Cross-feature leaf module extracted from workspace-realtime.ts so startup and non-realtime query modules do not pull in SSE realtime machinery."
-}
