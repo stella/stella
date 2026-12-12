@@ -2552,7 +2552,7 @@ export const refreshEcjStoredFormex = async ({
     formexShape: fetched.formex.startsWith(FORMEX_ARCHIVE_PREFIX)
       ? "archive"
       : "xml",
-    bytes: new TextEncoder().encode(fetched.formex).byteLength,
+    bytes: Buffer.byteLength(fetched.formex),
   };
 };
 

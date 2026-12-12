@@ -76,10 +76,8 @@ export const checkBuiltUrl = async ({
   const basePath = new URL(apiBaseUrl).pathname.replace(/\/$/u, "");
   const routeRelative = built.pathname.slice(basePath.length);
   const edgePath = `${LONGEST_API_MOUNT_PREFIX}${routeRelative}`;
-  const edgePathBytes = new TextEncoder().encode(edgePath).byteLength;
-  const edgeQueryBytes = new TextEncoder().encode(
-    built.search.slice(1),
-  ).byteLength;
+  const edgePathBytes = Buffer.byteLength(edgePath);
+  const edgeQueryBytes = Buffer.byteLength(built.search.slice(1));
 
   const patternSegments = routePath.split("/");
   const segments = routeRelative.split("/");

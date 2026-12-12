@@ -192,7 +192,7 @@ const providerProbeFailure = ({
   const detail = extractDetail(response, apiKey);
   if (
     detail !== undefined &&
-    new TextEncoder().encode(detail).byteLength > PROVIDER_ERROR_TEXT_MAX_BYTES
+    Buffer.byteLength(detail) > PROVIDER_ERROR_TEXT_MAX_BYTES
   ) {
     return {
       valid: false,

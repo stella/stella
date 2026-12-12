@@ -48,9 +48,9 @@ export const validateOcrResult = (
       message: `OCR supports PDFs up to ${OCR_MAX_PAGES} pages`,
     });
   }
-  const payloadBytes = new TextEncoder().encode(
+  const payloadBytes = Buffer.byteLength(
     serializeDocumentOcrPayload(parsed.payload),
-  ).byteLength;
+  );
   if (payloadBytes > LIMITS.documentOcrPayloadMaxBytes) {
     throw new DocumentOcrError({
       code: "response_too_large",
