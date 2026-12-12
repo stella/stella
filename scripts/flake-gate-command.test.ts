@@ -93,7 +93,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
   expect(unsupported).toMatchInlineSnapshot(`
     [
       {
-        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun run test:tear && bun scripts/run-tests.ts",
+        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun scripts/run-tests.ts",
         "reason": "shell-syntax",
         "script": "apps/api/package.json:test",
       },
@@ -108,33 +108,33 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "apps/extension/package.json:test",
       },
       {
-        "command": "bun scripts/precompute-anonymize-demo-sample.ts --check && bun scripts/check-meta-budgets.ts && bun scripts/check-img-alt.ts && bun test src scripts",
+        "command": "bun scripts/precompute-anonymize-demo-sample.ts --check && bun scripts/check-meta-budgets.ts && bun scripts/check-img-alt.ts && bun test --path-ignore-patterns 'e2e/**'",
         "reason": "shell-syntax",
         "script": "apps/landing/package.json:test",
       },
       {
-        "command": "bun run test:tear && bun run test:bun",
-        "reason": "shell-syntax",
+        "command": "bun run test:bun",
+        "reason": "not-plain-bun-test",
         "script": "apps/mobile/package.json:test",
       },
       {
-        "command": "([ -n "$TURBO_HASH" ] || bun run generate:web-sources) && bun run test:tear && bun scripts/run-tests.ts",
+        "command": "([ -n "$TURBO_HASH" ] || bun run generate:web-sources) && bun scripts/run-tests.ts",
         "reason": "shell-expansion",
         "script": "apps/web/package.json:test",
       },
       {
-        "command": "bun run test:bun && bun run test:tear",
-        "reason": "shell-syntax",
+        "command": "bun run test:bun",
+        "reason": "not-plain-bun-test",
         "script": "packages/agent-engine/package.json:test",
       },
       {
-        "command": "bun scripts/generate-manifest.ts --check && bun scripts/validate.ts && bun test src",
+        "command": "bun scripts/generate-manifest.ts --check && bun scripts/validate.ts && bun test",
         "reason": "shell-syntax",
         "script": "packages/catalogue/package.json:test",
       },
       {
-        "command": "bun run test:bun && bun run test:tear",
-        "reason": "shell-syntax",
+        "command": "bun run test:bun",
+        "reason": "not-plain-bun-test",
         "script": "packages/chat/package.json:test",
       },
       {
@@ -143,12 +143,12 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/cli/package.json:test",
       },
       {
-        "command": "bun run test:bun && bun run test:tear",
-        "reason": "shell-syntax",
+        "command": "bun run test:bun",
+        "reason": "not-plain-bun-test",
         "script": "packages/concurrency/package.json:test",
       },
       {
-        "command": "bun run test:bun && bash ../../scripts/cargo-test.sh",
+        "command": "bash ../../scripts/cargo-test.sh && bun run test:bun",
         "reason": "shell-syntax",
         "script": "packages/heic-decoder/package.json:test",
       },
@@ -158,27 +158,27 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/mcp-apps/package.json:test",
       },
       {
-        "command": "bun run test:bun && bash ../../scripts/cargo-test.sh --features assemble",
+        "command": "bash ../../scripts/cargo-test.sh --features assemble && bun run test:bun",
         "reason": "shell-syntax",
         "script": "packages/pst-reader/package.json:test",
       },
       {
-        "command": "bun run test:bun && bash ../../scripts/cargo-test.sh",
+        "command": "bash ../../scripts/cargo-test.sh && bun run test:bun",
         "reason": "shell-syntax",
         "script": "packages/recording-wasm/package.json:test",
       },
       {
-        "command": "bun run test:bun && bash ../../scripts/cargo-test.sh",
+        "command": "bash ../../scripts/cargo-test.sh && bun run test:bun",
         "reason": "shell-syntax",
         "script": "packages/scan-engine/package.json:test",
       },
       {
-        "command": "bun scripts/generate-manifests.ts --check && bun test src",
+        "command": "bun scripts/generate-manifests.ts --check && bun test",
         "reason": "shell-syntax",
         "script": "packages/skills/package.json:test",
       },
       {
-        "command": "bun run generate:check && bun test src",
+        "command": "bun run generate:check && bun test",
         "reason": "shell-syntax",
         "script": "packages/template-packs/package.json:test",
       },

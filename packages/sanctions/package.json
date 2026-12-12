@@ -13,7 +13,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src --path-ignore-patterns '**/*.property.test.ts'",
+    "test": "bun test --path-ignore-patterns '**/*.property.test.ts'",
     "evaluate": "bun scripts/evaluate.ts",
     "prove:real-editions": "bun scripts/prove-real-editions.ts",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",

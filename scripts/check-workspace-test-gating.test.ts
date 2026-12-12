@@ -9,7 +9,10 @@ import {
   checkUngatedLedgerMembership,
   checkWorkspaceTestGating,
   ledgerFindings,
+  packageTestCollectors,
   scriptCollectors,
+  testScriptArgumentFindings,
+  type turboRunsTearWithTest,
   uncollectedTestFiles,
   type WorkspacePackage,
 } from "./check-workspace-test-gating";
@@ -62,6 +65,37 @@ test("a test script earns credit only through plain bun test commands", () => {
   ).toEqual([
     { type: "bun-test", args: ["--path-ignore-patterns", "**/*.e2e.test.ts"] },
   ]);
+  // A quoted `&&` stays in its argument.
+  expect(
+    collectors({ test: "bun test src --test-name-pattern 'read && write'" }),
+  ).toEqual([
+    {
+      type: "bun-test",
+      args: ["src", "--test-name-pattern", "read && write"],
+    },
+  ]);
+  // Quotes join the text around them into one word.
+  expect(
+    collectors({
+      test: "bun test --test-name-pattern='read && write' --path-ignore-patterns='e2e/**'",
+    }),
+  ).toEqual([
+    {
+      type: "bun-test",
+      args: [
+        "--test-name-pattern=read && write",
+        "--path-ignore-patterns=e2e/**",
+      ],
+    },
+  ]);
+  // An escaped quote doesn't end the quoted text around it.
+  expect(
+    collectors({ test: String.raw`echo "a\" && bun test && echo \""` }),
+  ).toEqual([]);
+  // `bun run <script> <args>` appends the arguments to the script's last command.
+  expect(
+    collectors({ test: "bun run unit --timeout 1000", unit: "bun test lib" }),
+  ).toEqual([{ type: "bun-test", args: ["lib", "--timeout", "1000"] }]);
   expect(collectors({ test: "bun test src || true" })).toEqual([]);
   expect(collectors({ test: "bun test $(ls src)" })).toEqual([]);
   expect(collectors({ test: "vitest run" })).toEqual([]);
@@ -147,6 +181,122 @@ test("tear model files require a tear test collector reached from test", () => {
     "packages/c/src/orphan.system.ts",
     "packages/c/src/orphan.tear.ts",
   ]);
+});
+
+test("a test script ends with its only test runner", () => {
+  const workspacePackage = (
+    dir: string,
+    scripts: Record<string, string>,
+  ): WorkspacePackage => ({ dir, scripts });
+  const packages = [
+    workspacePackage("packages/tear-after", {
+      test: "bun test src && bun run test:tear",
+      "test:tear": "bun --bun tear test --seed 1 --runs 1",
+    }),
+    workspacePackage("packages/cargo-after", {
+      test: "bun test src && bash cargo.sh",
+    }),
+    workspacePackage("packages/two-runners", {
+      test: "bun test src && bun test scripts",
+    }),
+    workspacePackage("packages/runner-last", {
+      test: "bash cargo.sh && bun run gen && bun run test:bun",
+      gen: "bun scripts/gen.ts",
+      "test:bun": "bun test",
+    }),
+    workspacePackage("packages/no-runner", { test: "bash cargo.sh" }),
+    workspacePackage("packages/delegated-tear-after", {
+      test: "bun run test:bun",
+      "test:bun": "bun test src && bun run test:tear",
+      "test:tear": "bun --bun tear test --seed 1 --runs 1",
+    }),
+    workspacePackage("packages/delegated-with-args", {
+      test: "bun run test:bun --timeout 1000",
+      "test:bun": "bun test src && echo done",
+    }),
+    workspacePackage("packages/quoted-and", {
+      test: "bun test --test-name-pattern 'read && write'",
+    }),
+    workspacePackage("packages/fixed-filter", { test: "bun test src" }),
+    workspacePackage("packages/delegated-fixed-filter", {
+      test: "bun run test:bun",
+      "test:bun": "bun test --isolate src",
+    }),
+    workspacePackage("packages/ignore-and-options", {
+      test: "bun test --path-ignore-patterns 'e2e/**' --timeout 1000",
+    }),
+    workspacePackage("packages/forwarded-filter", {
+      test: "bun run test:bun src",
+      "test:bun": "bun test",
+    }),
+    workspacePackage("packages/attached-quotes", {
+      test: "bun test --test-name-pattern='read && write'",
+    }),
+  ];
+  expect(
+    testScriptArgumentFindings(packages, (workspace) => workspace.dir).map(
+      (finding) => finding.split(":")[0],
+    ),
+  ).toEqual([
+    "packages/tear-after/package.json",
+    "packages/cargo-after/package.json",
+    "packages/two-runners/package.json",
+    "packages/delegated-tear-after/package.json",
+    "packages/delegated-with-args/package.json",
+    "packages/fixed-filter/package.json",
+    "packages/delegated-fixed-filter/package.json",
+    "packages/forwarded-filter/package.json",
+  ]);
+});
+
+test("turbo's test:tear edge collects tear models outside the test script", () => {
+  const fixture: WorkspacePackage = {
+    dir: "packages/a",
+    name: "@fixture/a",
+    scripts: {
+      test: "bun test src",
+      "test:tear": "bun --bun tear test --seed 1 --runs 1",
+    },
+  };
+  const tear = "packages/a/src/cache.tear.ts";
+  const uncollected = (tasks: Parameters<typeof turboRunsTearWithTest>[0]) =>
+    uncollectedTestFiles({
+      files: [tear],
+      packages: [fixture],
+      collectorsFor: (workspace) =>
+        packageTestCollectors(workspace, workspace.dir, tasks),
+    });
+  expect(uncollected({ test: { dependsOn: ["test:tear"] } })).toEqual([]);
+  expect(uncollected({ test: { dependsOn: ["transit"] } })).toEqual([tear]);
+  // A package override replaces the generic task, edge and all.
+  expect(
+    uncollected({
+      test: { dependsOn: ["test:tear"] },
+      "@fixture/a#test": { dependsOn: ["transit"] },
+    }),
+  ).toEqual([tear]);
+  expect(
+    uncollected({
+      test: { dependsOn: ["transit"] },
+      "@fixture/a#test": { dependsOn: ["test:tear"] },
+    }),
+  ).toEqual([]);
+  // Turbo schedules the edge for a package without a `test` script too.
+  expect(
+    uncollectedTestFiles({
+      files: [tear],
+      packages: [
+        {
+          ...fixture,
+          scripts: { "test:tear": fixture.scripts["test:tear"] ?? "" },
+        },
+      ],
+      collectorsFor: (workspace) =>
+        packageTestCollectors(workspace, workspace.dir, {
+          test: { dependsOn: ["test:tear"] },
+        }),
+    }),
+  ).toEqual([]);
 });
 
 const LEDGER = "scripts/ungated-workspace-tests-ledger.json";
