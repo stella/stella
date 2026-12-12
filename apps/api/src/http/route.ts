@@ -1,7 +1,8 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { panic } from "better-result";
 
-import type { HttpStringInput } from "@stll/api-contract/http-input";
+import type { HttpStringInput } from "@stll/http-wire";
+import { HTTP_METHODS, type HttpMethod } from "@stll/http-wire/routes";
 
 import type { RouteCachePolicy } from "@/api/http/cache";
 import type { RequestContext } from "@/api/http/context";
@@ -15,15 +16,7 @@ import {
   localDevelopmentGate,
 } from "@/api/lib/deployment-feature-route";
 
-export const HTTP_METHODS = [
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "OPTIONS",
-] as const;
-export type HttpMethod = (typeof HTTP_METHODS)[number];
+export { HTTP_METHODS, type HttpMethod };
 
 /**
  * Any Standard Schema validator. The HTTP layer depends on the interface

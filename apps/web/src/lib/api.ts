@@ -86,7 +86,7 @@ export const webApiClientOptions = {
       captureError: (error) => {
         getAnalytics().captureError(error, {
           fingerprintKey: "onResponse:failure",
-          scope,
+          scope: { type: "request", ...scope },
         });
       },
     });

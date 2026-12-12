@@ -16,7 +16,7 @@
  */
 import { panic, Result } from "better-result";
 
-import { toWireInput } from "@stll/api-contract/http-input";
+import { toWireInput } from "@stll/http-wire";
 
 import type { ScopedResponseObserver } from "./scoped-response";
 
@@ -581,7 +581,6 @@ const send = async (
   await config.options.onScopedResponse?.({
     response,
     scope: {
-      type: "request",
       method: method.toUpperCase(),
       routeTemplate,
     },

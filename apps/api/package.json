@@ -179,6 +179,7 @@
     "@stll/folio-core": "catalog:",
     "@stll/heic-decoder": "workspace:*",
     "@stll/html": "workspace:*",
+    "@stll/http-wire": "workspace:*",
     "@stll/infosoud": "workspace:*",
     "@stll/invoicing": "workspace:*",
     "@stll/legal-ast": "workspace:*",
