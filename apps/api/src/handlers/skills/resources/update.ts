@@ -78,7 +78,6 @@ const updateSkillResource = createSafeRootHandler(
         tx
           .select({
             id: agentSkillResources.id,
-            content: agentSkillResources.content,
             sizeBytes: agentSkillResources.sizeBytes,
             path: agentSkillResources.path,
           })
@@ -100,7 +99,7 @@ const updateSkillResource = createSafeRootHandler(
     }
 
     const nextContent = body.content;
-    const nextSizeBytes = new TextEncoder().encode(nextContent).byteLength;
+    const nextSizeBytes = Buffer.byteLength(nextContent, "utf-8");
 
     yield* Result.await(
       safeDb(
