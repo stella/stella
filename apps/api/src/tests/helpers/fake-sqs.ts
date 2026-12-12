@@ -1,10 +1,11 @@
-import { SQSClient } from "@aws-sdk/client-sqs";
 import { panic } from "better-result";
 import * as v from "valibot";
 
-// An in-memory queue behind a real `SQSClient`: the SDK serializes each
-// command, signs it and validates response checksums, and this request
-// handler answers the AWS JSON protocol for receive, delete and visibility changes.
+import { AwsRequestError } from "@/api/lib/aws/sigv4";
+import type { SqsClient } from "@/api/lib/email/sns-queue-drain";
+
+// An in-memory queue behind the `SqsClient` wire contract: answers the AWS JSON
+// protocol for receive, delete and visibility changes.
 // Leases are explicit: a received message stays invisible until the test
 // calls `expireLeases`, which models its visibility timeout ending.
 
@@ -16,7 +17,7 @@ type FakeSqsMessage = {
 };
 
 type FakeSqsQueue = {
-  readonly client: SQSClient;
+  readonly client: SqsClient;
   readonly enqueue: (body: string) => string;
   readonly expireLeases: () => void;
   /** Make the next `count` DeleteMessage requests fail with a server error. */
@@ -52,28 +53,9 @@ const visibilityRequestSchema = v.object({
   ),
 });
 
-type FakeHttpRequest = {
-  headers: Record<string, string>;
-  body?: unknown;
-};
-type FakeHttpOptions = { abortSignal?: { aborted: boolean } };
-
-const decodeBody = (body: unknown) => {
-  if (typeof body === "string") {
-    return body;
-  }
-  if (body instanceof Uint8Array) {
-    return new TextDecoder().decode(body);
-  }
-  return panic("Fake SQS received an unsupported request body");
-};
-
 const jsonResponse = (statusCode: number, payload: unknown) => ({
-  response: {
-    statusCode,
-    headers: { "content-type": "application/x-amz-json-1.0" },
-    body: new TextEncoder().encode(JSON.stringify(payload)),
-  },
+  statusCode,
+  payload,
 });
 
 export const createFakeSqsQueue = (): FakeSqsQueue => {
@@ -151,33 +133,41 @@ export const createFakeSqsQueue = (): FakeSqsQueue => {
     return jsonResponse(200, { Successful: [], Failed: failed });
   };
 
-  const client = new SQSClient({
+  const client: SqsClient = {
     region: "eu-west-1",
-    credentials: { accessKeyId: "AKIDFAKESQS", secretAccessKey: "fake-sqs" },
-    maxAttempts: 1,
-    requestHandler: {
-      handle: async (request: FakeHttpRequest, options?: FakeHttpOptions) => {
-        if (options?.abortSignal?.aborted) {
-          throw new DOMException("The request was aborted", "AbortError");
-        }
-        const body = decodeBody(request.body);
-        const target = request.headers["x-amz-target"];
-        if (target === undefined) {
-          return panic("Fake SQS received a request without a target");
-        }
+    request: async ({ target, body, signal }) => {
+      if (signal.aborted) {
+        throw new DOMException("The request was aborted", "AbortError");
+      }
+      const dispatch = () => {
         switch (target) {
           case "AmazonSQS.ReceiveMessage":
-            return await Promise.resolve(receive(body));
+            return receive(body);
           case "AmazonSQS.DeleteMessage":
-            return await Promise.resolve(remove(body));
+            return remove(body);
           case "AmazonSQS.ChangeMessageVisibilityBatch":
-            return await Promise.resolve(release(body));
+            return release(body);
+          case "AmazonSQS.GetQueueAttributes":
+            return jsonResponse(200, {
+              Attributes: {
+                ApproximateNumberOfMessages: String(messages.length),
+              },
+            });
           default:
-            return panic(`Fake SQS does not implement ${target}`);
+            return panic(`Fake SQS does not implement ${String(target)}`);
         }
-      },
+      };
+      const outcome = await Promise.resolve(dispatch());
+      if (outcome.statusCode >= 400) {
+        throw new AwsRequestError({
+          code: "http-error",
+          status: outcome.statusCode,
+          message: `AWS sqs request failed with HTTP ${outcome.statusCode}`,
+        });
+      }
+      return outcome.payload;
     },
-  });
+  };
 
   return {
     client,

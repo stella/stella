@@ -1,17 +1,10 @@
-import {
-  ChangeMessageVisibilityBatchCommand,
-  DeleteMessageCommand,
-  GetQueueAttributesCommand,
-  type Message,
-  ReceiveMessageCommand,
-  SQSClient,
-} from "@aws-sdk/client-sqs";
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { Temporal } from "@stll/time";
 
+import { sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
 import type { SqsQueue } from "@/api/lib/email/sqs-queue-url";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import type { logger as appLogger } from "@/api/lib/observability/logger";
@@ -23,19 +16,92 @@ export const MAX_MESSAGES_PER_BATCH = 10;
 const MAX_BATCHES_PER_RUN = 10;
 const RUN_BUDGET_MS = 30_000;
 const RECEIVE_WAIT_SECONDS = 1;
+const RECEIVE_TIMEOUT_MS = 10_000;
 const DELETE_TIMEOUT_MS = 5000;
 const RELEASE_TIMEOUT_MS = 5000;
 const DEPTH_TIMEOUT_MS = 5000;
+const SQS_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
-// One client per region; credentials come from the SDK's default chain (the
-// task role in a deployment).
-const sqsClients = new Map<string, SQSClient>();
-export const sqsClientFor = ({ region }: SqsQueue): SQSClient => {
+export type SqsTarget =
+  | "AmazonSQS.ReceiveMessage"
+  | "AmazonSQS.DeleteMessage"
+  | "AmazonSQS.ChangeMessageVisibilityBatch"
+  | "AmazonSQS.GetQueueAttributes";
+
+export type SqsTransportRequest = {
+  target: SqsTarget;
+  queueUrl: string;
+  body: string;
+  timeoutMs: number;
+  signal: AbortSignal;
+};
+
+export type SqsClient = {
+  readonly region: string;
+  readonly request: (req: SqsTransportRequest) => Promise<unknown>;
+};
+
+const sqsMessageSchema = v.object({
+  MessageId: v.optional(v.string()),
+  ReceiptHandle: v.optional(v.string()),
+  Body: v.optional(v.string()),
+  Attributes: v.optional(
+    v.object({
+      ApproximateReceiveCount: v.optional(v.string()),
+    }),
+  ),
+});
+type SqsMessage = v.InferOutput<typeof sqsMessageSchema>;
+
+const receiveMessageResponseSchema = v.object({
+  Messages: v.optional(v.array(sqsMessageSchema)),
+});
+
+const changeVisibilityBatchResponseSchema = v.object({
+  Failed: v.optional(v.array(v.object({ Id: v.optional(v.string()) }))),
+});
+
+const getQueueAttributesResponseSchema = v.object({
+  Attributes: v.optional(
+    v.object({
+      ApproximateNumberOfMessages: v.optional(v.string()),
+    }),
+  ),
+});
+
+// One client per region; credentials come from the default AWS chain (env or
+// the task role in a deployment).
+const sqsClients = new Map<string, SqsClient>();
+export const sqsClientFor = ({ region }: SqsQueue): SqsClient => {
   const existing = sqsClients.get(region);
   if (existing) {
     return existing;
   }
-  const client = new SQSClient({ region });
+  const client: SqsClient = {
+    region,
+    request: async ({ target, queueUrl, body, timeoutMs, signal }) => {
+      const response = (
+        await sendSignedAwsRequest({
+          method: "POST",
+          url: queueUrl,
+          region,
+          service: "sqs",
+          headers: {
+            "content-type": "application/x-amz-json-1.0",
+            "x-amz-target": target,
+          },
+          body,
+          maxBytes: SQS_MAX_RESPONSE_BYTES,
+          timeoutMs,
+          signal,
+        })
+      ).unwrap();
+      const parsed: unknown = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(response.body),
+      );
+      return parsed;
+    },
+  };
   sqsClients.set(region, client);
   return client;
 };
@@ -118,7 +184,7 @@ export type SnsQueueDrainSummary = {
 };
 
 type DrainSnsQueueOptions = {
-  client: Pick<SQSClient, "send">;
+  client: SqsClient;
   queueUrl: string;
   /** Must outlast the handling of one whole batch. */
   visibilityTimeoutSeconds: number;
@@ -166,15 +232,21 @@ export const drainSnsQueue = async ({
   const receiveBatch = async () =>
     await Result.tryPromise({
       try: async () =>
-        await client.send(
-          new ReceiveMessageCommand({
-            QueueUrl: queueUrl,
-            MaxNumberOfMessages: MAX_MESSAGES_PER_BATCH,
-            WaitTimeSeconds: RECEIVE_WAIT_SECONDS,
-            VisibilityTimeout: visibilityTimeoutSeconds,
-            MessageSystemAttributeNames: ["ApproximateReceiveCount"],
+        v.parse(
+          receiveMessageResponseSchema,
+          await client.request({
+            target: "AmazonSQS.ReceiveMessage",
+            queueUrl,
+            body: JSON.stringify({
+              QueueUrl: queueUrl,
+              MaxNumberOfMessages: MAX_MESSAGES_PER_BATCH,
+              WaitTimeSeconds: RECEIVE_WAIT_SECONDS,
+              VisibilityTimeout: visibilityTimeoutSeconds,
+              MessageSystemAttributeNames: ["ApproximateReceiveCount"],
+            }),
+            timeoutMs: RECEIVE_TIMEOUT_MS,
+            signal,
           }),
-          { abortSignal: signal },
         ),
       catch: (cause) =>
         new SnsQueueReceiveError({
@@ -183,18 +255,21 @@ export const drainSnsQueue = async ({
         }),
     });
 
-  const remove = async (message: Message, deliveryId: string) => {
+  const remove = async (message: SqsMessage, deliveryId: string) => {
     const deleted = await Result.tryPromise({
       try: async () =>
-        await client.send(
-          new DeleteMessageCommand({
+        await client.request({
+          target: "AmazonSQS.DeleteMessage",
+          queueUrl,
+          body: JSON.stringify({
             QueueUrl: queueUrl,
             ReceiptHandle: message.ReceiptHandle,
           }),
           // Not the run signal: once a delivery is terminal, an abort must
           // not turn its acknowledgement into a redelivery.
-          { abortSignal: AbortSignal.timeout(DELETE_TIMEOUT_MS) },
-        ),
+          timeoutMs: DELETE_TIMEOUT_MS,
+          signal: AbortSignal.timeout(DELETE_TIMEOUT_MS),
+        }),
       catch: (cause) => cause,
     });
     if (deleted.isErr()) {
@@ -207,7 +282,7 @@ export const drainSnsQueue = async ({
     }
   };
 
-  const releaseMessages = async (messages: readonly Message[]) => {
+  const releaseMessages = async (messages: readonly SqsMessage[]) => {
     // Batch entry ids are the message positions, so a failed id names its
     // message without parsing it back.
     const byEntryId = new Map(
@@ -215,16 +290,22 @@ export const drainSnsQueue = async ({
     );
     const released = await Result.tryPromise({
       try: async () =>
-        await client.send(
-          new ChangeMessageVisibilityBatchCommand({
-            QueueUrl: queueUrl,
-            Entries: [...byEntryId].map(([id, message]) => ({
-              Id: id,
-              ReceiptHandle: message.ReceiptHandle,
-              VisibilityTimeout: 0,
-            })),
+        v.parse(
+          changeVisibilityBatchResponseSchema,
+          await client.request({
+            target: "AmazonSQS.ChangeMessageVisibilityBatch",
+            queueUrl,
+            body: JSON.stringify({
+              QueueUrl: queueUrl,
+              Entries: [...byEntryId].map(([id, message]) => ({
+                Id: id,
+                ReceiptHandle: message.ReceiptHandle,
+                VisibilityTimeout: 0,
+              })),
+            }),
+            timeoutMs: RELEASE_TIMEOUT_MS,
+            signal: AbortSignal.timeout(RELEASE_TIMEOUT_MS),
           }),
-          { abortSignal: AbortSignal.timeout(RELEASE_TIMEOUT_MS) },
         ),
       catch: (cause) => cause,
     });
@@ -304,17 +385,23 @@ export const readApproximateQueueDepth = async ({
   client,
   queueUrl,
 }: {
-  client: Pick<SQSClient, "send">;
+  client: SqsClient;
   queueUrl: string;
 }): Promise<Result<number, unknown>> =>
   await Result.tryPromise({
     try: async () => {
-      const attributes = await client.send(
-        new GetQueueAttributesCommand({
-          QueueUrl: queueUrl,
-          AttributeNames: ["ApproximateNumberOfMessages"],
+      const attributes = v.parse(
+        getQueueAttributesResponseSchema,
+        await client.request({
+          target: "AmazonSQS.GetQueueAttributes",
+          queueUrl,
+          body: JSON.stringify({
+            QueueUrl: queueUrl,
+            AttributeNames: ["ApproximateNumberOfMessages"],
+          }),
+          timeoutMs: DEPTH_TIMEOUT_MS,
+          signal: AbortSignal.timeout(DEPTH_TIMEOUT_MS),
         }),
-        { abortSignal: AbortSignal.timeout(DEPTH_TIMEOUT_MS) },
       );
       const depth = attributes.Attributes?.ApproximateNumberOfMessages;
       return depth === undefined
