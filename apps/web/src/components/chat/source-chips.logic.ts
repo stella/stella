@@ -20,7 +20,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Temporal } from "@stll/time";
 
 import {
-  chatAnswerCitationHrefs,
+  analyzeChatAnswerMarkdown,
   chatAnswerDecisionTargets,
   chatAnswerMarkdownDocuments,
   citationUrlKey,
@@ -550,34 +550,19 @@ const getMcpToolInfo = (part: ChatToolCallPart): McpToolInfo | null => {
   return { connectorSlug, sourceToolName };
 };
 
-export const collectSourceChipEntries = ({
-  appOrigins,
-  parts,
-  sourceDocuments = [],
-}: {
-  /** Origins whose links are Stella pages; relative answer links resolve
-   *  against them, so a cited in-app route is matched to its source. */
-  appOrigins: ReadonlySet<string>;
-  parts: ChatMessage["parts"];
-  sourceDocuments?: readonly ChatSourceDocument[] | undefined;
-}): {
-  citations: ChatAnswerCitations;
-  entries: SourceChipEntry[];
-  uniqueExternalSources: ExternalSourceEntry[];
-  uniqueSources: SourceDocumentEntry[];
-} => {
-  const sources: SourceDocumentEntry[] = [];
+export const collectAnswerExternalSources = (
+  parts: ChatMessage["parts"],
+  documents?: SourceDocumentEntry[],
+) => {
   const externalSources: ExternalSourceEntry[] = [];
-  for (const sourceDocument of sourceDocuments) {
-    sources.push({ data: sourceDocument });
-  }
-
   for (const part of parts) {
     if (part.type !== "tool-call") {
       continue;
     }
     const toolOutput = getToolOutput(part);
-    collectSourceDocuments(toolOutput, sources);
+    if (documents !== undefined) {
+      collectSourceDocuments(toolOutput, documents);
+    }
     // A code step names what its reads found in its ledger, whatever the
     // script returned; its returned value is the model's and is not read.
     const ledger = isCodeToolName(part.name)
@@ -601,6 +586,31 @@ export const collectSourceChipEntries = ({
     }
   }
 
+  return dedupeExternalSources(externalSources);
+};
+
+export const collectSourceChipEntries = ({
+  appOrigins,
+  parts,
+  sourceDocuments = [],
+}: {
+  /** Origins whose links are Stella pages; relative answer links resolve
+   *  against them, so a cited in-app route is matched to its source. */
+  appOrigins: ReadonlySet<string>;
+  parts: ChatMessage["parts"];
+  sourceDocuments?: readonly ChatSourceDocument[] | undefined;
+}): {
+  citations: ChatAnswerCitations;
+  entries: SourceChipEntry[];
+  uniqueExternalSources: ExternalSourceEntry[];
+  uniqueSources: SourceDocumentEntry[];
+} => {
+  const sources: SourceDocumentEntry[] = [];
+  for (const sourceDocument of sourceDocuments) {
+    sources.push({ data: sourceDocument });
+  }
+
+  const uniqueExternalSources = collectAnswerExternalSources(parts, sources);
   const seen = new Set<string>();
   const uniqueSources = sources.filter(({ data }) => {
     const key = `${data.workspaceId ?? ""}:${data.entityId}`;
@@ -610,7 +620,6 @@ export const collectSourceChipEntries = ({
     seen.add(key);
     return true;
   });
-  const uniqueExternalSources = dedupeExternalSources(externalSources);
   const citations = chatAnswerCitations({
     appOrigins,
     parts,
@@ -680,18 +689,14 @@ const chatAnswerCitations = ({
   parts: ChatMessage["parts"];
   sources: readonly ExternalSourceEntry[];
 }): ChatAnswerCitations => {
-  const markdownDocuments = chatAnswerMarkdownDocuments({ parts });
+  const hrefs = analyzeChatAnswerMarkdown({ parts });
   return {
     appOrigins,
-    hrefKeys: new Set(
-      markdownDocuments
-        .flatMap(chatAnswerCitationHrefs)
-        .map((href) => citationUrlKey(href, appOrigins)),
-    ),
+    hrefKeys: new Set(hrefs.map((href) => citationUrlKey(href, appOrigins))),
     decisionIds: new Set(
       chatAnswerDecisionTargets({
-        markdownDocuments,
-        sources: [...sources],
+        hrefs,
+        sources,
         appOrigins,
       }).flatMap((target) => (target.type === "id" ? [target.decisionId] : [])),
     ),
