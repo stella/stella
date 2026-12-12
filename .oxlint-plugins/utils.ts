@@ -914,6 +914,30 @@ export const invokedCallee = (call: AstNode): AstNode | null => {
   return callee;
 };
 
+const firstInvokedArgument = (call: AstNode): unknown => {
+  const args: unknown[] = Array.isArray(call.arguments) ? call.arguments : [];
+  const callee = unwrapExpression(call.callee);
+  if (callee?.type === "MemberExpression") {
+    const receiver = args.at(0);
+    const method = memberPropertyName(callee);
+    if (method === "call") {
+      return isAstNode(receiver) && receiver.type === "SpreadElement"
+        ? undefined
+        : args.at(1);
+    }
+    if (method === "apply") {
+      const applied = unwrapExpression(args.at(1));
+      return isAstNode(receiver) &&
+        receiver.type !== "SpreadElement" &&
+        applied?.type === "ArrayExpression" &&
+        Array.isArray(applied.elements)
+        ? applied.elements.at(0)
+        : undefined;
+    }
+  }
+  return args.at(0);
+};
+
 // --- Database writes --------------------------------------------------------
 //
 // A Drizzle row write: `<handle>.insert(...)`, `.update(...)` or `.delete(...)`
@@ -1067,6 +1091,129 @@ export const writeSqlText = (
     .join(SQL_PLACEHOLDER);
 };
 
+const replayInitializer = (
+  context: DatabaseWriteContext,
+  node: unknown,
+): AstNode | null => {
+  let expression = unwrapExpression(node);
+  for (
+    let depth = 0;
+    depth < MAX_SQL_RESOLVE_DEPTH && isIdentifierReference(expression);
+    depth += 1
+  ) {
+    const variable = resolveVariable(context, expression);
+    const definition = variable?.defs.at(0)?.node;
+    if (
+      variable === null ||
+      !isAstNode(definition) ||
+      !isIdentifier(definition.id, expression.name)
+    ) {
+      break;
+    }
+    const initializer = stableInitializer(variable);
+    if (initializer === null) {
+      break;
+    }
+    expression = unwrapExpression(initializer);
+  }
+  return expression;
+};
+
+const replayRawWriteCall = (
+  context: DatabaseWriteContext,
+  receiver: unknown,
+): AstNode | null => {
+  const call = replayInitializer(context, receiver);
+  if (call?.type !== "CallExpression") {
+    return null;
+  }
+  const binding = resolveImport(context, invokedCallee(call));
+  return binding?.moduleId === "apps/api/src/lib/case-law/replay-write" &&
+    binding.imported === "replayRawWrite"
+    ? call
+    : null;
+};
+
+const replayExecution = (
+  context: DatabaseWriteContext,
+  callee: unknown,
+): AstNode | null => {
+  const expression = replayInitializer(context, callee);
+  if (expression?.type === "MemberExpression") {
+    return memberPropertyName(expression) === "execute"
+      ? replayRawWriteCall(context, expression.object)
+      : null;
+  }
+  if (!isIdentifierReference(expression)) {
+    return null;
+  }
+  const variable = resolveVariable(context, expression);
+  const definition = variable?.defs.at(0);
+  const declarator = definition?.node;
+  if (
+    variable === null ||
+    !isAstNode(declarator) ||
+    !isAstNode(declarator.id) ||
+    declarator.id.type !== "ObjectPattern" ||
+    patternKeyFor(declarator.id, definition?.name) !== "execute"
+  ) {
+    return null;
+  }
+  return replayRawWriteCall(context, stableInitializer(variable));
+};
+
+const replayLiteralProperty = (
+  object: AstNode | null,
+  name: string,
+): unknown => {
+  if (
+    object?.type !== "ObjectExpression" ||
+    !Array.isArray(object.properties)
+  ) {
+    return undefined;
+  }
+  // A later computed key or spread could replace an earlier named property.
+  for (const property of object.properties.toReversed()) {
+    if (
+      !isAstNode(property) ||
+      property.type !== "Property" ||
+      property.computed === true
+    ) {
+      return undefined;
+    }
+    if (getPropertyName(property.key) === name) {
+      return property.kind === "init" ? property.value : undefined;
+    }
+  }
+  return undefined;
+};
+
+const replayRawWriteTarget = (
+  context: DatabaseWriteContext,
+  call: AstNode,
+): string => {
+  const options = replayInitializer(context, firstInvokedArgument(call));
+  const table = resolveImport(context, replayLiteralProperty(options, "table"));
+  const schema = "apps/api/src/db/schema";
+  const named =
+    table !== null &&
+    (table.moduleId === schema || table.moduleId.startsWith(`${schema}/`))
+      ? table.imported
+      : "?";
+  const operation = replayInitializer(
+    context,
+    replayLiteralProperty(options, "operation"),
+  );
+  const kind = unwrapExpression(replayLiteralProperty(operation, "kind"));
+  const verb =
+    kind?.type === "Literal" && kind.value === "update"
+      ? "update"
+      : kind?.type === "Literal" && kind.value === "upsert"
+        ? "insert"
+        : "execute";
+  return `${verb}:${named}`;
+};
+
 export const isDatabaseWriteCall = (
   context: DatabaseWriteContext,
   node: unknown,
@@ -1075,9 +1222,9 @@ export const isDatabaseWriteCall = (
   if (call?.type !== "CallExpression") {
     return false;
   }
-  const callee = unwrapExpression(call.callee);
+  const callee = invokedCallee(call);
   if (callee?.type !== "MemberExpression") {
-    return false;
+    return replayExecution(context, callee) !== null;
   }
   const method = memberPropertyName(callee);
   if (method !== null && MUTATION_METHODS.has(method)) {
@@ -1086,7 +1233,10 @@ export const isDatabaseWriteCall = (
   if (method !== "execute" || !Array.isArray(call.arguments)) {
     return false;
   }
-  const text = writeSqlText(context, call.arguments.at(0));
+  if (replayExecution(context, callee) !== null) {
+    return true;
+  }
+  const text = writeSqlText(context, firstInvokedArgument(call));
   return text !== null && WRITE_SQL.some((pattern) => pattern.test(text));
 };
 
@@ -1122,16 +1272,21 @@ export const databaseWriteTarget = (
   node: unknown,
 ): string => {
   const call = unwrapExpression(node);
-  const callee =
-    call?.type === "CallExpression" ? unwrapExpression(call.callee) : null;
+  if (call?.type !== "CallExpression") {
+    return "execute:?";
+  }
+  const callee = invokedCallee(call);
   const method =
     callee?.type === "MemberExpression" ? memberPropertyName(callee) : null;
-  const args =
-    call !== null && Array.isArray(call.arguments) ? call.arguments : [];
+  const argument = firstInvokedArgument(call);
   if (method !== null && MUTATION_METHODS.has(method)) {
-    return `${method}:${dottedName(args.at(0)) ?? "?"}`;
+    return `${method}:${dottedName(argument) ?? "?"}`;
   }
-  const text = writeSqlText(context, args.at(0));
+  const replay = replayExecution(context, callee);
+  if (replay !== null) {
+    return replayRawWriteTarget(context, replay);
+  }
+  const text = writeSqlText(context, argument);
   const match = text === null ? null : SQL_WRITE_TARGET.exec(text);
   const verb = match?.at(1)?.split(/\s+/u).at(0)?.toLowerCase();
   const table = match?.at(2)?.replaceAll('"', "");

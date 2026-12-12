@@ -328,6 +328,17 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
 );
 
 test("page retry marks share the lease fence and keep a held row immediately due", async () => {
+  const listingAudits = async () =>
+    await db
+      .select({ counts: systemAuditRuns.counts })
+      .from(systemAuditRuns)
+      .where(
+        eq(
+          systemAuditRuns.actor,
+          "system:case-law-reconciliation-listing-write",
+        ),
+      );
+  const before = (await listingAudits()).length;
   const sourceId = await seedSource();
   const now = new Date("2026-08-11T09:00:00.000Z");
   const input = {
@@ -357,6 +368,7 @@ test("page retry marks share the lease fence and keep a held row immediately due
       leaseToken: createSafeId<"caseLawSourceIngestionLease">(),
     }),
   ).toBe(false);
+  expect(await listingAudits()).toHaveLength(before);
   expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
     parked: 0,
     terminal: 0,
@@ -367,6 +379,9 @@ test("page retry marks share the lease fence and keep a held row immediately due
       leaseToken: LEASE_TOKEN,
     }),
   ).toBe(true);
+  const recorded = await listingAudits();
+  expect(recorded).toHaveLength(before + 1);
+  expect(recorded).toContainEqual({ counts: { writtenItems: 2 } });
   const [ordinary, held] = await Promise.all([
     readRow(sourceId, DOCUMENT_KEY),
     readRow(sourceId, DOCKET_KEY),
@@ -892,10 +907,18 @@ test("coordinates preserve retry state within a slice, and a publication slice m
     errorTag: "unkeyable" as const,
   };
   await retireReconciliationItem(scopedDb, options);
+  const actor = "system:case-law-reconciliation-listing-write";
+  const readListingAudit = async () =>
+    await db
+      .select({ actor: systemAuditRuns.actor, counts: systemAuditRuns.counts })
+      .from(systemAuditRuns)
+      .where(eq(systemAuditRuns.actor, actor))
+      .orderBy(systemAuditRuns.id);
+  const auditBefore = await readListingAudit();
   const before =
     (await readRow(sourceId, DOCUMENT_KEY)) ??
     panic("Expected the retained coordinate fixture");
-  const refresh = await refreshTrackedReconciliationItems(scopedDb, {
+  const refreshOptions = {
     sourceId,
     leaseToken: LEASE_TOKEN,
     revisionOf: contentRevision,
@@ -908,7 +931,11 @@ test("coordinates preserve retry state within a slice, and a publication slice m
         payload: { content: "decision", position: 2 },
       },
     ],
-  });
+  };
+  const refresh = await refreshTrackedReconciliationItems(
+    scopedDb,
+    refreshOptions,
+  );
   expect(refresh.outcome).toBe("refreshed");
   if (refresh.outcome === "refreshed") {
     expect(refresh.refreshedIdentityKeys.size).toBe(0);
@@ -918,6 +945,15 @@ test("coordinates preserve retry state within a slice, and a publication slice m
     listingObservedAt: now,
     payload: { content: "decision", position: 2 },
   });
+  const afterFirstRefresh = [
+    ...auditBefore,
+    { actor, counts: { writtenItems: 1 } },
+  ] satisfies typeof auditBefore;
+  expect(await readListingAudit()).toEqual(afterFirstRefresh);
+  expect(
+    await refreshTrackedReconciliationItems(scopedDb, refreshOptions),
+  ).toEqual(refresh);
+  expect(await readListingAudit()).toEqual(afterFirstRefresh);
   await refreshTrackedReconciliationItems(scopedDb, {
     sourceId,
     leaseToken: LEASE_TOKEN,
@@ -943,6 +979,10 @@ test("coordinates preserve retry state within a slice, and a publication slice m
     lastAttemptAt: null,
     revivalCount: before.revivalCount,
   });
+  expect(await readListingAudit()).toEqual([
+    ...afterFirstRefresh,
+    { actor, counts: { writtenItems: 1 } },
+  ]);
 });
 
 test("a double listing reopens only the winning slice move and a withdrawn owner can be recreated", async () => {

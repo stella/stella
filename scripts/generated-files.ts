@@ -1050,6 +1050,8 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/db/migration-history.ts",
     "apps/api/src/lib/db/service-client-contract.ts",
     "apps/api/src/lib/db/transitions.ts",
+    "apps/api/src/lib/system-audit/actors.ts",
+    "apps/api/src/lib/system-audit/record.ts",
     "apps/api/src/lib/library/last-editor.ts",
     "apps/api/src/lib/desktop-runner/run-transitions.ts",
     "apps/api/src/lib/desktop-runner/states.ts",

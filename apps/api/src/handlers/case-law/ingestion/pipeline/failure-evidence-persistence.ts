@@ -38,15 +38,14 @@ import {
   type IngestionFailureIdentityKind,
 } from "@/api/lib/case-law/ingestion-failure-identity";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
-import { transitionRetainedEvidenceObservation } from "@/api/lib/db/transitions";
 
 import {
   canResetFailureEvidencePayload,
+  type FailureEvidenceAuditedWrites,
   lockExistingFailureEvidenceRetryRecord,
   lockFailureEvidenceRetryRecord,
   MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS,
   newestFailureEvidence,
-  type RecordFailureEvidenceAuditEvent,
   withFailureEvidenceRetryAudit,
   writeFailureEvidenceRetryRecordTx,
 } from "../failure-evidence-retry-record";
@@ -410,7 +409,10 @@ const planFailureEvidenceObservation = ({
 const writeFailureEvidenceTx = async (
   tx: Transaction,
   row: FailureEvidenceRow,
-  recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
+  {
+    recordFailureEvidenceAuditEvent,
+    transitions,
+  }: FailureEvidenceAuditedWrites,
 ): Promise<void> => {
   const evidence = caseLawIngestionFailureEvidence;
   const withdrawn =
@@ -500,8 +502,7 @@ const writeFailureEvidenceTx = async (
       .values({ ...row, ...observation })
       .onConflictDoNothing();
   }
-  await transitionRetainedEvidenceObservation({
-    tx,
+  await transitions.observe({
     evidence,
     observation: row,
     values: observation,
@@ -609,15 +610,12 @@ export const writeIngestionFailureRowsTx = async (
       }
       return left.row.observationOrder < right.row.observationOrder ? -1 : 1;
     });
-  await withFailureEvidenceRetryAudit(
-    tx,
-    async (recordFailureEvidenceAuditEvent) => {
-      for (const { row } of orderedEvidence) {
-        // db-await-in-loop: persist observations in stable record lock order
-        await writeFailureEvidenceTx(tx, row, recordFailureEvidenceAuditEvent);
-      }
-    },
-  );
+  await withFailureEvidenceRetryAudit(tx, async (writes) => {
+    for (const { row } of orderedEvidence) {
+      // db-await-in-loop: persist observations in stable record lock order
+      await writeFailureEvidenceTx(tx, row, writes);
+    }
+  });
   return Result.ok(
     evidenceRows.length === failures.length
       ? { type: "written" }

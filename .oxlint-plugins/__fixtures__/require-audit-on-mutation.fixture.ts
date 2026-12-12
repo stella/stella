@@ -3,9 +3,15 @@
 import { sql } from "drizzle-orm";
 
 import type { Transaction } from "@/api/db/root";
+import {
+  caseLawProvisionAdmission,
+  caseLawReconciliationItems,
+} from "@/api/db/schema";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { auditedPresignDownload as presign } from "@/api/lib/audited-download";
+import { replayRawWrite as rawReplay } from "@/api/lib/case-law/replay-write";
+import type { ProvisionBackfillSession } from "@/api/lib/case-law/provision-state-backfill/step";
 
 type Writer = {
   insert: (value: unknown) => unknown;
@@ -80,6 +86,44 @@ export const rawWriteConst = () => {
 export const rawUpdate = () => {
   // oxlint-disable-next-line require-audit-on-mutation/require-audit-on-mutation -- fixture: raw update with an interpolated table
   tx.execute(sql`UPDATE ${rawDelete} AS t SET id = 2`);
+};
+
+export const replayUpdate = async (transaction: Transaction) => {
+  const table = caseLawReconciliationItems;
+  const revisions = rawReplay({
+    table,
+    values: { attempts: 0 },
+    operation: { kind: "update" },
+    predicate: sql`${table.attempts} > 0`,
+    result: { kind: "rows", columns: sql`${table.id}` },
+  });
+  // oxlint-disable-next-line require-audit-on-mutation/require-audit-on-mutation -- fixture: stored replay statement uses a table alias
+  await revisions.execute({ kind: "drizzle", connection: transaction });
+};
+
+export const replayUpsert = async (connection: ProvisionBackfillSession) => {
+  const table = caseLawProvisionAdmission;
+  const statement = rawReplay({
+    table,
+    values: { revision: sql`excluded.revision` },
+    operation: {
+      kind: "upsert",
+      columns: [table.key, table.revision],
+      source: sql`VALUES ('global', 2)`,
+      target: [table.key],
+    },
+    predicate: sql`true`,
+  });
+  // oxlint-disable-next-line require-audit-on-mutation/require-audit-on-mutation -- fixture: stored replay statement uses the reserved session
+  await statement.execute({ kind: "session", connection });
+};
+
+export const replayUnknownTable = async (
+  transaction: Transaction,
+  table: typeof caseLawReconciliationItems,
+) => {
+  // oxlint-disable-next-line require-audit-on-mutation/require-audit-on-mutation -- fixture: table passed to an inline replay statement
+  await rawReplay({ table, values: { attempts: 0 }, operation: { kind: "update" }, predicate: sql`true` }).execute({ kind: "drizzle", connection: transaction });
 };
 
 export const localRecorderDoesNotCount = () => {

@@ -14,10 +14,7 @@ import {
   EVIDENCE_RETRY_HOLD_REASON,
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
-import {
-  classifyRetainedEvidence,
-  transitionRetainedEvidenceRetry,
-} from "@/api/lib/db/transitions";
+import { withRetainedEvidenceTransitions } from "@/api/lib/db/transitions";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -131,47 +128,47 @@ export const backfillLegacyFailureEvidenceRefusals = async (
       eq(evidence.observationOrder, row.observationOrder),
     ) ?? panic("Legacy evidence classification has no predicate");
   const checkedAt = new Date(now);
-  if (
-    row.payload === null &&
-    row.retryState !== EVIDENCE_RETRY_STATE.HELD &&
-    row.retryHoldReason === null
-  ) {
-    // The byte guard withheld this non-null capture. Keep it unclassified,
-    // but report the invalid input instead of leaving a row that cannot run.
-    const changed = await transitionRetainedEvidenceRetry({
-      tx,
+  return await withRetainedEvidenceTransitions(tx, async (transitions) => {
+    if (
+      row.payload === null &&
+      row.retryState !== EVIDENCE_RETRY_STATE.HELD &&
+      row.retryHoldReason === null
+    ) {
+      // The byte guard withheld this non-null capture. Keep it unclassified,
+      // but report the invalid input instead of leaving a row that cannot run.
+      const changed = await transitions.retry({
+        evidence,
+        predicate: sql`${predicate} AND ${evidence.retryHoldReason} IS NULL`,
+        from: row.retryState,
+        values: {
+          legacyRefusalCheckedAt: checkedAt,
+          retryState: EVIDENCE_RETRY_STATE.HELD,
+          retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.INVALID_EVIDENCE,
+          retryAt: null,
+          retryClaimOrder: null,
+        },
+      });
+      return { checked: changed ? 1 : 0, classified: 0 };
+    }
+    const changed = await transitions.classify({
       evidence,
-      predicate: sql`${predicate} AND ${evidence.retryHoldReason} IS NULL`,
-      from: row.retryState,
+      predicate,
       values: {
         legacyRefusalCheckedAt: checkedAt,
-        retryState: EVIDENCE_RETRY_STATE.HELD,
-        retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.INVALID_EVIDENCE,
-        retryAt: null,
-        retryClaimOrder: null,
+        ...(known
+          ? {
+              refusedTextRule: RTF_RESIDUE_RULE_ID,
+              refusedTextRuleVersion: sharedTextRuleVersion(
+                RTF_RESIDUE_RULE_ID,
+                null,
+              ),
+              retryClass: EVIDENCE_RETRY_CLASS.PERMANENT,
+            }
+          : {}),
       },
     });
-    return { checked: changed ? 1 : 0, classified: 0 };
-  }
-  const changed = await classifyRetainedEvidence({
-    tx,
-    evidence,
-    predicate,
-    values: {
-      legacyRefusalCheckedAt: checkedAt,
-      ...(known
-        ? {
-            refusedTextRule: RTF_RESIDUE_RULE_ID,
-            refusedTextRuleVersion: sharedTextRuleVersion(
-              RTF_RESIDUE_RULE_ID,
-              null,
-            ),
-            retryClass: EVIDENCE_RETRY_CLASS.PERMANENT,
-          }
-        : {}),
-    },
+    return changed
+      ? { checked: 1, classified: known ? 1 : 0 }
+      : { checked: 0, classified: 0 };
   });
-  return changed
-    ? { checked: 1, classified: known ? 1 : 0 }
-    : { checked: 0, classified: 0 };
 };
