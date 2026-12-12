@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+
+import {
+  deletedPaths,
+  workingTreePaths,
+} from "@stll/scripts/src/git-tracked-paths";
 
 const SOURCE_ROOT = path.resolve(import.meta.dir, "../..");
 // Insert-only owners may leave this list; new mutation owners must demonstrate
@@ -62,17 +68,29 @@ const classifyWriters = (source: string) => {
   });
 };
 
-test("every property content writer is insert-only or refuses file type transitions", async () => {
+test("every property content writer is insert-only or refuses file type transitions", () => {
   const inserts: string[] = [];
   const guarded: string[] = [];
   const unprotected: string[] = [];
-  for await (const file of new Bun.Glob("**/*.ts").scan({ cwd: SOURCE_ROOT })) {
-    if (file.includes(".test.") || file.startsWith("tests/")) {
+  // Git's inventory of the sources, new local files included; generated
+  // outputs Git ignores are not sources.
+  const deleted = new Set(deletedPaths(SOURCE_ROOT));
+  for (const file of workingTreePaths(SOURCE_ROOT)) {
+    if (
+      deleted.has(file) ||
+      !file.endsWith(".ts") ||
+      file.includes(".test.") ||
+      file.startsWith("tests/")
+    ) {
       continue;
     }
-    const classes = classifyWriters(
-      await Bun.file(path.join(SOURCE_ROOT, file)).text(),
-    );
+    const source = readFileSync(path.join(SOURCE_ROOT, file), "utf-8");
+    // Every write the classifier reads names the properties table, directly
+    // or through an alias imported as `properties as ...`.
+    if (!source.includes("properties")) {
+      continue;
+    }
+    const classes = classifyWriters(source);
     if (classes.includes("insert-only")) {
       inserts.push(file);
     }
