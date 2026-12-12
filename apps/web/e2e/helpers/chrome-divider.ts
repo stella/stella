@@ -1,6 +1,8 @@
 // The e2e tsconfig is node-only; the collector runs in the browser.
 /// <reference lib="dom" />
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+
+import { PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS } from "./wait-budgets";
 
 /**
  * Missing chrome dividers and content borders on the same boundary,
@@ -83,14 +85,22 @@ const collectChromeDividerProblems = (): string[] | null => {
   return problems;
 };
 
+const NO_SHELL =
+  "No workspace shell on the page, so the chrome divider was not checked";
+
 export const findChromeDividerProblems = async (
   page: Page,
+  shellTimeoutMs = PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS,
 ): Promise<string[]> => {
+  // A loading view can hold the page after its network goes quiet, so a
+  // single read may come before the shell mounts.
+  await expect(
+    page.locator('[data-slot="workspace-shell-top-bar"]'),
+    NO_SHELL,
+  ).toBeAttached({ timeout: shellTimeoutMs });
   const problems = await page.evaluate(collectChromeDividerProblems);
   if (problems === null) {
-    throw new Error(
-      "No workspace shell on the page, so the chrome divider was not checked",
-    );
+    throw new Error(NO_SHELL);
   }
   return problems;
 };
