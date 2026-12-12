@@ -3238,7 +3238,7 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "conflicts-resolve"],
-    "description": "Decide a document's SharePoint sync conflict, as sharepoint.conflicts.list lists it. Both versions stay in the document's history whatever the decision. kept_both also makes the refused version a new document beside this one, not linked to SharePoint; compared records that the two versions were compared (compare Word versions with documents.compare, base remoteVersionId and target localVersionId); dismissed keeps SharePoint's version alone. A conflict is decided once SharePoint's file is a version of the document; its decisions list what applies. Deciding a closed conflict again changes nothing and answers already_resolved. Refused while the matter is archived.",
+    "description": "Decide a document's SharePoint sync conflict, as sharepoint.conflicts.list lists it. Both versions stay in the document's history whatever the decision. kept_both also makes the refused version a new document beside this one, not linked to SharePoint; compared records that the two versions were compared (compare Word versions with documents.compare, base remoteVersionId and target localVersionId); dismissed closes it and leaves the document as it is. compared waits until SharePoint's file is a version of the document; its decisions list what applies now. Deciding a closed conflict again changes nothing and answers already_resolved. Refused while the matter is archived.",
     "name": "capability:sharepoint.conflicts.resolve",
     "title": "sharepoint.conflicts.resolve"
   },

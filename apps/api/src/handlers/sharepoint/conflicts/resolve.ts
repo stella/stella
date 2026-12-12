@@ -10,7 +10,8 @@ import {
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { entities } from "@/api/db/schema";
+import { entities, workspaces } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   conflictNotFoundError,
@@ -34,6 +35,7 @@ import {
 } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import {
   documentWriteRefusal,
   documentWriteRefusalHandlerError,
@@ -65,10 +67,11 @@ const config = {
     "beside this one, not linked to SharePoint; compared records that the " +
     "two versions were compared (compare Word versions with " +
     "documents.compare, base remoteVersionId and target localVersionId); " +
-    "dismissed keeps SharePoint's version alone. A conflict is decided once " +
-    "SharePoint's file is a version of the document; its decisions list " +
-    "what applies. Deciding a closed conflict again changes nothing and " +
-    "answers already_resolved. Refused while the matter is archived.",
+    "dismissed closes it and leaves the document as it is. compared waits " +
+    "until SharePoint's file is a version of the document; its decisions " +
+    "list what applies now. Deciding a closed conflict again changes " +
+    "nothing and answers already_resolved. Refused while the matter is " +
+    "archived.",
   permissions: { workspace: ["read"], entity: ["create", "update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: entityFileRealtimeUpdates,
@@ -109,10 +112,27 @@ type KeepBothOptions = {
 
 type KeptDocument = { entityId: SafeId<"entity">; fileName: string };
 
+type ConflictView = ReturnType<typeof conflictView>;
+
+/** The conflict as the decision's own transaction leaves it. */
+const readView = async (
+  tx: Transaction,
+  scope: { workspaceId: SafeId<"workspace">; entityId: SafeId<"entity"> },
+  conflictId: SafeId<"sharepointSyncConflict">,
+): Promise<ConflictView | null> => {
+  const conflict = await readConflict(tx, { ...scope, conflictId });
+  return conflict === null
+    ? null
+    : conflictView(conflict, await readConflictFiles(tx, scope, [conflict]));
+};
+
+type KeptBoth = { document: KeptDocument; conflict: ConflictView };
+
 /**
- * The refused version as a new document beside the linked one; null when
- * another decision closed the conflict first. The conflict resolves in the
- * new document's transaction, so that decision rolls the document back.
+ * The refused version as a new document beside the linked one, with the
+ * conflict as that transaction resolved it; null when another decision
+ * closed the conflict first. The conflict resolves in the new document's
+ * transaction, so that decision rolls the document back.
  */
 const keepBoth = async ({
   recorder,
@@ -122,7 +142,7 @@ const keepBoth = async ({
   conflict,
   local,
   parentId,
-}: KeepBothOptions): Promise<Result<KeptDocument | null, HandlerError>> => {
+}: KeepBothOptions): Promise<Result<KeptBoth | null, HandlerError>> => {
   const { organizationId, workspaceId, recordAuditEvent } = recorder;
   const scanned = await readEntityVersionFile(
     {
@@ -144,7 +164,10 @@ const keepBoth = async ({
   // The copy holds bytes stored and scanned before, so their stored
   // attribute and warnings carry over.
   const scanWarnings = local.content.scanWarnings;
-  const race = { decidedFirst: false };
+  const decision: { conflict: ConflictView | null; decidedFirst: boolean } = {
+    conflict: null,
+    decidedFirst: false,
+  };
   const created = await Result.tryPromise(
     async () =>
       await createEntityFromBuffer({
@@ -171,16 +194,23 @@ const keepBoth = async ({
             },
           });
           if (!resolved) {
-            race.decidedFirst = true;
+            decision.decidedFirst = true;
             // The document writer reclaims the rolled-back document's bytes.
             tx.rollback();
           }
+          // Read here: once this commits, an unlink may delete the conflict
+          // before a later read finds it.
+          decision.conflict = await readView(
+            tx,
+            { workspaceId, entityId: conflict.entityId },
+            conflict.id,
+          );
         },
       }),
   );
   if (Result.isError(created)) {
     if (
-      race.decidedFirst &&
+      decision.decidedFirst &&
       created.error.cause instanceof TransactionRollbackError
     ) {
       return Result.ok(null);
@@ -198,8 +228,22 @@ const keepBoth = async ({
   }
   return created.value
     .mapError(driveItemStoreFailure)
-    .map(({ entityId, fileName }) => ({ entityId, fileName }));
+    .map(({ entityId, fileName }): KeptBoth => ({
+      document: { entityId, fileName },
+      conflict:
+        decision.conflict ??
+        panic("A committed keep-both decision read its conflict"),
+    }));
 };
+
+const WORKSPACE_INACTIVE = { type: "workspace-inactive" } as const;
+
+/** What the decision did, with the conflict as it then stood. */
+const answer = (
+  result: SyncConflictResolveResult,
+  conflict: ConflictView,
+  keptDocument: KeptDocument | null = null,
+) => ({ result, conflict, keptDocument });
 
 const resolveSharepointConflict = createSafeHandler(
   config,
@@ -219,15 +263,12 @@ const resolveSharepointConflict = createSafeHandler(
     yield* Result.await(
       assertSharepointConnectionEnabled({ organizationId, safeDb }),
     );
-    if (
-      !workspaceAcceptsWrites((await getWorkspaceAccess(workspaceId))?.status)
-    ) {
-      return Result.err(
+    const workspaceInactive = () =>
+      Result.err(
         documentWriteRefusalHandlerError(
           documentWriteRefusal("workspace-not-active"),
         ),
       );
-    }
     const scope = { workspaceId, entityId };
     const readDecidable = async () =>
       await safeDb(async (tx) => {
@@ -238,19 +279,17 @@ const resolveSharepointConflict = createSafeHandler(
         const files = await readConflictFiles(tx, scope, [conflict]);
         return { conflict, files };
       });
-    /** What the decision did, with the conflict as it now stands. */
-    const answer = async (
-      result: SyncConflictResolveResult,
-      keptDocument: KeptDocument | null,
-    ) =>
+    /** A decision another member took first, with the conflict as it stands. */
+    const alreadyResolved = async () =>
       (await readDecidable()).andThen((after) =>
         after === null
           ? Result.err(conflictNotFoundError())
-          : Result.ok({
-              result,
-              conflict: conflictView(after.conflict, after.files),
-              keptDocument,
-            }),
+          : Result.ok(
+              answer(
+                SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved,
+                conflictView(after.conflict, after.files),
+              ),
+            ),
       );
 
     const found = yield* Result.await(readDecidable());
@@ -259,9 +298,11 @@ const resolveSharepointConflict = createSafeHandler(
     }
     const { conflict, files } = found;
     if (conflict.status === SHAREPOINT_SYNC_CONFLICT_STATUS.resolved) {
-      return await answer(
-        SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved,
-        null,
+      return Result.ok(
+        answer(
+          SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved,
+          conflictView(conflict, files),
+        ),
       );
     }
     const refusal = decisionRefusal(conflict, files, resolution);
@@ -278,25 +319,68 @@ const resolveSharepointConflict = createSafeHandler(
     switch (resolution) {
       case SHAREPOINT_SYNC_CONFLICT_DECISION.compared:
       case SHAREPOINT_SYNC_CONFLICT_DECISION.dismissed: {
-        const resolved = yield* Result.await(
-          safeDb(
-            async (tx) =>
-              await resolveSyncConflict(tx, {
-                recorder,
-                link,
-                conflictId,
-                closing: { resolution },
-              }),
-          ),
+        const decided = yield* Result.await(
+          safeDb(async (tx) => {
+            // The matter's row is held while the conflict closes, so an
+            // archive either waits for the decision or refuses it.
+            const held = await withAggregateRowQuery({
+              tx,
+              aggregate: "workspace",
+              id: { id: workspaceId, organizationId },
+              mode: "share",
+              select: (lockTx) =>
+                lockTx
+                  .select({
+                    id: workspaces.id,
+                    organizationId: workspaces.organizationId,
+                    status: workspaces.status,
+                  })
+                  .from(workspaces),
+            });
+            if (!workspaceAcceptsWrites(held.rows.at(0)?.status)) {
+              return WORKSPACE_INACTIVE;
+            }
+            const resolved = await resolveSyncConflict(tx, {
+              recorder,
+              link,
+              conflictId,
+              closing: { resolution },
+            });
+            const view = await readView(tx, scope, conflictId);
+            return view === null
+              ? null
+              : {
+                  type: "decided" as const,
+                  result: resolved
+                    ? SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved
+                    : SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved,
+                  view,
+                };
+          }),
         );
-        return await answer(
-          resolved
-            ? SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved
-            : SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved,
-          null,
-        );
+        if (decided === null) {
+          return Result.err(conflictNotFoundError());
+        }
+        switch (decided.type) {
+          case WORKSPACE_INACTIVE.type:
+            return workspaceInactive();
+          case "decided":
+            return Result.ok(answer(decided.result, decided.view));
+          default:
+            decided satisfies never;
+            return panic("Unhandled SharePoint conflict decision outcome");
+        }
       }
       case SHAREPOINT_SYNC_CONFLICT_DECISION.keptBoth: {
+        // Read before the copy; the new document's own transaction checks
+        // the matter again under its lock.
+        if (
+          !workspaceAcceptsWrites(
+            (await getWorkspaceAccess(workspaceId))?.status,
+          )
+        ) {
+          return workspaceInactive();
+        }
         // `decisionRefusal` answered that the history still holds the version.
         const local =
           files.get(conflict.localVersionId) ??
@@ -332,12 +416,15 @@ const resolveSharepointConflict = createSafeHandler(
             parentId: document.parentId,
           }),
         );
-        return await answer(
-          kept === null
-            ? SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.alreadyResolved
-            : SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
-          kept,
-        );
+        return kept === null
+          ? await alreadyResolved()
+          : Result.ok(
+              answer(
+                SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT.resolved,
+                kept.conflict,
+                kept.document,
+              ),
+            );
       }
       default:
         resolution satisfies never;
