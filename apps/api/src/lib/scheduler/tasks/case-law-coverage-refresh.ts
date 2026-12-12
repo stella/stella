@@ -43,7 +43,7 @@ import {
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 /** The coverage computation answered with a message instead of a catalogue. */
-export class CoverageCatalogueUnreadable extends TaggedError(
+class CoverageCatalogueUnreadable extends TaggedError(
   "CoverageCatalogueUnreadable",
 )<{
   message: string;

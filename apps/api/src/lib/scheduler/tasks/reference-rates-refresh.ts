@@ -25,7 +25,7 @@ export const REFRESH_REFERENCE_RATES_TASK = "referenceRates.refresh" as const;
  * Every series that failed did so because its publisher did not answer or
  * could not serve the request now; the next run reads them again.
  */
-export class ReferenceRatePublisherUnavailable extends TaggedError(
+class ReferenceRatePublisherUnavailable extends TaggedError(
   "ReferenceRatePublisherUnavailable",
 )<{
   message: string;
