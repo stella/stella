@@ -125,6 +125,7 @@ import type { ParseEcjDecisionInput } from "@stll/case-law-parsers/eu-ecj";
 import {
   ecjConverterVersion,
   ecjDocumentHtml,
+  ecjIsSimplifiedHtml,
   ecjKeywordSpacingNeedsVerbatim,
   ecjStatesKeywordChain,
   parseEcjDecisionHtml,
@@ -150,7 +151,11 @@ import { sanitizeErrorForOutput } from "@stll/errors";
 import { load } from "@stll/html";
 // parser-output-unchanged: error output projection only; parsed decision fields are unchanged.
 // parser-output-unchanged: imports the document AST from its package owner
-import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
+import {
+  type Block,
+  type DocumentAst,
+  hasUsableAst,
+} from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
@@ -931,6 +936,7 @@ type FetchManifestationOptions = {
   celex: string;
   lang: EcjLanguage;
   signal: AbortSignal;
+  accept?: (typeof DOCUMENT_MEDIA_TYPES)[number];
 };
 
 /** Shortest plausible decision; below this the response is not a document. */
@@ -945,7 +951,8 @@ const MIN_DOCUMENT_LENGTH = 100;
  * rather than to its size.
  */
 const XHTML_MEDIA_TYPE = "application/xhtml+xml";
-const DOCUMENT_MEDIA_TYPES = [XHTML_MEDIA_TYPE, "text/html"] as const;
+const HTML_MEDIA_TYPE = "text/html";
+const DOCUMENT_MEDIA_TYPES = [XHTML_MEDIA_TYPE, HTML_MEDIA_TYPE] as const;
 
 /**
  * How many of a manifestation's items to try once negotiation has failed.
@@ -1185,6 +1192,7 @@ const fetchManifestation = async ({
   celex,
   lang,
   signal,
+  accept = XHTML_MEDIA_TYPE,
 }: FetchManifestationOptions): Promise<FetchManifestationResult> => {
   const contentUrl = `${CELLAR_CONTENT_BASE}/${manifestationId}`;
   const fetched = await Result.tryPromise({
@@ -1195,7 +1203,7 @@ const fetchManifestation = async ({
         // always the first: older works expose it at a later ordinal, so a
         // fixed item number 404s on documents Cellar does serve.
         addresses: [
-          { resource: manifestationId, accept: XHTML_MEDIA_TYPE },
+          { resource: manifestationId, accept },
           ...Array.from(
             { length: MAX_MANIFESTATION_ITEMS },
             (_unused, index): ManifestationAddress => ({
@@ -1470,7 +1478,12 @@ const buildPendingVariant = async ({
     if (signal.aborted) {
       break;
     }
-    const decision = await buildLiveDecision(binding, signal, partRead);
+    const decision = await buildLiveDecision({
+      binding,
+      signal,
+      partRead,
+      variants: bindings,
+    });
     if (partRead.pending !== undefined) {
       return decision;
     }
@@ -3288,11 +3301,228 @@ const recordEcjPartResolution = (
     formexPartRead(formex, noticeOmitsFormex).type !== "unavailable";
 };
 
-const buildLiveDecision = async (
+const matchingCourtHtmlBinding = (
   binding: SparqlResult,
-  signal: AbortSignal,
-  partRead?: EcjPartRead,
-): Promise<IngestionResult | undefined> => {
+  variants: readonly SparqlResult[],
+  manifestations: readonly EcjNoticeManifestation[] | undefined,
+): SparqlResult | undefined => {
+  // Both items must belong to this exact branch notice. Competing eligible
+  // HTML renditions do not prove which one completes the simplified item.
+  if (
+    !manifestations?.some(
+      ({ uri, type }) =>
+        uri === binding.manifestation.value && type === "xhtml",
+    )
+  ) {
+    return undefined;
+  }
+  const eligible = variants.filter(
+    (variant) =>
+      variant.celex.value === binding.celex.value &&
+      variant.language.value === binding.language.value &&
+      variant.ecli.value === binding.ecli.value &&
+      variant.date.value === binding.date.value &&
+      variant.type.value === binding.type.value &&
+      variant.manifestationType?.value === "html" &&
+      manifestations.some(
+        ({ uri, type }) =>
+          uri === variant.manifestation.value && type === "html",
+      ),
+  );
+  return eligible.length === 1 ? eligible.at(0) : undefined;
+};
+
+type CompleteManifestationOptions = {
+  original: ManifestationDocument;
+  binding: SparqlResult;
+  variants: readonly SparqlResult[];
+  facts: EcjNoticeFacts | undefined;
+  signal: AbortSignal;
+};
+
+/**
+ * A simplified XHTML item can omit the title and closing matter of its source
+ * HTML. A named CELEX publisher refetch visits this selection; re-parsing stored
+ * bytes only reads the manifestation already kept in the envelope.
+ */
+const completeCourtManifestation = async ({
+  original,
+  binding,
+  variants,
+  facts,
+  signal,
+}: CompleteManifestationOptions): Promise<{
+  served: ManifestationDocument;
+  selectedBinding: SparqlResult;
+}> => {
+  const keep = { served: original, selectedBinding: binding };
+  if (variants.length < 2 || !ecjIsSimplifiedHtml(original.html)) {
+    return keep;
+  }
+  const alternate = matchingCourtHtmlBinding(
+    binding,
+    variants,
+    facts?.manifestations,
+  );
+  if (alternate === undefined) {
+    return keep;
+  }
+  const lang = toEcjLanguage(alternate.language.value);
+  const manifestationId = toCellarManifestationId(
+    alternate.manifestation.value,
+  );
+  const court = ecjStatedCourt({
+    ecli: alternate.ecli.value,
+    facts,
+    bibliography: undefined,
+    court: undefined,
+  });
+  if (
+    lang === undefined ||
+    manifestationId === undefined ||
+    court === undefined
+  ) {
+    return keep;
+  }
+  const candidate = await fetchManifestation({
+    manifestationId,
+    celex: alternate.celex.value,
+    lang,
+    accept: HTML_MEDIA_TYPE,
+    signal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(MANIFESTATION_LOOKUP_TIMEOUT),
+    ]),
+  });
+  signal.throwIfAborted();
+  if (Result.isError(candidate)) {
+    throw candidate.error;
+  }
+  if (
+    candidate.value === undefined ||
+    ecjIsSimplifiedHtml(candidate.value.html)
+  ) {
+    return keep;
+  }
+  const parseInput = {
+    caseNumber: celexToCaseNumber(alternate.celex.value),
+    ecli: alternate.ecli.value,
+    court,
+    decisionDate: alternate.date.value,
+    decisionType: ecjDecisionType(alternate),
+    sourceUrl: eurLexSourceUrl(lang, alternate.celex.value),
+    language: ecjRowLanguage(lang),
+    celex: alternate.celex.value,
+  };
+  const simplified = parseManifestation({ ...parseInput, html: original.html });
+  const full = parseManifestation({
+    ...parseInput,
+    html: candidate.value.html,
+  });
+  return hasUsableAst(full.documentAst) &&
+    hasUsableAst(simplified.documentAst) &&
+    isCompleteCourtManifestation(
+      simplified.documentAst.blocks,
+      full.documentAst.blocks,
+    )
+    ? { served: candidate.value, selectedBinding: alternate }
+    : keep;
+};
+
+// The two layouts can space punctuation and inline emphasis
+// differently. Require the complete document to cover each published paragraph
+// in order, even where it marks a flat paragraph as a heading.
+const comparableManifestationText = (text: string): string =>
+  text.replaceAll(/\s+/gu, "");
+
+const containsPublishedParagraphs = (
+  simplified: readonly Block[],
+  full: readonly Block[],
+): boolean => {
+  const expected = simplified.flatMap((block) =>
+    block.type === "paragraph"
+      ? [comparableManifestationText(block.plainText)]
+      : [],
+  );
+  let index = 0;
+  for (const block of full) {
+    if (comparableManifestationText(block.plainText) === expected.at(index)) {
+      index += 1;
+    }
+  }
+  return index === expected.length;
+};
+
+const isCompleteCourtManifestation = (
+  simplified: readonly Block[],
+  full: readonly Block[],
+): boolean => {
+  const holdings = (blocks: readonly Block[]) =>
+    blocks.flatMap((block) =>
+      block.type === "paragraph" && block.role === "holding"
+        ? [comparableManifestationText(block.plainText)]
+        : [],
+    );
+  const numbers = (blocks: readonly Block[]) =>
+    blocks.flatMap((block) =>
+      block.type === "paragraph" && block.number !== undefined
+        ? [block.number]
+        : [],
+    );
+  const existingHoldings = holdings(simplified);
+  const replacements = holdings(full);
+  const oldNumbering = numbers(simplified);
+  const newNumbering = numbers(full);
+  return (
+    existingHoldings.length > 0 &&
+    existingHoldings.length === replacements.length &&
+    existingHoldings.every(
+      (holding, index) => holding === replacements.at(index),
+    ) &&
+    oldNumbering.length > 0 &&
+    oldNumbering.length === newNumbering.length &&
+    oldNumbering.every((number, index) => number === newNumbering.at(index)) &&
+    containsPublishedParagraphs(simplified, full) &&
+    !simplified.some(
+      (block) => block.type === "heading" && block.role === "decision-title",
+    ) &&
+    full.some(
+      (block) => block.type === "heading" && block.role === "decision-title",
+    ) &&
+    full.some(
+      (block) => block.type === "paragraph" && block.role === "signature",
+    )
+  );
+};
+
+const capturedNoticeStateParts = (
+  noticeRead: EcjNoticeRead | undefined,
+  noticeFault: ReturnType<typeof pendingEcjPartOutcome> | undefined,
+): SourceRawParts => {
+  if (noticeRead === undefined) {
+    return {
+      [RAW_PART.NOTICE_STATE]: "notice:pending",
+      [RAW_PART.NOTICE_PENDING_CAUSE]: JSON.stringify(noticeFault),
+    };
+  }
+  return noticeRead.type === "refused"
+    ? { [RAW_PART.NOTICE_STATE]: `notice:refused:${noticeRead.status}` }
+    : {};
+};
+
+type BuildLiveDecisionOptions = {
+  binding: SparqlResult;
+  signal: AbortSignal;
+  partRead?: EcjPartRead;
+  variants?: readonly SparqlResult[];
+};
+
+const buildLiveDecision = async ({
+  binding,
+  signal,
+  partRead,
+  variants = [],
+}: BuildLiveDecisionOptions): Promise<IngestionResult | undefined> => {
   const celex = binding.celex.value;
   const ecli = binding.ecli.value;
   const date = binding.date.value;
@@ -3355,10 +3585,15 @@ const buildLiveDecision = async (
       const noticeRead = noticeResult.isOk() ? noticeResult.value : undefined;
       const notice =
         noticeRead?.type === "present" ? noticeRead.xml : undefined;
-      const manifestations =
-        notice === undefined
-          ? undefined
-          : parseEcjNotice(notice).manifestations;
+      const facts = notice === undefined ? undefined : parseEcjNotice(notice);
+      const manifestations = facts?.manifestations;
+      const selected = await completeCourtManifestation({
+        original: served,
+        binding,
+        variants,
+        facts,
+        signal,
+      });
       const formexRead =
         manifestations === undefined
           ? undefined
@@ -3398,7 +3633,7 @@ const buildLiveDecision = async (
         manifestations,
       );
       return Result.ok({
-        served,
+        ...selected,
         noticeRead,
         noticeFault: noticeResult.isErr()
           ? pendingEcjPartOutcome(noticeResult.error)
@@ -3432,24 +3667,19 @@ const buildLiveDecision = async (
   if (fetched.value === undefined) {
     return undefined;
   }
-  const { served, noticeRead, notice, noticeFault, formexResult } =
-    fetched.value;
+  const {
+    served,
+    selectedBinding,
+    noticeRead,
+    notice,
+    noticeFault,
+    formexResult,
+  } = fetched.value;
   const formex =
     formexResult?.type === "fetched" ? formexResult.formex : undefined;
-  const noticePart = ((): SourceRawParts => {
-    if (noticeRead === undefined) {
-      return {
-        [RAW_PART.NOTICE_STATE]: "notice:pending",
-        [RAW_PART.NOTICE_PENDING_CAUSE]: JSON.stringify(noticeFault),
-      };
-    }
-    return noticeRead.type === "refused"
-      ? { [RAW_PART.NOTICE_STATE]: `notice:refused:${noticeRead.status}` }
-      : {};
-  })();
   const parts = {
     ...ecjRawParts({
-      binding,
+      binding: selectedBinding,
       html: served.html,
       notice,
       formex,
@@ -3461,7 +3691,7 @@ const buildLiveDecision = async (
     ...(formexResult?.type === "pending"
       ? { [RAW_PART.FORMEX_PENDING_CAUSE]: JSON.stringify(formexResult.cause) }
       : {}),
-    ...noticePart,
+    ...capturedNoticeStateParts(noticeRead, noticeFault),
     ...(formexResult !== undefined && formexResult.type !== "fetched"
       ? {
           [RAW_PART.FORMEX_STATE]:
@@ -3494,7 +3724,7 @@ export const buildDecision = async (
   binding: SparqlResult,
   signal: AbortSignal,
 ): Promise<IngestionResult | undefined> =>
-  await buildLiveDecision(binding, signal);
+  await buildLiveDecision({ binding, signal });
 
 // -- Date helpers --
 

@@ -1190,10 +1190,16 @@ describe("ecjListingIdentity", () => {
   test("keys a variant on its CELEX and the stored language tag", () => {
     expect(
       ecjListingIdentity({ celex: "62021CJ0128", language: "EN" }),
-    ).toEqual({ type: "document", sourceDocumentId: "62021CJ0128:en" });
+    ).toEqual({
+      type: "document",
+      sourceDocumentId: "62021CJ0128:en",
+    });
     expect(
       ecjListingIdentity({ celex: "62023TJ0201", language: "MT" }),
-    ).toEqual({ type: "document", sourceDocumentId: "62023TJ0201:mt" });
+    ).toEqual({
+      type: "document",
+      sourceDocumentId: "62023TJ0201:mt",
+    });
   });
 
   test("the key it produces fits the ledger and reads back", () => {
@@ -1241,7 +1247,10 @@ describe("ecjListingIdentity", () => {
     // still one document.
     expect(
       ecjListingIdentity({ celex: "62021XX0128", language: "EN" }),
-    ).toEqual({ type: "document", sourceDocumentId: "62021XX0128:en" });
+    ).toEqual({
+      type: "document",
+      sourceDocumentId: "62021XX0128:en",
+    });
   });
 
   test("a CELEX no store can hold keys nothing", () => {
@@ -1578,6 +1587,174 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
     }
     expect(outcome.decision.documentUrl).toContain(EN_MANIFESTATION_ID);
   });
+
+  test.each([
+    "full primary",
+    "confirmed alternate",
+    "notice identity mismatch",
+    "listing identity disagreement",
+    "ruling mismatch",
+    "numbered grounds mismatch",
+    "unavailable alternate",
+    "rate-limited alternate",
+  ])(
+    "retains the complete Court HTML only for a verified manifestation (%s)",
+    async (scenario) => {
+      const simplifiedBinding = {
+        ...enBinding,
+        manifestationType: { type: "literal", value: "xhtml" },
+      };
+      const fullBinding = {
+        ...withManifestation(firstFixtureBinding, {
+          cellarLanguage: "ENG",
+          manifestationId: FR_MANIFESTATION_ID,
+        }),
+        manifestationType: { type: "literal", value: "html" },
+        date:
+          scenario === "listing identity disagreement"
+            ? { ...enBinding.date, value: "2024-01-19" }
+            : enBinding.date,
+      };
+      const points = ["First point of law.", "Second point.", "Third point."];
+      const simplified = `<html><head><meta content="html-simplified; charset=utf-8" http-equiv="content-type"></head><body>
+      <div class="listNotice"><div class="texte">
+      <a name="MO"></a><h2>Grounds</h2>
+      ${points.map((text, index) => `<p>${index + 1}. ${text}</p>`).join("")}
+      <a name="DI"></a><h2>Operative part</h2><p>1. Dismisses the action.</p>
+      </div></div></body></html>`;
+      const disposition =
+        scenario === "ruling mismatch"
+          ? "Allows the action."
+          : "Dismisses the action.";
+      const fullPoints =
+        scenario === "numbered grounds mismatch"
+          ? ["First point of law.", "Abridged.", "Third point."]
+          : points;
+      const formattedPoints = fullPoints.map((text) =>
+        text.replace("point of law", "<em>point </em>of law"),
+      );
+      const full = `<html><body>
+      <p class="C19Centre">Judgment of the Court</p>
+      <p class="C19Centre">18 January 2024</p>
+      <p class="C71Indicateur">(Subject matter)</p>
+      ${formattedPoints.map((text, index) => `<p class="C01PointnumeroteAltN"><a name="point${index + 1}">${index + 1}</a> ${text}</p>`).join("")}
+      <p class="C48DispositifIntroduction">On those grounds,</p>
+      <p class="C08Dispositif">1. ${disposition}</p>
+      <table><tr><td><p class="C77Signatures">Judge A.</p></td></tr></table>
+      </body></html>`;
+      const noticeXml = `<NOTICE><WORK><URI><IDENTIFIER>work</IDENTIFIER></URI></WORK>
+      <EXPRESSION><URI><IDENTIFIER>expression</IDENTIFIER></URI></EXPRESSION>
+      <MANIFESTATION manifestation-type="xhtml"><URI><VALUE>${simplifiedBinding.manifestation.value}</VALUE></URI></MANIFESTATION>
+      ${scenario === "notice identity mismatch" ? "" : `<MANIFESTATION manifestation-type="html"><URI><VALUE>${fullBinding.manifestation.value}</VALUE></URI></MANIFESTATION>`}
+      </NOTICE>`;
+      const bindings =
+        scenario === "full primary"
+          ? [fullBinding]
+          : [simplifiedBinding, fullBinding];
+      testFetchState.set(
+        asFetchMock(
+          mock((input: string | URL | Request, init?: RequestInit) => {
+            const url = requestUrl(input);
+            if (url.includes("sparql")) {
+              return Promise.resolve(Response.json({ results: { bindings } }));
+            }
+            if (isNoticeRequest(url)) {
+              return Promise.resolve(
+                new Response(noticeXml, {
+                  headers: { "Content-Type": "application/xml;notice=branch" },
+                }),
+              );
+            }
+            if (url.endsWith(EN_MANIFESTATION_ID)) {
+              return Promise.resolve(
+                new Response(simplified, {
+                  headers: { "Content-Type": "application/xhtml+xml" },
+                }),
+              );
+            }
+            if (
+              url.endsWith(FR_MANIFESTATION_ID) &&
+              scenario === "rate-limited alternate"
+            ) {
+              return Promise.resolve(
+                new Response(null, {
+                  status: 429,
+                  headers: { "Retry-After": "3" },
+                }),
+              );
+            }
+            if (
+              url.endsWith(FR_MANIFESTATION_ID) &&
+              scenario !== "unavailable alternate"
+            ) {
+              if (scenario !== "full primary") {
+                expect(new Headers(init?.headers).get("accept")).toBe(
+                  "text/html",
+                );
+              }
+              return Promise.resolve(
+                new Response(full, {
+                  headers: { "Content-Type": "text/html" },
+                }),
+              );
+            }
+            return Promise.resolve(new Response(null, { status: 404 }));
+          }),
+        ),
+      );
+      const reconciled = reconciliation.buildDecision({
+        celex: enBinding.celex.value,
+        language: "EN",
+      });
+      if (scenario === "rate-limited alternate") {
+        expect(await rejectionOf(reconciled)).toBeInstanceOf(
+          PublisherRateLimitRefusalError,
+        );
+        return;
+      }
+      const outcome = await reconciled;
+      if (
+        outcome.type !== "built" ||
+        !hasUsableAst(outcome.decision.documentAst)
+      ) {
+        throw new TypeError(
+          `Expected a document with an AST, got ${outcome.type}`,
+        );
+      }
+      const { documentAst, documentUrl, sourceRaw } = outcome.decision;
+      const upgraded =
+        scenario === "confirmed alternate" || scenario === "full primary";
+      expect(
+        documentAst.blocks.find(
+          (block) => block.type === "paragraph" && block.number === 1,
+        )?.plainText,
+      ).toBe("First point of law.");
+      expect(documentUrl).toContain(
+        upgraded ? FR_MANIFESTATION_ID : EN_MANIFESTATION_ID,
+      );
+      expect(decodeSourceRawEnvelope(sourceRaw ?? "")?.["document"]).toBe(
+        upgraded ? full : simplified,
+      );
+      expect(
+        documentAst.blocks.some(
+          (block) => block.type === "paragraph" && block.role === "signature",
+        ),
+      ).toBe(upgraded);
+      expect(
+        documentAst.blocks.some(
+          (block) =>
+            block.type === "heading" && block.role === "decision-title",
+        ),
+      ).toBe(upgraded);
+      expect(
+        documentAst.blocks
+          .filter(
+            (block) => block.type === "paragraph" && block.role === "holding",
+          )
+          .map((block) => block.plainText),
+      ).toEqual(["1. Dismisses the action."]);
+    },
+  );
 
   test("reports a variant the publisher lists but does not serve", async () => {
     installSparqlMock({ bindings: [enBinding, frBinding], served: [] });
