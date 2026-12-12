@@ -125,18 +125,43 @@ const ConsultOverallStatusIcon = ({
   }
 };
 
-const formatConsultDuration = (durationMs: number): string => {
+const formatConsultDuration = (
+  durationMs: number,
+  format: ReturnType<typeof useFormatter>,
+): string => {
   const seconds = durationMs / 1000;
   if (seconds < 10) {
-    return `${seconds.toFixed(1)}s`;
+    return format.number(seconds, {
+      style: "unit",
+      unit: "second",
+      unitDisplay: "narrow",
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
   }
   const totalSeconds = Math.round(seconds);
   if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
+    return format.number(totalSeconds, {
+      style: "unit",
+      unit: "second",
+      unitDisplay: "narrow",
+    });
   }
   const minutes = Math.floor(totalSeconds / 60);
   const remSeconds = totalSeconds % 60;
-  return remSeconds === 0 ? `${minutes}m` : `${minutes}m ${remSeconds}s`;
+  const formattedMinutes = format.number(minutes, {
+    style: "unit",
+    unit: "minute",
+    unitDisplay: "narrow",
+  });
+  if (remSeconds === 0) {
+    return formattedMinutes;
+  }
+  return `${formattedMinutes} ${format.number(remSeconds, {
+    style: "unit",
+    unit: "second",
+    unitDisplay: "narrow",
+  })}`;
 };
 
 const ConsultWorkerStatusIndicator = ({
@@ -145,13 +170,14 @@ const ConsultWorkerStatusIndicator = ({
   worker: ChatConsultWorkerRecord;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
   switch (worker.status) {
     case CHAT_CONSULT_WORKER_STATUS.working:
       return (
         <span className="inline-flex shrink-0 items-center gap-1.5">
           {worker.attempt !== undefined && worker.attempt > 1 && (
             <span className="text-muted-foreground text-2xs tabular-nums">
-              #{worker.attempt}
+              #{format.number(worker.attempt)}
             </span>
           )}
           <Loader
@@ -166,7 +192,7 @@ const ConsultWorkerStatusIndicator = ({
         <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs">
           {worker.durationMs !== undefined && (
             <span className="tabular-nums">
-              {formatConsultDuration(worker.durationMs)}
+              {formatConsultDuration(worker.durationMs, format)}
             </span>
           )}
           <CheckIcon
@@ -180,7 +206,7 @@ const ConsultWorkerStatusIndicator = ({
         <span className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs">
           {worker.durationMs !== undefined && (
             <span className="tabular-nums">
-              {formatConsultDuration(worker.durationMs)}
+              {formatConsultDuration(worker.durationMs, format)}
             </span>
           )}
           <span>{t(CONSULT_ERROR_LABEL_KEY[worker.errorCode])}</span>
