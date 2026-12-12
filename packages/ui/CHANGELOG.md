@@ -1,5 +1,19 @@
 # @stll/ui
 
+## 0.111.0
+
+### Minor Changes
+
+- [#10681](https://github.com/stella/stella/pull/10681) [`272f707`](https://github.com/stella/stella/commit/272f707b2d6ec145cd22898567946780becda96b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Button` takes `pressableWhenDisabled`: a disabled button with a `disabledReason` (or a tooltip) still reads as unavailable, with the reason as its tooltip and accessible description, but its pointer and key handlers run, for a control whose press is the way out of its disabled state. A loading button never takes presses.
+
+### Patch Changes
+
+- [#10671](https://github.com/stella/stella/pull/10671) [`b5bfe76`](https://github.com/stella/stella/commit/b5bfe76dc13c5fd798ea35bede3dde4b5a87e270) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An input inside `InputGroup` is padded on every side that has no inline addon, so its text no longer sits on the border next to a lone trailing or leading addon. Search inputs keep the start padding that clears their icon. Small-size addon padding now follows the input's own size, not a small ancestor such as a small dialog.
+
+- [#10715](https://github.com/stella/stella/pull/10715) [`47bf451`](https://github.com/stella/stella/commit/47bf451f03541c0ab4db2f3cc075c8cf8e9339da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Size prose court badges in `em` units and align document identity badges to the text baseline.
+
+- [#10515](https://github.com/stella/stella/pull/10515) [`9ed1ed1`](https://github.com/stella/stella/commit/9ed1ed1cb7ed92a61c8397c532ddf5a79bfdaa48) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `lucide-react` to `1.87.0`.
+
 ## 0.110.0
 
 ### Minor Changes
