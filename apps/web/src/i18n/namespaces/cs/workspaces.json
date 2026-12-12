@@ -337,7 +337,7 @@
       "later": "Rozhodnout později",
       "locked": "Soubor je v SharePointu uzamčen, například je otevřen ve Wordu nebo rezervován. Vaše verze zůstává zde a do SharePointu nebyla odeslána.",
       "notSavedTitle": "Neuloženo do SharePointu",
-      "nothingOpen": "Není co rozhodnout: tato věc už byla vyřešena.",
+      "nothingOpen": "Není co rozhodnout: už je to vyřešeno.",
       "notice": "Verze uložená zde se do SharePointu nedostala.",
       "pushFailed": "Uložení do SharePointu se nezdařilo",
       "refusedTitle": "SharePoint si ponechal svou verzi",
