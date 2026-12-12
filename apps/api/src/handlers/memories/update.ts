@@ -1,16 +1,18 @@
 import { panic, Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { PermissionInput } from "@stll/permissions";
 
 import { aiMemories } from "@/api/db/schema";
 import type { AiMemoryScope } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { canManageMemory } from "@/api/handlers/memories/authorization";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import type { FieldDiffs } from "@/api/lib/audit-log";
+import type { AuditRecorder, FieldDiffs } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -27,11 +29,12 @@ const config = {
   contract: "patch",
   description:
     "Change one assistant memory: accept a suggested memory (status " +
-    "active), retire it (status archived), pin or unpin it, or edit its " +
-    "content. Archiving is how a memory is removed; an archived memory must " +
-    "be set active again before its content can change. Firm-wide memory " +
-    "needs firm-memory permission, matter memory needs permission to update " +
-    "that active matter.",
+    "active), permanently dismiss a suggested memory (status archived " +
+    "deletes an unapproved suggestion rather than archiving it), retire " +
+    "an active or stale memory (status archived, reversible by setting " +
+    "status active again before editing its content), pin or unpin it, " +
+    "or edit its content. Firm-wide memory needs firm-memory permission, " +
+    "matter memory needs permission to update that active matter.",
   permissions: { chat: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -63,6 +66,156 @@ const MEMORY_UPDATE_PERMISSIONS = {
   user: { chat: ["update"] },
   workspace: { chat: ["update"], workspace: ["update"] },
 } satisfies Record<AiMemoryScope, PermissionInput>;
+
+type DismissSuggestedMemoryOptions = {
+  memoryId: SafeId<"aiMemory">;
+  recordAuditEvent: AuditRecorder;
+  tx: Transaction;
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+/**
+ * Unapproved suggestions are private to their creator; transitioning them to
+ * `archived` would drop the `status = 'suggested'` RLS guard and expose them
+ * to other matter members. Dismissing deletes the row instead.
+ */
+const dismissSuggestedMemory = async ({
+  memoryId,
+  recordAuditEvent,
+  tx,
+  workspaceId,
+}: DismissSuggestedMemoryOptions) => {
+  const [dismissed] = await tx
+    .delete(aiMemories)
+    .where(and(eq(aiMemories.id, memoryId), eq(aiMemories.status, "suggested")))
+    .returning({ id: aiMemories.id });
+  if (!dismissed) {
+    return { type: "not_found" } as const;
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.DELETE,
+    resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
+    resourceId: dismissed.id,
+    workspaceId,
+    changes: { status: { old: "suggested", new: null } },
+    metadata: { reason: "suggestion_dismissed" },
+  });
+  return { type: "updated", id: dismissed.id } as const;
+};
+
+type MemoryDedupRow = {
+  kind: typeof aiMemories.$inferSelect.kind;
+  scope: AiMemoryScope;
+  sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
+  userId: SafeId<"user"> | null;
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+const computeUpdatedMemoryDedupIdentity = (
+  row: MemoryDedupRow,
+  sanitizedContent: string,
+) => {
+  const common = {
+    kind: row.kind,
+    content: sanitizedContent,
+    sourceDataWorkspaceIds: row.sourceDataWorkspaceIds,
+  } as const;
+  if (row.scope === "organization") {
+    return createMemoryDedupIdentity({
+      ...common,
+      scope: row.scope,
+      userId: null,
+      workspaceId: null,
+    });
+  }
+  if (row.scope === "user" && row.userId !== null) {
+    return createMemoryDedupIdentity({
+      ...common,
+      scope: row.scope,
+      userId: row.userId,
+      workspaceId: null,
+    });
+  }
+  if (row.scope === "workspace" && row.workspaceId !== null) {
+    return createMemoryDedupIdentity({
+      ...common,
+      scope: row.scope,
+      userId: null,
+      workspaceId: row.workspaceId,
+    });
+  }
+  return panic("Invalid memory scope identity");
+};
+
+type BuildMemoryUpdatePatchOptions = {
+  body: {
+    pinned?: boolean | undefined;
+    status?: "active" | "archived" | undefined;
+  };
+  row: MemoryDedupRow & {
+    content: string;
+    pinned: boolean;
+    status: typeof aiMemories.$inferSelect.status;
+  };
+  sanitizedContent: string | undefined;
+};
+
+const buildMemoryUpdatePatch = ({
+  body,
+  row,
+  sanitizedContent,
+}: BuildMemoryUpdatePatchOptions) => {
+  const nextContent =
+    sanitizedContent !== undefined && sanitizedContent !== row.content
+      ? sanitizedContent
+      : undefined;
+  const contentChanged = nextContent !== undefined;
+  const statusChanged = body.status !== undefined && body.status !== row.status;
+  const pinnedChanged = body.pinned !== undefined && body.pinned !== row.pinned;
+  if (!(contentChanged || statusChanged || pinnedChanged)) {
+    return null;
+  }
+
+  const dedupIdentity =
+    nextContent !== undefined
+      ? computeUpdatedMemoryDedupIdentity(row, nextContent)
+      : undefined;
+  const archiving = statusChanged && body.status === "archived";
+  const activating = statusChanged && body.status === "active";
+
+  const set = {
+    ...(statusChanged ? { status: body.status } : {}),
+    ...(pinnedChanged ? { pinned: body.pinned } : {}),
+    ...(nextContent !== undefined
+      ? {
+          content: nextContent,
+          ...(dedupIdentity
+            ? {
+                dedupKey: dedupIdentity.dedupKey,
+                sourceDataWorkspaceIds: dedupIdentity.sourceDataWorkspaceIds,
+              }
+            : {}),
+        }
+      : {}),
+    ...(archiving ? { archivedAt: new Date() } : {}),
+    ...(activating ? { archivedAt: null, lastUsedAt: new Date() } : {}),
+  };
+
+  const changes: FieldDiffs = {
+    ...(statusChanged ? { status: { old: row.status, new: body.status } } : {}),
+    ...(pinnedChanged ? { pinned: { old: row.pinned, new: body.pinned } } : {}),
+    ...(contentChanged
+      ? {
+          content: {
+            old: REDACTED_AUDIT_VALUE,
+            new: REDACTED_AUDIT_VALUE,
+          },
+        }
+      : {}),
+  };
+
+  return { changes, set };
+};
 
 const updateMemory = createSafeRootHandler(
   config,
@@ -181,77 +334,26 @@ const updateMemory = createSafeRootHandler(
           return { type: "forbidden" } as const;
         }
 
+        if (row.status === "suggested" && body.status === "archived") {
+          return await dismissSuggestedMemory({
+            memoryId: params.memoryId,
+            recordAuditEvent,
+            tx,
+            workspaceId: row.workspaceId,
+          });
+        }
+
         if (sanitizedContent !== undefined && row.status === "archived") {
           return { type: "archived_content" } as const;
         }
 
-        const contentChanged =
-          sanitizedContent !== undefined && sanitizedContent !== row.content;
-        const statusChanged =
-          body.status !== undefined && body.status !== row.status;
-        const pinnedChanged =
-          body.pinned !== undefined && body.pinned !== row.pinned;
-        if (!(contentChanged || statusChanged || pinnedChanged)) {
+        const patch = buildMemoryUpdatePatch({ body, row, sanitizedContent });
+        if (patch === null) {
           return { type: "updated", id: params.memoryId } as const;
         }
-
-        const dedupIdentity = (() => {
-          if (!contentChanged || sanitizedContent === undefined) {
-            return undefined;
-          }
-          const common = {
-            kind: row.kind,
-            content: sanitizedContent,
-            sourceDataWorkspaceIds: row.sourceDataWorkspaceIds,
-          } as const;
-          if (row.scope === "organization") {
-            return createMemoryDedupIdentity({
-              ...common,
-              scope: row.scope,
-              userId: null,
-              workspaceId: null,
-            });
-          }
-          if (row.scope === "user" && row.userId !== null) {
-            return createMemoryDedupIdentity({
-              ...common,
-              scope: row.scope,
-              userId: row.userId,
-              workspaceId: null,
-            });
-          }
-          if (row.scope === "workspace" && row.workspaceId !== null) {
-            return createMemoryDedupIdentity({
-              ...common,
-              scope: row.scope,
-              userId: null,
-              workspaceId: row.workspaceId,
-            });
-          }
-          return panic("Invalid memory scope identity");
-        })();
-        const archiving = statusChanged && body.status === "archived";
-        const activating = statusChanged && body.status === "active";
         const [result] = await tx
           .update(aiMemories)
-          .set({
-            ...(statusChanged ? { status: body.status } : {}),
-            ...(pinnedChanged ? { pinned: body.pinned } : {}),
-            ...(contentChanged && sanitizedContent !== undefined
-              ? {
-                  content: sanitizedContent,
-                  ...(dedupIdentity
-                    ? {
-                        dedupKey: dedupIdentity.dedupKey,
-                        sourceDataWorkspaceIds:
-                          dedupIdentity.sourceDataWorkspaceIds,
-                      }
-                    : {}),
-                }
-              : {}),
-            ...(archiving ? { archivedAt: new Date() } : {}),
-            ...(activating ? { archivedAt: null, lastUsedAt: new Date() } : {}),
-          })
+          .set(patch.set)
           .where(eq(aiMemories.id, params.memoryId))
           .returning({ id: aiMemories.id });
 
@@ -259,28 +361,12 @@ const updateMemory = createSafeRootHandler(
           return { type: "not_found" } as const;
         }
 
-        const changes: FieldDiffs = {
-          ...(statusChanged
-            ? { status: { old: row.status, new: body.status } }
-            : {}),
-          ...(pinnedChanged
-            ? { pinned: { old: row.pinned, new: body.pinned } }
-            : {}),
-          ...(contentChanged
-            ? {
-                content: {
-                  old: REDACTED_AUDIT_VALUE,
-                  new: REDACTED_AUDIT_VALUE,
-                },
-              }
-            : {}),
-        };
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
           resourceId: result.id,
           workspaceId: row.workspaceId,
-          changes,
+          changes: patch.changes,
         });
 
         return { type: "updated", id: result.id } as const;

@@ -72,7 +72,7 @@ import type { ThreadStoredContentSendMode } from "@/api/lib/chat/thread-stored-c
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import type { TimestampIdCursor } from "@/api/lib/db-pagination";
 import { ProviderCallError } from "@/api/lib/errors/provider-call-error";
-import { isThreadMemoryEnabled } from "@/api/lib/memory/memory-access";
+import { resolveThreadMemoryExtractionAccess } from "@/api/lib/memory/memory-access";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -107,6 +107,7 @@ type PersistedMessageContent = typeof chatMessages.$inferSelect.content;
  */
 type DeltaMessage = {
   content: PersistedMessageContent;
+  createdAt: Date;
   /** Raw `to_char` cursor value; encoded through the codec before storage. */
   cursorValue: string;
   id: SafeId<"chatMessage">;
@@ -172,6 +173,8 @@ type RunChatThreadCompactionOptions = {
    * Defaults to current thread-owner feature admission.
    */
   extractionFeatureEnabled?: boolean | undefined;
+  /** Optional test seam paired with `extractionFeatureEnabled`. */
+  extractionConsentEnabledAt?: Date | null | undefined;
   modelId?: string | undefined;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
@@ -542,6 +545,7 @@ const readCompactionDeltaOnTx = async ({
   const rows = await tx
     .select({
       content: chatMessages.content,
+      createdAt: chatMessages.createdAt,
       cursorValue: chatMessageCursorCodec.cursorValue.as("created_at_cursor"),
       id: chatMessages.id,
       memoryExtractionEligible: chatMessages.memoryExtractionEligible,
@@ -942,10 +946,16 @@ const advanceCheckpointOnTx = async ({
     );
   }
 
+  const threadMemoryAccess =
+    options.extractionFeatureEnabled === undefined
+      ? await resolveThreadMemoryExtractionAccess({ tx, threadId })
+      : {
+          enabled: options.extractionFeatureEnabled,
+          consentEnabledAt: options.extractionConsentEnabledAt,
+        };
   const memoryEligibility = resolveCheckpointMemoryEligibility({
-    extractionFeatureEnabled:
-      options.extractionFeatureEnabled ??
-      (await isThreadMemoryEnabled({ tx, threadId })),
+    consentEnabledAt: threadMemoryAccess.consentEnabledAt,
+    extractionFeatureEnabled: threadMemoryAccess.enabled,
     previous: observed.checkpoint?.memoryEligibility ?? null,
     segmentMessages: plan.messagesToSummarize,
   });
@@ -993,10 +1003,19 @@ const advanceCheckpointOnTx = async ({
 };
 
 type ResolveCheckpointMemoryEligibilityOptions = {
+  /**
+   * Active organization extraction consent timestamp when resolved from the
+   * database. Messages authored before this instant belong to a pre-consent or
+   * revoked consent window and must never enter an extractable checkpoint.
+   */
+  consentEnabledAt?: Date | null | undefined;
   extractionFeatureEnabled: boolean;
   /** The chain's current verdict, or null on a thread's first compaction. */
   previous: ChatCompactionMemoryEligibility | null;
-  segmentMessages: readonly Pick<DeltaMessage, "memoryExtractionEligible">[];
+  segmentMessages: readonly {
+    createdAt?: Date | undefined;
+    memoryExtractionEligible: boolean;
+  }[];
 };
 
 /**
@@ -1009,6 +1028,7 @@ type ResolveCheckpointMemoryEligibilityOptions = {
  * re-enable reach content from an opted-out period.
  */
 export const resolveCheckpointMemoryEligibility = ({
+  consentEnabledAt,
   extractionFeatureEnabled,
   previous,
   segmentMessages,
@@ -1025,9 +1045,26 @@ export const resolveCheckpointMemoryEligibility = ({
     return CHAT_COMPACTION_MEMORY_ELIGIBILITY.MESSAGE_OPTED_OUT;
   }
 
-  return extractionFeatureEnabled
-    ? CHAT_COMPACTION_MEMORY_ELIGIBILITY.ELIGIBLE
-    : CHAT_COMPACTION_MEMORY_ELIGIBILITY.CONSENT_INACTIVE;
+  if (!extractionFeatureEnabled) {
+    return CHAT_COMPACTION_MEMORY_ELIGIBILITY.CONSENT_INACTIVE;
+  }
+
+  if (consentEnabledAt === null) {
+    return CHAT_COMPACTION_MEMORY_ELIGIBILITY.CONSENT_INACTIVE;
+  }
+
+  if (
+    consentEnabledAt !== undefined &&
+    !segmentMessages.every(
+      ({ createdAt }) =>
+        createdAt === undefined ||
+        createdAt.getTime() >= consentEnabledAt.getTime(),
+    )
+  ) {
+    return CHAT_COMPACTION_MEMORY_ELIGIBILITY.MESSAGE_OPTED_OUT;
+  }
+
+  return CHAT_COMPACTION_MEMORY_ELIGIBILITY.ELIGIBLE;
 };
 
 const estimateSummaryTokens = (

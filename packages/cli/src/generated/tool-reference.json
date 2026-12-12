@@ -2430,7 +2430,7 @@
   {
     "access": "write",
     "command": ["capability", "memories", "update"],
-    "description": "Change one assistant memory: accept a suggested memory (status active), retire it (status archived), pin or unpin it, or edit its content. Archiving is how a memory is removed; an archived memory must be set active again before its content can change. Firm-wide memory needs firm-memory permission, matter memory needs permission to update that active matter.",
+    "description": "Change one assistant memory: accept a suggested memory (status active), permanently dismiss a suggested memory (status archived deletes an unapproved suggestion rather than archiving it), retire an active or stale memory (status archived, reversible by setting status active again before editing its content), pin or unpin it, or edit its content. Firm-wide memory needs firm-memory permission, matter memory needs permission to update that active matter.",
     "name": "capability:memories.update",
     "title": "memories.update"
   },

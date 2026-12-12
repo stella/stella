@@ -135,4 +135,45 @@ describe("checkpoint memory eligibility", () => {
     );
     expect(extractable).toEqual([CHAT_COMPACTION_MEMORY_ELIGIBILITY.ELIGIBLE]);
   });
+
+  test("messages authored before the active organization consent timestamp disqualify the segment", () => {
+    const consentEnabledAt = new Date("2026-06-01T12:00:00.000Z");
+    const preConsentMessage = {
+      createdAt: new Date("2026-06-01T11:59:59.000Z"),
+      memoryExtractionEligible: true,
+    };
+    const postConsentMessage = {
+      createdAt: new Date("2026-06-01T12:00:00.000Z"),
+      memoryExtractionEligible: true,
+    };
+
+    expect(
+      resolveCheckpointMemoryEligibility({
+        consentEnabledAt,
+        extractionFeatureEnabled: true,
+        previous: null,
+        segmentMessages: [preConsentMessage, postConsentMessage],
+      }),
+    ).toBe(CHAT_COMPACTION_MEMORY_ELIGIBILITY.MESSAGE_OPTED_OUT);
+
+    expect(
+      resolveCheckpointMemoryEligibility({
+        consentEnabledAt,
+        extractionFeatureEnabled: true,
+        previous: null,
+        segmentMessages: [postConsentMessage],
+      }),
+    ).toBe(CHAT_COMPACTION_MEMORY_ELIGIBILITY.ELIGIBLE);
+  });
+
+  test("a null organization consent timestamp marks the segment consent_inactive", () => {
+    expect(
+      resolveCheckpointMemoryEligibility({
+        consentEnabledAt: null,
+        extractionFeatureEnabled: true,
+        previous: null,
+        segmentMessages: eligibleMessages,
+      }),
+    ).toBe(CHAT_COMPACTION_MEMORY_ELIGIBILITY.CONSENT_INACTIVE);
+  });
 });
