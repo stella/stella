@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const dictationVocabularyKeys = {
   all: (organizationId: string) =>

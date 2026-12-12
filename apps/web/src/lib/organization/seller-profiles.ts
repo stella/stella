@@ -16,7 +16,7 @@ import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit"
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { sellerProfilesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const sellerProfilesKeys = {
   all: sellerProfilesQueryRoot,

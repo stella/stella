@@ -7,12 +7,12 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import {
   type CachedWorkspaceView,
   selectAvailableWorkspaceViews,
   viewsRootKey,
 } from "@/lib/workspaces/queries/views.logic";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const viewsKeys = {
   // Locale-independent prefix. Mutations invalidate this so every cached locale

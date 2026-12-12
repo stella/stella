@@ -62,7 +62,8 @@ const { taskDetailOptions, taskKeys } =
   await import("@/lib/workspaces/queries/tasks");
 const { workspaceMemberPreviewsOptions } =
   await import("@/lib/workspaces/queries/workspace-member-previews");
-const { resourceQueryOptions } = await import("@/lib/workspace-realtime");
+const { resourceQueryOptions } =
+  await import("@/lib/workspaces/resource-query-options");
 const { MEMBER_SESSION } =
   await import("@/lib/account/auth-session.test-fixtures");
 const { sessionOptions } = await import("@/lib/auth-query-options");

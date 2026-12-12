@@ -43,8 +43,8 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { invalidateWorkspaceActivity } from "@/lib/workspaces/queries";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { chatKeys, getChatRuntimeContextKind } from "./chat-query-contract";
 import type {
