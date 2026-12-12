@@ -18,6 +18,7 @@ import {
   fallbackDecisionIdentityKey,
   parseFallbackDecisionIdentityKey,
 } from "@/api/lib/case-law/fallback-decision-identity";
+import { toPlainText } from "@/api/lib/case-law/plain-text";
 
 const text = fc
   .array(
@@ -272,7 +273,7 @@ test("textless same-cohort publications retain distinct stated metadata", () => 
 test("a listing matches its stored decision when one of its judges is no storable name", () => {
   const judge = (nameAsPrinted: string) => ({
     role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
-    nameAsPrinted,
+    nameAsPrinted: toPlainText(nameAsPrinted).unwrap(),
   });
   const stored = judge("Jana Nováková");
   const matchesStored = (judges: ReturnType<typeof judge>[]) =>
