@@ -166,13 +166,22 @@ const publisherFieldRole = (
  * decision element in it labels nothing, which is what the caller is told:
  * the parser below is where an unreadable document is an error.
  */
+// parser-output-unchanged: ancestor check replaces repeated full-tree selector in listRisDocumentContentTypes; parsed output unchanged.
 export const listRisDocumentContentTypes = (xml: string): readonly string[] => {
   const $ = load(xml, { xml: true });
   const content = $("nutzdaten").first();
+  const root = content.get(0);
   const contentTypes = new Set<string>();
   content.find("absatz[ct]").each((_, element) => {
-    if (content.find("kzinhalt, fzinhalt").find(element).length > 0) {
-      return;
+    let parent = element.parent;
+    while (parent !== null && parent !== root) {
+      if (
+        "name" in parent &&
+        (parent.name === "kzinhalt" || parent.name === "fzinhalt")
+      ) {
+        return;
+      }
+      parent = parent.parent;
     }
     const contentType = element.attribs["ct"];
     if (contentType !== undefined && contentType !== "") {

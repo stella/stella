@@ -1,24 +1,39 @@
-/** Drops characters XML 1.0 cannot carry at all, even escaped. */
-const isXmlChar = (codePoint: number): boolean =>
-  codePoint === 0x9 ||
-  codePoint === 0xa ||
-  codePoint === 0xd ||
-  (codePoint >= 0x20 && codePoint <= 0xd7_ff) ||
-  (codePoint >= 0xe0_00 && codePoint <= 0xff_fd) ||
-  (codePoint >= 0x1_00_00 && codePoint <= 0x10_ff_ff);
+/**
+ * Matches control characters (`\p{Cc}`), lone surrogates (valid supplementary
+ * surrogate pairs are decoded as single code points under `/u` and never match
+ * `[\uD800-\uDFFF]`), U+FFFE/U+FFFF, and the five XML entity characters.
+ */
+const XML_ESCAPE_CANDIDATE_RE = /[\p{Cc}\uD800-\uDFFF\uFFFE\uFFFF&<>"']/gu;
 
-const stripInvalidXmlChars = (value: string): string =>
-  Array.from(value)
-    .filter((char) => isXmlChar(char.codePointAt(0) ?? 0))
-    .join("");
+const replaceXmlChar = (match: string): string => {
+  switch (match) {
+    case "&":
+      return "&amp;";
+    case "<":
+      return "&lt;";
+    case ">":
+      return "&gt;";
+    case '"':
+      return "&quot;";
+    case "'":
+      return "&apos;";
+    default: {
+      const code = match.codePointAt(0) ?? 0;
+      if (
+        code === 0x9 ||
+        code === 0xa ||
+        code === 0xd ||
+        (code >= 0x7f && code <= 0x9f)
+      ) {
+        return match;
+      }
+      return "";
+    }
+  }
+};
 
 const escapeXml = (value: string): string =>
-  stripInvalidXmlChars(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&apos;");
+  value.replace(XML_ESCAPE_CANDIDATE_RE, replaceXmlChar);
 
 /** An element's children: nested nodes, or nothing for an omitted element. */
 export type XmlContent = string | null | undefined | false | XmlContent[];
