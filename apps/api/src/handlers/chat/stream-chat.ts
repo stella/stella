@@ -284,6 +284,7 @@ import {
 import {
   type ContextNoticeStamp,
   createContextNoticeStamp,
+  HISTORY_TRIMMED_NOTICE,
   SESSION_NOT_RESUMED_NOTICE,
 } from "@/api/lib/chat/context-notice";
 import {
@@ -2491,6 +2492,7 @@ const runChatAttempts = async function* (
       // failed production. A local run has no deadline (`ChatTurnRunBound`).
       abortSignal: abortController.signal,
       handOverSignal,
+      onHistoryTrimmed: () => onContextNotice(HISTORY_TRIMMED_NOTICE),
     })) {
       if (reportsSessionNotResumed(chunk)) {
         onContextNotice(SESSION_NOT_RESUMED_NOTICE);
