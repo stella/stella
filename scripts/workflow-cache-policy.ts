@@ -509,7 +509,7 @@ export const MAIN_ONLY_CACHE_SAVE_GUARD = "main-only-cache-saves";
 export const jobLines = (source: string, name: string): number[] => {
   const lines = source.split("\n");
   const all = lines.map((_, index) => index + 1);
-  const jobs = lines.findIndex((line) => /^jobs:/u.test(line));
+  const jobs = lines.findIndex((line) => line.startsWith("jobs:"));
   const start = lines.findIndex(
     (line, index) => index > jobs && line.trimEnd() === `  ${name}:`,
   );
