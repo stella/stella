@@ -42,6 +42,7 @@ import {
   storeOrFail,
   writeDriveItemVersion,
 } from "@/api/handlers/sharepoint/store-drive-item";
+import { recordPulledOver } from "@/api/handlers/sharepoint/sync/sync-conflicts";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -62,8 +63,22 @@ export type PullableLink = {
   itemId: string;
   status: SharepointFileLinkStatus;
   remoteContentHash: string;
+  /** The version SharePoint's file last matched; a newer one was never pushed. */
+  syncedVersionId: SafeId<"entityVersion"> | null;
   generation: number;
 };
+
+/** Why a pull runs, which decides what it may replace. */
+type PullTrigger =
+  /** A check or a refresh: a document open for editing defers it. */
+  | { type: "refresh" }
+  /**
+   * SharePoint refused a push of the current version because its file
+   * changed: the file replaces that version at once, as a member's upload
+   * would, so the editor that published it reloads on SharePoint's file. A
+   * newer version defers it to the next check.
+   */
+  | { type: "refused-push"; versionId: SafeId<"entityVersion"> };
 
 /** Who stores the pulled version, and on whose authority. */
 export type PullWriter = {
@@ -112,22 +127,25 @@ type DocumentTarget =
       expectedCurrentVersionId: SafeId<"entityVersion">;
       filePropertyId: SafeId<"property">;
     }
-  /** Open for editing, read-only, or gone: the next check tries again. */
+  /** Open for editing, read-only, newer or gone: the next check tries again. */
   | { type: "held" }
   /** The current version holds no file to replace. */
   | { type: "no-file" };
 
+type ReadDocumentTargetOptions = {
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  trigger: PullTrigger;
+};
+
 /**
  * The document's current version and file property, unless an editor holds
  * it open or it takes no versions now. Only a pre-check that spares a
- * download: the version writer decides under the edit-target lock.
+ * download: the version writer decides under its own lock.
  */
 const readDocumentTarget = async (
   tx: Transaction,
-  {
-    workspaceId,
-    entityId,
-  }: { workspaceId: SafeId<"workspace">; entityId: SafeId<"entity"> },
+  { workspaceId, entityId, trigger }: ReadDocumentTargetOptions,
 ): Promise<DocumentTarget> => {
   const rows = await tx
     .select({
@@ -156,10 +174,27 @@ const readDocumentTarget = async (
   if (currentVersionId === null || filePropertyId === null) {
     return { type: "no-file" };
   }
-  if (
-    await hasOpenDocxEditSession({ tx, workspaceId, entityId, filePropertyId })
-  ) {
-    return { type: "held" };
+  switch (trigger.type) {
+    case "refresh":
+      if (
+        await hasOpenDocxEditSession({
+          tx,
+          workspaceId,
+          entityId,
+          filePropertyId,
+        })
+      ) {
+        return { type: "held" };
+      }
+      break;
+    case "refused-push":
+      if (currentVersionId !== trigger.versionId) {
+        return { type: "held" };
+      }
+      break;
+    default:
+      trigger satisfies never;
+      return panic("Unhandled SharePoint pull trigger");
   }
   return {
     type: "writable",
@@ -409,9 +444,36 @@ type PullLinkOptions = {
   accessToken: Parameters<typeof getSharepointDriveItem>[0]["accessToken"];
   link: PullableLink;
   writer: PullWriter;
+  trigger: PullTrigger;
   now: Date;
   retryAfterMaxMs?: number | undefined;
   signal?: AbortSignal | undefined;
+};
+
+/** How the version writer replaces the document for a trigger. */
+const pullWritePolicy = (
+  trigger: PullTrigger,
+  {
+    expectedCurrentVersionId,
+    filePropertyId,
+  }: Extract<DocumentTarget, { type: "writable" }>,
+) => {
+  switch (trigger.type) {
+    case "refresh":
+      return {
+        type: "linked-file-pull",
+        expectedCurrentVersionId,
+        filePropertyId,
+      } as const;
+    case "refused-push":
+      return {
+        type: "replace-current-file-from-version",
+        expectedCurrentVersionId,
+      } as const;
+    default:
+      trigger satisfies never;
+      return panic("Unhandled SharePoint pull trigger");
+  }
 };
 
 /**
@@ -422,6 +484,7 @@ export const pullLink = async ({
   accessToken,
   link,
   writer,
+  trigger,
   now,
   retryAfterMaxMs,
   signal,
@@ -433,6 +496,7 @@ export const pullLink = async ({
       await readDocumentTarget(tx, {
         workspaceId: writer.workspaceId,
         entityId: link.entityId,
+        trigger,
       }),
   );
   if (Result.isError(target)) {
@@ -477,7 +541,7 @@ export const pullLink = async ({
       }),
     );
   }
-  const { expectedCurrentVersionId, filePropertyId } = target.value;
+  const writable = target.value;
   if (kind !== SHAREPOINT_ITEM_KIND.file) {
     return await refuseWith(
       SHAREPOINT_FILE_LINK_FAILURE.notAFile,
@@ -564,11 +628,7 @@ export const pullLink = async ({
         name,
         inspected: inspected.value,
         source,
-        writePolicy: {
-          type: "linked-file-pull",
-          expectedCurrentVersionId,
-          filePropertyId,
-        },
+        writePolicy: pullWritePolicy(trigger, writable),
         afterWrite: async (tx, { entityVersionId }) => {
           const settled = await settleInSync({
             tx,
@@ -581,6 +641,12 @@ export const pullLink = async ({
             rolledBack.superseded = true;
             tx.rollback();
           }
+          await recordPulledOver(tx, {
+            recorder: writer,
+            link,
+            localVersionId: writable.expectedCurrentVersionId,
+            remoteVersionId: entityVersionId,
+          });
         },
       }),
     // The writer's safeDb reports the hook's rollback as an unhandled

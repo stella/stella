@@ -586,6 +586,7 @@ const DOCUMENT_LINK_COLUMNS = {
   observedAt: sharepointFileLinks.observedAt,
   failureCode: sharepointFileLinks.failureCode,
   remoteContentHash: sharepointFileLinks.remoteContentHash,
+  syncedVersionId: sharepointFileLinks.syncedVersionId,
   generation: sharepointFileLinks.generation,
 } as const;
 

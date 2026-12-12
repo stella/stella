@@ -1,3 +1,5 @@
+import listSharepointConflicts from "@/api/handlers/sharepoint/conflicts/list";
+import resolveSharepointConflict from "@/api/handlers/sharepoint/conflicts/resolve";
 import connectSharepoint from "@/api/handlers/sharepoint/connect";
 import disconnectSharepoint from "@/api/handlers/sharepoint/disconnect";
 import listSharepointDriveItems from "@/api/handlers/sharepoint/drives/items/list";
@@ -49,6 +51,10 @@ export const sharepointRoute = mount(
         },
         "/links/:workspaceId/:entityId/sync": { POST: syncSharepointLink },
         "/links/:workspaceId/:entityId/push": { POST: pushSharepointLink },
+        "/conflicts/:workspaceId/:entityId": { GET: listSharepointConflicts },
+        "/conflicts/:workspaceId/:entityId/:conflictId/resolve": {
+          POST: resolveSharepointConflict,
+        },
       },
       { deployment: { type: "flag", flag: "FEATURE_SHAREPOINT" } },
     ),

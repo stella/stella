@@ -315,6 +315,25 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/sharepoint/links/:workspaceId/:entityId/sync",
     },
   ],
+  pushSharepointLink: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/sharepoint/links/:workspaceId/:entityId/push",
+    },
+  ],
+  resolveSharepointConflict: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/documents/:workspaceId/document/:documentId/compare",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/sharepoint/conflicts/:workspaceId/:entityId/:conflictId/resolve",
+    },
+  ],
   installCatalogueEntry: [
     {
       type: "handler-route",

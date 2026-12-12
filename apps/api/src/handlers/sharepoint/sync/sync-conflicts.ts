@@ -1,0 +1,335 @@
+/**
+ * Owns the record of document versions SharePoint did not take. A refused
+ * push opens one; the pull that brings SharePoint's file over it names that
+ * file's version; a later push of the work, or a member's decision, resolves
+ * it. Each write runs in the transaction of the push, pull or decision it
+ * records, so a conflict never outlives or precedes its cause.
+ */
+import { and, eq, isNull, sql } from "drizzle-orm";
+
+import {
+  SHAREPOINT_SYNC_CONFLICT_REASON,
+  SHAREPOINT_SYNC_CONFLICT_RESOLUTION,
+  SHAREPOINT_SYNC_CONFLICT_STATUS,
+  type SharepointSyncConflictReason,
+  type SharepointSyncConflictResolution,
+} from "@stll/api-contract/sharepoint";
+
+import { sharepointSyncConflicts } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditRecorder,
+} from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId } from "@/api/lib/branded-types";
+import { TRANSITIONS } from "@/api/lib/db/transition-specs";
+import { transition, transitionBatch } from "@/api/lib/db/transitions";
+
+/** The matter a conflict is written in, with its audit trail. */
+export type ConflictRecorder = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * How a conflict closes. Keeping both names the document the refused version
+ * became, so the audit trail leads to it.
+ */
+type ConflictClosing =
+  | {
+      resolution: Exclude<
+        SharepointSyncConflictResolution,
+        typeof SHAREPOINT_SYNC_CONFLICT_RESOLUTION.keptBoth
+      >;
+    }
+  | {
+      resolution: typeof SHAREPOINT_SYNC_CONFLICT_RESOLUTION.keptBoth;
+      keptEntityId: SafeId<"entity">;
+    };
+
+type ConflictLink = {
+  id: SafeId<"sharepointFileLink">;
+  entityId: SafeId<"entity">;
+};
+
+type ConflictAuditOptions = {
+  workspaceId: SafeId<"workspace">;
+  link: ConflictLink;
+  conflictId: SafeId<"sharepointSyncConflict">;
+  metadata:
+    | {
+        operation: "sharepoint_sync_conflict_recorded";
+        reason: SharepointSyncConflictReason;
+        localVersionId: SafeId<"entityVersion">;
+        remoteVersionId: SafeId<"entityVersion"> | null;
+      }
+    | ({ operation: "sharepoint_sync_conflict_resolved" } & ConflictClosing);
+};
+
+/** The audit event for a conflict recorded or resolved, on its document. */
+const conflictAuditEvent = ({
+  workspaceId,
+  link,
+  conflictId,
+  metadata,
+}: ConflictAuditOptions) => ({
+  action: AUDIT_ACTION.UPDATE,
+  resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+  resourceId: link.entityId,
+  workspaceId,
+  metadata: {
+    ...metadata,
+    sharepointFileLinkId: link.id,
+    sharepointSyncConflictId: conflictId,
+  },
+});
+
+// Literal SQL, identical to the partial unique index's predicate: a bound
+// parameter would stop it matching the index under a generic plan.
+const OPEN = sql`${sharepointSyncConflicts.status} = 'open'`;
+
+type RefusedVersionOptions = {
+  recorder: ConflictRecorder;
+  link: ConflictLink;
+  localVersionId: SafeId<"entityVersion">;
+  userId: SafeId<"user">;
+  reason: SharepointSyncConflictReason;
+};
+
+/**
+ * Records that SharePoint did not take `localVersionId`. A version refused
+ * again keeps its open record; a locked file that has since changed turns
+ * that record into a changed-file one.
+ */
+export const recordRefusedVersion = async (
+  tx: Transaction,
+  { recorder, link, localVersionId, userId, reason }: RefusedVersionOptions,
+): Promise<void> => {
+  const inserted = await tx
+    .insert(sharepointSyncConflicts)
+    .values({
+      id: createSafeId<"sharepointSyncConflict">(),
+      organizationId: recorder.organizationId,
+      workspaceId: recorder.workspaceId,
+      linkId: link.id,
+      entityId: link.entityId,
+      localVersionId,
+      userId,
+      reason,
+    })
+    .onConflictDoNothing({
+      target: [
+        sharepointSyncConflicts.linkId,
+        sharepointSyncConflicts.localVersionId,
+      ],
+      where: OPEN,
+    })
+    .returning({ id: sharepointSyncConflicts.id });
+  const changed =
+    inserted.length > 0 ||
+    reason !== SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged
+      ? inserted
+      : await tx
+          .update(sharepointSyncConflicts)
+          .set({ reason, userId, updatedAt: sql`now()` })
+          .where(
+            and(
+              eq(sharepointSyncConflicts.linkId, link.id),
+              eq(sharepointSyncConflicts.workspaceId, recorder.workspaceId),
+              eq(sharepointSyncConflicts.localVersionId, localVersionId),
+              eq(
+                sharepointSyncConflicts.reason,
+                SHAREPOINT_SYNC_CONFLICT_REASON.remoteLocked,
+              ),
+              OPEN,
+            ),
+          )
+          .returning({ id: sharepointSyncConflicts.id });
+  await recorder.recordAuditEvent(
+    tx,
+    changed.map(({ id }) =>
+      conflictAuditEvent({
+        workspaceId: recorder.workspaceId,
+        link,
+        conflictId: id,
+        metadata: {
+          operation: "sharepoint_sync_conflict_recorded",
+          reason,
+          localVersionId,
+          remoteVersionId: null,
+        },
+      }),
+    ),
+  );
+};
+
+type PulledOverOptions = {
+  recorder: ConflictRecorder;
+  link: ConflictLink & {
+    syncedVersionId: SafeId<"entityVersion"> | null;
+  };
+  /** The current version the pull replaced. */
+  localVersionId: SafeId<"entityVersion">;
+  /** The version now holding SharePoint's file. */
+  remoteVersionId: SafeId<"entityVersion">;
+};
+
+/**
+ * Records a pull that replaced document versions SharePoint never took:
+ * every open conflict still waiting names SharePoint's version, and a
+ * replaced current version never pushed gets its own conflict. Both versions
+ * stay in the document's history.
+ */
+export const recordPulledOver = async (
+  tx: Transaction,
+  { recorder, link, localVersionId, remoteVersionId }: PulledOverOptions,
+): Promise<void> => {
+  const remoteChanged = SHAREPOINT_SYNC_CONFLICT_REASON.remoteChanged;
+  const named = await tx
+    .update(sharepointSyncConflicts)
+    .set({ remoteVersionId, reason: remoteChanged, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(sharepointSyncConflicts.linkId, link.id),
+        eq(sharepointSyncConflicts.workspaceId, recorder.workspaceId),
+        isNull(sharepointSyncConflicts.remoteVersionId),
+        OPEN,
+      ),
+    )
+    .returning({
+      id: sharepointSyncConflicts.id,
+      localVersionId: sharepointSyncConflicts.localVersionId,
+    });
+  const opened =
+    localVersionId === link.syncedVersionId
+      ? []
+      : await tx
+          .insert(sharepointSyncConflicts)
+          .values({
+            id: createSafeId<"sharepointSyncConflict">(),
+            organizationId: recorder.organizationId,
+            workspaceId: recorder.workspaceId,
+            linkId: link.id,
+            entityId: link.entityId,
+            localVersionId,
+            remoteVersionId,
+            reason: remoteChanged,
+          })
+          .onConflictDoNothing({
+            target: [
+              sharepointSyncConflicts.linkId,
+              sharepointSyncConflicts.localVersionId,
+            ],
+            where: OPEN,
+          })
+          .returning({
+            id: sharepointSyncConflicts.id,
+            localVersionId: sharepointSyncConflicts.localVersionId,
+          });
+  await recorder.recordAuditEvent(
+    tx,
+    [...named, ...opened].map((conflict) =>
+      conflictAuditEvent({
+        workspaceId: recorder.workspaceId,
+        link,
+        conflictId: conflict.id,
+        metadata: {
+          operation: "sharepoint_sync_conflict_recorded",
+          reason: remoteChanged,
+          localVersionId: conflict.localVersionId,
+          remoteVersionId,
+        },
+      }),
+    ),
+  );
+};
+
+/**
+ * A push that landed leaves nothing to decide about the conflicts still
+ * waiting for SharePoint's version: the file took the work instead.
+ */
+export const resolvePushedConflicts = async (
+  tx: Transaction,
+  { recorder, link }: { recorder: ConflictRecorder; link: ConflictLink },
+): Promise<void> => {
+  const waiting = await tx
+    .select({ id: sharepointSyncConflicts.id })
+    .from(sharepointSyncConflicts)
+    .where(
+      and(
+        eq(sharepointSyncConflicts.linkId, link.id),
+        eq(sharepointSyncConflicts.workspaceId, recorder.workspaceId),
+        isNull(sharepointSyncConflicts.remoteVersionId),
+        OPEN,
+      ),
+    );
+  const resolution = SHAREPOINT_SYNC_CONFLICT_RESOLUTION.pushed;
+  await transitionBatch({
+    tx,
+    spec: TRANSITIONS.sharepointSyncConflicts,
+    ids: waiting.map(({ id }) => id),
+    options: {
+      from: [SHAREPOINT_SYNC_CONFLICT_STATUS.open],
+      to: SHAREPOINT_SYNC_CONFLICT_STATUS.resolved,
+      set: { resolution },
+    },
+    recordTransitionAuditEvent: async (auditTx, resolved) => {
+      await recorder.recordAuditEvent(
+        auditTx,
+        resolved.map(({ id }) =>
+          conflictAuditEvent({
+            workspaceId: recorder.workspaceId,
+            link,
+            conflictId: id,
+            metadata: {
+              operation: "sharepoint_sync_conflict_resolved",
+              resolution,
+            },
+          }),
+        ),
+      );
+    },
+  });
+};
+
+type ResolveSyncConflictOptions = {
+  recorder: ConflictRecorder;
+  link: ConflictLink;
+  conflictId: SafeId<"sharepointSyncConflict">;
+  closing: ConflictClosing;
+};
+
+/** Resolves an open conflict; false when it was resolved already. */
+export const resolveSyncConflict = async (
+  tx: Transaction,
+  { recorder, link, conflictId, closing }: ResolveSyncConflictOptions,
+): Promise<boolean> => {
+  const resolved = await transition({
+    tx,
+    spec: TRANSITIONS.sharepointSyncConflicts,
+    id: conflictId,
+    options: {
+      from: [SHAREPOINT_SYNC_CONFLICT_STATUS.open],
+      to: SHAREPOINT_SYNC_CONFLICT_STATUS.resolved,
+      set: { resolution: closing.resolution },
+    },
+    recordTransitionAuditEvent: async (auditTx) => {
+      await recorder.recordAuditEvent(
+        auditTx,
+        conflictAuditEvent({
+          workspaceId: recorder.workspaceId,
+          link,
+          conflictId,
+          metadata: {
+            operation: "sharepoint_sync_conflict_resolved",
+            ...closing,
+          },
+        }),
+      );
+    },
+  });
+  return resolved.type === "transitioned";
+};

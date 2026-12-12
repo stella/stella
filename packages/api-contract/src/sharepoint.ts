@@ -49,6 +49,14 @@ export const SHAREPOINT_REFUSAL_CODE = {
   writeNotGranted: "sharepoint_write_not_granted",
   /** The SharePoint site or OneDrive has no room for the file. */
   quotaExceeded: "sharepoint_quota_exceeded",
+  /** The document has no such sync conflict. */
+  conflictNotFound: "sharepoint_conflict_not_found",
+  /** SharePoint's file is not in the document yet, so there is nothing to decide. */
+  conflictAwaitingPull: "sharepoint_conflict_awaiting_pull",
+  /** A version the conflict names was deleted from the document's history. */
+  conflictVersionDeleted: "sharepoint_conflict_version_deleted",
+  /** Only two unencrypted Word documents in one file property are compared. */
+  conflictNotComparable: "sharepoint_conflict_not_comparable",
 } as const;
 
 /**
@@ -141,6 +149,49 @@ export type SharepointWriteRefusalKind =
   (typeof SHAREPOINT_WRITE_REFUSAL)[keyof typeof SHAREPOINT_WRITE_REFUSAL];
 
 /**
+ * Why SharePoint did not take a document version that a person has to
+ * decide about: the file changed there first, or it was locked.
+ */
+export const SHAREPOINT_SYNC_CONFLICT_REASON = {
+  remoteChanged: SHAREPOINT_WRITE_REFUSAL.remoteChanged,
+  remoteLocked: SHAREPOINT_WRITE_REFUSAL.remoteLocked,
+} as const;
+export type SharepointSyncConflictReason =
+  (typeof SHAREPOINT_SYNC_CONFLICT_REASON)[keyof typeof SHAREPOINT_SYNC_CONFLICT_REASON];
+
+/** Whether a sync conflict still waits for a decision. */
+export const SHAREPOINT_SYNC_CONFLICT_STATUS = {
+  open: "open",
+  resolved: "resolved",
+} as const;
+export type SharepointSyncConflictStatus =
+  (typeof SHAREPOINT_SYNC_CONFLICT_STATUS)[keyof typeof SHAREPOINT_SYNC_CONFLICT_STATUS];
+
+/** How a person closes a sync conflict. Both versions stay either way. */
+export const SHAREPOINT_SYNC_CONFLICT_DECISION = {
+  /** The person compared the two versions. */
+  compared: "compared",
+  /** The refused version became a new document beside the linked one. */
+  keptBoth: "kept_both",
+  /** The person kept SharePoint's version without comparing. */
+  dismissed: "dismissed",
+} as const;
+export type SharepointSyncConflictDecision =
+  (typeof SHAREPOINT_SYNC_CONFLICT_DECISION)[keyof typeof SHAREPOINT_SYNC_CONFLICT_DECISION];
+
+/** How a sync conflict was closed. */
+export const SHAREPOINT_SYNC_CONFLICT_RESOLUTION = {
+  ...SHAREPOINT_SYNC_CONFLICT_DECISION,
+  /**
+   * A later push wrote the refused version, or a newer one made on top of
+   * it, before SharePoint's version replaced it: nothing is left to decide.
+   */
+  pushed: "pushed",
+} as const;
+export type SharepointSyncConflictResolution =
+  (typeof SHAREPOINT_SYNC_CONFLICT_RESOLUTION)[keyof typeof SHAREPOINT_SYNC_CONFLICT_RESOLUTION];
+
+/**
  * Who keeps a synced link up to date after an update: `current` leaves the
  * member who keeps it now (the caller when nobody does), `caller` takes it
  * over.
@@ -183,6 +234,14 @@ export const SHAREPOINT_LINK_PUSH_RESULT = {
   inSync: "in_sync",
   /** Another write or push moved the link first; its record stands. */
   superseded: "superseded",
+} as const;
+
+/** What a decision on a sync conflict did. */
+export const SHAREPOINT_SYNC_CONFLICT_RESOLVE_RESULT = {
+  /** The decision closed the conflict. */
+  resolved: "resolved",
+  /** The conflict was already closed; nothing changed. */
+  alreadyResolved: "already_resolved",
 } as const;
 
 /** How many files one SharePoint import request may name. */

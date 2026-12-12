@@ -163,12 +163,9 @@ describe("observing a linked item", () => {
             expect(status).toBe(SHAREPOINT_FILE_LINK_STATUS.accessLost);
             return;
           case "present": {
-            // A newer document version waits on the write path, which owns
-            // the link while the file is there.
-            if (
-              link.status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked ||
-              link.status === SHAREPOINT_FILE_LINK_STATUS.pushRefused
-            ) {
+            // A blocked write waits on the write path, which owns the link
+            // while the file is there.
+            if (link.status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked) {
               expect(status).toBe(link.status);
               return;
             }
@@ -177,7 +174,8 @@ describe("observing a linked item", () => {
             if (readItem(item, link).type === REMOTE_OBSERVATION.notModified) {
               expect(status).toBe(
                 link.status === SHAREPOINT_FILE_LINK_STATUS.remoteAhead ||
-                  link.status === SHAREPOINT_FILE_LINK_STATUS.pullFailed
+                  link.status === SHAREPOINT_FILE_LINK_STATUS.pullFailed ||
+                  link.status === SHAREPOINT_FILE_LINK_STATUS.pushRefused
                   ? link.status
                   : SHAREPOINT_FILE_LINK_STATUS.inSync,
               );

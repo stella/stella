@@ -353,6 +353,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   sharepointFileLink: { type: "non_resource", reason: "association" },
   sharepointOAuthState: { type: "non_resource", reason: "credential" },
   sharepointPushAttempt: { type: "non_resource", reason: "job" },
+  sharepointSyncConflict: { type: "non_resource", reason: "workflow" },
   styleSet: { type: "resource", resourceType: RESOURCE_TYPE.STYLE_SET },
   taskAssignee: { type: "non_resource", reason: "association" },
   task: { type: "alias", resourceType: RESOURCE_TYPE.ENTITY },

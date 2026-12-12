@@ -1,6 +1,6 @@
 {
   "route": "/workspaces/$workspaceId/$viewId/document",
-  "reason": "Resolve live feature visibility in each bounded document-review transaction; load professional-use acceptance before protected route data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The document viewer reads the file's bytes once through its signed file-content grant (approved 2026-11-20). The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security.",
+  "reason": "Resolve live feature visibility in each bounded document-review transaction; load professional-use acceptance before protected route data. The sidebar's Time link reads the approval queue's bounded count of submitted time waiting for the signed-in person (one request, limit 1); the sidebar shows each matter's working and waiting chats, read once per page from one bounded list. The document viewer reads the file's bytes once through its signed file-content grant (approved 2026-11-20). The signed-in frame reads whether the organization requires two-factor of the member, in the same request wave as the professional-use read, so a member who must set it up is held on account security. The document editor reads SharePoint access to show sync conflict and remote-ahead notices on linked documents.",
   "budget": {
     "depth": 9,
     "requests": [
@@ -29,6 +29,7 @@
       "GET /v1/organization-settings/deepl",
       "GET /v1/organization-settings/deployment-features",
       "GET /v1/properties/:id",
+      "GET /v1/sharepoint/connection",
       "GET /v1/signals/count",
       "GET /v1/skills",
       "GET /v1/time-entries/approval-queue",
@@ -72,6 +73,7 @@
       "GET /v1/organization-settings/deepl": 1,
       "GET /v1/organization-settings/deployment-features": 1,
       "GET /v1/properties/:id": 1,
+      "GET /v1/sharepoint/connection": 1,
       "GET /v1/signals/count": 1,
       "GET /v1/skills": 1,
       "GET /v1/time-entries/approval-queue": 1,
@@ -113,6 +115,7 @@
       "GET /v1/organization-settings/deepl": 6,
       "GET /v1/organization-settings/deployment-features": 5,
       "GET /v1/properties/:id": 6,
+      "GET /v1/sharepoint/connection": 6,
       "GET /v1/signals/count": 5,
       "GET /v1/skills": 6,
       "GET /v1/time-entries/approval-queue": 10,
@@ -153,6 +156,7 @@
       "GET /v1/organization-settings/deepl": 1024,
       "GET /v1/organization-settings/deployment-features": 1024,
       "GET /v1/properties/:id": 1024,
+      "GET /v1/sharepoint/connection": 1024,
       "GET /v1/signals/count": 1024,
       "GET /v1/skills": 4096,
       "GET /v1/time-entries/approval-queue": 1024,

@@ -301,6 +301,20 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     changedEntity: "entityId",
   },
+  // A refused push makes SharePoint's file a version of the document.
+  pushSharepointLink: {
+    resources: [
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.ENTITY_VERSION,
+      RESOURCE_TYPE.USER_FILE,
+    ],
+    changedEntity: "entityId",
+  },
+  // Keeping both versions adds a document to the matter.
+  resolveSharepointConflict: {
+    resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE],
+    changedEntity: "entityId",
+  },
   installCatalogueEntry: {
     resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.MCP_CONNECTOR],
   },

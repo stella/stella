@@ -1,0 +1,5 @@
+{
+  "add-foreign-key": "The sync-conflict table is new and empty, so its foreign keys validate no existing rows. Each takes a SHARE ROW EXCLUSIVE lock on the referenced table, held until the short catalog-only migration commits; the one-second lock timeout bounds the wait.",
+  "row-level-security": "Row security is enabled and forced on the new empty table before application code can write it.",
+  "create-policy": "Policies are catalog-only additions to the new empty table and run under the migration's one-second lock timeout."
+}

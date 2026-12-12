@@ -295,11 +295,18 @@ type WriteDriveItemVersionOptions = {
   source: SharepointSource;
   /**
    * `replace-current-file` for a member's import; `linked-file-pull` for a
-   * background pull, which an open editor refuses.
+   * background pull, which an open editor refuses;
+   * `replace-current-file-from-version` for the pull after a refused push,
+   * which replaces only the version that push sent.
    */
   writePolicy: Extract<
     FileVersionWritePolicy,
-    { type: "replace-current-file" | "linked-file-pull" }
+    {
+      type:
+        | "replace-current-file"
+        | "linked-file-pull"
+        | "replace-current-file-from-version";
+    }
   >;
   /** Runs in the version's transaction, after the version is written. */
   afterWrite: (

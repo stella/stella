@@ -385,6 +385,8 @@
         "./capabilities/seller-profiles.logo.update.json",
         "./capabilities/seller-profiles.logo.uploads.create.json",
         "./capabilities/seller-profiles.update.json",
+        "./capabilities/sharepoint.conflicts.list.json",
+        "./capabilities/sharepoint.conflicts.resolve.json",
         "./capabilities/sharepoint.drives.items.list.json",
         "./capabilities/sharepoint.drives.list.json",
         "./capabilities/sharepoint.imports.create.json",

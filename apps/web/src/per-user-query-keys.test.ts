@@ -768,6 +768,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     opaqueKeys: { "searchKeys.query(params)": KEY_TYPE_HAS_USER },
     keys: () => [searchInfiniteOptions(SEARCH_PROBE).queryKey],
   },
+  "sharepoint/conflicts/resolve.ts": { kind: "not-per-user", reason: WRITE },
   "sharepoint/drives/items/list.ts": {
     kind: "keyed",
     calls: ["api.sharepoint.drives().items().children.get"],

@@ -108,6 +108,7 @@ import {
 import { readScalingScenarios } from "./scenarios";
 import { sharepointBrowseScalingScenarios } from "./sharepoint-browse";
 import { sharepointCapabilitiesScalingScenario } from "./sharepoint-capabilities";
+import { sharepointConflictScalingScenario } from "./sharepoint-conflicts";
 import { sharepointLinkScalingScenario } from "./sharepoint-links";
 import { signaturePreviewScalingScenario } from "./signature-preview";
 import { signedDossierPreviewScalingScenario } from "./signed-dossier";
@@ -228,6 +229,7 @@ const measuredApiScenarios = [
   softLawReadScalingScenario,
   ...sharepointBrowseScalingScenarios,
   sharepointLinkScalingScenario,
+  sharepointConflictScalingScenario,
   desktopDayEntriesScalingScenario,
   ...rateCardScalingScenarios,
 ];

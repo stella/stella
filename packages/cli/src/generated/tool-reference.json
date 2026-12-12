@@ -3230,6 +3230,20 @@
   },
   {
     "access": "read",
+    "command": ["capability", "sharepoint", "conflicts-list"],
+    "description": "List the open sync conflicts of a document kept up to date with a SharePoint file: versions SharePoint did not take because its file changed first (remote_changed) or was locked (remote_locked). Each names the refused version (localVersionId) and, once the document took SharePoint's file, that version (remoteVersionId) and its file property (filePropertyId, which documents.compare takes), with the decisions sharepoint.conflicts.resolve takes on it now. Both versions stay in the document's history. Newest first, 50 a page; pass nextCursor as cursor for older ones.",
+    "name": "capability:sharepoint.conflicts.list",
+    "title": "sharepoint.conflicts.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "sharepoint", "conflicts-resolve"],
+    "description": "Decide a document's SharePoint sync conflict, as sharepoint.conflicts.list lists it. Both versions stay in the document's history whatever the decision. kept_both also makes the refused version a new document beside this one, not linked to SharePoint; compared records that the two versions were compared (compare Word versions with documents.compare, base remoteVersionId and target localVersionId); dismissed keeps SharePoint's version alone. A conflict is decided once SharePoint's file is a version of the document; its decisions list what applies. Deciding a closed conflict again changes nothing and answers already_resolved. Refused while the matter is archived.",
+    "name": "capability:sharepoint.conflicts.resolve",
+    "title": "sharepoint.conflicts.resolve"
+  },
+  {
+    "access": "read",
     "command": ["capability", "sharepoint", "drives-items-list"],
     "description": "List the files and folders directly inside one folder of a drive; use itemId \"root\" for the top level. Not recursive. Items of kind file can be copied into a matter with sharepoint.imports.create.",
     "name": "capability:sharepoint.drives.items.list",
@@ -3266,7 +3280,7 @@
   {
     "access": "write",
     "command": ["capability", "sharepoint", "links-push"],
-    "description": "Write a linked document's current version to its SharePoint or OneDrive file with the caller's own Microsoft account, which must have granted file write access. The upload opens only on the file as the document last took it: a file that changed in SharePoint before then is refused. pushed means the file now holds the version, in_sync that it already did; superseded means another write or push moved the link first. Only a synced link is pushed; refused while the matter is archived.",
+    "description": "Write a linked document's current version to its SharePoint or OneDrive file with the caller's own Microsoft account, which must have granted file write access. The upload opens only on the file as the document last took it: a file that changed in SharePoint before then is refused. pushed means the file now holds the version, in_sync that it already did; superseded means another write or push moved the link first. When the file changed in SharePoint, its content becomes the document's current version at once, the refused version stays in the history and a sync conflict records both for a decision. Only a synced link is pushed; refused while the matter is archived.",
     "name": "capability:sharepoint.links.push",
     "title": "sharepoint.links.push"
   },

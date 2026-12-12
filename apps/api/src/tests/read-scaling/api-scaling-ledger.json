@@ -4098,6 +4098,12 @@
       }
     },
     {
+      "id": "POST /v1/sharepoint/conflicts/:workspaceId/:entityId/:conflictId/resolve",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/sharepoint/connect",
       "reason": {
         "type": "awaits-write-harness"
