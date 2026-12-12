@@ -9,8 +9,8 @@
     "methodId": "generativelanguage.models.streamGenerateContent"
   },
   "source": {
-    "retrievedAt": "2026-12-10",
-    "sha256": "41220c563ee6fb4a14da5c80b514375f19b8fe4211fd2614781a2d20ab290616",
+    "retrievedAt": "2026-12-12",
+    "sha256": "667fb955b824b3378d1b8455f7a9480381291f3d622f310a2f36cd8f4898c7fe",
     "url": "https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta"
   }
 }
