@@ -16,6 +16,9 @@
     "lint": "cd ../.. && bun scripts/lint.ts packages/test-policy",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/test-policy"
   },
+  "peerDependencies": {
+    "valibot": "^1.4.2"
+  },
   "devDependencies": {
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:"

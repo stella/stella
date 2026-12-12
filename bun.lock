@@ -1937,6 +1937,9 @@
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
       },
+      "peerDependencies": {
+        "valibot": "^1.4.2",
+      },
     },
     "packages/test-state": {
       "name": "@stll/test-state",
