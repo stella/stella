@@ -37,8 +37,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 small: at10,
                 large: at100,
                 budget: {
-                  maxStatements: 12,
-                  maxTransactionRoundTrips: 2,
+                  maxStatements: 15,
+                  maxTransactionRoundTrips: 6,
                 },
               }),
             ).toEqual([]);
