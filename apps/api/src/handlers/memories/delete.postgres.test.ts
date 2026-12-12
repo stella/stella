@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/node";
+import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -34,6 +35,7 @@ import {
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 import deleteMemory from "./delete";
+import updateMemory from "./update";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -217,4 +219,168 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
   }
+
+  test("dismissing a matter suggestion deletes it so colleagues never see it in archived (postgres)", async () => {
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const organizationId = mintAuthProviderId<"organization">();
+      const creatorId = mintAuthProviderId<"user">();
+      const colleagueId = mintAuthProviderId<"user">();
+      const workspaceId = createSafeId<"workspace">();
+      const suggestionId = createSafeId<"aiMemory">();
+      const clock = createTestClock({
+        start: Date.parse("2026-06-01T12:00:00.000Z"),
+      });
+      const createdAt = new Date(clock.now());
+      try {
+        await db.insert(user).values([
+          {
+            id: creatorId,
+            name: "Suggestion creator",
+            email: `${creatorId}@example.test`,
+            emailVerified: true,
+          },
+          {
+            id: colleagueId,
+            name: "Matter colleague",
+            email: `${colleagueId}@example.test`,
+            emailVerified: true,
+          },
+        ]);
+        await db.insert(organization).values({
+          id: organizationId,
+          name: "Suggestion privacy org",
+          slug: organizationId,
+          createdAt,
+        });
+        await db.insert(member).values([
+          {
+            id: mintAuthProviderIdValue(),
+            organizationId,
+            userId: creatorId,
+            role: "member",
+            createdAt,
+          },
+          {
+            id: mintAuthProviderIdValue(),
+            organizationId,
+            userId: colleagueId,
+            role: "member",
+            createdAt,
+          },
+        ]);
+        await db.insert(workspaces).values({
+          id: workspaceId,
+          organizationId,
+          name: "Matter A",
+          reference: workspaceId,
+        });
+        await db.insert(workspaceMembers).values([
+          {
+            id: createSafeId<"workspaceMember">(),
+            workspaceId,
+            userId: creatorId,
+          },
+          {
+            id: createSafeId<"workspaceMember">(),
+            workspaceId,
+            userId: colleagueId,
+          },
+        ]);
+        await db.insert(organizationSettings).values({ organizationId });
+        await db.insert(aiMemories).values({
+          id: suggestionId,
+          organizationId,
+          scope: "workspace",
+          workspaceId,
+          kind: "fact",
+          content: "Unapproved private chat extraction",
+          source: "extracted",
+          status: "suggested",
+          dedupKey: sha256Hex(suggestionId),
+          sourceDataWorkspaceIds: [workspaceId],
+          createdBy: creatorId,
+        });
+
+        const creatorSnapshot = createFeatureAccessSnapshot({
+          organizationId,
+          userId: creatorId,
+          decisions: new Map([
+            [
+              AI_MEMORY_FEATURE_ID,
+              decideFeatureAccess({
+                registry: FEATURE_REGISTRY,
+                featureId: AI_MEMORY_FEATURE_ID,
+                organizationId,
+                userId: creatorId,
+                membership: true,
+                user: {
+                  email: `${creatorId}@example.test`,
+                  emailVerified: true,
+                },
+                grants: {
+                  [AI_MEMORY_FEATURE_ID]: [
+                    { type: "organization", organizationId },
+                  ],
+                },
+              }),
+            ],
+          ]),
+        });
+        const creatorSafeDb = createSafeDb(
+          markRlsDatabase(db),
+          [workspaceId],
+          organizationId,
+          creatorId,
+        );
+        const colleagueSafeDb = createSafeDb(
+          markRlsDatabase(db),
+          [workspaceId],
+          organizationId,
+          colleagueId,
+        );
+
+        const auditActions: string[] = [];
+        const dismissResult = await updateMemory.handler(
+          createTestHandlerContext<Parameters<typeof updateMemory.handler>[0]>({
+            audit: auditRecorderDouble((auditEvents) => {
+              for (const event of auditEvents) {
+                auditActions.push(event.action);
+              }
+            }),
+            safeDb: creatorSafeDb,
+            scopedDb: NO_DB,
+            featureAccessSnapshot: creatorSnapshot,
+            session: { activeOrganizationId: organizationId },
+            user: { id: creatorId },
+            memberRole: sessionMemberRole("member"),
+            getAccessibleWorkspaces: async () => [
+              { id: workspaceId, status: "active" },
+            ],
+            params: { memoryId: suggestionId },
+            body: { status: "archived" },
+          }),
+        );
+
+        expect(dismissResult).toEqual({ id: suggestionId });
+        expect(auditActions).toEqual(["delete"]);
+        expect(
+          await db.$count(aiMemories, eq(aiMemories.id, suggestionId)),
+        ).toBe(0);
+
+        const colleagueRows = await colleagueSafeDb(
+          async (tx) =>
+            await tx
+              .select({ id: aiMemories.id })
+              .from(aiMemories)
+              .where(eq(aiMemories.id, suggestionId)),
+        );
+        expect(colleagueRows.unwrap()).toEqual([]);
+      } finally {
+        await deleteOrganizationsForTest(db, [organizationId]);
+        await db.delete(user).where(eq(user.id, creatorId));
+        await db.delete(user).where(eq(user.id, colleagueId));
+      }
+    });
+  });
 }

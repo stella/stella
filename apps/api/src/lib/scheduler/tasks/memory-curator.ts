@@ -10,6 +10,7 @@ import {
   recordAuditGroups,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import {
   AI_MEMORY_FEATURE_ID,
@@ -27,10 +28,12 @@ const MS_PER_HOUR = 60 * 60 * 1000;
 // fixed 24-hour duration is intentional and must not drift across DST.
 const MEMORY_LIFECYCLE_DAY_MS = HOURS_PER_DAY * MS_PER_HOUR;
 // Unpinned active memories nobody has used in this window go stale; stale
-// ones untouched for the longer window are archived. Never hard-deleted.
+// ones untouched for the longer window are archived. Unreviewed suggestions
+// past their window are deleted rather than archived so unapproved extractions
+// never leave the creator-only RLS boundary.
 const STALE_AFTER_DAYS = 30;
 const ARCHIVE_AFTER_DAYS = 90;
-const SUGGESTION_ARCHIVE_AFTER_DAYS = 30;
+const SUGGESTION_EXPIRE_AFTER_DAYS = 30;
 const CURATION_BATCH_SIZE = 500;
 // Ceiling on batches per phase per run (500k rows). A backlog larger than
 // this drains across successive runs rather than holding the scheduler slot
@@ -62,7 +65,7 @@ export const curateAiMemories: SchedulerTask = async ({
     now - ARCHIVE_AFTER_DAYS * MEMORY_LIFECYCLE_DAY_MS,
   );
   const suggestionCutoff = new Date(
-    now - SUGGESTION_ARCHIVE_AFTER_DAYS * MEMORY_LIFECYCLE_DAY_MS,
+    now - SUGGESTION_EXPIRE_AFTER_DAYS * MEMORY_LIFECYCLE_DAY_MS,
   );
 
   const staled = await sweepLifecyclePhase({
@@ -84,33 +87,25 @@ export const curateAiMemories: SchedulerTask = async ({
     archivedAt: new Date(now),
   });
 
-  const archivedSuggestions = await sweepLifecyclePhase({
+  const expiredSuggestions = await expireUnreviewedSuggestions({
     db,
     signal,
-    fromStatus: "suggested",
-    newStatus: "archived",
     cutoffColumn: aiMemories.createdAt,
     cutoff: suggestionCutoff,
-    archivedAt: new Date(now),
   });
 
   logger.info("scheduler.memory_curator", {
     "memory.staled": staled,
     "memory.archived": archived,
-    "memory.suggestions_archived": archivedSuggestions,
+    "memory.suggestions_expired": expiredSuggestions,
   });
 };
 
 type SweepLifecyclePhaseOptions = {
   db: SchedulerDb;
   signal: AbortSignal;
-  fromStatus: "active" | "stale" | "suggested";
+  fromStatus: "active" | "stale";
   newStatus: "stale" | "archived";
-  /**
-   * Inactivity column the cutoff compares against (also the batch order):
-   * `lastUsedAt` for the active/stale phases, `createdAt` for suggestions.
-   * Both share one column type, so the union would be duplicated.
-   */
   cutoffColumn: typeof aiMemories.lastUsedAt;
   cutoff: Date;
   archivedAt?: Date;
@@ -152,7 +147,7 @@ const sweepLifecyclePhase = async ({
         .orderBy(asc(cutoffColumn))
         .limit(CURATION_BATCH_SIZE),
     transitionBatch: async (ids) =>
-      await db.transaction(async (tx) => {
+      await withAggregateTransaction(db, async (tx) => {
         const rows = await tx
           .update(aiMemories)
           .set({ status: newStatus, ...(archivedAt && { archivedAt }) })
@@ -166,12 +161,95 @@ const sweepLifecyclePhase = async ({
           )
           .returning(memoryLifecycleReturning);
         await recordMemoryLifecycleAuditEvents(tx, rows, {
+          type: "transition",
           oldStatus: fromStatus,
           newStatus,
         });
         return rows;
       }),
   });
+
+type ExpireUnreviewedSuggestionsOptions = {
+  db: SchedulerDb;
+  signal: AbortSignal;
+  cutoffColumn: typeof aiMemories.createdAt;
+  cutoff: Date;
+};
+
+const expireUnreviewedSuggestions = async ({
+  db,
+  signal,
+  cutoffColumn,
+  cutoff,
+}: ExpireUnreviewedSuggestionsOptions): Promise<number> =>
+  await drainMemoryLifecyclePhase({
+    batchSize: CURATION_BATCH_SIZE,
+    maxBatches: MAX_CURATION_BATCHES_PER_RUN,
+    signal,
+    selectBatch: async () =>
+      await db
+        .select({ id: aiMemories.id })
+        .from(aiMemories)
+        .where(
+          and(
+            eq(aiMemories.status, "suggested"),
+            eq(aiMemories.pinned, false),
+            lt(cutoffColumn, cutoff),
+          ),
+        )
+        .orderBy(asc(cutoffColumn))
+        .limit(CURATION_BATCH_SIZE),
+    transitionBatch: async (ids) =>
+      await withAggregateTransaction(db, async (tx) => {
+        const rows = await tx
+          .delete(aiMemories)
+          .where(
+            and(
+              eq(aiMemories.status, "suggested"),
+              eq(aiMemories.pinned, false),
+              lt(cutoffColumn, cutoff),
+              inArray(aiMemories.id, ids),
+            ),
+          )
+          .returning(memoryLifecycleReturning);
+        if (rows.length > 0) {
+          await recordAuditGroups({
+            tx,
+            groups: [...groupRowsByOrganization(rows)].map(
+              ([organizationId, organizationRows]) => ({
+                bindings: {
+                  execution: MEMORY_CURATOR_AUDIT_EXECUTION,
+                  organizationId,
+                  workspaceId: null,
+                  userId: MEMORY_CURATOR_AUDIT_ACTOR,
+                },
+                events: organizationRows.map((row) => ({
+                  action: AUDIT_ACTION.DELETE,
+                  resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
+                  resourceId: row.id,
+                  workspaceId: row.workspaceId,
+                  changes: { status: { old: "suggested", new: null } },
+                  metadata: {
+                    source: MEMORY_CURATOR_TASK,
+                    reason: "suggestion_expired",
+                  },
+                })),
+              }),
+            ),
+          });
+        }
+        return rows;
+      }),
+  });
+
+const MEMORY_CURATOR_AUDIT_EXECUTION = {
+  performer: {
+    id: "memory-curator",
+    name: "Memory curator",
+    type: "service" as const,
+  },
+  trigger: { source: MEMORY_CURATOR_TASK, type: "system" as const },
+};
 
 const memoryLifecycleReturning = {
   id: aiMemories.id,
@@ -185,20 +263,9 @@ type MemoryLifecycleRow = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
-const recordMemoryLifecycleAuditEvents = async (
-  tx: Transaction,
+const groupRowsByOrganization = (
   rows: readonly MemoryLifecycleRow[],
-  {
-    oldStatus,
-    newStatus,
-  }: {
-    oldStatus: "active" | "stale" | "suggested";
-    newStatus: "stale" | "archived";
-  },
-): Promise<void> => {
-  if (rows.length === 0) {
-    return;
-  }
+): Map<SafeId<"organization">, MemoryLifecycleRow[]> => {
   const rowsByOrganization = new Map<
     SafeId<"organization">,
     MemoryLifecycleRow[]
@@ -211,21 +278,29 @@ const recordMemoryLifecycleAuditEvents = async (
       rowsByOrganization.set(row.organizationId, [row]);
     }
   }
+  return rowsByOrganization;
+};
 
-  const execution = {
-    performer: {
-      id: "memory-curator",
-      name: "Memory curator",
-      type: "service" as const,
-    },
-    trigger: { source: MEMORY_CURATOR_TASK, type: "system" as const },
-  };
+type MemoryLifecycleAuditKind = {
+  type: "transition";
+  oldStatus: "active" | "stale";
+  newStatus: "stale" | "archived";
+};
+
+const recordMemoryLifecycleAuditEvents = async (
+  tx: Transaction,
+  rows: readonly MemoryLifecycleRow[],
+  auditKind: MemoryLifecycleAuditKind,
+): Promise<void> => {
+  if (rows.length === 0) {
+    return;
+  }
   await recordAuditGroups({
     tx,
-    groups: [...rowsByOrganization].map(
+    groups: [...groupRowsByOrganization(rows)].map(
       ([organizationId, organizationRows]) => ({
         bindings: {
-          execution,
+          execution: MEMORY_CURATOR_AUDIT_EXECUTION,
           organizationId,
           workspaceId: null,
           userId: MEMORY_CURATOR_AUDIT_ACTOR,
@@ -235,7 +310,9 @@ const recordMemoryLifecycleAuditEvents = async (
           resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
           resourceId: row.id,
           workspaceId: row.workspaceId,
-          changes: { status: { old: oldStatus, new: newStatus } },
+          changes: {
+            status: { old: auditKind.oldStatus, new: auditKind.newStatus },
+          },
           metadata: { source: MEMORY_CURATOR_TASK },
         })),
       }),
