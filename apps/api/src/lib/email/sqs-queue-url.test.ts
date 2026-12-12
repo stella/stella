@@ -120,7 +120,7 @@ describe("queue configuration", () => {
 });
 
 describe("sqsClientFor", () => {
-  test("signs for the queue's region with one client per region", async () => {
+  test("signs for the queue's region with one client per region", () => {
     const queue = (region: string, name: string) =>
       parseSqsQueueUrl(queueIn(region, name)) ??
       panic(`Fixture ${region}/${name} must parse as an SQS queue URL`);
@@ -128,10 +128,10 @@ describe("sqsClientFor", () => {
     const frankfurtAgain = queue("eu-central-1", "b");
     const virginia = queue("us-east-1", "a");
     const client = sqsClientFor(frankfurt);
-    expect(await client.config.region()).toBe("eu-central-1");
+    expect(client.region).toBe("eu-central-1");
     expect(sqsClientFor(frankfurtAgain)).toBe(client);
     const other = sqsClientFor(virginia);
     expect(other).not.toBe(client);
-    expect(await other.config.region()).toBe("us-east-1");
+    expect(other.region).toBe("us-east-1");
   });
 });
