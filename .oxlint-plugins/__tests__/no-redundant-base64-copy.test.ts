@@ -17,6 +17,8 @@ test("encodes fresh byte producers without copying or reevaluating inputs", asyn
     'const e = B.from(B.from("text")).toBase64();',
     "const f = Buffer.from(Buffer.alloc(16)).toBase64();",
     "const g = Buffer.from(new Uint8Array).toBase64();",
+    "const h = Buffer.from(new Uint8Array(16)).toHex();",
+    'const i = Buffer.from(new Uint8Array(16)).toString("hex");',
   ].join("\n");
 
   const expected = [
@@ -30,6 +32,8 @@ test("encodes fresh byte producers without copying or reevaluating inputs", asyn
     'const e = B.from("text").toBase64();',
     "const f = Buffer.alloc(16).toBase64();",
     "const g = new Uint8Array().toBase64();",
+    "const h = new Uint8Array(16).toHex();",
+    "const i = new Uint8Array(16).toHex();",
   ].join("\n");
 
   const fixed = await runSingleRule(rule, source, {
@@ -81,7 +85,7 @@ test("leaves uncertain producers and different encoding semantics alone", async 
     "Buffer.from(...args).toBase64();",
     "Buffer.from(new Uint8Array(16)).toBase64(options);",
     'Buffer.from(new Uint8Array(16)).toString("base64", 1);',
-    'Buffer.from(new Uint8Array(16)).toString("hex");',
+    'Buffer.from(new Uint8Array(16)).toString("hex", 1);',
     'Buffer.from(new Uint8Array(16)).toString("base64url");',
     "Buffer.from(new Uint8Array(16))?.toBase64();",
     "Buffer.from(new Uint8Array(16)).toBase64?.();",

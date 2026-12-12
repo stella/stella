@@ -490,6 +490,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-text-encoder-byte-length.fixture.ts", [
     "no-text-encoder-byte-length/no-text-encoder-byte-length",
   ]),
+  fixtureRuleOverride("no-unfiltered-query-cache-store.fixture.ts", [
+    "no-unfiltered-query-cache-store/no-unfiltered-query-cache-store",
+  ]),
   fixtureRuleOverride("prefer-bun-native.fixture.ts", [
     "prefer-bun-native/no-buffer-string-encoding",
     "prefer-bun-native/no-headers-from-entries",
@@ -2628,6 +2631,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-redundant-base64-copy.ts",
     "./.oxlint-plugins/no-repeated-glob-construction.ts",
     "./.oxlint-plugins/no-text-encoder-byte-length.ts",
+    "./.oxlint-plugins/no-unfiltered-query-cache-store.ts",
     "./.oxlint-plugins/prefer-bun-native.ts",
     "./.oxlint-plugins/request-lifetime.ts",
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
@@ -4532,6 +4536,16 @@ const config = defineConfig({
       excludeFiles: ["**/*.test.ts", "**/*.spec.ts"],
       rules: {
         "no-repeated-glob-construction/no-repeated-glob-construction": "error",
+        "no-redundant-base64-copy/no-redundant-base64-copy": "error",
+        "no-text-encoder-byte-length/no-text-encoder-byte-length": "error",
+      },
+    },
+    {
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"],
+      rules: {
+        "no-unfiltered-query-cache-store/no-unfiltered-query-cache-store":
+          "error",
       },
     },
     {
