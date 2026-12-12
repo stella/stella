@@ -59,7 +59,8 @@ export const admitCaseLawPopulationMaintenance = async ({
     const installed = (
       await query(
         `SELECT to_regclass('public.case_law_population_deltas') IS NOT NULL AS installed,
-          to_regclass('public.case_law_calendar_deltas') IS NOT NULL AS calendar`,
+          to_regclass('public.case_law_calendar_deltas') IS NOT NULL AS calendar,
+          to_regprocedure('public.case_law_population_maintenance_backlog(integer)') IS NOT NULL AS bounded`,
       )
     ).at(0);
     if (!isRecord(installed) || typeof installed["installed"] !== "boolean") {
@@ -69,15 +70,18 @@ export const admitCaseLawPopulationMaintenance = async ({
     if (!installed["installed"]) {
       return { type: "not_installed" } as const;
     }
-    if (typeof installed["calendar"] !== "boolean") {
+    if (
+      typeof installed["calendar"] !== "boolean" ||
+      typeof installed["bounded"] !== "boolean"
+    ) {
       return null;
     }
-    // Two index probes per queue at any size. The fold drains oldest-first, so
-    // the identity span bounds the backlog from above; a gap only delays
-    // maintenance. A decision write feeds the calendar queue too, once installed.
+    // Only owner-run migration repairs need direct reads between table and function installation.
     const row = (
       await query(
-        `SELECT least(greatest(
+        installed["bounded"]
+          ? "SELECT public.case_law_population_maintenance_backlog($1::integer) AS pending"
+          : `SELECT least(greatest(
             (SELECT coalesce(max(id) - min(id) + 1, 0) FROM public.case_law_population_deltas),
             ${
               installed["calendar"]

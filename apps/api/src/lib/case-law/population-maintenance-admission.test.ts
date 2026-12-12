@@ -17,7 +17,7 @@ test.each([
       verdict: { kind: "normal", signals: [] },
       query: async (statement, parameters) => {
         if (statement.includes("to_regclass")) {
-          return [{ installed: true, calendar: true }];
+          return [{ installed: true, calendar: true, bounded: false }];
         }
         expect(statement).toContain("max(id) - min(id) + 1");
         expect(statement).toContain("case_law_calendar_deltas");
@@ -37,6 +37,19 @@ test.each([
   },
 );
 
+test("an invalid function probe cannot enable direct reads", async () => {
+  const verdict = await admitCaseLawPopulationMaintenance({
+    tableName: "case_law_decisions",
+    clock: () => 0,
+    verdict: { kind: "normal", signals: [] },
+    query: async (statement) =>
+      statement.includes("to_regclass")
+        ? [{ installed: true, calendar: true, bounded: null }]
+        : [{ pending: 0 }],
+  });
+  expect(verdict.kind).toBe("unknown");
+});
+
 const failures = ["throw", "invalid", "count-throw", "count-invalid"];
 test.each(failures)(
   "an unavailable backlog (%s) holds maintenance",
@@ -49,7 +62,7 @@ test.each(failures)(
       verdict: { kind: "normal", signals: [] },
       query: async (statement) => {
         if (failure.startsWith("count-") && statement.includes("to_regclass")) {
-          return [{ installed: true, calendar: true }];
+          return [{ installed: true, calendar: true, bounded: false }];
         }
         if (failure === "throw" || failure === "count-throw") {
           throw Object.assign(new TypeError("read failed"), { code: "42501" });
@@ -79,7 +92,7 @@ test("before the calendar queue exists, only the population queue is read", asyn
     query: async (statement) => {
       statements.push(statement);
       return statement.includes("to_regclass")
-        ? [{ installed: true, calendar: false }]
+        ? [{ installed: true, calendar: false, bounded: false }]
         : [{ pending: 3 }];
     },
   });

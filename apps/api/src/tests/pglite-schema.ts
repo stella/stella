@@ -2815,7 +2815,14 @@ const installPgliteCaseLawCalendarCounts = async (
   if (readerGrants.length !== 2) {
     panic("Expected the calendar reader's two EXECUTE grants");
   }
-  for (const statement of [...statements, ...readerGrants]) {
+  const backlog = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261212020032_case_law_population_backlog_read",
+      "migration.sql",
+    ),
+  ).filter((statement) => !executableSql(statement).startsWith("SET LOCAL"));
+  for (const statement of [...statements, ...readerGrants, ...backlog]) {
     await db.execute(sql.raw(statement));
   }
   await db.execute(sql`SELECT public.seed_case_law_calendar_counts(128)`);

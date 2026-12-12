@@ -72,7 +72,7 @@ test.each([
             return [{ isolation: "read committed" }];
           }
           if (statement.includes("to_regclass")) {
-            return [{ installed: true, calendar: false }];
+            return [{ installed: true, calendar: false, bounded: false }];
           }
           if (statement.includes("AS pending")) {
             return [{ pending }];
