@@ -276,12 +276,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@aws-sdk/client-sqs"],
   },
   {
-    path: "apps/api/src/lib/email/ses.ts",
-    class: "vendor-sdk",
-    reason: "Sends email through the configured AWS account.",
-    transports: ["module:@aws-sdk/client-sesv2"],
-  },
-  {
     path: "apps/api/src/lib/email/smtp.ts",
     class: "operator-configured-infrastructure",
     reason: "Sends email through the configured SMTP relay.",
