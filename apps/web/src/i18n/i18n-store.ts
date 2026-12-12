@@ -162,7 +162,12 @@ const applyMessageDefaults = (
       });
       continue;
     }
-    if (typeof current !== "string" && typeof defaultValue !== "string") {
+    if (
+      typeof current !== "string" &&
+      !Array.isArray(current) &&
+      typeof defaultValue !== "string" &&
+      !Array.isArray(defaultValue)
+    ) {
       applyMessageDefaults(current, defaultValue);
     }
   }

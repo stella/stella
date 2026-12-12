@@ -31,6 +31,7 @@ import { devRouteBuildGuard } from "./dev-route-build-guard.ts";
 import { routeTreeOptions } from "./route-tree.config.ts";
 import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts";
 import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
+import { precompiledMessagesPlugin } from "./scripts/precompiled-messages-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
 import { workerEntryFileName } from "./scripts/runtime-asset-contracts.ts";
 import { WEB_BUILD_TARGET } from "./src/lib/browser-support/browser-floor.ts";
@@ -468,6 +469,7 @@ export default defineConfig(({ mode, command }) => {
     chatRuntimeBuildGuard(),
     chunkModulesPlugin(),
     bootChainPreloadsPlugin(),
+    precompiledMessagesPlugin(),
     // Emits @stll/anonymize-wasm's binding + glue as build assets and
     // rewrites its runtime asset URLs so `vite build` can resolve them
     // (the package computes them at runtime, which Rollup can't follow
