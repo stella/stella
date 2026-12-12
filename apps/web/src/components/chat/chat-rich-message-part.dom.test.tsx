@@ -205,3 +205,26 @@ describe("stella app parts in a chat thread", () => {
     );
   });
 });
+
+describe("media parts in a chat thread", () => {
+  test("a video that fails while playing, not at its source, is shown as unavailable", () => {
+    const { view } = renderPart({
+      type: "video",
+      source: {
+        type: "url",
+        value: "https://media.example.test/hearing.mp4",
+        mimeType: "video/mp4",
+      },
+    });
+    const video = view.getByLabelText(messages.chat.videoContent);
+
+    act(() => {
+      fireEvent.error(video);
+    });
+
+    expect(view.queryByLabelText(messages.chat.videoContent)).toBeNull();
+    expect(view.container.textContent).toContain(
+      messages.chat.richContentUnavailable,
+    );
+  });
+});

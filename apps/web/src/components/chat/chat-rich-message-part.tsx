@@ -427,6 +427,9 @@ const MediaPlayer = ({
       "aria-label": t("chat.videoContent"),
       className: "bg-foreground aspect-video w-full max-w-2xl rounded-md",
       controls: true,
+      // A source that cannot be chosen fails at the <source>; once one is
+      // playing, a failed fetch (a link run out mid-playback) fails here.
+      onError: view.onError,
       preload: "none",
     },
     createElement("source", {
