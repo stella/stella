@@ -5,6 +5,24 @@ import { spawnSync } from "node:child_process";
 
 export const GIT_LIST_FILES = "ls-files";
 
+/**
+ * The environment for a Git command that reads the repository at its working
+ * directory. Git hooks export repository selectors for the repository that
+ * ran them (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY and
+ * others); any of them would redirect the read, so no GIT_* variable is
+ * passed on. Defined here because this module loads on its own, before
+ * dependency installation and in sparse checkouts.
+ */
+export const repositoryGitEnv = (
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(env).filter(
+      (entry): entry is [string, string] =>
+        !entry[0].startsWith("GIT_") && entry[1] !== undefined,
+    ),
+  );
+
 type PathOptions = {
   env?: NodeJS.ProcessEnv;
   timeout?: number;
@@ -39,7 +57,8 @@ const list = (
     [GIT_LIST_FILES, "-z", ...flags, "--", ...pathspecs],
     {
       cwd,
-      env,
+      // The inventory is cwd's repository, whatever a hook exported.
+      env: repositoryGitEnv(env),
       timeout,
       killSignal: "SIGKILL",
       maxBuffer: 2 ** 30,
