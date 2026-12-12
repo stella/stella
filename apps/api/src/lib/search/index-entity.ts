@@ -420,6 +420,9 @@ export const upsertSearchDocument = async (
 
     // sql-perf-allow: bounded by one entities primary-key row and one extracted_content primary-key probe
     const indexed = await tx.execute<IndexedSearchDocument>(sql`
+      WITH payload(title, searchable_text) AS (
+        VALUES (${doc.title}::text, ${doc.searchableText}::text)
+      )
       INSERT INTO search_documents (
         entity_id, organization_id, workspace_id,
         kind, title, searchable_text, language,
@@ -430,19 +433,20 @@ export const upsertSearchDocument = async (
         ${doc.organizationId},
         ${doc.workspaceId},
         ${doc.kind},
-        ${doc.title},
-        ${doc.searchableText},
+        p.title,
+        p.searchable_text,
         ${doc.language},
         ${doc.semanticUpdatedAtToken}::timestamptz,
         to_tsvector(
           ${regconfig}::regconfig,
           unaccent(arabic_normalize(
-            coalesce(${doc.title}, '') || ' ' ||
-            coalesce(${doc.searchableText}, '')
+            coalesce(p.title, '') || ' ' ||
+            coalesce(p.searchable_text, '')
           ))
         )
       FROM entities e
       INNER JOIN workspaces w ON w.id = e.workspace_id
+      CROSS JOIN payload p
       WHERE e.id = ${doc.entityId}
         AND w.organization_id = ${doc.organizationId}
         AND e.workspace_id = ${doc.workspaceId}
