@@ -43,6 +43,10 @@ const uploadLibraryEditionBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason: "Creates a new library edition and revision under a single work.",
+  },
   contentDelivery: {
     type: "none",
     reason:

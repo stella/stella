@@ -40,6 +40,11 @@ const inspectLibraryImportBodySchema = v.object({
 const config = {
   effect: "unverified",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Read-only inspection of dropped library files that performs no durable state mutation.",
+  },
   description:
     "Inspect one or more dropped DOCX, PDF, or EPUB files to derive bibliographic metadata, detect duplicates, group multi-file chapters into books, and suggest existing works or editions.",
   permissions: { libraryWork: ["create"] },

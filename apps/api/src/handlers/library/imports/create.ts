@@ -110,6 +110,16 @@ const commitLibraryImportBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Commits a staged internal library import into new or appended edition revisions.",
+  },
+  contentDelivery: {
+    type: "none",
+    reason:
+      "Stores scanned library source files and returns created work, edition, and revision metadata.",
+  },
   description:
     "Commit a staged internal library import of 1 to 100 DOCX, PDF, or EPUB files as a new work, a new edition, or additional parts assembled into a single searchable edition.",
   permissions: { libraryWork: ["create"] },
@@ -352,6 +362,7 @@ const commitLibraryImport = createSafeRootHandler(
         byteSize: scanned.byteSize,
         bytes: new Uint8Array(scanned.file.bytes),
       });
+      // db-await-in-loop: each staged file uploads and records its own pending-upload intent sequentially to bound memory
       const stored = yield* Result.await(
         storeLibraryEditionSource({
           safeDb,
@@ -498,6 +509,7 @@ const commitLibraryImport = createSafeRootHandler(
 
     if (Result.isError(persisted)) {
       for (const part of preparedParts) {
+        // db-await-in-loop: each uploaded part object cleans up its own S3 key and intent on rollback
         await cleanupLibrarySourceObject({
           safeDb,
           organizationId,

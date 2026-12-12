@@ -6,6 +6,10 @@ import { deleteReaderAnnotationHandler } from "@/api/lib/legal-search/reader-ann
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason: "Deletes the caller's own reader annotation on a library edition.",
+  },
   permissions: { legalReaderAnnotation: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   description:

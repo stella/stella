@@ -48,7 +48,7 @@ const LIBRARY_CLEANUP_FAILURE = failureSink({
   expected: [],
 });
 
-export const buildLibraryEditionObjectKey = ({
+const buildLibraryEditionObjectKey = ({
   organizationId,
   editionId,
   fileName,
@@ -227,6 +227,7 @@ export const cleanupLibrarySourceObject = async ({
   writeState: S3ObjectWriteCertainty;
 }): Promise<void> => {
   for (const intentId of intentIds) {
+    // db-await-in-loop: bounded to one or two pending-upload intents for a single S3 object key
     const cleaned = await cleanupObjectAfterWriter({
       safeDb,
       intentId,

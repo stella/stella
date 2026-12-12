@@ -7,6 +7,10 @@ import { updateReaderAnnotationHandler } from "@/api/lib/legal-search/reader-ann
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason: "Updates the caller's own reader annotation on a library edition.",
+  },
   permissions: { legalReaderAnnotation: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   description:

@@ -197,6 +197,49 @@ export const knowledgeFixtureResponse = (
       Awaited<ReturnType<(typeof api)["template-categories"]["get"]>>["data"]
     >);
   }
+  if (pathname === "/v1/library/works") {
+    return Response.json({ items: [] });
+  }
+  if (pathname === "/v1/library/editions/00000000-0000-4000-8000-00000000000c") {
+    return Response.json({
+      work: {
+        id: "00000000-0000-4000-8000-00000000000b",
+        organizationId: "org-fixture",
+        title: "Fixture commentary",
+        workKind: "commentary",
+        authors: [],
+        jurisdiction: "CZE",
+        language: "cs",
+        primaryActEli: null,
+        createdByUserId: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      edition: {
+        id: "00000000-0000-4000-8000-00000000000c",
+        organizationId: "org-fixture",
+        workId: "00000000-0000-4000-8000-00000000000b",
+        editionLabel: "1st edition",
+        publicationYear: 2026,
+        publisher: null,
+        isbn: null,
+        editorialCutoffDate: null,
+        primaryActEliOverride: null,
+        sourceFormat: "docx",
+        sourceObjectKey: null,
+        sourceSha256: null,
+        sourceByteSize: null,
+        sourceFilename: null,
+        activeRevisionId: null,
+        createdByUserId: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      revision: null,
+      sections: [],
+      parts: [],
+    });
+  }
   if (pathname === "/v1/playbooks") {
     return Response.json({
       items: [],

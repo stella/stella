@@ -18,6 +18,11 @@ import {
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Updates bibliographic metadata on a single internal library work row.",
+  },
   description:
     "Update bibliographic metadata (title, authors, kind, language, jurisdiction, primary act ELI) for an internal library work.",
   permissions: { libraryWork: ["update"] },

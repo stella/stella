@@ -30,7 +30,7 @@ type SafeReadRunner = <T>(
   callback: (tx: Pick<Transaction, "select">) => Promise<T>,
 ) => Promise<Result<T, SafeDbError>>;
 
-export type LibraryBacklinkMatchKind =
+type LibraryBacklinkMatchKind =
   "editorial_coverage" | "heading_commentary" | "citation_occurrence";
 
 export type LibraryBacklinkItem = {

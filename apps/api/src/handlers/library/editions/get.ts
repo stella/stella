@@ -15,6 +15,50 @@ import { libraryEditionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
+
+type LibrarySectionOutlineRow = typeof librarySections.$inferSelect;
+const UNPROJECTED_OUTLINE_SECTION_COLUMNS = [
+  // Outline response intentionally omits heavy section body/note/search payloads loaded per-shard.
+  "organizationId",
+  "editionId",
+  "revisionId",
+  "parentSectionId",
+  "logicalPartId",
+  "blocks",
+  "notes",
+  "pageProvenance",
+  "plainText",
+  "searchVector",
+  "scopeActEli",
+  "sourceFileId",
+  "createdAt",
+  "updatedAt",
+] as const satisfies readonly (keyof LibrarySectionOutlineRow)[];
+
+const OUTLINE_SECTION_COLUMNS = {
+  id: librarySections.id,
+  sectionIndex: librarySections.sectionIndex,
+  slug: librarySections.slug,
+  title: librarySections.title,
+  headingLevel: librarySections.headingLevel,
+};
+
+type MissingOutlineSectionColumn = UnprojectedColumns<
+  LibrarySectionOutlineRow,
+  typeof OUTLINE_SECTION_COLUMNS,
+  (typeof UNPROJECTED_OUTLINE_SECTION_COLUMNS)[number]
+>;
+type UnexpectedOutlineSectionColumn = UnbackedProjectionKeys<
+  LibrarySectionOutlineRow,
+  typeof OUTLINE_SECTION_COLUMNS,
+  (typeof UNPROJECTED_OUTLINE_SECTION_COLUMNS)[number]
+>;
+true satisfies MissingOutlineSectionColumn extends never ? true : never;
+true satisfies UnexpectedOutlineSectionColumn extends never ? true : never;
 
 const MAX_SECTIONS_PER_EDITION_OUTLINE = 5000;
 
@@ -100,13 +144,7 @@ const getLibraryEdition = createSafeRootHandler(
 
         const sections = revision
           ? await tx
-              .select({
-                id: librarySections.id,
-                sectionIndex: librarySections.sectionIndex,
-                slug: librarySections.slug,
-                title: librarySections.title,
-                headingLevel: librarySections.headingLevel,
-              })
+              .select(OUTLINE_SECTION_COLUMNS)
               .from(librarySections)
               .where(
                 and(

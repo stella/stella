@@ -12,6 +12,11 @@ import { createLibraryWorkBodySchema } from "./schemas";
 const config = {
   effect: "write",
   contract: "patch",
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Creates a standalone internal library work row scoped to the active organization.",
+  },
   description:
     "Create an internal library work (statutory commentary, monograph, textbook, or manual) for the active organization.",
   permissions: { libraryWork: ["create"] },

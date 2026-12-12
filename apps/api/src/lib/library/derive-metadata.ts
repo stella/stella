@@ -10,7 +10,7 @@ import type { LibraryDerivedMetadataSnapshot } from "@/api/db/schema";
 import { normalizeLibraryEli } from "@/api/lib/library/extract-citations";
 import type { LibrarySourceFormat } from "@/api/lib/library/source-upload";
 
-export type MetadataSource =
+type MetadataSource =
   | "docx_properties"
   | "epub_opf"
   | "pdf_info"
@@ -18,7 +18,7 @@ export type MetadataSource =
   | "citation_scan"
   | "filename";
 
-export type MetadataConfidence = "high" | "medium" | "low";
+type MetadataConfidence = "high" | "medium" | "low";
 
 export type DerivedField<T> = {
   value: T;
@@ -59,15 +59,15 @@ export type ExistingWorkCandidate = {
   }[];
 };
 
-export type LibraryImportGroupingMode =
+type LibraryImportGroupingMode =
   "one_book" | "separate_books" | "attach_existing_edition";
 
-export type LibraryImportPartWarning =
+type LibraryImportPartWarning =
   | { kind: "duplicate_number"; number: number; message: string }
   | { kind: "duplicate_file"; existingWorkTitle: string; message: string }
   | { kind: "missing_number"; number: number; message: string };
 
-export type LibraryImportPlannedPart = {
+type LibraryImportPlannedPart = {
   fileIndex: number;
   logicalPartId: string;
   ordinal: number;
@@ -78,7 +78,7 @@ export type LibraryImportPlannedPart = {
   warnings: LibraryImportPartWarning[];
 };
 
-export type LibraryImportSuggestedTarget =
+type LibraryImportSuggestedTarget =
   | { kind: "new_work" }
   | {
       kind: "new_edition";
@@ -97,7 +97,7 @@ export type LibraryImportSuggestedTarget =
       confidence: MetadataConfidence;
     };
 
-export type LibraryImportGroupProposal = {
+type LibraryImportGroupProposal = {
   groupId: string;
   suggestedTitle: string;
   titleSource: MetadataSource;

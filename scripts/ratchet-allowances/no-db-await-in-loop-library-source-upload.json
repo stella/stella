@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/library/source-upload.ts",
+  "delta": 1,
+  "reason": "Cleanup completes the bounded pending-upload intents associated with a single S3 object key."
+}

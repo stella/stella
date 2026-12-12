@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/library/delete.ts",
+  "delta": 2,
+  "reason": "Deleting a library work reserves and completes S3 cleanup intents per edition source object key; bounded by the work's edition count."
+}

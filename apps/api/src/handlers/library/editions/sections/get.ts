@@ -8,6 +8,50 @@ import { librarySectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
+
+type LibrarySectionRow = typeof librarySections.$inferSelect;
+const UNPROJECTED_SECTION_COLUMNS = [
+  // Tenant scope is fixed by activeOrganizationId; parent/part/plainText are internal indexing fields.
+  "organizationId",
+  "parentSectionId",
+  "logicalPartId",
+  "plainText",
+  "searchVector",
+  "scopeActEli",
+  "sourceFileId",
+  "createdAt",
+  "updatedAt",
+] as const satisfies readonly (keyof LibrarySectionRow)[];
+
+const SECTION_COLUMNS = {
+  id: librarySections.id,
+  editionId: librarySections.editionId,
+  revisionId: librarySections.revisionId,
+  sectionIndex: librarySections.sectionIndex,
+  slug: librarySections.slug,
+  title: librarySections.title,
+  headingLevel: librarySections.headingLevel,
+  blocks: librarySections.blocks,
+  notes: librarySections.notes,
+  pageProvenance: librarySections.pageProvenance,
+};
+
+type MissingSectionColumn = UnprojectedColumns<
+  LibrarySectionRow,
+  typeof SECTION_COLUMNS,
+  (typeof UNPROJECTED_SECTION_COLUMNS)[number]
+>;
+type UnexpectedSectionColumn = UnbackedProjectionKeys<
+  LibrarySectionRow,
+  typeof SECTION_COLUMNS,
+  (typeof UNPROJECTED_SECTION_COLUMNS)[number]
+>;
+true satisfies MissingSectionColumn extends never ? true : never;
+true satisfies UnexpectedSectionColumn extends never ? true : never;
 
 const config = {
   effect: "unverified",
@@ -30,18 +74,7 @@ const getLibrarySection = createSafeRootHandler(
     const data = yield* Result.await(
       safeDb(async (tx) => {
         const [section] = await tx
-          .select({
-            id: librarySections.id,
-            editionId: librarySections.editionId,
-            revisionId: librarySections.revisionId,
-            sectionIndex: librarySections.sectionIndex,
-            slug: librarySections.slug,
-            title: librarySections.title,
-            headingLevel: librarySections.headingLevel,
-            blocks: librarySections.blocks,
-            notes: librarySections.notes,
-            pageProvenance: librarySections.pageProvenance,
-          })
+          .select(SECTION_COLUMNS)
           .from(librarySections)
           .where(
             and(
