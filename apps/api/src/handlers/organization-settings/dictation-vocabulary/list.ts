@@ -158,16 +158,22 @@ const listDictationVocabulary = createSafeRootHandler(
             asc(dictationVocabularyTerms.id),
           )
           .limit(limit + 1);
-        const total = await countOrganizationTerms(tx, organizationId);
-        const matching =
+        const { total, matching } =
           search === null
-            ? total
-            : ((
-                await tx
-                  .select({ words: count() })
-                  .from(dictationVocabularyTerms)
-                  .where(and(inList, search))
-              ).at(0)?.words ?? 0);
+            ? await countOrganizationTerms(tx, organizationId).then(
+                (words) => ({ total: words, matching: words }),
+              )
+            : await tx
+                .select({
+                  total: count(),
+                  matching: sql<number>`count(*) filter (where ${search})::int`,
+                })
+                .from(dictationVocabularyTerms)
+                .where(inList)
+                .then((counts) => ({
+                  total: counts.at(0)?.total ?? 0,
+                  matching: counts.at(0)?.matching ?? 0,
+                }));
         return { rows, total, matching };
       }),
     );

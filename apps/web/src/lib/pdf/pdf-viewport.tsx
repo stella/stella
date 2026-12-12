@@ -41,6 +41,8 @@ import {
 
 const [, roundY] = approximateFraction(getDevicePixelRatio());
 
+const EMPTY_SEARCH_MATCHES: NonNullable<PDFPageProps["searchMatches"]> = [];
+
 type PDFViewportProps = {
   fileId: string;
   pageSource: PDFPageSource;
@@ -282,6 +284,24 @@ const PDFViewerContent = ({
     throw searchPageQuery.error;
   }
 
+  let searchMatchesByPage:
+    | Map<number, NonNullable<PDFPageProps["searchMatches"]>[number][]>
+    | undefined;
+  const searchData = searchPageQuery.data;
+  if (searchData !== undefined && searchData !== null) {
+    searchMatchesByPage = new Map();
+    for (const [matchIndex, match] of searchData.matches.entries()) {
+      const bucket = searchMatchesByPage.get(match.pageIndex);
+      if (bucket === undefined) {
+        searchMatchesByPage.set(match.pageIndex, [
+          { boxes: match.boxes, matchIndex },
+        ]);
+      } else {
+        bucket.push({ boxes: match.boxes, matchIndex });
+      }
+    }
+  }
+
   return (
     // The surround background lives on the (non-scrolling) ScrollArea
     // root, not on an inner `h-full` wrapper. A wrapper sized to the
@@ -309,12 +329,10 @@ const PDFViewerContent = ({
       >
         {pageIds.map((pageId, pageIndex) => {
           const label = attachmentLabels.get(pageId);
-          const searchMatches = searchPageQuery.data?.matches.flatMap(
-            (match, matchIndex) =>
-              match.pageIndex === pageIndex
-                ? [{ boxes: match.boxes, matchIndex }]
-                : [],
-          );
+          const searchMatches =
+            searchMatchesByPage === undefined
+              ? undefined
+              : (searchMatchesByPage.get(pageIndex) ?? EMPTY_SEARCH_MATCHES);
 
           return (
             <div key={pageId}>
