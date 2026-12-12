@@ -21,6 +21,7 @@
 import { panic } from "better-result";
 import path from "node:path";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   matchesRootInput,
   readTestInputs,
@@ -65,9 +66,9 @@ const changedPaths = (base: string): readonly string[] => [
     [
       run(["git", "diff", "--name-only", "-z", mergeBase(base), "HEAD"]),
       run(["git", "diff", "--name-only", "-z", "HEAD"]),
-      run(["git", "ls-files", "--others", "--exclude-standard", "-z"]),
     ]
       .flatMap((output) => output.split("\0"))
+      .concat(untrackedPaths(REPO_ROOT))
       .filter((file) => file !== ""),
   ),
 ];

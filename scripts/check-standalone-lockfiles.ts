@@ -26,6 +26,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { failCheck } from "../packages/scripts/src/check-failure";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type InstallPolicy,
   readInstallPolicy,
@@ -598,19 +599,18 @@ const main = () => {
   const root = path.resolve(import.meta.dir, "..");
   // Runs before any dependency install, so it reports and exits instead of
   // throwing through better-result.
-  const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  if (listed.exitCode !== 0) {
-    process.exit(
-      failCheck({
-        check: "check-standalone-lockfiles",
-        summary: `git ls-files failed: ${listed.stderr.toString().trim()}`,
-        remediation:
-          "Ensure git is available and run this check from a valid repository checkout.",
-        rerunCommand: "bun run check:standalone-lockfiles",
-      }),
-    );
-  }
-  const trackedFiles = listed.stdout.toString().split("\0").filter(Boolean);
+  const trackedFiles = trackedPaths(root, {
+    onFailure: (summary) =>
+      process.exit(
+        failCheck({
+          check: "check-standalone-lockfiles",
+          summary,
+          remediation:
+            "Ensure git is available and run this check from a valid repository checkout.",
+          rerunCommand: "bun run check:standalone-lockfiles",
+        }),
+      ),
+  });
   if (Bun.argv[2] === "--list-lockfiles") {
     console.log(trackedFiles.filter(isTrackedLockfile).join("\n"));
     return;

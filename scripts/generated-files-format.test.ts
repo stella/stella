@@ -10,18 +10,15 @@ import { describe, expect, test } from "bun:test";
 import { lstatSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { GENERATORS, matchesGeneratedGlob } from "./generated-files";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
 const trackedFiles = (): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: REPO_ROOT,
-    stderr: "pipe",
-    stdout: "pipe",
-  });
-  expect(result.exitCode).toBe(0);
-  return new TextDecoder().decode(result.stdout).split("\0").filter(Boolean);
+  const files = trackedPaths(REPO_ROOT);
+  expect(files).toContain("package.json");
+  return files;
 };
 
 /** Committed generator outputs, filtered as autofix filters changed paths. */

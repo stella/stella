@@ -33,6 +33,10 @@ import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import {
+  GIT_LIST_FILES,
+  stagedEntries,
+} from "../packages/scripts/src/git-tracked-paths";
 import { API_TEST_ENVIRONMENT_PATH } from "./api-test-environment";
 import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
@@ -522,27 +526,12 @@ export const planScriptTestRun = ({
 // submodule's own files are not tracked here either.
 const GITLINK_MODE = "160000";
 
-const trackedFiles = (): Set<string> => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z", "--stage"], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    panic("Could not list tracked repository files");
-  }
-  return new Set(
-    result.stdout
-      .toString()
-      .split("\0")
-      .filter(Boolean)
-      .flatMap((entry) => {
-        const tab = entry.indexOf("\t");
-        return entry.startsWith(`${GITLINK_MODE} `) || tab === -1
-          ? []
-          : [entry.slice(tab + 1)];
-      }),
+const trackedFiles = (): Set<string> =>
+  new Set(
+    stagedEntries(REPO_ROOT)
+      .filter(({ mode }) => mode !== GITLINK_MODE)
+      .map((entry) => entry.path),
   );
-};
 
 /** Keep tests with unknown inputs and tests affected by the diff. */
 export const selectAffectedScriptTests = ({
@@ -1263,7 +1252,7 @@ const commandOperands = (
 ): string[] | undefined => {
   const gitArguments = git?.rest ?? [];
   const separator = gitArguments.indexOf("--");
-  if (git?.subcommand === "ls-files") {
+  if (git?.subcommand === GIT_LIST_FILES) {
     return (
       separator === -1 ? gitArguments : gitArguments.slice(separator + 1)
     ).filter((argument) => !argument.startsWith("-"));

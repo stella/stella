@@ -25,6 +25,10 @@ import {
   type CodeCheckLeg,
   ownsCodeCheckPath,
 } from "../packages/scripts/src/code-quality-partition";
+import {
+  GIT_LIST_FILES,
+  workingTreePaths,
+} from "../packages/scripts/src/git-tracked-paths.ts";
 import { RUST_TEST_DISCOVERY_INPUTS } from "./check-rust-test-determinism";
 import { runBudgetedCheck, TASK_STALL_MS } from "./code-quality-task-budget";
 import configuredBudgets from "./code-quality-task-budgets.json" with { type: "json" };
@@ -150,6 +154,7 @@ export const OXLINT_CONFIGURATION_CACHE_INPUTS = [
   "$TURBO_ROOT$/packages/portable-path/src/index.ts",
   "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
   "$TURBO_ROOT$/packages/scripts/src/generated-artifact-format.ts",
+  "$TURBO_ROOT$/packages/scripts/src/git-tracked-paths.ts",
   "$TURBO_ROOT$/packages/scripts/src/syntax-tree.ts",
   "$TURBO_ROOT$/packages/sha256/src/node.ts",
   "$TURBO_ROOT$/scripts/aggregate-lock-baseline.json",
@@ -189,6 +194,7 @@ export const PLUGIN_FIXTURE_INPUTS = [
   ...SHARED_COMPILER_CACHE_INPUTS,
   ...OXLINT_CONFIGURATION_CACHE_INPUTS,
   ...LINT_ENTRY_INPUTS,
+  "$TURBO_ROOT$/scripts/git-path-list.ts",
   "$TURBO_ROOT$/scripts/lint-oxlint-fixtures.sh",
   "$TURBO_ROOT$/scripts/oxlint-safe-fixers.test.ts",
   "$TURBO_ROOT$/scripts/oxlint-additional-guards.test.ts",
@@ -965,14 +971,16 @@ const workspacePaths = (): Set<string> => {
 };
 
 const repositoryPaths = (): Result<string[], CommandFailedError> =>
-  capture([
-    "git",
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "-z",
-  ]).map((output) => output.split("\0").filter(Boolean));
+  Result.try({
+    try: () =>
+      workingTreePaths(REPO_ROOT, { timeout: planningCommandTimeout() }),
+    catch: (cause) =>
+      commandFailed({
+        command: ["git", GIT_LIST_FILES],
+        exitCode: 1,
+        output: String(cause),
+      }),
+  });
 
 type ChangedPaths = { mergeBase: string; paths: string[] };
 

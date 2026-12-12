@@ -12,6 +12,7 @@ import {
   type CodeCheckLeg,
   ownsCodeCheckPath,
 } from "./code-quality-partition";
+import { untrackedPaths, workingTreePaths } from "./git-tracked-paths";
 import { importDependents } from "./import-dependents";
 import { createProgram } from "./typescript-program";
 
@@ -1019,7 +1020,7 @@ const changedSourceFiles = (repositoryRoot: string, base: string): string[] => {
       "--diff-filter=ACMR",
       "HEAD",
     ]),
-    ...gitLines(repositoryRoot, ["ls-files", "--others", "--exclude-standard"]),
+    ...untrackedPaths(repositoryRoot),
   ]);
 
   // A path changed since the base can be deleted in the working tree; its
@@ -1032,13 +1033,8 @@ const changedSourceFiles = (repositoryRoot: string, base: string): string[] => {
 };
 
 const importGraphFiles = (repositoryRoot: string): string[] =>
-  execFileSync(
-    "git",
-    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { maxBuffer: 2 ** 30, cwd: repositoryRoot, encoding: "utf-8" },
-  )
-    .split("\0")
-    .filter((file) => file.length > 0 && isImportGraphPath(file))
+  workingTreePaths(repositoryRoot)
+    .filter(isImportGraphPath)
     .map((file) => path.join(repositoryRoot, file))
     .filter((file) => existsSync(file));
 

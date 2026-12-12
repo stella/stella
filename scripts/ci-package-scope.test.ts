@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { dependencyScope } from "./ci-dependency-scope";
 import {
   isReaderSource,
@@ -460,17 +461,11 @@ test("tracked reader candidates yield the same census as reading every source", 
     write("packages/example/unrelated.tsx", "export const Notes = () => null;");
     execFileSync("git", ["init", "-q"], { maxBuffer: 2 ** 30, cwd: root });
     execFileSync("git", ["add", "."], { maxBuffer: 2 ** 30, cwd: root });
-    const tracked = execFileSync("git", ["ls-files", "-z"], {
-      maxBuffer: 2 ** 30,
-      cwd: root,
-      encoding: "utf-8",
-    })
-      .split("\0")
-      .filter((file) =>
-        /^(?:scripts|apps|packages|\.oxlint-plugins|\.claude)\/.+\.[cm]?[jt]sx?$/u.test(
-          file,
-        ),
-      );
+    const tracked = trackedPaths(root).filter((file) =>
+      /^(?:scripts|apps|packages|\.oxlint-plugins|\.claude)\/.+\.[cm]?[jt]sx?$/u.test(
+        file,
+      ),
+    );
     expect(readerCandidateFiles(root).toSorted()).toEqual(
       candidates.toSorted(),
     );

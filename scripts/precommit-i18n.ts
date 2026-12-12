@@ -22,6 +22,7 @@ import { statSync } from "node:fs";
 import path from "node:path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 
 /** Every file `apps/web`'s `i18n:sync` can write, as git pathspecs. */
 export const SYNC_TARGETS = [
@@ -67,16 +68,7 @@ const unstagedPaths = (root: string, pathspecs: readonly string[]): string[] =>
           ...pathspecs,
         ]),
       ),
-      ...nulSeparated(
-        git(root, [
-          "ls-files",
-          "--others",
-          "--exclude-standard",
-          "-z",
-          "--",
-          ...pathspecs,
-        ]),
-      ),
+      ...untrackedPaths(root, { pathspecs }),
     ]),
   ].toSorted();
 

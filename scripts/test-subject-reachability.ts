@@ -8,6 +8,7 @@ import { compareCodeUnit } from "@stll/collation";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { createProgram } from "../packages/scripts/src/typescript-program";
 
 export const REACHABILITY_CATEGORIES = [
@@ -62,16 +63,8 @@ const visitChildren = async (
   }
 };
 
-const trackedTests = (repoRoot: string): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: repoRoot,
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    return panic(`Could not enumerate tests: ${result.stderr.toString()}`);
-  }
-  return result.stdout.toString().split("\0").filter(isReachabilityTest);
-};
+const trackedTests = (repoRoot: string): string[] =>
+  trackedPaths(repoRoot).filter(isReachabilityTest);
 
 const exportTarget = (entry: unknown): string | undefined => {
   if (typeof entry === "string") {

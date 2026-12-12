@@ -591,6 +591,7 @@ const anyMatches = (files: readonly string[], patterns: readonly string[]) =>
 const CI_REGISTRY_INPUTS = [
   "scripts/ci-service-images.ts",
   "scripts/ci-service-images.json",
+  "packages/scripts/src/git-tracked-paths.ts",
   "scripts/docker-login-action.ts",
   "scripts/registry-retry.ts",
 ];
@@ -631,6 +632,7 @@ export const ROUTE_TREE_INPUTS = [
   "apps/web/src/route-templates.gen.ts",
   "packages/scripts/src/prepared-generated-sources.ts",
   "packages/scripts/src/generated-input-identity.ts",
+  "packages/scripts/src/git-tracked-paths.ts",
   "packages/scripts/src/generated-files.ts",
   "scripts/generated-files.ts",
   "bun.lock",

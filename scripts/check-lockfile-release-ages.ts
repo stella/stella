@@ -52,6 +52,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { parseBunLockText } from "./bun-lock-text";
 import {
   readInstallPolicy,
@@ -578,13 +579,16 @@ const main = async () => {
   ]).trim();
   const tracked = (
     headRef === undefined
-      ? gitOrExit(["ls-files", "-z"])
-      : gitOrExit(["ls-tree", "-r", "-z", "--name-only", headRef])
-  )
-    .split("\0")
-    .filter((file) =>
-      Object.hasOwn(LOCKFILE_FORMATS, path.posix.basename(file)),
-    );
+      ? trackedPaths(REPO_ROOT, {
+          onFailure: (message) => {
+            console.error(message);
+            process.exit(2);
+          },
+        })
+      : gitOrExit(["ls-tree", "-r", "-z", "--name-only", headRef]).split("\0")
+  ).filter((file) =>
+    Object.hasOwn(LOCKFILE_FORMATS, path.posix.basename(file)),
+  );
   const changed = new Set(
     gitOrExit([
       "diff",

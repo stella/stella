@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { compareCodeUnit } from "../packages/collation/src/collation";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { checkPoolRegistryPath } from "./ci-check-pool-registry";
 import { GENERATORS } from "./generated-files";
 import {
@@ -818,25 +819,13 @@ export const isReaderSource = (source: string) =>
   /\bconst\s+CI_MARKDOWN_READER_INPUTS(?:_[A-Za-z_$][\w$]*)?\b/u.test(source) ||
   /\b(?:from|import)\s*["'][^"'\n]+\.mdx?["']/u.test(source);
 
-const trackedSourceFiles = (root: string) => {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: root,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (tracked.exitCode !== 0) {
-    return undefined;
-  }
-  return tracked.stdout
-    .toString()
-    .split("\0")
-    .filter(
-      (file) =>
-        SOURCE_DIRECTORIES.some((directory) =>
-          file.startsWith(`${directory}/`),
-        ) && SOURCE_FILE.test(file),
-    );
-};
+const trackedSourceFiles = (root: string) =>
+  trackedPaths(root).filter(
+    (file) =>
+      SOURCE_DIRECTORIES.some((directory) =>
+        file.startsWith(`${directory}/`),
+      ) && SOURCE_FILE.test(file),
+  );
 
 // Only about a tenth of tracked sources can hold a reader; one multi-threaded
 // fixed-string search selects them instead of decoding the whole tree here.
@@ -869,9 +858,8 @@ export const readerCandidateFiles = (root: string): readonly string[] => {
 const sourceFiles = (root: string): readonly string[] => {
   // Tracked sources avoid traversing installed dependency trees. Temporary
   // repositories in selector tests have no Git metadata and use a small glob.
-  const tracked = trackedSourceFiles(root);
-  if (tracked !== undefined) {
-    return tracked;
+  if (existsSync(path.join(root, ".git"))) {
+    return trackedSourceFiles(root);
   }
   // Gitlinks belong to a separate source repository. An exported checkout
   // must enumerate the same first-party files as git ls-files above.

@@ -1,3 +1,8 @@
+import { panic } from "better-result";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import * as v from "valibot";
+
 // Every network fetch in CI either retries or is served by a cache-first
 // action, and every step that fetches has its own deadline.
 //
@@ -37,11 +42,7 @@
 // the steps that cannot comply yet, one reason each. It only shrinks: an
 // entry that no longer matches a violation fails, and `--base <ref>` rejects
 // entries the base revision does not have.
-import { panic } from "better-result";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
-import * as v from "valibot";
-
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 import { buildBudgetMs, IMAGE_MODE_BUDGET_MS } from "./ci-service-images";
 import { addedEntries } from "./ledger-membership";
@@ -1335,13 +1336,7 @@ export const repositoryFiles = (root: string) => ({
     }),
   ].toSorted(),
   // Every tracked shell script, wherever it lives.
-  scripts: Bun.spawnSync(["git", "ls-files", "-z", "--", "*.sh"], {
-    cwd: root,
-  })
-    .stdout.toString()
-    .split("\0")
-    .filter(Boolean)
-    .toSorted(),
+  scripts: trackedPaths(root, { pathspecs: ["*.sh"] }).toSorted(),
 });
 
 export const diskRepository = (root: string): Repository => ({

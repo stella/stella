@@ -11,11 +11,12 @@
 //   both find the consumer. A file fetched by convention rather than by
 //   reference belongs in PUBLIC_ASSET_EXCEPTIONS with its reason.
 
-import { panic } from "better-result";
 import nodePath from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
 import { createSha256 } from "@stll/sha256/bun";
+
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths.ts";
 
 const RASTER_EXTENSIONS = new Set([
   ".avif",
@@ -205,30 +206,9 @@ export const findUnreferencedPublicAssets = async ({
     .toSorted(compareCodeUnit);
 };
 
-const listRepositoryFiles = (rootDir: string): string[] => {
-  const result = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-    ],
-    { cwd: rootDir, stderr: "pipe", stdout: "pipe" },
-  );
-  if (result.exitCode !== 0) {
-    return panic(
-      `could not list repository files: ${result.stderr.toString().trim()}`,
-    );
-  }
-  return result.stdout.toString().split("\0").filter(Boolean);
-};
-
 const main = async (): Promise<number> => {
   const rootDir = nodePath.resolve(import.meta.dir, "..");
-  const files = listRepositoryFiles(rootDir);
+  const files = workingTreePaths(rootDir);
   const [duplicates, unreferenced] = await Promise.all([
     findDuplicateRasterAssets({ files, rootDir }),
     findUnreferencedPublicAssets({ files, rootDir }),

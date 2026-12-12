@@ -1,9 +1,9 @@
 import { panic } from "better-result";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { playwrightDevicePreset } from "../packages/playwright-tools/src/device-preset-generator";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree";
 import {
   formattedLikeRepository,
@@ -15,20 +15,13 @@ export const DEVICE_OUTPUT = "packages/playwright-tools/src/devices.gen.ts";
 const DEVICE_OWNER = "@stll/playwright-tools/devices";
 
 export const usedPlaywrightDevices = (root = ROOT) => {
-  const files = execFileSync(
-    "git",
-    [
-      "ls-files",
-      "-z",
-      "--",
+  const files = trackedPaths(root, {
+    pathspecs: [
       "apps/**/playwright*.config.*",
       "packages/**/playwright*.config.*",
       "packages/playwright-tools/src/marketing-config.ts",
     ],
-    { cwd: root, encoding: "utf-8", maxBuffer: 2 ** 20 },
-  )
-    .split("\0")
-    .filter(Boolean);
+  });
   const names = new Set<string>();
   for (const file of files) {
     const source = parseSource(

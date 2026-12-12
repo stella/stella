@@ -15,6 +15,7 @@ import { repoRelativePath } from "../packages/portable-path/src/index";
 import { API_TYPECHECK_REGENERATION_COMMANDS } from "../packages/scripts/src/api-typecheck-regenerate";
 import { ciGeneratedFiles } from "../packages/scripts/src/generated-file-inventory";
 import { MCP_APP_DIRECTORY_OUTPUTS } from "../packages/scripts/src/generated-files";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { parseSource } from "../packages/scripts/src/syntax-tree";
 import { createProgram } from "../packages/scripts/src/typescript-program";
 import {
@@ -682,13 +683,7 @@ test("the Valkey ACL manifest runs after the generators of the modules it scans"
 });
 
 const trackedPackageFiles = () =>
-  new TextDecoder()
-    .decode(
-      Bun.spawnSync(["git", "ls-files", "-z", "packages"], { stdout: "pipe" })
-        .stdout,
-    )
-    .split("\0")
-    .filter(Boolean);
+  trackedPaths(process.cwd(), { pathspecs: ["packages"] });
 
 const packageNames = () => [
   ...new Set(trackedPackageFiles().map((file) => file.split("/")[1] ?? "")),
@@ -733,10 +728,7 @@ test("package inputs keep every package file but its changelogs", () => {
 });
 
 test("autofix selection closes over generated outputs and ordering dependencies", () => {
-  const tracked = new TextDecoder()
-    .decode(Bun.spawnSync(["git", "ls-files", "-z"], { stdout: "pipe" }).stdout)
-    .split("\0")
-    .filter(Boolean);
+  const tracked = trackedPaths(process.cwd());
   const changedPaths = [
     [
       "bunfig.toml",
@@ -816,10 +808,7 @@ test("the planned allowlist is exactly the selected committed output union", () 
 });
 
 test("manifest paths and named guards resolve against tracked files and CI", async () => {
-  const tracked = new TextDecoder()
-    .decode(Bun.spawnSync(["git", "ls-files", "-z"], { stdout: "pipe" }).stdout)
-    .split("\0")
-    .filter(Boolean);
+  const tracked = trackedPaths(process.cwd());
   // Local skill sources must affect the generation input contract, including a skill
   // added after the generator's other inputs were last reviewed.
   const instructions = generator("ai-instructions");

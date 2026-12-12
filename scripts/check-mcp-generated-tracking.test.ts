@@ -1,16 +1,13 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { trackedMcpGeneratedFiles } from "./check-mcp-generated-tracking";
 
 test("MCP generated outputs stay outside the Git index", () => {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: fileURLToPath(new URL("..", import.meta.url)),
-  });
-  expect(tracked.exitCode).toBe(0);
-  expect(
-    trackedMcpGeneratedFiles(tracked.stdout.toString().split("\0")),
-  ).toEqual([]);
+  const tracked = trackedPaths(fileURLToPath(new URL("..", import.meta.url)));
+  expect(tracked).toContain("package.json");
+  expect(trackedMcpGeneratedFiles(tracked)).toEqual([]);
 });
 
 test("the tracking guard detects every MCP generated tree", () => {

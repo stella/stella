@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "./git-tracked-paths";
+
 // Every DOM test runs under the render-storm check: a workspace with a
 // `*.dom.test.ts(x)` file loads the check's preload, right after the
 // event-loop watchdog (which test-event-loop-watchdog-coverage.test.ts keeps
@@ -23,14 +25,11 @@ const preloads = (bunfig: string): readonly unknown[] => {
 
 // The workspaces (apps/*, packages/*) that hold a tracked DOM test.
 const domTestWorkspaces = (): readonly string[] => {
-  const listed = Bun.spawnSync(
-    ["git", "ls-files", "--", "*.dom.test.ts", "*.dom.test.tsx"],
-    { cwd: ROOT },
-  );
-  expect(listed.exitCode).toBe(0);
-  const directories = listed.stdout
-    .toString()
-    .split("\n")
+  const listed = trackedPaths(ROOT, {
+    pathspecs: ["*.dom.test.ts", "*.dom.test.tsx"],
+  });
+  expect(listed.length).toBeGreaterThan(0);
+  const directories = listed
     .map((file) => file.split("/").slice(0, 2).join("/"))
     .filter(
       (directory) =>

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { isDevicePresetName } from "../packages/playwright-tools/src/devices";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   checkTestRetries,
   findTestRetryViolations,
@@ -1002,14 +1003,11 @@ test("reads device presets from the immutable shared owner", () => {
 
 test("every device preset a tracked config names exists in the shared owner", () => {
   const root = path.resolve(import.meta.dir, "..");
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root })
-    .stdout.toString()
-    .split("\0")
-    .filter(
-      (file) =>
-        /(?:^|\/)playwright[^/]*\.config\.[cm]?[jt]s$/u.test(file) ||
-        file.startsWith("packages/playwright-tools/src/"),
-    );
+  const tracked = trackedPaths(root).filter(
+    (file) =>
+      /(?:^|\/)playwright[^/]*\.config\.[cm]?[jt]s$/u.test(file) ||
+      file.startsWith("packages/playwright-tools/src/"),
+  );
   const presets = new Map<string, string>();
   for (const file of tracked) {
     const source = readFileSync(path.join(root, file), "utf-8");

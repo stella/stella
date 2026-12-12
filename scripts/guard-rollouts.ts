@@ -6,6 +6,7 @@ import {
   isPathInside,
   repoRelativePath,
 } from "../packages/portable-path/src/index.ts";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { canonicalBaseRef } from "./canonical-base.ts";
 import { GUARD_ROLLOUTS, type GuardRollout } from "./guard-rollout-policy.ts";
 
@@ -51,13 +52,9 @@ const changedLinesFor = (file: string): ReadonlySet<number> => {
       maxBuffer: 2 ** 30,
     },
   ).trim();
-  const tracked = execFileSync("git", ["ls-files", "--", file], {
-    cwd: ROOT,
-    encoding: "utf-8",
-    maxBuffer: 2 ** 30,
-  }).trim();
+  const tracked = trackedPaths(ROOT, { pathspecs: [file] });
   // Untracked files (including isolated lint fixtures) are entirely new.
-  if (tracked === "") {
+  if (tracked.length === 0) {
     return new Set([Number.POSITIVE_INFINITY]);
   }
   const diff = execFileSync(

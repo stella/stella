@@ -14,6 +14,7 @@ import {
   repoRelativePath,
 } from "../packages/portable-path/src/index";
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
 import {
   IMAGE_PULL_SCHEDULE,
@@ -1507,17 +1508,7 @@ if (import.meta.main) {
     );
     problems.push(...compareCiMirrorReferences(references, mirrorImages));
     if (mode !== "--list") {
-      const tracked = Bun.spawn(["git", "ls-files", "-z"], {
-        cwd: root,
-        stdout: "pipe",
-        stderr: "inherit",
-      });
-      const files = (await new Response(tracked.stdout).text())
-        .split("\0")
-        .filter(Boolean);
-      if ((await tracked.exited) !== 0) {
-        process.exit(1);
-      }
+      const files = trackedPaths(root);
       problems.push(...(await compareProductMirrorReferences(root, files)));
     }
     if (problems.length > 0) {

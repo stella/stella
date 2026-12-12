@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   commandEntries,
   dockerInstructions,
@@ -28,23 +29,7 @@ export const legalAtlasApiSourceClosure = ({
   trackedFiles,
 }: LegalAtlasClosureOptions = {}) => {
   const resolved = Result.try(() => {
-    const tracked =
-      trackedFiles ??
-      (() => {
-        const inventory = Bun.spawnSync(["git", "ls-files", "-z"], {
-          cwd: root,
-        });
-        if (inventory.exitCode !== 0) {
-          return undefined;
-        }
-        return inventory.stdout.toString().split("\0").filter(Boolean);
-      })();
-    if (tracked === undefined) {
-      return {
-        status: "unresolved",
-        problems: ["Cannot enumerate image sources"],
-      } as const;
-    }
+    const tracked = trackedFiles ?? trackedPaths(root);
     const tree = new Map(tracked.map((file) => [`/app/${file}`, file]));
     const dockerfile = readFileSync(path.join(root, DOCKERFILE), "utf-8");
     const instructions = dockerInstructions(dockerfile);

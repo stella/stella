@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 
 import { failCheck } from "../packages/scripts/src/check-failure";
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const CHILD_MAX_BUFFER = 16 * 1024 * 1024;
@@ -155,26 +156,20 @@ const readChangedFiles = (baseRef: string): readonly string[] => {
   }).trim();
   const committed = execFileSync(
     "git",
-    ["diff", "--name-only", `${mergeBase}...HEAD`],
+    ["diff", "--name-only", "-z", `${mergeBase}...HEAD`],
     { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: CHILD_MAX_BUFFER },
   );
-  const working = execFileSync("git", ["diff", "--name-only", "HEAD"], {
+  const working = execFileSync("git", ["diff", "--name-only", "-z", "HEAD"], {
     cwd: REPO_ROOT,
     encoding: "utf-8",
     maxBuffer: CHILD_MAX_BUFFER,
   });
-  const untracked = execFileSync(
-    "git",
-    ["ls-files", "--others", "--exclude-standard"],
-    { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: CHILD_MAX_BUFFER },
-  );
   return [
-    ...new Set(
-      `${committed}\n${working}\n${untracked}`
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0),
-    ),
+    ...new Set([
+      ...committed.split("\0").filter(Boolean),
+      ...working.split("\0").filter(Boolean),
+      ...untrackedPaths(REPO_ROOT),
+    ]),
   ].toSorted();
 };
 

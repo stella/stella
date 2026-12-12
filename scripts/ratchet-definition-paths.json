@@ -10,6 +10,7 @@
   "packages/api-contract/src/internal-ui-transport.ts",
   "packages/scripts/src/child-exit-status.ts",
   "packages/scripts/src/generated-artifact-format.ts",
+  "packages/scripts/src/git-tracked-paths.ts",
   "packages/scripts/src/syntax-tree.ts",
   "packages/scripts/src/tree-base-revision.ts",
   "packages/scripts/src/typescript-program.ts",

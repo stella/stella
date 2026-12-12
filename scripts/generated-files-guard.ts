@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { buildImportGraph } from "./api-test-impact";
 import {
   effectiveGeneratorInputs,
@@ -67,7 +68,7 @@ const git = (args: string[]) => {
 };
 
 const guardA = async () => {
-  const files = splitPaths(git(["ls-files", "-z"]));
+  const files = trackedPaths(fileURLToPath(ROOT));
   const suspected = new Set(
     files.filter((file) => /\.(?:gen|generated)\.[^./]+$/u.test(file)),
   );

@@ -20,6 +20,8 @@ import * as v from "valibot";
 
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
+
 const ROOT = path.resolve(import.meta.dir, "..");
 
 const CLASS_SIGNALS = new Set(["tailwind-merge", "tailwindcss", "@stll/ui"]);
@@ -167,10 +169,7 @@ export const findUnscannedClassPackages = (
 };
 
 const tailwindEntries = (root: string): string[] =>
-  Bun.spawnSync(["git", "ls-files", "apps/**/*.css"], { cwd: root })
-    .stdout.toString()
-    .split("\n")
-    .filter((file) => file.length > 0)
+  trackedPaths(root, { pathspecs: ["apps/**/*.css"] })
     .map((file) => path.join(root, file))
     .filter((file) =>
       readFileSync(file, "utf-8")

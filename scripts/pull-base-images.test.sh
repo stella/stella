@@ -207,9 +207,9 @@ teardown_case
 # release builds use accepts each one.
 setup_case
 dockerfiles=()
-while IFS= read -r file; do
+while IFS= read -r -d '' file; do
   dockerfiles+=("$file")
-done < <(cd "$ROOT" && git ls-files '*Dockerfile' '*.Dockerfile')
+done < <(cd "$ROOT" && bun scripts/git-path-list.ts tracked . '*Dockerfile' '*.Dockerfile')
 output=$(cd "$ROOT" && PATH="$dir/bin:$PATH" bash "$SCRIPT" --buildx linux/arm64 "${dockerfiles[@]}" 2>&1) \
   && actual=0 || actual=$?
 builds=$(grep -c '^docker buildx build' "$dir/calls" 2>/dev/null)

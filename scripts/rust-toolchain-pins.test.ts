@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+
 const root = path.resolve(import.meta.dir, "..");
 const PINNED_VERSION = "1.100.0";
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/u;
@@ -51,14 +53,11 @@ const channel = (file: string): string => {
 };
 
 const trackedToolchains = (): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  return result.stdout
-    .toString()
-    .split("\0")
-    .filter((file) =>
-      ["rust-toolchain.toml", "rust-toolchain"].includes(path.basename(file)),
-    );
+  const files = trackedPaths(root);
+  expect(files).toContain("package.json");
+  return files.filter((file) =>
+    ["rust-toolchain.toml", "rust-toolchain"].includes(path.basename(file)),
+  );
 };
 
 const environmentSchema = v.optional(v.record(v.string(), v.unknown()), {});

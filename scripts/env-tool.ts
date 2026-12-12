@@ -34,6 +34,7 @@ import {
   resolveRuntimeMode,
   secretExampleInvariantViolation,
 } from "../packages/runtime-mode/src/index";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type ArrowFunctionExpression,
   type CallExpression,
@@ -354,26 +355,14 @@ const TRACKED_ENV_FILE_PATTERN = /(?:^|\/)\.env(?:\.[^/]*)?$/u;
  */
 export const trackedEnvFilesWithLocalDevOptIn = (
   root: string = REPO_ROOT,
-): string[] => {
-  const listed = Bun.spawnSync({
-    cmd: ["git", "ls-files", "-z"],
-    cwd: root,
-    stderr: "pipe",
-    stdout: "pipe",
-  });
-  if (listed.exitCode !== 0) {
-    return panic(`git ls-files failed: ${listed.stderr.toString()}`);
-  }
-  return listed.stdout
-    .toString()
-    .split("\0")
+): string[] =>
+  trackedPaths(root)
     .filter((file) => TRACKED_ENV_FILE_PATTERN.test(file))
     .filter((file) =>
       readFileSync(path.join(root, file), "utf-8").includes(
         LOCAL_DEV_OPT_IN.name,
       ),
     );
-};
 
 const checkTrackedEnvFiles = () => {
   const optedIn = trackedEnvFilesWithLocalDevOptIn();

@@ -7,6 +7,8 @@
 import { panic } from "better-result";
 import { fileURLToPath } from "node:url";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
+
 export const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 export const LINTED_FILE_PATTERN = /\.(?:[cm]?[jt]sx?)$/u;
@@ -165,16 +167,9 @@ export const scopeMatches = (scope: ScopeConfig, file: string) =>
   !scope.excludeFiles.some((pattern) => matches(pattern, file));
 
 export const trackedRepoFiles = (): string[] => {
-  const result = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: repoRoot });
-  if (!result.success) {
-    return panic("git ls-files failed; cannot resolve the override scopes");
-  }
-  const files = new TextDecoder()
-    .decode(result.stdout)
-    .split("\0")
-    .filter((file) => file.length > 0);
+  const files = trackedPaths(repoRoot);
   if (files.length === 0) {
-    return panic("git ls-files returned no files");
+    return panic("The repository has no tracked files");
   }
   return files;
 };

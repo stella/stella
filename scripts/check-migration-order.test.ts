@@ -924,6 +924,12 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
       scriptPath,
     );
     copyFileSync(path.join(import.meta.dir, "migration-stamps.ts"), stampsPath);
+    const inventory = "packages/scripts/src/git-tracked-paths.ts";
+    mkdirSync(path.dirname(path.join(cwd, inventory)), { recursive: true });
+    copyFileSync(
+      path.resolve(import.meta.dir, "..", inventory),
+      path.join(cwd, inventory),
+    );
     copyFileSync(
       path.join(import.meta.dir, "migration-stamp-order.ts"),
       path.join(cwd, "scripts/migration-stamp-order.ts"),

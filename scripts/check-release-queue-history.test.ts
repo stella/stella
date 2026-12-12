@@ -6,6 +6,7 @@ import nodePath from "node:path";
 
 import { drawPropertySamples } from "@stll/property-testing";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   assertReleaseQueueHistory,
   formatReleaseQueueHistoryNotice,
@@ -1411,14 +1412,9 @@ const VERSION_FILE_READ =
 
 describe("VERSION reader census", () => {
   test("classifies every reader of the VERSION file", () => {
-    const files = git(REPOSITORY_ROOT)([
-      "git",
-      "ls-files",
-      "scripts",
-      ".github",
-    ])
-      .split("\n")
-      .filter((file) => !/\.(?:test|fixture)\.|\/fixtures?\//u.test(file));
+    const files = trackedPaths(REPOSITORY_ROOT, {
+      pathspecs: ["scripts", ".github"],
+    }).filter((file) => !/\.(?:test|fixture)\.|\/fixtures?\//u.test(file));
     const readers = files
       .filter((file) => !NOT_VERSION_READERS.has(file))
       .filter((file) =>

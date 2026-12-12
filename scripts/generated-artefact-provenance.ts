@@ -7,6 +7,7 @@ import {
   MODEL_OPERATION_BOUNDARIES,
   MODEL_OPERATION_NAMES,
 } from "../apps/api/src/lib/ai-generation/model-operation-registry.ts";
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import MODEL_OPERATIONS from "./ownership/model-operation-callers.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -929,25 +930,14 @@ export const checkArtefactProvenance = ({
     ],
     { cwd: root, stdout: "pipe", stderr: "pipe" },
   );
-  const untracked = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-      "apps/api/src",
-    ],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
-  );
-  if (changed.exitCode !== 0 || untracked.exitCode !== 0) {
+  const untracked = untrackedPaths(root, { pathspecs: ["apps/api/src"] });
+  if (changed.exitCode !== 0) {
     return panic("Cannot discover changed provenance consumers");
   }
   const files = new Set([
     ...registered,
     ...changed.stdout.toString().split("\0"),
-    ...untracked.stdout.toString().split("\0"),
+    ...untracked,
   ]);
   for (const file of files) {
     if (

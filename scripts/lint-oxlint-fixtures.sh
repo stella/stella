@@ -53,9 +53,9 @@ node scripts/check-oxlint-design-system.ts
 # are linted on their own below. The file list comes from git for the reason
 # `lint-root-scripts.sh` gives: a directory target can silently match nothing.
 plugin_sources=()
-while IFS= read -r file; do
+while IFS= read -r -d '' file; do
   plugin_sources+=("${file}")
-done < <(git ls-files '.oxlint-plugins/*.ts' \
+done < <(bun scripts/git-path-list.ts tracked . '.oxlint-plugins/*.ts' \
   ':(exclude).oxlint-plugins/__fixtures__/**')
 
 if [[ ${#plugin_sources[@]} -eq 0 ]]; then
