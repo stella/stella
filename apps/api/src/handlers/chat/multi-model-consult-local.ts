@@ -23,8 +23,15 @@ import {
   MAX_OPEN_CONSULT_COMPLETIONS_PER_MEMBER,
   type RunOwner,
 } from "@/api/lib/desktop-runner/store";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 import type { ConsultEvidenceSnapshot } from "./multi-model-consult";
+
+const LOCAL_CONSULT_CANCEL_SINK = failureSink({
+  event: "chat.consult.local_cancel_failed",
+  expected: [],
+});
 
 const LOCAL_CONSULT_POLL_MS = 2000;
 const LOCAL_CONSULT_EVENT_PAGE_LIMIT = 200;
@@ -327,6 +334,7 @@ const awaitLocalCompletionRun = async ({
   runId,
   abortSignal,
   timeoutMs,
+  deadlineMs,
   emitAudit,
 }: {
   deps: LocalConsultDeps;
@@ -336,6 +344,7 @@ const awaitLocalCompletionRun = async ({
   runId: string;
   abortSignal: AbortSignal;
   timeoutMs: number;
+  deadlineMs?: number | undefined;
   emitAudit: (
     outcome: LocalConsultAuditRecord["outcome"],
     desktopId: string | null,
@@ -344,7 +353,7 @@ const awaitLocalCompletionRun = async ({
 }): Promise<LocalConsultExecutionResult> => {
   const now = deps.now ?? (() => Temporal.Now.instant().epochMilliseconds);
   const pollMs = deps.pollMs ?? LOCAL_CONSULT_POLL_MS;
-  const deadline = now() + timeoutMs;
+  const deadline = deadlineMs ?? now() + timeoutMs;
   const listener = deps.runBell.listen(runId);
   const isAborted = () => abortSignal.aborted;
 
@@ -354,8 +363,10 @@ const awaitLocalCompletionRun = async ({
       runId,
     });
     if (cancelResult.isErr()) {
-      // Best-effort cancellation on timeout or abort; the run may have already settled.
-      return;
+      observeFailure(cancelResult.error, {
+        sink: LOCAL_CONSULT_CANCEL_SINK,
+        ctx: { runId },
+      });
     }
   };
 
@@ -540,9 +551,12 @@ const failLocalConsultAttempt = async ({
   };
 };
 
+/**
+ * Only retry on another desktop for device/harness usage limits; `desktopBusy`
+ * reflects an account-wide open-completion cap across all computers.
+ */
 const isFailoverEligibleError = (errorCode: ChatConsultErrorCode): boolean =>
-  errorCode === CHAT_CONSULT_ERROR_CODE.harnessLimited ||
-  errorCode === CHAT_CONSULT_ERROR_CODE.desktopBusy;
+  errorCode === CHAT_CONSULT_ERROR_CODE.harnessLimited;
 
 const executeLocalConsultCompletionOnce = async ({
   deps,
@@ -552,6 +566,7 @@ const executeLocalConsultCompletionOnce = async ({
   evidence,
   abortSignal,
   timeoutMs,
+  deadlineMs,
   excludeDesktopIds,
 }: {
   deps: LocalConsultDeps;
@@ -561,6 +576,7 @@ const executeLocalConsultCompletionOnce = async ({
   evidence: ConsultEvidenceSnapshot;
   abortSignal: AbortSignal;
   timeoutMs: number;
+  deadlineMs: number;
   excludeDesktopIds?: ReadonlySet<string> | undefined;
 }): Promise<LocalConsultExecutionResult> => {
   const emitAudit = async (
@@ -696,6 +712,7 @@ const executeLocalConsultCompletionOnce = async ({
         runId: startOutcome.runId,
         abortSignal,
         timeoutMs,
+        deadlineMs,
         emitAudit,
       });
     case "completion_busy":
@@ -738,7 +755,13 @@ export const executeLocalConsultCompletion = async (options: {
   abortSignal: AbortSignal;
   timeoutMs: number;
 }): Promise<LocalConsultExecutionResult> => {
-  const first = await executeLocalConsultCompletionOnce(options);
+  const now =
+    options.deps.now ?? (() => Temporal.Now.instant().epochMilliseconds);
+  const deadlineMs = now() + options.timeoutMs;
+  const first = await executeLocalConsultCompletionOnce({
+    ...options,
+    deadlineMs,
+  });
   if (
     first.outcome === "completed" ||
     options.target.desktopId !== undefined ||
@@ -748,14 +771,53 @@ export const executeLocalConsultCompletion = async (options: {
   ) {
     return first;
   }
+  const remainingMs = deadlineMs - now();
+  if (remainingMs <= 0) {
+    return first;
+  }
   const second = await executeLocalConsultCompletionOnce({
     ...options,
+    timeoutMs: remainingMs,
+    deadlineMs,
     excludeDesktopIds: new Set([first.desktopId]),
   });
   return second.outcome === "failed" &&
     second.errorCode === CHAT_CONSULT_ERROR_CODE.desktopUnavailable
     ? first
     : second;
+};
+
+/**
+ * Returns the `harness:modelId` keys currently advertised with
+ * `completion_attachments` by connected ready runners for `deps.owner`.
+ */
+export const readAttachmentCapableLocalTargets = async (
+  deps: LocalConsultDeps,
+) => {
+  const runnersResult = await deps.control.readMemberRunners({
+    owner: deps.owner,
+  });
+  return runnersResult.map((runners): ReadonlySet<string> => {
+    const capable = new Set<string>();
+    for (const runner of runners) {
+      if (!runner.connected) {
+        continue;
+      }
+      for (const harness of runner.harnesses) {
+        if (
+          harness.state !== "ready" ||
+          !harness.capabilities.includes("completion") ||
+          !harness.capabilities.includes("completion_attachments")
+        ) {
+          continue;
+        }
+        for (const model of harness.models) {
+          capable.add(`${harness.id}:${model.id}`);
+        }
+      }
+    }
+    return capable;
+  });
 };
 
 const pickReadyToolDesktop = async ({

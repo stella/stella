@@ -228,8 +228,19 @@ export const ChatConsultPicker = ({
 
   const handleToggle = (target: ChatConsultWorkerTarget) => {
     const next = toggleConsultTarget(selectedWorkers, target);
+    const nextLocalTools =
+      effectiveLocalTools && canUseLocalConsultTools(runnersReadiness, next);
+    const nextFolders = buildConsultLinkedFolders(runnersReadiness, next);
+    const nextFolderId =
+      nextLocalTools &&
+      effectiveFolderId !== undefined &&
+      nextFolders.some((folder) => folder.id === effectiveFolderId)
+        ? effectiveFolderId
+        : undefined;
     setDraftWorkers(next);
-    commitConsult(next, effectiveLocalTools, effectiveFolderId);
+    setAllowLocalTools(nextLocalTools);
+    setSelectedFolderId(nextFolderId);
+    commitConsult(next, nextLocalTools, nextFolderId);
   };
 
   const handleToggleLocalTools = () => {
