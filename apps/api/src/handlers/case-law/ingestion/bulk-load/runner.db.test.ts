@@ -814,7 +814,18 @@ test("reads a moved checkpoint even when the stale write uses the last retry", a
   expect(run.logs).toContainEqual(
     expect.objectContaining({
       event: "case_law.bulk_load.chunk_committed",
-      fields: expect.objectContaining({ fromRecord: 1 }),
+      fields: expect.objectContaining({
+        fromRecord: 1,
+        phaseObservationOrderMs: expect.any(Number),
+        phaseClaimMs: expect.any(Number),
+        phaseProjectionLockMs: expect.any(Number),
+        phaseGenerationRefusalMs: expect.any(Number),
+        phasePrecheckMs: expect.any(Number),
+        phaseWriteMs: expect.any(Number),
+        phaseDependentsMs: expect.any(Number),
+        phaseRecordMs: expect.any(Number),
+        phaseCommitMs: expect.any(Number),
+      }),
     }),
   );
 });

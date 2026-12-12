@@ -642,6 +642,51 @@ test("a jurisdiction whose citations the loader would have to write as a graph i
   expect(await db.select().from(caseLawCorpusUploadIntents)).toHaveLength(0);
 });
 
+test("a committed chunk times each phase within the graph hold", async () => {
+  // Distinct integer intervals expose swapped phases and need no rounding tolerance.
+  let time = 0;
+  let step = 0;
+  const outcome = await loadBulkChunk({
+    scopedDb,
+    putPacks: landing,
+    key,
+    adapterKey: ADAPTER,
+    jurisdiction: JURISDICTION,
+    chunk: await prepared(0, 1),
+    mode: "canonical",
+    clock: () => {
+      step += 1;
+      time += step;
+      return time;
+    },
+  });
+  const { phases, gateHoldMs } = outcome.unwrap("the chunk commits").timings;
+  expect(phases).toEqual({
+    observationOrderMs: 4,
+    claimMs: 7,
+    projectionLockMs: 8,
+    generationRefusalMs: 9,
+    precheckMs: 10,
+    writeMs: 12 + 13 + 14,
+    dependentsMs: 13,
+    recordMs: 16,
+    commitMs: 18,
+  });
+  for (const duration of Object.values(phases)) {
+    expect(Number.isFinite(duration)).toBe(true);
+    expect(duration).toBeGreaterThanOrEqual(0);
+  }
+  expect(
+    phases.claimMs +
+      phases.projectionLockMs +
+      phases.generationRefusalMs +
+      phases.precheckMs +
+      phases.writeMs +
+      phases.recordMs +
+      phases.commitMs,
+  ).toBeLessThanOrEqual(gateHoldMs);
+});
+
 test("the reported graph hold includes transaction commit", async () => {
   let time = 0;
   const commitMs = 100;
@@ -660,7 +705,9 @@ test("the reported graph hold includes transaction commit", async () => {
     mode: "canonical",
     clock: () => time,
   });
-  expect(outcome.unwrap("the chunk commits").timings.gateHoldMs).toBe(commitMs);
+  const { timings } = outcome.unwrap("the chunk commits");
+  expect(timings.gateHoldMs).toBe(commitMs);
+  expect(timings.phases.commitMs).toBe(commitMs);
 });
 
 test("a chunk writes its decisions settled, reserves their publisher documents, stores their identifiers and moves the ledger", async () => {
