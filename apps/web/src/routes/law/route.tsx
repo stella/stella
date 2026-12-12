@@ -1,10 +1,6 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
 
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
-import "@/features/case-law/case-decision-details-inspector-registration";
-import "@/features/case-law/case-decision-inspector-registration";
-import "@/features/statutes/provision-inspector-registration";
-import "@/features/statutes/statute-inspector-registration";
 import {
   APP_FRAME_SCOPE,
   MEMBER_PROVIDER_SCOPES,
