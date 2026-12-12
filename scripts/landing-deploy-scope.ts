@@ -19,6 +19,11 @@
 // `--package` fails. The script imports nothing outside the runtime so it runs
 // before an install.
 
+// Package version notes are release metadata. A site that consumes them
+// directly still selects them through its explicit build root inputs.
+export const isPackageChangelog = (file: string) =>
+  /^packages\/[^/]+\/CHANGELOG\.md$/u.test(file);
+
 export const LANDING_PACKAGE = "@stll/landing";
 const TURBO_CONFIG = "turbo.json";
 const TURBO_ROOT_INPUT_PREFIX = "$TURBO_ROOT$/";
@@ -400,7 +405,7 @@ export const decide = ({
   let installChanged = false;
   for (const file of changedFiles) {
     for (const directory of directories) {
-      if (file.startsWith(`${directory}/`)) {
+      if (file.startsWith(`${directory}/`) && !isPackageChangelog(file)) {
         return { affected: true, reason: `${file} is in ${directory}` };
       }
     }
