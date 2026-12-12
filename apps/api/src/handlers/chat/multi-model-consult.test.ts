@@ -1,10 +1,12 @@
 import { EventType, StreamProcessor } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import {
   CHAT_CONSULT_ACTIVITY_TYPE,
   CHAT_CONSULT_ERROR_CODE,
+  CHAT_CONSULT_MAX_PREVIEW_BYTES,
   CHAT_CONSULT_STATUS,
   CHAT_CONSULT_WORKER_STATUS,
   parseChatConsultActivityContent,
@@ -13,6 +15,7 @@ import {
   UNTRUSTED_CONTENT_CLOSE,
   UNTRUSTED_CONTENT_OPEN,
 } from "@stll/api-contract/untrusted-content-fence";
+import { assertProperty } from "@stll/property-testing";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -24,8 +27,10 @@ import {
   buildConsultSynthesisInstructions,
   type ChatConsultPlan,
   CONSULT_ALL_WORKERS_FAILED_ERROR_CODE,
+  type ConsultWorkersOutcome,
   resolveChatConsultPlan,
   runConsultWorkers,
+  tailPreviewBytes,
   withConsultTerminalSnapshot,
 } from "@/api/handlers/chat/multi-model-consult";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
@@ -530,6 +535,220 @@ describe("runConsultWorkers", () => {
       expect(w1?.status).toBe(CHAT_CONSULT_WORKER_STATUS.done);
       if (w1?.status === CHAT_CONSULT_WORKER_STATUS.done) {
         expect(w1.answer).toBe("Worker 1 complete answer");
+      }
+    }
+  });
+
+  test("tailPreviewBytes keeps valid UTF-8 tail within byte cap across arbitrary Unicode", () => {
+    const encoder = new TextEncoder();
+    assertProperty(
+      "tailPreviewBytes keeps valid UTF-8 tail within byte cap across arbitrary Unicode",
+      fc.property(
+        fc.string({ minLength: 0, maxLength: 4000 }),
+        fc.integer({ min: 16, max: CHAT_CONSULT_MAX_PREVIEW_BYTES }),
+        (text, maxBytes) => {
+          const preview = tailPreviewBytes(text, maxBytes);
+          expect(encoder.encode(preview).byteLength).toBeLessThanOrEqual(
+            maxBytes,
+          );
+          expect(text.endsWith(preview)).toBe(true);
+          if (!text.includes("\uFFFD")) {
+            expect(preview.includes("\uFFFD")).toBe(false);
+          }
+        },
+      ),
+      { numRuns: 50 },
+    );
+  });
+
+  test("streams coalesced worker previews, drops stale attempts, enforces byte budget, and records terminal durationMs", async () => {
+    let clock = 10_000;
+    const plan = makePlan();
+    const w1Gate = Promise.withResolvers<undefined>();
+    const w2Gate = Promise.withResolvers<undefined>();
+    const snapshots: NonNullable<
+      ReturnType<typeof parseChatConsultActivityContent>
+    >[] = [];
+
+    const stream = runConsultWorkers({
+      plan,
+      runId: "live-preview-run",
+      history: SAMPLE_HISTORY,
+      abortSignal: new AbortController().signal,
+      workerTimeoutMs: 10_000,
+      now: () => clock,
+      progressFlushMs: 350,
+      previewByteBudget: 2400,
+      executeWorker: async ({ worker, onProgress }) => {
+        if (worker.id === "worker-1") {
+          onProgress?.({ attempt: 1, preview: "Draft from attempt 1" });
+          // Retry transition clears stale preview immediately and bumps attempt.
+          onProgress?.({ attempt: 2, preview: "Fresh attempt 2 preview" });
+          // Late callback from older attempt must be ignored.
+          onProgress?.({ attempt: 1, preview: "STALE ATTEMPT 1" });
+          await w1Gate.promise;
+          clock += 1500;
+          return {
+            outcome: "completed",
+            text: "Final worker 1 answer",
+            usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+          };
+        }
+        onProgress?.({ attempt: 1, preview: "Worker 2 partial text" });
+        await w2Gate.promise;
+        clock += 500;
+        return {
+          outcome: "completed",
+          text: "Final worker 2 answer",
+          usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+        };
+      },
+    });
+
+    const step1 = await stream.next();
+    expect(step1.done).toBe(false);
+    if (!step1.done && step1.value.type === EventType.ACTIVITY_SNAPSHOT) {
+      const parsed = parseChatConsultActivityContent(step1.value.content);
+      expect(parsed).not.toBeNull();
+      if (parsed !== null) {
+        snapshots.push(parsed);
+        expect(
+          parsed.workers.every(
+            (w) =>
+              w.status === CHAT_CONSULT_WORKER_STATUS.working &&
+              w.startedAt === 10_000 &&
+              w.attempt === 1,
+          ),
+        ).toBe(true);
+      }
+    }
+
+    // Drain the retry/preview frame before settling both workers.
+    const step2 = await stream.next();
+    expect(step2.done).toBe(false);
+    if (!step2.done && step2.value.type === EventType.ACTIVITY_SNAPSHOT) {
+      const parsed = parseChatConsultActivityContent(step2.value.content);
+      expect(parsed).not.toBeNull();
+      if (parsed !== null) {
+        snapshots.push(parsed);
+        const w1 = parsed.workers.find((w) => w.id === "worker-1");
+        expect(w1?.status).toBe(CHAT_CONSULT_WORKER_STATUS.working);
+        if (w1?.status === CHAT_CONSULT_WORKER_STATUS.working) {
+          expect(w1.attempt).toBe(2);
+          expect(w1.preview).toBe("Fresh attempt 2 preview");
+        }
+      }
+    }
+
+    w1Gate.resolve(undefined);
+    w2Gate.resolve(undefined);
+
+    let finalOutcome: ConsultWorkersOutcome | undefined;
+    for (;;) {
+      const step = await stream.next();
+      if (step.done) {
+        finalOutcome = step.value;
+        break;
+      }
+      if (step.value.type === EventType.ACTIVITY_SNAPSHOT) {
+        const parsed = parseChatConsultActivityContent(step.value.content);
+        expect(parsed).not.toBeNull();
+        if (parsed !== null) {
+          snapshots.push(parsed);
+        }
+      }
+    }
+
+    expect(finalOutcome).toBeDefined();
+    expect(finalOutcome.outcome).toBe("ready_to_synthesize");
+    // No snapshot ever leaked STALE ATTEMPT 1.
+    for (const snap of snapshots) {
+      for (const worker of snap.workers) {
+        if (worker.status === CHAT_CONSULT_WORKER_STATUS.working) {
+          expect(worker.preview).not.toBe("STALE ATTEMPT 1");
+        }
+      }
+    }
+    // Final settled workers have durationMs and drop live preview/startedAt.
+    if (finalOutcome.outcome === "ready_to_synthesize") {
+      const w1 = finalOutcome.snapshot.workers.find((w) => w.id === "worker-1");
+      expect(w1?.status).toBe(CHAT_CONSULT_WORKER_STATUS.done);
+      if (w1?.status === CHAT_CONSULT_WORKER_STATUS.done) {
+        expect(w1.attempt).toBe(2);
+        expect(w1.durationMs).toBeGreaterThanOrEqual(1500);
+        expect("preview" in w1).toBe(false);
+        expect("startedAt" in w1).toBe(false);
+      }
+    }
+  });
+
+  test("rejected over-budget previews do not leak into subsequent settlement snapshots", async () => {
+    const plan = makePlan();
+    const w1Gate = Promise.withResolvers<undefined>();
+    const w2Gate = Promise.withResolvers<undefined>();
+    const snapshots: NonNullable<
+      ReturnType<typeof parseChatConsultActivityContent>
+    >[] = [];
+
+    const stream = runConsultWorkers({
+      plan,
+      runId: "budget-exhausted-run",
+      history: SAMPLE_HISTORY,
+      abortSignal: new AbortController().signal,
+      workerTimeoutMs: 10_000,
+      progressFlushMs: 0,
+      previewByteBudget: 1,
+      executeWorker: async ({ worker, onProgress }) => {
+        if (worker.id === "worker-1") {
+          onProgress?.({ attempt: 1, preview: "OVER_BUDGET_PREVIEW" });
+          await w1Gate.promise;
+          return {
+            outcome: "completed",
+            text: "Worker 1 done",
+            usage: { promptTokens: 5, completionTokens: 5, totalTokens: 10 },
+          };
+        }
+        await w2Gate.promise;
+        return {
+          outcome: "completed",
+          text: "Worker 2 done",
+          usage: { promptTokens: 5, completionTokens: 5, totalTokens: 10 },
+        };
+      },
+    });
+
+    const first = await stream.next();
+    expect(first.done).toBe(false);
+    // Settle worker-2 while worker-1 is still working; worker-1's over-budget
+    // preview must not have mutated workerRecords or leaked into this snapshot.
+    w2Gate.resolve(undefined);
+    const second = await stream.next();
+    expect(second.done).toBe(false);
+    if (!second.done && second.value.type === EventType.ACTIVITY_SNAPSHOT) {
+      const parsed = parseChatConsultActivityContent(second.value.content);
+      expect(parsed).not.toBeNull();
+      if (parsed !== null) {
+        snapshots.push(parsed);
+      }
+    }
+    w1Gate.resolve(undefined);
+    for (;;) {
+      const step = await stream.next();
+      if (step.done) {
+        break;
+      }
+      if (step.value.type === EventType.ACTIVITY_SNAPSHOT) {
+        const parsed = parseChatConsultActivityContent(step.value.content);
+        if (parsed !== null) {
+          snapshots.push(parsed);
+        }
+      }
+    }
+    for (const snap of snapshots) {
+      for (const worker of snap.workers) {
+        if (worker.status === CHAT_CONSULT_WORKER_STATUS.working) {
+          expect(worker.preview).toBeUndefined();
+        }
       }
     }
   });

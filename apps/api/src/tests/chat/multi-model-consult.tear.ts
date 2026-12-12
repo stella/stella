@@ -15,6 +15,7 @@ import * as v from "valibot";
 
 import {
   CHAT_CONSULT_LOCAL_MODE,
+  CHAT_CONSULT_MAX_PREVIEW_BYTES,
   CHAT_CONSULT_STATUS,
   CHAT_CONSULT_WORKER_STATUS,
   type ChatConsultActivityContent,
@@ -24,6 +25,7 @@ import {
 
 import {
   type ChatConsultPlan,
+  type ConsultWorkerProgressUpdate,
   type ConsultWorkersOutcome,
   type ExecuteCloudConsultWorkerFn,
   runConsultWorkers,
@@ -36,6 +38,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 type WorkerIndex = 0 | 1 | 2;
 
 type Act =
+  | { op: "emit_preview"; index: WorkerIndex; attempt: 1 | 2 }
   | { op: "resolve_ok"; index: WorkerIndex }
   | { op: "resolve_error"; index: WorkerIndex }
   | { op: "throw_unexpected"; index: WorkerIndex }
@@ -68,6 +71,9 @@ type GateDirective =
 type ConsultHarness = {
   readonly abortController: AbortController;
   readonly gates: readonly PromiseWithResolvers<GateDirective>[];
+  readonly progressCallbacks: (
+    ((update: ConsultWorkerProgressUpdate) => void) | undefined
+  )[];
   readonly settled: boolean[];
   readonly generator: ReturnType<typeof runConsultWorkers>;
   readonly snapshots: ChatConsultActivityContent[];
@@ -150,14 +156,19 @@ const consultHost = host<ConsultHarness, Act, Reply, Snap>({
       Promise.withResolvers<GateDirective>(),
     );
     const settled = [false, false, false];
+    const progressCallbacks: (
+      ((update: ConsultWorkerProgressUpdate) => void) | undefined
+    )[] = [undefined, undefined, undefined];
     const generator = runConsultWorkers({
       plan: buildPlan(),
       runId: "tear-consult-run",
       history: SAMPLE_HISTORY,
       abortSignal: abortController.signal,
       workerTimeoutMs: 60_000,
-      executeWorker: async ({ worker }) => {
+      progressFlushMs: 0,
+      executeWorker: async ({ worker, onProgress }) => {
         const index = Number(worker.id.replace("worker-", "")) - 1;
+        progressCallbacks[index] = onProgress;
         const gate = gates.at(index);
         if (gate === undefined) {
           return {
@@ -177,6 +188,7 @@ const consultHost = host<ConsultHarness, Act, Reply, Snap>({
     return {
       abortController,
       gates,
+      progressCallbacks,
       settled,
       generator,
       snapshots: [],
@@ -187,6 +199,17 @@ const consultHost = host<ConsultHarness, Act, Reply, Snap>({
     };
   },
   act: async (h, a) => {
+    if (a.op === "emit_preview") {
+      const notifyProgress = h.progressCallbacks.at(a.index);
+      if (notifyProgress !== undefined) {
+        notifyProgress({
+          attempt: a.attempt,
+          preview: `Partial text for worker-${a.index + 1} attempt ${a.attempt}`,
+        });
+      }
+      await flushMicrotasks();
+      return { op: a.op, index: a.index };
+    }
     if (a.op === "resolve_ok") {
       const gate = h.gates.at(a.index);
       if (!h.settled[a.index] && gate !== undefined) {
@@ -323,6 +346,8 @@ export default test<
       out.push(choice<Act>({ op: "advance" }, 5));
     }
     for (const index of WORKER_INDICES) {
+      out.push(choice<Act>({ op: "emit_preview", index, attempt: 1 }, 2));
+      out.push(choice<Act>({ op: "emit_preview", index, attempt: 2 }, 1));
       if (!snap.settledMask[index]) {
         out.push(choice<Act>({ op: "resolve_ok", index }, 3));
         out.push(choice<Act>({ op: "resolve_error", index }, 2));
@@ -340,12 +365,32 @@ export default test<
   check(w) {
     const snap = w.snapshots.consult;
     const seenTerminal = new Map<string, ObservedWorkerState>();
+    const maxAttempt = new Map<string, number>();
+    const encoder = new TextEncoder();
     for (const activity of snap.snapshots) {
       expect(
         activity.workers.map((worker) => worker.id),
         "stable-worker-order",
       ).toEqual(["worker-1", "worker-2", "worker-3"]);
       for (const worker of activity.workers) {
+        if (worker.attempt !== undefined) {
+          const prevAttempt = maxAttempt.get(worker.id) ?? 1;
+          assert(
+            worker.attempt >= prevAttempt,
+            `monotonic-attempt:${worker.id}:${worker.attempt}<${prevAttempt}`,
+          );
+          maxAttempt.set(worker.id, worker.attempt);
+        }
+        if (
+          worker.status === CHAT_CONSULT_WORKER_STATUS.working &&
+          worker.preview !== undefined
+        ) {
+          assert(
+            encoder.encode(worker.preview).byteLength <=
+              CHAT_CONSULT_MAX_PREVIEW_BYTES,
+            `preview-within-byte-cap:${worker.id}`,
+          );
+        }
         const prev = seenTerminal.get(worker.id);
         if (prev !== undefined) {
           expect(worker.status, "no-terminal-resurrection").toEqual(
@@ -360,6 +405,12 @@ export default test<
             );
           }
         } else if (worker.status !== CHAT_CONSULT_WORKER_STATUS.working) {
+          if (worker.durationMs !== undefined) {
+            assert(
+              worker.durationMs >= 0,
+              `non-negative-duration:${worker.id}`,
+            );
+          }
           seenTerminal.set(worker.id, {
             status: worker.status,
             ...(worker.status === CHAT_CONSULT_WORKER_STATUS.done
