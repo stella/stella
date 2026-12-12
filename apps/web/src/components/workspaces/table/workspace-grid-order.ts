@@ -28,9 +28,9 @@ export const getOrderedColumns = <TColumn extends ColumnLike>({
 ];
 
 export const getOrderedCells = <TCell extends CellLike>(
-  cells: readonly TCell[],
+  cells: TCell[],
   columns: readonly ColumnLike[],
-): readonly TCell[] => {
+): TCell[] => {
   if (cells.length === columns.length) {
     let alreadyOrdered = true;
     for (let i = 0; i < cells.length; i += 1) {
