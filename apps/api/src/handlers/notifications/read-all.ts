@@ -5,7 +5,7 @@ import { notifications } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
-import { readUnreadCount } from "./read-model";
+import { readUnreadCountInTx } from "./read-model";
 
 const config = {
   effect: "write",
@@ -30,7 +30,7 @@ const config = {
 const markAllNotificationsRead = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, user }) {
-    const updated = yield* Result.await(
+    const { markedCount, unreadCount } = yield* Result.await(
       safeDb(async (tx) => {
         // audit: skip — per-user read-state bookkeeping; no shared resource changes
         const rows = await tx
@@ -44,22 +44,19 @@ const markAllNotificationsRead = createSafeRootHandler(
             ),
           )
           .returning({ id: notifications.id });
-        return rows;
+        // Counted after the update rather than assumed to be zero: a notification
+        // filed between the UPDATE and this read is genuinely unread, and a hard
+        // zero would clear the badge and the favicon dot for it. Same read the
+        // single-notification endpoint answers with, so the two cannot disagree.
+        const unread = await readUnreadCountInTx(tx, {
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+        });
+        return { markedCount: rows.length, unreadCount: unread };
       }),
     );
 
-    // Counted after the update rather than assumed to be zero: a notification
-    // filed between the UPDATE and this read is genuinely unread, and a hard
-    // zero would clear the badge and the favicon dot for it. Same read the
-    // single-notification endpoint answers with, so the two cannot disagree.
-    const unreadCount = yield* Result.await(
-      readUnreadCount(safeDb, {
-        organizationId: session.activeOrganizationId,
-        userId: user.id,
-      }),
-    );
-
-    return Result.ok({ markedCount: updated.length, unreadCount });
+    return Result.ok({ markedCount, unreadCount });
   },
 );
 
