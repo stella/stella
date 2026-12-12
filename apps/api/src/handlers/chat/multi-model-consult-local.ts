@@ -787,6 +787,39 @@ export const executeLocalConsultCompletion = async (options: {
     : second;
 };
 
+/**
+ * Returns the `harness:modelId` keys currently advertised with
+ * `completion_attachments` by connected ready runners for `deps.owner`.
+ */
+export const readAttachmentCapableLocalTargets = async (
+  deps: LocalConsultDeps,
+) => {
+  const runnersResult = await deps.control.readMemberRunners({
+    owner: deps.owner,
+  });
+  return runnersResult.map((runners): ReadonlySet<string> => {
+    const capable = new Set<string>();
+    for (const runner of runners) {
+      if (!runner.connected) {
+        continue;
+      }
+      for (const harness of runner.harnesses) {
+        if (
+          harness.state !== "ready" ||
+          !harness.capabilities.includes("completion") ||
+          !harness.capabilities.includes("completion_attachments")
+        ) {
+          continue;
+        }
+        for (const model of harness.models) {
+          capable.add(`${harness.id}:${model.id}`);
+        }
+      }
+    }
+    return capable;
+  });
+};
+
 const pickReadyToolDesktop = async ({
   deps,
   target,

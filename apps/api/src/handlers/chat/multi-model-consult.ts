@@ -54,6 +54,7 @@ import {
   executeLocalConsultCompletion,
   executeLocalConsultToolSubagent,
   type LocalConsultDeps,
+  readAttachmentCapableLocalTargets,
 } from "./multi-model-consult-local";
 import { runSubagent, type RunSubagentResult } from "./subagent-runner";
 
@@ -721,12 +722,6 @@ const DESKTOP_RUNNER_MAX_INSTRUCTIONS_CHARS = 65_536;
 /** Wrapper and separator reserve for synthesis instructions. */
 const LOCAL_SYNTHESIS_OVERHEAD_CHARS = 2048;
 
-const HARNESS_SUPPORTS_BINARY_COMPLETION = {
-  "claude-code": true,
-  antigravity: false,
-  codex: false,
-} as const satisfies Record<ChatConsultLocalTarget["harness"], boolean>;
-
 export const buildConsultSynthesisInstructions = (
   workers: readonly ChatConsultWorkerRecord[],
   maxParticipantChars: number = CHAT_CONSULT_MAX_ANSWER_CHARS,
@@ -1089,12 +1084,12 @@ const selectEffectiveLocalSynthesizer = ({
   planSynthesizer,
   synthesizerRecord,
   workerRecords,
-  hasBinaryAttachments,
+  attachmentCapableTargets,
 }: {
   planSynthesizer: ChatConsultPlan["synthesizer"];
   synthesizerRecord: ChatConsultSynthesizerRecord;
   workerRecords: readonly ChatConsultWorkerRecord[];
-  hasBinaryAttachments: boolean;
+  attachmentCapableTargets: ReadonlySet<string> | null;
 }): {
   synthesizer: ChatConsultPlan["synthesizer"];
   record: ChatConsultSynthesizerRecord;
@@ -1112,11 +1107,14 @@ const selectEffectiveLocalSynthesizer = ({
       record.status === CHAT_CONSULT_WORKER_STATUS.done &&
       record.target.kind === "local",
   );
-  const preferred = hasBinaryAttachments
-    ? (doneLocals.find(
-        (record) => HARNESS_SUPPORTS_BINARY_COMPLETION[record.target.harness],
-      ) ?? doneLocals.at(0))
-    : doneLocals.at(0);
+  const preferred =
+    attachmentCapableTargets !== null
+      ? (doneLocals.find((record) =>
+          attachmentCapableTargets.has(
+            `${record.target.harness}:${record.target.modelId}`,
+          ),
+        ) ?? doneLocals.at(0))
+      : doneLocals.at(0);
   if (preferred === undefined) {
     return { synthesizer: planSynthesizer, record: synthesizerRecord };
   }
@@ -1292,6 +1290,22 @@ export const runConsultWorkers = async function* ({
     return { outcome: "all_failed", messageId, snapshot: failedSnapshot };
   }
 
+  const hasBinaryAttachments =
+    evidence.hasImages ||
+    evidence.documentMimeTypes.length > 0 ||
+    (localDeps?.attachments !== undefined && localDeps.attachments.length > 0);
+  let attachmentCapableTargets: ReadonlySet<string> | null = null;
+  if (
+    hasBinaryAttachments &&
+    plan.synthesizer.kind === "local" &&
+    plan.synthesizer.implicit &&
+    localDeps !== undefined
+  ) {
+    const capableResult = await readAttachmentCapableLocalTargets(localDeps);
+    if (capableResult.isOk()) {
+      attachmentCapableTargets = capableResult.value;
+    }
+  }
   const {
     synthesizer: effectiveSynthesizer,
     record: effectiveSynthesizerRecord,
@@ -1299,11 +1313,7 @@ export const runConsultWorkers = async function* ({
     planSynthesizer: plan.synthesizer,
     synthesizerRecord,
     workerRecords,
-    hasBinaryAttachments:
-      evidence.hasImages ||
-      evidence.documentMimeTypes.length > 0 ||
-      (localDeps?.attachments !== undefined &&
-        localDeps.attachments.length > 0),
+    attachmentCapableTargets,
   });
 
   const synthesizingSnapshot: ChatConsultActivityContent = {
