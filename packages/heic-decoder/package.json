@@ -13,7 +13,7 @@
   "scripts": {
     "clean": "git clean -xdf target .cache .turbo node_modules",
     "test": "bash ../../scripts/cargo-test.sh && bun run test:bun",
-    "test:bun": "bun test src",
+    "test:bun": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/heic-decoder",

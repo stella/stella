@@ -108,7 +108,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "apps/extension/package.json:test",
       },
       {
-        "command": "bun scripts/precompute-anonymize-demo-sample.ts --check && bun scripts/check-meta-budgets.ts && bun scripts/check-img-alt.ts && bun test src scripts",
+        "command": "bun scripts/precompute-anonymize-demo-sample.ts --check && bun scripts/check-meta-budgets.ts && bun scripts/check-img-alt.ts && bun test --path-ignore-patterns 'e2e/**'",
         "reason": "shell-syntax",
         "script": "apps/landing/package.json:test",
       },
@@ -128,7 +128,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/agent-engine/package.json:test",
       },
       {
-        "command": "bun scripts/generate-manifest.ts --check && bun scripts/validate.ts && bun test src",
+        "command": "bun scripts/generate-manifest.ts --check && bun scripts/validate.ts && bun test",
         "reason": "shell-syntax",
         "script": "packages/catalogue/package.json:test",
       },
@@ -173,12 +173,12 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "packages/scan-engine/package.json:test",
       },
       {
-        "command": "bun scripts/generate-manifests.ts --check && bun test src",
+        "command": "bun scripts/generate-manifests.ts --check && bun test",
         "reason": "shell-syntax",
         "script": "packages/skills/package.json:test",
       },
       {
-        "command": "bun run generate:check && bun test src",
+        "command": "bun run generate:check && bun test",
         "reason": "shell-syntax",
         "script": "packages/template-packs/package.json:test",
       },

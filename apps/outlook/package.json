@@ -12,7 +12,7 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/outlook",
     "probe:deployment": "bun scripts/probe-deployment.ts",
     "serve": "bun scripts/serve.ts",
-    "test": "bun test src scripts",
+    "test": "bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "validate:manifest": "bun scripts/validate-manifest.ts"
   },

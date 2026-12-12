@@ -21,7 +21,7 @@
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun run test:bun",
-    "test:bun": "bun test src",
+    "test:bun": "bun test",
     "test:tear": "bun ../../scripts/run-tear.ts",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/concurrency",

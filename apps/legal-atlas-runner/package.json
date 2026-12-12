@@ -27,7 +27,7 @@
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
     "smoke": "bun src/index.ts smoke",
-    "test": "bun test src",
+    "test": "bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts apps/legal-atlas-runner",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/legal-atlas-runner",

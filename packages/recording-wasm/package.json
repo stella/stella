@@ -12,7 +12,7 @@
   "scripts": {
     "clean": "git clean -xdf target .cache .turbo node_modules",
     "test": "bash ../../scripts/cargo-test.sh && bun run test:bun",
-    "test:bun": "bun test src",
+    "test:bun": "bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/recording-wasm",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/recording-wasm",

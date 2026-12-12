@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "install:browser": "bun --bun playwright-core install chromium",
-    "test": "bun test src",
+    "test": "bun test --path-ignore-patterns 'browser/**'",
     "test:browser": "bun test browser ../../scripts/browser/visual-preview-composition.spec.ts",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts apps/visual-preview"
