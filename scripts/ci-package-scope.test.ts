@@ -490,8 +490,11 @@ test("the census skips unstaged deletions while retaining tracked readers", () =
     for (const file of [kept, deleted]) {
       write(file, 'import text from "./notes.md";');
     }
-    execFileSync("git", ["init", "-q"], { cwd: root });
-    execFileSync("git", ["add", kept, deleted], { cwd: root });
+    execFileSync("git", ["init", "-q"], { maxBuffer: 2 ** 30, cwd: root });
+    execFileSync("git", ["add", kept, deleted], {
+      maxBuffer: 2 ** 30,
+      cwd: root,
+    });
     expect(readerCandidateFiles(root)).toEqual([deleted, kept]);
     rmSync(path.join(root, deleted));
     expect(readerCandidateFiles(root)).toEqual([kept]);
