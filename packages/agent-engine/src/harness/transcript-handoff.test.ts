@@ -467,37 +467,68 @@ describe("bounded transcript selection for wire admission", () => {
     ]);
   });
 
-  test("bounded transcript strips duplicate structuredOutput and leading orphan tool results", () => {
+  test("bounded transcript strips duplicate structuredOutput and orphan tool results uniformly on both small and tight budgets", () => {
     const messages: ModelMessage[] = [
-      { role: "tool", toolCallId: "orphan_1", content: "orphan tool output" },
+      { role: "tool", toolCallId: "leading_orphan", content: "orphan 1" },
       user("Summarize the judgment."),
       {
         role: "assistant",
         content: "Short summary.",
         thinking: [{ content: "hidden chain of thought" }],
+        metadata: { internalUiFlag: true },
         structuredOutput: {
           type: "structured-output",
           status: "complete",
           raw: "x".repeat(50_000),
           data: { huge: "y".repeat(50_000) },
         },
+        toolCalls: [
+          {
+            id: "valid_call_1",
+            type: "function",
+            function: { name: "mcp__stella__read_document", arguments: "{}" },
+          },
+        ],
       },
+      { role: "tool", toolCallId: "valid_call_1", content: "matched result" },
+      { role: "tool", toolCallId: "interior_orphan", content: "orphan 2" },
       user("Follow-up question?"),
     ];
-    const bounded = boundHarnessTranscript({
+
+    const generous = boundHarnessTranscript({
+      messages,
+      maxMessages: 100,
+      fits: () => true,
+    });
+    const tight = boundHarnessTranscript({
       messages,
       maxMessages: 100,
       fits: (candidate) => serializedBytes(candidate) <= 4000,
     });
-    expect(bounded.trimmed).toBe(true);
-    expect(bounded.messages[0]?.role).toBe("user");
-    expect(bounded.messages).toHaveLength(3);
-    expect(bounded.messages.at(-1)).toEqual(user("Follow-up question?"));
-    const assistant = bounded.messages[1];
+
+    // Both budgets produce identical portable sanitization and referential integrity.
+    expect(generous.trimmed).toBe(false);
+    expect(tight.trimmed).toBe(false);
+    expect(generous.messages).toEqual(tight.messages);
+    expect(generous.messages).toHaveLength(4);
+    expect(generous.messages.at(-1)).toEqual(user("Follow-up question?"));
+
+    const assistant = generous.messages[1];
     expect(assistant?.role).toBe("assistant");
     expect(assistant !== undefined && "structuredOutput" in assistant).toBe(
       false,
     );
     expect(assistant !== undefined && "thinking" in assistant).toBe(false);
+    expect(assistant !== undefined && "metadata" in assistant).toBe(false);
+
+    // Only the matched tool result survives; both leading and interior orphans are dropped.
+    const toolMessages = generous.messages.filter((m) => m.role === "tool");
+    expect(toolMessages).toEqual([
+      {
+        role: "tool",
+        toolCallId: "valid_call_1",
+        content: "matched result",
+      },
+    ]);
   });
 });
