@@ -138,52 +138,84 @@ const readId = (value: unknown): string => {
 export async function* demuxExecStream(
   body: ReadableStream<Uint8Array>,
 ): AsyncGenerator<ExecFrame> {
-  let buffer = new Uint8Array(0);
-
-  const append = (chunk: Uint8Array): void => {
-    const next = new Uint8Array(buffer.length + chunk.length);
-    next.set(buffer);
-    next.set(chunk, buffer.length);
-    buffer = next;
-  };
+  const headerBuf = new Uint8Array(8);
+  const headerView = new DataView(headerBuf.buffer);
+  let headerLen = 0;
+  let frameStream: "stdout" | "stderr" = "stdout";
+  let frameExpectedSize = 0;
+  let frameChunks: Uint8Array[] = [];
+  let frameBytesReceived = 0;
 
   const reader = body.getReader();
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (value) {
-        append(value);
-        // Emit every whole frame currently buffered.
-        for (;;) {
-          if (buffer.length < 8) {
-            break;
+      if (value && value.length > 0) {
+        let offset = 0;
+        while (offset < value.length) {
+          if (headerLen < 8) {
+            const need = 8 - headerLen;
+            const take = Math.min(need, value.length - offset);
+            headerBuf.set(value.subarray(offset, offset + take), headerLen);
+            headerLen += take;
+            offset += take;
+            if (headerLen < 8) {
+              break;
+            }
+            const streamType = headerView.getUint8(0);
+            if (streamType !== 1 && streamType !== 2) {
+              throw new DockerApiError({
+                message: `Docker exec stream returned invalid stream type ${streamType}`,
+              });
+            }
+            frameStream = streamType === 2 ? "stderr" : "stdout";
+            frameExpectedSize = headerView.getUint32(4, false);
+            frameChunks = [];
+            frameBytesReceived = 0;
+            if (frameExpectedSize === 0) {
+              headerLen = 0;
+              yield { stream: frameStream, data: new Uint8Array(0) };
+              continue;
+            }
           }
-          const header = new DataView(buffer.buffer, buffer.byteOffset, 8);
-          const size = header.getUint32(4, false);
-          if (buffer.length < 8 + size) {
-            break;
+
+          const remaining = frameExpectedSize - frameBytesReceived;
+          const available = value.length - offset;
+          if (frameBytesReceived === 0 && available >= remaining) {
+            const data = value.slice(offset, offset + remaining);
+            offset += remaining;
+            headerLen = 0;
+            yield { stream: frameStream, data };
+            continue;
           }
-          const streamType = header.getUint8(0);
-          if (streamType !== 1 && streamType !== 2) {
-            throw new DockerApiError({
-              message: `Docker exec stream returned invalid stream type ${streamType}`,
-            });
+
+          const take = Math.min(remaining, available);
+          frameChunks.push(value.subarray(offset, offset + take));
+          frameBytesReceived += take;
+          offset += take;
+
+          if (frameBytesReceived === frameExpectedSize) {
+            const data = new Uint8Array(frameExpectedSize);
+            let pos = 0;
+            for (const part of frameChunks) {
+              data.set(part, pos);
+              pos += part.length;
+            }
+            frameChunks = [];
+            frameBytesReceived = 0;
+            headerLen = 0;
+            yield { stream: frameStream, data };
           }
-          const payload = buffer.slice(8, 8 + size);
-          buffer = buffer.slice(8 + size);
-          yield {
-            stream: streamType === 2 ? "stderr" : "stdout",
-            data: payload,
-          };
         }
       }
       if (done) {
         break;
       }
     }
-    if (buffer.length > 0) {
+    const incompleteBytes = headerLen + frameBytesReceived;
+    if (incompleteBytes > 0) {
       throw new DockerApiError({
-        message: `Docker exec stream ended with ${buffer.length} incomplete frame bytes`,
+        message: `Docker exec stream ended with ${incompleteBytes} incomplete frame bytes`,
       });
     }
   } finally {
