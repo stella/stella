@@ -111,7 +111,15 @@ describe("what a thread shows of a stored message", () => {
         },
         { type: "text", key: "5", markdown: "First.\n\nSecond." },
       ],
-      files: [{ name: "", mimeType: "", unscannedContent: [] }],
+      files: [
+        {
+          name: "",
+          mimeType: "",
+          unscannedContent: [],
+          fileId: null,
+          placeholder: null,
+        },
+      ],
       drafts: [],
       contextNotice: null,
     });
@@ -179,8 +187,16 @@ describe("what a thread shows of a stored message", () => {
           name: "Lease.pdf",
           mimeType: "application/pdf",
           unscannedContent: [],
+          fileId: null,
+          placeholder: null,
         },
-        { name: "Stamp.png", mimeType: "image/png", unscannedContent: [] },
+        {
+          name: "Stamp.png",
+          mimeType: "image/png",
+          unscannedContent: [],
+          fileId: null,
+          placeholder: null,
+        },
       ],
       drafts: [],
       contextNotice: null,
@@ -212,6 +228,8 @@ describe("what a thread shows of a stored message", () => {
         name: "Bundle.asice",
         mimeType: "application/vnd.etsi.asic-e+zip",
         unscannedContent: ["encrypted", "unsupportedCompression"],
+        fileId: null,
+        placeholder: null,
       },
     ]);
     // A reason a newer server added, or a malformed list, still shows the file.
@@ -257,6 +275,9 @@ describe("what a thread shows of a stored message", () => {
           name: "Lease.pdf",
           mimeType: "application/pdf",
           unscannedContent: [],
+          // Its thumbnail comes with the stored message.
+          fileId: null,
+          placeholder: null,
         },
       ],
       drafts: [],

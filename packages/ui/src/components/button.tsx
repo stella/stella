@@ -136,11 +136,15 @@ type ButtonPlainShape = keyof typeof BUTTON_PLAIN_SHAPE_CLASS;
  * gap; `inside` draws it within the box, for a target that fills a clipping
  * container (an `overflow-hidden` card, a table cell, a thumbnail grid) where
  * an outside ring would be cut off.
+ *
+ * Inside, the ring is an outline, not an inset shadow: a box's own shadow
+ * paints below its content, so an image or a filled cell covering the box
+ * would hide it, while an outline paints above.
  */
 type ButtonFocusRing = "outside" | "inside";
 
 const BUTTON_FOCUS_RING_INSIDE_CLASS =
-  "focus-visible:ring-inset focus-visible:ring-offset-0";
+  "focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid";
 
 /** What a button's box holds: a glyph alone, or a visible label. */
 const BUTTON_CONTENT = {

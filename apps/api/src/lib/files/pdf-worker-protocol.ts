@@ -26,6 +26,8 @@ export const PDF_WORKER_OPERATION = {
    */
   render: "render",
   textLines: "text-lines",
+  /** Renders stdin's first page as a PNG on stdout (`renderPdfFirstPagePng`). */
+  thumbnail: "thumbnail",
 } as const;
 
 export const pdfWorkerOperationSchema = v.picklist(

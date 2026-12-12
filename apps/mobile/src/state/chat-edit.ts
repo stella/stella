@@ -87,6 +87,8 @@ export const editDraftOf = (parts: readonly unknown[]): EditDraft => {
         name: pastedTitle(part.content),
         mimeType: "text/plain",
         part,
+        fileId: null,
+        placeholder: null,
         unscannedContent: [],
       });
       continue;
@@ -133,11 +135,15 @@ export const editedEntry = ({
   createdAt,
   text: draft.text.trim(),
   blocks: [],
-  files: draft.kept.map(({ mimeType, name, unscannedContent }) => ({
-    mimeType,
-    name,
-    unscannedContent,
-  })),
+  files: draft.kept.map(
+    ({ fileId, mimeType, name, placeholder, unscannedContent }) => ({
+      fileId,
+      mimeType,
+      name,
+      placeholder,
+      unscannedContent,
+    }),
+  ),
   drafts: [],
   contextNotice: null,
 });

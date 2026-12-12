@@ -119,7 +119,7 @@ const AUDITED_HELPERS = [
   },
   {
     module: "apps/api/src/lib/audited-download",
-    names: new Set(["auditedPresignDownload"]),
+    names: new Set(["auditedDownloadLink", "auditedPresignDownload"]),
   },
   {
     module: "apps/api/src/lib/hosted-usage-provider/webhook-store",

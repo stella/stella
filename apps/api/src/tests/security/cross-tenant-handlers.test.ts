@@ -28,6 +28,10 @@ import {
   SIGNAL_KIND_ORIGIN,
   SIGNAL_SEVERITY,
 } from "@stll/api-contract/signals";
+import {
+  USER_FILE_DELIVERY,
+  userFileLinkSchema,
+} from "@stll/api-contract/user-file-url";
 import { VAT_RATE_PRESETS } from "@stll/invoicing";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
@@ -1514,30 +1518,64 @@ const isolationCases: IsolationCase[] = [
   ...desktopCredentialIsolationCases(),
   ...readerAnswerIsolationCases(),
   {
-    name: "user file content",
+    name: "user file content (redirect)",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(readUserFileContent, workspaceA, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
+        query: { delivery: USER_FILE_DELIVERY.redirect },
       }),
     runBPositive: async ({ ids: testIds, sameUserWorkspaceB }) =>
       await runHandler(readUserFileContent, sameUserWorkspaceB, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
+        query: { delivery: USER_FILE_DELIVERY.redirect },
       }),
     expectDenied: expectStatus(404),
     expectPositive: expectStatus(302),
   },
   {
-    name: "user file thumbnail",
+    name: "user file content (link)",
+    runAAgainstB: async ({ ids: testIds, workspaceA }) =>
+      await runHandler(readUserFileContent, workspaceA, {
+        params: { fileId: testIds.userFileWorkspaceB1UserA1 },
+        query: { delivery: USER_FILE_DELIVERY.link },
+      }),
+    runBPositive: async ({ ids: testIds, sameUserWorkspaceB }) =>
+      await runHandler(readUserFileContent, sameUserWorkspaceB, {
+        params: { fileId: testIds.userFileWorkspaceB1UserA1 },
+        query: { delivery: USER_FILE_DELIVERY.link },
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: expectUserFileLink,
+  },
+  {
+    name: "user file thumbnail (redirect)",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(readUserFileThumbnail, workspaceA, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
+        query: { delivery: USER_FILE_DELIVERY.redirect },
       }),
     runBPositive: async ({ ids: testIds, sameUserWorkspaceB }) =>
       await runHandler(readUserFileThumbnail, sameUserWorkspaceB, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
+        query: { delivery: USER_FILE_DELIVERY.redirect },
       }),
     expectDenied: expectStatus(404),
     expectPositive: expectStatus(302),
+  },
+  {
+    name: "user file thumbnail (link)",
+    runAAgainstB: async ({ ids: testIds, workspaceA }) =>
+      await runHandler(readUserFileThumbnail, workspaceA, {
+        params: { fileId: testIds.userFileWorkspaceB1UserA1 },
+        query: { delivery: USER_FILE_DELIVERY.link },
+      }),
+    runBPositive: async ({ ids: testIds, sameUserWorkspaceB }) =>
+      await runHandler(readUserFileThumbnail, sameUserWorkspaceB, {
+        params: { fileId: testIds.userFileWorkspaceB1UserA1 },
+        query: { delivery: USER_FILE_DELIVERY.link },
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: expectUserFileLink,
   },
   {
     name: "entity read by id",
@@ -5934,6 +5972,10 @@ function expectStatus(expectedStatus: number): (result: unknown) => void {
   return (result: unknown): void => {
     expect(getStatusCode(result)).toBe(expectedStatus);
   };
+}
+
+function expectUserFileLink(result: unknown): void {
+  expect(v.is(userFileLinkSchema, result)).toBe(true);
 }
 
 /** A refusal with its status and its typed code, which tells refusals apart. */

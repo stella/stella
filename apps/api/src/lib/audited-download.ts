@@ -8,8 +8,9 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { recordContentDeliveryReceipt } from "@/api/lib/files/content-delivery";
 import type { LiveVersionLock } from "@/api/lib/files/live-version-field";
-import { presignDownloadUrl } from "@/api/lib/s3-presign";
+import { issueDownloadLink } from "@/api/lib/s3-presign";
 import type {
+  IssuedDownloadLink,
   S3SigningKeyspace,
   SignedDownloadSource,
 } from "@/api/lib/s3-presign";
@@ -74,7 +75,7 @@ type AuditedPresignDownloadOptions = AuditedGrantTarget & {
   organizationId?: SafeId<"organization"> | null;
   s3Keyspace?: S3SigningKeyspace;
   workspaceId?: SafeId<"workspace"> | null;
-  signDownload?: typeof presignDownloadUrl;
+  signDownload?: typeof issueDownloadLink;
 };
 
 /**
@@ -88,9 +89,9 @@ type AuditedPresignDownloadOptions = AuditedGrantTarget & {
  * assembly) do not call this helper — they audit once at the
  * outer request boundary instead.
  */
-export const auditedPresignDownload = async (
+export const auditedDownloadLink = async (
   options: AuditedPresignDownloadOptions,
-): Promise<string> => {
+): Promise<IssuedDownloadLink> => {
   const {
     userId,
     source,
@@ -104,7 +105,7 @@ export const auditedPresignDownload = async (
     organizationId,
     s3Keyspace,
     workspaceId,
-    signDownload = presignDownloadUrl,
+    signDownload = issueDownloadLink,
   } = options;
   const { tx, resourceId } = grantTransaction(options);
   const disposition: ContentDisposition = fileName ? "attachment" : "inline";
@@ -141,3 +142,8 @@ export const auditedPresignDownload = async (
       : {}),
   });
 };
+
+/** `auditedDownloadLink` for a caller that only hands the URL on. */
+export const auditedPresignDownload = async (
+  options: AuditedPresignDownloadOptions,
+): Promise<string> => (await auditedDownloadLink(options)).url;

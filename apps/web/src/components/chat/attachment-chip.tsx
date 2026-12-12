@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { panic } from "better-result";
 
@@ -52,6 +52,27 @@ const TITLE_LABEL_CLASS = "block max-w-40 min-w-0";
 const OPEN_NONE: AttachmentChipOpen = { type: "none" };
 const NO_ACTIONS: readonly AttachmentChipAction[] = [];
 
+type StoredFileLinkProps = Omit<
+  ComponentProps<"a">,
+  "href" | "rel" | "target"
+> & {
+  open: Extract<AttachmentChipOpen, { type: "link" }>;
+};
+
+/**
+ * The anchor that opens a stored chat file in a new tab, for a chip's title
+ * and a thumbnail card alike: a file, not an external web link.
+ */
+export const StoredFileLink = ({
+  children,
+  open,
+  ...props
+}: StoredFileLinkProps) => (
+  <a {...props} href={sanitizeHref(open.href)} rel="noreferrer" target="_blank">
+    {children}
+  </a>
+);
+
 // The title is the tooltip's trigger: Base UI keeps the element's own
 // children, so the label sits inside the button or link it names. A plain
 // Button draws no box, so the title keeps the chip scale's height.
@@ -74,18 +95,16 @@ const titleElement = (open: AttachmentChipOpen, title: string) => {
       );
     case "link":
       return (
-        <a
+        <StoredFileLink
           className={cn(
             "focus-visible:outline-ring max-w-40 min-w-4 rounded-sm text-start hover:underline focus-visible:outline-2",
             CHIP_TOUCH_TARGET_CLASS,
           )}
           dir="auto"
-          href={sanitizeHref(open.href)}
-          rel="noreferrer"
-          target="_blank"
+          open={open}
         >
           {label}
-        </a>
+        </StoredFileLink>
       );
     case "action":
       return (

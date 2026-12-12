@@ -16,6 +16,7 @@ import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import { extractOfficeEvidence } from "@/api/lib/files/extract-office-evidence";
+import { generateFileThumbnail } from "@/api/lib/files/file-thumbnail";
 import { saveCreatedPdf } from "@/api/lib/files/pdf-signatures";
 import {
   PDF_WORKER_OPERATION,
@@ -31,7 +32,7 @@ import {
 } from "@/api/lib/runtime-worker-path";
 import { STANDALONE_ATTACHMENT_MODE } from "@/api/lib/search/extraction-worker-attachments";
 import { spawnWorker } from "@/api/lib/subprocess";
-import { RTF_MIME_TYPE } from "@/api/mime-types";
+import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@/api/mime-types";
 import { checkBundledSanctionsMatcher } from "@/api/scripts/image-smoke-sanctions";
 import { checkTypstInvoiceRenderer } from "@/api/scripts/image-smoke-typst";
 
@@ -146,6 +147,14 @@ const checkPdfWorker = async () => {
   }
   if (result.value !== "false") {
     panic("pdf worker misread a plain PDF's encryption");
+  }
+  // The first-page render loads PDFium's WASM sidecar beside the bundle.
+  const thumbnail = await generateFileThumbnail({
+    bytes: await blankPagePdf(),
+    mimeType: PDF_MIME_TYPE,
+  });
+  if (thumbnail.isErr() || thumbnail.value === null) {
+    panic("pdf worker drew no first-page thumbnail", thumbnail);
   }
 };
 

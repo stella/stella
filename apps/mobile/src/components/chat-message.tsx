@@ -19,7 +19,7 @@ import {
   AnswerSteps,
   AnswerSubagent,
 } from "@/components/answer-steps";
-import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
+import { SentAttachment } from "@/components/chat-attachment-preview";
 import {
   LimitResetChoice,
   LimitResetMessage,
@@ -36,6 +36,7 @@ import {
   localRunNoticeLines,
 } from "@/state/local-run-notices";
 import { plainText } from "@/state/markdown";
+import { messageLongPressProps } from "@/state/message-long-press";
 
 /**
  * One message. What the person wrote sits in a quiet bubble on the right,
@@ -69,12 +70,11 @@ export const ChatMessage = ({
           <ChatThreadPersonLine person={entry.author} />
         )}
         {keyedFiles(entry.files).map(({ file, key }) => (
-          <ChatAttachmentChip
-            status={uploading ? "busy" : "idle"}
+          <SentAttachment
+            file={file}
             key={key}
-            mimeType={file.mimeType}
-            name={file.name}
-            unscannedContent={file.unscannedContent}
+            onLongPress={onLongPress}
+            status={uploading ? "busy" : "idle"}
           />
         ))}
         {entry.text === "" ? null : (
@@ -169,15 +169,9 @@ const UserMessage = ({
   }
   return (
     <Button
-      accessibilityActions={[{ name: "longpress", label: t("edit.action") }]}
       className="items-end gap-1.5"
-      onAccessibilityAction={({ nativeEvent }) => {
-        if (nativeEvent.actionName === "longpress") {
-          onLongPress();
-        }
-      }}
-      onLongPress={onLongPress}
       variant="plain"
+      {...messageLongPressProps(onLongPress, t("edit.action"))}
     >
       {children}
     </Button>

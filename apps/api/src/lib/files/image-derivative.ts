@@ -40,7 +40,7 @@ export const thumbnailDerivativeStateForFile = (
     : ({ status: "not-required" } as const);
 
 /** Longest edge of the generated thumbnail, in pixels. */
-const THUMBNAIL_MAX_EDGE = 512;
+export const THUMBNAIL_MAX_EDGE = 512;
 /** WebP quality for the generated thumbnail (1-100). */
 const THUMBNAIL_WEBP_QUALITY = 80;
 
@@ -51,7 +51,7 @@ export class ImageDerivativeError extends TaggedError("ImageDerivativeError")<{
   code?: string | undefined;
 }> {}
 
-type ImageThumbnailResult = {
+export type ImageThumbnailResult = {
   /** Encoded WebP thumbnail bytes, longest edge <= THUMBNAIL_MAX_EDGE. */
   webp: Uint8Array;
   /**

@@ -651,7 +651,7 @@ describe("chat attachment hydration", () => {
     const result = await uploadUserFile({
       dependencies: {
         ...uploadDependencies,
-        generateImageThumbnail: async () =>
+        generateFileThumbnail: async () =>
           Result.ok({
             placeholder: "data:image/png;base64,placeholder",
             webp: new Uint8Array([1]),

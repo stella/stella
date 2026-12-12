@@ -272,6 +272,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/playwright-tools/src/marketing-case-law.sk.json",
     "packages/playwright-tools/src/marketing-case-law.ts",
     "packages/playwright-tools/src/marketing-locales.ts",
+    "packages/png-encode/src/index.ts",
     "packages/portable-path/src/index.ts",
     "packages/scripts/src/*",
     "packages/start-runtime/src/local-module-loader.ts",

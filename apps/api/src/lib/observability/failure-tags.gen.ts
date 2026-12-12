@@ -428,6 +428,7 @@ export const FAILURE_TAGS = [
   "PartnerClientOperatorError",
   "PatternError",
   "PayloadBudgetError",
+  "PdfFirstPageError",
   "PdfRenderError",
   "PdfRenderInputError",
   "PdfRevisionAppendError",
