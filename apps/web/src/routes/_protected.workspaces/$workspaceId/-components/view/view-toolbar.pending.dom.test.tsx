@@ -239,12 +239,16 @@ for (const { gatedTail, view } of CASES) {
 
     // Once the table's controls mount, the auth client reads the session; the
     // test hands the member to them directly, so that read finds none.
+    const sessionRead = Promise.withResolvers<undefined>();
     const networkFetch = globalThis.fetch;
     globalThis.fetch = Object.assign(
-      async (...args: Parameters<typeof fetch>) =>
-        requestUrl(args[0]).endsWith("/api/auth/get-session")
-          ? Response.json(null)
-          : networkFetch(...args),
+      async (...args: Parameters<typeof fetch>) => {
+        if (requestUrl(args[0]).endsWith("/api/auth/get-session")) {
+          sessionRead.resolve(undefined);
+          return Response.json(null);
+        }
+        return await networkFetch(...args);
+      },
       { preconnect: networkFetch.preconnect },
     );
     try {
@@ -266,7 +270,11 @@ for (const { gatedTail, view } of CASES) {
       expect(
         boxesOf(liveRow.querySelectorAll('[data-slot="toggle-group-item"]')),
       ).toEqual(faceToggleItems);
+      if (view.layout.type === "table") {
+        await sessionRead.promise;
+      }
     } finally {
+      testing.cleanup();
       globalThis.fetch = networkFetch;
     }
   });

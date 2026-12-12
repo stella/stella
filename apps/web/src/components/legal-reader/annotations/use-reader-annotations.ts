@@ -38,7 +38,7 @@ import { useOptimisticAnnotationMutations } from "@/components/legal-reader/anno
 import { useReaderAnnotationHistory } from "@/components/legal-reader/annotations/use-reader-annotation-history";
 import type { ReaderAnnotationController } from "@/components/legal-reader/annotations/use-reader-annotation-history";
 import { useSessionStorage } from "@/hooks/use-session-storage";
-import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/queries";
+import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import {
   isCurrentStorageOwner,
   storageOwner,

@@ -4,7 +4,7 @@ import { panic, Result, UnhandledException } from "better-result";
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { DesktopPresence } from "@stll/api-contract/desktop-presence";
 
-import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/queries";
+import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { api } from "@/lib/api";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { unwrapApiResponse } from "@/lib/errors/api";

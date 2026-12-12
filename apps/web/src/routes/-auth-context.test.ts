@@ -5,7 +5,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { settledWithin } from "@stll/test-kit";
 
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
-import { twoFactorRequirementKeys } from "@/lib/account/queries";
+import { twoFactorRequirementKeys } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { professionalUseOptions } from "@/lib/auth-queries";
 import {

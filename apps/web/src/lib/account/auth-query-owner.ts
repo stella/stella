@@ -4,6 +4,9 @@ import { Result } from "better-result";
 
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 
+/** Stands in for the user id in a per-user query key while nobody is signed in. */
+export const SIGNED_OUT_QUERY_OWNER = "visitor";
+
 type AuthQueryOwner = {
   readonly userId: string | null;
   readonly organizationId: string | null;

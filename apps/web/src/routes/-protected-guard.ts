@@ -6,7 +6,7 @@ import { TWO_FACTOR_ACCESS_STATUS } from "@stll/api-contract/two-factor-policy";
 
 import { isInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { isTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
-import { twoFactorRequirementOptions } from "@/lib/account/queries";
+import { twoFactorRequirementOptions } from "@/lib/account/two-factor-requirement";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
 import { stashDesktopAccountLink } from "@/lib/desktop-bridge";
