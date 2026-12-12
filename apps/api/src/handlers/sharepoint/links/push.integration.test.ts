@@ -67,8 +67,10 @@ import {
 import {
   connectSharepointMember,
   currentDocumentFile,
+  documentVersionCount,
   importSharepointDocument,
   SHAREPOINT_TEST_ACCESS_TOKEN,
+  writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import {
@@ -93,6 +95,8 @@ const ITEM_ID = "01LETTER";
 const TAGS = {
   original: { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' },
   edited: { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' },
+  // A rename or a move: a new ETag over the same content.
+  renamed: { eTag: '"{7A3C},3"', cTag: '"c:{7A3C},1"' },
 } as const;
 const WRITE_SCOPE = "https://graph.microsoft.com/Files.ReadWrite.All";
 const ACCESS_TOKEN = v.parse(secretSchema, SHAREPOINT_TEST_ACCESS_TOKEN);
@@ -436,6 +440,50 @@ describe("pushing a document to its file", () => {
       code: SHAREPOINT_REFUSAL_CODE.remoteChanged,
     });
     expect(graph.writes()).toBe(0);
+  });
+
+  test("a refusal over a file that only moved is lifted by a re-import, and the newer version is then written", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    // The link holds the imported version; a newer one waits to be pushed.
+    const imported = await currentDocumentFile(fixture, entityId);
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ syncedVersionId: imported.versionId })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    const local = await writeLocalVersion(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.renamed);
+
+    refusalOf(await push(entityId));
+    expect((await storedLink(entityId)).status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.pushRefused,
+    );
+
+    // SharePoint holds the content the document last took: the import has
+    // no file to add, and the newer version stays the current one.
+    const reimported = (
+      await importSharepointDocument(fixture, {
+        graph,
+        driveId: DRIVE_ID,
+        itemId: ITEM_ID,
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      })
+    ).unwrap();
+
+    expect(reimported.status).toBe("unchanged");
+    expect(await documentVersionCount(fixture, entityId)).toBe(2);
+    expect((await currentDocumentFile(fixture, entityId)).versionId).toBe(
+      local.entityVersionId,
+    );
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: TAGS.renamed.eTag,
+    });
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(graph.writes()).toBe(1);
+    expect((await storedLink(entityId)).syncedVersionId).toBe(
+      local.entityVersionId,
+    );
   });
 
   test("a blocked link whose version was deleted has nothing to write and returns to in sync", async () => {

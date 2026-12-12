@@ -88,8 +88,10 @@ export const SHAREPOINT_FILE_LINK_STATUS = {
    */
   pushBlocked: "push_blocked",
   /**
-   * SharePoint refused the document's newer version because the file changed
-   * first. Neither side was overwritten.
+   * The document's newer version was not confirmed written because the file
+   * changed first. A check for changes or a re-import resolves it: the file
+   * becomes the newest version, unless it holds the content the document
+   * last took (a rename or a move), which leaves the newer version to push.
    */
   pushRefused: "push_refused",
 } as const;
