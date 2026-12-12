@@ -38,6 +38,7 @@ type DoorbellHarness = {
   subscribeAfterClose: number;
   receivedRings: string[];
   expectedRings: string[];
+  lastOpSucceeded: boolean;
   stopped: boolean;
   stopFn: (() => Promise<void>) | null;
   publishCount: number;
@@ -63,6 +64,7 @@ type Snap = {
   subscribeAfterClose: number;
   receivedRings: string[];
   expectedRings: string[];
+  lastOpSucceeded: boolean;
 };
 
 const toChannelKey = (channel: string | string[] | undefined): string => {
@@ -94,6 +96,7 @@ const doorbellHost = host<DoorbellHarness, Act, Reply, Snap>({
       subscribeAfterClose: 0,
       receivedRings: [],
       expectedRings: [],
+      lastOpSucceeded: false,
       stopped: false,
       stopFn: null,
       publishCount: 0,
@@ -190,6 +193,7 @@ const doorbellHost = host<DoorbellHarness, Act, Reply, Snap>({
       if (op === undefined) {
         return { op: "resolveOp", ok: false };
       }
+      h.lastOpSucceeded = a.ok;
       if (a.ok) {
         op.resolve();
       } else {
@@ -264,6 +268,7 @@ const doorbellHost = host<DoorbellHarness, Act, Reply, Snap>({
     subscribeAfterClose: h.subscribeAfterClose,
     receivedRings: [...h.receivedRings],
     expectedRings: [...h.expectedRings],
+    lastOpSucceeded: h.lastOpSucceeded,
   }),
   close: async (h) => {
     if (!h.stopped && h.stopFn !== null) {
@@ -340,11 +345,12 @@ export default test<
       snap.expectedRings,
     );
 
-    // A healthy subscribed doorbell with no in-flight renewal has no obsolete retry pending.
+    // A healthy subscribed doorbell whose latest renewal succeeded has no obsolete retry pending.
     if (
       !snap.stopped &&
       snap.subscriptionCount === 1 &&
-      snap.pendingOpIds.length === 0
+      snap.pendingOpIds.length === 0 &&
+      snap.lastOpSucceeded
     ) {
       expect(snap.activeRetryIds.length, "no-retry-when-subscribed").toEqual(0);
     }

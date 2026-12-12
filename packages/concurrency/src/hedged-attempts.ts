@@ -143,7 +143,9 @@ export const hedgedAttempts = async <T>({
       wake = null;
       hedge.abort();
       if (event === "unanswered") {
-        start();
+        if (settled.length === 0) {
+          start();
+        }
         continue;
       }
       next = settled.shift();
