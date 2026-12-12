@@ -7,6 +7,7 @@ import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-sour
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
+import type { PublisherMetadataConflict } from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import {
   CITATION_TEXT_INCOMPLETE_REASONS,
   TEXT_FIELD_TYPE,
@@ -243,6 +244,39 @@ test("decision readers serve the publisher's language list whole, past the metad
 
   expect(Object.keys(response.metadata).length).toBeLessThan(64);
   expect(response.sourceLanguages).toEqual(languages);
+  expect(schemaIssues(response)).toEqual([]);
+});
+
+test("decision readers keep typed publisher conflicts past the metadata budget", () => {
+  const conflicts = [
+    {
+      kind: "issuing-court-conflict",
+      field: "court",
+      evidence: [
+        { surface: "listing", value: "Krajský soud v Plzni" },
+        { surface: "body-opening", value: "Krajský soud v Brně" },
+      ],
+      openingDate: {
+        kind: "sitting",
+        surface: "body-opening",
+        value: "2024-02-29",
+      },
+    },
+  ] satisfies PublisherMetadataConflict[];
+  const response = projectDecisionReader({
+    ...decisionWithText("Odůvodnění rozsudku"),
+    court: "Krajský soud v Plzni",
+    decisionDate: "2024-04-04",
+    metadata: Object.fromEntries(
+      Array.from({ length: 64 }, (_, index) => [`key${index}`, "hodnota"]),
+    ),
+    publisherMetadataConflicts: conflicts,
+  });
+
+  expect(Object.keys(response.metadata).length).toBeLessThan(64);
+  expect(response.court).toBe("Krajský soud v Plzni");
+  expect(response.decisionDate).toBe("2024-04-04");
+  expect(response.publisherMetadataConflicts).toEqual(conflicts);
   expect(schemaIssues(response)).toEqual([]);
 });
 

@@ -20,6 +20,10 @@
 import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import {
+  PUBLISHER_METADATA_CONFLICTS_KEY,
+  type PublisherMetadataConflict,
+} from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
@@ -99,6 +103,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
+import { czRegionalPublisherMetadataConflicts } from "@/api/handlers/case-law/ingestion/adapters/cz-regional-metadata-conflicts";
 import { stripAcademicTitles } from "@/api/handlers/case-law/judges/judge-name";
 // parser-output-unchanged: Census court evidence is carried beside listing identity and payload; parsed decisions and persisted reconciliation keys are unchanged.
 import { observedCensusCourt } from "@/api/lib/case-law/census-listing-identity";
@@ -1242,6 +1247,48 @@ type AssembleCzRegionalOptions = {
   chain: CzRegionalChainPayload | null;
 };
 
+const publisherConflictObservations = (
+  item: CzRegionalApiItem,
+  doc: CzRegionalFinaldoc,
+): PublisherMetadataConflict[] => {
+  const metadata = doc.metadata;
+  const opening = arrayOrEmpty(doc.header)
+    .map(({ texts }) => texts.map(({ text }) => text).join(""))
+    .filter((line) => line.trim() !== "");
+  return czRegionalPublisherMetadataConflicts({
+    listing: {
+      caseNumber: item.jednaciCislo,
+      court: item.soud,
+      decisionDate: item.datumVydani,
+      ecli: item.ecli,
+    },
+    detail: {
+      caseNumber: formatCaseNumberParts(metadata?.caseNumber),
+      court:
+        typeof metadata?.courtCode === "string"
+          ? metadata.courtCode
+          : undefined,
+      decisionDate:
+        typeof metadata?.decisionAt === "string"
+          ? metadata.decisionAt
+          : undefined,
+      ecli: typeof metadata?.ecli === "string" ? metadata.ecli : undefined,
+    },
+    opening,
+  });
+};
+
+const publisherConflictMetadata = (
+  item: CzRegionalApiItem,
+  doc: CzRegionalFinaldoc | null,
+) => {
+  const conflicts =
+    doc === null ? [] : publisherConflictObservations(item, doc);
+  return conflicts.length === 0
+    ? {}
+    : { [PUBLISHER_METADATA_CONFLICTS_KEY]: conflicts };
+};
+
 /**
  * Build one decision from the responses this source serves for it.
  *
@@ -1370,6 +1417,7 @@ export const assembleCzRegionalDecision = ({
         // The reference exactly as the court publishes it, docket and sheet
         // together, so the split stays reversible from what we stored.
         publishedCaseNumber: item.jednaciCislo,
+        ...publisherConflictMetadata(item, parsedDocument),
         ecli,
         court: item.soud,
         decisionDate,
@@ -2279,6 +2327,42 @@ const listCzRegionalSourceFields = (
   }
 
   return [...stated];
+};
+
+/** Inspect both structured surfaces and the opening without rebuilding the AST. */
+export const inspectCzRegionalPublisherMetadata = (
+  raw: Uint8Array,
+):
+  | { type: "evaluated"; conflicts: readonly PublisherMetadataConflict[] }
+  | { type: "unassessed" } => {
+  const decoded = Result.try(() =>
+    new TextDecoder("utf-8", { fatal: true }).decode(raw),
+  );
+  if (decoded.isErr()) {
+    return { type: "unassessed" };
+  }
+  const parts = decodeSourceRawEnvelope(decoded.value);
+  const documentRaw = parts?.[RAW_PART.DOCUMENT];
+  if (parts === null || documentRaw === undefined) {
+    return { type: "unassessed" };
+  }
+  const listing = readCzRegionalListingItem(
+    parsedPart(parts, RAW_PART.LISTING),
+  );
+  const { parsed: doc } = readCzRegionalDocument(documentRaw);
+  if (
+    listing.type !== "present" ||
+    !listing.item.jednaciCislo ||
+    !isCourtListing(listing.item) ||
+    doc === null ||
+    !Result.try(() => isCourtDocument(doc)).unwrapOr(false)
+  ) {
+    return { type: "unassessed" };
+  }
+  return {
+    type: "evaluated",
+    conflicts: publisherConflictObservations(listing.item, doc),
+  };
 };
 
 // ── Re-parsing a stored envelope ─────────────────────────

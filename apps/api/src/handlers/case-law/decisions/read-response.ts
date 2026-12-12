@@ -5,6 +5,7 @@ import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
 import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
+import { publisherMetadataConflictsWireSchema } from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { decisionReviewsSchema } from "@stll/api-contract/case-law-reviews";
 import {
   DECISION_BODY_UNAVAILABLE_REASON,
@@ -268,6 +269,9 @@ const readableDecisionResponseSchema = v.object({
   ),
   documentUrl: nullableBoundedString(DECISION_READER_TEXT_BYTES.documentUrl),
   metadata: metadataSchema,
+  publisherMetadataConflicts: v.exactOptional(
+    publisherMetadataConflictsWireSchema,
+  ),
   /**
    * Language tags the publisher lists for the decision's work, sorted; null
    * when the source states no such list for this row.
