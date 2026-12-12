@@ -2818,7 +2818,49 @@ const installPgliteCaseLawCalendarCounts = async (
   for (const statement of [...statements, ...readerGrants]) {
     await db.execute(sql.raw(statement));
   }
+  await installPopulationBacklogFunction(db);
   await db.execute(sql`SELECT public.seed_case_law_calendar_counts(128)`);
+};
+
+const installPopulationBacklogFunction = async (db: PgliteSchemaDb) => {
+  const backlog = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261212020032_case_law_population_backlog_read",
+      "migration.sql",
+    ),
+  ).filter((statement) => !executableSql(statement).startsWith("SET LOCAL"));
+  if (backlog.length !== 3) {
+    panic("Expected the backlog function, its PUBLIC revoke and its grant");
+  }
+  for (const statement of backlog) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
+/** Scratch databases omit the projections that normally supply both queues. */
+export const installPopulationBacklogRead = async (db: PgliteSchemaDb) => {
+  for (const migration of [
+    "20261101022151_case_law_population_counts",
+    "20261201195600_case_law_calendar_counts",
+  ]) {
+    const queue = readMigrationStatements(
+      nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
+    ).filter((statement) =>
+      /^(?:(?:CREATE|ALTER) TABLE public\.case_law_(?:population|calendar)_deltas\b|CREATE POLICY case_law_(?:population|calendar)_delta_owner_access\b)/u.test(
+        executableSql(statement),
+      ),
+    );
+    if (queue.length !== 4) {
+      panic(
+        `Expected the delta table, both RLS settings and owner policy in ${migration}`,
+      );
+    }
+    for (const statement of queue) {
+      await db.execute(sql.raw(statement));
+    }
+  }
+  await installPopulationBacklogFunction(db);
 };
 
 /**

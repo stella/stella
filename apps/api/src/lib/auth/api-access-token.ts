@@ -402,6 +402,13 @@ export const API_OAUTH_ROUTES = {
     handler: "apps/api/src/handlers/user-files/read-content.ts",
     uncataloged: "upload_mechanics",
   },
+  // The preview the server made of a sent chat file, which the phone shows
+  // in place of the file's chip; read under the same checks as its content.
+  "GET /v1/user-files/:fileId/thumbnail": {
+    scope: "stella:chat",
+    handler: "apps/api/src/handlers/user-files/read-thumbnail.ts",
+    uncataloged: "upload_mechanics",
+  },
   // A message goes up with the files attached to it, as the web sends them:
   // each file rides in the message as a data URL part, and the handler scans
   // and stores it (`uploadMessageFiles`) under the thread, matter and

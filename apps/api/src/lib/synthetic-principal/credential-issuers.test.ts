@@ -1,11 +1,13 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { Temporal } from "@stll/time";
 
 import { session } from "@/api/db/auth-schema";
 import { syntheticSessionControl } from "@/api/db/schema";
-import { presignDownloadUrl } from "@/api/lib/s3-presign";
+import { issueDownloadLink, presignDownloadUrl } from "@/api/lib/s3-presign";
 import type { PresignDownloadOptions } from "@/api/lib/s3-presign";
 import {
   SYNTHETIC_PRINCIPAL,
@@ -50,7 +52,8 @@ test("classifies signed downloads as session-bound with a short lifetime", () =>
   );
 });
 
-test("revoking a dedicated session refuses new signed downloads", async () => {
+/** A freshly minted dedicated synthetic session's store and download options. */
+const syntheticDownloadOptions = async () => {
   const { testDb } = fixture;
   const store = createSyntheticSessionStore(asTestRaw(testDb));
   await store.revokeSyntheticSessions();
@@ -73,9 +76,8 @@ test("revoking a dedicated session refuses new signed downloads", async () => {
       .where(eq(session.userId, SYNTHETIC_PRINCIPAL.user.id))
       .limit(1)
   ).at(0);
-  expect(source).toBeDefined();
   if (!source) {
-    return;
+    return panic("the minted synthetic session is missing");
   }
   const options = {
     userId: SYNTHETIC_PRINCIPAL.user.id,
@@ -89,6 +91,11 @@ test("revoking a dedicated session refuses new signed downloads", async () => {
     }) => await readSyntheticSessionAuthority(testDb, authority),
     scope: { organizationId: SYNTHETIC_PRINCIPAL.org.id },
   } satisfies PresignDownloadOptions;
+  return { options, store };
+};
+
+test("revoking a dedicated session refuses new signed downloads", async () => {
+  const { options, store } = await syntheticDownloadOptions();
   const issued = await presignDownloadUrl(
     `${SYNTHETIC_PRINCIPAL.org.id}/seed.docx`,
     options,
@@ -106,4 +113,36 @@ test("revoking a dedicated session refuses new signed downloads", async () => {
     status: 403,
     code: "account_access_unavailable",
   });
+});
+
+test("a signed download link states the lifetime it was issued, not the one asked for", async () => {
+  const { options } = await syntheticDownloadOptions();
+  // The expiry counts from the whole second the link is signed in.
+  const before = Temporal.Now.instant().round({
+    smallestUnit: "second",
+    roundingMode: "floor",
+  });
+  const link = await issueDownloadLink(
+    `${SYNTHETIC_PRINCIPAL.org.id}/seed.docx`,
+    options,
+  );
+  const signedSeconds = Number(
+    new URL(link.url).searchParams.get("X-Amz-Expires"),
+  );
+
+  expect(options.expiresIn).toBe(900);
+  expect(signedSeconds).toBeLessThanOrEqual(60);
+  // Stated from the issued lifetime, never later than the signature allows.
+  expect(
+    Temporal.Instant.compare(
+      link.expiresAt,
+      before.add({ seconds: signedSeconds }),
+    ),
+  ).toBeGreaterThanOrEqual(0);
+  expect(
+    Temporal.Instant.compare(
+      link.expiresAt,
+      Temporal.Now.instant().add({ seconds: signedSeconds }),
+    ),
+  ).toBeLessThanOrEqual(0);
 });

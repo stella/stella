@@ -30,6 +30,7 @@ import {
   INSTALL_SETTINGS,
   installFingerprint,
   isInstallInput,
+  isPackageChangelog,
   LANDING_PACKAGE,
   type Lockfile,
   packageClosure,
@@ -1133,7 +1134,7 @@ const deriveScopeFacts = (
     } as const;
   }
   return {
-    ...deriveNormalScopeFacts(input, files, detectors),
+    ...deriveNormalScopeFacts(input, detectors),
     desktopRust: desktopRustSelected({ input, files, detectors }),
   };
 };
@@ -1150,17 +1151,17 @@ const landingE2eRequired = ({
     detectors.landingDeploy({ base: input.comparisonBase, head: "HEAD" }),
   );
 
-const deriveNormalScopeFacts = (
+const packageScopeFacts = (
   input: ChangedFileScopeInput,
-  files: readonly string[],
   detectors: ChangedFileScopeDetectors,
 ) => {
   const root = input.root;
-  const resolved = input.dependencyScope;
-  const scopeFiles =
+  const { changedFiles, dependencyScope: resolved } = input;
+  const dependencyFiles =
     resolved?.type === "dev-tooling" || resolved?.type === "runtime"
       ? resolved.files
-      : files;
+      : undefined;
+  const packageFiles = dependencyFiles ?? changedFiles;
   const dependencyClass = resolved?.type ?? "none";
   let packageChecks = true;
   if (
@@ -1168,12 +1169,33 @@ const deriveNormalScopeFacts = (
     ["pull_request", "merge_group"].includes(input.eventName)
   ) {
     packageChecks = failClosedDetector("package checks", () =>
-      detectors.packageChecks({ changed: scopeFiles, root }),
+      detectors.packageChecks({ changed: packageFiles, root }),
     );
   }
   const docs = packageChecks
     ? []
-    : files.filter((file) => /\.mdx?$/u.test(file));
+    : changedFiles.filter((file) => /\.mdx?$/u.test(file));
+  // Broad package globs describe source inputs. Keep each release note in
+  // scope if its own readers need package checks, even in a mixed diff.
+  const files = changedFiles.filter(
+    (file) =>
+      !isPackageChangelog(file) ||
+      (packageChecks &&
+        failClosedDetector("package checks", () =>
+          detectors.packageChecks({ changed: [file], root }),
+        )),
+  );
+  const scopeFiles = dependencyFiles ?? files;
+  return { packageFiles, packageChecks, docs, files, scopeFiles };
+};
+
+const deriveNormalScopeFacts = (
+  input: ChangedFileScopeInput,
+  detectors: ChangedFileScopeDetectors,
+) => {
+  const root = input.root;
+  const { packageFiles, packageChecks, docs, files, scopeFiles } =
+    packageScopeFacts(input, detectors);
   const services = failClosedServiceSuites(scopeFiles, root);
   let desktopBrowser = failClosedDetector("desktop browser", () =>
     detectors.desktopBrowser({ changed: scopeFiles, root }),
@@ -1264,7 +1286,7 @@ const deriveNormalScopeFacts = (
   let landing =
     input.eventName === "pull_request"
       ? failClosedDetector("landing build", () =>
-          detectors.landingBuild({ changed: scopeFiles, root }),
+          detectors.landingBuild({ changed: packageFiles, root }),
         ) ||
         (heavyScope && landingPaths())
       : landingPaths();
@@ -1422,7 +1444,9 @@ export const OUTPUT_RULES = {
   api_scope_unknown: (facts) =>
     scopeRule(facts, "api_scope_unknown", () => FALSE),
   changed_files: (facts) =>
-    scopeRule(facts, "changed_files", ({ files }) => JSON.stringify(files)),
+    scopeRule(facts, "changed_files", ({ input }) =>
+      JSON.stringify(input.changedFiles),
+    ),
   comparison_base: (facts) =>
     scopeRule(facts, "comparison_base", ({ input }) => input.comparisonBase),
   agent_sandbox_docker_required: (facts) =>

@@ -47,7 +47,7 @@ import {
   FOLIO_COLLAB_CHECKPOINT_MAX_BYTES,
   FOLIO_COLLAB_SNAPSHOT_MAX_BYTES,
 } from "@/api/lib/folio-collab-room-contract";
-import { loadFolioCollabSnapshot } from "@/api/lib/folio-collab-rooms";
+import { loadFolioCollabSnapshotBytes } from "@/api/lib/folio-collab-rooms";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
   S3_OBJECT_WRITE_CERTAINTY,
@@ -301,7 +301,7 @@ const checkpointFolioCollabRoomHandler = async function* (
       mimeType: DOCX_MIME_TYPE,
       signal: request.signal,
     }),
-    loadFolioCollabSnapshot({
+    loadFolioCollabSnapshotBytes({
       organizationId: session.activeOrganizationId,
       roomId,
       scopedDb: snapshotScopedDb,
@@ -315,7 +315,7 @@ const checkpointFolioCollabRoomHandler = async function* (
   if (
     persisted === null ||
     persisted.snapshot.loadOutcome === "rematerialize-from-docx" ||
-    persisted.snapshot.snapshotBase64 === null
+    persisted.snapshot.snapshotBytes === null
   ) {
     return Result.err(
       new HandlerError({
@@ -327,7 +327,7 @@ const checkpointFolioCollabRoomHandler = async function* (
   }
   const materializedResult = await materializeRoomOverScannedDocx({
     source: sourceDocx,
-    yjsUpdate: Buffer.from(persisted.snapshot.snapshotBase64, "base64"),
+    yjsUpdate: persisted.snapshot.snapshotBytes,
   });
   if (Result.isError(materializedResult)) {
     return Result.err(

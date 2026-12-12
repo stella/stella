@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, eq, gt, gte, inArray, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, gte, lte, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
@@ -162,6 +162,7 @@ const readExpenses = createSafeHandler(
           .select({
             id: expenses.id,
             userId: expenses.userId,
+            userName: user.name,
             matterId: entityContextId(expenses.matterId),
             matterReference: entityContextReference(expenses.matterId),
             dateIncurred: expenses.dateIncurred,
@@ -177,6 +178,14 @@ const readExpenses = createSafeHandler(
             updatedAt: expenses.updatedAt,
           })
           .from(expenses)
+          .leftJoin(
+            member,
+            and(
+              eq(member.userId, expenses.userId),
+              eq(member.organizationId, session.activeOrganizationId),
+            ),
+          )
+          .leftJoin(user, eq(user.id, member.userId))
           .where(and(...conditions))
           .orderBy(asc(expenses.dateIncurred), asc(expenses.id))
           .limit(limit + 1),
@@ -189,34 +198,6 @@ const readExpenses = createSafeHandler(
       cursorForItem: (item) =>
         encodePaginationCursor([item.dateIncurred, item.id]),
     });
-
-    // Batch-fetch user names
-    const userIds = new Set<string>();
-    for (const row of page.items) {
-      if (row.userId) {
-        userIds.add(row.userId);
-      }
-    }
-
-    const usersResult =
-      userIds.size > 0
-        ? yield* Result.await(
-            safeDb((tx) =>
-              tx
-                .select({ id: user.id, name: user.name })
-                .from(member)
-                .innerJoin(user, eq(member.userId, user.id))
-                .where(
-                  and(
-                    eq(member.organizationId, session.activeOrganizationId),
-                    inArray(member.userId, [...userIds]),
-                  ),
-                ),
-            ),
-          )
-        : [];
-
-    const userMap = new Map(usersResult.map((u) => [u.id, u.name]));
 
     return Result.ok({
       ...page,
@@ -234,7 +215,7 @@ const readExpenses = createSafeHandler(
         billable: row.billable,
         markup: row.markup,
         status: row.status,
-        userName: row.userId ? (userMap.get(row.userId) ?? null) : null,
+        userName: row.userName ?? null,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt?.toISOString() ?? null,
       })),

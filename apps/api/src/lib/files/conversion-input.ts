@@ -466,22 +466,18 @@ const normalizeCss = (source: string): string | null => {
   return normalized;
 };
 
+const CSS_REFERENCE_RE = /url\(|@import/gu;
+
 const nextCssReference = (
   lower: string,
   cursor: number,
 ): { at: number; markerLength: number } | null => {
-  const urlAt = lower.indexOf("url(", cursor);
-  const importAt = lower.indexOf("@import", cursor);
-  if (urlAt === -1 && importAt === -1) {
+  CSS_REFERENCE_RE.lastIndex = cursor;
+  const match = CSS_REFERENCE_RE.exec(lower);
+  if (match === null) {
     return null;
   }
-  if (urlAt === -1) {
-    return { at: importAt, markerLength: 7 };
-  }
-  if (importAt === -1 || urlAt < importAt) {
-    return { at: urlAt, markerLength: 4 };
-  }
-  return { at: importAt, markerLength: 7 };
+  return { at: match.index, markerLength: match[0].length };
 };
 
 const cssHasExternalReference = (source: string): boolean => {

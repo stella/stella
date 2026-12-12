@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/chat/run-log.ts",
+    "from": "577114dd864b0a1faa74c39f2649edcb1d2c892c7f41534e91311f398a7174af",
+    "to": "625f63afe4bc81743ac966dff3b4a634b9e0696b7b27057e734c516e91cec4da",
+    "reason": "builder-for in apps/api/src/lib/chat/run-log.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+  }
+]

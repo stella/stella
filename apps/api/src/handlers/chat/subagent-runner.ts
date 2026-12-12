@@ -86,6 +86,8 @@ export type RunSubagentOptions = {
   delegationDepth: number;
   metering: RunSubagentMetering;
   thirdPartyBoundary: ChatThirdPartyBoundary;
+  /** Optional incremental text callback invoked on streamed assistant deltas. */
+  onTextUpdate?: ((text: string) => void) | undefined;
 };
 
 /**
@@ -345,6 +347,8 @@ export const runSubagent = async (
   let usage: TokenUsage | undefined;
   let finishReason: TanStackTextFinishReason = null;
   let runErrorKind: AIErrorKind | null = null;
+  let streamedMessageId: string | null = null;
+  let streamedText = "";
   for await (const chunk of stream) {
     if (chunk.type === EventType.RUN_FINISHED) {
       usage = addTokenUsage(usage, tokenUsageFromTerminalChunk(chunk));
@@ -353,6 +357,24 @@ export const runSubagent = async (
     if (chunk.type === EventType.RUN_ERROR) {
       usage = addTokenUsage(usage, tokenUsageFromTerminalChunk(chunk));
       runErrorKind = chunk.code;
+    }
+    if (
+      options.onTextUpdate !== undefined &&
+      chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
+      chunk.delta.length > 0
+    ) {
+      if (chunk.messageId !== streamedMessageId) {
+        streamedMessageId = chunk.messageId;
+        streamedText = chunk.delta;
+      } else {
+        streamedText += chunk.delta;
+      }
+      options.onTextUpdate(
+        deanonymizeFromBoundary({
+          boundary: options.thirdPartyBoundary,
+          text: streamedText,
+        }),
+      );
     }
     processor.processChunk(chunk);
   }

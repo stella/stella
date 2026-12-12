@@ -766,6 +766,8 @@ export const checkDocumentIdentitySources = (
   return documentIdentityResult(renderers, roots);
 };
 
+const DOCUMENT_IDENTITY_SOURCE_GLOB = new Bun.Glob("**/*.{ts,tsx}");
+
 export const readDocumentIdentitySources = (root: string) => {
   const sources = new Map<string, string>();
   for (const scope of [
@@ -774,7 +776,7 @@ export const readDocumentIdentitySources = (root: string) => {
     "packages/ui/src",
     "packages/decision-reader/src",
   ]) {
-    for (const filename of new Bun.Glob("**/*.{ts,tsx}").scanSync({
+    for (const filename of DOCUMENT_IDENTITY_SOURCE_GLOB.scanSync({
       cwd: path.join(root, scope),
     })) {
       if (/\.(?:test|spec)\.|\/fixtures\//u.test(filename)) {

@@ -39,6 +39,15 @@ describe("require-transaction-abort", () => {
       ),
     ).toEqual([]);
   });
+  test("counts an audited download link as a write", async () => {
+    expect(
+      await lintSingleRule(
+        "require-transaction-abort",
+        "safeDb(async tx => { await auditedDownloadLink(grant);\nreturn { ok: false as const }; });",
+        { sourcePath: "apps/api/src/handlers/write.ts" },
+      ),
+    ).toEqual([2]);
+  });
   test("accepts the documented commit on failure owner", async () => {
     expect(
       await lintSingleRule(

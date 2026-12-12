@@ -1,5 +1,13 @@
 # @stll/ui
 
+## 0.112.0
+
+### Minor Changes
+
+- [#10785](https://github.com/stella/stella/pull/10785) [`33d1b72`](https://github.com/stella/stella/commit/33d1b723f724d4b6a3a0218b4bce737224e08ea4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `TextMark` takes a `tint` variant: a lighter wash than `fill`, for words that carry something beside them (a comment), deepening when matched and ringed when active. A matched mark now also covers one under the pointer.
+
+- [#10781](https://github.com/stella/stella/pull/10781) [`7934513`](https://github.com/stella/stella/commit/7934513c4476a389887a79815be8020b8c353585) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `@stll/ui/action-row`: `ActionRow` sets one density (type size, control height, inset, icon size, gap) for a row of small actions and status text at every breakpoint, through `ActionRowGroup`, `ActionRowButton`, `ActionRowMeta` and `ActionRowSeparator`; `EntityActionsButton` takes the row's metrics inside one. `@stll/ui/text` gains a `meta` role for quiet labels.
+
 ## 0.111.0
 
 ### Minor Changes

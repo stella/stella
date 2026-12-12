@@ -20,16 +20,13 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { organizationSettings } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { resolveChatLocalRun } from "@/api/handlers/chat/local-run-plan";
-import {
-  readDesktopAIActionPolicy,
-  updateDesktopAIActionPolicy,
-} from "@/api/lib/ai-execution/desktop-ai-actions";
+import { updateDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   readLocalRunApprovalCeiling,
   updateLocalRunApprovalCeiling,
 } from "@/api/lib/chat/local-run-approval-ceiling";
-import { readLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
+import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -147,11 +144,9 @@ const send = async (
     workspaceIds: [],
     readApprovalCeiling: async () =>
       await readLocalRunApprovalCeiling(safeDb(), ids.orgA),
-    readDesktopAIActionPolicy: async () =>
-      await readDesktopAIActionPolicy(safeDb(), ids.orgA),
+    readLocalRunSettings: async () =>
+      await readLocalRunSettings(safeDb(), ids.orgA),
     readBrowserSiteGrants: async () => await Promise.resolve(Result.ok([])),
-    readNetworkPolicy: async () =>
-      await readLocalRunNetworkPolicy(safeDb(), ids.orgA),
     auditNetworkRefusal: async () => {
       await Promise.resolve();
     },

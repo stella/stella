@@ -1,4 +1,4 @@
-import { EventType } from "@tanstack/ai";
+import { EventType, type ModelMessage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
@@ -10,6 +10,7 @@ import {
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
   CHAT_LOCAL_RUN_REFUSAL,
   chatCloudRunTarget,
+  type ChatLocalRunApprovalCeiling,
   type ChatRunTarget,
   chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -19,9 +20,11 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_FEATURE_ID,
   DESKTOP_RUNNER_REASONING_EFFORTS,
+  MAX_RUN_MESSAGES,
 } from "@stll/api-contract/desktop-runner";
 import type { LocalRunNetworkPolicy } from "@stll/api-contract/local-run-network";
 
+import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
@@ -35,13 +38,15 @@ import {
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
-import type {
-  DesktopRunnerControl,
-  PickedDesktop,
-  StartLocalRunInput,
-  StartLocalRunOutcome,
+import {
+  type DesktopRunnerControl,
+  fitsRunStartWireFrame,
+  type PickedDesktop,
+  type StartLocalRunInput,
+  type StartLocalRunOutcome,
 } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
+import type { ChatRunSession } from "@/api/lib/desktop-runner/store";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   createFeatureAccessSnapshot,
@@ -104,9 +109,12 @@ const snapshotWith = (granted: boolean) =>
  * A control that picks `picked` and answers a run's insert with `inserted`,
  * recording what each was asked.
  */
+const FRESH_SESSION = { type: "fresh" } as const satisfies ChatRunSession;
+
 const startingControl = (
   picked: PickedDesktop,
   inserted: StartLocalRunOutcome,
+  session: ChatRunSession = FRESH_SESSION,
 ) => {
   const picks: unknown[] = [];
   const starts: StartLocalRunInput[] = [];
@@ -115,12 +123,30 @@ const startingControl = (
       picks.push(options);
       return await Promise.resolve(Result.ok(picked));
     },
-    readChatRunSession: async () =>
-      await Promise.resolve(Result.ok({ type: "fresh" })),
+    readChatRunSession: async () => await Promise.resolve(Result.ok(session)),
     startRun: async (input: StartLocalRunInput) => {
       starts.push(input);
       return await Promise.resolve(Result.ok(inserted));
     },
+    readRun: async () =>
+      await Promise.resolve(
+        Result.ok({
+          runId: inserted.type === "assigned" ? inserted.runId : "run-1",
+          state: "finished",
+          finishReason: "completed",
+          lostReason: null,
+          rejectedReason: null,
+          errorMessage: null,
+          desktopId: READY.desktopId,
+          harness: "codex",
+          model: MODEL,
+        }),
+      ),
+    readEvents: async () =>
+      await Promise.resolve(Result.ok({ items: [], nextAfterSeq: null })),
+    readChatTurnSteering: async () =>
+      await Promise.resolve(Result.ok("none" as const)),
+    recordChatReadSeq: async () => await Promise.resolve(Result.ok(undefined)),
   });
   return { control, picks, starts };
 };
@@ -150,6 +176,7 @@ const resolve = async ({
   runTarget,
   picked = READY,
   inserted = TOO_LARGE,
+  session = { type: "fresh" },
   granted = true,
   agentSandboxRequested = false,
   resumesPausedRun = false,
@@ -160,20 +187,27 @@ const resolve = async ({
   readBrowserSiteGrants = async () => await Promise.resolve(Result.ok([])),
   readNetworkPolicy = async () =>
     await Promise.resolve(Result.ok({ mode: "open" } as const)),
+  readLocalRunSettings,
 }: {
   /** The send's target; a local one unless the case says otherwise. */
   runTarget?: ChatRunTarget | "none";
   picked?: PickedDesktop;
   inserted?: StartLocalRunOutcome;
+  session?: ChatRunSession;
   granted?: boolean;
   agentSandboxRequested?: boolean;
   resumesPausedRun?: boolean;
-  readApprovalCeiling?: ResolveChatLocalRunOptions["readApprovalCeiling"];
-  readDesktopAIActionPolicy?: ResolveChatLocalRunOptions["readDesktopAIActionPolicy"];
+  readApprovalCeiling?: () => Promise<
+    Result<ChatLocalRunApprovalCeiling, SafeDbError>
+  >;
+  readDesktopAIActionPolicy?: () => Promise<
+    Result<typeof DEFAULT_DESKTOP_AI_ACTION_POLICY | "off", SafeDbError>
+  >;
   readBrowserSiteGrants?: ResolveChatLocalRunOptions["readBrowserSiteGrants"];
-  readNetworkPolicy?: ResolveChatLocalRunOptions["readNetworkPolicy"];
+  readNetworkPolicy?: () => Promise<Result<LocalRunNetworkPolicy, SafeDbError>>;
+  readLocalRunSettings?: ResolveChatLocalRunOptions["readLocalRunSettings"];
 } = {}) => {
-  const { control, picks, starts } = startingControl(picked, inserted);
+  const { control, picks, starts } = startingControl(picked, inserted, session);
   const refusalAudits: Parameters<
     ResolveChatLocalRunOptions["auditNetworkRefusal"]
   >[0][] = [];
@@ -187,9 +221,28 @@ const resolve = async ({
     chatThreadId: THREAD_ID,
     workspaceIds: [],
     readApprovalCeiling,
-    readDesktopAIActionPolicy,
+    readLocalRunSettings:
+      readLocalRunSettings ??
+      (async () => {
+        const policy = await readDesktopAIActionPolicy();
+        if (policy.isErr()) {
+          return Result.err(policy.error);
+        }
+        const maxApprovals = await readApprovalCeiling();
+        if (maxApprovals.isErr()) {
+          return Result.err(maxApprovals.error);
+        }
+        const network = await readNetworkPolicy();
+        if (network.isErr()) {
+          return Result.err(network.error);
+        }
+        return Result.ok({
+          policy: policy.value,
+          maxApprovals: maxApprovals.value,
+          network: network.value,
+        });
+      }),
     readBrowserSiteGrants,
-    readNetworkPolicy,
     auditNetworkRefusal: async (refusal) => {
       refusalAudits.push(refusal);
       await Promise.resolve();
@@ -214,8 +267,21 @@ const refusalCodeOf = (
  * The send is accepted and the turn's run starts: the failure the stored
  * turn ends with, and what the pick and the insert were asked.
  */
-const start = async (options: Parameters<typeof resolve>[0] = {}) => {
-  const { resolved, picks, starts, refusalAudits } = await resolve(options);
+const start = async (
+  options: Parameters<typeof resolve>[0] & {
+    messages?: readonly ModelMessage[];
+    onHistoryTrimmed?: () => void;
+    handOverSignal?: AbortSignal;
+  } = {},
+) => {
+  const {
+    messages = [],
+    onHistoryTrimmed,
+    handOverSignal = new AbortController().signal,
+    ...resolveOptions
+  } = options;
+  const { resolved, picks, starts, refusalAudits } =
+    await resolve(resolveOptions);
   const run = resolved.isOk() ? resolved.value : undefined;
   if (run === undefined) {
     return panic("The send was refused before its turn could be stored");
@@ -224,11 +290,12 @@ const start = async (options: Parameters<typeof resolve>[0] = {}) => {
   for await (const chunk of run.stream({
     chatRunId: "chat-run-1",
     chatTurnId: toSafeId<"chatTurn">(Bun.randomUUIDv7()),
-    messages: [],
+    messages,
     instructions: "",
     resume: undefined,
     abortSignal: new AbortController().signal,
-    handOverSignal: new AbortController().signal,
+    handOverSignal,
+    ...(onHistoryTrimmed === undefined ? {} : { onHistoryTrimmed }),
   })) {
     chunks.push(chunk);
   }
@@ -835,5 +902,166 @@ describe("a thread's stored run target", () => {
       v.safeParse(chatRunTargetSchema, { ...LOCAL, approvals: "bypass" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("bounded transcript handoff before desktop run admission", () => {
+  const ASSIGNED = {
+    type: "assigned",
+    runId: "0192f3a0-6b1c-7d2e-8f30-0000000000f1",
+  } as const satisfies StartLocalRunOutcome;
+
+  test("a fresh session switching mid-thread bounds > MAX_RUN_MESSAGES transcripts once and notifies trimming", async () => {
+    const history: ModelMessage[] = [];
+    for (let i = 0; i < 520; i += 1) {
+      history.push({ role: "user", content: `Question ${i}` });
+      history.push({ role: "assistant", content: `Answer ${i}` });
+    }
+    const latest: ModelMessage = { role: "user", content: "Final switch turn" };
+    let trimmedCount = 0;
+    const { starts } = await start({
+      inserted: ASSIGNED,
+      session: { type: "fresh" },
+      messages: [...history, latest],
+      handOverSignal: AbortSignal.abort(),
+      onHistoryTrimmed: () => {
+        trimmedCount += 1;
+      },
+    });
+    expect(starts).toHaveLength(1);
+    const admitted = starts[0];
+    expect(admitted).toBeDefined();
+    if (admitted === undefined) {
+      return;
+    }
+    expect(admitted.messages.length).toBeLessThanOrEqual(MAX_RUN_MESSAGES);
+    expect(admitted.messages.length).toBeGreaterThan(1);
+    expect(admitted.messages.at(-1)).toEqual({ ...latest });
+    expect(fitsRunStartWireFrame(admitted)).toBe(true);
+    expect(trimmedCount).toBe(1);
+  });
+
+  test("a lost session compacts oversized tool history instead of collapsing to latest-only and notifies trimming", async () => {
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Inspect the bundle." },
+      {
+        role: "assistant",
+        content: "Reading files.",
+        toolCalls: [
+          {
+            id: "c1",
+            type: "function",
+            function: { name: "mcp__stella__read_document", arguments: "{}" },
+          },
+        ],
+      },
+      { role: "tool", toolCallId: "c1", content: "z".repeat(4_500_000) },
+      { role: "user", content: "Summarize clause 9." },
+    ];
+    let trimmedCount = 0;
+    const { starts } = await start({
+      inserted: ASSIGNED,
+      session: { type: "lost", reason: "session_not_saved" },
+      messages,
+      handOverSignal: AbortSignal.abort(),
+      onHistoryTrimmed: () => {
+        trimmedCount += 1;
+      },
+    });
+    expect(starts).toHaveLength(1);
+    const admitted = starts[0];
+    expect(admitted).toBeDefined();
+    if (admitted === undefined) {
+      return;
+    }
+    expect(admitted.messages.length).toBe(4);
+    expect(admitted.messages.at(-1)).toEqual({
+      role: "user",
+      content: "Summarize clause 9.",
+    });
+    expect(fitsRunStartWireFrame(admitted)).toBe(true);
+    expect(trimmedCount).toBe(1);
+  });
+
+  test("a resumed session keeps bounded fallback history without firing the standalone trim notice", async () => {
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Inspect the bundle." },
+      {
+        role: "assistant",
+        content: "Reading files.",
+        toolCalls: [
+          {
+            id: "c1",
+            type: "function",
+            function: { name: "mcp__stella__read_document", arguments: "{}" },
+          },
+        ],
+      },
+      { role: "tool", toolCallId: "c1", content: "z".repeat(4_500_000) },
+      { role: "user", content: "Continue on clause 10." },
+    ];
+    let trimmedCount = 0;
+    const { starts } = await start({
+      inserted: ASSIGNED,
+      session: { type: "resume", sessionId: "session-123" },
+      messages,
+      handOverSignal: AbortSignal.abort(),
+      onHistoryTrimmed: () => {
+        trimmedCount += 1;
+      },
+    });
+    expect(starts).toHaveLength(1);
+    const admitted = starts[0];
+    expect(admitted).toBeDefined();
+    if (admitted === undefined) {
+      return;
+    }
+    expect(admitted.messages.length).toBe(4);
+    expect(fitsRunStartWireFrame(admitted)).toBe(true);
+    expect(trimmedCount).toBe(0);
+  });
+
+  test("a forked session keeps bounded fallback history and rejected admission never notifies trimming", async () => {
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Inspect the bundle." },
+      {
+        role: "assistant",
+        content: "Reading files.",
+        toolCalls: [
+          {
+            id: "c1",
+            type: "function",
+            function: { name: "mcp__stella__read_document", arguments: "{}" },
+          },
+        ],
+      },
+      { role: "tool", toolCallId: "c1", content: "z".repeat(4_500_000) },
+      { role: "user", content: "Fork from here." },
+    ];
+    let forkTrimmed = 0;
+    const forked = await start({
+      inserted: ASSIGNED,
+      session: { type: "fork", sessionId: "session-123", boundary: "turn-2" },
+      messages,
+      handOverSignal: AbortSignal.abort(),
+      onHistoryTrimmed: () => {
+        forkTrimmed += 1;
+      },
+    });
+    expect(forked.starts).toHaveLength(1);
+    expect(forked.starts[0]?.messages.length).toBe(4);
+    expect(forkTrimmed).toBe(0);
+
+    let rejectedTrimmed = 0;
+    const rejected = await start({
+      inserted: TOO_LARGE,
+      session: { type: "fresh" },
+      messages,
+      onHistoryTrimmed: () => {
+        rejectedTrimmed += 1;
+      },
+    });
+    expect(rejected.failure).toBe(AI_FAILURE_CODES.local_runner_turn_too_large);
+    expect(rejectedTrimmed).toBe(0);
   });
 });

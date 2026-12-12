@@ -1136,7 +1136,17 @@ const presignInternalDownloadUrl = async (
   return result.value;
 };
 
-export const presignDownloadUrl = async (
+/**
+ * A signed download link and when it stops working. The expiry follows the
+ * lifetime actually issued, which a session-bound principal may get shorter
+ * than requested, and is taken before signing so the link outlives it.
+ */
+export type IssuedDownloadLink = {
+  readonly url: string;
+  readonly expiresAt: Temporal.Instant;
+};
+
+export const issueDownloadLink = async (
   key: string,
   {
     userId,
@@ -1148,11 +1158,17 @@ export const presignDownloadUrl = async (
     readSessionAuthority,
     fileName,
   }: PresignDownloadOptions,
-): Promise<string> => {
+): Promise<IssuedDownloadLink> => {
   const expiryError = downloadExpiryBoundsError(expiresIn);
   if (expiryError !== null) {
     return await Promise.reject(expiryError);
   }
+  // SigV4 dates a signature to the whole second (X-Amz-Date), so the stated
+  // expiry counts from that second, never later than storage's own.
+  const issuedAt = Temporal.Now.instant().round({
+    smallestUnit: "second",
+    roundingMode: "floor",
+  });
   const issuedExpiresIn = await issueSessionBoundCredentialTtl(
     "signedDownload",
     {
@@ -1161,7 +1177,7 @@ export const presignDownloadUrl = async (
       organizationId,
       fileOrganizationId: scope?.organizationId,
       requestedTtlSeconds: expiresIn,
-      now: new Date(Temporal.Now.instant().epochMilliseconds),
+      now: new Date(issuedAt.epochMilliseconds),
       sessionId: source.kind === "request" ? source.sessionId : null,
       readSessionAuthority:
         source.kind === "request"
@@ -1175,8 +1191,13 @@ export const presignDownloadUrl = async (
     ...(scope === undefined ? {} : { scope }),
   });
   markContentDeliveryIntent();
-  return url;
+  return { url, expiresAt: issuedAt.add({ seconds: issuedExpiresIn }) };
 };
+
+export const presignDownloadUrl = async (
+  key: string,
+  options: PresignDownloadOptions,
+): Promise<string> => (await issueDownloadLink(key, options)).url;
 
 export type HeadObjectResult = {
   /** Size in bytes as reported by S3 (after the upload completed). */

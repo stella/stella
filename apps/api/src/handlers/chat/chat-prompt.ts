@@ -1854,50 +1854,42 @@ const loadWorkspacePromptData = async ({
 }: LoadWorkspacePromptDataProps): Promise<
   Result<WorkspacePromptData, SafeDbError>
 > =>
-  await Result.gen(async function* () {
-    const workspaceRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            entityCount: count(entities.id),
-            workspaceName: workspaces.name,
-          })
-          .from(workspaces)
-          .leftJoin(entities, eq(entities.workspaceId, workspaces.id))
-          .where(eq(workspaces.id, workspaceId))
-          .groupBy(workspaces.id, workspaces.name),
-      ),
-    );
+  await safeDb(async (tx) => {
+    const workspaceRows = await tx
+      .select({
+        entityCount: count(entities.id),
+        workspaceName: workspaces.name,
+      })
+      .from(workspaces)
+      .leftJoin(entities, eq(entities.workspaceId, workspaces.id))
+      .where(eq(workspaces.id, workspaceId))
+      .groupBy(workspaces.id, workspaces.name);
 
     const workspaceRow = workspaceRows.at(0);
     if (!workspaceRow) {
       panic("Workspace prompt query returned no rows");
     }
 
-    const propertyRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            content: properties.content,
-            name: properties.name,
-            propertyId: properties.id,
-          })
-          .from(properties)
-          .where(eq(properties.workspaceId, workspaceId))
-          .orderBy(asc(properties.createdAt))
-          .limit(PROMPT_EXTRACTED_PROPERTY_LIMIT),
-      ),
-    );
+    const propertyRows = await tx
+      .select({
+        valueType: sql<string>`${properties.content} ->> 'type'`,
+        name: properties.name,
+        propertyId: properties.id,
+      })
+      .from(properties)
+      .where(eq(properties.workspaceId, workspaceId))
+      .orderBy(asc(properties.createdAt))
+      .limit(PROMPT_EXTRACTED_PROPERTY_LIMIT);
 
-    return Result.ok({
+    return {
       entityCount: workspaceRow.entityCount,
       extractedProperties: propertyRows.map((row) => ({
         name: row.name,
         propertyId: row.propertyId,
-        valueType: row.content.type,
+        valueType: row.valueType,
       })),
       workspaceName: workspaceRow.workspaceName,
-    });
+    };
   });
 
 type BuildWorkspaceContextSectionsProps = {

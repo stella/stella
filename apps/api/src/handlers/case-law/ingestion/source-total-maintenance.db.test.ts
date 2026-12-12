@@ -27,7 +27,10 @@ import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
-import { installPgliteDecisionDocketFilingYear } from "@/api/tests/pglite-schema";
+import {
+  installPgliteDecisionDocketFilingYear,
+  installPopulationBacklogRead,
+} from "@/api/tests/pglite-schema";
 
 import { createSourceStoredTotalAdmission } from "./source-total-admission";
 import { SOURCE_STORED_TOTAL_HOLD_BACKOFF_MS } from "./source-total-hold";
@@ -50,6 +53,7 @@ const installCorpusTables = async (
   await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
   // Generated coverage indexes depend on this committed immutable function.
   await installPgliteDecisionDocketFilingYear(db);
+  await installPopulationBacklogRead(db);
   const { generateDrizzleJson, generateMigration } =
     await import("drizzle-kit/api-postgres");
   const empty = await generateDrizzleJson({});

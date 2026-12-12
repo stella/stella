@@ -179,7 +179,7 @@ const browserOriginGuard: Middleware = async (ctx, inner) =>
     crossSiteFormPosts: CROSS_SITE_FORM_POSTS,
     method: ctx.request.method,
     origin: ctx.request.headers.get("origin"),
-    pathname: new URL(ctx.request.url).pathname,
+    pathname: ctx.path,
     secFetchSite: ctx.request.headers.get("sec-fetch-site"),
   })
     ? toResponse(status(403, httpError("Untrusted browser origin")), ctx.set)

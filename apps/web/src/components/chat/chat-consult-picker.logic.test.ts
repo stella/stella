@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   buildCloudConsultCandidates,
+  buildConsultLinkedFolders,
   buildConsultRequest,
   buildLocalConsultCandidates,
   isAllLocalConsult,
@@ -198,5 +199,174 @@ describe("chat-consult-picker.logic", () => {
     setChatConsult(THREAD_REF, request);
     expect(takeChatConsult(THREAD_REF)).toEqual(request);
     expect(takeChatConsult(THREAD_REF)).toBeNull();
+  });
+
+  test("buildConsultLinkedFolders filters to connected available approved folders and buildConsultRequest attaches tools mode", () => {
+    const FOLDER_OK = "00000000-0000-4000-8000-000000000021";
+    const FOLDER_DENIED = "00000000-0000-4000-8000-000000000022";
+    const folders = buildConsultLinkedFolders({
+      status: "enabled",
+      maxApprovals: "ask",
+      runners: [
+        {
+          desktopId: DESKTOP_ID,
+          appVersion: "1.0.0",
+          connected: true,
+          lastSeenAt: "2026-12-11T00:00:00Z",
+          harnesses: [
+            {
+              id: "claude-code",
+              state: "ready",
+              version: "1.0.0",
+              capabilities: ["completion"],
+              approvalModes: ["plan"],
+              models: [
+                {
+                  id: "claude-sonnet-4-6",
+                  label: "Claude Sonnet 4.6",
+                  reasoningEfforts: [],
+                },
+              ],
+            },
+          ],
+          linkedFolders: [
+            {
+              id: FOLDER_OK,
+              name: "Matter Docs",
+              state: "available",
+              approval: "approved",
+            },
+            {
+              id: FOLDER_DENIED,
+              name: "Unapproved",
+              state: "available",
+              approval: "pending",
+            },
+          ],
+        },
+      ],
+    });
+    expect(folders).toEqual([
+      { id: FOLDER_OK, name: "Matter Docs", desktopId: DESKTOP_ID },
+    ]);
+
+    const req = buildConsultRequest(
+      [
+        { kind: "local", harness: "codex", modelId: "gpt-5.4" },
+        {
+          kind: "local",
+          harness: "claude-code",
+          modelId: "claude-sonnet-4-6",
+        },
+      ],
+      { localMode: "tools", linkedFolderId: FOLDER_OK },
+    );
+    expect(req).toEqual({
+      workers: [
+        { kind: "local", harness: "codex", modelId: "gpt-5.4" },
+        {
+          kind: "local",
+          harness: "claude-code",
+          modelId: "claude-sonnet-4-6",
+        },
+      ],
+      localMode: "tools",
+      linkedFolderId: FOLDER_OK,
+    });
+  });
+
+  test("local candidates stay unpinned across multiple desktops and folders require all selected workers", () => {
+    const DESKTOP_2 = "00000000-0000-4000-8000-000000000022";
+    const FOLDER_D1 = "00000000-0000-4000-8000-0000000000f1";
+    const FOLDER_D2 = "00000000-0000-4000-8000-0000000000f2";
+    const readiness = {
+      status: "enabled" as const,
+      maxApprovals: "auto" as const,
+      runners: [
+        {
+          desktopId: DESKTOP_ID,
+          appVersion: "1.0.0",
+          connected: true,
+          lastSeenAt: "2026-12-11T00:00:00Z",
+          harnesses: [
+            {
+              id: "claude-code" as const,
+              state: "ready" as const,
+              version: "1.0.0",
+              capabilities: ["completion" as const],
+              approvalModes: ["plan" as const],
+              models: [
+                {
+                  id: "claude-sonnet-4-6",
+                  label: "Claude Sonnet 4.6",
+                  reasoningEfforts: [],
+                },
+              ],
+            },
+            {
+              id: "codex" as const,
+              state: "ready" as const,
+              version: "1.0.0",
+              capabilities: ["completion" as const],
+              approvalModes: ["plan" as const],
+              models: [
+                { id: "gpt-5.4", label: "GPT-5.4", reasoningEfforts: [] },
+              ],
+            },
+          ],
+          linkedFolders: [
+            {
+              id: FOLDER_D1,
+              name: "Both Harnesses Folder",
+              state: "available" as const,
+              approval: "approved" as const,
+            },
+          ],
+        },
+        {
+          desktopId: DESKTOP_2,
+          appVersion: "1.0.0",
+          connected: true,
+          lastSeenAt: "2026-12-11T00:00:00Z",
+          harnesses: [
+            {
+              id: "claude-code" as const,
+              state: "ready" as const,
+              version: "1.0.0",
+              capabilities: ["completion" as const],
+              approvalModes: ["plan" as const],
+              models: [
+                {
+                  id: "claude-sonnet-4-6",
+                  label: "Claude Sonnet 4.6",
+                  reasoningEfforts: [],
+                },
+              ],
+            },
+          ],
+          linkedFolders: [
+            {
+              id: FOLDER_D2,
+              name: "Claude Only Folder",
+              state: "available" as const,
+              approval: "approved" as const,
+            },
+          ],
+        },
+      ],
+    };
+
+    const candidates = buildLocalConsultCandidates(readiness);
+    // Targets omit desktopId so the backend can route and fail over across desktops.
+    for (const candidate of candidates) {
+      expect(candidate.target.desktopId).toBeUndefined();
+    }
+
+    const bothWorkers = candidates.map((c) => c.target);
+    const folders = buildConsultLinkedFolders(readiness, bothWorkers);
+    // Only Desktop 1 can run both selected workers in plan mode.
+    expect(folders).toEqual([
+      { id: FOLDER_D1, name: "Both Harnesses Folder", desktopId: DESKTOP_ID },
+    ]);
   });
 });

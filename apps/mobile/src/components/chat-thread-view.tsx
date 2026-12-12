@@ -78,6 +78,7 @@ import {
 import type { PendingAnswer, PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
+import { createUserFileLinks } from "@/state/user-file-image";
 import { useAppColors } from "@/theme";
 
 const EMPTY_PAGE: ChatMessagesPage = {
@@ -119,6 +120,9 @@ export const ChatThreadView = ({
   threadId: string;
 }) => {
   const { end } = useSession();
+  const [links] = useState(() =>
+    createUserFileLinks({ fetch, now: epochMilliseconds, source }),
+  );
   const loadThread = async (): Promise<Load<ChatMessagesPage>> => {
     const result = await readChatThread({ fetch, matterId, source, threadId });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
@@ -140,7 +144,7 @@ export const ChatThreadView = ({
 
   return (
     <ThreadMatter value={matterId}>
-      <ThreadSteps value={{ source, threadId }}>
+      <ThreadSteps value={{ source, threadId, links }}>
         <Suspense fallback={<Loader style={styles.fill} />}>
           <LoadedThread
             dictated={dictated}

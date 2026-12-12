@@ -45,6 +45,16 @@ type ColumnMap<T extends Table> = Record<
   Disposition
 >;
 
+export type ExportProjection<
+  Map,
+  Columns extends Record<keyof Map, unknown>,
+  Extra extends keyof Map = never,
+> = {
+  [
+    K in keyof Map as Map[K] extends "export" ? K : K extends Extra ? K : never
+  ]: Columns[K];
+};
+
 export const SELLER_PROFILE_COLUMNS = {
   id: "export",
   legalName: "export",

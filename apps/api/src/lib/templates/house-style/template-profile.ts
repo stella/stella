@@ -1386,15 +1386,15 @@ const contentsLineStylesOf = (
       };
 };
 
+const BRACKET_PLACEHOLDER_GLOBAL = new RegExp(BRACKET_PLACEHOLDER, "gu");
+
 const inferFillerStrings = (blocks: readonly DocxBlock[]): string[] => {
   const found = new Set<string>();
   for (const { kind, text } of blocks) {
     if (kind !== "paragraph") {
       continue;
     }
-    for (const [placeholder] of text.matchAll(
-      new RegExp(BRACKET_PLACEHOLDER, "gu"),
-    )) {
+    for (const [placeholder] of text.matchAll(BRACKET_PLACEHOLDER_GLOBAL)) {
       found.add(placeholder);
     }
     for (const phrase of GENERIC_FILLER) {

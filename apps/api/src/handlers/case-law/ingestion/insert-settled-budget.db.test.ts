@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, getTableName, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -33,6 +33,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { zstdDecompressToString } from "@/api/lib/compression";
+import { PACK_MEMBER_POINTER } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -178,14 +179,17 @@ const transfer = (
   };
 };
 
-const applyNewDecisions = async (corpus: CaseLawCorpusDependencies) => {
+const applyNewDecisions = async (
+  corpus: CaseLawCorpusDependencies,
+  count = DECISIONS_PER_BATCH,
+) => {
   const sourceId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: `insert-settled-${sourceId}`,
     name: "insert settled budget fixture",
   });
-  const decisions = Array.from({ length: DECISIONS_PER_BATCH }, (_, n) =>
+  const decisions = Array.from({ length: count }, (_, n) =>
     record(sourceId, n + 1),
   );
   // Every version this batch writes, under any id, is this batch's.
@@ -205,7 +209,7 @@ const applyNewDecisions = async (corpus: CaseLawCorpusDependencies) => {
     async () => sourceContractForAdapter(ADAPTER_KEYS.CZ_NS),
   );
   expect(applied.halt).toBeNull();
-  expect(applied.inserted).toBe(DECISIONS_PER_BATCH);
+  expect(applied.inserted).toBe(count);
   const rows = await db
     .select({
       id: caseLawDecisions.id,
@@ -217,8 +221,8 @@ const applyNewDecisions = async (corpus: CaseLawCorpusDependencies) => {
     })
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.sourceId, sourceId));
-  expect(rows).toHaveLength(DECISIONS_PER_BATCH);
-  return { sourceId, rows, ids: rows.map(({ id }) => id) };
+  expect(rows).toHaveLength(count);
+  return { sourceId, rows, ids: rows.map(({ id }) => id), decisions };
 };
 
 /** Every version since the batch began; under another id, a test failure. */
@@ -379,6 +383,56 @@ const expectPointsIntoLanded = async (
     expect(row.reviewVersion).toBe(CASE_LAW_REVIEW_EXTRACTION_VERSION);
   }
 };
+
+test("refreshing settled decisions without moving pointers issues no pack reference statements", async () => {
+  const { corpus } = transfer();
+  const { sourceId, decisions, ids } = await applyNewDecisions(corpus, 25);
+  await expectSettledOnce(ids);
+  const statements: string[] = [];
+  const measured = drizzle({
+    client,
+    relations: { ...relations, ...authRelationsPart },
+    logger: {
+      logQuery(query) {
+        statements.push(query);
+      },
+    },
+  });
+  const refreshed = await applyDecisionBatch(
+    {
+      batch: prepareCaseLawIngestionBatch({ decisions }).unwrap(),
+      sourceId,
+      scopedDb: createIngestionRoleScopedDb(measured),
+      observation: { order: 2n, observedAt: new Date("2026-12-02T00:00:00Z") },
+      refresh: DECISION_REFRESH.ALWAYS,
+      corpus,
+      polarityRules: new Map(),
+      context: { adapterKey: "insert-settled-budget", cursor: "page-1" },
+    },
+    async () => sourceContractForAdapter(ADAPTER_KEYS.CZ_NS),
+  );
+  expect(refreshed.halt).toBeNull();
+  const versions = await versionsOf(ids);
+  expect(
+    versions
+      .filter(({ changed }) =>
+        changed.includes(caseLawDecisions.sourceObservationOrder.name),
+      )
+      .map(({ decision_id }) => decision_id),
+  ).toEqual(expect.arrayContaining(ids));
+  const pointers = Object.values(PACK_MEMBER_POINTER);
+  expect(
+    versions.filter(({ changed }) =>
+      pointers.some(({ name }) => changed.includes(name)),
+    ),
+  ).toEqual([]);
+  expect(statements.length).toBeGreaterThan(0);
+  expect(
+    statements.filter((query) =>
+      query.includes(getTableName(caseLawCorpusPackRefs)),
+    ),
+  ).toEqual([]);
+});
 
 describe("a new decision in object-storage mode", () => {
   test("is inserted once, settled, from one pack the batch shares", async () => {

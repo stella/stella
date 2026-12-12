@@ -40,7 +40,7 @@ import {
 } from "@/api/lib/audit-log.constants";
 import { revokeInvoiceLinksAfterTransition } from "@/api/lib/billing/invoice-send-revocation";
 import type { InvoiceTransitionEffectContext } from "@/api/lib/billing/invoice-send-revocation";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   EVIDENCE_RETRY_HOLD_REASON,
   EVIDENCE_RETRY_STATE,
@@ -53,6 +53,8 @@ import {
   type NonLibraryTable,
   nonLibraryTableSql,
 } from "@/api/lib/library/last-editor";
+import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
 
 const TRANSITION_INSERT_BATCH_SIZE = 128;
@@ -1241,8 +1243,15 @@ type RetainedEvidenceObservation = Pick<
   | "observationOrder"
 >;
 
+const RETAINED_EVIDENCE_ACTOR = "system:case-law-retained-evidence-transition";
+type RetainedEvidenceCounts = SystemAuditCounts<typeof RETAINED_EVIDENCE_ACTOR>;
+type RecordRetainedEvidenceAuditEvent = (
+  counts: RetainedEvidenceCounts,
+) => void;
+
 type RetainedEvidenceTransitionOptions = {
   tx: TransitionTransaction;
+  recordRetainedEvidenceAuditEvent: RecordRetainedEvidenceAuditEvent;
   evidence: typeof caseLawIngestionFailureEvidence;
   observation: RetainedEvidenceObservation;
   values: EvidenceRetryMetadata & {
@@ -1251,8 +1260,9 @@ type RetainedEvidenceTransitionOptions = {
 };
 
 /** The locked record may advance only older observations and their claim fences. */
-export const transitionRetainedEvidenceObservation = async ({
+const transitionRetainedEvidenceObservation = async ({
   tx,
+  recordRetainedEvidenceAuditEvent,
   evidence,
   observation,
   values,
@@ -1268,28 +1278,35 @@ export const transitionRetainedEvidenceObservation = async ({
     AND ${evidence.recordIdentity} = ${observation.recordIdentity}
     AND ${evidence.observationOrder} < ${observation.observationOrder}`;
   // The writer holds the record lock across admission and both transitions.
-  await replayRawWrite({
-    table: evidence,
-    values,
-    predicate: sql`${priorObservations}
+  const updated = executedRows(
+    await replayRawWrite({
+      table: evidence,
+      values,
+      predicate: sql`${priorObservations}
       AND ${evidence.payloadHash} = ${observation.payloadHash}
       AND ${evidence.errorType} = ${observation.errorType}`,
-    operation: { kind: "update" },
-  }).execute({ kind: "drizzle", connection: tx });
+      operation: { kind: "update" },
+      result: { kind: "rows", columns: sql`1` },
+    }).execute({ kind: "drizzle", connection: tx }),
+  ).length;
 
   // Preserve typed exhaustion for history while invalidating older claims.
-  await replayRawWrite({
-    table: evidence,
-    values: {
-      retryState: EVIDENCE_RETRY_STATE.HELD,
-      retryAt: null,
-      retryClaimOrder: null,
-      retryHoldReason: sql`CASE WHEN ${evidence.retryHoldReason} = ${EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED}
+  const superseded = executedRows(
+    await replayRawWrite({
+      table: evidence,
+      values: {
+        retryState: EVIDENCE_RETRY_STATE.HELD,
+        retryAt: null,
+        retryClaimOrder: null,
+        retryHoldReason: sql`CASE WHEN ${evidence.retryHoldReason} = ${EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED}
         THEN ${evidence.retryHoldReason} ELSE ${EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED} END`,
-    },
-    predicate: priorObservations,
-    operation: { kind: "update" },
-  }).execute({ kind: "drizzle", connection: tx });
+      },
+      predicate: priorObservations,
+      operation: { kind: "update" },
+      result: { kind: "rows", columns: sql`1` },
+    }).execute({ kind: "drizzle", connection: tx }),
+  ).length;
+  recordRetainedEvidenceAuditEvent({ updated, superseded });
 };
 
 type RetainedEvidenceFencedWrite = Omit<
@@ -1302,6 +1319,7 @@ type RetainedEvidenceFencedWrite = Omit<
 
 const writeRetainedEvidenceWithFence = async ({
   tx,
+  recordRetainedEvidenceAuditEvent,
   evidence,
   predicate,
   values,
@@ -1318,6 +1336,7 @@ const writeRetainedEvidenceWithFence = async ({
   if (changed.length > 1) {
     return panic("A retained evidence transition changed several observations");
   }
+  recordRetainedEvidenceAuditEvent({ updated: changed.length, superseded: 0 });
   return changed.length === 1;
 };
 
@@ -1329,8 +1348,9 @@ type RetainedEvidenceRetryMove = Omit<RetainedEvidenceFencedWrite, "values"> & {
 };
 
 /** Apply one exact claim fence within the current observation generation. */
-export const transitionRetainedEvidenceRetry = async ({
+const transitionRetainedEvidenceRetry = async ({
   tx,
+  recordRetainedEvidenceAuditEvent,
   evidence,
   predicate,
   from,
@@ -1345,6 +1365,7 @@ export const transitionRetainedEvidenceRetry = async ({
   }
   return await writeRetainedEvidenceWithFence({
     tx,
+    recordRetainedEvidenceAuditEvent,
     evidence,
     predicate: sql`${predicate} AND ${evidence.retryState} = ${from}`,
     values,
@@ -1352,11 +1373,60 @@ export const transitionRetainedEvidenceRetry = async ({
 };
 
 /** Classifying an older refusal leaves its retry state and claim untouched. */
-export const classifyRetainedEvidence = async (
+const classifyRetainedEvidence = async (
   options: Omit<RetainedEvidenceFencedWrite, "values"> & {
     values: EvidenceRetryMetadata & { retryState?: never };
   },
 ): Promise<boolean> => await writeRetainedEvidenceWithFence(options);
+
+type RetainedEvidenceWriteContext = "tx" | "recordRetainedEvidenceAuditEvent";
+
+export type RetainedEvidenceTransitions = {
+  observe: (
+    options: Omit<
+      RetainedEvidenceTransitionOptions,
+      RetainedEvidenceWriteContext
+    >,
+  ) => Promise<void>;
+  retry: (
+    options: Omit<RetainedEvidenceRetryMove, RetainedEvidenceWriteContext>,
+  ) => Promise<boolean>;
+  classify: (
+    options: Omit<
+      Parameters<typeof classifyRetainedEvidence>[0],
+      RetainedEvidenceWriteContext
+    >,
+  ) => Promise<boolean>;
+};
+
+/** Bind the writes and their audit to the same transaction. */
+export const withRetainedEvidenceTransitions = async <T>(
+  tx: TransitionTransaction,
+  work: (transitions: RetainedEvidenceTransitions) => Promise<T>,
+): Promise<T> => {
+  const counts = { updated: 0, superseded: 0 };
+  const recordRetainedEvidenceAuditEvent: RecordRetainedEvidenceAuditEvent = ({
+    updated,
+    superseded,
+  }) => {
+    counts.updated += updated;
+    counts.superseded += superseded;
+  };
+  const context = { tx, recordRetainedEvidenceAuditEvent };
+  const result = await work({
+    observe: async (options) =>
+      await transitionRetainedEvidenceObservation({ ...options, ...context }),
+    retry: async (options) =>
+      await transitionRetainedEvidenceRetry({ ...options, ...context }),
+    classify: async (options) =>
+      await classifyRetainedEvidence({ ...options, ...context }),
+  });
+  await recordSystemAudit(tx, "system:case-law-retained-evidence-transition", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts,
+  });
+  return result;
+};
 
 type InvoiceEffectArgs<
   TTx extends TransitionTransaction,

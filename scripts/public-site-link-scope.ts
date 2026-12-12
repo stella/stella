@@ -1,6 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+// Directory listings discover TypeScript sources and package manifests only.
+export const CI_MARKDOWN_READER_INPUTS_READDIR_PUBLIC_SITE_LINK_SCOPE = [];
+
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 // A package whose `src` holds no TypeScript has nothing to lint: a glob for

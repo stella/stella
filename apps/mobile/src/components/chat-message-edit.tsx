@@ -12,7 +12,7 @@ import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
 import { Textarea } from "@stll/ui/textarea";
 
-import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
+import { SentAttachment } from "@/components/chat-attachment-preview";
 import { DictateButton } from "@/components/dictate-button";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { ThreadMatter } from "@/components/thread-matter";
@@ -236,11 +236,9 @@ const ChatMessageEdit = ({
       {kept.length === 0 ? null : (
         <View className="flex-row flex-wrap gap-2">
           {kept.map((attachment) => (
-            <ChatAttachmentChip
+            <SentAttachment
+              file={attachment}
               key={attachment.key}
-              mimeType={attachment.mimeType}
-              name={attachment.name}
-              unscannedContent={attachment.unscannedContent}
               onRemove={
                 sending
                   ? undefined

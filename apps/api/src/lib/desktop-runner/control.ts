@@ -481,13 +481,11 @@ const runStartSession = (session: ChatRunSession) => {
   }
 };
 
-const startRun = async (
-  deps: ControlDeps,
-  input: StartLocalRunInput,
-): Promise<Result<StartLocalRunOutcome, DesktopRunnerControlError>> => {
+const PREFLIGHT_RUN_ID = "00000000-0000-7000-8000-000000000000";
+
+const buildRunStartPayloads = (input: StartLocalRunInput, runId: string) => {
   const chat = input.chat ?? null;
-  const runId = Bun.randomUUIDv7();
-  const message = {
+  const plain = {
     type: DESKTOP_RUNNER_SERVER_MESSAGE.runStart,
     runId,
     // A chat's turns share a folder; a run outside a chat keeps its own.
@@ -517,8 +515,17 @@ const startRun = async (
   // check covers both.
   const withNote =
     chat === null
-      ? message
-      : { ...message, messages: withRestoredNote(input.messages) };
+      ? plain
+      : { ...plain, messages: withRestoredNote(input.messages) };
+  return { chat, plain, withNote };
+};
+
+const checkRunStartWireFrame = (
+  input: StartLocalRunInput,
+  runId: string,
+  now: Date,
+) => {
+  const { chat, plain, withNote } = buildRunStartPayloads(input, runId);
   const checked = v.safeParse(desktopRunnerServerMessageSchema, {
     ...withNote,
     attachments: input.attachments.map(({ path }) => ({
@@ -526,17 +533,47 @@ const startRun = async (
       url: ATTACHMENT_LINK_SHAPE,
     })),
     mcp: {
-      ...message.mcp,
+      ...plain.mcp,
       token: TOKEN_SHAPE,
-      expiresAt: deps.now().toISOString(),
+      expiresAt: now.toISOString(),
     },
   });
   if (!checked.success) {
-    return Result.err(invalid(message.type, checked.issues));
+    return {
+      status: "invalid" as const,
+      kind: plain.type,
+      issues: checked.issues,
+    };
   }
   if (!fitsOneFrame(checked.output)) {
+    return { status: "too_large" as const };
+  }
+  return { status: "ok" as const, chat, plain, withNote };
+};
+
+/**
+ * Pure wire-frame preflight sharing `startRun`'s exact schema validation,
+ * worst-case attachment/token/folder-restoration envelope, and frame byte cap.
+ */
+export const fitsRunStartWireFrame = (
+  input: StartLocalRunInput,
+  now: Date = new Date(0),
+): boolean =>
+  checkRunStartWireFrame(input, PREFLIGHT_RUN_ID, now).status === "ok";
+
+const startRun = async (
+  deps: ControlDeps,
+  input: StartLocalRunInput,
+): Promise<Result<StartLocalRunOutcome, DesktopRunnerControlError>> => {
+  const runId = Bun.randomUUIDv7();
+  const checked = checkRunStartWireFrame(input, runId, deps.now());
+  if (checked.status === "invalid") {
+    return Result.err(invalid(checked.kind, checked.issues));
+  }
+  if (checked.status === "too_large") {
     return Result.ok({ type: "too_large" });
   }
+  const { chat, plain: message, withNote } = checked;
   const inserted = await Result.tryPromise({
     try: async () =>
       await insertAssignedRun(deps.db, {

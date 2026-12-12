@@ -345,7 +345,9 @@ const holdsBlockingAcross = async ({
     state.clear.add(key);
     return { type: "clear" };
   }
-  const entityIds = rows.flatMap((row) => (row.entityId ? [row.entityId] : []));
+  const entityIds = [
+    ...new Set(rows.flatMap((row) => (row.entityId ? [row.entityId] : []))),
+  ];
   const entityRows =
     entityIds.length === 0
       ? []
@@ -358,10 +360,15 @@ const holdsBlockingAcross = async ({
               sql`, `,
             )})`,
           );
+  const workspaceByEntityId = new Map(
+    entityRows.map((entity) => [entity.id, entity.workspaceId]),
+  );
   const holds = rows.map((row) => {
     const workspaceId =
       row.workspaceId ??
-      entityRows.find((entity) => entity.id === row.entityId)?.workspaceId;
+      (row.entityId === null
+        ? undefined
+        : workspaceByEntityId.get(row.entityId));
     if (!workspaceId) {
       return panic("Legal hold target has no matter");
     }

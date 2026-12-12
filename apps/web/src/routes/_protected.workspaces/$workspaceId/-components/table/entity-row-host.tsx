@@ -11,7 +11,6 @@
 
 import { useState } from "react";
 
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { countDescendants } from "@/components/workspaces/entity-utils";
 import type { TableRowHost } from "@/components/workspaces/table/row-host";
@@ -57,43 +56,10 @@ export const useEntityRowHost = ({
   const [editingEntityId, setEditingEntityId] = useState<string | null>(null);
   const renameEntity = useRenameEntity();
 
-  const activeEntityId = useInspectorTabsStore((s) => {
-    if (!s.activeId) {
-      return null;
-    }
-    const tab = s.tabs.find((candidate) => candidate.id === s.activeId);
-    return tab?.type === "pdf" ? tab.entityId : null;
-  });
-  const activePropertyId = useInspectorTabsStore((s) => {
-    if (!s.activeId) {
-      return null;
-    }
-    const tab = s.tabs.find((candidate) => candidate.id === s.activeId);
-    return tab?.type === "pdf" ? (tab.propertyId ?? null) : null;
-  });
-  const activeJustificationFieldId = useInspectorTabsStore((s) => {
-    if (!s.activeId) {
-      return null;
-    }
-    const tab = s.tabs.find((candidate) => candidate.id === s.activeId);
-    return tab?.type === "pdf" ? (tab.justificationFieldId ?? null) : null;
-  });
-  const activeTaskId = useInspectorTabsStore((s) => {
-    if (!s.activeId) {
-      return null;
-    }
-    const tab = s.tabs.find((candidate) => candidate.id === s.activeId);
-    return tab?.type === "task" ? tab.id : null;
-  });
-
   return {
     renderRow: (input) => (
       <DraggableRow
         {...input}
-        activeEntityId={activeEntityId}
-        activeJustificationFieldId={activeJustificationFieldId}
-        activePropertyId={activePropertyId}
-        activeTaskId={activeTaskId}
         editingEntityId={editingEntityId}
         onRename={(entityId, name) => {
           renameEntity.mutate({ workspaceId, entityId, name });

@@ -23,6 +23,56 @@ import { cents, type CentsAmount } from "./cents";
  * before that constraint existed must still render rather than throw.
  */
 const DEFAULT_MINOR_UNIT_DIGITS = 2;
+const FORMATTER_CACHE_MAX = 256;
+
+const minorUnitDigitsCache = new Map<string, number>();
+const currencyFormatterCache = new Map<string, Intl.NumberFormat>();
+const localizedDigitsCache = new Map<string, readonly string[]>();
+
+const boundedCacheSet = <V>(
+  cache: Map<string, V>,
+  key: string,
+  value: V,
+): void => {
+  if (cache.size >= FORMATTER_CACHE_MAX) {
+    cache.clear();
+  }
+  cache.set(key, value);
+};
+
+const currencyFormatterFor = (
+  locale: string,
+  currency: string,
+  digits: number,
+): Intl.NumberFormat => {
+  const key = `${locale}\0${currency}\0${digits}`;
+  const cached = currencyFormatterCache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const formatter = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  boundedCacheSet(currencyFormatterCache, key, formatter);
+  return formatter;
+};
+
+const localizedDigitsFor = (locale: string): readonly string[] => {
+  const cached = localizedDigitsCache.get(locale);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const digitFormatter = new Intl.NumberFormat(locale, { useGrouping: false });
+  const digits: string[] = [];
+  for (let i = 0; i <= 9; i += 1) {
+    digits.push(digitFormatter.format(i));
+  }
+  boundedCacheSet(localizedDigitsCache, locale, digits);
+  return digits;
+};
 
 /**
  * How many minor units make a major one, for this currency: 100 for CZK, 1 for
@@ -33,6 +83,10 @@ const DEFAULT_MINOR_UNIT_DIGITS = 2;
  * `?? 2` on its result could help, so the fallback has to wrap the call.
  */
 export const currencyMinorUnitDigits = (currency: string): number => {
+  const cached = minorUnitDigitsCache.get(currency);
+  if (cached !== undefined) {
+    return cached;
+  }
   const resolved = Result.try(
     () =>
       new Intl.NumberFormat("en", {
@@ -41,10 +95,11 @@ export const currencyMinorUnitDigits = (currency: string): number => {
       }).resolvedOptions().maximumFractionDigits,
   );
 
-  if (resolved.isErr()) {
-    return DEFAULT_MINOR_UNIT_DIGITS;
-  }
-  return resolved.value ?? DEFAULT_MINOR_UNIT_DIGITS;
+  const digits = resolved.isErr()
+    ? DEFAULT_MINOR_UNIT_DIGITS
+    : (resolved.value ?? DEFAULT_MINOR_UNIT_DIGITS);
+  boundedCacheSet(minorUnitDigitsCache, currency, digits);
+  return digits;
 };
 
 /** A decimal amount in major units: an optional sign, digits, an optional point. */
@@ -630,19 +685,15 @@ export const formatMoneyCents = ({
   const whole = displayUnits / scale;
   const fraction = (displayUnits % scale).toString().padStart(digits, "0");
   const formatted = Result.try(() => {
-    const formatter = new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency,
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    });
-    const digitFormatter = new Intl.NumberFormat(locale, {
-      useGrouping: false,
-    });
-    const localizedFraction = fraction
-      .split("")
-      .map((digit) => digitFormatter.format(Number(digit)))
-      .join("");
+    const formatter = currencyFormatterFor(locale, currency, digits);
+    const localizedDigits = localizedDigitsFor(locale);
+    let localizedFraction = "";
+    for (let i = 0; i < fraction.length; i += 1) {
+      const code = fraction.codePointAt(i);
+      if (code !== undefined) {
+        localizedFraction += localizedDigits.at(code - 48) ?? "";
+      }
+    }
     // BigInt has no negative zero: -1 supplies the locale's sign and bidi
     // literals for subunit credits, then only its integer digit is replaced.
     const negativeSubunit = negative && whole === 0n;
@@ -650,6 +701,7 @@ export const formatMoneyCents = ({
     if (negative) {
       template = negativeSubunit ? -1n : -whole;
     }
+    const zeroDigit = localizedDigits.at(0) ?? "0";
     return formatter
       .formatToParts(template)
       .map((part) => {
@@ -657,7 +709,7 @@ export const formatMoneyCents = ({
           return localizedFraction;
         }
         if (negativeSubunit && part.type === "integer") {
-          return digitFormatter.format(0);
+          return zeroDigit;
         }
         return part.value;
       })

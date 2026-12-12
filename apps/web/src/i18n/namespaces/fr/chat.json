@@ -308,6 +308,8 @@
     "consult": {
       "activeCount": "{count} modèles",
       "activeLocalCount": "{count} locaux",
+      "allowLocalTools": "Autoriser la lecture des fichiers et du dossier",
+      "attachedFilesOnly": "Fichiers joints uniquement",
       "cloudSection": "Modèles cloud",
       "combineModels": "Combiner des modèles",
       "disabledAnonymized": "La combinaison de modèles est indisponible en mode anonymisé",

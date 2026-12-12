@@ -669,7 +669,17 @@ const FolderPicker = ({ value, onChange }: FolderPickerProps) => {
     );
   }
 
-  const rootFolders = folders.filter((folder) => folder.parentId === null);
+  const childrenByParentId = new Map<string | null, WorkspaceFolder[]>();
+  const EMPTY_FOLDERS: readonly WorkspaceFolder[] = [];
+  for (const folder of folders) {
+    const bucket = childrenByParentId.get(folder.parentId);
+    if (bucket) {
+      bucket.push(folder);
+    } else {
+      childrenByParentId.set(folder.parentId, [folder]);
+    }
+  }
+  const rootFolders = childrenByParentId.get(null) ?? EMPTY_FOLDERS;
   const pendingFolder = value.type === "pending" ? value : null;
   const selectedExistingParentId = (() => {
     if (value.type === "existing") {
@@ -874,9 +884,7 @@ const FolderPicker = ({ value, onChange }: FolderPickerProps) => {
     ) : null;
 
   const renderFolder = (folder: WorkspaceFolder, depth: number) => {
-    const children = folders.filter(
-      (child) => child.parentId === folder.entityId,
-    );
+    const children = childrenByParentId.get(folder.entityId) ?? EMPTY_FOLDERS;
     const hasNestedNewFolderSlot =
       hasNewFolderSlot && value.parentId === folder.entityId;
     const hasChildren = children.length > 0 || hasNestedNewFolderSlot;

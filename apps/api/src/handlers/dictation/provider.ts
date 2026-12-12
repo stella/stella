@@ -246,7 +246,7 @@ export const buildTranscriptionRequest = ({
   }
   return Result.ok({
     model: modelId,
-    input_audio: { data: Buffer.from(audioBytes).toString("base64"), format },
+    input_audio: { data: audioBytes.toBase64(), format },
     ...(language === undefined ? {} : { language }),
     ...(model.timestamps === "none"
       ? { response_format: "json" }

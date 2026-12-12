@@ -6,7 +6,7 @@
  */
 
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
@@ -177,6 +177,7 @@ const readTargets = async (
         and(
           eq(fields.workspaceId, workspaceId),
           inArray(fields.entityVersionId, versionIds),
+          sql`${fields.content}->>'type' = 'file'`,
         ),
       )
       // Ascending id is creation order, which the file choice needs.
@@ -188,19 +189,29 @@ const readTargets = async (
     return { type: "unreadable" };
   }
   const versionFields = versionFieldRead.rows;
+  const fieldsByVersionId = new Map<
+    SafeId<"entityVersion">,
+    typeof versionFields
+  >();
+  for (const fieldRow of versionFields) {
+    const bucket = fieldsByVersionId.get(fieldRow.entityVersionId);
+    if (bucket) {
+      bucket.push(fieldRow);
+    } else {
+      fieldsByVersionId.set(fieldRow.entityVersionId, [fieldRow]);
+    }
+  }
   const byId = new Map(documents.map((document) => [document.id, document]));
   const pinned: PinnedDocument[] = [];
   // In the order the caller named them: the order facts are proposed in.
   for (const entityId of entityIds) {
     const versionId = byId.get(entityId)?.versionId ?? null;
+    const documentFields =
+      versionId === null ? undefined : fieldsByVersionId.get(versionId);
     const field =
-      versionId === null
+      documentFields === undefined
         ? null
-        : findExtractionFileFieldRow(
-            versionFields.filter(
-              (candidate) => candidate.entityVersionId === versionId,
-            ),
-          );
+        : findExtractionFileFieldRow(documentFields);
     if (versionId === null || field === null) {
       return { type: "missing" };
     }

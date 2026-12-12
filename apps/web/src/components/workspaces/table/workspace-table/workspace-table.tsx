@@ -246,10 +246,14 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
     }
     return ids;
   }, [rowModel.rows]);
-  const selectAllState = getSelectAllState({
-    selectableRowIds,
-    rowSelection: table.state.rowSelection,
-  });
+  const selectAllState = useMemo(
+    () =>
+      getSelectAllState({
+        selectableRowIds,
+        rowSelection: table.state.rowSelection,
+      }),
+    [selectableRowIds, table.state.rowSelection],
+  );
   const getPreservableRowIds = rowHost.preservableRowIds;
   const handleToggleSelectAll = useCallback(() => {
     // The host reads its union at click time rather than handing it over on

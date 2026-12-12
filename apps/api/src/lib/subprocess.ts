@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { type InferOk, panic, Result } from "better-result";
 import { existsSync } from "node:fs";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -193,7 +193,7 @@ const exitFailure = ({
   });
 };
 
-type SpawnedWorker = ReturnType<typeof spawn>;
+type SpawnedWorker = InferOk<ReturnType<typeof spawn>>;
 
 type SpawnWorkerProcessOptions = {
   args: string[];
@@ -393,12 +393,26 @@ const watchWorkerTermination = ({
   });
 };
 
+/**
+ * Starts a worker. A launch can throw (out of descriptors or processes, an
+ * argument the OS refuses), and that is a worker failure like any other.
+ */
 const spawn = ({ args, env, stdin, workerPath }: SpawnWorkerProcessOptions) =>
-  Bun.spawn(["bun", "run", "--no-env-file", workerPath, ...args], {
-    stdin,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...env, PATH: process.env["PATH"] ?? "" },
+  Result.try({
+    try: () =>
+      Bun.spawn(["bun", "run", "--no-env-file", workerPath, ...args], {
+        stdin,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...env, PATH: process.env["PATH"] ?? "" },
+      }),
+    catch: (cause) =>
+      new SubprocessError({
+        message: `Worker did not start: ${cause instanceof Error ? cause.message : String(cause)}`,
+        exitCode: null,
+        termination: null,
+        cause,
+      }),
   });
 
 export const spawnWorker = async ({
@@ -412,8 +426,12 @@ export const spawnWorker = async ({
   maxRssBytes,
 }: SpawnWorkerOptions): Promise<Result<string, SubprocessError>> => {
   signal?.throwIfAborted();
+  const spawned = spawn({ args, env, stdin, workerPath });
+  if (Result.isError(spawned)) {
+    return Result.err(spawned.error);
+  }
+  const subprocess = spawned.value;
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const subprocess = spawn({ args, env, stdin, workerPath });
   const getTermination = watchWorkerTermination({
     maxRssBytes,
     signal,
@@ -472,8 +490,12 @@ export const spawnBinaryWorker = async ({
   maxRssBytes,
 }: SpawnBinaryWorkerOptions): Promise<Result<Uint8Array, SubprocessError>> => {
   signal?.throwIfAborted();
+  const spawned = spawn({ args, env, stdin, workerPath });
+  if (Result.isError(spawned)) {
+    return Result.err(spawned.error);
+  }
+  const subprocess = spawned.value;
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const subprocess = spawn({ args, env, stdin, workerPath });
   const getTermination = watchWorkerTermination({
     maxRssBytes,
     signal,

@@ -34,6 +34,8 @@
 //     `.transaction(...)` callback or typed as a transaction.
 //   - `<receiver>.execute(sql`...`)` whose static SQL inserts, updates, or
 //     deletes rows.
+//   - Execution of a statement built by `replayRawWrite`, including through a
+//     local binding and on either a Drizzle handle or a reserved session.
 // (`isDatabaseWriteCall` in utils.ts owns this detection.)
 //
 // Allows:
@@ -119,7 +121,7 @@ const AUDITED_HELPERS = [
   },
   {
     module: "apps/api/src/lib/audited-download",
-    names: new Set(["auditedPresignDownload"]),
+    names: new Set(["auditedDownloadLink", "auditedPresignDownload"]),
   },
   {
     module: "apps/api/src/lib/hosted-usage-provider/webhook-store",

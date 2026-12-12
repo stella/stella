@@ -1,14 +1,17 @@
-import { expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
 
 import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
 
 import { CORPUS_SCHEMA_LANE_TRY_SHARED_XACT_SQL } from "@/api/db/corpus-schema-lane";
+import { resetIndicatorWarningsForTesting } from "@/api/db/indicator-query";
 import {
   createReconcileCaseLawDecisionIdentifiersTask,
   DECISION_IDENTIFIER_RECONCILIATION_PAGES_PER_RUN,
 } from "@/api/lib/scheduler/tasks/case-law-decision-identifier-reconciliation";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+beforeEach(resetIndicatorWarningsForTesting);
 
 const verdictOf = (kind: VerdictKind): Verdict => ({ kind, signals: [] });
 
@@ -28,6 +31,27 @@ const run = async (kinds: readonly VerdictKind[]) => {
   );
   return { info, step };
 };
+
+test("the default verdict reader reports unavailable indicators to the task logger", async () => {
+  const warn = mock();
+  const info = mock();
+  const transaction = mock().mockRejectedValue({ code: "42883" });
+  await createReconcileCaseLawDecisionIdentifiersTask()(
+    asTestRaw<SchedulerTaskContext>({
+      db: { transaction },
+      logger: { info, warn },
+      signal: new AbortController().signal,
+    }),
+  );
+  expect(warn).toHaveBeenCalledWith(
+    "database_load_gate.indicators_unavailable",
+    { failureCause: "function_missing", sqlState: "42883" },
+  );
+  expect(info).toHaveBeenCalledWith(
+    "case_law.decision_identifier_reconciliation.held",
+    { verdict: "unknown" },
+  );
+});
 
 test("a held database admits no page and logs the hold", async () => {
   const { info, step } = await run(["stop"]);

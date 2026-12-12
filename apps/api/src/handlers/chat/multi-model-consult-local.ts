@@ -8,12 +8,14 @@ import {
   type ChatConsultErrorCode,
   type ChatConsultLocalTarget,
 } from "@stll/api-contract/chat-consult";
+import type { SafeId } from "@stll/api-contract/safe-id";
 import { Temporal } from "@stll/time";
 
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import type {
   DesktopRunnerControl,
   LocalRunAttachment,
+  StartLocalRunInput,
 } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
@@ -21,8 +23,18 @@ import {
   MAX_OPEN_CONSULT_COMPLETIONS_PER_MEMBER,
   type RunOwner,
 } from "@/api/lib/desktop-runner/store";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
-import type { ConsultEvidenceSnapshot } from "./multi-model-consult";
+import type {
+  ConsultEvidenceSnapshot,
+  ConsultWorkerProgressUpdate,
+} from "./multi-model-consult";
+
+const LOCAL_CONSULT_CANCEL_SINK = failureSink({
+  event: "chat.consult.local_cancel_failed",
+  expected: [],
+});
 
 const LOCAL_CONSULT_POLL_MS = 2000;
 const LOCAL_CONSULT_EVENT_PAGE_LIMIT = 200;
@@ -35,28 +47,89 @@ const textChunkSchema = v.object({
   }),
 });
 
-const extractFinalTextFromEvents = (messages: readonly unknown[]): string => {
+const createIncrementalTextReader = () => {
   const texts = new Map<string, string>();
-  let last: string | null = null;
-  for (const message of messages) {
+  let lastMessageId: string | null = null;
+  let afterSeq = 0;
+
+  const consumeMessage = (message: unknown): boolean => {
     const parsed = v.safeParse(textChunkSchema, message);
     if (!parsed.success) {
-      continue;
+      return false;
     }
     const { messageId, delta } = parsed.output.chunk;
+    if (delta.length === 0) {
+      return false;
+    }
     texts.set(messageId, `${texts.get(messageId) ?? ""}${delta}`);
-    last = messageId;
-  }
-  return last === null ? "" : (texts.get(last) ?? "");
+    lastMessageId = messageId;
+    return true;
+  };
+
+  const drain = async (
+    deps: LocalConsultDeps,
+    runId: string,
+    abortSignal: AbortSignal,
+  ): Promise<
+    Result<{ readonly changed: boolean; readonly text: string }, unknown>
+  > => {
+    let changed = false;
+    for (;;) {
+      if (abortSignal.aborted) {
+        return Result.ok({
+          changed,
+          text: lastMessageId === null ? "" : (texts.get(lastMessageId) ?? ""),
+        });
+      }
+      const page = await deps.control.readEvents({
+        owner: deps.owner,
+        runId,
+        afterSeq,
+        limit: LOCAL_CONSULT_EVENT_PAGE_LIMIT,
+      });
+      if (page.isErr()) {
+        return page;
+      }
+      for (const item of page.value.items) {
+        if (item.seq > afterSeq) {
+          afterSeq = item.seq;
+          if (consumeMessage(item.message)) {
+            changed = true;
+          }
+        }
+      }
+      if (page.value.nextAfterSeq === null) {
+        return Result.ok({
+          changed,
+          text: lastMessageId === null ? "" : (texts.get(lastMessageId) ?? ""),
+        });
+      }
+      if (page.value.nextAfterSeq > afterSeq) {
+        afterSeq = page.value.nextAfterSeq;
+      }
+    }
+  };
+
+  return { drain };
 };
 
 export type LocalConsultAuditRecord = {
   role: "worker" | "synthesizer";
+  executionMode?: "completion" | "tools" | undefined;
+  linkedFolderId?: string | null | undefined;
   harness: ChatConsultLocalTarget["harness"];
   modelId: string;
   desktopId: string | null;
   runId: string | null;
   outcome: "completed" | ChatConsultErrorCode;
+};
+
+export type LocalConsultToolRunConfig = {
+  mcp: StartLocalRunInput["mcp"];
+  workspaceIds: readonly SafeId<"workspace">[];
+  readNetworkPolicy: () => Promise<
+    Result<StartLocalRunInput["network"], unknown>
+  >;
 };
 
 export type LocalConsultDeps = {
@@ -67,11 +140,15 @@ export type LocalConsultDeps = {
     | "readRun"
     | "readEvents"
     | "cancelRun"
-  >;
+  > & {
+    startRun?: DesktopRunnerControl["startRun"];
+  };
   runBell: Pick<DesktopRunnerRunBell, "listen">;
   owner: RunOwner;
-  /** Audited attachments forwarded to harnesses that report `completion_attachments`. */
+  /** Audited attachments forwarded to harnesses that report `completion_attachments` or tool subagents. */
   attachments?: readonly LocalRunAttachment[] | undefined;
+  /** Optional config enabling detached read-only (`plan`) tool-using local subagents. */
+  toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
   now?: () => number;
   pollMs?: number;
@@ -113,37 +190,15 @@ const toCompletionMessages = (
   return out;
 };
 
-const readStoredCompletionEvents = async (
-  deps: LocalConsultDeps,
-  runId: string,
-): Promise<Result<unknown[], unknown>> => {
-  const messages: unknown[] = [];
-  let afterSeq = 0;
-  for (;;) {
-    const page = await deps.control.readEvents({
-      owner: deps.owner,
-      runId,
-      afterSeq,
-      limit: LOCAL_CONSULT_EVENT_PAGE_LIMIT,
-    });
-    if (page.isErr()) {
-      return Result.err(page.error);
-    }
-    messages.push(...page.value.items.map(({ message }) => message));
-    if (page.value.nextAfterSeq === null) {
-      return Result.ok(messages);
-    }
-    afterSeq = page.value.nextAfterSeq;
-  }
-};
-
 export const createDefaultLocalConsultDeps = ({
   owner,
   attachments,
+  toolRun,
   recordAudit,
 }: {
   owner: RunOwner;
   attachments?: readonly LocalRunAttachment[] | undefined;
+  toolRun?: LocalConsultToolRunConfig | undefined;
   recordAudit?: (record: LocalConsultAuditRecord) => Promise<void> | void;
 }): LocalConsultDeps => {
   const { control, runBell } = getDesktopRunnerControl();
@@ -152,6 +207,7 @@ export const createDefaultLocalConsultDeps = ({
     runBell,
     owner,
     ...(attachments === undefined ? {} : { attachments }),
+    ...(toolRun === undefined ? {} : { toolRun }),
     ...(recordAudit === undefined ? {} : { recordAudit }),
   };
 };
@@ -160,10 +216,12 @@ const pickReadyCompletionDesktop = async ({
   deps,
   target,
   preferAttachments = false,
+  excludeDesktopIds,
 }: {
   deps: LocalConsultDeps;
   target: ChatConsultLocalTarget;
   preferAttachments?: boolean | undefined;
+  excludeDesktopIds?: ReadonlySet<string> | undefined;
 }): Promise<
   | {
       ok: true;
@@ -191,6 +249,9 @@ const pickReadyCompletionDesktop = async ({
   } | null = null;
 
   for (const runner of runnersResult.value) {
+    if (excludeDesktopIds?.has(runner.desktopId) === true) {
+      continue;
+    }
     if (
       target.desktopId !== undefined &&
       runner.desktopId !== target.desktopId
@@ -275,7 +336,7 @@ const mapFailedFinishedOutcome = (
       };
     case "limit_reached":
       return {
-        errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
+        errorCode: CHAT_CONSULT_ERROR_CODE.harnessLimited,
         message: "The local harness reached its usage limit.",
       };
     case "failed":
@@ -291,6 +352,102 @@ const mapFailedFinishedOutcome = (
   }
 };
 
+const finalizeFinishedLocalRun = async ({
+  deps,
+  role,
+  target,
+  desktopId,
+  runId,
+  outcome,
+  abortSignal,
+  deadline,
+  now,
+  reader,
+  emitAudit,
+}: {
+  deps: LocalConsultDeps;
+  role: "worker" | "synthesizer";
+  target: ChatConsultLocalTarget;
+  desktopId: string;
+  runId: string;
+  outcome: Parameters<typeof mapFailedFinishedOutcome>[0];
+  abortSignal: AbortSignal;
+  deadline: number;
+  now: () => number;
+  reader: ReturnType<typeof createIncrementalTextReader>;
+  emitAudit: (
+    outcome: LocalConsultAuditRecord["outcome"],
+    desktopId: string | null,
+    runId: string | null,
+  ) => Promise<void>;
+}): Promise<LocalConsultExecutionResult> => {
+  const failedOutcome = mapFailedFinishedOutcome(outcome);
+  if (failedOutcome !== null) {
+    await emitAudit(failedOutcome.errorCode, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: failedOutcome.errorCode,
+      message: failedOutcome.message,
+      desktopId,
+      runId,
+    };
+  }
+  const drained = await reader.drain(deps, runId, abortSignal);
+  if (abortSignal.aborted) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.cancelled, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
+      message: "Cancelled.",
+      desktopId,
+      runId,
+    };
+  }
+  if (now() >= deadline) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.timeout, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
+      message: "Timed out waiting for local harness response.",
+      desktopId,
+      runId,
+    };
+  }
+  if (drained.isErr()) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.providerError, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
+      message: "Unable to read local completion response.",
+      desktopId,
+      runId,
+    };
+  }
+  const rawText = drained.value.text.trim();
+  if (rawText.length === 0) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.emptyResponse, desktopId, runId);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.emptyResponse,
+      message: "The local harness returned an empty response.",
+      desktopId,
+      runId,
+    };
+  }
+  const text =
+    role === "worker" && rawText.length > CHAT_CONSULT_MAX_ANSWER_CHARS
+      ? rawText.slice(0, CHAT_CONSULT_MAX_ANSWER_CHARS)
+      : rawText;
+  await emitAudit("completed", desktopId, runId);
+  return {
+    outcome: "completed",
+    text,
+    desktopId,
+    actualModelId: target.modelId,
+    runId,
+  };
+};
+
 const awaitLocalCompletionRun = async ({
   deps,
   role,
@@ -299,6 +456,9 @@ const awaitLocalCompletionRun = async ({
   runId,
   abortSignal,
   timeoutMs,
+  deadlineMs,
+  attempt = 1,
+  onProgress,
   emitAudit,
 }: {
   deps: LocalConsultDeps;
@@ -308,6 +468,9 @@ const awaitLocalCompletionRun = async ({
   runId: string;
   abortSignal: AbortSignal;
   timeoutMs: number;
+  deadlineMs?: number | undefined;
+  attempt?: number | undefined;
+  onProgress?: ((update: ConsultWorkerProgressUpdate) => void) | undefined;
   emitAudit: (
     outcome: LocalConsultAuditRecord["outcome"],
     desktopId: string | null,
@@ -316,8 +479,9 @@ const awaitLocalCompletionRun = async ({
 }): Promise<LocalConsultExecutionResult> => {
   const now = deps.now ?? (() => Temporal.Now.instant().epochMilliseconds);
   const pollMs = deps.pollMs ?? LOCAL_CONSULT_POLL_MS;
-  const deadline = now() + timeoutMs;
+  const deadline = deadlineMs ?? now() + timeoutMs;
   const listener = deps.runBell.listen(runId);
+  const reader = createIncrementalTextReader();
   const isAborted = () => abortSignal.aborted;
 
   const cancelQuietly = async () => {
@@ -326,8 +490,10 @@ const awaitLocalCompletionRun = async ({
       runId,
     });
     if (cancelResult.isErr()) {
-      // Best-effort cancellation on timeout or abort; the run may have already settled.
-      return;
+      observeFailure(cancelResult.error, {
+        sink: LOCAL_CONSULT_CANCEL_SINK,
+        ctx: { runId },
+      });
     }
   };
 
@@ -378,79 +544,19 @@ const awaitLocalCompletionRun = async ({
       }
 
       if (run.state === "finished") {
-        const failedOutcome = mapFailedFinishedOutcome(run.outcome);
-        if (failedOutcome !== null) {
-          await emitAudit(failedOutcome.errorCode, desktopId, runId);
-          return {
-            outcome: "failed",
-            errorCode: failedOutcome.errorCode,
-            message: failedOutcome.message,
-            desktopId,
-            runId,
-          };
-        }
-        const events = await readStoredCompletionEvents(deps, runId);
-        if (isAborted()) {
-          await emitAudit(CHAT_CONSULT_ERROR_CODE.cancelled, desktopId, runId);
-          return {
-            outcome: "failed",
-            errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
-            message: "Cancelled.",
-            desktopId,
-            runId,
-          };
-        }
-        if (now() >= deadline) {
-          await emitAudit(CHAT_CONSULT_ERROR_CODE.timeout, desktopId, runId);
-          return {
-            outcome: "failed",
-            errorCode: CHAT_CONSULT_ERROR_CODE.timeout,
-            message: "Timed out waiting for local harness response.",
-            desktopId,
-            runId,
-          };
-        }
-        if (events.isErr()) {
-          await emitAudit(
-            CHAT_CONSULT_ERROR_CODE.providerError,
-            desktopId,
-            runId,
-          );
-          return {
-            outcome: "failed",
-            errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
-            message: "Unable to read local completion response.",
-            desktopId,
-            runId,
-          };
-        }
-        const rawText = extractFinalTextFromEvents(events.value).trim();
-        if (rawText.length === 0) {
-          await emitAudit(
-            CHAT_CONSULT_ERROR_CODE.emptyResponse,
-            desktopId,
-            runId,
-          );
-          return {
-            outcome: "failed",
-            errorCode: CHAT_CONSULT_ERROR_CODE.emptyResponse,
-            message: "The local harness returned an empty response.",
-            desktopId,
-            runId,
-          };
-        }
-        const text =
-          role === "worker" && rawText.length > CHAT_CONSULT_MAX_ANSWER_CHARS
-            ? rawText.slice(0, CHAT_CONSULT_MAX_ANSWER_CHARS)
-            : rawText;
-        await emitAudit("completed", desktopId, runId);
-        return {
-          outcome: "completed",
-          text,
+        return await finalizeFinishedLocalRun({
+          deps,
+          role,
+          target,
           desktopId,
-          actualModelId: target.modelId,
           runId,
-        };
+          outcome: run.outcome,
+          abortSignal,
+          deadline,
+          now,
+          reader,
+          emitAudit,
+        });
       }
 
       if (run.state === "lost" || run.state === "rejected") {
@@ -471,6 +577,13 @@ const awaitLocalCompletionRun = async ({
         };
       }
 
+      if (onProgress !== undefined) {
+        const drained = await reader.drain(deps, runId, abortSignal);
+        if (drained.isOk() && drained.value.changed) {
+          onProgress({ attempt, preview: drained.value.text });
+        }
+      }
+
       const remaining = deadline - now();
       if (remaining > 0) {
         await listener.wait({
@@ -484,7 +597,38 @@ const awaitLocalCompletionRun = async ({
   }
 };
 
-export const executeLocalConsultCompletion = async ({
+const failLocalConsultAttempt = async ({
+  emitAudit,
+  errorCode,
+  message,
+  desktopId,
+}: {
+  emitAudit: (
+    outcome: LocalConsultAuditRecord["outcome"],
+    desktopId: string | null,
+    runId: string | null,
+  ) => Promise<void>;
+  errorCode: ChatConsultErrorCode;
+  message: string;
+  desktopId: string | null;
+}): Promise<LocalConsultExecutionResult> => {
+  await emitAudit(errorCode, desktopId, null);
+  return {
+    outcome: "failed",
+    errorCode,
+    message,
+    ...(desktopId === null ? {} : { desktopId }),
+  };
+};
+
+/**
+ * Only retry on another desktop for device/harness usage limits; `desktopBusy`
+ * reflects an account-wide open-completion cap across all computers.
+ */
+const isFailoverEligibleError = (errorCode: ChatConsultErrorCode): boolean =>
+  errorCode === CHAT_CONSULT_ERROR_CODE.harnessLimited;
+
+const executeLocalConsultCompletionOnce = async ({
   deps,
   role,
   target,
@@ -492,6 +636,10 @@ export const executeLocalConsultCompletion = async ({
   evidence,
   abortSignal,
   timeoutMs,
+  deadlineMs,
+  attempt,
+  onProgress,
+  excludeDesktopIds,
 }: {
   deps: LocalConsultDeps;
   role: "worker" | "synthesizer";
@@ -500,6 +648,10 @@ export const executeLocalConsultCompletion = async ({
   evidence: ConsultEvidenceSnapshot;
   abortSignal: AbortSignal;
   timeoutMs: number;
+  deadlineMs: number;
+  attempt: number;
+  onProgress?: ((update: ConsultWorkerProgressUpdate) => void) | undefined;
+  excludeDesktopIds?: ReadonlySet<string> | undefined;
 }): Promise<LocalConsultExecutionResult> => {
   const emitAudit = async (
     outcome: LocalConsultAuditRecord["outcome"],
@@ -508,6 +660,8 @@ export const executeLocalConsultCompletion = async ({
   ) => {
     await deps.recordAudit?.({
       role,
+      executionMode: "completion",
+      linkedFolderId: null,
       harness: target.harness,
       modelId: target.modelId,
       desktopId,
@@ -547,6 +701,7 @@ export const executeLocalConsultCompletion = async ({
     deps,
     target,
     preferAttachments: hasAttachments,
+    excludeDesktopIds,
   });
   if (isAborted()) {
     await emitAudit(
@@ -631,47 +786,35 @@ export const executeLocalConsultCompletion = async ({
         runId: startOutcome.runId,
         abortSignal,
         timeoutMs,
+        deadlineMs,
+        attempt,
+        onProgress,
         emitAudit,
       });
     case "completion_busy":
-      await emitAudit(
-        CHAT_CONSULT_ERROR_CODE.desktopBusy,
-        picked.desktopId,
-        null,
-      );
-      return {
-        outcome: "failed",
+      return await failLocalConsultAttempt({
+        emitAudit,
         errorCode: CHAT_CONSULT_ERROR_CODE.desktopBusy,
         message: "Connected computer is busy with other local completions.",
         desktopId: picked.desktopId,
-      };
+      });
     case "no_computer":
     case "harness_unavailable":
     case "model_unavailable":
     case "reasoning_effort_unavailable":
-      await emitAudit(
-        CHAT_CONSULT_ERROR_CODE.desktopUnavailable,
-        picked.desktopId,
-        null,
-      );
-      return {
-        outcome: "failed",
+      return await failLocalConsultAttempt({
+        emitAudit,
         errorCode: CHAT_CONSULT_ERROR_CODE.desktopUnavailable,
         message: `Local harness ${target.harness}:${target.modelId} is unavailable on the selected computer.`,
         desktopId: picked.desktopId,
-      };
+      });
     case "too_large":
-      await emitAudit(
-        CHAT_CONSULT_ERROR_CODE.providerError,
-        picked.desktopId,
-        null,
-      );
-      return {
-        outcome: "failed",
+      return await failLocalConsultAttempt({
+        emitAudit,
         errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
         message: "Consult input exceeds the desktop runner frame limit.",
         desktopId: picked.desktopId,
-      };
+      });
     default: {
       startOutcome satisfies never;
       return panic(`Unknown completion start outcome: ${String(startOutcome)}`);
@@ -679,10 +822,351 @@ export const executeLocalConsultCompletion = async ({
   }
 };
 
+export const executeLocalConsultCompletion = async (options: {
+  deps: LocalConsultDeps;
+  role: "worker" | "synthesizer";
+  target: ChatConsultLocalTarget;
+  instructions: string;
+  evidence: ConsultEvidenceSnapshot;
+  abortSignal: AbortSignal;
+  timeoutMs: number;
+  onProgress?: ((update: ConsultWorkerProgressUpdate) => void) | undefined;
+}): Promise<LocalConsultExecutionResult> => {
+  const now =
+    options.deps.now ?? (() => Temporal.Now.instant().epochMilliseconds);
+  const deadlineMs = now() + options.timeoutMs;
+  const first = await executeLocalConsultCompletionOnce({
+    ...options,
+    deadlineMs,
+    attempt: 1,
+  });
+  if (
+    first.outcome === "completed" ||
+    options.target.desktopId !== undefined ||
+    options.abortSignal.aborted ||
+    first.desktopId === undefined ||
+    !isFailoverEligibleError(first.errorCode)
+  ) {
+    return first;
+  }
+  const remainingMs = deadlineMs - now();
+  if (remainingMs <= 0) {
+    return first;
+  }
+  options.onProgress?.({ attempt: 2, preview: "" });
+  const second = await executeLocalConsultCompletionOnce({
+    ...options,
+    timeoutMs: remainingMs,
+    deadlineMs,
+    attempt: 2,
+    excludeDesktopIds: new Set([first.desktopId]),
+  });
+  return second.outcome === "failed" &&
+    second.errorCode === CHAT_CONSULT_ERROR_CODE.desktopUnavailable
+    ? first
+    : second;
+};
+
 /**
- * Runs the consult synthesizer on a connected local harness (`codex` or
- * `claude-code`) and emits standard text message chunks so 100% local-only
- * multi-model consults work with zero cloud models.
+ * Returns the `harness:modelId` keys currently advertised with
+ * `completion_attachments` by connected ready runners for `deps.owner`.
+ */
+export const readAttachmentCapableLocalTargets = async (
+  deps: LocalConsultDeps,
+) => {
+  const runnersResult = await deps.control.readMemberRunners({
+    owner: deps.owner,
+  });
+  return runnersResult.map((runners): ReadonlySet<string> => {
+    const capable = new Set<string>();
+    for (const runner of runners) {
+      if (!runner.connected) {
+        continue;
+      }
+      for (const harness of runner.harnesses) {
+        if (
+          harness.state !== "ready" ||
+          !harness.capabilities.includes("completion") ||
+          !harness.capabilities.includes("completion_attachments")
+        ) {
+          continue;
+        }
+        for (const model of harness.models) {
+          capable.add(`${harness.id}:${model.id}`);
+        }
+      }
+    }
+    return capable;
+  });
+};
+
+const pickReadyToolDesktop = async ({
+  deps,
+  target,
+  linkedFolderId,
+  excludeDesktopIds,
+}: {
+  deps: LocalConsultDeps;
+  target: ChatConsultLocalTarget;
+  linkedFolderId?: string | undefined;
+  excludeDesktopIds?: ReadonlySet<string> | undefined;
+}): Promise<
+  | { ok: true; desktopId: string; harnessVersion: string }
+  | { ok: false; message: string }
+> => {
+  const runnersResult = await deps.control.readMemberRunners({
+    owner: deps.owner,
+  });
+  if (runnersResult.isErr()) {
+    return {
+      ok: false,
+      message: "Unable to read connected computers for local consult.",
+    };
+  }
+
+  for (const runner of runnersResult.value) {
+    if (excludeDesktopIds?.has(runner.desktopId) === true) {
+      continue;
+    }
+    if (
+      target.desktopId !== undefined &&
+      runner.desktopId !== target.desktopId
+    ) {
+      continue;
+    }
+    if (!runner.connected) {
+      continue;
+    }
+    if (linkedFolderId !== undefined) {
+      const folderApproved = runner.approvedFolderIds.includes(linkedFolderId);
+      const folderAvailable = runner.linkedFolders.some(
+        (folder) =>
+          folder.id === linkedFolderId && folder.state === "available",
+      );
+      if (!folderApproved || !folderAvailable) {
+        continue;
+      }
+    }
+    const harness = runner.harnesses.find(
+      (candidate) => candidate.id === target.harness,
+    );
+    if (harness?.state !== "ready") {
+      continue;
+    }
+    // Monotonic read-only ceiling: tool-using consult subagents require `plan`
+    // mode so they can read files and run read-only tools without mutating.
+    if (!harness.approvalModes.includes("plan")) {
+      continue;
+    }
+    const hasModel = harness.models.some(
+      (model) => model.id === target.modelId,
+    );
+    if (!hasModel) {
+      continue;
+    }
+    return {
+      ok: true,
+      desktopId: runner.desktopId,
+      harnessVersion: harness.version,
+    };
+  }
+
+  return {
+    ok: false,
+    message: `No connected computer is ready with ${target.harness}:${target.modelId} in read-only plan mode.`,
+  };
+};
+
+/**
+ * Runs a single local consult worker as a detached read-only (`plan`) local
+ * subagent (`chat: null`) so it can inspect attached files, an approved linked
+ * folder, and Stella workspace MCP tools without conflicting on the thread's
+ * chat turn lock.
+ */
+export const executeLocalConsultToolSubagent = async ({
+  deps,
+  target,
+  instructions,
+  evidence,
+  linkedFolderId,
+  abortSignal,
+  timeoutMs,
+  onProgress,
+}: {
+  deps: LocalConsultDeps;
+  target: ChatConsultLocalTarget;
+  instructions: string;
+  evidence: ConsultEvidenceSnapshot;
+  linkedFolderId?: string | undefined;
+  abortSignal: AbortSignal;
+  timeoutMs: number;
+  onProgress?: ((update: ConsultWorkerProgressUpdate) => void) | undefined;
+}): Promise<LocalConsultExecutionResult> => {
+  const emitAudit = async (
+    outcome: LocalConsultAuditRecord["outcome"],
+    desktopId: string | null,
+    runId: string | null,
+  ) => {
+    await deps.recordAudit?.({
+      role: "worker",
+      executionMode: "tools",
+      linkedFolderId: linkedFolderId ?? null,
+      harness: target.harness,
+      modelId: target.modelId,
+      desktopId,
+      runId,
+      outcome,
+    });
+  };
+  const isAborted = () => abortSignal.aborted;
+
+  if (isAborted()) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.cancelled, null, null);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
+      message: "Cancelled.",
+    };
+  }
+
+  if (deps.toolRun === undefined || deps.control.startRun === undefined) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.desktopUnavailable, null, null);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.desktopUnavailable,
+      message: "Tool-using local consult subagents are not available.",
+    };
+  }
+
+  const picked = await pickReadyToolDesktop({ deps, target, linkedFolderId });
+  if (isAborted()) {
+    await emitAudit(
+      CHAT_CONSULT_ERROR_CODE.cancelled,
+      picked.ok ? picked.desktopId : null,
+      null,
+    );
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
+      message: "Cancelled.",
+      ...(picked.ok ? { desktopId: picked.desktopId } : {}),
+    };
+  }
+  if (!picked.ok) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.desktopUnavailable, null, null);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.desktopUnavailable,
+      message: picked.message,
+    };
+  }
+
+  const networkResult = await deps.toolRun.readNetworkPolicy();
+  if (networkResult.isErr()) {
+    await emitAudit(
+      CHAT_CONSULT_ERROR_CODE.providerError,
+      picked.desktopId,
+      null,
+    );
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
+      message: "Unable to read organization network policy for local consult.",
+      desktopId: picked.desktopId,
+    };
+  }
+  if (isAborted()) {
+    await emitAudit(CHAT_CONSULT_ERROR_CODE.cancelled, picked.desktopId, null);
+    return {
+      outcome: "failed",
+      errorCode: CHAT_CONSULT_ERROR_CODE.cancelled,
+      message: "Cancelled.",
+      desktopId: picked.desktopId,
+    };
+  }
+
+  const started = await deps.control.startRun({
+    owner: deps.owner,
+    desktopId: picked.desktopId,
+    harness: target.harness,
+    harnessVersion: picked.harnessVersion,
+    model: target.modelId,
+    reasoningEffort: null,
+    approvals: "plan",
+    browserSiteGrants: [],
+    network: networkResult.value,
+    session: { type: "fresh" },
+    instructions,
+    messages: toCompletionMessages(evidence),
+    attachments: deps.attachments === undefined ? [] : [...deps.attachments],
+    mcp: deps.toolRun.mcp,
+    workspaceIds: deps.toolRun.workspaceIds,
+    linkedFolderId: linkedFolderId ?? null,
+    chat: null,
+  });
+
+  if (started.isErr()) {
+    return await failLocalConsultAttempt({
+      emitAudit,
+      errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
+      message: "Failed to start local consult subagent run.",
+      desktopId: picked.desktopId,
+    });
+  }
+
+  const startOutcome = started.value;
+  switch (startOutcome.type) {
+    case "assigned":
+      return await awaitLocalCompletionRun({
+        deps,
+        role: "worker",
+        target,
+        desktopId: picked.desktopId,
+        runId: startOutcome.runId,
+        abortSignal,
+        timeoutMs,
+        attempt: 1,
+        onProgress,
+        emitAudit,
+      });
+    case "folder_busy":
+      return await failLocalConsultAttempt({
+        emitAudit,
+        errorCode: CHAT_CONSULT_ERROR_CODE.desktopBusy,
+        message: "Connected computer folder is currently busy.",
+        desktopId: picked.desktopId,
+      });
+    case "no_computer":
+    case "harness_unavailable":
+    case "model_unavailable":
+    case "reasoning_effort_unavailable":
+    case "approvals_unavailable":
+    case "network_policy_unavailable":
+    case "folder_unavailable":
+      return await failLocalConsultAttempt({
+        emitAudit,
+        errorCode: CHAT_CONSULT_ERROR_CODE.desktopUnavailable,
+        message: `Local harness ${target.harness}:${target.modelId} is unavailable for read-only tool consult.`,
+        desktopId: picked.desktopId,
+      });
+    case "too_large":
+      return await failLocalConsultAttempt({
+        emitAudit,
+        errorCode: CHAT_CONSULT_ERROR_CODE.providerError,
+        message: "Consult input exceeds the desktop runner frame limit.",
+        desktopId: picked.desktopId,
+      });
+    default: {
+      startOutcome satisfies never;
+      return panic(`Unknown local run start outcome: ${String(startOutcome)}`);
+    }
+  }
+};
+
+/**
+ * Runs the consult synthesizer on a connected local harness (`codex`,
+ * `claude-code`, or `antigravity`) and emits standard text message chunks so
+ * 100% local-only multi-model consults work with zero cloud models.
  */
 export const streamLocalConsultSynthesis = async function* ({
   deps,

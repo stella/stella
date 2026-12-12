@@ -27,6 +27,10 @@ export default {
         path: "apps/api/src/lib/files/gotenberg.ts",
         reason: "Image, text and CSV preview renders hold the pdf-render pool.",
       },
+      {
+        path: "apps/api/src/lib/files/file-thumbnail.ts",
+        reason: "PDF first-page thumbnail renders hold the pdf-render pool.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

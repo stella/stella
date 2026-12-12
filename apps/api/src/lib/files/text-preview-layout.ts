@@ -70,8 +70,6 @@ export type TextRow = {
   rtl: boolean;
 };
 
-const utf8 = new TextEncoder();
-
 /**
  * The text with every character no face can draw replaced by U+FFFD and
  * control characters removed. Coverage is cached per code point.
@@ -138,7 +136,7 @@ const mappedRun = (face: StampFace, text: string) => {
       xOffset: 0,
       yOffset: 0,
     });
-    cluster += utf8.encode(character).length;
+    cluster += Buffer.byteLength(character, "utf-8");
   }
   return { glyphs, unitsPerEm: face.font.unitsPerEm };
 };
@@ -215,7 +213,7 @@ const shapeParagraph = (
     let offset = 0;
     for (let position = start; position < index; position += 1) {
       ownerAt.set(offset, position);
-      offset += utf8.encode(characters[position] ?? "").length;
+      offset += Buffer.byteLength(characters[position] ?? "", "utf-8");
     }
     const shaped =
       level % 2 === 0 &&

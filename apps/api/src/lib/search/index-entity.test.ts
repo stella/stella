@@ -251,12 +251,17 @@ test("keeps a task's title empty while indexing its attachment name", async () =
   const projection = executeMock.mock.calls
     .map(([query]) => new PgDialect().sqlToQuery(query))
     .find(({ sql }) => sql.includes("INSERT INTO search_documents"));
-  const kindIndex = projection?.params.indexOf("task") ?? -1;
-  expect(kindIndex).toBeGreaterThanOrEqual(0);
-  expect(projection?.params.slice(kindIndex + 1, kindIndex + 3)).toEqual([
+  expect(projection?.params.slice(0, 2)).toEqual([
     "",
     expect.stringContaining(currentFileField.content.fileName),
   ]);
+  expect(
+    projection?.params.filter(
+      (param) =>
+        typeof param === "string" &&
+        param.includes(currentFileField.content.fileName),
+    ),
+  ).toHaveLength(1);
 });
 
 test("rejects an out-of-order projection against the authoritative entity", async () => {

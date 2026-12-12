@@ -686,6 +686,20 @@ type FolioCollabStoredSnapshot =
   | Exclude<FolioCollabSnapshotLoadResponse, LoadedFolioCollabSnapshot>
   | Omit<LoadedFolioCollabSnapshot, "seedDocxBase64">;
 
+type FolioCollabStoredSnapshotBytes =
+  | Exclude<FolioCollabSnapshotLoadResponse, LoadedFolioCollabSnapshot>
+  | (Omit<LoadedFolioCollabSnapshot, "seedDocxBase64" | "snapshotBase64"> & {
+      snapshotBytes: Uint8Array | null;
+    });
+
+type FolioCollabSnapshotBytesLoadResult = Result<
+  {
+    snapshot: FolioCollabStoredSnapshotBytes;
+    rawSnapshotSha256Hex: string | null;
+  } | null,
+  HandlerError
+>;
+
 type FolioCollabSnapshotLoadResult = Result<
   {
     snapshot: FolioCollabStoredSnapshot;
@@ -877,10 +891,10 @@ const recoverRefusedFolioSnapshot = async ({
   return { status: "replaced" } as const;
 };
 
-export const loadFolioCollabSnapshot = async (
+export const loadFolioCollabSnapshotBytes = async (
   value: FolioCollabSnapshotTarget,
   readObject = readS3ObjectIfPresent,
-) => {
+): Promise<FolioCollabSnapshotBytesLoadResult> => {
   const readPointer = async () => {
     const rooms = await value.scopedDb(async (tx) =>
       tx
@@ -926,7 +940,7 @@ export const loadFolioCollabSnapshot = async (
 
   const loadCurrentSnapshot = async (
     attempt: "initial" | "replacement",
-  ): Promise<FolioCollabSnapshotLoadResult> => {
+  ): Promise<FolioCollabSnapshotBytesLoadResult> => {
     let room = await readPointer();
     if (!room) {
       return Result.ok(null);
@@ -936,7 +950,7 @@ export const loadFolioCollabSnapshot = async (
         snapshot: {
           generation: room.generation,
           loadOutcome: FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME.loaded,
-          snapshotBase64: null,
+          snapshotBytes: null,
           snapshotRevision: room.yjsSnapshotRevision,
         },
         rawSnapshotSha256Hex: null,
@@ -966,7 +980,7 @@ export const loadFolioCollabSnapshot = async (
           snapshot: {
             generation: room.generation,
             loadOutcome: FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME.loaded,
-            snapshotBase64: null,
+            snapshotBytes: null,
             snapshotRevision: room.yjsSnapshotRevision,
           },
           rawSnapshotSha256Hex: null,
@@ -1009,7 +1023,7 @@ export const loadFolioCollabSnapshot = async (
           snapshot: {
             generation: room.generation,
             loadOutcome: loaded.outcome,
-            snapshotBase64: loaded.snapshotBytes.toBase64(),
+            snapshotBytes: loaded.snapshotBytes,
             snapshotRevision: room.yjsSnapshotRevision,
           },
           rawSnapshotSha256Hex: hashSha256Hex(snapshotBytes),
@@ -1044,6 +1058,32 @@ export const loadFolioCollabSnapshot = async (
     }
   };
   return await loadCurrentSnapshot("initial");
+};
+
+export const loadFolioCollabSnapshot = async (
+  value: FolioCollabSnapshotTarget,
+  readObject = readS3ObjectIfPresent,
+): Promise<FolioCollabSnapshotLoadResult> => {
+  const result = await loadFolioCollabSnapshotBytes(value, readObject);
+  if (Result.isError(result)) {
+    return result;
+  }
+  if (result.value === null) {
+    return Result.ok(null);
+  }
+  const { snapshot, rawSnapshotSha256Hex } = result.value;
+  if (snapshot.loadOutcome === FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME.loaded) {
+    return Result.ok({
+      snapshot: {
+        generation: snapshot.generation,
+        loadOutcome: snapshot.loadOutcome,
+        snapshotBase64: snapshot.snapshotBytes?.toBase64() ?? null,
+        snapshotRevision: snapshot.snapshotRevision,
+      },
+      rawSnapshotSha256Hex,
+    });
+  }
+  return Result.ok({ snapshot, rawSnapshotSha256Hex });
 };
 
 /** The DOCX a room's generation was seeded from, or why there is none. */

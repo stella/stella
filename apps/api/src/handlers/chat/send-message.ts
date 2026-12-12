@@ -180,6 +180,7 @@ import type {
   LocalRunAppIssuer,
 } from "@/api/handlers/chat/local-run-chunks";
 import {
+  LOCAL_RUN_MCP_MODE,
   resolveChatLocalRun,
   type ResolveChatLocalRunOptions,
 } from "@/api/handlers/chat/local-run-plan";
@@ -357,6 +358,7 @@ import { resolveCredentialMemberExecutionContext } from "@/api/lib/chat/credenti
 import { expandThreadDataScope } from "@/api/lib/chat/data-scope";
 import { readLocalRunApprovalCeiling } from "@/api/lib/chat/local-run-approval-ceiling";
 import { readLocalRunNetworkPolicy } from "@/api/lib/chat/local-run-network-policy";
+import { readLocalRunSettings } from "@/api/lib/chat/local-run-settings";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   CHAT_REF_INPUT_STATE,
@@ -427,6 +429,7 @@ import { previewVisual } from "@/api/lib/visual-preview";
 import { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
+import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
@@ -3236,11 +3239,8 @@ export const createSendMessage = (
                 safeDb,
                 session.activeOrganizationId,
               ),
-            readDesktopAIActionPolicy: async () =>
-              await readDesktopAIActionPolicy(
-                safeDb,
-                session.activeOrganizationId,
-              ),
+            readLocalRunSettings: async () =>
+              await readLocalRunSettings(safeDb, session.activeOrganizationId),
             readBrowserSiteGrants: async () =>
               personalContextAllowed(
                 thread.data.writeAccess.contextMode,
@@ -3254,11 +3254,6 @@ export const createSendMessage = (
                     })
                   ).map((grants) => grants.map(({ origin }) => origin))
                 : Result.ok([]),
-            readNetworkPolicy: async () =>
-              await readLocalRunNetworkPolicy(
-                safeDb,
-                session.activeOrganizationId,
-              ),
             auditNetworkRefusal: async ({ harness, network }) => {
               const recorded = await safeDb(
                 async (tx) =>
@@ -4101,6 +4096,18 @@ export const createSendMessage = (
                               safeDb,
                               session.activeOrganizationId,
                             ),
+                          toolRun: {
+                            mcp: {
+                              serverName: "stella",
+                              url: getMcpResourceUrl(LOCAL_RUN_MCP_MODE),
+                            },
+                            workspaceIds: accessibleWorkspaceIds,
+                            readNetworkPolicy: async () =>
+                              await readLocalRunNetworkPolicy(
+                                safeDb,
+                                session.activeOrganizationId,
+                              ),
+                          },
                           recordAudit: async (record) => {
                             const auditResult = await safeDb(async (tx) => {
                               await recordAuditEvent(tx, {

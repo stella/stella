@@ -20,8 +20,8 @@ import {
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
 import { decisionLanguageGroupKey } from "@/api/lib/legal-search/decision-language-identity";
+import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/decision-storage-fields";
 import {
-  fitsDecisionSearchCandidateRow,
   normalizeDecisionType,
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";

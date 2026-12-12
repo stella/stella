@@ -1,0 +1,1082 @@
+import { panic } from "better-result";
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import ts from "typescript6";
+
+import { valueImportClosure } from "../.oxlint-plugins/case-law-replay-imports.ts";
+import apiManifest from "../apps/api/package.json" with { type: "json" };
+import {
+  HANDLERS_GLOB,
+  inspectSafeHandlerCalls,
+} from "../apps/api/scripts/lib/enumerate-safe-handlers";
+import { LOCAL_SEED_SCRIPTS } from "../apps/api/scripts/seed-local-scripts";
+import { API_TEST_PRELOADS } from "../apps/api/scripts/test-preloads";
+import { CI_GENERATION_COMMANDS } from "../packages/scripts/src/generated-files";
+import {
+  apiBatchPreloads,
+  type Configuration,
+  discover,
+  mayLaunchWorker,
+} from "./api-worker-discovery.ts";
+
+const root = path.resolve(import.meta.dir, "..");
+const validators = ["createEnv", "secretExampleInvariantViolation"];
+
+const validatesOnLoad = (node: ts.Node): boolean => {
+  if (ts.isFunctionLike(node)) {
+    return false;
+  }
+  if (ts.isCallExpression(node)) {
+    const callee = node.expression;
+    const name = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
+    if (ts.isIdentifier(name) && validators.includes(name.text)) {
+      return true;
+    }
+  }
+  return ts.forEachChild(node, validatesOnLoad) ?? false;
+};
+
+const apiModules = new Bun.Glob(
+  "apps/api/src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+);
+const runtimeEnv = new Set<string>();
+for (const file of apiModules.scanSync({ cwd: root })) {
+  const source = readFileSync(path.join(root, file), "utf-8");
+  if (
+    validators.some((name) => source.includes(name)) &&
+    validatesOnLoad(ts.createSourceFile(file, source, ts.ScriptTarget.Latest))
+  ) {
+    runtimeEnv.add(file);
+  }
+}
+
+test.each(validators)("%s counts only in module scope", (name) => {
+  const detects = (source: string) =>
+    validatesOnLoad(
+      ts.createSourceFile("worker.ts", source, ts.ScriptTarget.Latest),
+    );
+  expect(detects(`export const settings = ${name} ({});`)).toBe(true);
+  expect(detects(`export const load = () => ${name}({});`)).toBe(false);
+  expect(detects(`const text = "${name}(";`)).toBe(false);
+});
+
+test("runtime validation discovery includes the API, base and telemetry modules", () => {
+  expect(runtimeEnv.size).toBeGreaterThan(0);
+  for (const file of ["env.ts", "env-base.ts", "env-telemetry.ts"]) {
+    expect(runtimeEnv).toContain(`apps/api/src/${file}`);
+  }
+});
+
+const api = "apps/api/src/";
+const docker = readFileSync(path.join(root, "apps/api/Dockerfile"), "utf-8");
+const splitBuild = docker
+  .replaceAll("\\\n", " ")
+  .split("\n")
+  .find(
+    (line) => line.startsWith("RUN bun build") && line.includes("--splitting"),
+  );
+const scripts =
+  splitBuild
+    ?.split(/\s+/u)
+    .filter((word) => word.endsWith(".ts") && !word.includes("image-smoke")) ??
+  [];
+const dynamic = new Map<string, { reason: string; modules: string[] }>();
+const launch = (site: string, reason: string, ...modules: string[]) => {
+  dynamic.set(api + site, {
+    reason,
+    modules: modules.map((file) =>
+      file.startsWith("/") ? file.slice(1) : api + file,
+    ),
+  });
+};
+launch(
+  "db/migrate-environment.test.ts:113",
+  "Staged copy of the migration entrypoint",
+  "db/migrate.ts",
+);
+for (const line of [57, 268, 542]) {
+  launch(
+    `db/online-migration-registry.test.ts:${line}`,
+    "Temporary checkout runs the registry generator and Git",
+    "/scripts/generate-online-migration-entries.ts",
+  );
+}
+launch(
+  "db/online-migration-registry.test.ts:424",
+  "Temporary checkout runs the legacy revision gate",
+  "/scripts/check-online-migration-legacy-revisions.ts",
+);
+for (const line of [47, 81]) {
+  launch(
+    `handlers/case-law/ingestion/adapters/publisher-request-gate.artifact.test.ts:${line}`,
+    "Generated reservation probe imports the publisher gate",
+    "handlers/case-law/ingestion/adapters/publisher-request-gate.ts",
+  );
+}
+launch(
+  "lib/auth/cimd-node-transport.test.ts:140",
+  "Generated transport probe imports only external packages",
+  "lib/auth/cimd-node-transport.test.ts",
+);
+launch(
+  "lib/billing/invoice-pdf/typst/session.ts:225",
+  "Renderer resolves a source path or its image bundle",
+  "lib/billing/invoice-pdf/typst/worker.ts",
+);
+launch(
+  "lib/billing/invoice-pdf/typst/worker.ts:37",
+  "Bun.main restarts the renderer as its own watchdog",
+  "lib/billing/invoice-pdf/typst/worker.ts",
+);
+launch(
+  "lib/files/pdf-utils.artifact.test.ts:86",
+  "Temporary bundled PDF caller",
+  "lib/files/pdf-utils.ts",
+  "lib/files/pdf-text-lines.ts",
+  "lib/files/pdf-worker-protocol.ts",
+  "lib/subprocess.ts",
+  "lib/files/pdf-render-budget.ts",
+);
+launch(
+  "lib/ocr-local/ocr-local-worker.image-layout.test.ts:87",
+  "Temporary build of the OCR worker",
+  "lib/ocr-local/ocr-local-worker.ts",
+);
+launch(
+  "scripts/image-smoke-workers.ts:71",
+  "Image extraction probe resolves the bundled worker",
+  "lib/search/extraction-worker.ts",
+);
+launch(
+  "scripts/decision-body-restoration.artifact.test.ts:100",
+  "Temporary split bundle of the restoration planner",
+  "scripts/plan-decision-body-restoration.ts",
+);
+launch(
+  "scripts/image-smoke-workers.ts:103",
+  "Runtime OCR bundle under the image worker directory",
+  "lib/ocr-local/ocr-local-worker.ts",
+);
+launch(
+  "scripts/image-smoke.ts:120",
+  "Image model ingress bundle",
+  "scripts/image-smoke-model-ingress.ts",
+);
+launch(
+  "scripts/image-smoke.ts:161",
+  "Long-running image entrypoints",
+  "server.ts",
+  "scripts/document-processing-worker.ts",
+  "/apps/legal-atlas-runner/src/index.ts",
+);
+launch(
+  "scripts/image-smoke.ts:228",
+  "Operator scripts emitted by the Docker split build",
+  ...scripts.map((file) => `/${file}`),
+);
+launch(
+  "tests/helpers/body-resolution-oracle-run.ts:42",
+  "Generated test wrapper imports the oracle",
+  "tests/helpers/body-resolution-oracle-worker.ts",
+);
+launch(
+  "tests/helpers/chat-thread-invariants.test.ts:161",
+  "Generated mutation runner loads the assertion helper",
+  "tests/helpers/chat-thread-invariants.ts",
+);
+launch(
+  "tests/helpers/test-fetch.test.ts:81",
+  "Temporary fetch fixture imports the test fetch helper",
+  "tests/helpers/test-fetch.ts",
+);
+
+// These package launchers run platform tools, compiler and fixture commands,
+// or forward argv. Pin every unresolved site, including those outside the API.
+const packageLaunches = [
+  "packages/agent-engine/scripts/build-sidecar.test.ts:59",
+  "packages/agent-engine/scripts/fake-browser.ts:149",
+  "packages/agent-engine/scripts/fake-codex-app-server.ts:1806",
+  "packages/agent-engine/src/harness/acp/antigravity.ts:424",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2711",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2860",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2886",
+  "packages/agent-engine/src/harness/process-tree.ts:412",
+  "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts:384",
+  "packages/api-client/src/replay-contract.test.ts:31",
+  "packages/business-registries/src/browser.test.ts:4",
+  "packages/cli/src/auth/browser-open.ts:52",
+  "packages/cli/src/commands/update.test.ts:357",
+  "packages/cli/src/missing-dependency.test.ts:60",
+  "packages/cli/src/runtime-asset-url.test.ts:65",
+  "packages/decision-reader/src/reader-outline.test.ts:231",
+  "packages/decision-reader/src/reader-outline.test.ts:233",
+  "packages/decision-reader/src/reader-outline.test.ts:253",
+  "packages/errors/src/script-error.test.ts:29",
+  "packages/invoicing/src/ksef/client.test.ts:81",
+  "packages/render-probe/src/probe.ts:292",
+  "packages/render-probe/src/probe.ts:302",
+  "packages/render-probe/src/probe.ts:307",
+  "packages/render-probe/src/probe.ts:308",
+  "packages/runtime-mode/src/index.artifact.test.ts:122",
+  "packages/sanctions/src/matcher-memory.test.ts:14",
+  "packages/sanctions/src/process-peak-memory.test.ts:6",
+  "packages/scripts/src/agent-local-runner.ts:364",
+  "packages/scripts/src/agent-session.ts:198",
+  "packages/scripts/src/agent-session.ts:525",
+  "packages/scripts/src/agent-session.ts:675",
+  "packages/scripts/src/agent-session.ts:744",
+  "packages/scripts/src/agent-session.ts:870",
+  "packages/scripts/src/api-typecheck-cache.test.ts:161",
+  "packages/scripts/src/api-typecheck-cache.test.ts:738",
+  "packages/scripts/src/api-typecheck-cache.test.ts:763",
+  "packages/scripts/src/api-typecheck-config.test.ts:126",
+  "packages/scripts/src/api-typecheck-config.test.ts:147",
+  "packages/scripts/src/api-typecheck-declarations.test.ts:531",
+  "packages/scripts/src/api-typecheck-declarations.test.ts:545",
+  "packages/scripts/src/api-typecheck-declarations.test.ts:637",
+  "packages/scripts/src/api-typecheck-inputs.ts:54",
+  "packages/scripts/src/api-typecheck-projects.test.ts:188",
+  "packages/scripts/src/api-typecheck-projects.test.ts:264",
+  "packages/scripts/src/api-typecheck-regenerate.ts:31",
+  "packages/scripts/src/api-typecheck.ts:10",
+  "packages/scripts/src/chat-matrix-scenarios.test.ts:53",
+  "packages/scripts/src/dev-docker.test.ts:232",
+  "packages/scripts/src/dev-docker.ts:558",
+  "packages/scripts/src/dev-host-admission.ts:84",
+  "packages/scripts/src/dev-process-groups.ts:274",
+  "packages/scripts/src/dev-runner.ts:1099",
+  "packages/scripts/src/dev-runner.ts:1668",
+  "packages/scripts/src/dev-runner.ts:1686",
+  "packages/scripts/src/dev-runner.ts:2379",
+  "packages/scripts/src/fixtures/dev-process-tree.ts:21",
+  "packages/scripts/src/generated-artifact-format.ts:100",
+  "packages/scripts/src/generated-artifact-format.ts:29",
+  "packages/scripts/src/generated-output-cache.test.ts:52",
+  "packages/scripts/src/generation-lock.test.ts:38",
+  "packages/scripts/src/junit-test-cases.test.ts:46",
+  "packages/scripts/src/model-catalog-benchmarks-gen.test.ts:201",
+  "packages/scripts/src/model-catalog-snapshot.test.ts:127",
+  "packages/scripts/src/process-spawn.ts:138",
+  "packages/scripts/src/process-spawn.ts:57",
+  "packages/scripts/src/prepared-generated-sources.test.ts:238",
+  "packages/scripts/src/prepared-generated-sources.test.ts:262",
+  "packages/scripts/src/prepared-generated-sources.test.ts:636",
+  "packages/scripts/src/require-billing-cap-crossings.test.ts:41",
+  "packages/scripts/src/require-running-entry-guard.test.ts:41",
+  "packages/scripts/src/shared-test-postgres.test.ts:281",
+  "packages/scripts/src/test-event-loop-watchdog.test.ts:124",
+  "packages/scripts/src/test-fixtures/job-launcher-leader.ts:57",
+  "packages/scripts/src/test-fixtures/job-launcher-leader.ts:96",
+  "packages/scripts/src/test-fixtures/signal-cleanup-child.ts:29",
+  "packages/scripts/src/test-source-write-census.ts:547",
+  "packages/scripts/src/tsc-native.ts:45",
+  "packages/scripts/src/web-generation-cache.test.ts:126",
+  "packages/scripts/src/web-generation-cache.test.ts:458",
+  "packages/scripts/src/web-generation-cache.test.ts:519",
+  "packages/scripts/src/workspace-hygiene.ts:175",
+  "packages/test-state/src/test-state.test.ts:34",
+  "packages/typescript-config/bun-test-each.test.ts:80",
+  "packages/ui/src/components/hex-color-picker.tsx:251",
+];
+// Development commands are assembled as steps before reaching the
+// generic process launcher. Read direct operands and expand API script names.
+const packageTargets = new Set<string>();
+const addTarget = (word: string) => {
+  if (/^(?:\.\/)?(?:src|scripts)\/.*\.ts$/u.test(word)) {
+    packageTargets.add(path.normalize(word));
+  }
+};
+for (const runner of ["dev-runner", "agent-session"]) {
+  const file = `packages/scripts/src/${runner}.ts`;
+  const tree = ts.createSourceFile(
+    file,
+    readFileSync(path.join(root, file), "utf-8"),
+    ts.ScriptTarget.Latest,
+  );
+  const scriptsByName = new Map(Object.entries(apiManifest.scripts));
+  const readStep = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node)) {
+      addTarget(node.text);
+    }
+    if (ts.isArrayLiteralExpression(node)) {
+      const args = node.elements.map((arg) =>
+        ts.isStringLiteralLike(arg) ? arg.text : undefined,
+      );
+      const index = args.indexOf("run");
+      const script = index !== -1 && args.at(index + 1);
+      if (script) {
+        const command = scriptsByName.get(script);
+        if (command) {
+          for (const word of command.split(/\s+/u)) {
+            addTarget(word);
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, readStep);
+  };
+  readStep(tree);
+}
+if (packageTargets.has("scripts/seed-local.ts")) {
+  for (const file of LOCAL_SEED_SCRIPTS) {
+    packageTargets.add(`scripts/${file}`);
+  }
+}
+const packageUnresolved: string[] = [];
+const launches: ReturnType<typeof discover>["launches"] = [];
+const workers = new Set<string>();
+const forwarded = new Set<string>();
+const unresolved: string[] = [];
+const packageModules = new Bun.Glob(
+  "packages/*/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+);
+for (const file of [
+  ...apiModules.scanSync({ cwd: root }),
+  ...packageModules.scanSync({ cwd: root }),
+]) {
+  if (/\/(?:node_modules|dist|build)\//u.test(file)) {
+    continue;
+  }
+  const source = readFileSync(path.join(root, file), "utf-8");
+  if (!mayLaunchWorker(source)) {
+    continue;
+  }
+  const result = discover(file, source);
+  for (const worker of result.workers) {
+    if (!file.startsWith("packages/") || worker.startsWith("apps/api/")) {
+      workers.add(worker);
+    }
+  }
+  for (const module of result.forwarded) {
+    forwarded.add(module);
+  }
+  launches.push(...result.launches);
+  if (file.startsWith("packages/")) {
+    packageUnresolved.push(...result.unresolved);
+  } else {
+    unresolved.push(...result.unresolved);
+  }
+}
+launch(
+  "lib/subprocess.ts:403",
+  "Text and binary subprocess helper forwards workerPath from its callers",
+  ...[...forwarded].map((file) => `/${file}`),
+);
+for (const { modules } of dynamic.values()) {
+  for (const file of modules) {
+    workers.add(file);
+  }
+}
+test("every dynamic package launcher is reviewed", () => {
+  expect(packageUnresolved.toSorted()).toEqual(packageLaunches.toSorted());
+});
+for (const command of CI_GENERATION_COMMANDS) {
+  for (const arg of command) {
+    if (arg.startsWith("apps/api/") && arg.endsWith(".ts")) {
+      workers.add(arg);
+    }
+  }
+}
+for (const target of packageTargets) {
+  workers.add(`apps/api/${target}`);
+}
+const missing = `${api}lib/lists/sanctions/UNAVAILABLE-MODULE-SENTINEL.ts`;
+const foundMissing = workers.delete(missing);
+test("the startup failure probe targets an absent module", () => {
+  expect(foundMissing).toBe(true);
+  expect(existsSync(path.join(root, missing))).toBe(false);
+});
+test("every launch resolves", () => {
+  expect(launches).toContainEqual({
+    site: `${api}lib/ocr-local/recognize-local.ts:120`,
+    worker: `${api}lib/ocr-local/ocr-local-worker.ts`,
+    configuration: "unverified",
+  });
+  expect(forwarded).toContain(`${api}lib/files/pdf-worker.ts`);
+  expect(forwarded).toContain(`${api}lib/__fixtures__/echo-worker.ts`);
+  for (const [site, { reason, modules }] of dynamic) {
+    expect(reason.length, site).toBeGreaterThan(0);
+    expect(modules.length, site).toBeGreaterThan(0);
+  }
+  expect(scripts.length).toBeGreaterThan(0);
+  expect(unresolved.toSorted()).toEqual([...dynamic.keys()].toSorted());
+});
+test("each ingest child launch must forward its preloaded test environment", () => {
+  const parent = `${api}handlers/case-law/ingestion/batch-concurrency.postgres.test.ts`;
+  const child = `${api}tests/helpers/case-law-ingest-crash-child.ts`;
+  const spawn = `Bun.spawn({
+    cmd: [process.execPath, fileURLToPath(new URL(
+      "../../../tests/helpers/case-law-ingest-crash-child.ts", import.meta.url
+    ))],
+    env: process.env,
+  });`;
+  const withoutEnv = spawn.replace("env: process.env,", "");
+  expect(withoutEnv).not.toBe(spawn);
+  const source = `import { test } from "bun:test";
+${spawn}
+${withoutEnv}`;
+  const result = discover(parent, source);
+  expect(result.workers).toEqual([child]);
+  expect(result.launches.map(({ configuration }) => configuration)).toEqual([
+    "inherited",
+    "unverified",
+  ]);
+});
+
+test("the setup preload must precede the test entrypoint", () => {
+  const parent = `${api}scripts/review-account.db.test.ts`;
+  const child = "../tests/fixtures/review-account.db.fixture.ts";
+  const setup = ["--preload", "./src/tests/setup-env.ts"]
+    .map((part) => JSON.stringify(part))
+    .join(", ");
+  const result = discover(
+    parent,
+    `
+    Bun.spawn({ cmd: [process.execPath, "test", ${setup}, "${child}"] });
+    Bun.spawn({ cmd: [process.execPath, "test", "${child}", ${setup}] });
+    Bun.spawn({ cmd: [process.execPath, "test", ${setup}, "${child}"], env: { STELLA_LOCAL_DEV: "0" } });
+  `,
+  );
+  expect(result.workers).toEqual([
+    `${api}tests/fixtures/review-account.db.fixture.ts`,
+  ]);
+  expect(result.launches.map(({ configuration }) => configuration)).toEqual([
+    "preload",
+    "unverified",
+    "unverified",
+  ]);
+});
+
+const fixture = "__fixtures__/sk-us-raw-resume-worker.ts";
+const caller = "apps/api/src/scripts/example.test.ts";
+test.each([
+  [
+    "execFile",
+    `import {execFile} from "node:child_process"; execFile("bun", ["./${fixture}"])`,
+    fixture,
+  ],
+  [
+    "variable path",
+    `const name = "sk-us-raw-resume"; Bun.spawn(["bun", \`./__fixtures__/\${name}-worker.ts\`])`,
+    fixture,
+  ],
+  [
+    "production worker",
+    'new Worker(new URL("../lib/ocr-local/ocr-local-worker.ts", import.meta.url))',
+    "../lib/ocr-local/ocr-local-worker.ts",
+  ],
+])("discovers %s", (_, source, file) => {
+  expect(discover(caller, source).workers).toEqual([
+    path.join(path.dirname(caller), file),
+  ]);
+});
+
+test.each(["spawn", "spawnSync", "execFile", "execFileSync", "fork", "exec"])(
+  "follows node %s through aliases in helpers",
+  (method) => {
+    let args = 'process.execPath, [path.join(__dirname, "child.ts")]';
+    if (method === "exec") {
+      args = '"bun run ./child.ts"';
+    }
+    if (method === "fork") {
+      args = '"./child.ts"';
+    }
+    const file = `${api}tests/helpers/runner.ts`;
+    for (const source of [
+      `import { ${method} as launch } from "node:child_process"; launch(${args});`,
+      `import * as cp from "child_process"; cp.${method}(${args});`,
+      `const { ${method}: launch } = require("node:child_process"); launch(${args});`,
+    ]) {
+      expect(discover(file, source).workers).toEqual([
+        `${api}tests/helpers/child.ts`,
+      ]);
+    }
+  },
+);
+test("distinguishes commands, constants and unresolved paths in nested scopes", () => {
+  const result = discover(
+    caller,
+    [
+      'const name="child";',
+      `Bun.spawnSync({cmd:["bun",path.resolve(import.meta.dir,\`\${name}.js\`)]});`,
+      `function run(name){Bun.spawn(["bun",\`\${name}.ts\`]);}`,
+      'Bun.spawn(["git","show","worker.ts"]);',
+      'Bun.spawn(["bun","--eval","worker.ts"]);',
+      "new Worker(new URL(moduleName, import.meta.url));",
+    ].join("\n"),
+  );
+  expect(result.workers).toEqual([`${api}scripts/child.js`]);
+  expect(result.unresolved).toEqual([`${caller}:3`, `${caller}:6`]);
+});
+
+test("a path with a NUL byte launches nothing", () => {
+  const source = [
+    `const worker = "./child.ts";`,
+    `Bun.spawn(["bun", \`\${worker}\\0\`]);`,
+    `import {spawnWorker} from "../lib/subprocess"; spawnWorker({workerPath: \`\${worker}\\0\`});`,
+  ].join("\n");
+  const result = discover(caller, source);
+  expect(result.workers).toEqual([]);
+  expect(result.unresolved).toEqual([]);
+  // A Worker URL still runs with a NUL in its query or fragment.
+  expect(
+    discover(caller, 'new Worker(new URL("./child.ts?\\0", import.meta.url));')
+      .workers,
+  ).toHaveLength(1);
+});
+
+test("reports unresolved module arguments", () => {
+  expect(
+    discover(caller, 'Bun.spawn(["bun", getModule()])').unresolved,
+  ).toEqual([`${caller}:1`]);
+});
+
+test("worker discovery includes the raw resume subprocess", () => {
+  expect(
+    workers.has("apps/api/src/scripts/__fixtures__/sk-us-raw-resume-worker.ts"),
+  ).toBe(true);
+});
+
+const entrypoints = [
+  "apps/api/src/scripts/complete-sk-us-raw-plan.ts",
+  ...workers,
+];
+
+const reviewed = new Map<string, { reason: string; env: string[] }>();
+const review = (reason: string, env: string[], ...files: string[]) => {
+  for (const file of files) {
+    reviewed.set(file, {
+      reason,
+      env: env.map((name) => `${api}${name}.ts`).toSorted(),
+    });
+  }
+};
+const database = ["env-base", "env-db-timeouts", "env-telemetry"];
+const gated = [...database, "env-db-load-gate"];
+const account = [
+  ...database,
+  "env",
+  "env-converter",
+  "env-document-processing-worker",
+];
+const configuredTests = [
+  {
+    module: "tests/helpers/case-law-ingest-crash-child.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts:490",
+    configuration: "inherited",
+  },
+  {
+    module: "tests/case-law/update-adapter-fixtures.ts",
+    env: database,
+    site: "scripts/case-law-fleet-activation.test.ts:138",
+    configuration: "inherited",
+  },
+  {
+    module: "tests/fixtures/review-account.db.fixture.ts",
+    env: account,
+    site: "scripts/review-account.db.test.ts:13",
+    configuration: "preload",
+  },
+  {
+    module: "tests/helpers/body-resolution-oracle-worker.ts",
+    env: [...account, "env-public-corpus"],
+    site: "tests/helpers/body-resolution-oracle-run.ts:42",
+    configuration: "preload",
+  },
+] as const;
+
+for (const { module, site, configuration, env } of configuredTests) {
+  const child = api + module;
+  review(site, [...env], child);
+  test(`${module} receives its test environment at every launch`, () => {
+    const sites = launches.flatMap((entry) => {
+      const targets =
+        entry.worker === undefined
+          ? dynamic.get(entry.site)?.modules
+          : [entry.worker];
+      return targets?.includes(child)
+        ? [{ site: entry.site, configuration: entry.configuration }]
+        : [];
+    });
+    expect(sites).toEqual([{ site: api + site, configuration }]);
+  });
+}
+
+test("API test batches preload the local development environment", () => {
+  const read = (file: string) =>
+    readFileSync(path.resolve(root, "apps/api", file), "utf-8");
+  const setup = ts.createSourceFile(
+    API_TEST_PRELOADS.environment,
+    read(API_TEST_PRELOADS.environment),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+
+  expect(
+    setup.statements.some(
+      (stmt) =>
+        ts.isExpressionStatement(stmt) &&
+        ts.isBinaryExpression(stmt.expression) &&
+        stmt.expression.left.getText(setup) ===
+          'process.env["STELLA_LOCAL_DEV"]' &&
+        stmt.expression.operatorToken.kind ===
+          ts.SyntaxKind.QuestionQuestionEqualsToken &&
+        stmt.expression.right.getText(setup) === '"1"',
+    ),
+  ).toBe(true);
+  // The runner builds a memory baseline command and a file batch command.
+  expect(apiBatchPreloads(read("scripts/run-tests.ts"))).toEqual([true, true]);
+});
+
+review(
+  "Capability generation enumerates handlers with the API test setup",
+  [...account, "env-public-corpus", "env-db-load-gate"],
+  "apps/api/scripts/generate-capability-runtime.ts",
+  "apps/api/scripts/export-mcp-tool-registry.ts",
+);
+review(
+  "Shared Postgres template runner supplies the migration environment",
+  gated,
+  "apps/api/scripts/migrate-shared-test-template.ts",
+);
+review(
+  "Development stack checks the seeded database",
+  database,
+  "apps/api/scripts/seed-seal.ts",
+  "apps/api/scripts/seed-legal-lists.ts",
+  "apps/api/scripts/seed-legislation.ts",
+);
+review(
+  "Development stack provisions the seed account",
+  [...database, "env"],
+  "apps/api/scripts/seed-test-user.ts",
+);
+review(
+  "Development stack seeds fixture data",
+  account,
+  "apps/api/scripts/seed-dev.ts",
+);
+review(
+  "Development stack preloads organization grants",
+  ["env-base", "env-telemetry"],
+  "apps/api/scripts/grant-seeded-organization-features.ts",
+);
+review(
+  "Development stack preloads mock AI with the API environment",
+  account,
+  `${api}dev/register-mock-ai.ts`,
+);
+review(
+  "Development stack starts the file derivative service",
+  [
+    ...database,
+    "env-document-processing-worker",
+    "env-converter",
+    "env-file-derivative-worker",
+  ],
+  `${api}scripts/file-derivative-worker.ts`,
+);
+const smoke =
+  "Image smoke passes PATH and HOME only to exercise operator startup without deployment credentials";
+review(
+  smoke,
+  database,
+  ...[
+    "backfill-case-law-slugs",
+    "replay-case-law-source",
+    "redact-case-law-decision",
+    "case-law-raw-layout",
+    "complete-sk-us-raw",
+    "decision-analysis-candidates",
+    "decision-analysis-input",
+    "decision-analysis-save",
+    "repair-publisher-absent-text",
+    "repair-cz-ns-court",
+    "repair-court-identity",
+    "apply-reviewed-citation-labels",
+    "advance-provision-extraction-revision",
+  ].map((name) => `${api}scripts/${name}.ts`),
+);
+review(
+  smoke,
+  gated,
+  ...[
+    "import-cz-us-roster",
+    "eu-completion-control",
+    "load-bulk-case-law-part",
+    "corpus-generation",
+  ].map((name) => `${api}scripts/${name}.ts`),
+);
+review(
+  smoke,
+  [...database, "env"],
+  "apps/api/scripts/seed-usage-policies.ts",
+  "apps/api/scripts/replay-provider-events.ts",
+  `${api}scripts/partner-oauth-client.ts`,
+);
+review(smoke, account, "apps/api/scripts/classify-citations.ts");
+review(
+  smoke,
+  [...database, "env-public-corpus"],
+  `${api}scripts/corpus-snippet-compare.ts`,
+);
+review(
+  "Image smoke supplies a minimal environment to trigger startup validation before serving requests",
+  [...account, "env-public-corpus", "env-db-load-gate"],
+  `${api}server.ts`,
+);
+review(
+  "Image smoke supplies PATH and HOME to exercise processing task validation",
+  [...database, "env-document-processing-worker"],
+  `${api}scripts/document-processing-worker.ts`,
+);
+review(
+  "Image smoke supplies PATH and HOME to exercise runner validation",
+  gated,
+  "apps/legal-atlas-runner/src/index.ts",
+);
+review(
+  "Migration registry harness forwards process.env to the generator that loads migration entries",
+  gated,
+  "scripts/generate-online-migration-entries.ts",
+);
+review(
+  "Migration harness supplies its database settings explicitly",
+  gated,
+  `${api}db/migrate.ts`,
+);
+review(
+  "Activation harness forwards process.env with adapter overrides",
+  gated,
+  `${api}scripts/case-law-source-total.ts`,
+);
+review(
+  "Tick harness supplies PATH and NODE_ENV for the fixture runner",
+  gated,
+  `${api}scripts/eu-completion-tick.ts`,
+  `${api}scripts/replay-tick.ts`,
+);
+review(
+  "Maintenance harness controls database settings and tests refusal with an empty environment",
+  gated,
+  `${api}scripts/drain-pending-online-units.ts`,
+);
+review(
+  "Account fixture preloads the API test environment and forwards process.env",
+  account,
+  `${api}scripts/review-account.ts`,
+);
+review(
+  "Reservation probe passes PATH and the selected NODE_ENV explicitly",
+  ["env-base", "env-telemetry"],
+  `${api}handlers/case-law/ingestion/adapters/publisher-request-gate.ts`,
+);
+review(
+  "Extraction parent supplies a restricted worker environment with optional ZIP encoding and default telemetry",
+  ["env-telemetry"],
+  `${api}lib/search/extraction-worker.ts`,
+);
+review(
+  "Image smoke forwards process.env to the model guard",
+  ["env-telemetry"],
+  `${api}scripts/image-smoke-model-ingress.ts`,
+);
+review(
+  "Restoration harness passes a scrubbed environment and an I/O guard preload",
+  database,
+  `${api}scripts/plan-decision-body-restoration.ts`,
+);
+
+test("reviewed processes are still launched", () => {
+  for (const [file, { reason, env }] of reviewed) {
+    expect(workers.has(file), file).toBe(true);
+    expect(reason.length).toBeGreaterThan(0);
+    expect(env.length).toBeGreaterThan(0);
+  }
+});
+const edges = new Map<string, string[]>();
+// Propagate each leaf backwards once per importer. This computes the
+// fixed point even when entrypoints share cycles.
+const reachable = new Map<string, Set<string>>();
+const importers = new Map<string, string[]>();
+const graph = valueImportClosure({
+  root,
+  entrypoints,
+  label: "Worker",
+  dynamicTargets: (file, expression) => {
+    if (
+      file === "packages/start-runtime/src/local-module-loader.ts" &&
+      expression === "import(pathToFileURL(targetPath).href)"
+    ) {
+      return [...new Bun.Glob(HANDLERS_GLOB).scanSync({ cwd: root })].filter(
+        (handler) =>
+          !handler.endsWith(".test.ts") &&
+          inspectSafeHandlerCalls(
+            readFileSync(path.join(root, handler), "utf-8"),
+          ).callCount > 0,
+      );
+    }
+    if (
+      file === "scripts/generate-online-migration-entries.ts" &&
+      expression.replaceAll(/\s/gu, "") ===
+        `import(pathToFileURL(\`\${directory}\${stem}.ts\`).href)`
+    ) {
+      return [
+        ...new Bun.Glob(
+          "apps/api/src/db/online-migration-entries/*.ts",
+        ).scanSync({ cwd: root }),
+      ];
+    }
+    return undefined;
+  },
+  leaves: runtimeEnv,
+  edges,
+  roots: ["apps/", "packages/", "scripts/", "node_modules/"],
+});
+
+for (const file of graph) {
+  reachable.set(file, new Set());
+  for (const target of edges.get(file) ?? []) {
+    const parents = importers.get(target) ?? [];
+    parents.push(file);
+    importers.set(target, parents);
+  }
+}
+for (const leaf of runtimeEnv) {
+  const pending = [leaf];
+  for (const file of pending) {
+    const imports = reachable.get(file);
+    if (!imports || imports.has(leaf)) {
+      continue;
+    }
+    imports.add(leaf);
+    pending.push(...(importers.get(file) ?? []));
+  }
+}
+
+test.each(entrypoints)(
+  "%s reaches only reviewed runtime configuration",
+  (entrypoint) => {
+    const imports = reachable.get(entrypoint);
+    if (!imports) {
+      panic(entrypoint);
+    }
+    const allowed = reviewed.get(entrypoint);
+    if (allowed) {
+      expect(
+        [...runtimeEnv].filter((file) => imports.has(file)).toSorted(),
+        allowed.reason,
+      ).toEqual(allowed.env);
+      return;
+    }
+    expect([...runtimeEnv].filter((file) => imports.has(file))).toEqual([]);
+  },
+);
+
+test.each([
+  [
+    "default",
+    'import {spawnWorker} from "@/api/lib/subprocess"; function run({launch=spawnWorker}){launch({workerPath:"child.ts"})}',
+  ],
+  [
+    "relative",
+    'import {spawnBinaryWorker as launch} from "../lib/subprocess"; launch({workerPath:"child.ts"})',
+  ],
+  [
+    "sibling",
+    'import {spawnWorker} from "./subprocess"; spawnWorker({workerPath:"child.ts"})',
+  ],
+])("tracks helper %s", (form, source) => {
+  const result = discover(`${api}scripts/${form}.ts`, source);
+  expect([...result.forwarded]).toEqual([`${api}scripts/child.ts`]);
+  expect(result.unresolved).toEqual([]);
+});
+
+test.each([
+  ["computed", 'const key="spawn"; Bun[key](["bun","child.ts"])'],
+  ["global", 'globalThis.Bun.spawn(["bun","child.ts"])'],
+  ["global-alias", 'const g=globalThis; g.Bun.spawn(["bun","child.ts"])'],
+  ["node-global", 'global.Bun.spawn(["bun","child.ts"])'],
+  ["self", 'self.Bun.spawn(["bun","child.ts"])'],
+  ["nested-global", 'globalThis.globalThis.Bun.spawn(["bun","child.ts"])'],
+  ["destructure", 'const {["spawn"]: s}=Bun; s(["bun","child.ts"])'],
+  ["mutable", 'let s=Bun.spawn; s(["bun","child.ts"])'],
+  [
+    "async",
+    'const cp=await import("node:child_process"); cp.spawn("bun",["child.ts"])',
+  ],
+  [
+    "node-key",
+    'import * as cp from "child_process"; const key="fork"; cp[key]("child.ts")',
+  ],
+  [
+    "execSync",
+    'import {execSync} from "child_process"; execSync("bun child.ts")',
+  ],
+  [
+    "thread",
+    'import {Worker as Thread} from "node:worker_threads"; new Thread("child.ts")',
+  ],
+])("tracks launch %s", (form, source) => {
+  const result = discover(`${api}scripts/${form}.ts`, source);
+  expect(result.workers).toEqual([`${api}scripts/child.ts`]);
+  expect(result.unresolved).toEqual([]);
+});
+
+test.each([
+  ["unknown-bun", "Bun[key](args)"],
+  ["unknown-node", 'import * as cp from "child_process"; cp[key](args)'],
+  ["re-export", 'export {spawn as launch} from "node:child_process"'],
+  ["forward", 'export const start=Bun.spawn; start(["git"])'],
+  ["nested", "const {Bun:{spawn:f}}=globalThis; pass(f)"],
+  ["escape", "pass(Bun.spawn)"],
+  ["escaped-alias", "const f=Bun.spawn; pass(f)"],
+  ["escaped-worker", "const W=Worker; pass(W)"],
+  ["extensionless", 'Bun.spawn(["bun","./worker"])'],
+  ["opaque-cwd", 'Bun.spawn(["bun","child.ts"],{cwd:workDir()})'],
+  ["flag", 'Bun.spawn(["bun","--cwd","dir","worker.ts"])'],
+  [
+    "position",
+    'const run=(a,b)=>Bun.spawn(b); run(["git"],["bun","child.ts"])',
+  ],
+])("requires review for %s", (form, source) => {
+  const file = `${api}scripts/${form}.ts`;
+  expect(discover(file, source).unresolved).toEqual([`${file}:1`]);
+});
+
+test.each([
+  ["alias", 'const custom={STELLA_LOCAL_DEV:"0"};', "custom"],
+  ["computed", "", '{["STELLA_LOCAL_DEV"]:"0"}'],
+  ["spread", "", "{...custom}"],
+  ["opaque", "", "getEnv()"],
+])(
+  "rejects conflicting or unknown preload environment %s",
+  (form, setup, env) => {
+    const result = discover(
+      `${api}scripts/${form}.ts`,
+      `${setup}
+    Bun.spawn({cmd:["bun","test","--preload","./src/tests/setup-env.ts","child.ts"],env:${env}})`,
+    );
+    expect(result.launches.map(({ configuration }) => configuration)).toEqual([
+      "unverified",
+    ]);
+  },
+);
+
+test.each([
+  "env: {STELLA_LOCAL_DEV:'1'},env:{STELLA_LOCAL_DEV:'0'}",
+  "...options",
+  "env",
+])("rejects ambiguous launch options %s", (options) => {
+  const result = discover(
+    caller,
+    `Bun.spawn({cmd:["bun","test","--preload",path.join(import.meta.dir,"../tests/setup-env.ts"),"child.ts"],${options}})`,
+  );
+  expect(result.launches.map(({ configuration }) => configuration)).toEqual([
+    "unverified",
+  ]);
+});
+test.each<[form: string, setup: string, expected: Configuration]>([
+  [
+    "reassigned",
+    'let env={STELLA_LOCAL_DEV:"1"}; env={STELLA_LOCAL_DEV:"0"};',
+    "unverified",
+  ],
+  ["constant", 'const env={STELLA_LOCAL_DEV:"1"};', "preload"],
+])("classifies shorthand environment bound by %s", (_form, setup, expected) => {
+  const result = discover(
+    caller,
+    `${setup}
+    Bun.spawn({cmd:["bun","test","--preload",path.join(import.meta.dir,"../tests/setup-env.ts"),"child.ts"],env})`,
+  );
+  expect(result.launches.map(({ configuration }) => configuration)).toEqual([
+    expected,
+  ]);
+});
+test.each([
+  "const g=globalThis; const {[k]:b}=g; b[m](args)",
+  "const g=global; g[k][m](args)",
+  "const g=self; g[k][m](args)",
+])("selects sources that reach a global object: %s", (source) => {
+  expect(mayLaunchWorker(source)).toBe(true);
+});
+test.each([
+  'Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true)',
+  'Reflect.deleteProperty(self, "fetch")',
+  'const KEY=Symbol.for("pool"); Reflect.get(global, KEY)',
+  'import {spyOn} from "bun:test"; spyOn(globalThis, "fetch")',
+  'Reflect.has(self, "document")',
+])(
+  "global property operations on other keys are not launches: %s",
+  (source) => {
+    expect(discover(caller, source).unresolved).toEqual([]);
+  },
+);
+test.each([
+  'Reflect.get(globalThis, "Bun").spawn(["bun","child.ts"])',
+  "Reflect.get(globalThis, key)",
+  'Reflect.get(globalThis, "globalThis").Bun.spawn(args)',
+  'Object.getOwnPropertyDescriptor(self, "self").value.Bun.spawn(args)',
+  'const Symbol=()=>"Bun"; Reflect.get(globalThis, Symbol()).spawn(args)',
+  "const Reflect={has:(o)=>o}; Reflect.has(globalThis).Bun.spawn(args)",
+  'const spyOn=(o)=>o; spyOn(globalThis, "fetch").Bun.spawn(args)',
+])(
+  "global property operations that may reach a launch API require review: %s",
+  (source) => {
+    expect(discover(caller, source).unresolved).toEqual([`${caller}:1`]);
+  },
+);
+test("skips sources without launch or global references", () => {
+  expect(mayLaunchWorker("export const total = (a: number) => a + 1;")).toBe(
+    false,
+  );
+});
+test.each(["run-postgres-tests", "run-gated-tests"])(
+  "%s preloads the test environment",
+  (runner) => {
+    const source = readFileSync(
+      path.join(root, "apps/api/scripts", `${runner}.ts`),
+      "utf-8",
+    );
+    expect(apiBatchPreloads(source)).toEqual([true]);
+    expect(
+      apiBatchPreloads(
+        source.replaceAll(
+          "API_TEST_PRELOADS.environment",
+          "API_TEST_PRELOADS.postgres",
+        ),
+      ),
+    ).toEqual([false]);
+  },
+);
+
+test.each([
+  "scripts/generate-capability-runtime.ts",
+  "scripts/migrate-shared-test-template.ts",
+  "src/db/migrate.ts",
+])("package tooling launches apps/api/%s", (file) => {
+  expect(
+    launches.some(
+      (entry) =>
+        entry.site.startsWith("packages/") &&
+        entry.worker === `apps/api/${file}`,
+    ),
+  ).toBe(true);
+});
+
+test("resolves package commands with a literal API cwd", () => {
+  const result = discover(
+    "packages/scripts/src/launch.ts",
+    'Bun.spawn(["bun","src/db/migrate.ts"],{cwd:"apps/api"})',
+  );
+  expect(result.workers).toEqual(["apps/api/src/db/migrate.ts"]);
+});
+test("local exports require review even when the binding has a classified call", () => {
+  const result = discover(
+    caller,
+    'const run=Bun.spawn; run(["git"]);\nexport {run as start}',
+  );
+  expect(result.unresolved).toEqual([`${caller}:2`]);
+});

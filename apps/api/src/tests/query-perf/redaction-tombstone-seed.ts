@@ -1,8 +1,9 @@
 import { panic } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawSearchDocuments,
@@ -11,12 +12,18 @@ import {
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { PACK_MEMBER_POINTER } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import type { CORPUS_INDEX_ACTIVE_GENERATION_STATUSES } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { corpusIndexProjectionTarget } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  PACK_MEMBER_KINDS,
+  type PackMemberKind,
+} from "@/api/lib/legal-search/corpus-pack";
 import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -96,6 +103,20 @@ const populationIds = ({ rows, cohort }: RedactionTombstoneScenario) => {
 };
 const CONSTRAINT = "case_law_decisions_redacted_payload_erased";
 const LEASE = "query-perf-redaction";
+
+// One pack per live audited decision. PostgreSQL fills in the decision id
+// while generating the population, keeping the address grammar with the writer.
+const PACK_KEY_PATTERN = "fixture/pack/%s";
+const packedLocation = (kind: PackMemberKind, decisionId: SQL) => {
+  const pattern = formatCorpusLocation({
+    type: "packed",
+    packKey: PACK_KEY_PATTERN,
+    offset: PACK_MEMBER_KINDS.indexOf(kind) * 1024,
+    length: 1024,
+    sha256: "a".repeat(64),
+  });
+  return sql`format(${pattern}, ${decisionId})`;
+};
 
 /** Times one seed step, so a slow reseed names the step that spends it. */
 const seedStep = async <T>(step: string, operation: () => Promise<T>) => {
@@ -186,6 +207,15 @@ export const seedRedactionTombstoneScenario = async (
   { generations = [] }: RedactionSeedOptions = {},
 ) => {
   const { rows, cohort } = scenario;
+  const pointerColumns = PACK_MEMBER_KINDS.map((kind) =>
+    sql.identifier(PACK_MEMBER_POINTER[kind].name),
+  );
+  const pointers = PACK_MEMBER_KINDS.map((kind) =>
+    cohort === "repair" ? packedLocation(kind, sql`decision_id`) : sql`NULL`,
+  );
+  const members = PACK_MEMBER_KINDS.map(
+    (kind) => sql`(${kind}::text, ${PACK_MEMBER_POINTER[kind]})`,
+  );
   const { decisionPrefix, controlId, pageEnd } = populationIds(scenario);
   // A decision's epoch is never below a desired state's, and states start at 1.
   const projectionEpoch = generations.length > 0 ? 1 : 0;
@@ -200,6 +230,13 @@ export const seedRedactionTombstoneScenario = async (
     "delete upload intents",
     async () =>
       await database.execute(sql`DELETE FROM case_law_corpus_upload_intents WHERE decision_id IN
+    (SELECT id FROM case_law_decisions WHERE source_id = ${SOURCE_ID})`),
+  );
+  // Pack references have no cascading foreign key.
+  await seedStep(
+    "delete pack references",
+    async () =>
+      await database.execute(sql`DELETE FROM case_law_corpus_pack_refs WHERE decision_id IN
     (SELECT id FROM case_law_decisions WHERE source_id = ${SOURCE_ID})`),
   );
   // The previous population's own rows go set-based first, so the source's
@@ -280,19 +317,28 @@ export const seedRedactionTombstoneScenario = async (
           async () =>
             await tx.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, case_number, docket_family_key, country, court, language, fulltext, source_raw,
-       text_s3_key, normalized_s3_key, ast_s3_key, redacted_at, projection_epoch)
-      SELECT (${decisionPrefix} || lpad(n::text, 12, '0'))::uuid,
+       ${sql.join(pointerColumns, sql`, `)}, redacted_at, projection_epoch)
+      SELECT decision_id,
         ${SOURCE_ID}::uuid, 'Measurement ' || n, NULL, 'CZE', 'Measurement court', 'cs',
         CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'Rozhodnutí o náhradě nákladů.' ELSE NULL END,
         CASE WHEN n <= 50 AND ${cohort} <> 'settled' THEN
           (SELECT string_agg(md5(n::text || ':' || part::text), '') FROM generate_series(1, 128) part)
           ELSE NULL END,
-        CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'fixture/text/' || n ELSE NULL END,
-        CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'fixture/sections/' || n ELSE NULL END,
-        CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'fixture/ast/' || n ELSE NULL END,
+        ${sql.join(pointers, sql`, `)},
         CASE WHEN ${cohort} = 'repair' THEN NULL ELSE '2026-01-01'::timestamptz END,
         ${projectionEpoch}
-      FROM generate_series(1, ${rows}::integer) n`),
+      FROM (SELECT n, (${decisionPrefix} || lpad(n::text, 12, '0'))::uuid AS decision_id
+        FROM generate_series(1, ${rows}::integer) n) population`),
+        );
+        await seedStep(
+          "insert case_law_corpus_pack_refs",
+          async () =>
+            await tx.execute(sql`INSERT INTO case_law_corpus_pack_refs
+      (decision_id, kind, pack_key, location)
+      SELECT id, member.kind, format(${PACK_KEY_PATTERN}, id), member.location
+      FROM case_law_decisions
+      CROSS JOIN LATERAL (VALUES ${sql.join(members, sql`, `)}) member(kind, location)
+      WHERE source_id = ${SOURCE_ID} AND redacted_at IS NULL`),
         );
         await seedStep(
           "insert control decision",
@@ -403,6 +449,19 @@ export const seedRedactionTombstoneScenario = async (
           });
       }),
   );
+  const referenceCount = await database.$count(
+    caseLawCorpusPackRefs,
+    sql`${caseLawCorpusPackRefs.decisionId} IN
+      (SELECT id FROM case_law_decisions WHERE source_id = ${SOURCE_ID})`,
+  );
+  if (
+    referenceCount !==
+    (cohort === "repair" ? rows * PACK_MEMBER_KINDS.length : 0)
+  ) {
+    panic(
+      `Unexpected redaction seed pack reference count: ${String(referenceCount)}`,
+    );
+  }
   // Every population starts unprocessed: no desired state or signal change of
   // an earlier run may name its decisions.
   const leftovers = v.parse(
@@ -432,6 +491,7 @@ export const seedRedactionTombstoneScenario = async (
     "case_law_index_jobs",
     "case_law_search_documents",
     "case_law_corpus_upload_intents",
+    "case_law_corpus_pack_refs",
     "scheduler_jobs",
     ...(generations.length > 0
       ? [
@@ -516,7 +576,8 @@ export const redactionTombstonePageCompleted = async (
   );
   const pointers = await database.$count(
     caseLawCorpusUploadIntents,
-    sql`${caseLawCorpusUploadIntents.decisionId} <= ${pageEnd} AND ${caseLawCorpusUploadIntents.textS3Key} LIKE 'fixture/text/%' AND ${caseLawCorpusUploadIntents.status} = 'cleanup'`,
+    sql`${caseLawCorpusUploadIntents.decisionId} <= ${pageEnd} AND
+      ${caseLawCorpusUploadIntents.textS3Key} = ${packedLocation("text", sql`${caseLawCorpusUploadIntents.decisionId}`)} AND ${caseLawCorpusUploadIntents.status} = 'cleanup'`,
   );
   const activeReservations = await database.$count(
     caseLawCorpusUploadIntents,
@@ -526,6 +587,11 @@ export const redactionTombstonePageCompleted = async (
   return (
     activeReservations === 0 &&
     pointers === repaired &&
+    (await database.$count(
+      caseLawCorpusPackRefs,
+      sql`${caseLawCorpusPackRefs.decisionId} IN
+      (SELECT id FROM case_law_decisions WHERE source_id = ${SOURCE_ID} AND id <= ${pageEnd})`,
+    )) === 0 &&
     job.payload?.["cursor"] === pageEnd &&
     executedRows(
       await database.execute(sql`SELECT 1 FROM case_law_decisions

@@ -595,7 +595,8 @@ export const knownReasoningEfforts = (
 const MAX_SEQ = 4_294_967_295;
 const MAX_ACTIVE_RUNS = 64;
 const MAX_MODELS = 100;
-const MAX_RUN_MESSAGES = 1000;
+/** Maximum messages one `run.start` frame may carry. */
+export const MAX_RUN_MESSAGES = 1000;
 const MAX_RECONNECT_DELAY_MS = 600_000;
 /** Files one `run.start` may copy; a chat's earlier files are already there. */
 export const MAX_RUN_ATTACHMENTS = 32;

@@ -11,6 +11,8 @@ export const CHAT_CONSULT_ACTIVITY_TYPE = "multi_model_consult" as const;
 export const CHAT_CONSULT_MIN_WORKERS = 2;
 export const CHAT_CONSULT_MAX_WORKERS = 4;
 export const CHAT_CONSULT_MAX_ANSWER_CHARS = 32_000;
+/** Rolling-tail byte cap for live plain-text worker previews. */
+export const CHAT_CONSULT_MAX_PREVIEW_BYTES = 1024;
 
 export const CHAT_CONSULT_CLOUD_PROVIDERS = [
   "google",
@@ -61,6 +63,7 @@ export const CHAT_CONSULT_ERROR_CODE = {
   emptyResponse: "empty_response",
   desktopUnavailable: "desktop_unavailable",
   desktopBusy: "desktop_busy",
+  harnessLimited: "harness_limited",
 } as const;
 export type ChatConsultErrorCode =
   (typeof CHAT_CONSULT_ERROR_CODE)[keyof typeof CHAT_CONSULT_ERROR_CODE];
@@ -98,6 +101,13 @@ export type ChatConsultWorkerTarget = v.InferOutput<
   typeof chatConsultWorkerTargetSchema
 >;
 
+export const CHAT_CONSULT_LOCAL_MODE = {
+  completion: "completion",
+  tools: "tools",
+} as const;
+export type ChatConsultLocalMode =
+  (typeof CHAT_CONSULT_LOCAL_MODE)[keyof typeof CHAT_CONSULT_LOCAL_MODE];
+
 export const chatConsultRequestSchema = v.strictObject({
   workers: v.pipe(
     v.array(chatConsultWorkerTargetSchema),
@@ -105,6 +115,20 @@ export const chatConsultRequestSchema = v.strictObject({
     v.maxLength(CHAT_CONSULT_MAX_WORKERS),
   ),
   synthesizer: v.optional(chatConsultWorkerTargetSchema),
+  /**
+   * Execution mode for local harness workers:
+   * - `"completion"` (default): fast, tool-free completion.
+   * - `"tools"`: detached read-only (`plan`) local subagent run with access to
+   *   attached files, an optional linked folder, and Stella workspace MCP tools.
+   */
+  localMode: v.optional(
+    v.picklist([
+      CHAT_CONSULT_LOCAL_MODE.completion,
+      CHAT_CONSULT_LOCAL_MODE.tools,
+    ]),
+  ),
+  /** Optional linked folder on the member's computer for `localMode: "tools"`. */
+  linkedFolderId: v.optional(v.pipe(v.string(), v.uuid())),
 });
 export type ChatConsultRequest = v.InferOutput<typeof chatConsultRequestSchema>;
 
@@ -113,10 +137,23 @@ const chatConsultWorkerUsageSchema = v.strictObject({
   outputTokens: v.pipe(v.number(), v.integer(), v.minValue(0)),
 });
 
+const consultAttemptSchema = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(1),
+  v.maxValue(10),
+);
+const consultTimestampMsSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
+
 const chatConsultWorkingWorkerSchema = v.strictObject({
   id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   target: chatConsultWorkerTargetSchema,
   status: v.literal(CHAT_CONSULT_WORKER_STATUS.working),
+  startedAt: v.optional(consultTimestampMsSchema),
+  attempt: v.optional(consultAttemptSchema),
+  preview: v.optional(
+    v.pipe(v.string(), v.maxBytes(CHAT_CONSULT_MAX_PREVIEW_BYTES)),
+  ),
 });
 
 const chatConsultDoneWorkerSchema = v.strictObject({
@@ -128,6 +165,8 @@ const chatConsultDoneWorkerSchema = v.strictObject({
   status: v.literal(CHAT_CONSULT_WORKER_STATUS.done),
   answer: v.pipe(v.string(), v.maxLength(CHAT_CONSULT_MAX_ANSWER_CHARS)),
   usage: v.optional(chatConsultWorkerUsageSchema),
+  durationMs: v.optional(consultTimestampMsSchema),
+  attempt: v.optional(consultAttemptSchema),
 });
 
 const chatConsultErrorWorkerSchema = v.strictObject({
@@ -143,8 +182,11 @@ const chatConsultErrorWorkerSchema = v.strictObject({
     CHAT_CONSULT_ERROR_CODE.emptyResponse,
     CHAT_CONSULT_ERROR_CODE.desktopUnavailable,
     CHAT_CONSULT_ERROR_CODE.desktopBusy,
+    CHAT_CONSULT_ERROR_CODE.harnessLimited,
   ]),
   message: v.pipe(v.string(), v.minLength(1), v.maxLength(500)),
+  durationMs: v.optional(consultTimestampMsSchema),
+  attempt: v.optional(consultAttemptSchema),
 });
 
 export const chatConsultWorkerRecordSchema = v.variant("status", [

@@ -1,5 +1,13 @@
 # @stll/workspace-ui
 
+## 0.27.8
+
+### Patch Changes
+
+- [#10816](https://github.com/stella/stella/pull/10816) [`a2f0f9c`](https://github.com/stella/stella/commit/a2f0f9cf0e114665ce9bd5d6e4aa222d2dabc07e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Index kanban board matrix cells in a single pass and use water-filling for CLI table column width fitting.
+- Updated dependencies [[`33d1b72`](https://github.com/stella/stella/commit/33d1b723f724d4b6a3a0218b4bce737224e08ea4), [`7934513`](https://github.com/stella/stella/commit/7934513c4476a389887a79815be8020b8c353585)]:
+  - @stll/ui@0.112.0
+
 ## 0.27.7
 
 ### Patch Changes

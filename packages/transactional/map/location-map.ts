@@ -1,8 +1,8 @@
 import { panic } from "better-result";
-import { crc32, deflateSync } from "node:zlib";
 import type WorldAtlasCountries from "world-atlas/countries-50m.json";
 
 import type { CountryCode } from "@stll/country-codes";
+import { encodeRgbPng } from "@stll/png-encode";
 
 import { brand } from "../emails/_shared";
 import { COUNTRY_FEATURES, type FeatureSelector } from "./country-features";
@@ -49,7 +49,7 @@ export const renderLocationMap = async (
   place: MapPlace,
 ): Promise<LocationMap> => {
   const { raster, highlight } = rasterizeLocationMap(place, await getBaseMap());
-  const png = await new Bun.Image(encodePng(raster))
+  const png = await new Bun.Image(encodeRgbPng(raster))
     .png({ palette: true, colors: PALETTE_COLORS, compressionLevel: 9 })
     .bytes();
   return { png, highlight };
@@ -585,62 +585,6 @@ const reversePositions = (positions: Float64Array): Float64Array => {
     reversed[positions.length - 1 - i] = positions[i + 1] ?? 0;
   }
   return reversed;
-};
-
-const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-const PNG_COLOR_TYPE_RGB = 2;
-
-/**
- * Truecolour 8-bit PNG, the input format `Bun.Image` re-encodes from; every
- * row uses the Sub filter, which suits flat fills.
- */
-const encodePng = ({ width, height, rgb }: Raster): Uint8Array => {
-  const stride = width * 3;
-  const filtered = new Uint8Array((stride + 1) * height);
-  for (let y = 0; y < height; y++) {
-    const source = y * stride;
-    const target = y * (stride + 1);
-    filtered[target] = 1;
-    for (let x = 0; x < stride; x++) {
-      const left = x >= 3 ? (rgb[source + x - 3] ?? 0) : 0;
-      filtered[target + 1 + x] = ((rgb[source + x] ?? 0) - left + 256) % 256;
-    }
-  }
-  const header = new Uint8Array(13);
-  const headerView = new DataView(header.buffer);
-  headerView.setUint32(0, width);
-  headerView.setUint32(4, height);
-  header[8] = 8;
-  header[9] = PNG_COLOR_TYPE_RGB;
-  return concatBytes([
-    PNG_SIGNATURE,
-    pngChunk("IHDR", header),
-    pngChunk("IDAT", deflateSync(filtered)),
-    pngChunk("IEND", new Uint8Array(0)),
-  ]);
-};
-
-const pngChunk = (type: string, data: Uint8Array): Uint8Array => {
-  const typeBytes = new TextEncoder().encode(type);
-  const chunk = new Uint8Array(12 + data.length);
-  const view = new DataView(chunk.buffer);
-  view.setUint32(0, data.length);
-  chunk.set(typeBytes, 4);
-  chunk.set(data, 8);
-  view.setUint32(8 + data.length, crc32(chunk.subarray(4, 8 + data.length)));
-  return chunk;
-};
-
-const concatBytes = (parts: Uint8Array[]): Uint8Array => {
-  const bytes = new Uint8Array(
-    parts.reduce((total, part) => total + part.length, 0),
-  );
-  let offset = 0;
-  for (const part of parts) {
-    bytes.set(part, offset);
-    offset += part.length;
-  }
-  return bytes;
 };
 
 const mercatorY = (latitude: number): number =>

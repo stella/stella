@@ -718,6 +718,35 @@ const loadDocumentProcessingStates = async ({
   const sourceFile =
     sourceField?.content.type === "file" ? sourceField.content : null;
   const sourceFieldId = sourceField?.id ?? null;
+  if (!sourceFile) {
+    const searchDocument = await context.scopedDb(
+      async (tx) =>
+        await tx.query.searchDocuments.findFirst({
+          where: {
+            entityId: { eq: entityId },
+            organizationId: { eq: context.organizationId },
+            workspaceId: { eq: workspaceId },
+          },
+          columns: { updatedAt: true },
+        }),
+    );
+    return {
+      contentState: { status: "not_applicable" },
+      searchIndexState:
+        searchDocument &&
+        searchDocument.updatedAt >= current.currentVersionCreatedAt
+          ? {
+              status: "ready",
+              sourceVersionId: current.currentVersionId,
+              updatedAt: searchDocument.updatedAt.toISOString(),
+            }
+          : {
+              status: "pending",
+              sourceVersionId: current.currentVersionId,
+            },
+    };
+  }
+
   const [extracted, runs, searchDocument, settings, latestVersion] =
     await context.scopedDb(
       async (tx) =>
@@ -737,35 +766,33 @@ const loadDocumentProcessingStates = async ({
               sourceSha256Hex: true,
             },
           }),
-          sourceFile
-            ? tx.query.documentProcessingRuns.findMany({
-                where: {
-                  entityId: { eq: entityId },
-                  entityVersionId: { eq: current.currentVersionId },
-                  fieldId: {
-                    eq:
-                      sourceFieldId ??
-                      panic("Processing source file requires a field"),
-                  },
-                  organizationId: { eq: context.organizationId },
-                  sourceFileId: { eq: sourceFile.id },
-                  sourceSha256Hex: { eq: sourceFile.sha256Hex },
-                  workspaceId: { eq: workspaceId },
-                },
-                columns: {
-                  errorCode: true,
-                  fieldId: true,
-                  finishedAt: true,
-                  id: true,
-                  kind: true,
-                  sourceFileId: true,
-                  sourceSha256Hex: true,
-                  status: true,
-                },
-                orderBy: { createdAt: "desc" },
-                limit: DOCUMENT_PROCESSING_RUNS_PER_SOURCE_MAX,
-              })
-            : Promise.resolve([]),
+          tx.query.documentProcessingRuns.findMany({
+            where: {
+              entityId: { eq: entityId },
+              entityVersionId: { eq: current.currentVersionId },
+              fieldId: {
+                eq:
+                  sourceFieldId ??
+                  panic("Processing source file requires a field"),
+              },
+              organizationId: { eq: context.organizationId },
+              sourceFileId: { eq: sourceFile.id },
+              sourceSha256Hex: { eq: sourceFile.sha256Hex },
+              workspaceId: { eq: workspaceId },
+            },
+            columns: {
+              errorCode: true,
+              fieldId: true,
+              finishedAt: true,
+              id: true,
+              kind: true,
+              sourceFileId: true,
+              sourceSha256Hex: true,
+              status: true,
+            },
+            orderBy: { createdAt: "desc" },
+            limit: DOCUMENT_PROCESSING_RUNS_PER_SOURCE_MAX,
+          }),
           tx.query.searchDocuments.findFirst({
             where: {
               entityId: { eq: entityId },
@@ -790,24 +817,6 @@ const loadDocumentProcessingStates = async ({
           }),
         ]),
     );
-
-  if (!sourceFile) {
-    return {
-      contentState: { status: "not_applicable" },
-      searchIndexState:
-        searchDocument &&
-        searchDocument.updatedAt >= current.currentVersionCreatedAt
-          ? {
-              status: "ready",
-              sourceVersionId: current.currentVersionId,
-              updatedAt: searchDocument.updatedAt.toISOString(),
-            }
-          : {
-              status: "pending",
-              sourceVersionId: current.currentVersionId,
-            },
-    };
-  }
 
   const currentExtracted = selectCurrentExtractedContent({
     extracted,

@@ -4,6 +4,7 @@ import { decideStart } from "@stll/db-load-gate/health";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import type { IndicatorWarningReporter } from "@/api/db/indicator-query";
 import {
   readDueDecisionIdentifierCheckpoint,
   reconcileNextDecisionIdentifiersStep,
@@ -48,8 +49,10 @@ const DECISION_IDENTIFIER_RECONCILIATION_TIME_BUDGET_MS = 45_000;
 
 const readDecisionTableVerdict = async (
   db: CaseLawRootHandle,
+  warn: IndicatorWarningReporter,
 ): Promise<Verdict> =>
   await createDatabaseLoadVerdictReader({
+    warn,
     db: {
       transaction: async (work) => await withAggregateTransaction(db, work),
     },
@@ -58,7 +61,7 @@ const readDecisionTableVerdict = async (
   })();
 
 type ReconcileTaskOptions = {
-  readVerdict?: (db: CaseLawRootHandle) => Promise<Verdict>;
+  readVerdict?: typeof readDecisionTableVerdict;
   step?: typeof reconcileNextDecisionIdentifiersStep;
 };
 
@@ -87,7 +90,7 @@ export const createReconcileCaseLawDecisionIdentifiersTask =
     ) {
       signal.throwIfAborted();
       // db-await-in-loop: each bounded page needs a fresh admission verdict
-      const verdict = await readVerdict(laneDb);
+      const verdict = await readVerdict(laneDb, logger.warn);
       if (
         decideStart(verdict, "backfill_batch", schedulerBackfillConfig())
           .decision === "wait"

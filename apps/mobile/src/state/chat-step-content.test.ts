@@ -22,6 +22,7 @@ import {
   stepContentPath,
   type StepContentRead,
 } from "./chat-step-content";
+import { createUserFileLinks } from "./user-file-image";
 
 const SESSION: StoredSession = {
   serverUrl: "https://stella.example.com",
@@ -59,8 +60,24 @@ const CALL_ID = "run_8f0c:call/1";
 const serving = (answer: (start: number) => ChatLocalRunStepContent | null) => {
   const asked: { start: number; authorization: string | null }[] = [];
   const answered: ChatLocalRunStepContent[] = [];
+  const linked: {
+    path: string;
+    delivery: string | null;
+    authorization: string | null;
+  }[] = [];
   const fetch: Fetch = async (input, init) => {
     const url = new URL(input);
+    if (url.pathname.startsWith("/v1/user-files/")) {
+      linked.push({
+        path: url.pathname,
+        delivery: url.searchParams.get("delivery"),
+        authorization: new Headers(init?.headers).get("Authorization"),
+      });
+      return Response.json({
+        url: `https://storage.example.com${url.pathname}?X-Amz-Signature=signed`,
+        expiresAt: "2026-12-11T15:15:00.000Z",
+      });
+    }
     const start = Number(url.searchParams.get("start"));
     asked.push({
       start,
@@ -80,7 +97,15 @@ const serving = (answer: (start: number) => ChatLocalRunStepContent | null) => {
     answered.push(body);
     return Response.json(body);
   };
-  return { answered, asked, fetch, source: sourceFor(fetch) };
+  const source = sourceFor(fetch);
+  return {
+    answered,
+    asked,
+    fetch,
+    linked,
+    links: createUserFileLinks({ fetch, now: () => 0, source }),
+    source,
+  };
 };
 
 /** A stored command output, answered in windows of `limit` bytes. */
@@ -107,6 +132,7 @@ const readOnce = async (
   await readStepContent({
     callId: CALL_ID,
     fetch: server.fetch,
+    links: server.links,
     read,
     source: server.source,
     threadId: THREAD_ID,
@@ -231,7 +257,7 @@ describe("a coding agent's step content on the phone", () => {
     expect(server.asked.map(({ start }) => start)).toEqual([0, 0, 0]);
   });
 
-  test("a stored image loads from the API's chat file address with the session's token", async () => {
+  test("a stored image loads from its storage link, which the API hands over for the session's token", async () => {
     const image = (fileId: string) =>
       ({
         state: "stored",
@@ -244,16 +270,23 @@ describe("a coding agent's step content on the phone", () => {
         },
       }) satisfies ChatLocalRunStepContent;
     const server = serving(() => image("file 7"));
+    // The image loader gets the link alone: no token rides with it.
     expect(await readOnce(server, STEP_CONTENT_UNREAD)).toEqual({
       type: "read",
       view: { status: "answered", content: image("file 7") },
       image: {
-        uri: "https://stella.example.com/v1/user-files/file%207/content",
-        headers: { Authorization: "Bearer access-0" },
+        uri: "https://storage.example.com/v1/user-files/file%207/content?X-Amz-Signature=signed",
       },
     });
     expect(server.asked).toEqual([
       { start: 0, authorization: "Bearer access-0" },
+    ]);
+    expect(server.linked).toEqual([
+      {
+        path: "/v1/user-files/file%207/content",
+        delivery: "link",
+        authorization: "Bearer access-0",
+      },
     ]);
 
     // An answer that names no file is the server's fault, never an image.

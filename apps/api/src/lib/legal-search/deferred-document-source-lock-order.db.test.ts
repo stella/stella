@@ -9,17 +9,21 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawCorpusPackRefs,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 import { withDeferredDocumentSourceOwnership } from "@/api/lib/legal-search/deferred-document-source-ownership";
 import type { DeferredDocumentSourceFence } from "@/api/lib/legal-search/deferred-document-source-ownership";
 import {
   claimDocumentFetch,
+  markDocumentUnavailable,
   storeBackfilledDocument,
 } from "@/api/lib/legal-search/sk-document-backfill";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -228,3 +232,59 @@ test("a fenced canonical store reserves its corpus addresses and reaches stored"
     },
   ]);
 });
+
+test.each(["stored", "unavailable"] as const)(
+  "a fenced %s document releases the previous empty payload's pack reference",
+  async (outcome) => {
+    const id = await fencedDecision();
+    const scopedDb = transactionScopedDb(db);
+    const location = formatCorpusLocation({
+      type: "packed",
+      packKey: "legal-corpus/packs/jurisdiction=SVK/empty.stlpack",
+      offset: 0,
+      length: 10,
+      sha256: "a".repeat(64),
+    });
+    await scopedDb(async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({ textS3Key: location })
+        .where(eq(caseLawDecisions.id, id));
+      await recordCorpusPackRefsTx(tx, [id]);
+    });
+    const refs = async () =>
+      await db
+        .select({ location: caseLawCorpusPackRefs.location })
+        .from(caseLawCorpusPackRefs)
+        .where(eq(caseLawCorpusPackRefs.decisionId, id));
+    expect(await refs()).toEqual([{ location }]);
+
+    const claim = await claimDocumentFetch(id, scopedDb);
+    if (claim.status !== "claimed") {
+      expect.unreachable(`expected a claim, got ${claim.status}`);
+    }
+    if (outcome === "stored") {
+      const result = await storeBackfilledDocument({
+        decision: claim.decision,
+        document: {
+          fulltext: "Rozsudok",
+          documentAst: storedAst,
+          sections: [],
+        },
+        mode: "off",
+        scopedDb,
+      });
+      expect(result.unwrap()).toBe("stored");
+    } else {
+      await markDocumentUnavailable({ decision: claim.decision, scopedDb });
+    }
+
+    expect(
+      await db
+        .select({ textS3Key: caseLawDecisions.textS3Key })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id)),
+    ).toEqual([{ textS3Key: null }]);
+    expect(await refs()).toEqual([]);
+  },
+);

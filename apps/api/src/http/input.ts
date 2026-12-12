@@ -53,7 +53,7 @@ const collectEntries = <TValue>(
 };
 
 export const parseQuery = (url: URL): QueryRecord =>
-  collectEntries(url.searchParams.entries());
+  url.search === "" ? {} : collectEntries(url.searchParams.entries());
 
 /** A request's form, as `Request.formData()` reads it. */
 type RequestFormData = Awaited<ReturnType<Request["formData"]>>;

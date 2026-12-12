@@ -235,11 +235,16 @@ describe("Button focusRing", () => {
       renderToStaticMarkup(<Button variant="plain">Thumb</Button>),
     );
 
-    expect(inside).toContain("focus-visible:ring-inset");
-    expect(inside).toContain("focus-visible:ring-offset-0");
+    // An outline paints above the box's content; a ring (a shadow) below
+    // it, where an image filling the box would cover it.
+    expect(inside).toContain("focus-visible:outline-2");
+    expect(inside).toContain("focus-visible:-outline-offset-2");
+    expect(inside).toContain("focus-visible:outline-ring");
+    expect(inside).not.toContain("focus-visible:ring-2");
     expect(inside).not.toContain("focus-visible:ring-offset-1");
+    expect(outside).toContain("focus-visible:ring-2");
     expect(outside).toContain("focus-visible:ring-offset-1");
-    expect(outside).not.toContain("focus-visible:ring-inset");
+    expect(outside).not.toContain("focus-visible:outline-2");
   });
 
   test("a selected plain button is marked pressed and draws its ring", () => {
