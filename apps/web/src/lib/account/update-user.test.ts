@@ -21,9 +21,9 @@ import {
   installSessionCacheGuard,
   settleAuthTransition,
 } from "@/lib/session-cache-guard";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { calendarTasksOptions } from "@/lib/workspaces/queries/calendar-tasks";
 import { taskDetailOptions, taskKeys } from "@/lib/workspaces/queries/tasks";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const organizationId = "organization-a";
 const userId = "user-a";

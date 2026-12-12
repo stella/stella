@@ -9,8 +9,8 @@ import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { localISODate } from "@/lib/local-iso-date";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 export const INBOX_VIEWS = SIGNAL_VIEWS;
 export type InboxView = SignalView;

@@ -7,12 +7,12 @@ import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ratesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import type {
   RateCardOwner,
   RateOwner,
 } from "@/lib/workspaces/queries/rate-owner";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const ratesKeys = {
   all: ratesQueryRoot,

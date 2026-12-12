@@ -21,7 +21,6 @@ import {
   getWorkspaceRealtimeQueryActions,
   organizationResourceQueryActions,
   resourceMutation,
-  resourceQueryOptions,
 } from "@/lib/workspace-realtime";
 import { applyWorkspaceRealtimeQueryActions } from "@/lib/workspace-sse";
 import {
@@ -30,6 +29,7 @@ import {
 } from "@/lib/workspaces/queries";
 import type { WorkspacesData } from "@/lib/workspaces/queries";
 import { getRealtimeRefreshScheduler } from "@/lib/workspaces/realtime-refresh";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 const ORGANIZATION = MEMBER_SESSION.session.activeOrganizationId;
 const USER = MEMBER_SESSION.user.id;

@@ -45,9 +45,9 @@ import { detached } from "@/lib/detached";
 import { organizationOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { navigateToWorkspaceFolder } from "@/lib/workspaces/reveal-navigation";
 import { getCurrentWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 

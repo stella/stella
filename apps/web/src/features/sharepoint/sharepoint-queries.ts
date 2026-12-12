@@ -18,8 +18,8 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { prefetchRouteQuery } from "@/lib/react-query";
-import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
   SHAREPOINT_ACCESS,

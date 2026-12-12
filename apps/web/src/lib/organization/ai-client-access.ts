@@ -12,10 +12,8 @@ import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import {
-  resourceMutation,
-  resourceQueryOptions,
-} from "@/lib/workspace-realtime";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /**
  * Who may connect AI assistants (Claude, ChatGPT, Claude Code, Codex, the
