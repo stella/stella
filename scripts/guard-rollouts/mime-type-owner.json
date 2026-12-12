@@ -1,0 +1,24 @@
+{
+  "id": "mime-type-owner",
+  "rules": [
+    "mime-type-owner/no-local-mime-type",
+    "mime-type-owner/mime-type-suffix"
+  ],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-19T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "mime-type-owner/no-local-mime-type",
+    "--deny",
+    "mime-type-owner/mime-type-suffix",
+    "apps",
+    "packages"
+  ]
+}

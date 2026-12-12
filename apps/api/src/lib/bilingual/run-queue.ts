@@ -13,6 +13,7 @@ import { panic, Result } from "better-result";
  */
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { PermissionInput } from "@stll/permissions";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -76,7 +77,6 @@ import { createBullMqConnection } from "@/api/lib/redis-client";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedBilingualTranslationRunId } from "@/api/lib/safe-id-boundaries";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const QUEUE_NAME = "bilingual-translation-runs";
 const JOB_NAME = "run-bilingual-translation";

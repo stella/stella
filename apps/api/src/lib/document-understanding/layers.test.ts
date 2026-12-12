@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { PDF_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   composeDocumentStructure,
   DOCUMENT_STRUCTURE_LIMITS,
@@ -15,7 +17,6 @@ import {
   pdfReading,
   sheetReading,
 } from "@/api/lib/document-understanding/layers";
-import { PDF_MIME_TYPE, XLSX_MIME_TYPE } from "@/api/mime-types";
 
 /** A PDF reading whose pages have the given text layers. */
 const pagesReading = (hasText: readonly boolean[]) =>

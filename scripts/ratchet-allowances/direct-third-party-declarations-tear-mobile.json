@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "Declare @anomaly/tear in apps/mobile for Tear model-based testing of chat-stream and session token source"
+}

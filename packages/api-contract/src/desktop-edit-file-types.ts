@@ -1,3 +1,5 @@
+import { DOCX_MIME_TYPE, PPTX_MIME_TYPE, XLSX_MIME_TYPE } from "./mime-types";
+
 export const DESKTOP_EDIT_FILE_TYPES = ["docx", "xlsx", "pptx"] as const;
 
 export type DesktopEditFileType = (typeof DESKTOP_EDIT_FILE_TYPES)[number];
@@ -22,8 +24,7 @@ export const DESKTOP_EDIT_FILE_TYPE_CONFIG = {
       "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
       "http://purl.oclc.org/ooxml/wordprocessingml/main",
     ],
-    mimeType:
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    mimeType: DOCX_MIME_TYPE,
   },
   xlsx: {
     extension: ".xlsx",
@@ -35,8 +36,7 @@ export const DESKTOP_EDIT_FILE_TYPE_CONFIG = {
       "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
       "http://purl.oclc.org/ooxml/spreadsheetml/main",
     ],
-    mimeType:
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    mimeType: XLSX_MIME_TYPE,
   },
   pptx: {
     extension: ".pptx",
@@ -48,8 +48,7 @@ export const DESKTOP_EDIT_FILE_TYPE_CONFIG = {
       "http://schemas.openxmlformats.org/presentationml/2006/main",
       "http://purl.oclc.org/ooxml/presentationml/main",
     ],
-    mimeType:
-      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    mimeType: PPTX_MIME_TYPE,
   },
 } as const satisfies Record<DesktopEditFileType, DesktopEditFileTypeConfig>;
 

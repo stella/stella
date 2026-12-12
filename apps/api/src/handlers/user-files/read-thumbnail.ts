@@ -2,11 +2,10 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { userFileDeliveryQuerySchema } from "@stll/api-contract/user-file-url";
+import { linkDeliveryQuerySchema } from "@stll/api-contract/storage-link";
 
 import { chatThreads, userFiles } from "@/api/db/schema";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
-import { deliverUserFile } from "@/api/handlers/user-files/delivery";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedDownloadLink } from "@/api/lib/audited-download";
@@ -14,6 +13,7 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileThumbnailKey } from "@/api/lib/file-key";
+import { deliverStorageLink } from "@/api/lib/files/storage-link-delivery";
 import {
   callerDownloadSource,
   MAX_PRESIGNED_DOWNLOAD_URL_TTL_SECONDS,
@@ -29,7 +29,7 @@ const readUserFileThumbnail = createSafeRootHandler(
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "upload_mechanics" },
     params: v.object({ fileId: resourceIdSchema("userFile") }),
-    query: userFileDeliveryQuerySchema,
+    query: linkDeliveryQuerySchema,
   },
   async function* ({
     params: { fileId },
@@ -109,7 +109,7 @@ const readUserFileThumbnail = createSafeRootHandler(
       );
     }
 
-    return Result.ok(deliverUserFile(delivery, result));
+    return Result.ok(deliverStorageLink(delivery, result));
   },
 );
 

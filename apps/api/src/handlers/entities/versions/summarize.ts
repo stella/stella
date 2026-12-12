@@ -64,16 +64,16 @@ export const createVersionSummarize = (
   createSafeHandler(
     config,
     async function* ({
-      orgAIConfigStatus,
       modelAdmission,
       safeDb,
       workspaceId,
       params,
       session,
       user,
-      orgAIConfig,
-      managedAIResidency,
+      getOrgAISettings,
     }) {
+      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
+        await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

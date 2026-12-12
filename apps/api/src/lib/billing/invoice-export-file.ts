@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
   buildEso9Table,
@@ -26,7 +27,6 @@ import { toMajorUnits } from "@stll/money";
 import { exportAmountText } from "@/api/lib/billing/export-amount";
 import { buildXlsxExport } from "@/api/lib/views/table-export";
 import type { ExportTableInput } from "@/api/lib/views/table-export";
-import { XLSX_MIME_TYPE } from "@/api/mime-types";
 
 export const INVOICE_EXPORT_FORMATS = [
   "xlsx",

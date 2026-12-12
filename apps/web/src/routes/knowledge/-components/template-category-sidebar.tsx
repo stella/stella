@@ -15,7 +15,7 @@ import type {
   CategoryLabels,
   CategoryOps,
 } from "@/routes/knowledge/-components/category-sidebar";
-import { TEMPLATE_DRAG_MIME } from "@/routes/knowledge/-components/template-drag";
+import { TEMPLATE_DRAG_MIME_TYPE } from "@/routes/knowledge/-components/template-drag";
 
 // ── Types ────────────────────────────────────────────
 
@@ -107,7 +107,7 @@ export const TemplateCategorySidebar = ({
       categories={categories}
       permissions={{ canCreate, canUpdate, canDelete }}
       dragAndDrop={{
-        mime: TEMPLATE_DRAG_MIME,
+        mime: TEMPLATE_DRAG_MIME_TYPE,
         onAssign: onAssignCategory,
       }}
       labels={labels}

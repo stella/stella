@@ -13,10 +13,10 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createScopedDbMock,
@@ -65,9 +65,7 @@ const createContext = ({
     safeDb,
     scopedDb,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     params: { userId: "user_lead" },
     request: recorderBindings.request,
     route: "/v1/workspaces/:workspaceId/members/:userId" satisfies ApiRoutePath,

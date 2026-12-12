@@ -39,6 +39,7 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -430,7 +431,6 @@ import { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { isLocalDevOpen } from "@/api/runtime-mode";
 
 const COMPLETED_TURN_FOLLOW_UPS_FAILED = failureSink({
@@ -2791,10 +2791,6 @@ export const createSendMessage = (
       getWorkspaceAccess,
       headers,
       memberRole,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
       pinServerValidatedWorkspaceId,
       recordAuditEvent,
       request,
@@ -2804,11 +2800,8 @@ export const createSendMessage = (
       set,
       usageLane,
       user,
+      getOrgAISettings,
     }) {
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-        return Result.err(storedAIConfigUnreadableError());
-      }
-
       const requestedBody = transportBody.forwardedProps;
       const parentRunId =
         "parentRunId" in requestedBody ? requestedBody.parentRunId : undefined;
@@ -2827,6 +2820,16 @@ export const createSendMessage = (
             message: "Client disconnected before AI work started",
           }),
         );
+      }
+
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
       }
 
       yield* requireCloudChatAvailableUnlessAllLocalConsult({

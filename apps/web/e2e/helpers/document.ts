@@ -3,18 +3,18 @@ import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { apiGet, apiUploadDocx } from "./api";
 import type { TestWorkspace } from "./workspace";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const PDF_PATH = path.resolve(
   import.meta.dirname,
   "../../../api/src/lib/search/__fixtures__/mixed-3pages.pdf",
 );
 const DOCUMENT_FIXTURES = {
-  docx: { mimeType: DOCX_MIME, path: DOCX_PATH },
+  docx: { mimeType: DOCX_MIME_TYPE, path: DOCX_PATH },
   pdf: { mimeType: "application/pdf", path: PDF_PATH },
 };
 

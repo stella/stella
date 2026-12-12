@@ -1,6 +1,6 @@
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { fetchWithTimeout } from "@stll/fetch";
 
-import { PDF_MIME_TYPE } from "@/consts";
 import { apiUrl } from "@/lib/api-url";
 import { APIError } from "@/lib/errors/api";
 

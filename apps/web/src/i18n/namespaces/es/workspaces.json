@@ -366,6 +366,8 @@
         "inSync": "Sincronizado",
         "nobody": "Sin comprobar",
         "paused": "En pausa hasta que vuelvas a conectar tu cuenta de Microsoft.",
+        "pushBlocked": "La versión más reciente no se guardó en SharePoint porque el archivo estaba bloqueado o SharePoint estaba ocupado. Hay que volver a guardarla allí.",
+        "pushRefused": "El archivo cambió en SharePoint, y es posible que la versión más reciente de aquí no se haya guardado en él. Al buscar cambios, el archivo de SharePoint se añade como la versión más reciente.",
         "remoteAhead": "Hay una versión más reciente pendiente de añadir.",
         "remoteUnavailable": "La cuenta de Microsoft que mantiene este documento actualizado no encuentra el archivo. Puede que se haya movido, eliminado o dejado de compartir."
       },

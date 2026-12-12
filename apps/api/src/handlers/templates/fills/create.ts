@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   memberAIAccessError,
   storedAIConfigUnreadableError,
@@ -59,7 +61,6 @@ import {
   loadStoredTemplateSource,
 } from "@/api/lib/templates/template-fill-service";
 import { runAdmittedAiFill } from "@/api/lib/templates/template-fill-usage";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const fillToWorkspaceParamsSchema = workspaceParams({
   templateId: resourceIdSchema("template"),
@@ -127,9 +128,7 @@ const fillTemplateToWorkspace = createSafeHandler(
       workspaceId,
       params,
       body,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
+      getOrgAISettings,
       recordAuditEvent,
     } = snapshotOperationInput(context);
     const organizationId = session.activeOrganizationId;
@@ -178,34 +177,29 @@ const fillTemplateToWorkspace = createSafeHandler(
       actionKind: "templates.fill",
     });
 
-    // The fill service runs this only when the manifest declares AI fields,
-    // before any model call, so a deterministic fill never spends AI quota
-    // and stays open to every member. A member the organization does not
-    // admit to AI work is refused here, whichever key would serve the
-    // fields. The usage check is gated on a usable provider — org BYOK or
-    // the deployment's instance provider — because the generators below run
-    // the fast model in either case, so an instance-provider fill must still
-    // be quota-checked. A null org config flows through to the metering
-    // layer (instance-provider rate).
-    const checkUsage =
-      orgAIConfig || hasTanStackInstanceProvider()
-        ? async () => {
-            const authorization = await authorizeHandlerUsage({
-              metering: { actionType: "chat", modelTask: "short-text" },
-              organizationId,
-              orgAIConfig,
-              workspaceId,
-              userId: user.id,
-              safeDb,
-            });
-            if (Result.isError(authorization)) {
-              return authorization.error;
-            }
-            return await authorization.value.execute(() => null);
-          }
-        : undefined;
-    const accessError = memberAIAccessError(orgAIConfigStatus);
     const aiFill: AiFillAdmission<HandlerError> = async (fill) => {
+      const { orgAIConfig, managedAIResidency, orgAIConfigStatus } =
+        await getOrgAISettings();
+      // The fill service invokes this only for AI fields, before any model
+      // call. Keep deterministic fills free of AI admission and usage checks.
+      const checkUsage =
+        orgAIConfig || hasTanStackInstanceProvider()
+          ? async () => {
+              const authorization = await authorizeHandlerUsage({
+                metering: { actionType: "chat", modelTask: "short-text" },
+                organizationId,
+                orgAIConfig,
+                workspaceId,
+                userId: user.id,
+                safeDb,
+              });
+              if (Result.isError(authorization)) {
+                return authorization.error;
+              }
+              return await authorization.value.execute(() => null);
+            }
+          : undefined;
+      const accessError = memberAIAccessError(orgAIConfigStatus);
       if (managedAIResidency === null) {
         return {
           type: "refused",

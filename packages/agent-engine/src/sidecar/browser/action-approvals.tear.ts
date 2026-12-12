@@ -18,6 +18,8 @@ type TrackedReq = {
   requestId: string | null;
   site: string | null;
   sensitive: boolean;
+  acceptedDecision: "approve" | "approve_for_session" | "deny" | null;
+  firstFinishStatus: "completed" | "failed" | null;
   controller: AbortController;
   ticket: ApprovalTicket | null;
 };
@@ -58,6 +60,12 @@ type Snap = {
   reqCount: number;
   openReqIndices: number[];
   approvedTicketIndices: number[];
+  sensitiveAutoApproved: number[];
+  deniedApproved: number[];
+  finishedTickets: {
+    normalizedId: number;
+    expectedStatus: "succeeded" | "failed";
+  }[];
   events: { type: string; normalizedId?: number; status?: string }[];
 };
 
@@ -133,6 +141,8 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
         requestId: null,
         site: a.site,
         sensitive: a.sensitive,
+        acceptedDecision: null,
+        firstFinishStatus: null,
         controller,
         ticket: null,
       };
@@ -174,11 +184,15 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
     }
 
     if (a.op === "answer") {
-      const requestId = h.reqs.at(a.idx)?.requestId ?? null;
+      const rec = h.reqs.at(a.idx);
+      const requestId = rec?.requestId ?? null;
       if (requestId === null) {
         return { op: "answer", ok: false };
       }
       const ok = h.approvals.answer(requestId, a.decision);
+      if (ok && rec !== undefined) {
+        rec.acceptedDecision = a.decision;
+      }
       await flushMicrotasks();
       return { op: "answer", ok };
     }
@@ -200,9 +214,18 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
     }
 
     if (a.op === "finishTicket") {
-      const ticket = h.reqs.at(a.idx)?.ticket ?? null;
+      const rec = h.reqs.at(a.idx);
+      const ticket = rec?.ticket ?? null;
       if (ticket === null) {
         return { op: "finishTicket", ok: false };
+      }
+      if (
+        rec !== undefined &&
+        !h.streamClosed &&
+        ticket.decision !== "deny" &&
+        rec.firstFinishStatus === null
+      ) {
+        rec.firstFinishStatus = a.status;
       }
       ticket.finish(a.status);
       await flushMicrotasks();
@@ -221,6 +244,37 @@ const approvalsHost = host<ApprovalsHarness, Act, Reply, Snap>({
     approvedTicketIndices: h.reqs
       .filter((r) => r.ticket !== null && r.ticket.decision !== "deny")
       .map((r) => r.idx),
+    sensitiveAutoApproved: h.reqs
+      .filter(
+        (r) =>
+          r.sensitive &&
+          r.acceptedDecision !== "approve" &&
+          r.acceptedDecision !== "approve_for_session" &&
+          r.ticket !== null &&
+          r.ticket.decision !== "deny",
+      )
+      .map((r) => r.idx),
+    deniedApproved: h.reqs
+      .filter(
+        (r) =>
+          r.acceptedDecision === "deny" &&
+          r.ticket !== null &&
+          r.ticket.decision !== "deny",
+      )
+      .map((r) => r.idx),
+    finishedTickets: h.reqs.flatMap((r) =>
+      r.firstFinishStatus !== null && r.requestId !== null
+        ? [
+            {
+              normalizedId: normalizeId(h, r.requestId),
+              expectedStatus:
+                r.firstFinishStatus === "completed"
+                  ? ("succeeded" as const)
+                  : ("failed" as const),
+            },
+          ]
+        : [],
+    ),
     events: h.events.map((ev) => {
       if (ev.type === "approval.requested") {
         return {
@@ -366,6 +420,27 @@ export default test<
     }
     for (const count of completed.values()) {
       expect(count, "completed-at-most-once").toEqual(1);
+    }
+
+    // Sensitive requests are never auto-approved by settleAllowed(), and denied requests never produce approved tickets.
+    expect(
+      snap.sensitiveAutoApproved.length,
+      "sensitive-never-auto-approved",
+    ).toEqual(0);
+    expect(snap.deniedApproved.length, "denied-never-approved").toEqual(0);
+
+    // Every approved ticket first finished while stream was open emits its own completion with matching status.
+    const completedStatusById = new Map<number, string | undefined>();
+    for (const ev of snap.events) {
+      if (ev.type === "tool.completed" && ev.normalizedId !== undefined) {
+        completedStatusById.set(ev.normalizedId, ev.status);
+      }
+    }
+    for (const ft of snap.finishedTickets) {
+      expect(
+        completedStatusById.get(ft.normalizedId),
+        "finished-ticket-emits-matching-completion",
+      ).toEqual(ft.expectedStatus);
     }
 
     if (snap.streamClosed) {

@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
@@ -31,7 +32,6 @@ import { StyleSetPickerDialog } from "@/features/style-sets/style-set-picker-dia
 import type { StyleSelection } from "@/features/style-sets/style-set-picker-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
-import { DOCX_MIME } from "@/lib/consts";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -194,7 +194,7 @@ export const AddEntityMenu = ({
       entityId: response.data.entityId,
       label: response.data.fileName,
       fileName: response.data.fileName,
-      mimeType: DOCX_MIME,
+      mimeType: DOCX_MIME_TYPE,
       pdfFileId: null,
       workspaceId,
     });

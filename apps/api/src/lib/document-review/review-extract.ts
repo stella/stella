@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { JustificationContent } from "@/api/db/schema";
 import type {
   AiExtractablePropertyContent,
@@ -36,7 +38,6 @@ import type { PreparedInputFile } from "@/api/lib/workflow/generate-batch";
 import type { ResolvedFile } from "@/api/lib/workflow/generate-batch-shared";
 import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 // Non-persisting ASK extraction for the single-doc playbook review. It runs the
 // SAME AI extraction the batch workflow uses (file prep, batch schema, model

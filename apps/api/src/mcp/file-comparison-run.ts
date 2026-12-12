@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
  * content, and every object and row is deleted or expires.
  */
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { CompareResult } from "@stll/folio-core";
 import { sha256Base64ToHex } from "@stll/sha256";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -70,7 +71,6 @@ import { withTimeout } from "@/api/lib/with-timeout";
 import type { InternalToolErrorResult } from "@/api/mcp/tool-types";
 import { notFoundResult, structuredErrorResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const PREPARE_HINT =
   "Call prepare_file_comparison, PUT both files to the urls it returns, then " +

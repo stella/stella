@@ -1109,20 +1109,26 @@ describe("public law sitemap", () => {
   });
 
   test("document routes do not prefetch parent overview billing data", async () => {
-    const source = await readSource(
-      "apps/web/src/routes/_protected.workspaces/$workspaceId/$viewId.route.tsx",
-    );
+    const [workspaceSource, viewSource] = await Promise.all([
+      readSource(
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/route.tsx",
+      ),
+      readSource(
+        "apps/web/src/routes/_protected.workspaces/$workspaceId/$viewId.route.tsx",
+      ),
+    ]);
 
     // The document page comes from the route matches (see
-    // use-workspace-view-params.dom.test.tsx), read in beforeLoad.
-    expect(source).toContain(
-      "return { documentOnScreen: getCurrentWorkspaceDocument(matches) };",
+    // use-workspace-view-params.dom.test.tsx), read in the workspace layout
+    // beforeLoad so both layout loaders skip non-document prefetches.
+    expect(workspaceSource).toContain(
+      "documentOnScreen: getCurrentWorkspaceDocument(matches),",
     );
-    expect(source).toContain(
+    expect(viewSource).toContain(
       "const isDocumentRoute = context.documentOnScreen !== undefined;",
     );
-    expect(source).toContain("if (isDocumentRoute)");
-    expect(source).toContain("timeEntrySummaryOptions(");
+    expect(viewSource).toContain("if (isDocumentRoute)");
+    expect(viewSource).toContain("timeEntrySummaryOptions(");
   });
 
   test("public case-law list route preloads first page for SSR links", async () => {

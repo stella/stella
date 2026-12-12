@@ -2,6 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
@@ -34,7 +35,6 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 export { CREATE_MATTER_DOCUMENT_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 

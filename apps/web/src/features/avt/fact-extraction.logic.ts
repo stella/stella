@@ -6,6 +6,7 @@
 
 import { panic } from "better-result";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 
 import type {
@@ -13,7 +14,6 @@ import type {
   GenerationRunSummary,
 } from "@/features/avt/types";
 import { EXTRACTION_ERROR_KEYS } from "@/features/avt/types";
-import { DOCX_MIME, PDF_MIME } from "@/lib/consts";
 import type { WorkspaceFile } from "@/lib/workspaces/queries/entities";
 
 /** Documents one extraction reads, the start endpoint's cap. */
@@ -101,7 +101,7 @@ export const pickableDocuments = <T extends PickableDocument>(
   const matches = createSearchQueryMatcher(search);
   return files.filter(
     (file) =>
-      (file.mimeType === DOCX_MIME || file.mimeType === PDF_MIME) &&
+      (file.mimeType === DOCX_MIME_TYPE || file.mimeType === PDF_MIME_TYPE) &&
       matches(file.name ?? file.fileName),
   );
 };

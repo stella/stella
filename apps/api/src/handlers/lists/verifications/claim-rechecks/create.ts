@@ -92,18 +92,21 @@ const createClaimRecheck = createSafeHandler(
   async function* ({
     actionSignal,
     body,
-    managedAIResidency,
     modelAdmission,
-    orgAIConfig,
-    orgAIConfigStatus,
-    promptCachingEnabled,
     recordAuditEvent,
     request,
     safeDb,
     session,
     user,
     workspaceId,
+    getOrgAISettings,
   }) {
+    const {
+      managedAIResidency,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
     // Checked apart so the settings the grading needs narrow to readable.
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());

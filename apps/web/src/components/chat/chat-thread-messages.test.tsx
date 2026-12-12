@@ -23,6 +23,7 @@ import {
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   PROVIDER_SETUP_ERROR_CATALOGUE,
   PROVIDER_SETUP_ERROR_CODE,
@@ -51,7 +52,6 @@ import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { ChatThreadTestRouter } from "@/lib/chat-thread-test-router";
-import { PDF_MIME } from "@/lib/consts";
 import { APIError, toAPIError } from "@/lib/errors/api";
 import {
   ACTION_ADMISSION_ERROR_KEYS,
@@ -76,8 +76,11 @@ const RETRY_BUTTON = />Retry<\/(?:span><\/)?button>/u;
 const RETRY_BUTTONS = new RegExp(RETRY_BUTTON.source, "gu");
 const RESEND_BUTTON = />Resend<\/(?:span><\/)?button>/u;
 
-const withProviders = (children: ReactNode, savedSecretAvailable = false) => {
-  const queryClient = new QueryClient();
+const withProviders = (
+  children: ReactNode,
+  savedSecretAvailable = false,
+  queryClient = new QueryClient(),
+) => {
   if (savedSecretAvailable) {
     queryClient.setQueryData(["chat-saved-secret", "test-thread", "sample"], {
       available: true,
@@ -114,6 +117,18 @@ const renderWithProviders = (
   children: ReactNode,
   savedSecretAvailable = false,
 ) => renderToStaticMarkup(withProviders(children, savedSecretAvailable));
+
+/**
+ * The API files the rendered elements asked for storage links to: each
+ * eager element registers its link query, keyed by the file's API URL, as it
+ * renders. Read relative to the API root, `/v1/...`.
+ */
+const storageLinkPaths = (queryClient: QueryClient) =>
+  queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ["storage-link"] })
+    .map(({ queryKey }) => queryKey.at(1))
+    .map((url) => (typeof url === "string" ? new URL(url).pathname : url));
 
 const renderWithLoadedMarkdown = async (children: ReactNode) => {
   const stream = await renderToReadableStream(withProviders(children));
@@ -1581,7 +1596,10 @@ describe("chat thread messages", () => {
     expect(html).toContain("Open in editor");
   });
 
-  test("uses generated thumbnail URLs for image attachments with placeholders", () => {
+  // The test API is on another origin than the page: a sent picture draws
+  // its blur until the browser has the storage link, never the API URL an
+  // image request would send without the session cookie.
+  test("an image attachment with a generated thumbnail holds its blur until its link arrives", () => {
     const imagePart = {
       type: "image",
       source: {
@@ -1602,25 +1620,35 @@ describe("chat thread messages", () => {
       },
     ];
 
-    const html = renderWithProviders(
-      <ChatThreadMessages
-        activitySession={{ reportedUnknownActivityTypes: new Set<string>() }}
-        messages={chatMessages}
-        onAskUserSubmit={() => {}}
-        onCreateDocumentResolve={() => {}}
-        onOpenCreatedDocument={() => {}}
-        streamdownComponents={{
-          a: ({ children, ...props }) => <a {...props}>{children}</a>,
-        }}
-      />,
+    const queryClient = new QueryClient();
+    const html = renderToStaticMarkup(
+      withProviders(
+        <ChatThreadMessages
+          activitySession={{ reportedUnknownActivityTypes: new Set<string>() }}
+          messages={chatMessages}
+          onAskUserSubmit={() => {}}
+          onCreateDocumentResolve={() => {}}
+          onOpenCreatedDocument={() => {}}
+          streamdownComponents={{
+            a: ({ children, ...props }) => <a {...props}>{children}</a>,
+          }}
+        />,
+        false,
+        queryClient,
+      ),
     );
 
-    expect(html).toContain("/v1/user-files/file_test123/thumbnail");
-    expect(html).toContain("background-image");
-    expect(html).toContain("data:image/png;base64,AAAA");
-    expect(html).toContain('aria-label="Preview: evidence.png"');
+    // The card's picture is the file's generated thumbnail, not its bytes.
+    expect(storageLinkPaths(queryClient)).toEqual([
+      "/v1/user-files/file_test123/thumbnail",
+    ]);
+
+    expect(html).toMatch(
+      /<span aria-label="evidence.png"[^>]*role="img"[^>]*background-image:url\(&quot;data:image\/png;base64,AAAA&quot;\)/u,
+    );
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("/v1/user-files/file_test123");
     expect(html).not.toContain('target="_blank"');
-    expect(html).not.toContain('href="/v1/user-files/file_test123/content"');
   });
 
   describe("a sent PDF", () => {
@@ -1630,41 +1658,55 @@ describe("chat thread messages", () => {
         source: {
           type: "url",
           value: "stella://file::file_lease",
-          mimeType: PDF_MIME,
+          mimeType: PDF_MIME_TYPE,
         },
         metadata,
       }) as const;
-    const renderSent = (part: ReturnType<typeof pdfPart>) =>
-      renderWithProviders(
-        <ChatThreadMessages
-          activitySession={{ reportedUnknownActivityTypes: new Set<string>() }}
-          messages={[{ id: "message-A", parts: [part], role: "user" }]}
-          onAskUserSubmit={() => {}}
-          onCreateDocumentResolve={() => {}}
-          onOpenCreatedDocument={() => {}}
-          streamdownComponents={{
-            a: ({ children, ...props }) => <a {...props}>{children}</a>,
-          }}
-        />,
+    const renderSent = (
+      part: ReturnType<typeof pdfPart>,
+      queryClient = new QueryClient(),
+    ) =>
+      renderToStaticMarkup(
+        withProviders(
+          <ChatThreadMessages
+            activitySession={{
+              reportedUnknownActivityTypes: new Set<string>(),
+            }}
+            messages={[{ id: "message-A", parts: [part], role: "user" }]}
+            onAskUserSubmit={() => {}}
+            onCreateDocumentResolve={() => {}}
+            onOpenCreatedDocument={() => {}}
+            streamdownComponents={{
+              a: ({ children, ...props }) => <a {...props}>{children}</a>,
+            }}
+          />,
+          false,
+          queryClient,
+        ),
       );
 
-    test("with a generated first page shows it on a card that opens the file", () => {
+    test("with a generated first page shows its blur on a card that opens the file", () => {
+      const queryClient = new QueryClient();
       const html = renderSent(
         pdfPart({
           filename: "Nájemní smlouva.pdf",
           placeholder: "data:image/png;base64,AAAA",
         }),
+        queryClient,
       );
 
       expect(html).toContain('data-attachment-thumbnail-card="pdf"');
-      expect(html).toMatch(
-        /<img alt="Nájemní smlouva.pdf"[^>]*src="[^"]*\/v1\/user-files\/file_lease\/thumbnail"/u,
-      );
+      expect(storageLinkPaths(queryClient)).toEqual([
+        "/v1/user-files/file_lease/thumbnail",
+      ]);
+      expect(html).toContain(">PDF</span>");
+      expect(html).not.toContain("<img");
+      expect(html).not.toContain("/v1/user-files/file_lease/thumbnail");
       expect(html).toContain("data:image/png;base64,AAAA");
+      // Opening it is a top-level navigation, which carries the cookie.
       expect(html).toMatch(
         /<a [^>]*aria-label="Nájemní smlouva.pdf"[^>]*href="[^"]*\/v1\/user-files\/file_lease\/content"[^>]*target="_blank"/u,
       );
-      expect(html).toContain(">PDF</span>");
       expect(html).not.toContain('data-chip-kind="file"');
     });
 

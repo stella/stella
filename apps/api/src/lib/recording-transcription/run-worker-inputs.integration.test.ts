@@ -20,6 +20,8 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { member } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import { recordingTranscriptionRuns, workspaceMembers } from "@/api/db/schema";
@@ -35,7 +37,6 @@ import { processRecordingTranscriptionRun } from "@/api/lib/recording-transcript
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedRecordingTranscriptionRunId } from "@/api/lib/safe-id-boundaries";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

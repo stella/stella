@@ -14,6 +14,7 @@ import { useTranslations } from "use-intl";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
@@ -64,7 +65,6 @@ import { STATE_META } from "@/features/avt/types";
 import { useClaimGapActions } from "@/features/avt/use-claim-gap-actions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { PDF_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
@@ -445,7 +445,8 @@ const AddFactForm = ({
   const fixed = pending || resume !== null;
   const [errors, setErrors] = React.useState<FormErrors>({});
   const isPdf =
-    files.find((file) => file.entityId === documentId)?.mimeType === PDF_MIME;
+    files.find((file) => file.entityId === documentId)?.mimeType ===
+    PDF_MIME_TYPE;
   // A page is a whole number from 1; blank means the whole document.
   const pageNumber =
     page === ""

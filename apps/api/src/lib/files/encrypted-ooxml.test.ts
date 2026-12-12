@@ -2,6 +2,11 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import path from "node:path";
 
+import {
+  DOCX_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty } from "@stll/property-testing";
 
@@ -12,11 +17,6 @@ import {
   OOXML_MIME_TYPES,
   probeEncryptedOoxml,
 } from "@/api/lib/files/encrypted-ooxml";
-import {
-  DOCX_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 import { buildCompoundFile } from "./compound-file.test-fixture";

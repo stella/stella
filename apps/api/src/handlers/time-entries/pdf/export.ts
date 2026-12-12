@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and } from "drizzle-orm";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { MoneyTotals, timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
@@ -19,7 +20,6 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { exportAmountText } from "@/api/lib/billing/export-amount";
 import { LIMITS } from "@/api/lib/limits";
 import { readOrganizationTimeZone } from "@/api/lib/organization-time-zone";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 /**
  * Generates a minimal PDF timesheet report using raw PDF syntax.

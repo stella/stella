@@ -1,6 +1,7 @@
 import { type InferOk, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { Paragraph } from "@stll/docx-core/model";
 import {
   createDocx,
@@ -11,7 +12,6 @@ import { readBilingualDocx } from "@stll/folio-core/server";
 
 import { entities, fields } from "@/api/db/schema";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type {
   createEntityFromBuffer,
@@ -19,7 +19,7 @@ import type {
 } from "@/api/lib/entities/create-from-buffer";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
@@ -172,10 +172,9 @@ const createContext = (body: Partial<Ctx["body"]> = {}): Ctx =>
     getActiveWorkspaceIds: async () => [workspaceId],
     getAccessibleWorkspaces: async () => [],
     getWorkspaceAccess: async () => null,
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: true,
+    getOrgAISettings: createTestOrgAISettingsGetter({
+      promptCachingEnabled: true,
+    }),
     request: new Request("http://localhost/entities/test/bilingual"),
     route: "/v1/entities/:workspaceId/bilingual" satisfies ApiRoutePath,
   });

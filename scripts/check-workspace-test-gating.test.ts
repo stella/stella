@@ -105,23 +105,27 @@ test("the list names exactly the uncollected files", () => {
 test("tear model files require a tear test collector reached from test", () => {
   const files = [
     "packages/a/src/cache.tear.ts",
+    "packages/a/src/sync.system.ts",
     "packages/b/src/gov.tear.ts",
+    "packages/b/src/doorbell.tear.ts",
+    "packages/b/src/other.tear.ts",
     "packages/c/src/orphan.tear.ts",
+    "packages/c/src/orphan.system.ts",
   ];
   const packages = [
     {
       dir: "packages/a",
       scripts: {
-        test: "bun test src && bun run test:tear",
-        "test:tear": "bun --bun tear test --seed 20260901 --runs 100",
+        test: "bun run test:tear && bun test src",
+        "test:tear": "bun --env-file=.env.example ../../scripts/run-tear.ts",
       },
     },
     {
       dir: "packages/b",
       scripts: {
-        test: "bun test src && bun run test:tear",
+        test: "bun run test:tear && bun test src",
         "test:tear":
-          "bun --bun tear test src/gov.tear.ts --seed 20260901 --runs 100",
+          "NODE_ENV=test STELLA_LOCAL_DEV=1 bun ../../scripts/run-tear.ts src/gov.tear.ts src/doorbell.tear.ts",
       },
     },
     {
@@ -138,7 +142,11 @@ test("tear model files require a tear test collector reached from test", () => {
       collectorsFor: (workspace) =>
         scriptCollectors(workspace, "test", workspace.dir),
     }),
-  ).toEqual(["packages/c/src/orphan.tear.ts"]);
+  ).toEqual([
+    "packages/b/src/other.tear.ts",
+    "packages/c/src/orphan.system.ts",
+    "packages/c/src/orphan.tear.ts",
+  ]);
 });
 
 const LEDGER = "scripts/ungated-workspace-tests-ledger.json";

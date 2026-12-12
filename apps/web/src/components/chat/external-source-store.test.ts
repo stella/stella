@@ -113,3 +113,25 @@ test("equivalent source records preserve state and nested changes refresh it", (
     ).toMatchObject(updated);
   }
 });
+
+test("replaying conflicting publisher aliases preserves subscribers and decision lookup order", () => {
+  const { registerSources, getDecisionSource } =
+    useExternalSourceStore.getState();
+  const [firstSource, secondSource] = ["first", "second"].map((title) => ({
+    title,
+    url: `/${title}`,
+    sourceUrl: "https://publisher.example.test/shared",
+    caseLawDecision: { decisionId: "shared", caseNumber: title },
+  }));
+  if (firstSource === undefined || secondSource === undefined) {
+    throw new Error("Expected two test sources");
+  }
+  const sources = [firstSource, secondSource];
+  registerSources(sources);
+  const before = useExternalSourceStore.getState();
+  expect(getDecisionSource("shared")?.title).toBe("first");
+  registerSources(structuredClone(sources));
+  expect(useExternalSourceStore.getState()).toBe(before);
+  registerSources([{ ...firstSource, title: "updated" }]);
+  expect(getDecisionSource("shared")?.title).toBe("updated");
+});

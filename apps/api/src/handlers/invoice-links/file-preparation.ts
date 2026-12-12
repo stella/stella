@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { loadLinkedInvoiceData } from "@/api/handlers/invoice-links/document";
 import type { buildLinkedEInvoice } from "@/api/handlers/invoice-links/e-invoice";
 import type { InvoiceLinkCaller } from "@/api/handlers/invoice-links/link-access";
@@ -11,7 +13,6 @@ import {
 } from "@/api/lib/billing/invoice-pdf/document";
 import type { InvoicePdfRenderer } from "@/api/lib/billing/invoice-pdf/document";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 export const INVOICE_LINK_FILES = ["pdf", "e_invoice"] as const;
 export type InvoiceLinkFile = (typeof INVOICE_LINK_FILES)[number];

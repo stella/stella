@@ -49,12 +49,15 @@ const generateBoundingBoxes = createSafeHandler(
     session,
     workspaceId,
     body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    promptCachingEnabled,
     request,
+    getOrgAISettings,
   }) {
+    const {
+      managedAIResidency,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());
     }

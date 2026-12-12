@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { OFFICE_ARCHIVE_FORMATS } from "@stll/docx-utils/office-formats";
 
@@ -10,7 +11,6 @@ import {
   scanUpload,
 } from "@/api/lib/file-scan/scan-upload";
 import { scanErrorForHandler } from "@/api/lib/file-scan/scan-upload-handler";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 
 import { attachedTemplateScanner } from "./attached-template";

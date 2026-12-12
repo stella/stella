@@ -7,9 +7,9 @@ import {
   generatedVisualInputSchema,
   generatedVisualPageSchema,
 } from "@stll/api-contract/generated-visual";
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { chatThreads, userFiles } from "@/api/db/schema";
-import { TEXT_PLAIN_MIME_TYPE } from "@/api/handlers/chat/attachment-validation";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { prepareGeneratedVisual } from "@/api/handlers/visual-sandbox/prepare";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
@@ -109,7 +109,7 @@ export const createReadUserFileVisual = (readObject = readStoredFile) =>
         try: async () =>
           await readObject({
             key: s3Key,
-            mimeType: TEXT_PLAIN_MIME_TYPE,
+            mimeType: PLAIN_TEXT_MIME_TYPE,
             maxBytes: STORED_VISUAL_BYTES,
             signal: request.signal,
           }),

@@ -23,6 +23,8 @@ import {
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   documentReviewRuns,
   documentTypes,
@@ -47,7 +49,6 @@ import type {
 } from "@/api/lib/workflow/playbook-positions";
 import { PLAYBOOK_VERSION_SOURCE } from "@/api/lib/workflow/playbook-positions";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   memberSafeDb,
   memberScopedDb,

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { apiDelete, apiUploadTemplate } from "../helpers/api";
 import { expect, test } from "../helpers/test";
 import {
@@ -10,8 +12,6 @@ import {
   PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
 } from "../helpers/wait-budgets";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const FIT_DOCX_PATH = path.resolve(
   import.meta.dirname,
@@ -31,7 +31,7 @@ test.describe("Template Studio", () => {
       const uploadedTemplate = await apiUploadTemplate(request, {
         file: {
           name: "template-studio-fit-e2e.docx",
-          mimeType: DOCX_MIME,
+          mimeType: DOCX_MIME_TYPE,
           buffer: await readFile(FIT_DOCX_PATH),
         },
         name: templateName,
@@ -122,7 +122,7 @@ test.describe("Template Studio", () => {
       const template = await apiUploadTemplate(request, {
         file: {
           name: "template-studio-e2e.docx",
-          mimeType: DOCX_MIME,
+          mimeType: DOCX_MIME_TYPE,
           buffer: docxBuffer,
         },
         name: templateName,

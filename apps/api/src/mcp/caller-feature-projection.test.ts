@@ -235,7 +235,7 @@ for (const transport of [
             }),
           )["result"];
         } else {
-          const handlerCtx = await capabilityHandlerContext({
+          const handlerCtx = capabilityHandlerContext({
             context,
             capabilityId: capability,
             request: context.request,

@@ -6,7 +6,9 @@
  */
 
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
+
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   documentReviewParties,
@@ -20,9 +22,9 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { detectReviewParties } from "@/api/lib/document-review/parties";
 import type { fetchAndPrepareReviewFiles } from "@/api/lib/document-review/prepare-review-files";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   createTestHandlerContext,
+  createTestOrgAISettingsGetter,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
 import {
@@ -143,17 +145,7 @@ const createHarness = ({
     },
   });
 
-  const context = createTestHandlerContext<
-    Extract<
-      ReviewPartiesCtx,
-      {
-        orgAIConfigStatus: Exclude<
-          ReviewPartiesCtx["orgAIConfigStatus"],
-          "unreadable"
-        >;
-      }
-    >
-  >({
+  const context = createTestHandlerContext<ReviewPartiesCtx>({
     audit: NO_AUDIT,
     body: { mode, target: { entityId: ENTITY_ID, fileFieldId: FIELD_ID } },
     workspaceId: WORKSPACE_ID,
@@ -164,9 +156,6 @@ const createHarness = ({
     },
     user: { id: USER_ID },
     orgAIConfig,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
   });
 
   return {
@@ -199,8 +188,12 @@ describe("reviewParties", () => {
     // A cached read must work even when model admission is unavailable.
     const context = {
       ...harness.context,
-      orgAIConfig: null,
-      orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ownKeyRequired,
+      getOrgAISettings: mock(
+        createTestOrgAISettingsGetter({
+          orgAIConfig: null,
+          orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ownKeyRequired,
+        }),
+      ),
     };
     let modelCalls = 0;
     let fileCalls = 0;
@@ -220,6 +213,7 @@ describe("reviewParties", () => {
       type: "not-detected",
       entityVersionId: ENTITY_VERSION_ID,
     });
+    expect(context.getOrgAISettings).not.toHaveBeenCalled();
     expect(modelCalls).toBe(0);
     expect(fileCalls).toBe(0);
     expect(writtenTables).toEqual([]);

@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { organization } from "@/api/db/auth-schema";
 import {
   entities,
@@ -14,7 +16,6 @@ import { createSafeDb } from "@/api/db/scoped";
 import listFiles from "@/api/handlers/entities/files/list";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   createTestHandlerContext,

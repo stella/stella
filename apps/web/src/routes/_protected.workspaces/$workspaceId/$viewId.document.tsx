@@ -1,13 +1,15 @@
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   documentReviewPartiesOptions,
   documentReviewRunsOptions,
 } from "@/components/ai-suggestions/document-review-queries";
 import { DOCUMENT_PANE_SEARCH_VALUES } from "@/components/inspector/document-pane";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { DOCX_MIME, getNativeOfficeViewerFormat } from "@/lib/consts";
+import { getNativeOfficeViewerFormat } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { documentPropertiesOptions, fileOptions } from "@/lib/files/queries";
 import { PDF_COLOR_MODES } from "@/lib/pdf/pdf-color-mode";
@@ -25,7 +27,6 @@ import { routePresentation } from "@/routes/-route-presentation";
 
 import { DocumentPage } from "./-$viewId.document.page";
 import { DocumentPagePending } from "./-$viewId.document.pending";
-import { loadDocumentEntityWithChatPrefetch } from "./-document-loader";
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/$viewId/document",
@@ -60,7 +61,11 @@ export const Route = createFileRoute(
   },
   // The entity query is keyed on the `entity` search param, so the loader must
   // re-run when it changes; `field` gates whether the detail view mounts at all.
-  loaderDeps: ({ search }) => ({ entity: search.entity, field: search.field }),
+  loaderDeps: ({ search }) => ({
+    entity: search.entity,
+    field: search.field,
+    pane: search.pane,
+  }),
   loader: async ({ context, params, deps }) => {
     // Mirror the component guard: the entity query only runs when both `entity`
     // and `field` are present (otherwise the route redirects without mounting
@@ -69,29 +74,10 @@ export const Route = createFileRoute(
     if (!deps.entity || !deps.field) {
       return;
     }
-    const entityId = deps.entity;
-
-    const entityPromise = loadDocumentEntityWithChatPrefetch({
-      activeOrganizationId: context.user.activeOrganizationId,
-      captureError: (error: unknown) => {
-        getAnalytics().captureError(error, {
-          fingerprintKey:
-            "workspaces.workspaceId.viewId.document.loader:failure",
-          scope: {
-            type: "request",
-            method: "GET",
-            routeTemplate:
-              "/_protected/workspaces/$workspaceId/$viewId/document",
-          },
-        });
-      },
-      loadEntity: async () =>
-        await ensureRouteQueryData(
-          context.queryClient,
-          entityOptions(params.workspaceId, entityId),
-        ),
-      queryClient: context.queryClient,
-    });
+    const entityPromise = ensureRouteQueryData(
+      context.queryClient,
+      entityOptions(params.workspaceId, deps.entity),
+    );
 
     // Versions power the inspector and field switching. Start the request at
     // navigation time alongside the entity read so direct document links do
@@ -167,7 +153,8 @@ export const Route = createFileRoute(
     // instead of firing on the editor's mount. DOCX fields only; other field
     // types never mount the review surface.
     const isDocxField =
-      field?.content.type === "file" && field.content.mimeType === DOCX_MIME;
+      field?.content.type === "file" &&
+      field.content.mimeType === DOCX_MIME_TYPE;
     if (isDocxField) {
       detached(
         prefetchRouteQuery(
@@ -191,9 +178,12 @@ export const Route = createFileRoute(
         ),
         "document.prefetch",
       );
+    }
 
-      // Opening the document reads only an existing answer. Detection starts
-      // when the reviewer opens the launcher and sees "We act for".
+    // Both pane links open review immediately. Otherwise the facet reads
+    // history on mount and only its launcher asks for parties.
+    const opensReview = isDocxField && deps.pane !== undefined;
+    if (opensReview) {
       detached(
         prefetchRouteQuery(
           context.queryClient,
@@ -283,7 +273,7 @@ export const Route = createFileRoute(
 
     const rendersInPdfViewer =
       field?.content.type === "file" &&
-      field.content.mimeType !== DOCX_MIME &&
+      field.content.mimeType !== DOCX_MIME_TYPE &&
       officeViewerFormat === null;
     if (rendersInPdfViewer) {
       // Warm the file query without blocking route commit: a large PDF
@@ -310,7 +300,7 @@ export const Route = createFileRoute(
       );
     }
 
-    if (isDocxField) {
+    if (opensReview) {
       // Resolve history before route commit: it seeds the latest run detail
       // and decides which review to restore. Noncritical reads above start
       // before this gate; only DOCX fields mount the review facet.

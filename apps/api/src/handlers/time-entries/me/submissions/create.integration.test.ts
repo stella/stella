@@ -21,13 +21,13 @@ import list from "@/api/handlers/time-entries/approval-queue/list";
 import returnEntry from "@/api/handlers/time-entries/approval-queue/return";
 import listMyTimeEntries from "@/api/handlers/time-entries/me/list";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import type { TimeSubmitOutcome } from "@/api/lib/billing/time-entry-submission";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   enrolledTimeBillingSnapshot,
@@ -481,9 +481,7 @@ describe("invoice prefill", () => {
         getAccessibleWorkspaces: async () => [
           { id: ids.wsA2, status: "active" },
         ],
-        orgAIConfig: null,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-        promptCachingEnabled: false,
+        getOrgAISettings: createTestOrgAISettingsGetter(),
       }),
     );
     const prefilled = JSON.stringify(prefill);

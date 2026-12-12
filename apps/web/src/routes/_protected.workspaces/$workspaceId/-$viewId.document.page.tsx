@@ -26,6 +26,12 @@ import { useTaskDisplayName } from "@stll/ui/task-name";
 import "@stll/folio-react/editor.css";
 
 import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
+import {
   useExternalSyncEffect,
   useLatestCallback,
   useLayoutSyncEffect,
@@ -68,13 +74,7 @@ import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-ju
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
-import {
-  DOCX_MIME,
-  getNativeOfficeViewerFormat,
-  PDF_MIME,
-  PPTX_MIME,
-  XLSX_MIME,
-} from "@/lib/consts";
+import { getNativeOfficeViewerFormat } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
@@ -575,10 +575,10 @@ function RouteComponentInner({
   const activeFile = activeFileContent ?? resolvedVersionFile;
   const activeMimeType = activeFile?.mimeType;
   const isPDFPageOrganizerOpen =
-    pdfMode === "organize" && activeMimeType === PDF_MIME;
+    pdfMode === "organize" && activeMimeType === PDF_MIME_TYPE;
   const activePdfFileId = activeFileContent?.pdfFileId ?? null;
   const activeFileLabel = activeFile?.fileName ?? fieldId;
-  const isDocxFile = activeMimeType === DOCX_MIME;
+  const isDocxFile = activeMimeType === DOCX_MIME_TYPE;
   // Signing from the page editor outlives it: saving first replaces the
   // version, which remounts the editor, and the signing must go on.
   const pdfSignTarget = resolvePdfSignTarget({
@@ -791,7 +791,7 @@ function RouteComponentInner({
               fieldId={fieldId}
               file={activeFile}
               onEditPages={
-                activeMimeType === PDF_MIME
+                activeMimeType === PDF_MIME_TYPE
                   ? () => setIsPDFPageOrganizerOpen(true)
                   : undefined
               }
@@ -1129,8 +1129,8 @@ const ACCEPTED_MIME_TYPES = {
   "application/pdf": true,
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": true,
   "application/msword": true,
-  [PPTX_MIME]: true,
-  [XLSX_MIME]: true,
+  [PPTX_MIME_TYPE]: true,
+  [XLSX_MIME_TYPE]: true,
 } as const;
 
 type VersionDropZoneProps = React.PropsWithChildren<{

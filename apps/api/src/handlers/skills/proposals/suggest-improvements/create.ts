@@ -160,24 +160,22 @@ export const createSuggestSkillImprovements = (
     config,
     async function* ({
       body,
-      managedAIResidency,
       modelAdmission,
-      orgAIConfig,
-      orgAIConfigStatus,
       params,
-      promptCachingEnabled,
       recordAuditEvent,
       safeDb,
       session,
       user,
+      getOrgAISettings,
     }) {
-      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+      const orgAISettings = await getOrgAISettings();
+      if (orgAISettings.orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }
       yield* requireTanStackAIAvailableForTask({
         dataClass: "customer",
-        configStatus: orgAIConfigStatus,
-        orgConfig: orgAIConfig,
+        configStatus: orgAISettings.orgAIConfigStatus,
+        orgConfig: orgAISettings.orgAIConfig,
         task: "short-text",
       });
 
@@ -250,7 +248,7 @@ export const createSuggestSkillImprovements = (
         },
         feature: "skills.suggest_improvements",
         modelTask: "short-text",
-        orgAIConfig,
+        orgAIConfig: orgAISettings.orgAIConfig,
         modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
         properties: { organization_id: session.activeOrganizationId },
         traceId: Bun.randomUUIDv7(),
@@ -267,13 +265,13 @@ export const createSuggestSkillImprovements = (
               maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
               task: "short-text",
               serviceTier: "flex",
-              orgAIConfig,
-              managedAIResidency,
+              orgAIConfig: orgAISettings.orgAIConfig,
+              managedAIResidency: orgAISettings.managedAIResidency,
               organizationId: session.activeOrganizationId,
               tenantWorkspaceIds: [],
               analytics: aiAnalytics,
               caching: resolveCaching({
-                promptCachingEnabled,
+                promptCachingEnabled: orgAISettings.promptCachingEnabled,
                 task: "short-text",
                 scopeKey: `${session.activeOrganizationId}:skills:${params.skillId}:suggest`,
               }),

@@ -134,6 +134,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
+import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 
@@ -1277,7 +1278,14 @@ const useCachedReaderAnnotationMark = (
 ): ReaderAnnotationMark | null => {
   const queryClient = useQueryClient();
   const rows = useSyncExternalStore(
-    (onStoreChange) => queryClient.getQueryCache().subscribe(onStoreChange),
+    (onStoreChange) =>
+      annotationId === null
+        ? () => undefined
+        : subscribeQueryCacheKey({
+            queryClient,
+            queryKey: readerAnnotationKeys.all,
+            onStoreChange,
+          }),
     () =>
       annotationId === null
         ? undefined

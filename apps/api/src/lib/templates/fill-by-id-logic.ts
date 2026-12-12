@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
 /**
  * `templates.fills.download`'s fill logic, factored out of the endpoint module
@@ -32,7 +34,6 @@ import {
 } from "@/api/lib/templates/template-fill-service";
 import { buildTemplateFillAiWiring } from "@/api/lib/templates/template-fill-usage";
 import { scanTemplateOutput } from "@/api/lib/templates/validate-template-output";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 export type FillByIdLogicProps = {
   safeDb: SafeDb;

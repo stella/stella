@@ -39,7 +39,6 @@ import updateThreadModel from "@/api/handlers/chat/update-thread-model";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { unwrapStatus } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -61,6 +60,7 @@ import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import {
   createTestHandlerContext,
+  createTestOrgAISettingsGetter,
   type TestHandlerContextOverrides,
 } from "@/api/tests/helpers/handler-context";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
@@ -478,11 +478,10 @@ export const createFirstSendHarness = async ({
         getWorkspaceAccess: async (id: SafeId<"workspace">) =>
           id === ids.wsA1 || id === ids.wsA2 ? { id, status: "active" } : null,
         memberRole: sessionMemberRole("owner"),
-        orgAIConfig: FIRST_SEND_ORG_AI_CONFIG,
-        orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-        managedAIResidency: "eu" as const,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: FIRST_SEND_ORG_AI_CONFIG,
+        }),
         pinServerValidatedWorkspaceId: () => false,
-        promptCachingEnabled: false,
         recordAuditEvent: async () => undefined,
         request: new Request("http://localhost/v1/chat"),
         route: "/v1/chat" satisfies ApiRoutePath,

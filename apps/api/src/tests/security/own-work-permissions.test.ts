@@ -27,7 +27,6 @@ import sharepointOAuthCallback from "@/api/handlers/sharepoint/oauth-callback";
 import listSharepointSites from "@/api/handlers/sharepoint/sites/list";
 import sharepointConnectionStatus from "@/api/handlers/sharepoint/status";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { MemberRole } from "@/api/lib/member-roles";
@@ -35,6 +34,7 @@ import {
   hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
@@ -104,10 +104,7 @@ const contextForRole = (role: MemberRole) => ({
   getActiveWorkspaceIds: async () => [],
   getAccessibleWorkspaces: async () => [],
   getWorkspaceAccess: async () => null,
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  managedAIResidency: "eu" as const,
-  promptCachingEnabled: false,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: async () => undefined,
   createAuditRecorder: () => async () => undefined,
 });

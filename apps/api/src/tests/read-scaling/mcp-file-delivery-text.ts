@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { ScopedDb } from "@/api/db/safe-db";
 import { fileComparisonUploads } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
@@ -13,7 +15,6 @@ import {
   READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION,
 } from "@/api/mcp/file-delivery-text-tool";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { mcpToolArgs } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";

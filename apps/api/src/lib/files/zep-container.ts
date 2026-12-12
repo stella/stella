@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { ZipEntry } from "@/api/lib/file-scan/zip";
 import type { ContainerMember } from "@/api/lib/files/asic-preview-worker";

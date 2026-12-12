@@ -1,5 +1,17 @@
 # @stll/cli
 
+## 9.3.3
+
+### Patch Changes
+
+- [#10889](https://github.com/stella/stella/pull/10889) [`e5b1c4d`](https://github.com/stella/stella/commit/e5b1c4d94d5cdcadc219901d04446b859d78591e) Thanks [@andreadorizza](https://github.com/andreadorizza)! - `capability sharepoint links-push` describes its guard as it works: the upload opens only on the file as the document last took it, and a file that changed before then is refused.
+
+## 9.3.2
+
+### Patch Changes
+
+- [#10847](https://github.com/stella/stella/pull/10847) [`1dcc7c0`](https://github.com/stella/stella/commit/1dcc7c01b006f7d6db265eb7688029b1e0cd7694) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Defer leaf command full help description generation until help text is accessed.
+
 ## 9.3.1
 
 ### Patch Changes

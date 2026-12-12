@@ -499,7 +499,7 @@ export const createSystemOneClient = ({
         }
       }
       const body = serializeSystemOneRequest({ state, model, questions });
-      const bodyBytes = new TextEncoder().encode(body).byteLength;
+      const bodyBytes = Buffer.byteLength(body);
       if (bodyBytes > SYSTEM_ONE_MAX_REQUEST_BYTES) {
         return Result.err(
           new SystemOneError({

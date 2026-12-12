@@ -1,13 +1,14 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
 import { zipNameCodePageFor } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import { normalizeMimeType } from "@/api/lib/search/extractable-mime-types";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 export const FILE_DELIVERY_TEXT_MAX_BYTES =
   LIMITS.documentProcessingInlineMaxBytes;

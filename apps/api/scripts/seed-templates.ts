@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import type { FieldMeta } from "@stll/docx-engine/types";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
@@ -42,7 +43,6 @@ import { deriveManifestFromDocx } from "@/api/lib/docx/derived-manifest";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { requireLocalDevOpen } from "@/api/runtime-mode";
 
 import { EN_SEED_CONTENT } from "./seed-content/en";

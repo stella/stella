@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
-
-import type { FieldContent } from "@/api/db/schema-validators";
 import {
   PDF_MIME_TYPE,
   PPTX_MIME_TYPE,
   XLSX_MIME_TYPE,
-} from "@/api/mime-types";
+} from "@stll/api-contract/mime-types";
+
+import type { FieldContent } from "@/api/db/schema-validators";
 
 import {
   getActiveFileModelBinding,

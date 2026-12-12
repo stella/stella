@@ -23,6 +23,7 @@ import type {
 import { PROPERTY_SORT_KINDS } from "@stll/api-contract";
 import type { EntityContextReference } from "@stll/api-contract/entity-reference";
 import { ENTITY_VIEW_ROW_KIND } from "@stll/api-contract/entity-views";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { ConditionNode } from "@stll/conditions";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -102,7 +103,6 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { typedPgArray } from "@/api/lib/search/sql";
 import type { ViewSort } from "@/api/lib/views-schema";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 export const ENTITY_LIST_TEXT_MAX_LENGTH = 512;
 

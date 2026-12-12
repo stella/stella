@@ -87,13 +87,16 @@ await mock.module("pdfjs-dist", () => ({
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { ChatAttachmentChip, ChatDraftAttachmentChips } =
   await import("./chat-draft-attachment-chips");
 const { THUMBNAIL_CARD_SIZE_PX } = await import("./chat-image-attachment");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
-const { DOCX_MIME, PDF_MIME } = await import("@/lib/consts");
+const { DOCX_MIME_TYPE, PDF_MIME_TYPE } =
+  await import("@stll/api-contract/mime-types");
 const en = (await import("@/i18n/langs/en.json")).default;
 const cs = (await import("@/i18n/langs/cs.json")).default;
 const ar = (await import("@/i18n/langs/ar.json")).default;
@@ -124,16 +127,18 @@ for (const [locale, messages] of Object.entries(locales)) {
     const text =
       "\r\n  \t\r\n  První neprázdný řádek  \r\n\t<text> & العربية\n\n";
     const view = render(
-      <IntlProvider locale={locale} messages={messages}>
-        <TooltipProvider>
-          <div dir={locale === "ar" ? "rtl" : "ltr"}>
-            <ChatAttachmentChip
-              behavior={{ type: "sent" }}
-              item={{ type: "pasted_text", id: "pasted", text }}
-            />
-          </div>
-        </TooltipProvider>
-      </IntlProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale={locale} messages={messages}>
+          <TooltipProvider>
+            <div dir={locale === "ar" ? "rtl" : "ltr"}>
+              <ChatAttachmentChip
+                behavior={{ type: "sent" }}
+                item={{ type: "pasted_text", id: "pasted", text }}
+              />
+            </div>
+          </TooltipProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
     );
     const expand = view.getByRole("button", {
       name: messages.chat.pastedText.expand,
@@ -172,28 +177,32 @@ test("draft pasted text exposes separate expansion and removal actions", () => {
   const removed: string[] = [];
   const expanded: string[] = [];
   const view = render(
-    <IntlProvider locale="cs" messages={cs}>
-      <TooltipProvider>
-        <ChatDraftAttachmentChips
-          files={[
-            { type: "pasted_text", id: "pasted", text: "\nText k vložení\n" },
-            {
-              type: "file",
-              id: "file",
-              filename: "podání.txt",
-              mimeType: "text/plain",
-              file: new File(["podání"], "podání.txt", { type: "text/plain" }),
-            },
-          ]}
-          onExpand={(id) => {
-            expanded.push(id);
-          }}
-          onRemove={(id) => {
-            removed.push(id);
-          }}
-        />
-      </TooltipProvider>
-    </IntlProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="cs" messages={cs}>
+        <TooltipProvider>
+          <ChatDraftAttachmentChips
+            files={[
+              { type: "pasted_text", id: "pasted", text: "\nText k vložení\n" },
+              {
+                type: "file",
+                id: "file",
+                filename: "podání.txt",
+                mimeType: "text/plain",
+                file: new File(["podání"], "podání.txt", {
+                  type: "text/plain",
+                }),
+              },
+            ]}
+            onExpand={(id) => {
+              expanded.push(id);
+            }}
+            onRemove={(id) => {
+              removed.push(id);
+            }}
+          />
+        </TooltipProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
   );
   const expand = view.getByRole("button", { name: "Zobrazit v textovém poli" });
   expand.focus();
@@ -213,14 +222,16 @@ test("draft pasted text exposes separate expansion and removal actions", () => {
 
 test("whitespace-only pasted text has a translated title", () => {
   const view = render(
-    <IntlProvider locale="en" messages={en}>
-      <TooltipProvider>
-        <ChatAttachmentChip
-          behavior={{ type: "sent" }}
-          item={{ type: "pasted_text", id: "blank", text: " \r\n\t\n" }}
-        />
-      </TooltipProvider>
-    </IntlProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <IntlProvider locale="en" messages={en}>
+        <TooltipProvider>
+          <ChatAttachmentChip
+            behavior={{ type: "sent" }}
+            item={{ type: "pasted_text", id: "blank", text: " \r\n\t\n" }}
+          />
+        </TooltipProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
   );
   expect(view.getByText(en.chat.pastedText.title)).toBeDefined();
 });
@@ -238,36 +249,38 @@ test("draft image attachments render a thumbnail preview, open no PDF.js and rev
 
   try {
     const view = render(
-      <IntlProvider locale="en" messages={en}>
-        <TooltipProvider>
-          <ChatDraftAttachmentChips
-            files={[
-              {
-                type: "file",
-                id: "img-1",
-                filename: "CleanShot 2026-11-23.png",
-                mimeType: "image/png",
-                file: new File(["png"], "CleanShot 2026-11-23.png", {
-                  type: "image/png",
-                }),
-              },
-              {
-                type: "file",
-                id: "doc-1",
-                filename: "brief.docx",
-                mimeType: DOCX_MIME,
-                file: new File(["docx"], "brief.docx", {
-                  type: DOCX_MIME,
-                }),
-              },
-            ]}
-            onExpand={() => undefined}
-            onRemove={(id) => {
-              removed.push(id);
-            }}
-          />
-        </TooltipProvider>
-      </IntlProvider>,
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlProvider locale="en" messages={en}>
+          <TooltipProvider>
+            <ChatDraftAttachmentChips
+              files={[
+                {
+                  type: "file",
+                  id: "img-1",
+                  filename: "CleanShot 2026-11-23.png",
+                  mimeType: "image/png",
+                  file: new File(["png"], "CleanShot 2026-11-23.png", {
+                    type: "image/png",
+                  }),
+                },
+                {
+                  type: "file",
+                  id: "doc-1",
+                  filename: "brief.docx",
+                  mimeType: DOCX_MIME_TYPE,
+                  file: new File(["docx"], "brief.docx", {
+                    type: DOCX_MIME_TYPE,
+                  }),
+                },
+              ]}
+              onExpand={() => undefined}
+              onRemove={(id) => {
+                removed.push(id);
+              }}
+            />
+          </TooltipProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
     );
 
     const previewImg = view.getByAltText("CleanShot 2026-11-23.png");
@@ -305,8 +318,8 @@ const leasePdf = {
   type: "file",
   id: "pdf-1",
   filename: LEASE_PDF_NAME,
-  mimeType: PDF_MIME,
-  file: new File(["%PDF-1.7"], LEASE_PDF_NAME, { type: PDF_MIME }),
+  mimeType: PDF_MIME_TYPE,
+  file: new File(["%PDF-1.7"], LEASE_PDF_NAME, { type: PDF_MIME_TYPE }),
 } as const;
 
 const renderDraftPdf = () => {
@@ -318,12 +331,15 @@ const renderDraftPdf = () => {
       captured.push(error);
     },
   };
+  const queryClient = new QueryClient();
   const Providers = ({ children }: { children: ReactNode }) => (
-    <AnalyticsContext value={analytics}>
-      <IntlProvider locale="en" messages={en}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </IntlProvider>
-    </AnalyticsContext>
+    <QueryClientProvider client={queryClient}>
+      <AnalyticsContext value={analytics}>
+        <IntlProvider locale="en" messages={en}>
+          <TooltipProvider>{children}</TooltipProvider>
+        </IntlProvider>
+      </AnalyticsContext>
+    </QueryClientProvider>
   );
   const view = render(
     <Providers>

@@ -43,7 +43,8 @@ const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const UNGATED_LEDGER = "scripts/ungated-workspace-tests-ledger.json";
 
 const WORKSPACE_TEST_FILE = /^(?:apps|packages)\/[^/]+\/.+\.test\.tsx?$/u;
-const WORKSPACE_TEAR_FILE = /^(?:apps|packages)\/[^/]+\/.+\.tear\.tsx?$/u;
+const WORKSPACE_TEAR_FILE =
+  /^(?:apps|packages)\/[^/]+\/.+\.(?:tear\.tsx?|system\.ts)$/u;
 const MAX_SCRIPT_DEPTH = 4;
 
 /** `tear test` options whose value may follow as the next argument. */
@@ -152,14 +153,33 @@ export const scriptCollectors = (
       return runner(packageRoot);
     }
     const words = shellWords(segment);
+    if (
+      words[0] === "NODE_ENV=test" &&
+      words[1] === "STELLA_LOCAL_DEV=1" &&
+      words[2] === "bun" &&
+      words[3] === "../../scripts/run-tear.ts"
+    ) {
+      return [{ type: "tear-test", args: words.slice(4) }];
+    }
     if (words[0] === "tear" && words[1] === "test") {
       return [{ type: "tear-test", args: words.slice(2) }];
     }
     if (words[0] !== "bun") {
       return [];
     }
-    if (words[1] === "--bun" && words[2] === "tear" && words[3] === "test") {
-      return [{ type: "tear-test", args: words.slice(4) }];
+    const runnerIndex = words[1] === "--env-file=.env.example" ? 2 : 1;
+    if (words[runnerIndex] === "../../scripts/run-tear.ts") {
+      return [{ type: "tear-test", args: words.slice(runnerIndex + 1) }];
+    }
+    const bunTearIndex = words.indexOf("tear");
+    if (
+      bunTearIndex >= 2 &&
+      words[bunTearIndex + 1] === "test" &&
+      words
+        .slice(1, bunTearIndex)
+        .every((flag) => flag === "--bun" || flag.startsWith("--env-file="))
+    ) {
+      return [{ type: "tear-test", args: words.slice(bunTearIndex + 2) }];
     }
     if (words[1] === "test") {
       return [{ type: "bun-test", args: words.slice(2) }];
@@ -279,7 +299,7 @@ export const tearTestCollects = (
 };
 
 const collects = (collector: Collector, file: string): boolean => {
-  const isTear = /\.tear\.tsx?$/u.test(file);
+  const isTear = /\.(?:tear\.tsx?|system\.ts)$/u.test(file);
   if (collector.type === "tear-test") {
     return isTear && tearTestCollects(collector.args, file);
   }

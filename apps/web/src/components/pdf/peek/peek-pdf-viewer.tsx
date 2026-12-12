@@ -20,6 +20,7 @@ import { Separator } from "@stll/ui/separator";
 import "@stll/folio-react/editor.css";
 
 import "./peek-docx.css";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   useExternalSyncEffect,
   useLayoutSyncEffect,
@@ -61,7 +62,6 @@ import {
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { DefaultPendingComponent } from "@/components/route-components";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { findDocumentSearchResult } from "@/lib/document-search";
 import type { DocumentSearchResult } from "@/lib/document-search";
@@ -271,7 +271,7 @@ const PeekPdfViewerContent = ({
     return null;
   }
 
-  if (file.mimeType === DOCX_MIME) {
+  if (file.mimeType === DOCX_MIME_TYPE) {
     return (
       <Suspense fallback={<PeekSuspenseFallback />}>
         <PeekDocxViewer

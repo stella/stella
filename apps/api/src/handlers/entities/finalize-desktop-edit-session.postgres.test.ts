@@ -19,6 +19,7 @@ import {
   resourceRef,
   resourceUpdatedRealtimeEvent,
 } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/node";
@@ -64,7 +65,6 @@ import {
   REDIS_CHANNEL,
 } from "@/api/lib/sse-broadcast";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,

@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { envBase } from "@/api/env-base";
 import { HealthCheckError } from "@/api/lib/errors/tagged-errors";
 import { probeDatabase } from "@/api/lib/health/probe-database";
@@ -47,7 +49,7 @@ const READINESS_TIMEOUT_LABEL = {
 // expires with the bucket lifecycle and is rewritten; the key version moved
 // with the tag so the first deploy writes instead of finding the old marker.
 const S3_READINESS_KEY = "system/readiness/v2";
-const S3_READINESS_CONTENT_TYPE = "application/octet-stream";
+const S3_READINESS_CONTENT_TYPE = OCTET_STREAM_MIME_TYPE;
 const S3_READINESS_BYTES = new Uint8Array();
 let scheduledJobsReady = false;
 

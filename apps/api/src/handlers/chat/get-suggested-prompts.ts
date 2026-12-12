@@ -256,11 +256,8 @@ export const createGetSuggestedPrompts = (
   createSafeRootHandler(config, async function* (ctx) {
     const {
       getWorkspaceAccess,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
+      getOrgAISettings,
       params: { threadId },
-      promptCachingEnabled,
       query: { workspaceId },
       safeDb,
       session,
@@ -273,6 +270,13 @@ export const createGetSuggestedPrompts = (
       getWorkspaceAccess,
       workspaceId,
     });
+
+    const {
+      orgAIConfig,
+      managedAIResidency,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
 
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.ok<SuggestedPromptsResult>({ prompts: [] });

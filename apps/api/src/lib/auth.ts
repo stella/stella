@@ -93,7 +93,10 @@ import type { RequestContext, ResponseHeaders } from "@/api/http/context";
 import { status } from "@/api/http/status";
 import type { HttpStatusResponse } from "@/api/http/status";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
-import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
+import {
+  createOrgAISettingsGetter,
+  loadOrgSettingsForAuth,
+} from "@/api/lib/ai-config-loader";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { getServerAnalytics } from "@/api/lib/analytics/client";
 import { API_KEY_PLUGIN_CONFIGS } from "@/api/lib/api-key-plugin-configs";
@@ -4978,12 +4981,15 @@ export const resolveValidateAuth = async ({
     organizationId: activeOrganizationId,
   });
 
-  // Read before the request scope exists, at the same boundary as the
-  // membership lookup above, so it goes through the same connection.
-  const orgSettings = await loadOrgSettingsForAuth(rootDb, {
-    organizationId: activeOrganizationId,
-    userId,
-  });
+  // Resolve lazily on first AI consumer so non-AI authenticated requests avoid
+  // loading organization AI settings, member AI eligibility, and instance-model checks.
+  const orgSettings = createOrgAISettingsGetter(
+    async () =>
+      await loadOrgSettingsForAuth(rootDb, {
+        organizationId: activeOrganizationId,
+        userId,
+      }),
+  );
 
   // Preserve the bounded workspace authorization already proved by the
   // membership lookup for the lifetime of this request's transactions. This
@@ -5110,7 +5116,7 @@ export const resolveValidateAuth = async ({
     safeDb,
     memberRole,
     featureAccessSnapshot,
-    ...orgSettings,
+    getOrgAISettings: orgSettings,
     recordAuditEvent: createAuditRecorder(recorderBindings),
     createAuditRecorder: (opts) =>
       createAuditRecorder({

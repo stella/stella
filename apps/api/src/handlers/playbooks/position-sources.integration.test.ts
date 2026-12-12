@@ -20,7 +20,6 @@ import getPlaybookDefinition from "@/api/handlers/playbooks/get";
 import updatePlaybookDefinition from "@/api/handlers/playbooks/update";
 import restorePlaybookVersion from "@/api/handlers/playbooks/versions/restore";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -29,6 +28,7 @@ import type {
   PlaybookPositions,
   PositionSource,
 } from "@/api/lib/workflow/playbook-positions";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -56,9 +56,7 @@ const contextFor = (actor: Actor) => ({
     actor === "a1" ? [ids.wsA1, ids.wsA2] : [ids.wsA2],
   getWorkspaceAccess: async () => null,
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  promptCachingEnabled: false,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: noopAuditRecorder,
   request: new Request("https://example.test/playbooks"),
   route: "/v1/playbooks" satisfies ApiRoutePath,

@@ -94,6 +94,7 @@
       "packages/concurrency/src/**",
       "packages/portable-path/src/**",
       "packages/property-testing/src/**",
+      "packages/test-policy/src/**",
       "packages/scripts/src/**",
       "packages/sha256/src/**",
       "scripts/**",

@@ -8,6 +8,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { and, asc, eq } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -47,7 +48,6 @@ import type { VerificationBlock } from "@/api/lib/lists/verification/document-te
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedLegalListGenerationRunId } from "@/api/lib/safe-id-boundaries";
 import type { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

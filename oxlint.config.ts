@@ -53,6 +53,7 @@ import {
   PUBLIC_SITE_LINK_EXCLUDES,
   PUBLIC_SITE_LINK_FILES,
 } from "./scripts/public-site-link-scope.ts";
+import { PUBLISHED_PACKAGE_DIRS } from "./scripts/published-packages.ts";
 import reactCompilerBailouts from "./scripts/react-compiler-bailouts.json" with { type: "json" };
 import {
   DECLARATION_FILE_GLOB,
@@ -70,6 +71,14 @@ import "./scripts/tailwind-lint-cache.ts";
 // All workspaces run oxlint from the repo root via:
 //   cd ../.. && oxlint -c oxlint.config.ts --type-aware <workspace-dir>
 // Override paths are therefore relative to the repo root.
+
+const MIME_TYPE_GUARD_FILES = [
+  "apps/*/src/**/*.{ts,tsx}",
+  "apps/*/scripts/**/*.{ts,tsx}",
+  "apps/*/e2e/**/*.{ts,tsx}",
+  "apps/*/evals/**/*.{ts,tsx}",
+  "packages/*/src/**/*.{ts,tsx}",
+];
 
 const fixtureRuleOverride = (file: string, rules: readonly string[]) => ({
   files: [`.oxlint-plugins/__fixtures__/${file}`],
@@ -491,6 +500,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-text-encoder-byte-length.fixture.ts", [
     "no-text-encoder-byte-length/no-text-encoder-byte-length",
   ]),
+  fixtureRuleOverride("no-unfiltered-query-cache-store.fixture.ts", [
+    "no-unfiltered-query-cache-store/no-unfiltered-query-cache-store",
+  ]),
   fixtureRuleOverride("prefer-bun-native.fixture.ts", [
     "prefer-bun-native/no-buffer-string-encoding",
     "prefer-bun-native/no-headers-from-entries",
@@ -500,6 +512,10 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-literal-document-byte-limit.fixture.ts", [
     "no-literal-document-byte-limit/no-literal-document-byte-limit",
+  ]),
+  fixtureRuleOverride("mime-type-owner.fixture.ts", [
+    "mime-type-owner/no-local-mime-type",
+    "mime-type-owner/mime-type-suffix",
   ]),
   fixtureRuleOverride("no-ambient-nondeterminism.fixture.ts", [
     "no-ambient-nondeterminism/no-ambient-nondeterminism",
@@ -601,6 +617,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-raw-api-url.fixture.ts", [
     "no-raw-api-url/no-direct-api-env",
     "no-raw-api-url/no-raw-api-url",
+  ]),
+  fixtureRuleOverride("no-raw-api-url.fixture.media.fixture.tsx", [
+    "no-raw-api-url/no-api-media-url",
   ]),
   fixtureRuleOverride("no-raw-resource-uri.fixture.ts", [
     "no-raw-resource-uri/no-raw-resource-uri",
@@ -2272,6 +2291,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-unformatted-number.ts",
     "./.oxlint-plugins/no-literal-minor-unit-scale.ts",
     "./.oxlint-plugins/no-literal-document-byte-limit.ts",
+    "./.oxlint-plugins/mime-type-owner.ts",
     "./.oxlint-plugins/no-canonical-money-form-parse.ts",
     "./.oxlint-plugins/no-raw-foreground-opacity.ts",
     "./.oxlint-plugins/no-ad-hoc-inline-rename.ts",
@@ -2626,6 +2646,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-redundant-base64-copy.ts",
     "./.oxlint-plugins/no-repeated-glob-construction.ts",
     "./.oxlint-plugins/no-text-encoder-byte-length.ts",
+    "./.oxlint-plugins/no-unfiltered-query-cache-store.ts",
     "./.oxlint-plugins/prefer-bun-native.ts",
     "./.oxlint-plugins/request-lifetime.ts",
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
@@ -4530,6 +4551,16 @@ const config = defineConfig({
       excludeFiles: ["**/*.test.ts", "**/*.spec.ts"],
       rules: {
         "no-repeated-glob-construction/no-repeated-glob-construction": "error",
+        "no-redundant-base64-copy/no-redundant-base64-copy": "error",
+        "no-text-encoder-byte-length/no-text-encoder-byte-length": "error",
+      },
+    },
+    {
+      files: ["apps/web/src/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"],
+      rules: {
+        "no-unfiltered-query-cache-store/no-unfiltered-query-cache-store":
+          "error",
       },
     },
     {
@@ -5545,6 +5576,28 @@ const config = defineConfig({
       },
     },
     {
+      // A MIME type has one name, its `*_MIME_TYPE` constant in
+      // `@stll/api-contract/mime-types`; a `*_MIME` name is the competing
+      // form. Changed lines only until its rollout in scripts/guard-rollouts
+      // ends.
+      files: MIME_TYPE_GUARD_FILES,
+      rules: {
+        "mime-type-owner/mime-type-suffix": "error",
+      },
+    },
+    {
+      // A local copy of an owner value is the other competing form. Published
+      // packages (no `private: true`) cannot depend on the private contract,
+      // so they are exempt here and from the `raw-mime-type-literals` ratchet
+      // alike (scripts/published-packages.ts). Changed lines only until its
+      // rollout in scripts/guard-rollouts ends.
+      files: MIME_TYPE_GUARD_FILES,
+      excludeFiles: PUBLISHED_PACKAGE_DIRS.map((dir) => `${dir}/**`),
+      rules: {
+        "mime-type-owner/no-local-mime-type": "error",
+      },
+    },
+    {
       files: ["packages/ui/src/**/*.{ts,tsx}"],
       rules: {
         "no-restricted-imports": [
@@ -5776,6 +5829,7 @@ const config = defineConfig({
         "require-stable-editor-options/require-stable-editor-options": "error",
         "no-raw-api-url/no-direct-api-env": "error",
         "no-raw-api-url/no-raw-api-url": "error",
+        "no-raw-api-url/no-api-media-url": "error",
         // Catch raw JSX copy across product UI. Use narrow disables only for
         // non-user-facing literals such as technical fixtures or brand marks.
         "no-untranslated-jsx-literal/no-untranslated-jsx-literal": [
@@ -5905,7 +5959,7 @@ const config = defineConfig({
       // Tests stub fetch with real responses and stay out of scope.
       files: ["apps/mobile/src/**/*.{ts,tsx}"],
       excludeFiles: [
-        "**/*.{test,spec}.{ts,tsx}",
+        "**/*.{test,spec,tear}.{ts,tsx}",
         "**/__tests__/**",
         "**/test-support/**",
       ],

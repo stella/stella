@@ -1,7 +1,8 @@
 // The STELLA_RUN_POSTGRES_TESTS runner also executes this verification suite.
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { createTestState } from "@stll/test-state";
 
@@ -25,7 +26,6 @@ import get from "@/api/handlers/lists/verifications/get";
 import graph from "@/api/handlers/lists/verifications/graph/get";
 import latest from "@/api/handlers/lists/verifications/latest/list";
 import list from "@/api/handlers/lists/verifications/list";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -33,7 +33,7 @@ import { readVerificationRun } from "@/api/lib/lists/verification/read-run";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
 import { CAPABILITY_DISPATCH } from "@/api/mcp/generated/capability-dispatch/lists.verifications.create";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { wireOrgAIConfig } from "@/api/tests/helpers/provider-wire-contract";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -57,8 +57,7 @@ const context = (
   session: { activeOrganizationId: toSafeId<"organization">("org_a") },
   workspaceId: toSafeId<"workspace">("workspace_a"),
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   request: new Request("https://example.test/lists"),
   route: "/lists",
   set: { headers: {} },
@@ -107,9 +106,11 @@ describe("verification handler access admission", () => {
         delete: resourceOperation,
         query: new Proxy({}, { get: resourceOperation }),
       };
+      const getOrgAISettings = mock(createTestOrgAISettingsGetter());
       const result = await endpoint.handler(
         asTestRaw({
           ...context(tx),
+          getOrgAISettings,
           params: { runId: createSafeId<"legalListVerificationRun">() },
           body: {},
         }),
@@ -119,6 +120,7 @@ describe("verification handler access admission", () => {
         response: { message: "Not found" },
       });
       expect(operations).toBe(0);
+      expect(getOrgAISettings).not.toHaveBeenCalled();
     }
   });
 
@@ -330,10 +332,12 @@ test.each(["active", "daily"] as const)(
             },
           }),
           body,
-          orgAIConfig: wireOrgAIConfig({
-            provider: "openai",
-            apiKey: "test-api-key",
-            chatModel: "gpt-5.6",
+          getOrgAISettings: createTestOrgAISettingsGetter({
+            orgAIConfig: wireOrgAIConfig({
+              provider: "openai",
+              apiKey: "test-api-key",
+              chatModel: "gpt-5.6",
+            }),
           }),
         }),
       );

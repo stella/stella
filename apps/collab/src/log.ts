@@ -1,11 +1,29 @@
+import type { StorePolicyObservation } from "@stll/redis-config/store-policy";
+
 type CollabLogEvent =
-  | {
+  | ({
       event: "redis_store_policy";
-      level: "error" | "warn";
-      status: "refused" | "unknown";
       storeClass: "durable-coordination" | "cache";
       operatorAction: string;
-    }
+    } & (
+      | { level: "error"; status: "refused"; policy: string }
+      | {
+          level: "warn";
+          status: "unknown";
+          reason: Extract<
+            StorePolicyObservation,
+            { status: "unknown" }
+          >["reason"];
+        }
+      | {
+          level: "error";
+          status: "unreadable";
+          reason: Extract<
+            StorePolicyObservation,
+            { status: "unreadable" }
+          >["reason"];
+        }
+    ))
   | {
       event: "redis_ready";
       level: "info";

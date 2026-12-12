@@ -53,16 +53,19 @@ export const createDraftEmail = (completionDeps?: EmailCompletionDeps) =>
     async function* ({
       actionSignal,
       body,
-      managedAIResidency,
       modelAdmission,
-      orgAIConfig,
-      orgAIConfigStatus,
-      promptCachingEnabled,
       request,
       safeDb,
       session,
       user,
+      getOrgAISettings,
     }) {
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

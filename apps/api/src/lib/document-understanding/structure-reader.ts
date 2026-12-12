@@ -8,6 +8,8 @@
 import { toDocument } from "@firecrawl/anydoc";
 import { Result } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   fileReading,
   linkHeadings,
@@ -24,7 +26,6 @@ import {
   isOfficeDocumentMimeType,
   normalizeMimeType,
 } from "@/api/lib/search/extractable-mime-types";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const readPdf = async (
   bytes: Uint8Array,

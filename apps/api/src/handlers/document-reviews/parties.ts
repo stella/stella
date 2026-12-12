@@ -205,17 +205,7 @@ export const createReviewParties = ({
   prepareReviewFiles?: typeof fetchAndPrepareReviewFiles | undefined;
 } = {}) =>
   createSafeHandler(config, async function* (ctx) {
-    const {
-      safeDb,
-      workspaceId,
-      body,
-      session,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
-      user,
-    } = ctx;
+    const { safeDb, workspaceId, body, session, getOrgAISettings, user } = ctx;
     const organizationId = session.activeOrganizationId;
     const targetRef = { ...body.target, workspaceId };
 
@@ -281,6 +271,12 @@ export const createReviewParties = ({
       return Result.ok(notDetectedAnswer(entityVersionId));
     }
 
+    const {
+      orgAIConfig,
+      managedAIResidency,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+    } = await getOrgAISettings();
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());
     }

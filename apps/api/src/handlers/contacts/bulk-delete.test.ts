@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -33,7 +34,7 @@ const createContext = (
       activeOrganizationId: toSafeId<"organization">("org_test123"),
     },
     user: { id: toSafeId<"user">("user_test123") },
-    orgAIConfig: null,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
   });
 
 describe("bulkDeleteContacts", () => {

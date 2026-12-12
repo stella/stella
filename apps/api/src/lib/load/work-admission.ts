@@ -13,6 +13,7 @@ import { createMemoryPressureGate } from "@/api/lib/memory-pressure";
 import { logger } from "@/api/lib/observability/logger";
 import { readProcessMemoryLimit } from "@/api/lib/observability/process-memory-limit";
 
+import { registerWorkAdmissionTestReset } from "./work-admission-test-state";
 import { createWorkBudget, type WorkBudget } from "./work-budget";
 import { WORK_POOL_LIMITS, type WorkPool } from "./work-pools";
 
@@ -237,15 +238,21 @@ export const readWorkPoolMetrics = () => getWorkAdmission().stats();
 export const resetWorkAdmissionForTesting = (
   options?: Parameters<typeof createWorkAdmission>[0],
 ): void => {
-  const activePools = Object.values(getWorkAdmission().stats()).filter(
-    ({ inFlight, queued }) => inFlight !== 0 || queued !== 0,
-  );
+  const activePools =
+    processAdmission === undefined
+      ? []
+      : Object.values(processAdmission.stats()).filter(
+          ({ inFlight, queued }) => inFlight !== 0 || queued !== 0,
+        );
   if (activePools.length > 0) {
     panic("Cannot reset work admission while work is active");
   }
   processAdmission =
     options === undefined ? undefined : createWorkAdmission(options);
 };
+registerWorkAdmissionTestReset(() => {
+  resetWorkAdmissionForTesting();
+});
 
 export const assertWorkAdmission = (admission: WorkAdmission): void => {
   if (admission[ADMITTED].status === "settled") {

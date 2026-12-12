@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { prepareTemplateFromDocument } from "@/api/handlers/templates/prepare-template";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -25,7 +26,6 @@ import {
   suggestTemplateFieldsOrEmpty,
   type TemplateFieldsCompletionDeps,
 } from "@/api/lib/templates/suggest-template-fields";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const prepareBodySchema = v.object({
   file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),
@@ -82,15 +82,15 @@ export const createPrepareTemplate = (
   createSafeRootHandler(
     config,
     async function* ({
-      orgAIConfigStatus,
       modelAdmission,
       session,
       body,
       safeDb,
-      orgAIConfig,
-      managedAIResidency,
       user,
+      getOrgAISettings,
     }) {
+      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
+        await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.err(storedAIConfigUnreadableError());
       }

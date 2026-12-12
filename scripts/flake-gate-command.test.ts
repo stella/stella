@@ -93,7 +93,7 @@ test("the generic parser records unsupported shell shapes independently of dedic
   expect(unsupported).toMatchInlineSnapshot(`
     [
       {
-        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun scripts/run-tests.ts && bun run test:tear",
+        "command": "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime && bun run test:tear && bun scripts/run-tests.ts",
         "reason": "shell-syntax",
         "script": "apps/api/package.json:test",
       },
@@ -113,7 +113,12 @@ test("the generic parser records unsupported shell shapes independently of dedic
         "script": "apps/landing/package.json:test",
       },
       {
-        "command": "([ -n "$TURBO_HASH" ] || bun run generate:web-sources) && bun scripts/run-tests.ts",
+        "command": "bun run test:tear && bun run test:bun",
+        "reason": "shell-syntax",
+        "script": "apps/mobile/package.json:test",
+      },
+      {
+        "command": "([ -n "$TURBO_HASH" ] || bun run generate:web-sources) && bun run test:tear && bun scripts/run-tests.ts",
         "reason": "shell-expansion",
         "script": "apps/web/package.json:test",
       },

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { docxToMarkdown } from "@stll/folio-core/server";
 
 import {
@@ -24,7 +25,6 @@ import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/crea
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-access";
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";

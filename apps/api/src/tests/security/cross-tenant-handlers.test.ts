@@ -18,6 +18,7 @@ import {
 } from "@stll/api-contract";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 import { desktopBillingDraftSettingsResponseSchema } from "@stll/api-contract/desktop-billing-drafts";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import {
   OUTBOUND_ACTION_TTL_MS,
@@ -29,9 +30,9 @@ import {
   SIGNAL_SEVERITY,
 } from "@stll/api-contract/signals";
 import {
-  USER_FILE_DELIVERY,
-  userFileLinkSchema,
-} from "@stll/api-contract/user-file-url";
+  LINK_DELIVERY,
+  storageLinkSchema,
+} from "@stll/api-contract/storage-link";
 import { VAT_RATE_PRESETS } from "@stll/invoicing";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
@@ -307,7 +308,6 @@ import type { ResponseSet } from "@/api/http/context";
 import { routes } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
 import {
   AUDIT_ACTION,
@@ -344,10 +344,10 @@ import type {
   generateTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { grantedConflictCheckSnapshot } from "@/api/tests/helpers/conflict-check-access";
 import { createDesktopBillingDraftRequest } from "@/api/tests/helpers/desktop-billing-draft";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
@@ -388,10 +388,7 @@ type TestHandlerContext = {
     workspaceId: SafeId<"workspace">,
   ) => Promise<{ id: SafeId<"workspace">; status: "active" } | null>;
   memberRole: AuthorizedMemberRole;
-  orgAIConfig: null;
-  orgAIConfigStatus: "ok";
-  managedAIResidency: "eu";
-  promptCachingEnabled: false;
+  getOrgAISettings: ReturnType<typeof createTestOrgAISettingsGetter>;
   recordAuditEvent: AuditRecorder;
   request: Request;
   route: string;
@@ -925,7 +922,9 @@ const chatSendRequest = (threadId: SafeId<"chatThread">, messageId: string) => {
       threadId,
       tools: [],
     }),
-    orgAIConfig: chatOrgAIConfig,
+    getOrgAISettings: createTestOrgAISettingsGetter({
+      orgAIConfig: chatOrgAIConfig,
+    }),
     pinServerValidatedWorkspaceId: () => false,
   };
 };
@@ -1522,12 +1521,12 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(readUserFileContent, workspaceA, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
-        query: { delivery: USER_FILE_DELIVERY.redirect },
+        query: { delivery: LINK_DELIVERY.redirect },
       }),
     runBPositive: async ({ ids: testIds, sameUserWorkspaceB }) =>
       await runHandler(readUserFileContent, sameUserWorkspaceB, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
-        query: { delivery: USER_FILE_DELIVERY.redirect },
+        query: { delivery: LINK_DELIVERY.redirect },
       }),
     expectDenied: expectStatus(404),
     expectPositive: expectStatus(302),
@@ -1537,12 +1536,12 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(readUserFileContent, workspaceA, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
-        query: { delivery: USER_FILE_DELIVERY.link },
+        query: { delivery: LINK_DELIVERY.link },
       }),
     runBPositive: async ({ ids: testIds, sameUserWorkspaceB }) =>
       await runHandler(readUserFileContent, sameUserWorkspaceB, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
-        query: { delivery: USER_FILE_DELIVERY.link },
+        query: { delivery: LINK_DELIVERY.link },
       }),
     expectDenied: expectStatus(404),
     expectPositive: expectUserFileLink,
@@ -1552,12 +1551,12 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(readUserFileThumbnail, workspaceA, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
-        query: { delivery: USER_FILE_DELIVERY.redirect },
+        query: { delivery: LINK_DELIVERY.redirect },
       }),
     runBPositive: async ({ ids: testIds, sameUserWorkspaceB }) =>
       await runHandler(readUserFileThumbnail, sameUserWorkspaceB, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
-        query: { delivery: USER_FILE_DELIVERY.redirect },
+        query: { delivery: LINK_DELIVERY.redirect },
       }),
     expectDenied: expectStatus(404),
     expectPositive: expectStatus(302),
@@ -1567,12 +1566,12 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(readUserFileThumbnail, workspaceA, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
-        query: { delivery: USER_FILE_DELIVERY.link },
+        query: { delivery: LINK_DELIVERY.link },
       }),
     runBPositive: async ({ ids: testIds, sameUserWorkspaceB }) =>
       await runHandler(readUserFileThumbnail, sameUserWorkspaceB, {
         params: { fileId: testIds.userFileWorkspaceB1UserA1 },
-        query: { delivery: USER_FILE_DELIVERY.link },
+        query: { delivery: LINK_DELIVERY.link },
       }),
     expectDenied: expectStatus(404),
     expectPositive: expectUserFileLink,
@@ -2838,7 +2837,9 @@ const isolationCases: IsolationCase[] = [
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(proposeChatMessageSpanEdit, workspaceA, {
         params: { threadId: chatThreadB, messageId: chatAssistantMessageB },
-        orgAIConfig: chatOrgAIConfig,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: chatOrgAIConfig,
+        }),
         body: {
           baseRevision: 0,
           start: 0,
@@ -2850,7 +2851,9 @@ const isolationCases: IsolationCase[] = [
     runBPositive: async ({ sameUserWorkspaceB }) =>
       await runHandler(proposeChatMessageSpanEdit, sameUserWorkspaceB, {
         params: { threadId: chatThreadB, messageId: chatAssistantMessageB },
-        orgAIConfig: chatOrgAIConfig,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: chatOrgAIConfig,
+        }),
         body: {
           baseRevision: 0,
           start: 0,
@@ -4148,13 +4151,17 @@ const isolationCases: IsolationCase[] = [
     name: "chat thread recap",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(readChatThreadRecap, workspaceA, {
-        orgAIConfig: chatOrgAIConfig,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: chatOrgAIConfig,
+        }),
         params: { threadId: chatThreadB },
         query: {},
       }),
     runBPositive: async ({ sameUserWorkspaceB }) =>
       await runHandler(readChatThreadRecap, sameUserWorkspaceB, {
-        orgAIConfig: chatOrgAIConfig,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: chatOrgAIConfig,
+        }),
         params: { threadId: chatThreadB },
         query: {},
       }),
@@ -4169,13 +4176,17 @@ const isolationCases: IsolationCase[] = [
     name: "chat suggested prompts",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(readSuggestedChatPrompts, workspaceA, {
-        orgAIConfig: chatOrgAIConfig,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: chatOrgAIConfig,
+        }),
         params: { threadId: chatTurnThreadB },
         query: {},
       }),
     runBPositive: async ({ sameUserWorkspaceB }) =>
       await runHandler(readSuggestedChatPrompts, sameUserWorkspaceB, {
-        orgAIConfig: chatOrgAIConfig,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: chatOrgAIConfig,
+        }),
         params: { threadId: chatTurnThreadB },
         query: {},
       }),
@@ -4186,13 +4197,17 @@ const isolationCases: IsolationCase[] = [
     name: "chat thread title suggestion",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(suggestChatThreadTitle, workspaceA, {
-        orgAIConfig: chatOrgAIConfig,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: chatOrgAIConfig,
+        }),
         params: { threadId: chatThreadB },
         query: {},
       }),
     runBPositive: async ({ sameUserWorkspaceB }) =>
       await runHandler(suggestChatThreadTitle, sameUserWorkspaceB, {
-        orgAIConfig: chatOrgAIConfig,
+        getOrgAISettings: createTestOrgAISettingsGetter({
+          orgAIConfig: chatOrgAIConfig,
+        }),
         params: { threadId: chatThreadB },
         query: {},
       }),
@@ -5834,10 +5849,7 @@ const createWorkspaceContext = ({
         ? { id: targetWorkspaceId, status: "active" }
         : null,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     recordAuditEvent: noopAuditRecorder,
     request: new Request(`https://example.test/workspaces/${workspaceId}`),
     route: "/security/cross-tenant-handler",
@@ -5975,7 +5987,7 @@ function expectStatus(expectedStatus: number): (result: unknown) => void {
 }
 
 function expectUserFileLink(result: unknown): void {
-  expect(v.is(userFileLinkSchema, result)).toBe(true);
+  expect(v.is(storageLinkSchema, result)).toBe(true);
 }
 
 /** A refusal with its status and its typed code, which tells refusals apart. */

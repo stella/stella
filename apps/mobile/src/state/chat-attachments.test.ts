@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { chatFileMimeType } from "@stll/api-contract/chat-file-types";
 import { CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE } from "@stll/api-contract/chat-run-target";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { ApiRequestError } from "./api-request";
 import {
@@ -24,9 +25,6 @@ import type {
   ChatDraft,
   SendRefusal,
 } from "./chat-attachments";
-
-const DOCX =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const counter = () => {
   let next = 0;
@@ -55,7 +53,7 @@ describe("which picked files chat takes", () => {
       "text/plain",
     );
     expect(chatFileMimeType("Draft.docx", "application/octet-stream")).toBe(
-      DOCX,
+      DOCX_MIME_TYPE,
     );
     expect(chatFileMimeType("Scan.JPEG", undefined)).toBe("image/jpeg");
     expect(chatFileMimeType("setup.exe", "application/x-msdownload")).toBe(
@@ -131,13 +129,16 @@ describe("reading a file into the message", () => {
 
   test("sends the bytes under the chat type, whatever type the reader guessed", () => {
     const read = readAttachment(
-      reading("Draft.docx", DOCX),
+      reading("Draft.docx", DOCX_MIME_TYPE),
       `data:application/octet-stream;base64,${btoa("PK")}`,
     );
     expect(read).toEqual({
-      ...reading("Draft.docx", DOCX),
+      ...reading("Draft.docx", DOCX_MIME_TYPE),
       size: 2,
-      state: { status: "ready", dataUrl: `data:${DOCX};base64,${btoa("PK")}` },
+      state: {
+        status: "ready",
+        dataUrl: `data:${DOCX_MIME_TYPE};base64,${btoa("PK")}`,
+      },
     });
   });
 

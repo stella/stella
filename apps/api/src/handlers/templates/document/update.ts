@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
@@ -8,7 +10,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { scanTemplateUpload } from "@/api/lib/templates/scan-template-upload";
 import { writeStoredTemplate } from "@/api/lib/templates/write-template";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const saveDocumentBodySchema = v.object({
   file: fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.multipartDocument }),

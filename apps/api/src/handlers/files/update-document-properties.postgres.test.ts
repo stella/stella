@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { DOCUMENT_PROPERTIES_MAX_BYTES } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred, settledWithin, withFakeTimers } from "@stll/test-kit";
@@ -19,7 +20,6 @@ import {
   resetS3ForTesting,
   S3ObjectBudgetError,
 } from "@/api/lib/s3";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   responseByteFile,

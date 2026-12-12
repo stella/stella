@@ -338,17 +338,20 @@ export const createExpandCaseLawSearch = ({
     async function* ({
       modelAdmission,
       body,
-      orgAIConfig,
-      managedAIResidency,
-      orgAIConfigStatus,
-      promptCachingEnabled,
       request,
       safeDb,
       session,
       user,
+      getOrgAISettings,
     }): SafeHandlerGenerator<
       (ExpansionAnswer & { ranOn?: AIRanOn }) | PublicCountryUnavailableAnswer
     > {
+      const {
+        managedAIResidency,
+        orgAIConfig,
+        orgAIConfigStatus,
+        promptCachingEnabled,
+      } = await getOrgAISettings();
       if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
         return Result.ok(NO_ALTERNATIVES);
       }

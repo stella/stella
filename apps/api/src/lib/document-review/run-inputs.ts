@@ -1,5 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -7,7 +9,6 @@ import type { ReviewFile } from "@/api/lib/document-review/prepare-review-files"
 import { readReferencePassageTexts } from "@/api/lib/document-review/reference-passages";
 import type { DocumentReviewRunErrorCode } from "@/api/lib/document-review/run-contract";
 import type { MembershipScopedDb } from "@/api/lib/root-scoped-db";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** A pinned document, as recorded on the run. */
 export type PinnedDocument = {

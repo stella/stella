@@ -17,9 +17,6 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { isUserFileUrl } from "@/api/lib/user-files/types";
 
-export const TEXT_PLAIN_MIME_TYPE = "text/plain" as const;
-export const TEXT_CSV_MIME_TYPE = "text/csv" as const;
-export const TEXT_MARKDOWN_MIME_TYPE = "text/markdown" as const;
 export const CHAT_MAX_FILE_BYTES = FILE_SIZE_LIMIT_BYTES.chatContextFile;
 
 /** Preserve the wire MIME for data URL validation, then scan and store a recognized legal format under its registered MIME. */

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -15,7 +16,6 @@ import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliase
 import { storedKeyForOrganization } from "@/api/lib/file-key";
 import { readDownloadFileMetadata } from "@/api/lib/files/existing-object";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const getTemplateParamsSchema = v.object({
   templateId: resourceIdSchema("template"),

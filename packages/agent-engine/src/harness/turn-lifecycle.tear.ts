@@ -1,0 +1,461 @@
+import {
+  assert,
+  type Choice,
+  choice,
+  expect,
+  host,
+  test,
+} from "@anomaly/tear/mbt";
+import { Result } from "better-result";
+
+import type { HarnessLiveSession, HarnessTurn } from "./adapter";
+import { type HarnessEvent, harnessSessionId } from "./events";
+import { type HarnessExit, HarnessTurnLifecycle } from "./turn-lifecycle";
+
+type FakeClient = {
+  readonly exited: Promise<HarnessExit>;
+  closeInput: () => void;
+  kill: () => Promise<HarnessExit>;
+};
+
+type TurnState = {
+  events: HarnessEvent[];
+  streamClosed: boolean;
+  handedInputs: string[];
+  steerEndedErrors: number;
+  keepCalls: number;
+  keepReturnsSession: boolean;
+  keptEndCalls: number;
+  stopBgCalls: number;
+  closeInputCalls: number;
+  killCalls: number;
+  releaseCount: number;
+  releasedSessions: number;
+  disposeCount: number;
+  exited: boolean;
+  resolveExit: ((exit: HarnessExit) => void) | null;
+  resolveInterruptReq: ((accepted: boolean) => void) | null;
+  detachedErrors: number;
+  trackedPromises: Promise<unknown>[];
+};
+
+type TurnHarness = {
+  lifecycle: HarnessTurnLifecycle<FakeClient>;
+  turn: HarnessTurn;
+  state: TurnState;
+};
+
+type Act =
+  | { op: "steer"; inputId: "in-1" | "in-2" }
+  | {
+      op: "settleInput";
+      inputId: "in-1" | "in-2";
+      status: "accepted" | "rejected";
+    }
+  | { op: "emitDelta" }
+  | { op: "emitComplete" }
+  | { op: "emitFail" }
+  | { op: "interrupt" }
+  | { op: "answerInterrupt"; accepted: boolean }
+  | { op: "processExit" }
+  | { op: "release" }
+  | { op: "dispose" };
+
+type Reply = { op: Act["op"]; ok: boolean };
+
+type Snap = {
+  ended: boolean;
+  interrupting: boolean;
+  events: HarnessEvent[];
+  streamClosed: boolean;
+  handedInputs: string[];
+  steerEndedErrors: number;
+  keepCalls: number;
+  keptEndCalls: number;
+  stopBgCalls: number;
+  closeInputCalls: number;
+  killCalls: number;
+  releaseCount: number;
+  releasedSessions: number;
+  disposeCount: number;
+  exited: boolean;
+  interruptReqPending: boolean;
+  detachedErrors: number;
+};
+
+const flushMicrotasks = async () => {
+  for (let i = 0; i < 10; i += 1) {
+    await Promise.resolve();
+  }
+};
+
+const isTerminalEvent = (event: HarnessEvent): boolean =>
+  event.type === "turn.completed" ||
+  event.type === "turn.interrupted" ||
+  event.type === "turn.failed";
+
+const turnLifecycleHost = host<TurnHarness, Act, Reply, Snap>({
+  open: () => {
+    const exitResolvers = Promise.withResolvers<HarnessExit>();
+
+    const state: TurnState = {
+      events: [],
+      streamClosed: false,
+      handedInputs: [],
+      steerEndedErrors: 0,
+      keepCalls: 0,
+      keepReturnsSession: true,
+      keptEndCalls: 0,
+      stopBgCalls: 0,
+      closeInputCalls: 0,
+      killCalls: 0,
+      releaseCount: 0,
+      releasedSessions: 0,
+      disposeCount: 0,
+      exited: false,
+      resolveExit: exitResolvers.resolve,
+      resolveInterruptReq: null,
+      detachedErrors: 0,
+      trackedPromises: [],
+    };
+
+    const fakeKeptSession: HarnessLiveSession = {
+      harness: "codex",
+      sessionId: harnessSessionId("sess-turn-1"),
+      backgroundTasks: 1,
+      watch: () => undefined,
+      ended: exitResolvers.promise.then(() => undefined),
+      end: async () => {
+        state.keptEndCalls += 1;
+        await Promise.resolve();
+      },
+      sessionLost: () => null,
+    };
+
+    const lifecycle = new HarnessTurnLifecycle<FakeClient>({
+      gracePeriodMs: 60_000,
+      retryStallMs: 60_000,
+      silenceMs: 60_000,
+      name: "tear-turn",
+      detached: (op) => {
+        if (op instanceof Promise) {
+          state.trackedPromises.push(
+            Result.tryPromise(async () => {
+              await op;
+            }).then((res) => {
+              if (Result.isError(res)) {
+                state.detachedErrors += 1;
+              }
+              return res;
+            }),
+          );
+        }
+      },
+      background: {
+        keep: async () => {
+          state.keepCalls += 1;
+          return await Promise.resolve(
+            state.keepReturnsSession ? fakeKeptSession : null,
+          );
+        },
+        stopBackground: async () => {
+          state.stopBgCalls += 1;
+          await Promise.resolve();
+        },
+      },
+    });
+
+    const client: FakeClient = {
+      exited: exitResolvers.promise,
+      closeInput: () => {
+        state.closeInputCalls += 1;
+        if (!state.exited && state.resolveExit !== null) {
+          state.exited = true;
+          const resolve = state.resolveExit;
+          state.resolveExit = null;
+          resolve({ exitCode: 0, signal: null });
+        }
+      },
+      kill: async () => {
+        state.killCalls += 1;
+        if (!state.exited && state.resolveExit !== null) {
+          state.exited = true;
+          const resolve = state.resolveExit;
+          state.resolveExit = null;
+          resolve({ exitCode: null, signal: "SIGKILL" });
+        }
+        return await exitResolvers.promise;
+      },
+    };
+    lifecycle.attach(client);
+
+    const turn = lifecycle.turn({
+      respond: () => Result.ok(),
+      steer: (input) => {
+        state.handedInputs.push(input.inputId);
+      },
+      interrupt: async () => {
+        await lifecycle.interrupt(
+          async () =>
+            await new Promise<boolean>((resolve) => {
+              state.resolveInterruptReq = (accepted) => {
+                state.resolveInterruptReq = null;
+                resolve(accepted);
+              };
+            }),
+        );
+      },
+    });
+
+    state.trackedPromises.push(
+      (async () => {
+        for await (const ev of turn.events) {
+          state.events.push(ev);
+        }
+        state.streamClosed = true;
+      })(),
+    );
+
+    return { lifecycle, turn, state };
+  },
+  act: async ({ lifecycle, turn, state }, a) => {
+    if (a.op === "steer") {
+      const res = await turn.steer({
+        inputId: a.inputId,
+        text: "follow-up",
+      });
+      if (Result.isError(res)) {
+        state.steerEndedErrors += 1;
+      }
+      await flushMicrotasks();
+      return { op: "steer", ok: true };
+    }
+
+    if (a.op === "settleInput") {
+      lifecycle.settleInput(a.inputId, a.status);
+      await flushMicrotasks();
+      return { op: "settleInput", ok: true };
+    }
+
+    if (a.op === "emitDelta") {
+      lifecycle.emit({ type: "text.delta", messageId: "m1", delta: "hi" });
+      await flushMicrotasks();
+      return { op: "emitDelta", ok: true };
+    }
+
+    if (a.op === "emitComplete") {
+      lifecycle.emit({ type: "turn.completed", usage: null, boundary: null });
+      await flushMicrotasks();
+      return { op: "emitComplete", ok: true };
+    }
+
+    if (a.op === "emitFail") {
+      lifecycle.emit({
+        type: "turn.failed",
+        failure: { type: "protocol_violation", message: "bad frame" },
+      });
+      await flushMicrotasks();
+      return { op: "emitFail", ok: true };
+    }
+
+    if (a.op === "interrupt") {
+      state.trackedPromises.push(turn.interrupt());
+      await flushMicrotasks();
+      return { op: "interrupt", ok: true };
+    }
+
+    if (a.op === "answerInterrupt") {
+      if (state.resolveInterruptReq === null) {
+        return { op: "answerInterrupt", ok: false };
+      }
+      state.resolveInterruptReq(a.accepted);
+      await flushMicrotasks();
+      return { op: "answerInterrupt", ok: true };
+    }
+
+    if (a.op === "processExit") {
+      if (state.exited || state.resolveExit === null) {
+        return { op: "processExit", ok: false };
+      }
+      state.exited = true;
+      const resolve = state.resolveExit;
+      state.resolveExit = null;
+      const exit: HarnessExit = { exitCode: 1, signal: null };
+      resolve(exit);
+      lifecycle.exited(exit);
+      await flushMicrotasks();
+      return { op: "processExit", ok: true };
+    }
+
+    if (a.op === "release") {
+      state.releaseCount += 1;
+      state.trackedPromises.push(
+        turn.release().then((sess) => {
+          if (sess !== null) {
+            state.releasedSessions += 1;
+          }
+          return true;
+        }),
+      );
+      await flushMicrotasks();
+      return { op: "release", ok: true };
+    }
+
+    state.disposeCount += 1;
+    state.trackedPromises.push(turn.dispose());
+    await flushMicrotasks();
+    return { op: "dispose", ok: true };
+  },
+  observe: ({ lifecycle, state }) => ({
+    ended: lifecycle.ended,
+    interrupting: lifecycle.interrupting,
+    events: [...state.events],
+    streamClosed: state.streamClosed,
+    handedInputs: [...state.handedInputs],
+    steerEndedErrors: state.steerEndedErrors,
+    keepCalls: state.keepCalls,
+    keptEndCalls: state.keptEndCalls,
+    stopBgCalls: state.stopBgCalls,
+    closeInputCalls: state.closeInputCalls,
+    killCalls: state.killCalls,
+    releaseCount: state.releaseCount,
+    releasedSessions: state.releasedSessions,
+    disposeCount: state.disposeCount,
+    exited: state.exited,
+    interruptReqPending: state.resolveInterruptReq !== null,
+    detachedErrors: state.detachedErrors,
+  }),
+  close: async ({ turn, state }) => {
+    if (state.resolveInterruptReq !== null) {
+      state.resolveInterruptReq(false);
+    }
+    await turn.dispose();
+    if (!state.exited && state.resolveExit !== null) {
+      state.exited = true;
+      const resolve = state.resolveExit;
+      state.resolveExit = null;
+      resolve({ exitCode: 0, signal: null });
+    }
+    await flushMicrotasks();
+  },
+});
+
+export default test<
+  Act,
+  Record<string, never>,
+  { turn: typeof turnLifecycleHost }
+>({
+  id: "harness-turn-lifecycle",
+  maxSteps: 14,
+  concurrency: 3,
+  hosts: { turn: turnLifecycleHost },
+  state: () => ({}),
+  choices(w): Choice<Act>[] {
+    const snap = w.snapshots.turn;
+    const out: Choice<Act>[] = [
+      choice<Act>({ op: "steer", inputId: "in-1" }, 3),
+      choice<Act>({ op: "steer", inputId: "in-2" }, 2),
+      choice<Act>(
+        { op: "settleInput", inputId: "in-1", status: "accepted" },
+        2,
+      ),
+      choice<Act>(
+        { op: "settleInput", inputId: "in-2", status: "rejected" },
+        2,
+      ),
+      choice<Act>({ op: "emitDelta" }, 2),
+      choice<Act>({ op: "emitComplete" }, 2),
+      choice<Act>({ op: "emitFail" }, 1),
+      choice<Act>({ op: "interrupt" }, 2),
+      choice<Act>({ op: "release" }, 2),
+      choice<Act>({ op: "dispose" }, 2),
+    ];
+    if (snap.interruptReqPending) {
+      out.push(choice<Act>({ op: "answerInterrupt", accepted: true }, 2));
+      out.push(choice<Act>({ op: "answerInterrupt", accepted: false }, 3));
+    }
+    if (!snap.exited) {
+      out.push(choice<Act>({ op: "processExit" }, 2));
+    }
+    return out;
+  },
+  act(w, a) {
+    w.hosts.turn.send(a);
+  },
+  check(w) {
+    const snap = w.snapshots.turn;
+
+    // Never leaks detached promise errors.
+    expect(snap.detachedErrors, "no-detached-errors").toEqual(0);
+
+    // At most one terminal event is ever emitted, and it must be the last event.
+    const terminalIndices: number[] = [];
+    for (let i = 0; i < snap.events.length; i += 1) {
+      const ev = snap.events.at(i);
+      if (ev !== undefined && isTerminalEvent(ev)) {
+        terminalIndices.push(i);
+      }
+    }
+    assert(
+      terminalIndices.length <= 1,
+      "at-most-one-terminal-event",
+      `saw ${terminalIndices.length} terminal events`,
+    );
+    if (terminalIndices.length === 1) {
+      expect(terminalIndices.at(0), "terminal-event-is-last").toEqual(
+        snap.events.length - 1,
+      );
+      expect(snap.streamClosed, "terminal-closes-stream").toEqual(true);
+    }
+
+    // Every inputId is handed to the session at most once (idempotent steer).
+    const uniqueHanded = new Set(snap.handedInputs);
+    expect(uniqueHanded.size, "steer-handed-at-most-once").toEqual(
+      snap.handedInputs.length,
+    );
+
+    // Every settled input appears at most once in input.settled events.
+    const settledIds: string[] = [];
+    for (const ev of snap.events) {
+      if (ev.type === "input.settled") {
+        settledIds.push(ev.inputId);
+      }
+    }
+    expect(new Set(settledIds).size, "input-settled-at-most-once").toEqual(
+      settledIds.length,
+    );
+
+    // Once the turn has ended, every handed input has been settled before the terminal event.
+    if (snap.ended) {
+      for (const id of snap.handedInputs) {
+        assert(
+          settledIds.includes(id),
+          "handed-input-settled-before-end",
+          `handed input ${id} was never settled before turn ended`,
+        );
+      }
+    }
+
+    // A kept live session is handed out by release() at most once, and never both released and ended by dispose().
+    assert(
+      snap.releasedSessions <= 1,
+      "at-most-one-release",
+      `release() returned a kept session ${snap.releasedSessions} times`,
+    );
+    assert(
+      snap.keptEndCalls <= 1,
+      "kept-session-ended-at-most-once",
+      `kept.end() called ${snap.keptEndCalls} times`,
+    );
+    assert(
+      snap.releasedSessions + snap.keptEndCalls <= 1,
+      "release-and-dispose-mutually-exclusive",
+      `both released (${snap.releasedSessions}) and disposed (${snap.keptEndCalls}) the kept session`,
+    );
+
+    // Interrupted turns never keep a background live session.
+    if (snap.interrupting) {
+      expect(snap.keepCalls, "interrupted-never-keeps-background").toEqual(0);
+    }
+  },
+});

@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, count, eq, ilike, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { member } from "@/api/db/auth-schema";
@@ -107,7 +108,6 @@ import { parseStoredViewLayout } from "@/api/lib/views-schema";
 import { portableLayout } from "@/api/lib/views/utils";
 import { createWorkspaceInTransaction } from "@/api/lib/workspaces/create-workspace-row";
 import { effectiveMatterVisibility } from "@/api/lib/workspaces/matter-visibility";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const config = {
   effect: "write",

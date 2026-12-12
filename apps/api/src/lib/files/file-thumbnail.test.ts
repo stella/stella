@@ -2,6 +2,7 @@ import { PDF, rgb } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { waitFor } from "@stll/test-kit";
 
 import { SubprocessError } from "@/api/lib/errors/tagged-errors";
@@ -14,7 +15,6 @@ import {
   readWorkPoolMetrics,
   WorkRefusal,
 } from "@/api/lib/load/work-admission";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const PNG_PLACEHOLDER_PREFIX = "data:image/png;base64,";
 

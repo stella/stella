@@ -1,9 +1,14 @@
 import { isUtf8 } from "node:buffer";
 
-import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
-import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@/api/mime-types";
+import {
+  OCTET_STREAM_MIME_TYPE,
+  PDF_MIME_TYPE,
+  RTF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
-export const OPAQUE_EMBEDDED_MIME_TYPE = "application/octet-stream";
+import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
+
+export const OPAQUE_EMBEDDED_MIME_TYPE = OCTET_STREAM_MIME_TYPE;
 
 const BINARY_PAYLOAD = {
   mimeType: OPAQUE_EMBEDDED_MIME_TYPE,

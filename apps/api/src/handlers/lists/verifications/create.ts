@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { decisionParagraphRangeSchema } from "@stll/api-contract/decision-paragraph-range";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { VERIFICATION_SCOPE_REFUSALS } from "@stll/api-contract/verification-scope";
 import type { ParagraphRange } from "@stll/legal-ast/paragraph-range";
 
@@ -50,7 +51,6 @@ import {
   modelRunCapRefusal,
 } from "@/api/lib/usage/model-run-caps/caps";
 import { estimateDocumentRunUnits } from "@/api/lib/usage/run-estimate";
-import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
 
 const bodySchema = v.object({
   listId: resourceIdSchema("legalList"),
@@ -331,14 +331,14 @@ const createVerification = createSafeHandler(
   async function* ({
     body,
     modelAdmission,
-    orgAIConfig,
-    orgAIConfigStatus,
     recordAuditEvent,
     safeDb,
     session,
     user,
     workspaceId,
+    getOrgAISettings,
   }) {
+    const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
     const accessError = orgAIConfigStatusError(orgAIConfigStatus);
     if (accessError) {
       return Result.err(accessError);

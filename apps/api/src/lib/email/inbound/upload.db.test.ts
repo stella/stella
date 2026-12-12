@@ -4,10 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { dkimSign } from "mailauth";
 import { generateKeyPairSync } from "node:crypto";
 
-import {
-  EML_MIME_TYPE,
-  MSG_MIME_TYPE,
-} from "@stll/api-contract/email-mime-types";
+import { EML_MIME_TYPE, MSG_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compareCodeUnit } from "@stll/collation";
 import { rejectionOf } from "@stll/property-testing/rejection";
 

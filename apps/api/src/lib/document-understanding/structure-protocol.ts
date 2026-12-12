@@ -1,3 +1,12 @@
+import {
+  DOCX_MIME_TYPE,
+  ODS_MIME_TYPE,
+  PDF_MIME_TYPE,
+  XLS_MIME_TYPE,
+  XLSB_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
+
 /**
  * The API side of the structure reading: which formats have one and the
  * extraction-worker mode that answers it. Kept free of parser imports, so the
@@ -7,14 +16,6 @@ import {
   isOfficeDocumentMimeType,
   normalizeMimeType,
 } from "@/api/lib/search/extractable-mime-types";
-import {
-  DOCX_MIME_TYPE,
-  ODS_MIME_TYPE,
-  PDF_MIME_TYPE,
-  XLS_MIME_TYPE,
-  XLSB_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 
 /** Extraction-worker mode that answers a file's structural reading as JSON. */
 export const DOCUMENT_STRUCTURE_WORKER_MODE = "document-structure";

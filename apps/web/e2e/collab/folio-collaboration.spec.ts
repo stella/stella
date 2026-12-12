@@ -2,6 +2,8 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { apiDeleteStatus, apiGet, apiUploadDocx } from "../helpers/api";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect, test } from "../helpers/test";
@@ -12,8 +14,6 @@ import {
   type TestWorkspace,
 } from "../helpers/workspace";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const STORAGE_STATE = path.resolve(REPO_ROOT, ".playwright/storage-state.json");
@@ -106,7 +106,7 @@ test.describe("lockless DOCX collaboration", () => {
       testWorkspace.filePropertyId,
       {
         name: "stella-collaboration-e2e.docx",
-        mimeType: DOCX_MIME,
+        mimeType: DOCX_MIME_TYPE,
         buffer: docxBuffer,
       },
     );

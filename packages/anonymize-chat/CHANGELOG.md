@@ -1,5 +1,12 @@
 # @stll/anonymize-chat
 
+## 0.3.4
+
+### Patch Changes
+
+- Updated dependencies [[`cf16a6f`](https://github.com/stella/stella/commit/cf16a6f65e43b3b5ea9bb3035e0e2c007e5b72f5)]:
+  - @stll/text-normalize@0.9.1
+
 ## 0.3.3
 
 ### Patch Changes

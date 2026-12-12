@@ -69,7 +69,7 @@ type ListenerMap<T> = {
 export class UploadQueue<T> {
   private state: UploadState = "idle";
   private pending: QueuedUpload[] = [];
-  private readonly inflight = new Map<File, AbortController>();
+  private readonly inflight = new Set<AbortController>();
   private completed: T[] = [];
   private failed: FailedUpload[] = [];
   private total = 0;
@@ -85,7 +85,6 @@ export class UploadQueue<T> {
   // `this.state` alone can no longer distinguish "still that cancelled
   // run" from "a fresh run happens to be running now".
   private runId = 0;
-  private readonly fileRunIds = new Map<File, number>();
   private readonly concurrency: number;
   private readonly uploadFn: UploadFn<T>;
   private rateLimitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -151,7 +150,6 @@ export class UploadQueue<T> {
     }
 
     this.runId++;
-    this.fileRunIds.clear();
     this.pending = files.map((file) => ({ file, attempt: 0 }));
     this.inflight.clear();
     this.completed = [];
@@ -200,7 +198,7 @@ export class UploadQueue<T> {
       this.rateLimitTimer = null;
     }
 
-    for (const controller of this.inflight.values()) {
+    for (const controller of this.inflight) {
       controller.abort();
     }
     this.inflight.clear();
@@ -229,7 +227,6 @@ export class UploadQueue<T> {
       return;
     }
     this.runId++;
-    this.fileRunIds.clear();
     this.pending = retryable.map(({ file }) => ({ file, attempt: 0 }));
     this.total = this.pending.length;
     this.failed = [];
@@ -268,18 +265,22 @@ export class UploadQueue<T> {
     while (this.inflight.size < this.concurrency && this.pending.length > 0) {
       const next = this.pending.shift();
       if (next) {
-        this.fileRunIds.set(next.file, this.runId);
+        const admittedRunId = this.runId;
         detached(
-          this.processFile(next.file, next.attempt),
+          this.processFile(next.file, next.attempt, admittedRunId),
           "upload-queue.process-file",
         );
       }
     }
   }
 
-  private async processFile(file: File, attempt = 0) {
+  private async processFile(
+    file: File,
+    attempt = 0,
+    admittedRunId = this.runId,
+  ) {
     const controller = new AbortController();
-    this.inflight.set(file, controller);
+    this.inflight.add(controller);
 
     // Captured once, at admission, so every settlement path below can be
     // gated on the same run identity. cancel() aborts the controller but
@@ -288,13 +289,12 @@ export class UploadQueue<T> {
     // is back to "running" and can no longer tell the two runs apart, so
     // the comparison must be against the run this call was admitted under,
     // not against transient state alone.
-    const admittedRunId = this.fileRunIds.get(file);
     const isStaleSettlement = () =>
       this.state === "cancelled" || this.runId !== admittedRunId;
 
     try {
       const result = await this.uploadFn(file, controller.signal);
-      this.inflight.delete(file);
+      this.inflight.delete(controller);
 
       if (isStaleSettlement()) {
         // Belongs to a superseded run: drop it from accounting, but still
@@ -309,7 +309,7 @@ export class UploadQueue<T> {
       this.emitProgress();
       this.pump();
     } catch (error) {
-      this.inflight.delete(file);
+      this.inflight.delete(controller);
 
       if (isStaleSettlement()) {
         this.pump();
@@ -344,7 +344,7 @@ export class UploadQueue<T> {
         // under an earlier, superseded run must not touch a fresh run's
         // counter (or drive an already-reset counter negative) just
         // because it happens to wake up after the reset.
-        if (this.runId === admittedRunId) {
+        if (!isStaleSettlement()) {
           this.retrying--;
         }
 

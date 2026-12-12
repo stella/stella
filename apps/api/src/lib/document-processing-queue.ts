@@ -20,6 +20,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { SCOUT_KEY } from "@stll/api-contract/signals";
 import {
   WORKSPACE_STATUS,
@@ -181,7 +182,6 @@ import {
 } from "@/api/lib/uploads/document-naming/queue";
 import { recordNearDuplicateSignature } from "@/api/lib/uploads/near-duplicates/record-signature";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const WORKER_CONCURRENCY = 2;
 

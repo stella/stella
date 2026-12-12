@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract";
 import type { ApiFileSecurityRejectionDetails } from "@stll/api-contract";
 import { UNSCANNED_CONTENT_WARNING } from "@stll/api-contract/file-scan-warnings";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { ATTACHED_TEMPLATE_SECURITY_RULE } from "@stll/docx-utils";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
@@ -34,7 +35,6 @@ import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { processDocumentProcessingRun } from "@/api/lib/document-processing-queue";
 import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
@@ -53,6 +53,7 @@ import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provi
 import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { largeDocx } from "@/api/tests/helpers/large-ooxml";
 import { largeScannedPdf } from "@/api/tests/helpers/large-pdf";
 import {
@@ -89,8 +90,6 @@ let ids: TestIds;
 let fake: FakeS3;
 
 const seededUploadIds: SafeId<"pendingUpload">[] = [];
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const ATTACHED_TEMPLATE_MESSAGE =
   "Document contains an external Word template link (potential template injection)";
 const ATTACHED_TEMPLATE_REJECTION_MESSAGE = `File rejected by security rule ${ATTACHED_TEMPLATE_SECURITY_RULE}: ${ATTACHED_TEMPLATE_MESSAGE}`;
@@ -158,7 +157,7 @@ describe("presigned upload mutation flow", () => {
             purpose: "entity_version",
             entityId: ids.entityA1,
             name: "api-upload-citation-proof.docx",
-            mimeType: DOCX_MIME,
+            mimeType: DOCX_MIME_TYPE,
             size: bytes.byteLength,
             sha256Hex: hashSha256Hex(bytes),
           },
@@ -456,7 +455,7 @@ describe("presigned upload mutation flow", () => {
             purpose: "entity_version",
             entityId: ids.entityA1,
             name: "attached-template.docx",
-            mimeType: DOCX_MIME,
+            mimeType: DOCX_MIME_TYPE,
             size: bytes.byteLength,
             sha256Hex: hashSha256Hex(bytes),
           },
@@ -535,7 +534,7 @@ describe("presigned upload mutation flow", () => {
               purpose: "entity_version",
               entityId: ids.entityA1,
               name: "admission-wait.docx",
-              mimeType: DOCX_MIME,
+              mimeType: DOCX_MIME_TYPE,
               size: bytes.byteLength,
               sha256Hex: hashSha256Hex(bytes),
             },
@@ -682,7 +681,7 @@ describe("presigned upload mutation flow", () => {
             purpose: "entity_version",
             entityId: ids.entityA1,
             name: "large.docx",
-            mimeType: DOCX_MIME,
+            mimeType: DOCX_MIME_TYPE,
             size: bytes.byteLength,
             sha256Hex: hashSha256Hex(bytes),
           },
@@ -1033,7 +1032,7 @@ const presignDocxVersion = async (
           purpose: "entity_version",
           entityId: ids.entityA1,
           name,
-          mimeType: DOCX_MIME,
+          mimeType: DOCX_MIME_TYPE,
           size: bytes.byteLength,
           sha256Hex: hashSha256Hex(bytes),
         },
@@ -1170,11 +1169,8 @@ const createContext = ({
     body,
     createAuditRecorder: () => async () => undefined,
     memberRole: sessionMemberRole("owner"),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     params,
-    promptCachingEnabled: false,
     recordAuditEvent: async () => undefined,
     request: new Request(`https://example.test/workspaces/${workspaceId}`),
     route: "/v1/uploads/:workspaceId/presign" satisfies ApiRoutePath,

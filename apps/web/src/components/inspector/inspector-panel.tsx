@@ -57,6 +57,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { getCachedAnonymization } from "@/lib/pdf/anonymization-cache";
+import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { workspaceOptions } from "@/lib/workspaces/queries";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { useCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
@@ -135,8 +136,15 @@ export const InspectorPanel = ({
   // is mounted off-workspace (e.g. a global chat tab on /chat).
   const subscribeWorkspace = useCallback(
     (onStoreChange: () => void) =>
-      panelQueryClient.getQueryCache().subscribe(() => onStoreChange()),
-    [panelQueryClient],
+      workspaceId === undefined
+        ? () => undefined
+        : subscribeQueryCacheKey({
+            queryClient: panelQueryClient,
+            queryKey: workspaceOptions(workspaceId).queryKey,
+            exact: true,
+            onStoreChange,
+          }),
+    [panelQueryClient, workspaceId],
   );
   const getWorkspaceSnapshot = useCallback(() => {
     if (workspaceId === undefined) {

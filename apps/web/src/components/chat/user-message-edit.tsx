@@ -78,12 +78,14 @@ import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import {
+  apiFileUrl,
+  USER_FILE_RENDITION,
+  userFileOf,
+} from "@/lib/files/api-file-source";
+import type { MediaSource } from "@/lib/files/api-file-source";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
-import {
-  getUserFileContentUrl,
-  getUserFileThumbnailUrl,
-} from "@/lib/user-files";
 import { createUuid } from "@/lib/uuid";
 
 /** What a transcript does when the user edits one of their sent messages. */
@@ -419,27 +421,37 @@ const UserMessageEditAttachments = ({
           : { label: removeLabel, onRemove: removeAttachment };
         if (!isChatPastedTextPart(attachment.part)) {
           const url = attachment.part.source.value;
-          const contentUrl = getUserFileContentUrl(url) ?? undefined;
+          const content = userFileOf(url, USER_FILE_RENDITION.content);
           const placeholder =
             thumbnailPlaceholderOf(attachment.part.metadata?.placeholder) ??
             undefined;
-          const thumbnailUrl =
-            placeholder === undefined ? null : getUserFileThumbnailUrl(url);
+          const thumbnail =
+            placeholder === undefined
+              ? null
+              : userFileOf(url, USER_FILE_RENDITION.thumbnail);
           if (mimeType.startsWith("image/")) {
+            const full: MediaSource | undefined =
+              content === null
+                ? undefined
+                : { type: "api_file", file: content };
             return (
               <ChatThumbnailCard
                 filename={title}
                 key={attachment.id}
                 mimeType={mimeType}
-                open={{ type: "image_preview", fullSrc: contentUrl }}
+                open={{ type: "image_preview", full }}
                 placeholder={placeholder}
                 remove={remove}
-                thumbnailSrc={thumbnailUrl ?? contentUrl}
+                thumbnail={
+                  thumbnail === null
+                    ? full
+                    : { type: "api_file", file: thumbnail }
+                }
               />
             );
           }
           // A document shows its first page only when one was generated.
-          if (thumbnailUrl !== null) {
+          if (thumbnail !== null) {
             return (
               <ChatThumbnailCard
                 filename={title}
@@ -447,13 +459,13 @@ const UserMessageEditAttachments = ({
                 mimeType={mimeType}
                 notice={<AttachmentUnscannedContent part={attachment.part} />}
                 open={
-                  contentUrl === undefined
+                  content === null
                     ? { type: "none" }
-                    : { type: "link", href: contentUrl }
+                    : { type: "link", href: apiFileUrl(content) }
                 }
                 placeholder={placeholder}
                 remove={remove}
-                thumbnailSrc={thumbnailUrl}
+                thumbnail={{ type: "api_file", file: thumbnail }}
               />
             );
           }

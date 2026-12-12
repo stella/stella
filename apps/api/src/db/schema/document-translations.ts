@@ -1,5 +1,7 @@
 import { sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import {
   DOCUMENT_TRANSLATION_COMMENT_POLICIES,
   DOCUMENT_TRANSLATION_ENGINES,
@@ -13,7 +15,6 @@ import type {
   DocumentTranslationRunErrorCode,
   DocumentTranslationUnitApplication,
 } from "@/api/lib/document-translation/contract";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 import {
   entityFeatureGateChecks,

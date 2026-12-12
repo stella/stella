@@ -1,9 +1,9 @@
 /**
- * Writes a linked document's version to its SharePoint file. The write is
- * conditional on the tag the link last recorded (`if-match`), so a file that
- * changed in SharePoint is never overwritten. An attempt row commits before
- * the upload: after a crash or a lost answer the next push resolves that
- * attempt instead of writing blind. Every link write is fenced on
+ * Writes a linked document's version to its SharePoint file. The upload
+ * session opens on the tag the link last recorded (`if-match`), so a file
+ * that changed in SharePoint before then is refused. An attempt row commits
+ * before the upload: after a crash or a lost answer the next push resolves
+ * that attempt instead of writing blind. Every link write is fenced on
  * `generation`, so a late push cannot mark a newer version synced.
  */
 import { panic, Result } from "better-result";
@@ -19,6 +19,7 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   entities,
@@ -27,6 +28,7 @@ import {
   sharepointPushAttempts,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { linkStatusAuditEvent } from "@/api/handlers/sharepoint/file-links";
 import {
   getSharepointDriveItem,
   type SharepointDriveFile,
@@ -34,6 +36,7 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import {
   type SharepointWriteRefusal,
+  UPLOAD_COMMIT_WINDOW_MS,
   uploadDriveItemContent,
   type UploadedDriveItem,
 } from "@/api/handlers/sharepoint/sync/graph-write-client";
@@ -44,12 +47,22 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
-import { transition } from "@/api/lib/db/transitions";
+import { transition, transitionBatch } from "@/api/lib/db/transitions";
 import type { AccessToken } from "@/api/lib/secret-brands";
 
-/** A started attempt younger than this may still be uploading. */
-const PUSH_LEASE_MS = 10 * 60_000;
+/**
+ * A started attempt younger than this may still be uploading. An upload
+ * cannot commit past its window, and the minute on top covers the claim that
+ * comes before it, so an attempt older than this has an outcome to read.
+ */
+const PUSH_LEASE_MS = UPLOAD_COMMIT_WINDOW_MS + 60_000;
 
 /** The link as the push read it; every write is fenced on `generation`. */
 export type PushableLink = {
@@ -173,9 +186,11 @@ const refused = (refusal: SharepointWriteRefusal): PushOutcome => ({
   refusal,
 });
 
-/** A link a push writes through: in sync with its file. */
+/** A link in a status a push may leave. */
 type PushingLink = Omit<SyncedPushableLink, "status"> & {
-  status: typeof SHAREPOINT_FILE_LINK_STATUS.inSync;
+  status:
+    | typeof SHAREPOINT_FILE_LINK_STATUS.inSync
+    | typeof SHAREPOINT_FILE_LINK_STATUS.pushBlocked;
 };
 
 /**
@@ -188,9 +203,11 @@ const pushingLink = (
   const { status } = link;
   switch (status) {
     case SHAREPOINT_FILE_LINK_STATUS.inSync:
+    case SHAREPOINT_FILE_LINK_STATUS.pushBlocked:
       return Result.ok({ ...link, status });
     case SHAREPOINT_FILE_LINK_STATUS.remoteAhead:
     case SHAREPOINT_FILE_LINK_STATUS.pullFailed:
+    case SHAREPOINT_FILE_LINK_STATUS.pushRefused:
       return Result.err({ kind: SHAREPOINT_WRITE_REFUSAL.remoteChanged });
     case SHAREPOINT_FILE_LINK_STATUS.remoteUnavailable:
       return Result.err({ kind: SHAREPOINT_WRITE_REFUSAL.remoteUnavailable });
@@ -207,6 +224,8 @@ type StartedAttempt = {
   entityVersionId: SafeId<"entityVersion">;
   baseEtag: string;
   updatedAt: Date;
+  /** `updatedAt` at the column's own precision, to settle this start only. */
+  startToken: TimestampCasToken;
 };
 
 const CLAIM = {
@@ -252,6 +271,7 @@ const claimPush = async ({
         entityVersionId: sharepointPushAttempts.entityVersionId,
         baseEtag: sharepointPushAttempts.baseEtag,
         updatedAt: sharepointPushAttempts.updatedAt,
+        startToken: timestampCasToken(sharepointPushAttempts.updatedAt),
       })
       .from(sharepointPushAttempts)
       .where(
@@ -364,10 +384,34 @@ const claimPush = async ({
       : { type: CLAIM.superseded };
   });
 
-type SettleOptions = {
+type AttemptSettlement = {
   writer: PushWriter;
   link: PushingLink;
   attemptId: SafeId<"sharepointPushAttempt">;
+  /**
+   * When an attempt another request left last started, as this push read
+   * it; null for the attempt this push claimed.
+   */
+  start: TimestampCasToken | null;
+};
+
+/**
+ * The write-time condition for settling an attempt another request left: it
+ * has not started again since this push read it. Two pushes can read the same
+ * expired attempt, and the one that settles it may start it again; the other
+ * must not settle that new start.
+ */
+const stillAtStart = (start: TimestampCasToken | null) =>
+  start === null
+    ? {}
+    : {
+        guard: timestampMatchesCasToken(
+          sharepointPushAttempts.updatedAt,
+          start,
+        ),
+      };
+
+type SettleOptions = AttemptSettlement & {
   versionId: SafeId<"entityVersion">;
   /** The generation the claim took. */
   generation: number;
@@ -379,6 +423,9 @@ type SettleOptions = {
 /**
  * Records a landed write: the attempt commits with the file's new tags, and
  * the link names the version and those tags unless it moved since the claim.
+ * An unlink takes the link's row before its attempts' and this takes the
+ * attempt's first, so the two can deadlock; the loser here runs again and
+ * finds the attempt gone.
  */
 const settlePushed = async ({
   writer,
@@ -388,15 +435,17 @@ const settlePushed = async ({
   generation,
   written,
   contentHash,
+  start,
 }: SettleOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
-    const committed = await transition({
+    const committed = await transitionBatch({
       tx,
       spec: TRANSITIONS.sharepointPushAttempts,
-      id: attemptId,
+      ids: [attemptId],
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
+        ...stillAtStart(start),
         set: { pushedEtag: written.eTag, pushedCtag: written.cTag },
       },
       recordTransitionAuditEvent: async (auditTx) => {
@@ -413,7 +462,7 @@ const settlePushed = async ({
         });
       },
     });
-    if (committed.type !== "transitioned") {
+    if (committed.length === 0) {
       return SUPERSEDED;
     }
     const record = {
@@ -439,48 +488,183 @@ const settlePushed = async ({
           failureCode: null,
         },
       },
-      // The attempt's commit above records the push; the status stays in sync.
-      recordTransitionAuditEvent: async () => {
-        await Promise.resolve();
+      recordTransitionAuditEvent: async (auditTx) => {
+        if (link.status !== SHAREPOINT_FILE_LINK_STATUS.inSync) {
+          await writer.recordAuditEvent(
+            auditTx,
+            linkStatusAuditEvent({
+              workspaceId: writer.workspaceId,
+              entityId: link.entityId,
+              linkId: link.id,
+              from: link.status,
+              to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+            }),
+          );
+        }
       },
     });
     return moved.type === "transitioned"
       ? { type: PUSH_OUTCOME.pushed }
       : SUPERSEDED;
+  }, defaultDatabaseRetry);
+
+/**
+ * A blocked link whose document is back at the version the file holds (the
+ * blocked version was deleted) has nothing left to write: it returns to
+ * `in_sync`, so the background check reads the file again.
+ */
+const unblockSynced = async ({
+  writer,
+  link,
+  versionId,
+}: {
+  writer: PushWriter;
+  link: PushingLink;
+  /** The synced version, which the push read as the document's current one. */
+  versionId: SafeId<"entityVersion">;
+}): Promise<Result<PushOutcome, SafeDbError>> =>
+  await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    // A save moves the document's current version and not the link's
+    // generation, so the fence alone would unblock a link over a version
+    // saved since the push read the document. The document's row is held
+    // while the link moves.
+    const held = await withAggregateRowQuery({
+      tx,
+      aggregate: "entity",
+      id: { id: link.entityId, workspaceId: writer.workspaceId },
+      mode: "share",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: entities.id,
+            workspaceId: entities.workspaceId,
+            currentVersionId: entities.currentVersionId,
+          })
+          .from(entities),
+    });
+    if (held.rows.at(0)?.currentVersionId !== versionId) {
+      return SUPERSEDED;
+    }
+    const moved = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointFileLinks,
+      id: link.id,
+      options: {
+        from: [link.status],
+        to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        fence: link.generation,
+        nextFence: link.generation + 1,
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        await writer.recordAuditEvent(
+          auditTx,
+          linkStatusAuditEvent({
+            workspaceId: writer.workspaceId,
+            entityId: link.entityId,
+            linkId: link.id,
+            from: link.status,
+            to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+          }),
+        );
+      },
+    });
+    return moved.type === "transitioned"
+      ? { type: PUSH_OUTCOME.inSync }
+      : SUPERSEDED;
   });
 
-type RefuseOptions = {
-  writer: PushWriter;
-  attemptId: SafeId<"sharepointPushAttempt">;
+type RefuseOptions = AttemptSettlement & {
+  /** The generation the claim took. */
+  generation: number;
   refusal: SharepointWriteRefusal;
 };
 
+/** The status a refusal leaves the link in, if it moves it. */
+const linkStatusOf = (refusal: SharepointWriteRefusal) => {
+  switch (refusal.kind) {
+    case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
+      return SHAREPOINT_FILE_LINK_STATUS.pushRefused;
+    case SHAREPOINT_WRITE_REFUSAL.remoteLocked:
+    case SHAREPOINT_WRITE_REFUSAL.throttled:
+      return SHAREPOINT_FILE_LINK_STATUS.pushBlocked;
+    case SHAREPOINT_WRITE_REFUSAL.remoteUnavailable:
+    case SHAREPOINT_WRITE_REFUSAL.accessDenied:
+    case SHAREPOINT_WRITE_REFUSAL.quotaExceeded:
+    case SHAREPOINT_WRITE_REFUSAL.reconnectRequired:
+    case SHAREPOINT_WRITE_REFUSAL.upstream:
+      // The background check owns unavailable and lost access; the rest
+      // pass and leave the link as it was.
+      return null;
+    default:
+      refusal satisfies never;
+      return panic("Unhandled SharePoint write refusal");
+  }
+};
+
 /**
- * Records a write SharePoint refused on its attempt. The link keeps its
- * status; only the caller hears why.
+ * Records a write that was refused, or not confirmed, on its attempt: the
+ * link records a changed file (`push_refused`) or a lock or throttling
+ * (`push_blocked`); any other refusal leaves it as it is, and only the caller
+ * hears why.
  */
 const settleRefused = async ({
   writer,
+  link,
   attemptId,
+  generation,
+  start,
   refusal,
 }: RefuseOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
-    // audit: skip - a refused attempt changes nothing in SharePoint or the document
-    const settled = await transition({
+    // audit: skip - a refused attempt records no confirmed write and leaves the document as it was; a link status change is audited below
+    const settled = await transitionBatch({
       tx,
       spec: TRANSITIONS.sharepointPushAttempts,
-      id: attemptId,
+      ids: [attemptId],
       options: {
         from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
         to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+        ...stillAtStart(start),
         set: { errorCode: refusal.kind },
       },
       recordTransitionAuditEvent: async () => {
         await Promise.resolve();
       },
     });
-    return settled.type === "transitioned" ? refused(refusal) : SUPERSEDED;
-  });
+    if (settled.length === 0) {
+      return SUPERSEDED;
+    }
+    const to = linkStatusOf(refusal);
+    if (to === null) {
+      return refused(refusal);
+    }
+    const moved = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointFileLinks,
+      id: link.id,
+      options: {
+        from: [link.status],
+        to,
+        fence: generation,
+        nextFence: generation + 1,
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        if (link.status !== to) {
+          await writer.recordAuditEvent(
+            auditTx,
+            linkStatusAuditEvent({
+              workspaceId: writer.workspaceId,
+              entityId: link.entityId,
+              linkId: link.id,
+              from: link.status,
+              to,
+            }),
+          );
+        }
+      },
+    });
+    return moved.type === "transitioned" ? refused(refusal) : SUPERSEDED;
+  }, defaultDatabaseRetry);
 
 type ReadItemOptions = {
   accessToken: AccessToken;
@@ -509,6 +693,7 @@ type ResolveOptions = {
     baseEtag: string;
   };
   generation: number;
+  start: AttemptSettlement["start"];
   /** Why the write's outcome is unknown, for the attempt's record. */
   refusal: SharepointWriteRefusal;
   recognise: RecognisePush;
@@ -538,6 +723,7 @@ const resolveUnknownOutcome = async ({
   link,
   attempt,
   generation,
+  start,
   refusal,
   recognise,
 }: ResolveOptions): Promise<Result<Resolution, SafeDbError>> => {
@@ -547,6 +733,7 @@ const resolveUnknownOutcome = async ({
     attemptId: attempt.id,
     versionId: attempt.entityVersionId,
     generation,
+    start,
   };
   const item = await readItem({ accessToken, link });
   if (Result.isError(item) || item.value.eTag === null) {
@@ -613,6 +800,7 @@ export const pushLinkedDocument = async (
     link: first.value.link,
     attempt: first.value.attempt,
     generation: first.value.link.generation,
+    start: first.value.attempt.startToken,
     refusal: {
       kind: SHAREPOINT_WRITE_REFUSAL.upstream,
       message: "An earlier write to the file never answered",
@@ -659,7 +847,7 @@ type PushOnceResult =
   | {
       type: typeof CLAIM.unresolved;
       link: PushingLink;
-      attempt: ResolveOptions["attempt"];
+      attempt: StartedAttempt;
     };
 
 const pushOnce = async ({
@@ -676,7 +864,9 @@ const pushOnce = async ({
   }
   const link = pushing.value;
   if (link.syncedVersionId === version.id) {
-    return Result.ok({ type: PUSH_OUTCOME.inSync });
+    return link.status === SHAREPOINT_FILE_LINK_STATUS.pushBlocked
+      ? await unblockSynced({ writer, link, versionId: version.id })
+      : Result.ok({ type: PUSH_OUTCOME.inSync });
   }
   const claim = await claimPush({ writer, link, versionId: version.id, now });
   if (Result.isError(claim)) {
@@ -713,6 +903,7 @@ const pushOnce = async ({
     attemptId,
     versionId: version.id,
     generation,
+    start: null,
   };
   if (Result.isOk(written)) {
     return await settlePushed({
@@ -723,7 +914,8 @@ const pushOnce = async ({
   }
   const refusal = written.error;
   switch (refusal.kind) {
-    // A lost commit answer reads as either; the bytes may have landed.
+    // A lost commit answer most often reads as one of these two; the file
+    // says whether the bytes landed.
     case SHAREPOINT_WRITE_REFUSAL.remoteChanged:
     case SHAREPOINT_WRITE_REFUSAL.upstream:
       return (
@@ -737,6 +929,7 @@ const pushOnce = async ({
             baseEtag: link.remoteEtag,
           },
           generation,
+          start: null,
           refusal,
           recognise,
         })

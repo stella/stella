@@ -28,6 +28,7 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
 import "@stll/folio-react/editor.css";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   useExternalSyncEffect,
   useLatest,
@@ -41,7 +42,6 @@ import { api } from "@/lib/api";
 import type { TemplateRecipeDefinition } from "@/lib/api-contract";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
@@ -1078,7 +1078,7 @@ export const TemplateStudioPage = ({
         notifyUserProblem(t("templates.saveFailed"));
         return false;
       }
-      const file = new File([bytes], fileName, { type: DOCX_MIME });
+      const file = new File([bytes], fileName, { type: DOCX_MIME_TYPE });
 
       // The bytes are the whole record: the markers they carry were just
       // rewritten with the session's configuration, so the server derives the

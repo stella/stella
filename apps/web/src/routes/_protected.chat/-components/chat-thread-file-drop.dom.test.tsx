@@ -3,6 +3,7 @@ import type { Ref } from "react";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
@@ -24,9 +25,6 @@ const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 const { ChatThreadShell } = await import("./chat-thread.pending");
-
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const threadRef = {
   scope: "global",
@@ -109,7 +107,7 @@ const dropEffectOf = (event: Event) => {
 };
 
 const docx = () =>
-  new File(["docx bytes"], "contract.docx", { type: DOCX_MIME });
+  new File(["docx bytes"], "contract.docx", { type: DOCX_MIME_TYPE });
 
 test("a docx let go over the transcript attaches and is not the browser's", async () => {
   const { ui, attachments, unmount } = await mount();
@@ -122,7 +120,7 @@ test("a docx let go over the transcript attaches and is not the browser's", asyn
   expect(attachments().at(0)).toMatchObject({
     type: "file",
     filename: "contract.docx",
-    mimeType: DOCX_MIME,
+    mimeType: DOCX_MIME_TYPE,
   });
   expect(drop.defaultPrevented).toBe(true);
   unmount();

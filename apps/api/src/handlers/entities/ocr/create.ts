@@ -7,6 +7,7 @@ import type {
   AcceptingDocumentOcrAvailability,
   DocumentOcrAvailability,
 } from "@stll/api-contract/document-ocr-availability";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -27,7 +28,6 @@ import type {
 import { persistRequestedManualOcrRun } from "@/api/lib/entity-versions/manual-ocr-request-run";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { resolveExtractionMimeType } from "@/api/lib/search/extract-content";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const createOcrParams = workspaceParams({
   entityId: resourceIdSchema("entity"),

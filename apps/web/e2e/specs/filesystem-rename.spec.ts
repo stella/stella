@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { apiStatus, apiUploadDocx } from "../helpers/api";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
@@ -14,8 +16,6 @@ import {
   type TestWorkspace,
 } from "../helpers/workspace";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const LONG_BASE_NAME =
   "Postmoney Safe - Valuation Cap Only v1.1 (Singapore)-b4ed2ab41662c2c996943b630306b02fcbb86e7f5ec6ecc958250285cfd68";
@@ -53,7 +53,7 @@ test.describe("filesystem rename", () => {
       testWorkspace.filePropertyId,
       {
         name: `${LONG_BASE_NAME}.docx`,
-        mimeType: DOCX_MIME,
+        mimeType: DOCX_MIME_TYPE,
         buffer: await readFile(DOCX_PATH),
       },
     );

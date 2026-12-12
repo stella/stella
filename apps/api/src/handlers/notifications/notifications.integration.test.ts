@@ -24,7 +24,6 @@ import listNotifications from "@/api/handlers/notifications/list";
 import markAllNotificationsRead from "@/api/handlers/notifications/read-all";
 import markNotificationRead from "@/api/handlers/notifications/read-state/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -38,6 +37,7 @@ import {
 } from "@/api/lib/notifications";
 import type { NewNotification } from "@/api/lib/notifications";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -124,10 +124,7 @@ const contextFor = ({
     getActiveWorkspaceIds: async () => [],
     getAccessibleWorkspaces: async () => [],
     getWorkspaceAccess: async () => null,
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     createAuditRecorder: () => recordAuditEvent,
     recordAuditEvent,
     request: new Request("https://example.test/v1/notifications"),

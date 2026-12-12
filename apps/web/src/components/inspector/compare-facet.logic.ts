@@ -1,7 +1,7 @@
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { CompareChange, CompareUnsupportedReason } from "@stll/folio-core";
 
 import type { TranslationKey } from "@/i18n/types";
-import { DOCX_MIME } from "@/lib/consts";
 import type { EntityVersion } from "@/lib/workspaces/queries/entity-versions";
 
 export type CompareChangeKind = CompareChange["kind"];
@@ -78,7 +78,7 @@ export const resolveCompareVersionSelection = ({
   versions,
 }: ResolveCompareVersionSelectionOptions): CompareVersionSelection | null => {
   const docxVersions = versions.filter(
-    (version) => version.file?.mimeType === DOCX_MIME,
+    (version) => version.file?.mimeType === DOCX_MIME_TYPE,
   );
   const explicitIds = new Set(docxVersions.map(({ id }) => id));
   if (

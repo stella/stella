@@ -4,7 +4,6 @@ import {
   buildContentSecurityPolicy,
   type ContentSecurityPolicyEnvironment,
   createContentSecurityPolicyNonce,
-  documentsBucketOrigin,
 } from "./content-security-policy";
 
 const environment = {
@@ -71,6 +70,19 @@ describe("document content security policy", () => {
     }
   });
 
+  test("loads stored images and media from the documents bucket", () => {
+    const directives = buildContentSecurityPolicy(NONCE, environment).split(
+      "; ",
+    );
+    for (const name of ["img-src", "media-src"]) {
+      expect(
+        directives
+          .find((directive) => directive.startsWith(`${name} `))
+          ?.split(" "),
+      ).toContain("https://documents.s3.eu-west-1.amazonaws.com");
+    }
+  });
+
   test("frames every sandbox the app embeds, each origin once", () => {
     const frameDirective = buildContentSecurityPolicy(NONCE, environment)
       .split("; ")
@@ -118,10 +130,17 @@ describe("document content security policy", () => {
     expect(scriptDirective).toBe("script-src 'self' 'wasm-unsafe-eval'");
   });
 
-  test("uses the endpoint origin for path-style self-hosted buckets", () => {
-    expect(
-      documentsBucketOrigin("https://objects.example.test/storage", "docs"),
-    ).toBe("https://objects.example.test");
+  test.each([
+    ["documents", "https://documents.s3.eu-west-1.amazonaws.com"],
+    ["my.documents", "https://s3.eu-west-1.amazonaws.com"],
+  ])("admits the stored media of bucket %s from %s", (bucket, origin) => {
+    const mediaDirective = buildContentSecurityPolicy(NONCE, {
+      ...environment,
+      documentsBucket: bucket,
+    })
+      .split("; ")
+      .find((directive) => directive.startsWith("media-src "));
+    expect(mediaDirective).toBe(`media-src 'self' blob: data: ${origin}`);
   });
 
   test("creates a fresh nonce for every document request", () => {

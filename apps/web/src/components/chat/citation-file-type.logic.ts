@@ -1,8 +1,12 @@
 import { panic } from "better-result";
 
 import type { ChatSourceCitationTarget } from "@stll/api-contract";
-
-import { DOCX_MIME, PDF_MIME, PPTX_MIME, XLSX_MIME } from "@/lib/consts";
+import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 /**
  * The file type an inline citation points into, read from the citation's own
@@ -14,10 +18,10 @@ export const sourceCitationMimeType = (
 ): string => {
   switch (kind) {
     case "docx-folio":
-      return DOCX_MIME;
+      return DOCX_MIME_TYPE;
     case "pdf-bates":
     case "pdf-passage":
-      return PDF_MIME;
+      return PDF_MIME_TYPE;
     default:
       kind satisfies never;
       return panic(`Unhandled source citation kind: ${String(kind)}`);
@@ -25,7 +29,7 @@ export const sourceCitationMimeType = (
 };
 
 /** `#folio:` citations address blocks of an open DOCX. */
-export const FOLIO_CITATION_MIME_TYPE = DOCX_MIME;
+export const FOLIO_CITATION_MIME_TYPE = DOCX_MIME_TYPE;
 
 /**
  * Office citation block ids carry their format as a prefix
@@ -33,10 +37,10 @@ export const FOLIO_CITATION_MIME_TYPE = DOCX_MIME;
  */
 export const officeCitationMimeType = (blockId: string): string => {
   if (blockId.startsWith("xlsx-")) {
-    return XLSX_MIME;
+    return XLSX_MIME_TYPE;
   }
   if (blockId.startsWith("pptx-")) {
-    return PPTX_MIME;
+    return PPTX_MIME_TYPE;
   }
   return panic(`Unhandled office citation block id: ${blockId}`);
 };

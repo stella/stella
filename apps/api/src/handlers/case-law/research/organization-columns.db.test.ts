@@ -35,7 +35,6 @@ import {
 } from "@/api/handlers/case-law/withdraw-document";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { HttpStatusResponse } from "@/api/http/status";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -57,6 +56,7 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 import { createSystemOneClient } from "@/api/lib/workflow/decisions/system-one";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -103,10 +103,7 @@ const contextFor = (
   getAccessibleWorkspaces: async () => [],
   getWorkspaceAccess: async () => null,
   memberRole: sessionMemberRole("owner"),
-  orgAIConfig: null,
-  orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-  managedAIResidency: "eu" as const,
-  promptCachingEnabled: false,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: noopAuditRecorder,
   request: new Request("https://example.test/case/research/columns"),
   route: "/v1/case/research/columns" satisfies ApiRoutePath,

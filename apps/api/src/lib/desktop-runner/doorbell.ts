@@ -166,12 +166,16 @@ export const createRedisDoorbell = ({
         const previous = subscription.queue;
         subscription.queue = (async () => {
           await previous;
+          subscription.cancelRetry();
           if (stopped()) {
             return;
           }
           const renewed = await Result.tryPromise(async () => {
             if (!first) {
               await subscriber.unsubscribe(channel);
+              if (stopped()) {
+                return;
+              }
             }
             await subscriber.subscribe(channel, (sessionId) =>
               onRing(sessionId),
@@ -181,6 +185,7 @@ export const createRedisDoorbell = ({
             return;
           }
           observeSubscribeFailure(renewed.error);
+          subscription.cancelRetry();
           subscription.cancelRetry = scheduleRetry(
             () => {
               detached(

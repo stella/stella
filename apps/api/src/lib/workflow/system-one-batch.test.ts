@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { FolioAIBlock } from "@stll/folio-core/server";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -28,7 +29,6 @@ import {
   SYSTEM_ONE_BATCH_LANGUAGE,
   systemOneDocumentHeader,
 } from "@/api/lib/workflow/system-one-batch";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const fieldId = toSafeId<"field">("file-field-0");
 const propertyId = (value: string) => toSafeId<"property">(value);

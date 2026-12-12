@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { FolioAIBlock } from "@stll/folio-core/server";
 import { assertProperty } from "@stll/property-testing";
 
@@ -24,7 +25,6 @@ import {
   PROMPT_INPUT_TRUNCATED_EVENT,
   requestBudgetBytes,
 } from "@/api/lib/workflow/request-budget";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 const block = (id: string, text: string): FolioAIBlock => ({
   id,

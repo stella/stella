@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -14,7 +15,6 @@ import {
   handleReformatIntoTemplateDownloadTool,
   REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION,
 } from "@/api/mcp/reformat-into-template-tool";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { mcpToolArgs } from "@/api/tests/helpers/mcp-tool-args";
 import {

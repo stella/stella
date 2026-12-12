@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiStatus, apiUploadDocx } from "../helpers/api";
 import { openSavedView } from "../helpers/saved-views";
@@ -17,8 +19,6 @@ import {
   type TestWorkspace,
 } from "../helpers/workspace";
 
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const FIRST = "Engagement letter";
 const SECOND = "Closing checklist";
@@ -78,7 +78,7 @@ test.describe("inspector tabs on a phone", () => {
         request,
         testWorkspace.id,
         testWorkspace.filePropertyId,
-        { name: `${baseName}.docx`, mimeType: DOCX_MIME, buffer },
+        { name: `${baseName}.docx`, mimeType: DOCX_MIME_TYPE, buffer },
       );
     }
 

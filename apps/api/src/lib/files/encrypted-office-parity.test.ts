@@ -11,6 +11,12 @@ import {
   CHAT_INPUT_REFUSAL_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
 } from "@stll/api-contract";
+import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  PPTX_MIME_TYPE,
+  XLSX_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import { uploadUserFile } from "@/api/handlers/chat/upload-files";
 import { checkStampHandler } from "@/api/handlers/entities/stamps/check";
@@ -34,12 +40,6 @@ import { shouldGeneratePdfDerivative } from "@/api/lib/files/pdf-derivative-poli
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { requiresDurableNativeExtraction } from "@/api/lib/search/process-extraction";
 import { isAISupportedFile } from "@/api/lib/workflow/ai-file-support";
-import {
-  DOCX_MIME_TYPE,
-  PDF_MIME_TYPE,
-  PPTX_MIME_TYPE,
-  XLSX_MIME_TYPE,
-} from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
 

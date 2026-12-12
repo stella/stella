@@ -35,11 +35,13 @@ export const SHAREPOINT_REFUSAL_CODE = {
   notLinked: "sharepoint_not_linked",
   /** Only a document kept up to date with its file (a synced link) is written back to it. */
   notSynced: "sharepoint_not_synced",
+  /** The document's current version holds no file, or an empty one: nothing to write. */
+  noFileContent: "sharepoint_no_file_content",
   /** The linked file was deleted in SharePoint, or the caller can no longer see it. */
   remoteDeleted: "sharepoint_remote_deleted",
   /** The link changed while the request ran; read it and send it again. */
   linkChanged: "sharepoint_link_changed",
-  /** The file changed in SharePoint since the document last took it; nothing was written. */
+  /** The file changed in SharePoint since the document last took it; the version was not confirmed written. */
   remoteChanged: "sharepoint_remote_changed",
   /** The file is locked in SharePoint, for example checked out or open for editing. */
   remoteLocked: "sharepoint_remote_locked",
@@ -82,6 +84,18 @@ export const SHAREPOINT_FILE_LINK_STATUS = {
    * the scan, unreadable). Tried again once SharePoint holds another version.
    */
   pullFailed: "pull_failed",
+  /**
+   * The document's newer version could not be written: the file was locked
+   * or Graph asked to wait. The next push writes it.
+   */
+  pushBlocked: "push_blocked",
+  /**
+   * The document's newer version was not confirmed written because the file
+   * changed first. A check for changes or a re-import resolves it: the file
+   * becomes the newest version, unless it holds the content the document
+   * last took (a rename or a move), which leaves the newer version to push.
+   */
+  pushRefused: "push_refused",
 } as const;
 export type SharepointFileLinkStatus =
   (typeof SHAREPOINT_FILE_LINK_STATUS)[keyof typeof SHAREPOINT_FILE_LINK_STATUS];
@@ -99,8 +113,11 @@ export type SharepointFileLinkFailure =
   (typeof SHAREPOINT_FILE_LINK_FAILURE)[keyof typeof SHAREPOINT_FILE_LINK_FAILURE];
 
 /**
- * Why SharePoint refused writing a document's version to its file. Every
- * refusal leaves the file as it was.
+ * Why writing a document's version to its SharePoint file was not confirmed.
+ * No kind proves the file is as it was. A write whose commit answer was lost
+ * starts again and reports what the new attempt is refused with: most often
+ * `remote_changed`, or `upstream` when the write gives up, but any kind can
+ * follow bytes that landed.
  */
 export const SHAREPOINT_WRITE_REFUSAL = {
   /** The file changed since the version the write was based on. */

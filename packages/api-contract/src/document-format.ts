@@ -6,19 +6,19 @@ import {
 } from "./converted-document-formats";
 import { DESKTOP_EDIT_FILE_TYPE_CONFIG } from "./desktop-edit-file-types";
 import {
-  EML_MIME_TYPE,
-  isTnefFileName,
-  MSG_MIME_TYPE,
-  TNEF_MIME_ALIASES,
-  TNEF_MIME_TYPE,
-} from "./email-mime-types";
-import {
   LEGAL_FILE_FORMATS,
   type LegalFileFormatKind,
   legalFileFormatProfiles,
   XML_FILE_FORMAT,
   ZIP_FILE_FORMAT,
 } from "./legal-file-formats";
+import {
+  EML_MIME_TYPE,
+  isTnefFileName,
+  MSG_MIME_TYPE,
+  TNEF_MIME_ALIASES,
+  TNEF_MIME_TYPE,
+} from "./mime-types";
 import {
   SIGNATURE_CONTENT_CANDIDATES,
   SIGNATURE_FILE_FORMATS,

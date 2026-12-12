@@ -80,6 +80,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -357,7 +358,7 @@ const contextOf = (
       ? { id, status: "active" as const }
       : null,
   memberRole: sessionMemberRole("member"),
-  orgAIConfig: null,
+  getOrgAISettings: createTestOrgAISettingsGetter(),
   recordAuditEvent: createAuditRecorder({
     organizationId: fixture.organizationId,
     userId: fixture.people[person],

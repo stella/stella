@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type {
@@ -19,7 +21,6 @@ import {
   type CreatedTemplate,
   createStoredTemplate,
 } from "@/api/lib/templates/create-template";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const createTemplateFromStylesBodySchema = v.object({
   name: displayNameSchema(),

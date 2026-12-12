@@ -1574,22 +1574,20 @@ const createSafeScopedHandler = <
           }): Promise<Result<void, HandlerError>> => {
             const skipsUsage =
               checkedConfig.skipUsageForBody?.(checkedContext.body) === true;
-            const configStatusError =
-              checkedConfig.requiresUsage && !skipsUsage
-                ? orgAIConfigStatusError(checkedContext.orgAIConfigStatus)
-                : null;
+            if (!checkedConfig.requiresUsage || skipsUsage) {
+              return Result.ok(undefined);
+            }
+            const { orgAIConfig, orgAIConfigStatus } =
+              await checkedContext.getOrgAISettings();
+            const configStatusError = orgAIConfigStatusError(orgAIConfigStatus);
             if (configStatusError) {
               return Result.err(configStatusError);
             }
-            if (
-              checkedConfig.requiresUsage &&
-              !skipsUsage &&
-              env.USAGE_ENFORCEMENT_ENABLED
-            ) {
+            if (env.USAGE_ENFORCEMENT_ENABLED) {
               const meteringContext = resolveMeteringContext({
                 metering: checkedConfig.requiresUsage,
                 organizationId: checkedContext.session.activeOrganizationId,
-                orgAIConfig: checkedContext.orgAIConfig,
+                orgAIConfig,
                 workspaceId: hasWorkspaceId(checkedContext)
                   ? checkedContext.workspaceId
                   : null,

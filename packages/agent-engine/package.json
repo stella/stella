@@ -18,7 +18,7 @@
     "e2e:mcp-canary": "bun scripts/e2e-mcp-canary.ts",
     "test": "bun run test:bun && bun run test:tear",
     "test:bun": "bun test src scripts",
-    "test:tear": "bun --bun tear test --seed 20260901 --runs 100",
+    "test:tear": "bun ../../scripts/run-tear.ts",
     "test:docker": "AGENT_ENGINE_DOCKER_TEST=1 bun test src/bun-docker/provider.integration.test.ts",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",

@@ -2,9 +2,9 @@ import { Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
 import {
-  USER_FILE_DELIVERY,
-  userFileLinkSchema,
-} from "@stll/api-contract/user-file-url";
+  LINK_DELIVERY,
+  storageLinkSchema,
+} from "@stll/api-contract/storage-link";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -80,8 +80,8 @@ export const createUserFileLinks = ({
   ): Promise<Result<string, ApiError>> => {
     const answered = await requestApi({
       fetch,
-      path: `/v1/user-files/${encodeURIComponent(fileId)}/${rendition}?delivery=${USER_FILE_DELIVERY.link}`,
-      schema: userFileLinkSchema,
+      path: `/v1/user-files/${encodeURIComponent(fileId)}/${rendition}?delivery=${LINK_DELIVERY.link}`,
+      schema: storageLinkSchema,
       source,
     });
     if (Result.isOk(answered)) {

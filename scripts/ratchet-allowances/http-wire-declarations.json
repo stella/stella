@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 7,
+  "reason": "The shared HTTP package uses Standard Schema types and Bun test types. Valibot and better-result are peers so the API and browser use their own schema and result instances, with catalog dev dependencies for isolated package tests. The client also declares its better-result peer. All seven declarations use libraries already present in the workspace."
+}

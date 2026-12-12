@@ -97,7 +97,14 @@ const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
 const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
   sharepointFileLinks,
   {
-    in_sync: ["in_sync", "remote_ahead", "remote_unavailable", "access_lost"],
+    in_sync: [
+      "in_sync",
+      "remote_ahead",
+      "remote_unavailable",
+      "access_lost",
+      "push_blocked",
+      "push_refused",
+    ],
     remote_ahead: [
       "in_sync",
       "remote_ahead",
@@ -113,6 +120,16 @@ const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
       "remote_unavailable",
       "access_lost",
     ],
+    // A push lands (in sync) or meets the file blocked again or changed; a
+    // check finds the file gone or out of reach.
+    push_blocked: [
+      "in_sync",
+      "push_blocked",
+      "push_refused",
+      "remote_unavailable",
+      "access_lost",
+    ],
+    push_refused: ["in_sync", "remote_unavailable", "access_lost"],
   },
   { terminal: [], fence: "generation" },
 );

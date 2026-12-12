@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -10,7 +12,6 @@ import {
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import {
   createScopedDbMock,
   createSelectQueryMock,

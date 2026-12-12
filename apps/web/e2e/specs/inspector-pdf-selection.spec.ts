@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { apiStatus, apiUploadDocx } from "../helpers/api";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
@@ -14,7 +16,6 @@ import {
   type TestWorkspace,
 } from "../helpers/workspace";
 
-const PDF_MIME = "application/pdf";
 const FILE_NAME = "inspector-selection.pdf";
 
 const LINES = [
@@ -90,7 +91,7 @@ test.describe("PDF preview in the inspector", () => {
       request,
       testWorkspace.id,
       testWorkspace.filePropertyId,
-      { name: FILE_NAME, mimeType: PDF_MIME, buffer: buildTextPdf(LINES) },
+      { name: FILE_NAME, mimeType: PDF_MIME_TYPE, buffer: buildTextPdf(LINES) },
     );
 
     const { cookies } = await request.storageState();

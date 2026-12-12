@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import type { JustificationContent } from "@/api/db/schema";
@@ -33,7 +34,6 @@ import {
   buildXlsxExport,
 } from "@/api/lib/views/table-export";
 import type { ExportLinkContext } from "@/api/lib/views/table-export";
-import { DOCX_MIME_TYPE, XLSX_MIME_TYPE } from "@/api/mime-types";
 
 // Postgres caps bound parameters per statement; chunk the justification
 // lookup so an export at the row ceiling cannot overflow a single `IN (...)`.

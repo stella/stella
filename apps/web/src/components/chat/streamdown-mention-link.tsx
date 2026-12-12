@@ -17,6 +17,7 @@ import {
   isReferenceHref,
   referenceFromHref,
 } from "@stll/api-contract/chat-reference-href";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { isFolioBlockId } from "@stll/folio-react";
 import { MailIcon, TableIcon } from "@stll/ui/icons";
@@ -55,7 +56,6 @@ import { env } from "@/env";
 import { ProxyChatLink } from "@/features/chat/components/proxy-chat-link";
 import { useVerifiedEmailCitationTarget } from "@/hooks/use-verified-email-citation-target";
 import { useVerifiedOfficeCitationTarget } from "@/hooks/use-verified-office-citation-target";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import {
   EMAIL_CITATION_HREF_PREFIX,
@@ -799,7 +799,7 @@ const pickActiveDocxTabId = (
     (tab) =>
       tab.id === state.activeId &&
       tab.type === "pdf" &&
-      tab.mimeType === DOCX_MIME,
+      tab.mimeType === DOCX_MIME_TYPE,
   );
   if (active) {
     return active.id;
@@ -808,7 +808,7 @@ const pickActiveDocxTabId = (
   // active. Citations should still work when the user is reading
   // chat alongside the document.
   const fallback = state.tabs.find(
-    (tab) => tab.type === "pdf" && tab.mimeType === DOCX_MIME,
+    (tab) => tab.type === "pdf" && tab.mimeType === DOCX_MIME_TYPE,
   );
   return fallback ? fallback.id : null;
 };

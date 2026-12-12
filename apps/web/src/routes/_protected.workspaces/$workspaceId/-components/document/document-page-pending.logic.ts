@@ -1,8 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import { newestCachedData } from "@/components/pending-cache-reads.logic";
-import { DOCX_MIME, getNativeOfficeViewerFormat, PDF_MIME } from "@/lib/consts";
+import { getNativeOfficeViewerFormat } from "@/lib/consts";
 import { hasPDFColorControl, PDF_COLOR_MODES } from "@/lib/pdf/pdf-color-mode";
 import type { PDFColorMode } from "@/lib/pdf/pdf-color-mode";
 import type { EntityField } from "@/lib/types";
@@ -127,13 +129,13 @@ export const cachedDocumentPageSheet = (
   if (mimeType === undefined) {
     return UNKNOWN;
   }
-  if (mimeType === DOCX_MIME) {
+  if (mimeType === DOCX_MIME_TYPE) {
     return search.pane === DOCUMENT_PANE.review ? UNKNOWN : { type: "docx" };
   }
   if (getNativeOfficeViewerFormat(mimeType) !== null) {
     return { type: "office" };
   }
-  if (mimeType === PDF_MIME && search.pdfMode === "organize") {
+  if (mimeType === PDF_MIME_TYPE && search.pdfMode === "organize") {
     return UNKNOWN;
   }
   return {

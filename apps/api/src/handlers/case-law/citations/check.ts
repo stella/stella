@@ -279,12 +279,12 @@ export const createCheckCitation = ({
     config,
     async function* ({
       body: { citation, claim, decisionId },
-      orgAIConfig,
-      orgAIConfigStatus,
       safeDb,
       session,
       user,
+      getOrgAISettings,
     }): SafeHandlerGenerator<CitationCheckResponse> {
+      const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
       yield* citationCheckAdmission({
         orgAIConfig,
         orgAIConfigStatus,

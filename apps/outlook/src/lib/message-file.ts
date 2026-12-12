@@ -1,3 +1,4 @@
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { buildEmlFile, emlFileName } from "@/lib/eml";
@@ -23,7 +24,6 @@ const messageFileUnsupportedError = (
   });
 
 const ATTACHMENT_DOWNLOAD_CONCURRENCY = 4;
-const EMAIL_MIME_TYPE = "message/rfc822";
 
 export type MessageFile = {
   readonly file: File;
@@ -58,7 +58,7 @@ export const readMessageFile = async (
   const mime = await dependencies.readMime();
   if (mime !== null) {
     return {
-      file: new File([mime], name, { type: EMAIL_MIME_TYPE }),
+      file: new File([mime], name, { type: EML_MIME_TYPE }),
       skippedAttachments: [],
       source: "mailbox",
     };

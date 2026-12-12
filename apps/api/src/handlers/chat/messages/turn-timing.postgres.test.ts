@@ -27,6 +27,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -226,7 +227,7 @@ const readResponse = async (fixture: Fixture, messages: Messages) =>
       safeDb: fixture.safeDb,
       user: { id: fixture.userId },
       session: { activeOrganizationId: fixture.organizationId },
-      orgAIConfig: null,
+      getOrgAISettings: createTestOrgAISettingsGetter(),
       memberRole: sessionMemberRole("member"),
       request: new Request("http://localhost/v1/chat/threads/messages"),
       route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,

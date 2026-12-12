@@ -45,6 +45,7 @@ import {
 } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { DeferredDocumentAdapterKey } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   recordDocumentStageError,
@@ -170,7 +171,6 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
 import { withTimeout } from "@/api/lib/with-timeout";
-import { PDF_MIME_TYPE } from "@/api/mime-types";
 
 export {
   parsePendingDocument,

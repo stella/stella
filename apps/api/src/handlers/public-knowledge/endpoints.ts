@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CLAUSE_RESOLUTIONS } from "@stll/docx-engine/types";
 import { BLOCK_DIRECTIVE_KINDS } from "@stll/template-conditions";
 import type { TemplatePackCatalogue } from "@stll/template-packs";
@@ -27,7 +28,6 @@ import {
   STARTER_PLAYBOOKS,
 } from "@/api/lib/workflow/starter-playbooks";
 import type { StarterPlaybook } from "@/api/lib/workflow/starter-playbooks";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const packMetadata = (pack: GeneratedTemplatePack) => ({
   id: pack.id,

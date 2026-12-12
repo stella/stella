@@ -43,7 +43,6 @@ import pauseTimer from "@/api/handlers/time-timers/pause";
 import resumeTimer from "@/api/handlers/time-timers/resume";
 import updateTimer from "@/api/handlers/time-timers/update";
 import { HttpStatusResponse } from "@/api/http/status";
-import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -67,6 +66,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
+import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -267,10 +267,7 @@ const contextFor = (
         ? { id: targetWorkspaceId, status: "active" as const }
         : null,
     memberRole: authorizedMemberRole({ role: actor.role, credential }),
-    orgAIConfig: null,
-    orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
-    managedAIResidency: "eu" as const,
-    promptCachingEnabled: false,
+    getOrgAISettings: createTestOrgAISettingsGetter(),
     recordAuditEvent,
     request: new Request(`https://example.test/workspaces/${workspaceId}`),
     route: "/security/cross-member-time-entries",

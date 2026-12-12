@@ -5,6 +5,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -30,7 +31,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
-import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
@@ -173,7 +173,7 @@ export const MessageExportMenu = ({
             buffer = prepared satisfies never;
         }
         downloads.push({
-          blob: new Blob([new Uint8Array(buffer)], { type: DOCX_MIME }),
+          blob: new Blob([new Uint8Array(buffer)], { type: DOCX_MIME_TYPE }),
           fileName: buildCreateDocumentDownloadFileName(artifact.name),
         });
       }
@@ -226,7 +226,7 @@ export const MessageExportMenu = ({
                 />
                 <DocumentIcon
                   className="size-4 shrink-0"
-                  mimeType={DOCX_MIME}
+                  mimeType={DOCX_MIME_TYPE}
                 />
                 <span className="text-xs font-normal">
                   {t("common.export.title")}
@@ -240,7 +240,7 @@ export const MessageExportMenu = ({
                 <DocumentIcon
                   className="size-4 shrink-0"
                   fileName={artifactFileName}
-                  mimeType={DOCX_MIME}
+                  mimeType={DOCX_MIME_TYPE}
                 />
                 <TruncatedText className="text-xs font-normal">
                   {artifactFileName}

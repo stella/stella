@@ -3,15 +3,14 @@ import {
   legalFileFormat,
 } from "@stll/api-contract/document-format";
 import type { LegalFileFormatKind } from "@stll/api-contract/legal-file-formats";
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
-  DOCX_MIME,
   getNativeOfficeViewerFormat,
   isEmailFile,
   isMarkdownFile,
   isPlainTextFile,
   type NativeOfficeViewerFormat,
-  PDF_MIME,
 } from "@/lib/consts";
 
 type NativeFilePreviewKind =
@@ -30,10 +29,10 @@ export const nativeFilePreviewKind = (file: {
   mimeType?: string | null | undefined;
   encrypted?: boolean | undefined;
 }): NativeFilePreviewKind | null => {
-  if (file.mimeType === PDF_MIME) {
+  if (file.mimeType === PDF_MIME_TYPE) {
     return "pdf";
   }
-  if (file.mimeType === DOCX_MIME) {
+  if (file.mimeType === DOCX_MIME_TYPE) {
     return "docx";
   }
   const office = getNativeOfficeViewerFormat(file.mimeType);

@@ -231,6 +231,7 @@ export default test<
 >({
   id: "durable-transport",
   maxSteps: 14,
+  concurrency: 2,
   hosts: { transport: transportHost },
   state: () => ({}),
   choices(): Choice<Act>[] {

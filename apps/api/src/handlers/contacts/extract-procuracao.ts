@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, gt, lt, or } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { classifyFailure } from "@stll/errors";
 import { sha256Base64ToHex } from "@stll/sha256";
 import { Temporal } from "@stll/time";
@@ -36,7 +37,6 @@ import {
 } from "@/api/lib/search/extract-content";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const MAX_SOURCE_CHARS = 30_000;
 const EXTRACT_TIMEOUT_MS = 60_000;
@@ -122,12 +122,12 @@ const extractProcuracao = createSafeRootHandler(
     modelAdmission,
     session,
     body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
     user,
     safeDb,
+    getOrgAISettings,
   }) {
+    const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
+      await getOrgAISettings();
     if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
       return Result.err(storedAIConfigUnreadableError());
     }

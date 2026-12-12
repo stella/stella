@@ -10,6 +10,8 @@
  */
 import { Result } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { StoredFileScanState } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -24,7 +26,6 @@ import {
   storedObject,
 } from "@/api/lib/file-scan/stored-object";
 import { recordTemplateFileScanned } from "@/api/lib/templates/write-template";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const DEFAULT_TEMPLATE_FILE_NAME = "template.docx";
 

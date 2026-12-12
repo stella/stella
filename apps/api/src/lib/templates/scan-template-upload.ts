@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { validateDocxArchive } from "@/api/lib/docx-archive";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
@@ -7,7 +9,6 @@ import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedResponse } from "@/api/lib/observability/server-error-answer";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 /** A scanner that could not reach a verdict; a rejected file is not one. */
 const TEMPLATE_UPLOAD_SCAN_FAILED = failureSink({

@@ -7,8 +7,8 @@
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { EML_MIME_TYPE } from "@stll/api-contract/email-mime-types";
 import type { MailboxPreview } from "@stll/api-contract/mailbox";
+import { EML_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import {

@@ -25,6 +25,7 @@ import {
 import { and, count, eq, inArray } from "drizzle-orm";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -52,7 +53,6 @@ import {
 } from "@/api/lib/properties/delete-playbook-columns";
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
-import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { memberScopedDb } from "@/api/tests/helpers/application-role-db";
 import {
   getRlsFixture,
